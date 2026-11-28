@@ -323,11 +323,13 @@ async function browserChecks() {
         `Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})))`,
       );
       const point = await evaluate(`(() => { const r = ${selector}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-      assert.equal(
-        await evaluate(`(() => { const p = ${JSON.stringify(point)}; return ${selector}.contains(document.elementFromPoint(p.x, p.y)); })()`),
-        true,
-        "Copy is painted and hit-testable",
-      );
+      const hit = await evaluate(`(() => {
+        const p = ${JSON.stringify(point)};
+        const node = document.elementFromPoint(p.x, p.y);
+        if (${selector}.contains(node)) return null;
+        return { point: p, viewport: [innerWidth, innerHeight], hit: node ? node.outerHTML.slice(0, 300) : null };
+      })()`);
+      assert.equal(hit, null, `Copy is painted and hit-testable: ${selector} ${JSON.stringify(hit)}`);
       window.webContents.sendInputEvent({ type: "mouseMove", ...point });
       await wait(`getComputedStyle(${selector}.parentElement.parentElement).opacity === '1'`);
       window.webContents.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
