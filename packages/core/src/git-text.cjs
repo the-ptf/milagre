@@ -258,8 +258,8 @@ const piModel = (options) => piTextModel({ outputSchema: OUTPUT_SCHEMA, ...optio
 
 const kiroModel = (options) => acpModel({ outputSchema: OUTPUT_SCHEMA, config: kiroAcp, model: kiroModelId(KIRO_TEXT_MODEL), effort: undefined, ...options });
 
-/** One Grok 4.6 turn on Grok Build (`grok agent stdio` over ACP), the same way. */
-const grokModel = (options) => acpModel({ outputSchema: OUTPUT_SCHEMA, config: grokAcp, model: grokModelId(GROK_TEXT_MODEL), effort: undefined, ...options });
+/** One Grok 4.6 turn at low effort on Grok Build (`grok agent stdio` over ACP), the same way. */
+const grokModel = (options) => acpModel({ outputSchema: OUTPUT_SCHEMA, config: grokAcp, model: grokModelId(GROK_TEXT_MODEL), effort: "low", ...options });
 
 function codexModel({
   getCommand,

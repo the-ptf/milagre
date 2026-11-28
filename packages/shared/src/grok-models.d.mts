@@ -7,9 +7,11 @@ export interface GrokAgentOption {
   description?: string;
   efforts?: readonly string[];
   defaultEffort?: string;
+  contextWindow?: number;
 }
 
 export const GROK_AGENT_OPTIONS: readonly GrokAgentOption[];
+export const GROK_CONTEXT_WINDOW: number;
 export const GROK_TEXT_MODEL: "grok-4.6";
 export function grokModelId(value: string): string;
 export function resolveGrokModel(model: string | undefined): string | undefined;

@@ -48,6 +48,7 @@ export function modelMatches(model: Pick<ModelOption, "name" | "id" | "group">, 
 /** The model's context window in tokens, or undefined when it isn't known. */
 export function contextWindowFor(model: Pick<ModelOption, "provider" | "id" | "contextWindow">): number | undefined {
   if (model.provider === "pi") return model.contextWindow;
+  if (model.provider === "grok") return model.contextWindow ?? GROK_CONTEXT_WINDOW;
   if (model.provider === "claude") return CLAUDE_200K.test(model.id) ? 200_000 : 1_000_000;
   if (model.provider === "codex") return CODEX_WINDOW;
   return model.id.startsWith("gemini") ? GEMINI_WINDOW : undefined;
@@ -94,7 +95,7 @@ export {
   splitModelName,
 } from "./antigravity-models.mjs";
 import { ANTIGRAVITY_AGENT_OPTIONS, antigravityFamilies } from "./antigravity-models.mjs";
-import { GROK_AGENT_OPTIONS, grokModels } from "./grok-models.mjs";
+import { GROK_AGENT_OPTIONS, GROK_CONTEXT_WINDOW, grokModels } from "./grok-models.mjs";
 import { KIRO_AGENT_OPTIONS, kiroModels } from "./kiro-models.mjs";
 
 export { MODEL_CATALOG } from "./model-catalog.mjs";

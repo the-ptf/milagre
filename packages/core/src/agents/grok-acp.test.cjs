@@ -66,3 +66,19 @@ test("a read-only turn doesn't run on Grok: it fails with a reason instead of st
   assert.match(end.message, /read-only/);
   assert.equal(spawned.length, 0);
 });
+
+test("a Grok command shows as the command it runs, from the kind Grok names only in its _meta", () => {
+  const { mapAcpUpdate } = require("./acp-events.cjs");
+  const state = { turnId: "t" };
+  const call = {
+    sessionUpdate: "tool_call",
+    toolCallId: "call-1",
+    title: "run_terminal_command",
+    rawInput: { command: "echo yes > approved.txt" },
+    _meta: { "x.ai/tool": { name: "run_terminal_command", kind: "execute", read_only: false } },
+  };
+  const [started] = mapAcpUpdate(call, state);
+  assert.equal(started.type, "step-started");
+  assert.equal(started.step.kind, "shell");
+  assert.equal(started.step.title, "Ran `echo yes > approved.txt`");
+});

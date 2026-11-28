@@ -2,13 +2,15 @@ const PREFIX = "grok:";
 
 const FULL = ["low", "medium", "high", "xhigh"];
 
+export const GROK_CONTEXT_WINDOW = 256_000;
+
 // The models Grok Build 1.0.92 lists for a signed-in account, for a computer where `grok` isn't signed in yet.
 // A signed-in agent reports its own list and each model's efforts, and that list wins.
 export const GROK_AGENT_OPTIONS = Object.freeze([
-  { value: "grok-4.7", name: "Grok 4.7", description: "The latest frontier model", efforts: FULL },
-  { value: "grok-4.7-build-fast", name: "Grok 4.7 Fast", description: "Fast variant at twice the price", efforts: FULL },
-  { value: "grok-4.6", name: "Grok 4.6", description: "", efforts: FULL },
-  { value: "grok-4.5", name: "Grok 4.5", description: "", efforts: ["low", "medium", "high"] },
+  { value: "grok-4.7", name: "Grok 4.7", description: "The latest frontier model", efforts: FULL, contextWindow: GROK_CONTEXT_WINDOW },
+  { value: "grok-4.7-build-fast", name: "Grok 4.7 Fast", description: "Fast variant at twice the price", efforts: FULL, contextWindow: GROK_CONTEXT_WINDOW },
+  { value: "grok-4.6", name: "Grok 4.6", description: "", efforts: FULL, contextWindow: GROK_CONTEXT_WINDOW },
+  { value: "grok-4.5", name: "Grok 4.5", description: "", efforts: ["low", "medium", "high"], contextWindow: GROK_CONTEXT_WINDOW },
 ]);
 
 export const GROK_TEXT_MODEL = "grok-4.6";
@@ -39,6 +41,7 @@ export function grokOptionsFrom(available) {
         name,
         description,
         efforts: meta?.supportsReasoningEffort === false ? [] : efforts,
+        ...(Number(meta?.totalContextTokens) > 0 ? { contextWindow: Number(meta.totalContextTokens) } : {}),
         ...(defaultEffort ? { defaultEffort } : {}),
       };
     });
@@ -54,6 +57,7 @@ export function grokModels(options) {
     recommended: index === 0,
     efforts: Array.isArray(option.efforts) ? lightestFirst(option.efforts) : [...FULL],
     ...(option.defaultEffort ? { defaultEffort: option.defaultEffort } : {}),
+    ...(option.contextWindow > 0 ? { contextWindow: option.contextWindow } : {}),
     ultracode: false,
     fastMode: false,
   }));
