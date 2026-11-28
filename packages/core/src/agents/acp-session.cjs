@@ -224,6 +224,11 @@ class AcpSession {
     const turnId = randomUUID();
     Object.assign(this.state, { turnId, hasText: false, textBreak: false, turnCredits: undefined });
     if (permissionMode) this.permissions.setMode(permissionMode);
+    const refused = this.analysisOnly ? this.config.readOnlyRefusal : this.config.refusePrompt?.(typeof prompt === "string" ? prompt : "");
+    if (refused) {
+      await this.finishTurn([failedWith(refused)]);
+      return { turnId: null, steered: false };
+    }
     try {
       this.starting ??= this.start();
       await this.starting;
@@ -432,7 +437,6 @@ class AcpSession {
   }
 
   inStrictMode() {
-    if (this.config.modes.ask === undefined) return true;
     return this.state[this.config.modeOption ?? "mode"] === this.config.modes.ask;
   }
 

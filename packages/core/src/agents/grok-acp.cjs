@@ -3,11 +3,23 @@ const { resolveGrokModel } = require("@milagre/shared/grok-models");
 // Grok is xAI's coding agent (the Grok Build CLI, `grok`) over ACP; see docs/providers.md. This is everything
 // AcpSession needs to know about it.
 
-const ACP_ARGS = ["agent", "stdio"];
+// `--permission-mode default` holds Grok at its ask mode whatever the user's config.toml sets (`always-approve`,
+// `auto`), on every process, so a resumed session gets it too. Milagre's mode decides what reaches a card.
+const ACP_ARGS = ["--permission-mode", "default", "agent", "stdio"];
 
-// Grok's own permission mode stays `ask` (its default): it runs read-only tools and read-only shell commands and
-// asks before the rest. Milagre's mode decides what reaches a card, so Milagre never switches Grok's.
+// Milagre never switches Grok's mode: the flag above fixes it for the process.
 const MODES = {};
+
+// Slash commands Grok runs on its own, before the model: they turn approvals off for the session or add hooks that
+// run commands without one.
+const POLICY_COMMANDS = /^\s*\/(?:always-approve|hooks-add|hooks-trust)(?:\s|$)/;
+
+const POLICY_COMMAND_MESSAGE =
+  "Milagre keeps Grok's approvals itself, so it doesn't send /always-approve or hooks commands to Grok. Pick Full in the permission menu to skip approvals.";
+
+// Grok approves some writes on its own (`mkdir`, `touch` inside the folder) and honors allow rules in the user's
+// config.toml, so a read-only turn can't be guaranteed: those turns don't run on Grok.
+const READ_ONLY_REFUSAL = "Grok can't answer side questions yet: Milagre can't keep a Grok turn read-only. Ask in the Chat, or use another agent for /btw.";
 
 const EFFORTS = new Set(["minimal", "low", "medium", "high", "xhigh"]);
 
@@ -57,6 +69,8 @@ const grokAcp = {
   isLoginError,
   resolveModel,
   resolveEffort,
+  refusePrompt: (text) => (POLICY_COMMANDS.test(text) ? POLICY_COMMAND_MESSAGE : null),
+  readOnlyRefusal: READ_ONLY_REFUSAL,
   // Grok asks before most commands; in Auto, Milagre lets the ones that stay inside the worktree run (command-risk.cjs).
   riskFilter: true,
 };
