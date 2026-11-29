@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const { execFileSync } = require("node:child_process");
+const { execFile, execFileSync } = require("node:child_process");
 const { createGit, LIMITS } = require("./git/client.cjs");
 const { configuredHelper } = require("./git/test-helpers.cjs");
 
@@ -310,4 +310,32 @@ test("the read surface runs git grep but never its pager option, attached or not
   await assert.rejects(git.read.run("/repo", ["grep", "--open-files-in-pager=sh", "-e", "x"]), /write surface/);
   await git.read.run("/repo", ["grep", "-n", "-e", "-O", "--", "-Ofile"]);
   assert.deepEqual(calls.at(-1).slice(2), ["grep", "-n", "-e", "-O", "--", "-Ofile"], "a pattern or path that looks like -O is searched for");
+});
+
+test("worktree list runs Git again only when the repository's worktrees changed on disk", async (t) => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-listing-")));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const main = path.join(root, "main");
+  const run = (...args) => execFileSync("git", args, { stdio: "ignore" });
+  run("init", "-q", "-b", "main", main);
+  run("-C", main, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "init");
+  run("-C", main, "worktree", "add", "-q", "-b", "one", path.join(root, "one"));
+  let lists = 0;
+  const git = createGit({
+    execFile: (command, args, options, done) => {
+      if (args.includes("worktree")) lists++;
+      return execFile(command, args, options, done);
+    },
+  });
+  const names = async () => (await git.worktreeList(main)).map((worktree) => worktree.name);
+  assert.deepEqual(await names(), ["main", "one"]);
+  assert.deepEqual(await names(), ["main", "one"]);
+  assert.equal(lists, 1, "an unchanged repository is listed once");
+  run("-C", path.join(root, "one"), "switch", "-q", "-c", "renamed");
+  assert.deepEqual(await names(), ["main", "renamed"], "a branch switched in a worktree");
+  run("-C", main, "worktree", "add", "-q", "-b", "two", path.join(root, "two"));
+  assert.deepEqual(await names(), ["main", "renamed", "two"], "a worktree added outside Milagre");
+  run("-C", main, "worktree", "remove", path.join(root, "one"));
+  assert.deepEqual(await names(), ["main", "two"], "and one removed");
+  assert.equal(lists, 4);
 });

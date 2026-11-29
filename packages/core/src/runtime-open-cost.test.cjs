@@ -90,12 +90,12 @@ async function fixture(t) {
   return { project, other, runtime, chatsHome: path.join(dir, "chats") };
 }
 
-test("a switch back to an open Project lists its Worktrees once and reads no diff stats, and still follows git", async (t) => {
+test("a switch back to an open Project runs no Git while its Worktrees are unchanged, and still follows git", async (t) => {
   const { project, other, runtime } = await fixture(t);
-  assert.deepEqual(commands(await gitDuring(() => runtime.invoke("canvas:open-project", [project]))), ["worktree list"]);
-  assert.deepEqual(commands(await gitDuring(() => runtime.invoke("canvas:open-project", [other]))), ["worktree list"]);
-  assert.deepEqual(commands(await gitDuring(() => runtime.invoke("project:read", [project]))), ["worktree list"]);
-  // A Worktree added outside Milagre, and one removed, are matched on the next open, which reads no more than before.
+  assert.deepEqual(commands(await gitDuring(() => runtime.invoke("canvas:open-project", [project]))), []);
+  assert.deepEqual(commands(await gitDuring(() => runtime.invoke("canvas:open-project", [other]))), []);
+  assert.deepEqual(commands(await gitDuring(() => runtime.invoke("project:read", [project]))), []);
+  // A Worktree added outside Milagre, and one removed, change what git keeps on disk, so the next open lists them again.
   git(project, "worktree", "add", "-qb", "added", `${project}-added`);
   git(project, "worktree", "remove", `${project}-feature-0`);
   assert.deepEqual(commands(await gitDuring(() => runtime.invoke("canvas:open-project", [project]))), ["worktree list"]);

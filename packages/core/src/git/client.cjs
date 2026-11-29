@@ -62,6 +62,44 @@ function callbackExec(exec) {
   };
 }
 
+/**
+ * What `git worktree list` reads, as a stamp from the filesystem: the checkout's `.git`, the repository's HEAD and
+ * worktrees folder, and each linked worktree's HEAD and gitdir. Git replaces these files on every add, remove, move
+ * or checkout, so a changed list always changes the stamp. Null when `cwd` isn't a checkout's top folder.
+ */
+async function listingStamp(cwd) {
+  const stamp = (file) =>
+    fs.stat(file, { bigint: true }).then(
+      (stats) => `${stats.ino}:${stats.mtimeNs}:${stats.size}`,
+      () => "-",
+    );
+  const dotGit = path.join(cwd, ".git");
+  const entry = await fs.lstat(dotGit).catch(() => null);
+  let gitDir = dotGit;
+  if (entry?.isFile()) {
+    const pointer = /^gitdir: (.+)$/m.exec(await fs.readFile(dotGit, "utf8").catch(() => ""));
+    if (!pointer) return null;
+    gitDir = path.resolve(cwd, pointer[1].trim());
+  } else if (!entry?.isDirectory()) return null;
+  let common = gitDir;
+  try {
+    common = path.resolve(gitDir, (await fs.readFile(path.join(gitDir, "commondir"), "utf8")).trim());
+  } catch (error) {
+    if (error.code !== "ENOENT") return null;
+  }
+  const names = await fs.readdir(path.join(common, "worktrees")).catch((error) => (error.code === "ENOENT" ? [] : null));
+  if (!names) return null;
+  const files = [
+    dotGit,
+    path.join(common, "HEAD"),
+    path.join(common, "worktrees"),
+    ...names.flatMap((name) => ["HEAD", "gitdir"].map((file) => path.join(common, "worktrees", name, file))),
+  ];
+  return `${gitDir}\0${(await Promise.all(files.map(stamp))).join("|")}`;
+}
+
+const sharedListings = new Map();
+
 function createGit({
   execFile = execute,
   env = process.env,
@@ -195,7 +233,20 @@ function createGit({
       .filter((fields) => fields.length);
   }
 
+  const listings = execFile === execute && env === process.env ? sharedListings : new Map();
   async function worktreeList(cwd) {
+    const stamp = await listingStamp(cwd);
+    if (!stamp) return listWorktrees(cwd);
+    let known = listings.get(cwd);
+    if (known?.stamp !== stamp) {
+      known = { stamp, listed: listWorktrees(cwd) };
+      if (listings.size >= 256) listings.delete(listings.keys().next().value);
+      listings.set(cwd, known);
+      known.listed.catch(() => listings.get(cwd) === known && listings.delete(cwd));
+    }
+    return (await known.listed).map((worktree) => ({ ...worktree }));
+  }
+  async function listWorktrees(cwd) {
     const listed = await Promise.all(
       (await worktreeBlocks(cwd)).map(async (fields) => {
         const folder = fields.find((field) => field.startsWith("worktree "))?.slice(9);
