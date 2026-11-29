@@ -593,14 +593,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@openuidev/lang-core": "^0.3.2",
-    "pele": "1.6.0",
+    "@openuidev/lang-core": "^1.2.0",
+    "pele": "1.13.0",
     "refractor": "^5.0.0",
     "tweetnacl": "1.0.3",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "typescript": "~6.0.3"
+    "typescript": "~7.0.2"
   },
   "peerDependencies": {
     "react": "^19.0.0"
