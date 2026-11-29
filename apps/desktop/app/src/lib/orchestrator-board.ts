@@ -16,6 +16,7 @@ import {
   type BoardPullRequest,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
+import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { startCountdown } from "@milagre/shared/orchestrator-thread";
 import { boardPullRequestMark, type BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { pendingAsk, subchatState, type PendingAsk, type SubchatKind } from "@milagre/shared/subchat-states";
@@ -239,3 +240,16 @@ export function routeReason(task: Pick<OrchestratorTask, "reason" | "computer">,
     .map((part) => part.replace(/\.$/, ""))
     .join(". ")}.`;
 }
+
+export const QUOTE_LIMIT = 200;
+
+/** What a reply quotes of a message: its text, or a brief's summary, on one line. */
+export function replyQuote(message: Pick<OrchestratorMessage, "text" | "brief">): string {
+  const text = (message.text || message.brief?.summary || "").replace(/\s+/g, " ").trim();
+  return text.length > QUOTE_LIMIT ? `${text.slice(0, QUOTE_LIMIT - 1)}…` : text;
+}
+
+export const replyLabel = (message: Pick<OrchestratorMessage, "role">, botName: string) => (message.role === "user" ? "yourself" : botName);
+
+/** Messages you can reply to: what you and the Orchestrator said, not its time and event lines. */
+export const canReplyTo = (message: Pick<OrchestratorMessage, "role">) => message.role !== "event";

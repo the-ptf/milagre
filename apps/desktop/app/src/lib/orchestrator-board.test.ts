@@ -6,8 +6,11 @@ import {
   boardCards,
   boardCounts,
   caretPoint,
+  canReplyTo,
   cardsIn,
   gazeToward,
+  replyLabel,
+  replyQuote,
   routeReason,
   sinceLabel,
   taskChatKey,
@@ -369,4 +372,14 @@ test("a Done card counts down to when the host archives its Chat, as the sidebar
     ],
   );
   assert.equal(boardCards([task("t1")], states, {}, NOW, {}, 0)[0]!.countdown, null, "with Never, nothing counts down");
+});
+
+test("a reply quotes one line of the message, or the brief's summary", () => {
+  const brief = { summary: "Fix the login bug" } as never;
+  assert.equal(replyQuote({ text: "  two\n lines  here ", brief: null }), "two lines here");
+  assert.equal(replyQuote({ text: "", brief }), "Fix the login bug");
+  assert.equal(replyQuote({ text: "x".repeat(300), brief: null }).length, 200);
+  assert.equal(replyLabel({ role: "user" }, "Pele"), "yourself");
+  assert.equal(replyLabel({ role: "bot" }, "Pele"), "Pele");
+  assert.deepEqual([canReplyTo({ role: "user" }), canReplyTo({ role: "bot" }), canReplyTo({ role: "event" })], [true, true, false]);
 });

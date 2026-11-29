@@ -76,10 +76,11 @@ export async function saveOrchestratorSettings(patch: Partial<OrchestratorSettin
   return settings;
 }
 
-export async function sendOrchestratorTask(prompt: string, images: { id: string; name: string; dataUrl: string }[] = []) {
+export async function sendOrchestratorTask(prompt: string, images: { id: string; name: string; dataUrl: string }[] = [], replyTo?: string) {
   const task = await window.milagre.sendToOrchestrator(prompt, {
     permissionMode: getSettings().defaultPermissionMode,
     ...(images.length ? { images } : {}),
+    ...(replyTo ? { replyTo } : {}),
   });
   sentHere.add(task.id);
   withTask(task);
