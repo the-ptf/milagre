@@ -17,12 +17,13 @@ const latestFile = path.join(base, "latest");
 
 const HELP = `verify-milagre: drive a disposable Milagre desktop dev copy over CDP.
 
-  launch [--onboarding] [--show] [--claude-config-dir d] [--codex-home d]
+  launch [--onboarding] [--show] [--claude-config-dir d] [--codex-home d] [--fake-mic f.wav]
                                         Start Vite + Electron + host in a scratch dir. Prints the run id.
                                         --onboarding skips seeding the Project (first-launch flow).
                                         --show puts the window on screen (default: MILAGRE_BACKGROUND=1).
                                         --claude-config-dir / --codex-home pick the provider account the
                                         copy's agents use (default: ~/.claude and ~/.codex).
+                                        --fake-mic <wav> plays the file (repeating) as the microphone and grants it.
   doctor                                Read-only health check of the run. Exit 1 when unfit to drive.
   eval <js>                             Evaluate an expression in the main window; prints JSON.
   wait <js> [--timeout ms]              Poll until the expression is truthy (default 20000 ms).
@@ -357,6 +358,15 @@ async function launch(flags) {
     "--disable-backgrounding-occluded-windows",
     "--disable-renderer-backgrounding",
     "--disable-background-timer-throttling",
+    ...(typeof flags["fake-mic"] === "string"
+      ? [
+          "--use-fake-device-for-media-stream",
+          "--use-fake-ui-for-media-stream",
+          `--use-file-for-fake-audio-capture=${path.resolve(flags["fake-mic"])}`,
+          // The sandboxed audio service can't read the file otherwise.
+          "--disable-features=AudioServiceSandbox",
+        ]
+      : []),
   ];
   state.pids.electron = spawnLogged(electron, args, {
     cwd: flags.onboarding ? onboardingFolder : project,
