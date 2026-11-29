@@ -5,6 +5,7 @@ const { isChannelNotPublished, isNewerRelease } = require("./release-channel.cjs
  * @param {() => any} load
  */
 function deferUpdater(load) {
+  /** @type {any} */
   let updater = null;
   /** @type {((updater: any) => void)[]} */
   const waiting = [];
@@ -217,6 +218,7 @@ const QUIET_CHECKS = 2;
 function createAutoInstall(controller, { activity, inputIdleSeconds }) {
   let quiet = 0;
   let failedVersion = null;
+  /** @type {Promise<boolean> | null} */
   let ticking = null;
   async function step() {
     const state = controller.get();

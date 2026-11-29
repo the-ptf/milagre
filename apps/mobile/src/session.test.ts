@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { mergeRunsReply } from "./runs-reply.ts";
 import type { RunsReply, Snapshot } from "./client.ts";
 

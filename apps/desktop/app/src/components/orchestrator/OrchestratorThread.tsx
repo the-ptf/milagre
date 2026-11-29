@@ -1,34 +1,32 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { pendingMessage, threadRows } from "@milagre/shared/orchestrator-thread";
+import { newlyDone, pendingMessage, threadRows } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
 import type { CardEnv } from "./TaskCards";
-import { ThreadMessage } from "./ThreadMessage";
-import { CheerLine, WorkingLine } from "./WorkingLine";
+import { StartedGroup, ThreadMessage } from "./ThreadMessage";
+import { CheerGroup, WorkingLine, type Cheer } from "./WorkingLine";
 
 const STICK_PX = 80;
 
-type Cheer = { id: string; text: string; after: string | null };
+type Placed = Cheer & { after: string | null };
 
 /** Tasks that reach Done while the page is open, each placed after the message that was last when it finished. */
 function useCheers(cards: readonly TaskCard[], last: string | null) {
-  const seen = useRef<Map<string, TaskCard["column"]> | null>(null);
-  const [cheers, setCheers] = useState<Cheer[]>([]);
+  const seen = useRef<Map<string, string>>(new Map());
+  const [cheers, setCheers] = useState<Placed[]>([]);
   useEffect(() => {
-    const before = seen.current;
-    seen.current = new Map(cards.map((card) => [card.task.id, card.column]));
-    if (!before) return;
-    const finished = cards.filter((card) => card.column === "done" && before.has(card.task.id) && before.get(card.task.id) !== "done");
-    if (!finished.length) return;
+    const look = newlyDone(
+      seen.current,
+      cards.map((card) => ({ id: card.task.id, column: card.column, settled: card.kind !== "chat" || (Boolean(card.session) && card.pullRequestKnown) })),
+    );
+    seen.current = look.seen;
+    if (!look.done.length) return;
+    const finished = cards.filter((card) => look.done.includes(card.task.id));
     setCheers((list) => [
-      ...list.filter((cheer) => !finished.some((card) => card.task.id === cheer.id)),
-      ...finished.map((card) => ({
-        id: card.task.id,
-        text: card.pullRequest === "merged" ? `Merged ${card.task.title}` : `Finished ${card.task.title}`,
-        after: last,
-      })),
+      ...list.filter((cheer) => !look.done.includes(cheer.id)),
+      ...finished.map((card) => ({ id: card.task.id, title: card.task.title, merged: card.pullRequest === "merged", key: card.key, after: last })),
     ]);
   }, [cards, last]);
   return cheers;
@@ -75,8 +73,10 @@ export function OrchestratorThread({
     const timer = window.setTimeout(() => setFlashed(null), 1200);
     return () => window.clearTimeout(timer);
   }, [flashed]);
-  const cheersAfter = (id: string | null) =>
-    cheers.filter((cheer) => cheer.after === id).map((cheer) => <CheerLine key={cheer.id} text={cheer.text} color={color} />);
+  const cheersAfter = (id: string | null) => {
+    const here = cheers.filter((cheer) => cheer.after === id);
+    return here.length ? [<CheerGroup key={`cheers-${id ?? "start"}`} cheers={here} color={color} onOpen={onOpen} />] : [];
+  };
 
   useLayoutEffect(() => {
     const node = scroller.current;
@@ -102,6 +102,7 @@ export function OrchestratorThread({
                 {row.label}
               </p>
             );
+          if (row.type === "started") return <StartedGroup key={row.key} messages={row.messages} cards={byTask} env={env} />;
           const { message } = row;
           const before = rows[index - 1];
           return [

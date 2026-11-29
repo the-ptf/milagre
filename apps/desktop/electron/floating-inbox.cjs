@@ -1,15 +1,20 @@
 const fs = require("node:fs");
 const clamp = (value, min, max) => Math.min(Math.max(min, max), Math.max(min, value));
 function createFloatingInbox({ BrowserWindow, screen, preload, load, positionFile }) {
+  /** @type {any} */
   let dock = null;
+  /** @type {any} */
   let inbox = null;
+  /** @type {any} */
   let preview = null;
   let previewReady = false;
+  /** @type {{ key: string, y: number } | null} */
   let hover = null;
   let hoverTimer;
   let springTimer;
   let inboxResizeTimer;
   let dockMorphTimer;
+  /** @type {any} */
   let drag = null;
   const settleSpring = () => {
     clearInterval(springTimer);
@@ -17,6 +22,7 @@ function createFloatingInbox({ BrowserWindow, screen, preload, load, positionFil
     if (!drag && dock && !dock.isDestroyed()) dock.setAlwaysOnTop(true, "floating");
   };
   const overlays = new Map();
+  /** @type {{ displayId: number, edge: string } | null} */
   let position = null;
   const edges = ["left", "right", "bottom"];
   const nearest = (x, y, area) => {
@@ -35,6 +41,7 @@ function createFloatingInbox({ BrowserWindow, screen, preload, load, positionFil
   let inboxHeight = 540;
   let expanded = false;
   let dockExpanded = false;
+  /** @type {string | null} */
   let selectedKey = null;
   const display = () => screen.getAllDisplays().find((item) => item.id === position?.displayId) || screen.getPrimaryDisplay();
   const edge = () => position?.edge || "right";

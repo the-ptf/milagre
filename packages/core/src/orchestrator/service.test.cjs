@@ -24,6 +24,7 @@ function setup(t, { reply = null, enabled = true, remote = undefined, extraPorts
   let nextSession = 7;
   const ports = {
     images: createTaskImages({ dir: path.join(dir, "orchestrator-images") }),
+    messageImages: createTaskImages({ dir: path.join(dir, "orchestrator-message-images") }),
     projects: async () => PROJECTS,
     selectedAccount: () => "default",
     accountUsage: async () => [
@@ -155,6 +156,35 @@ test("images sent with a task wait on disk through Pick a Project and reach the 
   assert.equal(calls.sent[0].body, "Look at the attached images.");
   restarted.dismiss(task.id);
   assert.equal(ports.images.load(task.id), null, "dismissing drops the task's images");
+});
+
+test("a router that sees images gets the photos, and the message keeps them after its task is gone", async (t) => {
+  const requests = [];
+  const call = async (request) => {
+    requests.push(request);
+    return JSON.stringify({ intent: "chat", reply: "That's a timeout opening a Chat." });
+  };
+  call.seesImages = true;
+  const { orchestrator, store, ports } = setup(t, { extraPorts: { routerCall: () => call } });
+  const image = { id: "a", name: "Screen.png", dataUrl: PNG };
+  const task = await orchestrator.send("what is this?", { images: [image] });
+  await settled(orchestrator, task.id);
+  assert.deepEqual(requests[0].images, [image]);
+  assert.match(requests[0].prompt, /attached this photo/);
+  const sent = store.read().messages.find((message) => message.role === "user");
+  assert.equal(store.task(task.id), null, "a chat answer drops the task");
+  assert.deepEqual(orchestrator.messageImages(sent.id), [image]);
+  assert.equal(ports.images.load(task.id), null);
+
+  const blind = async (request) => {
+    requests.push(request);
+    return null;
+  };
+  const other = setup(t, { extraPorts: { routerCall: () => blind } });
+  const second = await other.orchestrator.send("look", { images: [image] });
+  await settled(other.orchestrator, second.id);
+  assert.equal(requests[1].images, undefined, "a router that can't see images isn't sent them");
+  assert.match(requests[1].prompt, /You can't see them/);
 });
 
 test("a bad or excess image fails the send before a task is made", async (t) => {

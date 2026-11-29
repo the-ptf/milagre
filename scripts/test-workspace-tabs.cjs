@@ -129,7 +129,7 @@ async function browserChecks() {
     );
   try {
     await window.loadURL(process.argv[2]);
-    await waitFor(`document.querySelector("[data-workspace-tabs]")`);
+    await waitFor(`!!document.querySelector("[data-workspace-tabs]")`);
     await expectTabs(["chat:3*"], "the open Chat gets a tab");
     assert.deepEqual(
       await evaluate(
@@ -145,7 +145,7 @@ async function browserChecks() {
         tab.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: box.left + 8, clientY: box.top + box.height / 2 }));
       })()`,
     );
-    await waitFor(`document.querySelector("[data-menu-row]")`);
+    await waitFor(`!!document.querySelector("[data-menu-row]")`);
     assert.equal(
       await evaluate(`(() => {
         let menu = document.querySelector("[data-menu-row]");
@@ -194,7 +194,7 @@ async function browserChecks() {
     await evaluate(
       `document.querySelector('[data-workspace-tab="chat:1"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
     );
-    await waitFor(`document.querySelector("[data-chat-close]")`);
+    await waitFor(`!!document.querySelector("[data-chat-close]")`);
     assert.match(await evaluate(`document.querySelector("[data-chat-close]").textContent`), /Close the main Chat\?/);
     await screenshot("main-chat-close");
     await evaluate(`[...document.querySelectorAll("[data-chat-close] button")].find((button) => button.textContent === "Cancel").click()`);
@@ -203,7 +203,7 @@ async function browserChecks() {
     await evaluate(
       `document.querySelector('[data-workspace-tab="chat:1"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
     );
-    await waitFor(`document.querySelector("[data-chat-close]")`);
+    await waitFor(`!!document.querySelector("[data-chat-close]")`);
     await evaluate(`[...document.querySelectorAll("[data-chat-close] button")].find((button) => button.textContent === "Close tab").click()`);
     await expectTabs(["chat:3*"], "closing the tab in front brings its neighbour forward");
     assert.equal(await evaluate(`window.opened.at(-1)`), 3);
@@ -258,7 +258,7 @@ async function browserChecks() {
     await pointer('[data-workspace-tab="chat:3"]', "pointerdown");
     await pointer("window", "pointerup", 0);
     await evaluate(`window.addChat(5)`);
-    await waitFor(`document.querySelector('[data-workspace-tab="chat:5"]')`);
+    await waitFor(`!!document.querySelector('[data-workspace-tab="chat:5"]')`);
     assert.equal((await tabs()).at(-1), "chat:5", "a Chat that lives only as a tab gets one, behind the one in front");
     await closeButton("chat:5");
     await waitFor(`window.patched.some(([id, patch]) => id === 5 && patch.done === true)`);
@@ -266,11 +266,11 @@ async function browserChecks() {
     await evaluate(`window.patch(5, { done_at: 1 })`);
     await waitFor(`!document.querySelector('[data-workspace-tab="chat:5"]')`);
     await evaluate(`window.patch(5, { done_at: undefined })`);
-    await waitFor(`document.querySelector('[data-workspace-tab="chat:5"]')`);
+    await waitFor(`!!document.querySelector('[data-workspace-tab="chat:5"]')`);
     await evaluate(`window.addChat(6, { mark: "running" })`);
-    await waitFor(`document.querySelector('[data-workspace-tab="chat:6"]')`);
+    await waitFor(`!!document.querySelector('[data-workspace-tab="chat:6"]')`);
     await closeButton("chat:6");
-    await waitFor(`document.querySelector("[data-chat-close]")`);
+    await waitFor(`!!document.querySelector("[data-chat-close]")`);
     assert.match(await evaluate(`document.querySelector("[data-chat-close]").textContent`), /Close a running Chat\?/);
     await evaluate(`[...document.querySelectorAll("[data-chat-close] button")].find((button) => button.textContent === "Close tab").click()`);
     await waitFor(`window.patched.some(([id, patch]) => id === 6 && patch.done === true)`);
@@ -279,7 +279,7 @@ async function browserChecks() {
     await waitFor(`!document.querySelector('[data-workspace-tab="chat:5"]') && !document.querySelector('[data-workspace-tab="chat:6"]')`);
 
     await evaluate(`document.querySelector("[data-workspace-tab-add]").click()`);
-    await waitFor(`document.querySelector("[data-new-tab-page]")`);
+    await waitFor(`!!document.querySelector("[data-new-tab-page]")`);
     assert.match((await tabs()).find((tab) => tab.endsWith("*")) ?? "", /^new:/, "+ opens a New tab in front");
     assert.equal(await evaluate(`document.querySelector("[data-stage]").dataset.stage`), "new:null", "the New tab fills the workspace");
     assert.deepEqual(
@@ -300,7 +300,7 @@ async function browserChecks() {
     assert.equal((await tabs())[blankAt], "diff*", "a pick takes the New tab's place");
     await closeButton("diff");
     await evaluate(`document.querySelector("[data-workspace-tab-add]").click()`);
-    await waitFor(`document.querySelector('[data-new-tab-launch="canvas"]')`);
+    await waitFor(`!!document.querySelector('[data-new-tab-launch="canvas"]')`);
     assert.match(await evaluate(`document.querySelector('[data-new-tab-launch="canvas"]').textContent`), /Paradise.*2 designs/);
     const canvasAt = (await tabs()).findIndex((tab) => tab.startsWith("new:"));
     await evaluate(`document.querySelector('[data-new-tab-launch="canvas"]').click()`);
@@ -308,7 +308,7 @@ async function browserChecks() {
     assert.equal((await tabs())[canvasAt], "designs:3:canvas*", "Paradise takes the New tab's place and opens the canvas");
     await closeButton("designs:3:canvas");
     await evaluate(`document.querySelector("[data-workspace-tab-add]").click()`);
-    await waitFor(`document.querySelector('[data-new-tab-launch="chat"]')`);
+    await waitFor(`!!document.querySelector('[data-new-tab-launch="chat"]')`);
     const drafts = await evaluate(`window.newChats`);
     await evaluate(`document.querySelector('[data-new-tab-launch="chat"]').click()`);
     await waitFor(`window.newChats === ${drafts + 1}`);

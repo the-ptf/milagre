@@ -58,6 +58,7 @@ const ALLOWED: Record<string, string[]> = {
     "startOrchestratorTask",
     "cancelOrchestratorTask",
     "messageOrchestratorTask",
+    "readOrchestratorMessageImages",
     "showOrchestratorTaskInSidebar",
     "importOrchestratorMemory",
     "saveOrchestratorMemory",

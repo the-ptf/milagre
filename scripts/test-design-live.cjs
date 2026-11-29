@@ -233,7 +233,7 @@ async function browserChecks() {
   }
   async function waitFor(source, attempts = 240) {
     for (let attempt = 0; attempt < attempts; attempt++) {
-      if (await evaluate(source)) return;
+      if (await evaluate(`Promise.resolve((${source})).then(Boolean)`)) return;
       await delay(25);
     }
     throw new Error(`Timed out: ${source}`);

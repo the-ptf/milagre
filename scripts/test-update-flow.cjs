@@ -134,7 +134,7 @@ async function browserChecks() {
     await evaluate("document.documentElement.classList.add('dark'); document.querySelector('[aria-label=\"Dismiss update\"]').click()");
     await waitFor("!document.querySelector('[role=dialog]')");
     assert.equal(await evaluate("!!document.querySelector('[data-update-notice]')"), false);
-    assert.ok(await evaluate(`document.querySelector('[data-update-settings] [aria-label="Update available"]')`));
+    assert.ok(await evaluate(`!!document.querySelector('[data-update-settings] [aria-label="Update available"]')`));
     assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Settings");
     // Repeated download events must not undo dismissal.
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100 })");
@@ -235,7 +235,7 @@ async function browserChecks() {
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Space" });
     window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Space" });
     await waitFor("!document.querySelector('[data-update-notice]')");
-    assert.ok(await evaluate(`document.querySelector('[data-update-settings] [aria-label="Update available"]')`));
+    assert.ok(await evaluate(`!!document.querySelector('[data-update-settings] [aria-label="Update available"]')`));
     assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Settings");
     await evaluate("window.__showSidebar()");
     await waitFor(`!!document.querySelector('aside [data-update-settings] [aria-label="Update available"]')`);

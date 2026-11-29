@@ -135,6 +135,17 @@ const lineCount = (text) => {
   return count;
 };
 
+function savedShell(settingsFile) {
+  if (!settingsFile) return null;
+  try {
+    const saved = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
+    return typeof saved?.shell === "string" ? saved.shell : null;
+  } catch (error) {
+    if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
+    return null;
+  }
+}
+
 function createTerminals(options = {}) {
   const {
     resolveChat,
@@ -146,6 +157,7 @@ function createTerminals(options = {}) {
     onChange = () => {},
     onShellsChanged = () => {},
     onPreferencesChanged = () => {},
+    onOutput = () => {},
     maxBufferChars = MAX_BUFFER_CHARS,
     maxBufferLines = MAX_BUFFER_LINES,
     readWaitMs = READ_WAIT_MS,
@@ -155,15 +167,7 @@ function createTerminals(options = {}) {
     now = Date.now,
   } = options;
   if (typeof resolveChat !== "function") throw new Error("Terminals need a way to resolve a Chat's Worktrees.");
-  let selectedShell = null;
-  if (settingsFile) {
-    try {
-      const saved = JSON.parse(fs.readFileSync(settingsFile, "utf8"));
-      if (typeof saved?.shell === "string") selectedShell = saved.shell;
-    } catch (error) {
-      if (error.code !== "ENOENT" && !(error instanceof SyntaxError)) throw error;
-    }
-  }
+  let selectedShell = savedShell(settingsFile);
   const terminals = new Map();
   let closed = false;
   let titleTimer = null;
@@ -224,6 +228,7 @@ function createTerminals(options = {}) {
   }
   function append(terminal, text) {
     if (!text) return;
+    onOutput();
     terminal.chunks.push({ start: terminal.end, text, lines: lineCount(text) });
     terminal.end += text.length;
     terminal.chars += text.length;

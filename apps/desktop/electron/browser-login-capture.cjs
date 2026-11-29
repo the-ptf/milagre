@@ -75,6 +75,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
   const held = new Map();
   const seen = new Set();
   const file = path.join(dataDir, "browser-save-login-never.json");
+  /** @type {Set<string> | null} */
   let never = null;
   const page = (contentsId) => {
     if (!pages.has(contentsId))
@@ -257,6 +258,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       const { origin, username, password } = /** @type {any} */ (candidate ?? {});
       if (typeof origin !== "string" || typeof username !== "string" || typeof password !== "string") return null;
       if (!password || password.length > 1000 || username.length > 500 || !savableOrigin(origin)) return null;
+      /** @type {string | null} */
       let pageOrigin = null;
       try {
         pageOrigin = new URL(sender.getURL()).origin;
@@ -300,7 +302,10 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       if (!entry) return { never: false };
       const sites = await readNever();
       sites.add(entry.origin);
-      while (sites.size > MAX_NEVER) sites.delete(sites.values().next().value);
+      for (const site of sites) {
+        if (sites.size <= MAX_NEVER) break;
+        sites.delete(site);
+      }
       await fs.mkdir(dataDir, { recursive: true });
       await fs.writeFile(file, JSON.stringify([...sites]), { mode: 0o600 });
       return { never: true };

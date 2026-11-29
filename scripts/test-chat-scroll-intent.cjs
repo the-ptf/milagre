@@ -267,7 +267,7 @@ async function browserChecks() {
     );
     await delay(100);
     assert.equal(await evaluate("window.atEnd"), false, "A parked transcript does not report reaching its end");
-    await evaluate("window.parkedIn.appendChild(window.parked)");
+    await evaluate("void window.parkedIn.appendChild(window.parked)");
     await wheel(await position(), 10000);
     await waitFor("window.atEnd === true");
     console.log("PASS: a parked transcript keeps out of the composer's at-end state");

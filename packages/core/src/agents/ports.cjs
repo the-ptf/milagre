@@ -3,6 +3,8 @@ const { killWindowsTree } = require("./process-tree.cjs");
 const { execFile } = require("node:child_process");
 
 const POLL_MS = 3000;
+const ACTIVE_WINDOW_MS = 30_000;
+const TURN_ENDS = new Set(["turn-completed", "turn-failed", "turn-cancelled"]);
 const SHELLS = new Set(["sh", "bash", "zsh", "fish", "dash", "ksh", "sandbox-exec"]);
 const WINDOWS_SHELLS = new Set(["cmd.exe", "powershell.exe", "pwsh.exe", "sh.exe", "bash.exe", "zsh.exe", "fish.exe", "dash.exe", "ksh.exe"]);
 
@@ -189,8 +191,11 @@ class PortWatcher {
     graceMs = 2000,
     now = Date.now,
     lsofMaxAgeMs = LSOF_MAX_AGE_MS,
+    activeWindowMs = ACTIVE_WINDOW_MS,
   }) {
-    Object.assign(this, { platform, stopWindowsTree, roots, publish, pollMs, idlePollMs, isRunning, exec, kill, graceMs, now, lsofMaxAgeMs });
+    Object.assign(this, { platform, stopWindowsTree, roots, publish, pollMs, idlePollMs, isRunning, exec, kill, graceMs, now, lsofMaxAgeMs, activeWindowMs });
+    this.activeAt = -Infinity;
+    this.steps = new Map();
     this.listeners = { key: null, at: -Infinity, rows: [], tasks: new Map() };
     this.groups = new Map();
     this.processes = new Map();
@@ -210,6 +215,33 @@ class PortWatcher {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.poll(), 0);
     this.timer.unref?.();
+  }
+
+  /** Processes start from tool steps and Terminal commands, so polls are frequent only while one runs or just ran. */
+  observe(chatId, event) {
+    if (event?.type === "step-started" && event.step?.kind === "thinking") return;
+    const wasActive = this.active();
+    if (event?.type === "step-started" && event.step?.id) {
+      if (!this.steps.has(chatId)) this.steps.set(chatId, new Set());
+      this.steps.get(chatId).add(event.step.id);
+    } else if (event?.type === "step-completed") {
+      if (!this.steps.get(chatId)?.has(event.id)) return;
+      this.steps.get(chatId).delete(event.id);
+      if (!this.steps.get(chatId)?.size) this.steps.delete(chatId);
+    } else if (TURN_ENDS.has(event?.type)) this.steps.delete(chatId);
+    if (event?.type === "step-started" || event?.type === "step-completed" || event?.type === "turn-started") this.touch(wasActive);
+  }
+
+  touch(wasActive = this.active()) {
+    this.activeAt = this.now();
+    if (wasActive || this.closed || this.polling || !this.timer) return;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.poll(), this.pollMs);
+    this.timer.unref?.();
+  }
+
+  active() {
+    return this.isRunning() || this.steps.size > 0 || this.now() - this.activeAt < this.activeWindowMs;
   }
 
   close() {
@@ -304,7 +336,7 @@ class PortWatcher {
   async read(fresh) {
     const roots = this.roots();
     if (roots.size || this.groups.size) {
-      const processes = parsePs(await this.exec("ps", ["-axo", "pid=,ppid=,pgid=,comm="]));
+      const processes = parsePs(await this.exec("ps", ["-axo", "pid=,ppid=,pgid=,ucomm="]));
       if (this.platform === "win32") {
         const stillRunning = this.roots();
         for (const [chatId, root] of roots) if (stillRunning.get(chatId)?.pid !== root.pid) roots.delete(chatId);
@@ -323,7 +355,7 @@ class PortWatcher {
       this.set(chatPorts(listeners, byChat, (pid) => tasks.get(pid) ?? tasks.get(this.processes.get(pid)?.pgid)));
     } else this.set({});
     if (!this.closed && (this.roots().size || this.groups.size)) {
-      this.timer = setTimeout(() => void this.poll(), this.isRunning() ? this.pollMs : this.idlePollMs);
+      this.timer = setTimeout(() => void this.poll(), this.active() ? this.pollMs : this.idlePollMs);
       this.timer.unref?.();
     }
   }

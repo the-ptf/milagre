@@ -54,6 +54,7 @@ import { useChatsGroup } from "../lib/project-copies";
 import type { ArchiveMode, ArchivePlan } from "@milagre/shared/archive";
 import { groupByOrigin } from "@milagre/shared/project-origin";
 import { preferredCopy, rememberProjectComputer } from "../lib/project-copies";
+import { UndoToasts } from "./UndoToasts";
 import { SidebarLinksProvider, type LinkScopeChats } from "./sidebar/SidebarLinks";
 import { updateSettings, useSettings } from "../lib/settings";
 import { useChatPins } from "../lib/chat-pins";
@@ -77,7 +78,6 @@ import { ScopeRail, type RailScope } from "./sidebar/ScopeRail";
 import { bridgeFor, isRemoteKey } from "../lib/computer-bridge";
 import { DoneSection, type DoneEntry } from "./sidebar/DoneSection";
 import { SnoozedSection, type SnoozedEntry } from "./sidebar/SnoozedSection";
-import { SidebarToast } from "./sidebar/SidebarToast";
 import { useDoneSettings } from "../lib/done-settings";
 import { settleDonePending, useDonePending, withDonePending } from "../lib/done-pending";
 import { inSnoozed, settleSnoozePending, useSnoozePending, withSnoozePending } from "../lib/snooze-pending";
@@ -1329,7 +1329,7 @@ export default memo(function SidebarNav({
 
           <DoneSection entries={doneEntries} retentionHours={doneSettings.retentionHours} collapsed={collapsed} />
 
-          <SidebarToast collapsed={collapsed} />
+          <UndoToasts />
 
           {usage && <div className={`mt-1 pt-0.5 ${collapsed ? "mx-auto w-8" : "mx-2 w-[calc(100%-16px)]"}`}>{usage}</div>}
 

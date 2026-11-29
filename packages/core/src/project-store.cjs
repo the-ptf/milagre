@@ -113,11 +113,12 @@ async function saveProjectState(projectPath, state, { sweepMinAgeMs = SWEEP_MIN_
     stateBytes: Buffer.byteLength(contents),
   };
 }
-async function readProjectState(projectPath, { unloadSubagents = false } = {}) {
+/** `skipChats(sessions)`: the Chats whose messages stay on disk; the caller marks them unloaded. */
+async function readProjectState(projectPath, { unloadSubagents = false, skipChats } = {}) {
   const raw = withoutSuggestions(JSON.parse(await fs.readFile(stateFile(projectPath), "utf8")));
   resetStore(projectPath);
   if (isMarker(raw.messages)) {
-    const rows = await readRows(projectPath);
+    const rows = await readRows(projectPath, { except: skipChats?.(raw.sessions ?? {}) });
     if (!rows) throw new Error(`This Project's messages are kept in ${path.join(projectPath, ".milagre", "chats.db")}, which is missing.`);
     raw.messages = rows.map((row) => row.message);
     setSavedRows(projectPath, new Map(rows.map((row) => [row.message.id, row])));
