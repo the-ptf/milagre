@@ -20,10 +20,10 @@
   "include": [
     "electron/main.cjs",
     "electron/preload.cjs",
-    "electron/computers.cjs",
-    "electron/computers-ipc.cjs",
-    "electron/computer-routing.cjs",
-    "electron/computer-cache.cjs",
-    "electron/own-host.cjs"
+    "../daemon/src/computers.cjs",
+    "../daemon/src/computers-ipc.cjs",
+    "../daemon/src/computer-routing.cjs",
+    "../daemon/src/computer-cache.cjs",
+    "../daemon/src/own-host.cjs"
   ]
 }
