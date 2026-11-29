@@ -17,8 +17,8 @@ test("nothing is settled until a pause seals a segment", async () => {
   await stream.idle();
   assert.deepEqual(partials.at(-1), { text: "um dois", settled: 0 }, "a segment still open can be rewritten whole");
 
-  // A pause longer than the 700 ms gap seals the first segment; the next speech opens a second one.
-  stream.append(silence(1));
+  // A pause longer than the 2 s gap seals the first segment; the next speech opens a second one.
+  stream.append(silence(2.5));
   answer = "um dois três";
   stream.append(speech(1));
   await stream.idle();
@@ -37,7 +37,7 @@ test("a sealed segment settles as soon as its own text comes back", async () => 
     onPartial: (text, settled) => partials.push({ text, settled }),
   });
   stream.append(speech(0.4));
-  stream.append(silence(1));
+  stream.append(silence(2.5));
   await stream.idle();
   assert.deepEqual(partials, [{ text: "palavra", settled: "palavra".length }], "a pause closed it, so nothing is provisional");
   assert.equal(await stream.finish(), "palavra");
