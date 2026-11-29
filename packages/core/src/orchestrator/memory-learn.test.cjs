@@ -64,3 +64,16 @@ test("a task's agent gets what the owner said about its Project and about all wo
   assert.doesNotMatch(block, /Supabase|Ignore this one|CLAUDE\.md/);
   assert.equal(memoryForTask(notes.slice(2, 3), "/code/lanuq"), "");
 });
+
+test("an update that only removes a negation reverses the note instead of being thrown away", async () => {
+  const notes = [{ id: "n", text: "You never open draft PRs", group: "work", source: "Conversation", enabled: true, createdAt: 1 }];
+  const call = async () => JSON.stringify({ add: [], update: [{ id: "n", text: "You open draft PRs" }], forget: [] });
+  const changes = await learnFrom({ call, message: "you can open draft PRs now", notes });
+  assert.deepEqual(changes?.update, [{ id: "n", text: "You open draft PRs" }]);
+});
+
+test("an update that changes nothing but word order or case is still ignored", async () => {
+  const notes = [{ id: "n", text: "You prefer small PRs", group: "work", source: "Conversation", enabled: true, createdAt: 1 }];
+  const call = async () => JSON.stringify({ add: [], update: [{ id: "n", text: "you prefer SMALL prs" }], forget: [] });
+  assert.equal(await learnFrom({ call, message: "small PRs please", notes }), null);
+});
