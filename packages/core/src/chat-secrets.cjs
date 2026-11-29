@@ -43,10 +43,21 @@ function createChatSecrets({ directory, send, active, saveAs = null, onValue = n
       timers.get(file).unref();
     }
   }
-  // Expiry survives crashes/restarts without storing a second copy or reading any secret.
+  // A one-off value still on disk after a restart must stay redacted for the rest of its lifetime.
+  function restore(file) {
+    try {
+      assertPrivate(file);
+      const value = fs.readFileSync(file, "utf8");
+      if (value) onValue?.(value);
+    } catch {}
+  }
+  // Expiry survives crashes/restarts.
   for (const name of fs.readdirSync(directory)) {
     const match = /^(\d+)-[a-f0-9-]+\.secret$/.exec(name);
-    if (match) expire(path.join(directory, name), Number(match[1]));
+    if (!match) continue;
+    const file = path.join(directory, name);
+    expire(file, Number(match[1]));
+    if (Number(match[1]) > now()) restore(file);
   }
 
   function claim(id) {
