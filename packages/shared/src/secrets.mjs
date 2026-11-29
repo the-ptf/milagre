@@ -83,7 +83,7 @@ export function secretReaches(secret, { origin, unattended = false }) {
   return Boolean(origin) && Array.isArray(secret.projects) && secret.projects.includes(origin);
 }
 
-/** KEY=value lines of a .env file. Comments, blanks and `export ` are skipped; quotes are removed; double quotes keep \n. */
+/** KEY=value lines of a .env file. Comments, blanks and `export ` are skipped; quotes are removed; double quotes read \\, \n and \" in one pass. */
 export function parseDotenv(text) {
   const entries = [];
   for (const raw of String(text).split(/\r?\n/)) {
@@ -95,7 +95,7 @@ export function parseDotenv(text) {
     const quote = value[0];
     if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote)) {
       value = value.slice(1, -1);
-      if (quote === '"') value = value.replace(/\\n/g, "\n").replace(/\\"/g, '"');
+      if (quote === '"') value = value.replace(/\\([\\n"])/g, (_, char) => (char === "n" ? "\n" : char));
     } else value = value.replace(/\s+#.*$/, "");
     entries.push({ name: match[1], value });
   }

@@ -50,6 +50,16 @@ test(".env files: comments, export, quotes and inline comments", () => {
   ]);
 });
 
+test(".env double quotes: a backslash before n escapes are read left to right", () => {
+  const text = ['WIN="C:\\\\new\\\\temp"', 'ESC="a\\\\nb"', 'Q="say \\"hi\\""', 'NL="x\\ny"'].join("\n");
+  assert.deepEqual(parseDotenv(text), [
+    { name: "WIN", value: "C:\\new\\temp" },
+    { name: "ESC", value: "a\\nb" },
+    { name: "Q", value: 'say "hi"' },
+    { name: "NL", value: "x\ny" },
+  ]);
+});
+
 test("redaction replaces values, file lines and base64 forms, longest first", () => {
   const redact = secretRedactor([
     { name: "TOKEN", value: "supersecret-123" },
