@@ -22,7 +22,7 @@ const SPRING = { duration: duration.slow, dampingRatio: 0.9, overshootClamping: 
 const REPLY_ACTIONS = [{ name: "reply", label: "Reply" }];
 
 /** What a reply quotes: the message's words, else its brief's title or summary. */
-export function quotedText(message: OrchestratorMessage) {
+function quotedText(message: OrchestratorMessage) {
   return (message.text || message.brief?.title || message.brief?.summary || "").replace(/\s+/g, " ").trim().slice(0, 200);
 }
 

@@ -241,7 +241,7 @@ export function routeReason(task: Pick<OrchestratorTask, "reason" | "computer">,
     .join(". ")}.`;
 }
 
-export const QUOTE_LIMIT = 200;
+const QUOTE_LIMIT = 200;
 
 /** What a reply quotes of a message: its text, or a brief's summary, on one line. */
 export function replyQuote(message: Pick<OrchestratorMessage, "text" | "brief">): string {

@@ -42,7 +42,7 @@ const confirmedSnapshot = (value: OrchestratorSnapshot): OrchestratorSnapshot =>
   messages: Array.isArray(value.messages) ? value.messages : [],
 });
 
-export type ReplyTarget = { id: string; text: string };
+type ReplyTarget = { id: string; text: string };
 export type SendOptions = {
   permissionMode?: "ask" | "auto" | "full";
   images?: { id: string; name: string; dataUrl: string }[];
