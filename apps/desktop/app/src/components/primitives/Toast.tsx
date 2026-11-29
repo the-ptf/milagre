@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { IconSvgElement } from "@hugeicons/react";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import type { ToastTone } from "@milagre/shared/undo-history";
 import { Icon } from "./Icon";
 
-export type ToastAction = {
+type ToastAction = {
   label: string;
   onClick: () => void;
   shortcut?: string;
@@ -37,26 +37,6 @@ export function useToastTimer(ms: number, paused: boolean, onEnd: () => void) {
       left.current = Math.max(0, left.current - (Date.now() - started));
     };
   }, [paused]);
-}
-
-/** Keeps the last value on screen for the exit animation after it goes away. */
-export function useToastPresence<T>(value: T | null) {
-  const [shown, setShown] = useState(value);
-  const [leaving, setLeaving] = useState(false);
-  useEffect(() => {
-    if (value) {
-      setShown(value);
-      setLeaving(false);
-      return;
-    }
-    setLeaving(true);
-    const timer = window.setTimeout(() => {
-      setShown(null);
-      setLeaving(false);
-    }, TOAST_EXIT_MS);
-    return () => window.clearTimeout(timer);
-  }, [value]);
-  return { shown: value ?? shown, leaving: !value && leaving };
 }
 
 function ToastMark({ tone, icon, mark }: Pick<ToastContent, "tone" | "icon" | "mark">) {

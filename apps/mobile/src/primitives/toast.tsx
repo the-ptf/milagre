@@ -10,7 +10,7 @@ import { lineHeight, radius, space, type } from "../design-tokens";
 import { pressStyle } from "./press-style";
 import { useTheme } from "../theme";
 
-export type ToastAction = { label: string; onPress: () => void };
+type ToastAction = { label: string; onPress: () => void };
 
 export type ToastPillProps = {
   text: ReactNode;
