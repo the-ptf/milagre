@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { createEmail } = require("./index.cjs");
-const { createImapReader, transport } = require("./imap.cjs");
+const { createImapReader, transport, MAX_SOURCE_BYTES } = require("./imap.cjs");
 const { createEmailTools } = require("./tools.cjs");
 const { createEmailConnector } = require("../connectors/email.cjs");
 const { createConnectorStore } = require("../connectors/store.cjs");
@@ -180,7 +180,7 @@ test("the IMAP reader opens folders read-only, includes junk, and keeps only mes
       return messages[current].filter((item) => uids.has(item.uid));
     }
     async fetchOne(uid, query) {
-      assert.equal(query.source, true);
+      assert.deepEqual(query.source, { start: 0, maxLength: MAX_SOURCE_BYTES });
       fetchedOne.push([current, uid]);
       return { source: Buffer.from(`${current}:${uid}`) };
     }

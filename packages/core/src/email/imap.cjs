@@ -1,5 +1,6 @@
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SCAN_LIMIT = 50;
+const MAX_SOURCE_BYTES = 256 * 1024;
 
 class EmailError extends Error {
   constructor(message, code) {
@@ -94,7 +95,7 @@ function createImapReader({ ImapFlow, simpleParser, timeoutMs = 20_000 } = {}) {
             await client.mailboxOpen(hit.folder.path, { readOnly: true });
             open = hit.folder.path;
           }
-          const fetched = await client.fetchOne(String(hit.uid), { uid: true, source: true }, { uid: true });
+          const fetched = await client.fetchOne(String(hit.uid), { uid: true, source: { start: 0, maxLength: MAX_SOURCE_BYTES } }, { uid: true });
           if (!fetched?.source) continue;
           const parsed = await parse(fetched.source);
           messages.push({
@@ -112,4 +113,4 @@ function createImapReader({ ImapFlow, simpleParser, timeoutMs = 20_000 } = {}) {
   };
 }
 
-module.exports = { createImapReader, EmailError, transport };
+module.exports = { createImapReader, EmailError, transport, MAX_SOURCE_BYTES };
