@@ -1,6 +1,6 @@
 import { type ReactNode } from "react";
 import { CloudOffIcon, ComputerIcon, LaptopIcon } from "@hugeicons/core-free-icons";
-import { type ArchivePlan } from "@/lib/archive";
+import { type ArchivePlan } from "@milagre/shared/archive";
 import { HugeIconData } from "./ChatMarks";
 import type { RowComputer } from "./ChatRow";
 

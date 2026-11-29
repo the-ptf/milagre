@@ -127,4 +127,4 @@ async function idleWorktrees({
   return checked.filter(Boolean).toSorted((a, b) => a.lastAt - b.lastAt);
 }
 
-module.exports = { DAY, MIN_IDLE_DAYS, worktreeCandidates, idleWorktrees, eachLimited, assertIdleWorktree };
+module.exports = { DAY, MIN_IDLE_DAYS, idleWorktrees, eachLimited, assertIdleWorktree };

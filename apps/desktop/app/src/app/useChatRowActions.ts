@@ -5,7 +5,7 @@ import { LINK_PR_HINT } from "@milagre/shared/linear";
 import type { SessionPatch } from "@milagre/shared/project-edits";
 import type { ChatRowActions } from "../components/sidebar/ChatRow";
 import { chatKey } from "../lib/agent-runs";
-import { isMilagreWorktree, undoDelete, worktreeShared, type ArchiveMode, type ArchivePlan } from "../lib/archive";
+import { isMilagreWorktree, undoDelete, worktreeShared, type ArchiveMode, type ArchivePlan } from "@milagre/shared/archive";
 import { reportChatAction } from "../lib/chat-action";
 import { pinChat } from "../lib/chat-pins";
 import { bridgeForKey, isRemoteKey } from "../lib/computer-bridge";

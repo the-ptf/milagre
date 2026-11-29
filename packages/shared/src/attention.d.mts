@@ -33,8 +33,6 @@ export function chatsNeedingAttention(
   hidden?: ReadonlySet<string>,
   hiddenComputers?: ReadonlySet<string>,
 ): string[];
-export function attentionLabel(titles: string[]): string;
-export function attentionCount(count: number): string;
 export function waitingFor(run: AgentRun | undefined): string | undefined;
 
 export type InboxStatus = "working" | "question" | "approval" | "completed" | "failed";

@@ -1,6 +1,6 @@
 import { GitPullRequestIcon } from "@hugeicons/core-free-icons";
 import type { PullRequestActionContext } from "../../model";
-import { BLOCKERS } from "../../lib/pr-blockers";
+import { BLOCKERS } from "@milagre/shared/pr-blockers";
 import { Icon } from "../primitives/Icon";
 
 export function PullRequestActionCard({ action }: { action: PullRequestActionContext }) {

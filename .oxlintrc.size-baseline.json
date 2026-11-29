@@ -1420,19 +1420,6 @@
       }
     },
     {
-      "files": ["scripts/live-design-harness.cjs"],
-      "rules": {
-        "max-lines-per-function": [
-          "error",
-          {
-            "max": 255,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ]
-      }
-    },
-    {
       "files": ["scripts/verify-linux-repository.cjs"],
       "rules": {
         "complexity": ["error", 60]

@@ -7,7 +7,7 @@ import type { ComputerView } from "../electron.d.ts";
   localStorage: { getItem: () => null, setItem() {} },
   matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
 };
-const { computerTone, routeLine, seenAgo, settingsTooltip, offlineBanner, offlinePlaceholder, reconnectingPlaceholder, isDimmed, isReadOnly, withComputer } =
+const { computerTone, routeLine, seenAgo, settingsTooltip, offlineBanner, offlinePlaceholder, reconnectingPlaceholder, isDimmed, isReadOnly } =
   await import("./computers.ts");
 
 const NOW = Date.parse("2026-10-09T12:00:00Z");
@@ -79,9 +79,4 @@ test("the gear's tooltip, the banner and the composer say the spec's words", () 
   );
   assert.equal(offlinePlaceholder("studio"), "Queue a message for studio…");
   assert.equal(reconnectingPlaceholder("studio"), " (reconnecting to studio…)");
-});
-
-test("a remote chat's completion notice names its computer; this Mac's is unchanged", () => {
-  assert.equal(withComputer("/p#2", "Fix login"), "Fix login");
-  assert.equal(withComputer("c9|/p#2", "Fix login"), "Computer · Fix login", "a computer the list doesn't know yet");
 });

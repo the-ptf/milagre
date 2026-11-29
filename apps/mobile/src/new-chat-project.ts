@@ -8,7 +8,6 @@ export type NewChatProjectGroup = NewChatProject & { computerId: string; copies:
 
 type NoProjectCopy = { hostId: string; hostName: string; offline: boolean; home: ChatsHome };
 export type NoProjectChoice = { kind: "no-project"; name: string; computerId: string; copies: NoProjectCopy[] };
-export type NewChatChoice = NoProjectChoice | (NewChatProjectGroup & { kind: "project" });
 
 export type NewChatLink = { hostId: string; hostName: string; offline: boolean; path: string; name: string; members: RegisteredProject[] };
 
@@ -106,10 +105,4 @@ export function noProjectChoice(views: readonly HostView[], lastHostId: string |
   const reachable = copies.filter((copy) => !copy.offline);
   const start = reachable.find((copy) => copy.hostId === lastHostId) ?? reachable.find((copy) => copy.hostId === currentHostId) ?? reachable[0] ?? copies[0]!;
   return { kind: "no-project", name: NO_PROJECT_LABEL, computerId: start.hostId, copies };
-}
-
-export function newChatChoices(views: readonly HostView[], lastHostId: string | null, currentHostId: string | undefined): NewChatChoice[] {
-  const noProject = noProjectChoice(views, lastHostId, currentHostId);
-  const groups = newChatProjectGroups(newChatProjects(views)).map((group): NewChatChoice => Object.assign(group, { kind: "project" as const }));
-  return noProject ? [noProject, ...groups] : groups;
 }

@@ -1,17 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  formatContext,
-  isLocalPiModel,
-  ollamaModels,
-  piCloudModels,
-  piModelId,
-  piModels,
-  piStatsParts,
-  resolvePiModel,
-  turnMetricsParts,
-  unlistedPiModel,
-} from "./pi-models.mjs";
+import { formatContext, isLocalPiModel, piModelId, piModels, piStatsParts, resolvePiModel, turnMetricsParts, unlistedPiModel } from "./pi-models.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
 import { contextWindowFor, modelMatches } from "./model-options.ts";
 
@@ -31,11 +20,14 @@ test("ids name Pi's provider and model; the ids Ollama Chats saved still resolve
 });
 
 test("only tool-calling local models are offered; thinking ones get efforts, the newest is recommended", () => {
-  const models = ollamaModels([
-    { name: "qwen3:8b", parameterSize: "8.2B", quantization: "Q4_K_M", capabilities: ["completion", "tools", "thinking"], contextWindow: 40960 },
-    { name: "embed", capabilities: ["embedding"] },
-    { name: "coder", capabilities: ["tools"] },
-  ]);
+  const models = piModels(
+    [
+      { name: "qwen3:8b", parameterSize: "8.2B", quantization: "Q4_K_M", capabilities: ["completion", "tools", "thinking"], contextWindow: 40960 },
+      { name: "embed", capabilities: ["embedding"] },
+      { name: "coder", capabilities: ["tools"] },
+    ],
+    [],
+  );
   assert.deepEqual(
     models.map(({ id, description, recommended, efforts, defaultEffort, contextWindow, group, local }) => ({
       id,
@@ -82,21 +74,24 @@ const GLM = {
 };
 
 test("hosted models carry their provider, price and the thinking levels they map", () => {
-  const [glm, gpt, llama] = piCloudModels([
-    GLM,
-    {
-      id: "gpt-5.6",
-      name: "GPT-5.6",
-      provider: "openai",
-      reasoning: true,
-      thinkingLevelMap: { xhigh: "xhigh", minimal: null },
-      contextWindow: 400000,
-      cost: { input: 1.25, output: 10 },
-    },
-    { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B", provider: "groq", reasoning: false, contextWindow: 131072, cost: { input: 0.05, output: 0.08 } },
-    { id: "qwen3:8b", provider: "ollama" },
-    GLM,
-  ]);
+  const [glm, gpt, llama] = piModels(
+    [],
+    [
+      GLM,
+      {
+        id: "gpt-5.6",
+        name: "GPT-5.6",
+        provider: "openai",
+        reasoning: true,
+        thinkingLevelMap: { xhigh: "xhigh", minimal: null },
+        contextWindow: 400000,
+        cost: { input: 1.25, output: 10 },
+      },
+      { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B", provider: "groq", reasoning: false, contextWindow: 131072, cost: { input: 0.05, output: 0.08 } },
+      { id: "qwen3:8b", provider: "ollama" },
+      GLM,
+    ],
+  );
   assert.equal(glm.id, "pi:openrouter/z-ai/glm-4.6");
   assert.equal(glm.group, "OpenRouter");
   assert.equal(glm.description, "OpenRouter · 198K context · $0.4 in · $1.75 out per 1M tokens");
@@ -105,7 +100,7 @@ test("hosted models carry their provider, price and the thinking levels they map
   assert.deepEqual(gpt.efforts, ["low", "medium", "high", "xhigh"]);
   assert.deepEqual(llama.efforts, []);
   assert.equal(llama.local, undefined);
-  assert.equal(piCloudModels([{ id: "free", provider: "openrouter", cost: { input: 0, output: 0 } }])[0].description, "OpenRouter · Free");
+  assert.equal(piModels([], [{ id: "free", provider: "openrouter", cost: { input: 0, output: 0 } }])[0].description, "OpenRouter · Free");
 });
 
 test("local models come first; without one, the first hosted model is recommended", () => {

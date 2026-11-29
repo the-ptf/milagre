@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { resolveCodeLanguage } from "../../lib/code-languages";
 import { extensionOf } from "../../lib/diff-comments";
-import type { DiffHunk } from "../../lib/diff-parse";
+import type { DiffHunk } from "@milagre/shared/diff-parse";
 import { useCopied } from "../../lib/use-copied";
 import { isLanguageReady, loadLanguage } from "../markdown/highlighter";
 import { Content, decorate, MARKER, MARKER_COLOR, TINT } from "../changes/diff-lines";

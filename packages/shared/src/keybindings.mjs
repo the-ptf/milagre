@@ -397,10 +397,6 @@ function lastMatch(compiled, event, context, mac, either) {
   return null;
 }
 
-export function keysFor(rules, command) {
-  return rules.filter((rule) => rule.command === command).map((rule) => rule.key);
-}
-
 /** The first key a command has whose `when` can hold in `context` (all of them without a context). */
 export function primaryKeyFor(rules, command, context) {
   for (let index = rules.length - 1; index >= 0; index--) {

@@ -58,20 +58,6 @@ export const CHAT_WIDTHS = [
   { id: "custom", label: "Custom", px: null },
 ];
 
-export const SIDEBAR_USAGE_MODES = [
-  { id: "expanded", label: "Expanded" },
-  { id: "compact", label: "Compact" },
-];
-
-/**
- * Classic leads with the Project's icon; Title first puts the title first with the Chat's state at its right edge and
- * the Project, computer and PR on line two.
- */
-export const SIDEBAR_ROW_STYLES = [
-  { id: "classic", label: "Classic" },
-  { id: "edge", label: "Title first" },
-];
-
 export const PROVIDER_ICON_STYLES = [
   { id: "original", label: "Original" },
   { id: "simplified", label: "Simplified" },

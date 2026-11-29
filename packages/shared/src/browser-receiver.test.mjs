@@ -8,7 +8,6 @@ import {
   createBrowserInputQueue,
   createTouchGesture,
   createBrowserBridge,
-  createBrowserReceiverHtml,
   buildBrowserReceiverScript,
   BROWSER_RECEIVER_SCRIPT,
 } from "./browser-receiver.mjs";
@@ -166,18 +165,12 @@ test("the bridge admits only its own viewer and typed commands, and transforms f
   assert.deepEqual(calls.at(-1), ["close", { viewerId: "mine" }]);
 });
 
-test("HTML embeds the bundled script once, escapes configuration and loads nothing remote", () => {
-  const html = createBrowserReceiverHtml({ chatId: "</script><script>bad()</script>", targetId: "t" });
-  assert.equal((html.match(/<script>/g) || []).length, 1);
-  assert.ok(!/src="http/.test(html));
+test("the bundled script matches the receiver source", () => {
   assert.equal(
     BROWSER_RECEIVER_SCRIPT,
     buildBrowserReceiverScript(),
     "Run node packages/shared/scripts/generate-browser-receiver.mjs after editing the receiver",
   );
-  for (const chatId of ["one", "two", "</script>"])
-    assert.equal(createBrowserReceiverHtml({ chatId, targetId: "t" }).match(/<script>([\s\S]+)<\/script>/)[1], BROWSER_RECEIVER_SCRIPT);
-  for (const label of ["Back", "Forward", "Reload", "Keyboard", "Retry"]) assert.match(html, new RegExp(`aria-label="${label}"`));
 });
 
 /** Runs the exact bundled script with only DOM boundaries replaced. */

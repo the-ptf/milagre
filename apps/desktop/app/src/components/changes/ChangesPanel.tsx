@@ -17,7 +17,7 @@ import type { PullRequest } from "@milagre/shared/model";
 import { prLook } from "../../lib/pr-look";
 import type { DiffMode } from "../../electron";
 import type { ChangesMode } from "../../lib/pull-request-view";
-import { buildDiffTree } from "../../lib/diff-tree";
+import { buildDiffTree } from "@milagre/shared/diff-tree";
 import { Segmented } from "../primitives/Segmented";
 import { Select } from "../primitives/Select";
 import type { Comparison } from "./useComparison";

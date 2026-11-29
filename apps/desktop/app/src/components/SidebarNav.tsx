@@ -51,7 +51,7 @@ import { computerSections, mergeScopes, useComputerScopes, withoutLocal } from "
 import { LOCAL_COMPUTER, computerOfKey, unqualifyKey } from "@milagre/shared/chat-scopes";
 import { CHATS_GROUP_KEY, CHATS_GROUP_LABEL, type ProjectKind } from "@milagre/shared/chats-home";
 import { useChatsGroup } from "../lib/project-copies";
-import type { ArchiveMode, ArchivePlan } from "@/lib/archive";
+import type { ArchiveMode, ArchivePlan } from "@milagre/shared/archive";
 import { groupByOrigin } from "@milagre/shared/project-origin";
 import { preferredCopy, rememberProjectComputer } from "../lib/project-copies";
 import { SidebarLinksProvider, type LinkScopeChats } from "./sidebar/SidebarLinks";

@@ -143,13 +143,6 @@ export function checksProgress(checks: PullRequestCheck[]): {
   return { ...counts, label: checksSummary(checks), tone: "pass" };
 }
 
-export function checksOutcome(checks: PullRequestCheck[]): PullRequestCheck["outcome"] | null {
-  if (!checks.length) return null;
-  if (checks.some((check) => check.outcome === "fail")) return "fail";
-  if (checks.some((check) => check.outcome === "running")) return "running";
-  return "pass";
-}
-
 export function openThreads(pr: PullRequestDetail): PullRequestThread[] {
   return pr.threads.filter((thread) => !thread.resolved && thread.comments.some((comment) => !comment.pending));
 }

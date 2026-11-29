@@ -126,6 +126,5 @@ module.exports = {
   isLoginError,
   isSubscriptionError,
   signInUrl,
-  ANTIGRAVITY_MODES: MODES,
   SCRUBBED_ENV,
 };

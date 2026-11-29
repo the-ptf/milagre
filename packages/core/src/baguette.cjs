@@ -450,4 +450,4 @@ function withBaguette(local, host) {
   };
 }
 
-module.exports = { createBaguette, createBaguetteChannel, withBaguette, cabledPhones, BAGUETTE_PREFIX: PREFIX, BAGUETTE_MIN_VERSION: MIN_VERSION };
+module.exports = { createBaguette, createBaguetteChannel, withBaguette, cabledPhones, BAGUETTE_PREFIX: PREFIX };

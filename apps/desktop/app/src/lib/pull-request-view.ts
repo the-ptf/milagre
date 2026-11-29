@@ -1,7 +1,7 @@
 import { preferenceStorage as localStorage } from "./preference-storage.ts";
 import type { MergeMethod, PullRequestDetail, PullRequestThread } from "@milagre/shared/pull-request-review";
 import { quoteMarkdown } from "@milagre/shared/prompt-parts";
-import type { DiffLine } from "./diff-parse";
+import type { DiffLine } from "@milagre/shared/diff-parse";
 
 export type ChangesMode = "uncommitted" | "committed" | "pr";
 
@@ -42,10 +42,6 @@ export function unplacedThreads(threads: PullRequestThread[], lines: DiffLine[])
 
 export const threadState = (thread: PullRequestThread) =>
   thread.comments.every((comment) => comment.pending) ? "pending" : thread.resolved ? "resolved" : thread.outdated ? "outdated" : "open";
-
-export function openThreadCount(threads: PullRequestThread[]) {
-  return threads.filter((thread) => threadState(thread) === "open").length;
-}
 
 export function repoOf(url: string): string | null {
   const match = /^https:\/\/[^/]+\/([^/]+\/[^/]+)\/pull\/\d+/.exec(url);

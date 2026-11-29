@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { ChatStep } from "../model";
-import { loaderActivity } from "./reply-parts";
+import { loaderActivity } from "@milagre/shared/reply-parts";
 import { useRunTextValue } from "./agent-runs-store";
 import { useSettings } from "./settings";
 

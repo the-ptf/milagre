@@ -1,7 +1,6 @@
 export const PART_THRESHOLD: number;
 export const PIECE_BYTES: number;
 export const MAX_FRAME_BYTES: number;
-export const MAX_PARTS: number;
 export type PeerMessageKind = "rpc" | "evt";
 export type PeerFrameErrorCode = "FRAME_TOO_LARGE" | "BAD_PART" | "INVALID_REQUEST";
 export type FrameWriter = {

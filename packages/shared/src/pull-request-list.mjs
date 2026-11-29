@@ -1,5 +1,3 @@
-export const PULL_REQUEST_STATES = ["open", "merged", "closed", "all"];
-
 export const PULL_REQUEST_SORTS = [
   { id: "updated", label: "Recently updated" },
   { id: "readiness", label: "Merge readiness" },

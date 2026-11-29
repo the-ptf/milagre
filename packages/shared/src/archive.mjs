@@ -33,23 +33,6 @@ export function lossReason(status) {
   return `${parts.join(" and ")} will be lost`;
 }
 
-export function deleteNote(status) {
-  const pointer =
-    status.uncommitted > 0 && status.unpushed > 0
-      ? "Commit and push them first to keep them."
-      : status.uncommitted > 0
-        ? "Commit them first to keep them."
-        : status.unpushed > 0
-          ? "Push them first to keep them."
-          : "Check out a branch first to keep it.";
-  return `${lossReason(status)}. ${pointer}`;
-}
-
-export function homeLossReason(status) {
-  if (status.uncommitted > 0) return `Its folder has ${plural(status.uncommitted, "changed file")} that will be deleted.`;
-  return "Its folder has saved work that will be deleted.";
-}
-
 export function archiveMode(plan) {
   return plan?.milagreOwned && !plan.shared && plan.status?.removable ? "remove" : "hide";
 }
@@ -88,12 +71,6 @@ export function undoDelete(chatId) {
   if (!finish) return false;
   finish(true);
   return true;
-}
-
-export function terminalNote(busy) {
-  if (!busy.length) return null;
-  if (busy.length === 1) return `Deleting ends the Terminal running ${busy[0]}.`;
-  return `Deleting ends ${busy.length} Terminals running ${[...new Set(busy)].join(", ")}.`;
 }
 
 export function removeFailureNotice(error) {

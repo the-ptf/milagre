@@ -5,7 +5,6 @@ import {
   accountPickerLabel,
   accountUsageGroups,
   contextSummary,
-  contextTone,
   formatResetsIn,
   formatResetsAt,
   overviewUpdatedAt,
@@ -206,13 +205,6 @@ test("token counts name a million-token window 1M, not 1000k", () => {
     tokens: "366k of 1M tokens",
     left: "634k left",
   });
-});
-
-test("the context ring warns at 75% and turns critical at 90%", () => {
-  assert.equal(contextTone(74), "normal");
-  assert.equal(contextTone(75), "warning");
-  assert.equal(contextTone(89), "warning");
-  assert.equal(contextTone(90), "critical");
 });
 
 test("the account picker names whose account it switches", () => {

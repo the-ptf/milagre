@@ -61,7 +61,6 @@ export const VALIDATION_COPY: Readonly<{
 }>;
 export const VALIDATION_RESULT_WORDS: Readonly<Record<ValidationResultStatus, string>>;
 export function normalizeValidationSettings(value: unknown): ValidationSettings;
-export function isValidationDone(status: string): boolean;
 export function validationStatus(results: ValidationResult[], options?: { running?: boolean; interrupted?: boolean }): ValidationRunStatus;
 export function isValidation(message: ChatMessage | null | undefined): message is ChatMessage & { context: ValidationContext };
 export function formatValidationDuration(ms: number): string;

@@ -61,7 +61,6 @@ function milagreInstructions(tldrEnabled = true, workspaceInstructions = "", { s
     ...(workspaceInstructions ? [workspaceInstructions] : []),
   ].join("\n\n");
 }
-const MILAGRE_INSTRUCTIONS = milagreInstructions();
 
 // A local model reads every token on each cold start, so its Chats get the rules that shape every reply, and
 // one line pointing at tool search for the rest of Milagre's surfaces.
@@ -582,7 +581,6 @@ module.exports = {
   OLLAMA_DOWN_MESSAGE,
   PI_SIGNED_OUT_MESSAGE,
   AUTH_RETRY_MESSAGE,
-  MILAGRE_INSTRUCTIONS,
   SUBAGENT_DESIGN_INSTRUCTIONS,
   SUBAGENT_PLAN_INSTRUCTIONS,
   advisorInstructions,

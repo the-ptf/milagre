@@ -700,7 +700,6 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "run-shape" && !(id in modules)) return require("../apps/mobile/src/run-shape.ts");
       if (base === "visible-run-chats" && !(id in modules))
         return {
-          useVisibleRunChat() {},
           useVisibleRunChatKeys() {},
           registerVisibleRunChat: () => () => {},
           visibleRunChats: () => [],

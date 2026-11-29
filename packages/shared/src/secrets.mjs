@@ -1,6 +1,4 @@
 export const SECRET_LIMITS = Object.freeze({ count: 500, valueBytes: 64 * 1024, noteChars: 500, fileNameChars: 128, projects: 100 });
-export const SECRET_KINDS = Object.freeze(["text", "file", "login"]);
-export const SECRET_DELIVERIES = Object.freeze(["on-demand", "ambient"]);
 export const REDACT_MIN_CHARS = 8;
 const HINT_MIN_CHARS = 12;
 

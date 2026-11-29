@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRouteSupervisor, HOLD_MS } from "./routes.ts";
+import { HOLD_MS } from "@milagre/shared/route-supervisor";
+import { createRouteSupervisor } from "./routes.ts";
 import type { RelayTransport } from "./relay-transport.ts";
 import type { LanRoute } from "./lan-route.ts";
 

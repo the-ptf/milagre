@@ -107,6 +107,4 @@ export function createUndoHistory(now: () => number = Date.now) {
   };
 }
 
-export type UndoHistory = ReturnType<typeof createUndoHistory>;
-
 export const undoHistory = createUndoHistory();

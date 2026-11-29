@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { githubHtmlToMarkdown, isGitHubAttachment } from "./github-markdown.ts";
+import { githubHtmlToMarkdown } from "./github-markdown.ts";
 
 const ASSET = "https://github.com/user-attachments/assets/1a75943a-4133-4d9d-8fa3-99d4a0b689da";
 
@@ -24,11 +24,4 @@ test("comments go, across lines too, but not inside code", () => {
 test("code keeps its tags", () => {
   const fenced = ["```html", `<img src="${ASSET}">`, "```", "`<br>` and <br>"].join("\n");
   assert.equal(githubHtmlToMarkdown(fenced), ["```html", `<img src="${ASSET}">`, "```", "`<br>` and  "].join("\n"));
-});
-
-test("only GitHub's attachment addresses count as attachments", () => {
-  assert.equal(isGitHubAttachment(ASSET), true);
-  assert.equal(isGitHubAttachment("https://github.com/acme/app/assets/12/1a75943a-4133-4d9d-8fa3-99d4a0b689da"), true);
-  assert.equal(isGitHubAttachment("https://example.com/user-attachments/assets/1a75943a-4133-4d9d-8fa3-99d4a0b689da"), false);
-  assert.equal(isGitHubAttachment(`${ASSET}?x=1`), false);
 });

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { createPushController, notificationTarget, shouldPresentNotification, SHEETS_OVER_CHAT, SHEETS_OVER_PAGES, viewedChat } from "./push-controller.ts";
+import { createPushController, notificationTarget, shouldPresentNotification, SHEETS_OVER_CHAT, viewedChat } from "./push-controller.ts";
 import { createPushStore } from "./push-store.ts";
 import type { SavedHost } from "./hosts-store.ts";
 const deviceId = "b6e2df4b-972b-4e7b-bc65-6cda0a173798";
@@ -155,6 +155,17 @@ test("a sheet over the Chat keeps it viewed; other pages and another computer do
   assert.equal(viewedChat("/changes", null, chat, host.id), null);
   assert.equal(viewedChat("/", null, chat, host.id), null);
 });
+
+const SHEETS_OVER_PAGES = new Set([
+  "design-share-sheet",
+  "flow-step",
+  "flow-add-step",
+  "flow-publish",
+  "orchestrator-task",
+  "orchestrator-tasks",
+  "orchestrator-hint",
+  "orchestrator-waiting",
+]);
 
 test("the sheets that keep a Chat viewed are the layout's sheets and transparent modals", () => {
   const layout = readFileSync(new URL("./app/_layout.tsx", import.meta.url), "utf8");

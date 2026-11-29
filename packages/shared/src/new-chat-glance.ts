@@ -19,7 +19,7 @@ export interface GlancePullRequest {
   age: string;
 }
 
-export function pullRequestStatus(pr: PullRequest): { status: string; tone: GlancePrTone } {
+function pullRequestStatus(pr: PullRequest): { status: string; tone: GlancePrTone } {
   if (pr.isDraft) return { status: "draft", tone: "muted" };
   if (pr.hasConflicts) return { status: "conflicts", tone: "red" };
   if (pr.checks === "failed") return { status: "CI failed", tone: "red" };

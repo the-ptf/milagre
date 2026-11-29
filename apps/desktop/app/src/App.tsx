@@ -87,13 +87,13 @@ import {
   sessionIdFromKey,
 } from "./lib/agent-runs";
 import { attachmentPrompt } from "./lib/media";
-import { BLOCKERS, pullRequestAction, rowPullRequests } from "./lib/pr-blockers";
+import { BLOCKERS, pullRequestAction, rowPullRequests } from "@milagre/shared/pr-blockers";
 import { pullRequestActionBody, pullRequestActionContext, pullRequestActionPrompt } from "@milagre/shared/pr-action";
 import { COMPACT_COMMAND } from "@milagre/shared/compaction";
 import { providerForId, resolveModel } from "./lib/models";
 import { chatMark, chatTitle, isChatListed, orderChats } from "./lib/chat-list";
-import { deleteUndoWindow, worktreeShared, type ArchiveMode, type ArchivePlan } from "./lib/archive";
-import { archiveChat as runArchive } from "./lib/archive-flow";
+import { deleteUndoWindow, worktreeShared, type ArchiveMode, type ArchivePlan } from "@milagre/shared/archive";
+import { archiveChat as runArchive } from "@milagre/shared/archive";
 import { changesPanelButtons } from "./app/changes-panel-buttons";
 import { setKeyContext } from "./lib/keybindings";
 import { CORNER_PITCH, PanelMenu, PanelToggles, cornerButtonCount, useSidePanels } from "./components/agents/PanelToggles";

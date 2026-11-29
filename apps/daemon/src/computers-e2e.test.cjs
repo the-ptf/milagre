@@ -4,7 +4,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { startTestMac, until } = require("../../daemon/src/relay-test-kit.cjs");
+const { startTestMac, until } = require("./relay-test-kit.cjs");
 const { createComputers } = require("./computers.cjs");
 const { thisComputer } = require("@milagre/shared/host-computer");
 
@@ -63,7 +63,7 @@ const within = (promise, label, ms = 10_000) =>
 
 test("a connected Mac previews a file shared outside the remote Worktree", async (t) => {
   const { computers } = await desk(t);
-  const { demoRuntimeOptions } = require("../../daemon/src/demo-agent.cjs");
+  const { demoRuntimeOptions } = require("./demo-agent.cjs");
   const demo = demoRuntimeOptions();
   let file;
   const mac = await startTestMac(t, {

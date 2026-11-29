@@ -1,2 +1,3 @@
 export * from "@milagre/shared/model";
-export * from "./lib/model-options.ts";
+export * from "@milagre/shared/model-options";
+export * from "@milagre/shared/model-copy";

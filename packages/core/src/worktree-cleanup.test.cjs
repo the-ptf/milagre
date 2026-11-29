@@ -5,7 +5,11 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { createWorktree, renameWorktreeBranch } = require("./worktrees.cjs");
-const { GIT_TIMEOUT_MS, REMOVE_TIMEOUT_MS, removeWorktree, worktreeStatus } = require("./worktree-cleanup.cjs");
+const { removeWorktree, worktreeStatus } = require("./worktree-cleanup.cjs");
+const { LIMITS } = require("./git/client.cjs");
+
+const GIT_TIMEOUT_MS = LIMITS.READ.timeout;
+const REMOVE_TIMEOUT_MS = LIMITS.REMOVE.timeout;
 
 async function fixture(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-cleanup-"));

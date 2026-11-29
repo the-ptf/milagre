@@ -34,10 +34,6 @@ export type McpRow = {
   source: string | null;
   chips: McpChip[];
 };
-export type McpTarget = "everywhere" | "claude" | "codex";
-export type McpServerDefinition =
-  | { name: string; type: "http" | "sse"; url: string; headers: Record<string, string> }
-  | { name: string; type: "stdio"; command: string; args: string[]; env: Record<string, string> };
 export type McpChangedEvent = {
   name: string | null;
   provider?: McpProvider;

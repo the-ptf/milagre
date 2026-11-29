@@ -1,18 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PullRequestThread } from "@milagre/shared/pull-request-review";
-import { parsePatch } from "./diff-parse.ts";
-import {
-  age,
-  openThreadCount,
-  readMergeMethod,
-  repoOf,
-  saveMergeMethod,
-  threadFixMessage,
-  threadsByPath,
-  threadsOnLine,
-  unplacedThreads,
-} from "./pull-request-view.ts";
+import { parsePatch } from "@milagre/shared/diff-parse";
+import { age, readMergeMethod, repoOf, saveMergeMethod, threadFixMessage, threadsByPath, threadsOnLine, unplacedThreads } from "./pull-request-view.ts";
 
 const thread = (overrides: Partial<PullRequestThread> = {}): PullRequestThread => ({
   id: "T1",
@@ -46,17 +36,6 @@ test("threadsByPath keeps a file's array while its threads stay the same", () =>
   const second = threadsByPath([thread(), thread({ id: "T9", path: "b.ts", resolved: true })], first);
   assert.equal(second.get("src/a.ts"), first.get("src/a.ts"));
   assert.notEqual(second.get("b.ts"), first.get("b.ts"));
-});
-
-test("counts: open threads leave out resolved and draft ones", () => {
-  assert.equal(
-    openThreadCount([
-      thread(),
-      thread({ id: "R", resolved: true }),
-      thread({ id: "P", comments: [{ id: "x", author: "me", body: "draft", createdAt: "", pending: true }] }),
-    ]),
-    1,
-  );
 });
 
 test("the merge method is remembered per repository", () => {
