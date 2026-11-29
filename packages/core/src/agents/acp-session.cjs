@@ -456,7 +456,9 @@ class AcpSession {
     this.mapUpdate(update);
   }
 
-  mapUpdate(update) {
+  mapUpdate(raw) {
+    const toolUpdate = raw.sessionUpdate === "tool_call" || raw.sessionUpdate === "tool_call_update";
+    const update = toolUpdate ? (this.config.normalizeCall?.(raw, this.linked?.tools) ?? raw) : raw;
     for (const event of mapAcpUpdate(update, this.state)) this.emit(this.withRefusal(event));
   }
 

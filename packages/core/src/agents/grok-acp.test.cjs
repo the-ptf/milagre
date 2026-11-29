@@ -92,7 +92,7 @@ test("a Grok command shows as the command it runs, from the kind Grok names only
   assert.equal(started.step.title, "Ran `echo yes > approved.txt`");
 });
 
-test("a Grok MCP call runs a read-only milagre tool without a card; any other tool reaches the card, or is refused on /btw", () => {
+test("a Grok MCP call shows as its tool and runs a read-only milagre tool without a card; any other tool reaches the card, or is refused on /btw", () => {
   const tools = [
     { name: "chat_list", readOnly: true },
     { name: "chat_start", readOnly: false },
@@ -129,6 +129,8 @@ test("a Grok MCP call runs a read-only milagre tool without a card; any other to
     return { session, events, replies };
   };
   const ask = make();
+  ask.session.mapUpdate({ sessionUpdate: "tool_call", ...useTool("milagre__chat_list").toolCall });
+  assert.equal(ask.events.find((event) => event.type === "step-started").step.title, "Used `chat_list`", "the step names the milagre tool");
   ask.session.askPermission(1, useTool("milagre__chat_list"));
   ask.session.askPermission(2, useTool("chat_list"));
   assert.equal(ask.replies.get(1), "allow-once", "a read-only milagre tool runs");
