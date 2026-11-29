@@ -50,7 +50,7 @@ test("a deletion can only be undone inside its window, and a late undo says so",
 
   history.record({ text: "Chat deleted", undo: () => false, undoWindowMs: 6000 });
   assert.equal(history.undo(), true);
-  assert.deepEqual(history.toast(), { id: 5, text: "Too late to undo that", button: null });
+  assert.deepEqual(history.toast(), { id: 5, text: "Too late to undo that", kind: "failed", button: null });
   assert.equal(history.canRedo(), false);
 });
 

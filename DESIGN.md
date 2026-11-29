@@ -280,8 +280,8 @@ The desktop new-Chat tray is 20: the composer's 14 plus its 6 padding.
 | `shadow-hairline` | A flat panel's 1px ring                              |
 | `shadow-btn`      | Secondary buttons                                    |
 | `shadow-card`     | Inline transcript cards                              |
-| `shadow-raised`   | Menus, pickers, toasts                               |
-| `shadow-overlay`  | Dialogs, the command palette                         |
+| `shadow-raised`   | Menus, pickers                                       |
+| `shadow-overlay`  | Dialogs, the command palette, toasts                 |
 | `shadow-pin`      | A numbered pin over content: a surface-coloured ring |
 
 ### Blur
@@ -442,8 +442,15 @@ Hugeicons everywhere (`@hugeicons/core-free-icons`), drawn in the text colour.
 
 <!-- specimen: toast -->
 
-- A toast is an ink capsule on both platforms: `bg-ink`, `on-ink` text at 13/18, `rounded-card`, `shadow-raised`, an
-  optional on-ink Undo.
+- A toast is an ink card on both platforms (`ToastCard` on desktop, `ToastPill` on the phone): `bg-ink`, `on-ink` text
+  (13/18 medium desktop, 15/20 semibold phone), `rounded-card`, `shadow-overlay`. A mark leads it: a green tick for
+  success, a red `!` for an error, else the action's icon at 75%. An error may add a detail line (12 desktop, 13 phone,
+  `on-ink` at 70%). Buttons (Undo, Redo, Open) are tinted `on-ink` at 14%, with the shortcut beside Undo on desktop.
+- A 2px `on-ink` line along the bottom runs out with the toast: 3 s plain or success, 6 s with a button, 8 s for an
+  error (`toastMs` in `@milagre/shared/undo-history`). Hover pauses it on desktop.
+- Where: every desktop toast, the undo history's included, stacks at the bottom of the Chat (`showToast`), up to
+  three, the older ones tucked behind and fanning out on hover. On the phone a Chat toasts under its header
+  and every other screen over its bottom edge. Toasts rise in and fade out.
 - A message that stays is a `Notice` card.
 
 ### Model picker
@@ -624,7 +631,7 @@ The owner's decisions. Don't re-propose a rejected option; changing any of these
 - The menu highlight is `hover-2` plus the inset ring on keyboard focus; a checked row shows a 14px tick.
 - Group headings are `SectionLabel`; 15 semibold only inside cards. `ink-2` is `mix(ink, page, 0.25)`.
 - Desktop body text is 13/18; chat text 14 at 1.6; the 10 inset only on 28px controls and bordered fields.
-- Press scale only on filled buttons, pills and icon buttons. Toasts are an ink capsule on both platforms.
+- Press scale only on filled buttons, pills and icon buttons. Toasts are an ink card on both platforms.
 - The desktop new-Chat tray is 20; the phone composer 24, its tray composer + 4; iPad side panels 20.
 - A pasted image uses the image file-kind colour on both. The floating inbox follows the theme.
 - Product nouns are capitalised, everything else sentence case. The Recommended badge is neutral.

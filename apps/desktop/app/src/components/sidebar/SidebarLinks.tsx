@@ -107,7 +107,7 @@ export function SidebarLinksProvider({
 
   const showToast = useCallback((text: string, { undo, ...options }: ToastOptions = {}) => {
     if (undo) undoHistory.record({ ...options, text, undo });
-    else undoHistory.notify(text);
+    else undoHistory.notify(text, undefined, text.startsWith("Could not") ? "failed" : undefined);
   }, []);
 
   const scopeOf = useCallback((key: string) => scopes.find((scope) => scope.scopeKey === key), [scopes]);

@@ -363,19 +363,45 @@
 .ds-toast {
   display: inline-flex;
   align-items: center;
-  gap: 16px;
-  padding: 8px 8px 8px 14px;
+  gap: 10px;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 8px 6px 8px 12px;
   border-radius: 10px;
   background: var(--ink);
-  box-shadow: var(--shadow-raised);
+  box-shadow: var(--shadow-overlay);
   color: var(--on-ink);
   font-size: 13px;
+  font-weight: 500;
   line-height: 18px;
 }
-.ds-toast-action {
-  padding: 2px 8px;
-  border-radius: 6px;
+.ds-toast small {
+  display: block;
+  font-size: 12px;
+  line-height: 16px;
+  opacity: 0.7;
+}
+.ds-toast-mark {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 12px;
   font-weight: 600;
+}
+.ds-toast-mark[data-tone="success"] {
+  background: var(--green);
+}
+.ds-toast-mark[data-tone="error"] {
+  background: var(--red);
+}
+.ds-toast-action {
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--on-ink) 14%, transparent);
+  font-weight: 500;
 }
 
 .ds-tile {

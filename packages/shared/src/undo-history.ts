@@ -1,4 +1,17 @@
-export type ToastKind = "done" | "deleted" | "undone";
+export type ToastKind = "done" | "deleted" | "undone" | "failed";
+
+/** How a toast reads at a glance: a green tick, a red mark, or the toast's own icon. */
+export type ToastTone = "neutral" | "success" | "error";
+
+/** How long a toast stays: an error long enough to read its detail, one with a button long enough to reach it. */
+export function toastMs({ tone = "neutral", action = false }: { tone?: ToastTone; action?: boolean } = {}) {
+  if (tone === "error") return 8000;
+  return action ? 6000 : 3000;
+}
+
+export function toneOf(kind: ToastKind | undefined): ToastTone {
+  return kind === "done" ? "success" : kind === "failed" ? "error" : "neutral";
+}
 
 export type UndoAction = {
   text: string;
@@ -60,8 +73,8 @@ export function createUndoHistory(now: () => number = Date.now) {
       future = future.filter((item) => item !== action);
       if (shown === action) show(null);
     },
-    notify(text: string, place?: string) {
-      show({ text, button: null, place });
+    notify(text: string, place?: string, kind?: ToastKind) {
+      show({ text, ...(kind && { kind }), button: null, place });
     },
     /** Undoes the latest action; false when there is nothing left to undo. */
     undo() {
@@ -69,7 +82,7 @@ export function createUndoHistory(now: () => number = Date.now) {
       if (!top) return false;
       past = past.slice(0, -1);
       if (top.action.undo() === false) {
-        show({ text: "Too late to undo that", button: null, place: top.action.place });
+        show({ text: "Too late to undo that", kind: "failed", button: null, place: top.action.place });
         return true;
       }
       if (top.action.redo) future = [...future, top.action];

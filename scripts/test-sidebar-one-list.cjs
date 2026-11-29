@@ -224,10 +224,10 @@ async function browserChecks() {
       await evaluate(`(() => {
         const toast = document.querySelector("[data-chat-toast]").getBoundingClientRect();
         const aside = document.querySelector("aside").getBoundingClientRect();
-        return toast.left >= aside.left && toast.right <= aside.right && toast.bottom <= aside.bottom;
+        return toast.left >= aside.right && !!document.querySelector("[data-toast]:popover-open [data-chat-toast]");
       })()`),
       true,
-      "the toast sits inside the sidebar",
+      "the toast joins the Chat's toast stack, beside the sidebar",
     );
     await screenshot("one-list-done-toast");
     const undoKey = (shift) =>
