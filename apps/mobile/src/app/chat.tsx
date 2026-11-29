@@ -165,7 +165,7 @@ import {
   HeaderTitleBox,
   HiddenHeaderOptions,
   SidebarButton,
-  SidebarToolbar,
+  ChatLeftToolbar,
   chatPaneMenu,
 } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useMessageNavigation, useTranscriptActions } from "../chat-transcript-rows";
@@ -178,7 +178,7 @@ const PLACE_FALLBACK_MS = 500;
 
 const COMPACT_TRAY_ROW_WIDTH = 460;
 
-type ChatParams = { id?: string; worktreeId?: string; projectPath?: string; hostId?: string; draft?: string; prefill?: string };
+type ChatParams = { id?: string; worktreeId?: string; projectPath?: string; hostId?: string; draft?: string; prefill?: string; back?: string };
 
 const NO_QUOTES: ComposerQuote[] = [];
 
@@ -732,7 +732,7 @@ function ChatPane({
   const startLineStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: Math.min(0, keyboard.height.get() + startLift * keyboard.progress.get()) / 2 }],
   }));
-  const sidebar = <SidebarToolbar onOpenNavigation={panels.show} />;
+  const sidebar = <ChatLeftToolbar back={!!params.back} onOpenNavigation={panels.show} />;
   const startIssue = useRef<(issue: PickedIssue) => void>(() => {});
   const sendDesign = useRef<() => void>(() => {});
   const sendGenui = useRef<(text: string) => Promise<boolean | "busy">>(async () => false);

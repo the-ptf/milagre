@@ -102,7 +102,7 @@ export default function FlowRunScreen() {
     await act("end", {}, "Could not end this Run.");
   }
   const openChat = (key: string) =>
-    router.push({ pathname: "/chat", params: { projectPath: projectOfKey(key), hostId: client.url, id: String(sessionIdFromKey(key)) } });
+    router.push({ pathname: "/chat", params: { projectPath: projectOfKey(key), hostId: client.url, id: String(sessionIdFromKey(key)), back: "1" } });
   const menu = () =>
     showActions({
       title: name,

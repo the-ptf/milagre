@@ -144,7 +144,7 @@ export default function RoutineScreen() {
   if (routine.flow) return <FlowRoutineScreen routine={routine} initialTab={tab === "runs" || tab === "settings" ? tab : "steps"} />;
 
   const openChat = (key: string) =>
-    router.push({ pathname: "/chat", params: { projectPath: projectOfKey(key), hostId: client.url, id: String(sessionIdFromKey(key)) } });
+    router.push({ pathname: "/chat", params: { projectPath: projectOfKey(key), hostId: client.url, id: String(sessionIdFromKey(key)), back: "1" } });
   function flip() {
     if (!routine) return;
     setError("");

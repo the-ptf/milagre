@@ -734,6 +734,24 @@
         }
       ]
     },
+    "orchestrator:task:message": {
+      "parameters": [
+        {
+          "name": "taskId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "orchestrator:memory:import": {
       "parameters": []
     },

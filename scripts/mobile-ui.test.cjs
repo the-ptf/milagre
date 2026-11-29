@@ -18932,7 +18932,7 @@ test("the phone Routines screen groups heartbeats and triggers, says why a trigg
   menu.props.onSelect("open");
   assert.deepEqual(JSON.parse(JSON.stringify(host.routes)), [
     { pathname: "/routine", params: { id: "tr" } },
-    { pathname: "/chat", params: { projectPath: "/p", hostId: "ws://mac", id: "9" } },
+    { pathname: "/chat", params: { projectPath: "/p", hostId: "ws://mac", id: "9", back: "1" } },
   ]);
   // The lid note is the empty state's, as on desktop: a list of Routines goes without it.
   assert.equal(
@@ -19143,7 +19143,7 @@ test("the phone Routine screen lists its Runs by day: acted and failed rows, qui
   const [, acted, fold] = host.rows(list);
   assert.ok(find(acted, (node) => node.type === "ChatMarkIcon" && node.props.mark === "unread"));
   acted.props.onPress();
-  assert.deepEqual(JSON.parse(JSON.stringify(host.routes)), [{ pathname: "/chat", params: { projectPath: "/p", hostId: "ws://mac", id: "15" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(host.routes)), [{ pathname: "/chat", params: { projectPath: "/p", hostId: "ws://mac", id: "15", back: "1" } }]);
 
   // A fold expands in place: a quiet Run whose Chat is left (archived) opens it; a skipped one says its Chat was busy.
   fold.props.onPress();
@@ -19157,7 +19157,10 @@ test("the phone Routine screen lists its Runs by day: acted and failed rows, qui
     ],
   );
   open[3].props.onPress();
-  assert.deepEqual(JSON.parse(JSON.stringify(host.routes.at(-1))), { pathname: "/chat", params: { projectPath: "/p", hostId: "ws://mac", id: "14" } });
+  assert.deepEqual(JSON.parse(JSON.stringify(host.routes.at(-1))), {
+    pathname: "/chat",
+    params: { projectPath: "/p", hostId: "ws://mac", id: "14", back: "1" },
+  });
 });
 
 test("the phone Routine screen shows On with its switch, its settings as chips, its times, and filters its Runs", () => {
@@ -19274,7 +19277,7 @@ test("the phone Routine screen opens a Run's Chat in a Project it holds no state
   const [row] = host.rows(host.runList(host.render()));
   assert.equal(row.props.disabled, false);
   row.props.onPress();
-  assert.deepEqual(JSON.parse(JSON.stringify(host.routes)), [{ pathname: "/chat", params: { projectPath: "/q", hostId: "ws://mac", id: "3" } }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(host.routes)), [{ pathname: "/chat", params: { projectPath: "/q", hostId: "ws://mac", id: "3", back: "1" } }]);
 });
 
 test("the phone Routine screen says No Runs yet with the next Run", async () => {
