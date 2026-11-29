@@ -1,7 +1,18 @@
-import { useEffect } from "react";
-import { Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { useEffect, useMemo, useRef } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { router } from "expo-router";
-import { BubbleChatIcon, Cancel01Icon, ComputerTerminal01Icon, CornerDownRightIcon, Globe02Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import {
+  BubbleChatIcon,
+  Cancel01Icon,
+  ComputerTerminal01Icon,
+  CornerDownRightIcon,
+  FileDiffIcon,
+  GitPullRequestIcon,
+  Globe02Icon,
+  GridViewIcon,
+  PaintBoardIcon,
+  PlusSignIcon,
+} from "@hugeicons/core-free-icons";
 import { chatTitle, isHiddenRunChat, isHiddenTaskChat } from "@milagre/shared/chats";
 import type { AgentSession } from "@milagre/shared/model";
 import {
@@ -14,14 +25,17 @@ import {
   moveTab,
   NEW_TAB_LABEL,
   newChatTabLabel,
+  newTab,
   openTab,
   RUNNING_CHAT_CLOSE_TITLE,
   runningChatCloseMessage,
+  selectTab,
   subchatAnchor,
   tabId,
   tabStripShown,
   withLoneChatTabs,
   type OpenTab,
+  type WorkspaceTab,
   type TabPlace,
 } from "@milagre/shared/workspace-tabs";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages";
@@ -29,19 +43,51 @@ import { useArtifactShortcuts } from "./chat-artifact-shortcuts";
 import { closeTabIntoDone } from "./chat-done";
 import { useHeaderStripWidth } from "./chat-header";
 import type { ChatTab, DesignsTab } from "./panel-tabs";
-import { rightDocks } from "./split-width";
+import { rightDocks, widthClass } from "./split-width";
 import { confirm } from "./confirm-store";
-import { lineHeight, radius, space, type } from "./design-tokens";
-import { Icon } from "./icons";
+import { chrome, lineHeight, radius, space, type } from "./design-tokens";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Icon, type IconData } from "./icons";
 import { chatMark } from "./indicators";
 import { useSession } from "./session";
 import { ChatMarkIcon } from "./status-indicators";
 import { useTheme } from "./theme";
-import { IconButton, PullDown, tap, type MenuSection } from "./ui";
-import { inScope, LINK_TABS, scopeKey, scopeWorktree, tabScope, type TabScope } from "./workspace-tabs-kinds";
+import { Group, IconButton, PullDown, pressStyle, tap, type MenuSection } from "./ui";
+import { inScope, LINK_TABS, PHONE_PAGES, PHONE_TERMINALS, scopeKey, scopeWorktree, tabScope, type TabScope } from "./workspace-tabs-kinds";
 import { tabSet, updateTabSet, useTabSet } from "./workspace-tabs-store";
 
 type Where = { hostId: string; projectPath: string; worktreeId: TabScope };
+type PanelId = "changes" | "pr";
+/** What the iPad Chat opens in place of a phone sheet: a page in the right panel docked beside it, its docked Terminal, a panel tab. */
+/** `beside`: what of the Chat shows docked beside it (the browser in the panel, the terminal under it), so their tabs in the strip read as shown. */
+export type TabActions = {
+  openInPanel?: ((tab: ChatTab) => void) | null;
+  terminal?: () => void;
+  panel?: (id: PanelId) => void;
+  beside?: { browser: boolean; terminal: boolean };
+};
+
+/**
+ * On an iPad the Chat's browser in the panel is a Workspace tab, as on the computer: opening it from anywhere keeps its
+ * tab in the header strip, which then owns it.
+ */
+export function useStripPanel(openInPanel: ((tab: ChatTab) => void) | null, where: Where | null) {
+  const hostId = where?.hostId;
+  const projectPath = where?.projectPath;
+  const worktreeId = where?.worktreeId;
+  return useMemo(() => {
+    if (!openInPanel || hostId === undefined || projectPath === undefined || worktreeId === undefined) return openInPanel;
+    const workspace = phoneWorkspace({ hostId, projectPath, worktreeId });
+    return (tab: ChatTab) => {
+      if (tab.kind !== "browser") return openInPanel(tab);
+      const chatId = Number(tab.target.chatId.split("#").pop());
+      if (Number.isInteger(chatId))
+        updateTabSet(workspace, (current) => openTab(current, { kind: "browser", chatId, pageId: PHONE_PAGES }, { focus: false, unread: false }));
+      openInPanel({ kind: "browser", target: { ...tab.target, inStrip: true } });
+    };
+  }, [openInPanel, hostId, projectPath, worktreeId]);
+}
+type Panels = { changes: boolean; pr?: number };
 
 /** The Chat route's `via` param when a Workspace tab opened it: the Chat swaps in place, without the push animation. */
 export const TAB_SWITCH = "tab";
@@ -62,6 +108,7 @@ export function useWorkspaceTabSync(
   const hostId = where?.hostId;
   const projectPath = where?.projectPath;
   const worktreeId = where?.worktreeId;
+  const arrived = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!enabled || hostId === undefined || projectPath === undefined || worktreeId === undefined || !sessions) return;
     const parentOf = (id: number) => sessions[id]?.parent;
@@ -72,7 +119,9 @@ export function useWorkspaceTabSync(
       const session = chatId === undefined ? undefined : sessions[chatId];
       if (chatId !== undefined && session && !session.archived && inScope(session, worktreeId)) {
         const after = session.parent === undefined ? undefined : subchatAnchor(next, session.parent, parentOf);
-        next = openTab(next, { kind: "chat", chatId }, { after });
+        const justOpened = arrived.current !== chatId;
+        arrived.current = chatId;
+        next = openTab(next, { kind: "chat", chatId }, { after, focus: justOpened, unread: false });
       }
       return next;
     });
@@ -80,8 +129,10 @@ export function useWorkspaceTabSync(
   return where && tabStripShown(set, chatId === undefined) ? where : null;
 }
 
-function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => void, openArtifact?: (target: DesignsTab) => void) {
+function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => void, artifactInPanel?: (target: DesignsTab) => void, actions?: TabActions) {
   const session = useSession();
+  const inPanel = actions?.openInPanel;
+  const openArtifact = artifactInPanel ?? (inPanel ? (target: DesignsTab) => inPanel({ kind: "designs", target }) : undefined);
   const artifacts = useArtifactShortcuts(session.client, where.projectPath, activeChatId === undefined ? undefined : String(activeChatId), openArtifact);
   const workspace = phoneWorkspace(where);
   const set = useTabSet(workspace);
@@ -90,13 +141,30 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
   const chatOf = (tab: OpenTab) => (tab.kind === "chat" ? sessions?.[tab.chatId] : undefined);
   const sheet = (pathname: "/browser-sheet" | "/terminal-sheet", chatId: number) =>
     router.push({ pathname, params: { hostId: where.hostId, chatId: `${where.projectPath}#${chatId}` } });
+  const toChat = (chatId: number, dock?: "terminal") =>
+    router.replace({
+      pathname: "/chat",
+      params: { hostId: where.hostId, projectPath: where.projectPath, id: String(chatId), via: TAB_SWITCH, ...(dock ? { dock } : {}) },
+    });
+  const keep = (tab: WorkspaceTab) => updateTabSet(workspace, (current) => openTab(current, tab, { focus: false, unread: false }));
+  const browser = (chatId: number) => {
+    if (!inPanel) return sheet("/browser-sheet", chatId);
+    keep({ kind: "browser", chatId, pageId: PHONE_PAGES });
+    inPanel({ kind: "browser", target: { hostId: where.hostId, chatId: `${where.projectPath}#${chatId}` } });
+  };
+  const terminal = (chatId: number) => {
+    if (!actions?.terminal) return sheet("/terminal-sheet", chatId);
+    keep({ kind: "terminal", chatId, terminalId: PHONE_TERMINALS });
+    if (chatId === activeChatId) actions.terminal();
+    else toChat(chatId, "terminal");
+  };
   const open = (tab: OpenTab) => {
+    if (tab.kind === "new" || tab.kind === "chat") updateTabSet(workspace, (current) => selectTab(current, tabId(tab)));
     if (tab.kind === "new") return;
     onDone?.();
-    if (tab.kind === "browser") sheet("/browser-sheet", tab.chatId);
-    else if (tab.kind === "terminal") sheet("/terminal-sheet", tab.chatId);
-    else if (tab.kind === "chat" && tab.chatId !== activeChatId)
-      router.replace({ pathname: "/chat", params: { hostId: where.hostId, projectPath: where.projectPath, id: String(tab.chatId), via: TAB_SWITCH } });
+    if (tab.kind === "browser") browser(tab.chatId);
+    else if (tab.kind === "terminal") terminal(tab.chatId);
+    else if (tab.kind === "chat" && tab.chatId !== activeChatId) toChat(tab.chatId);
   };
   const newChat = () => {
     onDone?.();
@@ -106,14 +174,15 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
       params: { hostId: where.hostId, projectPath: where.projectPath, via: TAB_SWITCH, ...(worktree === undefined ? {} : { worktreeId: String(worktree) }) },
     });
   };
-  const launch = (id: string, onPanel?: (tab: "changes" | "pr") => void) => {
+  const launch = (id: string, onPanel: ((tab: PanelId) => void) | undefined = actions?.panel) => {
     if (id === "chat") newChat();
     else if (id === OPEN_PARADISE || id === OPEN_ARTIFACT) {
       if (!openArtifact) onDone?.();
       artifacts.select(id);
     } else if ((id === "terminal" || id === "browser") && activeChatId !== undefined) {
       onDone?.();
-      sheet(id === "browser" ? "/browser-sheet" : "/terminal-sheet", activeChatId);
+      if (id === "browser") browser(activeChatId);
+      else terminal(activeChatId);
     } else if (id === "changes" || id === "pr") onPanel?.(id);
   };
   const shut = (id: string) => {
@@ -180,13 +249,22 @@ function useTabs(where: Where, activeChatId: number | undefined, onDone?: () => 
     return {
       title,
       detail: page && owner ? chatTitle(owner) : null,
-      icon: tab.kind === "browser" ? Globe02Icon : tab.kind === "terminal" ? ComputerTerminal01Icon : tab.kind === "new" ? PlusSignIcon : null,
+      icon: tab.kind === "browser" ? Globe02Icon : tab.kind === "terminal" ? ComputerTerminal01Icon : tab.kind === "new" ? GridViewIcon : null,
       mark,
       subchat: chat?.parent !== undefined,
       unread: Boolean(tab.unread || chat?.unread),
     };
   };
-  return { set, open, launch, close, choose, menu, describe, pages: artifacts.items };
+  const front = frontTab(set, activeChatId);
+  const addNew = () => updateTabSet(workspace, (current) => openTab(current, newTab()));
+  const dropNew = () => front?.startsWith("new:") && updateTabSet(workspace, (current) => closeTab(current, front));
+  return { set, front, open, launch, close, choose, menu, describe, addNew, dropNew, pages: artifacts.items };
+}
+
+/** The tab in front: a New tab the user opened, or the open Chat's. */
+function frontTab(set: { tabs: OpenTab[]; active: string | null }, activeChatId: number | undefined) {
+  const blank = set.active?.startsWith("new:") && set.tabs.some((tab) => tabId(tab) === set.active);
+  return blank ? set.active : activeChatId === undefined ? null : `chat:${activeChatId}`;
 }
 
 /** What + opens in a tab set, as the computer's New tab lists it: a New Chat, the open Chat's Terminal and Browser, and the panels this Chat has. */
@@ -272,7 +350,7 @@ function WorkspaceTabsList({
 }: {
   where: Where;
   activeChatId: number | undefined;
-  panels: { changes: boolean; pr?: number };
+  panels: Panels;
   onDone: () => void;
   onPanel: (tab: "changes" | "pr") => void;
   onArtifact?: (tab: ChatTab) => void;
@@ -372,16 +450,28 @@ function WorkspaceTabsList({
 }
 
 /** The iPad's tabs, in the Chat header where the title is: tap to switch, long-press for the tab's menu. */
-export function WorkspaceTabStrip({ where, activeChatId, actionCount }: { where: Where; activeChatId: number | undefined; actionCount: number }) {
+export function WorkspaceTabStrip({
+  where,
+  activeChatId,
+  actionCount,
+  actions,
+}: {
+  where: Where;
+  activeChatId: number | undefined;
+  actionCount: number;
+  actions: TabActions;
+}) {
   const { colors } = useTheme();
   const width = useHeaderStripWidth(actionCount);
-  const tabs = useTabs(where, activeChatId);
+  const tabs = useTabs(where, activeChatId, undefined, undefined, actions);
   return (
     <View style={{ width, flexDirection: "row", alignItems: "center" }}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.xs, alignItems: "center" }} style={{ flex: 1 }}>
         {tabs.set.tabs.map((tab, index) => {
           const shown = tabs.describe(tab);
-          const active = tab.kind === "chat" && tab.chatId === activeChatId;
+          const active = tabId(tab) === tabs.front;
+          const beside = !active && (tab.kind === "browser" || tab.kind === "terminal") && tab.chatId === activeChatId && !!actions.beside?.[tab.kind];
+          const lit = active || beside;
           return (
             <View
               key={tabId(tab)}
@@ -391,9 +481,11 @@ export function WorkspaceTabStrip({ where, activeChatId, actionCount }: { where:
                 flexDirection: "row",
                 alignItems: "center",
                 paddingRight: active ? space.xs : 0,
-                borderRadius: radius.control,
+                borderRadius: radius.full,
                 borderCurve: "continuous",
                 backgroundColor: active ? colors.hover2 : "transparent",
+                borderWidth: beside ? 1 : 0,
+                borderColor: colors.line,
               }}
             >
               <PullDown
@@ -404,7 +496,7 @@ export function WorkspaceTabStrip({ where, activeChatId, actionCount }: { where:
                 style={{ flexShrink: 1, alignSelf: "stretch" }}
               >
                 <View
-                  accessibilityState={{ selected: active }}
+                  accessibilityState={{ selected: lit }}
                   style={{
                     height: 36,
                     flexDirection: "row",
@@ -426,7 +518,7 @@ export function WorkspaceTabStrip({ where, activeChatId, actionCount }: { where:
                     numberOfLines={1}
                     style={{
                       flexShrink: 1,
-                      color: active ? colors.ink : colors.ink2,
+                      color: lit ? colors.ink : colors.ink2,
                       fontSize: type.subheadline,
                       lineHeight: lineHeight.subheadline,
                       fontWeight: "500",
@@ -434,7 +526,7 @@ export function WorkspaceTabStrip({ where, activeChatId, actionCount }: { where:
                   >
                     {shown.title}
                   </Text>
-                  {shown.unread && !active && <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.accent }} />}
+                  {shown.unread && !lit && <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.accent }} />}
                 </View>
               </PullDown>
               {active && <IconButton label={`Close ${shown.title}`} icon={Cancel01Icon} size={32} tone="ink3" onPress={() => void tabs.close(tabId(tab))} />}
@@ -442,9 +534,111 @@ export function WorkspaceTabStrip({ where, activeChatId, actionCount }: { where:
           );
         })}
       </ScrollView>
-      <NewTabButton sections={launcher(placeOf(where), { owner: activeChatId !== undefined, pages: tabs.pages })} onSelect={(id) => tabs.launch(id)} />
+      <IconButton label={NEW_TAB_LABEL} icon={PlusSignIcon} size={44} tone="ink" onPress={tabs.addNew} />
     </View>
   );
+}
+
+const LAUNCH_ICONS: Record<string, IconData> = {
+  chat: BubbleChatIcon,
+  terminal: ComputerTerminal01Icon,
+  browser: Globe02Icon,
+  changes: FileDiffIcon,
+  pr: GitPullRequestIcon,
+  [OPEN_PARADISE]: GridViewIcon,
+  [OPEN_ARTIFACT]: PaintBoardIcon,
+};
+
+/** What each New tab pick opens, under its title: the page has room the computer's menu doesn't. */
+const LAUNCH_HINTS: Record<string, string> = {
+  chat: "A fresh Chat on the same files",
+  terminal: "A shell in this Worktree, docked under the Chat",
+  browser: "A page or a local server, beside the Chat",
+  changes: "What the Chats changed, file by file",
+  pr: "Its checks, reviews and files",
+  [OPEN_PARADISE]: "The designs this Chat made",
+  [OPEN_ARTIFACT]: "The page this Chat keeps up to date",
+};
+
+/**
+ * The iPad's New tab, as the computer's: while it is in front, what it can become fills the Chat below the tab strip,
+ * one row each. A pick closes the New tab and opens there.
+ */
+export function NewTabPage({ where, ...props }: NewTabProps & { where: Where | null }) {
+  const compact = widthClass(useWindowDimensions().width) === "compact";
+  return where && !compact ? <NewTabFront where={where} {...props} /> : null;
+}
+
+type NewTabProps = { activeChatId: number | undefined; worktreeId: number; pr: { number: number } | null; actions: TabActions };
+
+function NewTabFront({ where, activeChatId, worktreeId, pr, actions }: NewTabProps & { where: Where }) {
+  const { colors } = useTheme();
+  const top = useSafeAreaInsets().top + chrome.header;
+  const tabs = useTabs(where, activeChatId, undefined, undefined, actions);
+  if (!tabs.front?.startsWith("new:")) return null;
+  const panels = { changes: Number.isFinite(worktreeId), pr: pr?.number };
+  const sections = launcher(placeOf(where), { owner: activeChatId !== undefined, ...panels, pages: tabs.pages });
+  const pick = (id: string) => {
+    tap();
+    tabs.dropNew();
+    tabs.launch(id);
+  };
+  return (
+    <View
+      accessibilityViewIsModal
+      style={[StyleSheet.absoluteFill, { top, alignItems: "center", justifyContent: "center", padding: space.gutter, backgroundColor: colors.page }]}
+    >
+      <View accessibilityRole="menu" accessibilityLabel={NEW_TAB_LABEL} style={{ width: "100%", maxWidth: 480, gap: space.lg }}>
+        <Text
+          accessibilityRole="header"
+          style={{ color: colors.ink, fontSize: type.title3, lineHeight: lineHeight.title3, fontWeight: "600", paddingLeft: space.xs }}
+        >
+          {NEW_TAB_LABEL}
+        </Text>
+        <Group inset={0}>
+          {sections
+            .flatMap((section) => section.items)
+            .map((item) => (
+              <LaunchRow key={item.id} item={item} onPress={() => pick(item.id)} />
+            ))}
+        </Group>
+      </View>
+    </View>
+  );
+}
+
+function LaunchRow({ item, onPress }: { item: MenuSection["items"][number]; onPress: () => void }) {
+  const { colors } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="menuitem"
+      accessibilityLabel={item.title}
+      onPress={onPress}
+      style={({ pressed }) => [{ minHeight: 60, flexDirection: "row", alignItems: "center", gap: space.lg }, pressStyle({ pressed, kind: "row" })]}
+    >
+      <Icon icon={LAUNCH_ICONS[item.id] ?? PlusSignIcon} tone="ink2" size={20} />
+      <View style={{ flex: 1, paddingVertical: space.sm }}>
+        <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout }}>
+          {item.title}
+        </Text>
+        {LAUNCH_HINTS[item.id] ? (
+          <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
+            {LAUNCH_HINTS[item.id]}
+          </Text>
+        ) : null}
+      </View>
+      {item.subtitle ? (
+        <Text numberOfLines={1} style={{ maxWidth: 160, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
+          {item.subtitle}
+        </Text>
+      ) : null}
+    </Pressable>
+  );
+}
+
+/** The Chat a Terminal tab switched to, to show its Terminal docked once it is in front. */
+export function terminalRequested(params: { dock?: string; projectPath?: string; id?: string }) {
+  return params.dock === "terminal" && params.projectPath && params.id ? `${params.projectPath}#${params.id}` : null;
 }
 
 /** The phone header's tab count: a rounded square with the number, and a dot while an unopened tab has news. */

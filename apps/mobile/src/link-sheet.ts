@@ -1,6 +1,5 @@
 import { Alert, Linking, Platform, Share } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { router } from "expo-router";
 import { showActions } from "./primitives/show-actions";
 import { linkSheetActions } from "./reply-link-actions";
 import type { ChatLinkActions } from "./chat-link-context";
@@ -23,13 +22,13 @@ export function showWebLinkSheet({ text, url, written, actions }: { text: string
 }
 
 /** A long press on a file link in a reply: preview it or copy its path. */
-export function showFileLinkSheet({ text, path }: { text: string; path: string }) {
+export function showFileLinkSheet({ text, path, open }: { text: string; path: string; open: (params: { path: string }) => void }) {
   showActions({
     title: text,
     message: text === path ? undefined : path,
     actions: linkSheetActions({ kind: "file" }, Platform.OS),
     onSelect: (id) => {
-      if (id === "preview") router.push({ pathname: "/file-preview", params: { path } });
+      if (id === "preview") open({ path });
       else if (id === "copy-path") void Clipboard.setStringAsync(path);
     },
   });

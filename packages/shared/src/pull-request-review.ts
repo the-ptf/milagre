@@ -121,7 +121,8 @@ export function checksSummary(checks: PullRequestCheck[]): string {
 }
 
 /**
- * Counts for the split bar and the words beside it: failures first ("2 of 25 failing"), then running ("13 of 18 done"),
+ * Counts for the split bar and the words beside it: failures first ("2 of 25 failing", "· 3 running" while some still run, so
+ * the bar's running segment is named), then running ("13 of 18 done"),
  * then "27 passed · 6 skipped". Neutral checks pass.
  */
 export function checksProgress(checks: PullRequestCheck[]): {
@@ -136,7 +137,8 @@ export function checksProgress(checks: PullRequestCheck[]): {
   const count = (...outcomes: PullRequestCheck["outcome"][]) => checks.filter((check) => outcomes.includes(check.outcome)).length;
   const counts = { passed: count("pass", "neutral"), failed: count("fail"), running: count("running"), skipped: count("skipped"), total: checks.length };
   if (!counts.total) return { ...counts, label: "", tone: "none" };
-  if (counts.failed) return { ...counts, label: `${counts.failed} of ${counts.total} failing`, tone: "fail" };
+  if (counts.failed)
+    return { ...counts, label: `${counts.failed} of ${counts.total} failing${counts.running ? ` · ${counts.running} running` : ""}`, tone: "fail" };
   if (counts.running) return { ...counts, label: `${counts.total - counts.running} of ${counts.total} done`, tone: "running" };
   return { ...counts, label: checksSummary(checks), tone: "pass" };
 }

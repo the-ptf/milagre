@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { router } from "expo-router";
+import { useOpenPage } from "./panel-page";
 import { sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { Text, View } from "react-native";
 import { loaderActivity } from "@milagre/shared/reply-parts";
@@ -17,7 +17,8 @@ export function RunIndicator({ chatKey, startedAt, phase, model }: { chatKey: st
   const label = phase ?? (run?.waitingForSubagents ? "Waiting on subagents" : `Working with ${model}`);
   const showLabel = Boolean(phase);
   const since = startedAt ?? run?.startedAt;
-  const onPress = () => router.push({ pathname: "/activity", params: { id: String(sessionIdFromKey(chatKey)), message: "run" } });
+  const openPage = useOpenPage();
+  const onPress = () => openPage("/activity", { id: String(sessionIdFromKey(chatKey)), message: "run" }, "Activity");
   const [toolCallDisplay] = useToolCallDisplay();
   const steps = useMemo(
     () => (run && !run.questions.length && toolCallDisplay !== "full" ? loaderActivity(run.text, run.steps, waitingStepIds(run.approvals)) : []),

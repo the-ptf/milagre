@@ -42,9 +42,12 @@ export function PullRequestRowView({
   now,
   computer,
   review,
+  selected = false,
   onOpen,
 }: {
   row: PullRequestRow;
+  /** The PR shown beside the list on an iPad. */
+  selected?: boolean;
   findings?: ReviewCounts;
   now: number;
   computer: string;
@@ -77,12 +80,14 @@ export function PullRequestRowView({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ selected }}
       onPress={() => {
         tap();
         onOpen();
       }}
       style={({ pressed }) => [
         { flexDirection: "row", alignItems: "flex-start", gap: space.lg, paddingVertical: space.lg },
+        selected && { backgroundColor: colors.hover2, marginHorizontal: -space.md, paddingHorizontal: space.md, borderRadius: radius.control },
         row.offline && { opacity: DISABLED_OPACITY.row },
         pressStyle({ pressed }),
       ]}

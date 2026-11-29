@@ -53,3 +53,21 @@ export interface BrowserApi {
 }
 export type BrowserMethod = Exclude<keyof BrowserApi, "list" | "attach" | "detach">;
 export type BrowserRpcResponse = { channel: "milagre-browser"; id: number; result?: unknown; error?: string };
+
+/** What the browser address bar loads for the typed text: an address as is, a local one over http, anything else as a search. */
+export function addressToUrl(text: string): string {
+  const typed = text.trim();
+  if (!typed) return "about:blank";
+  if (/^(https?:\/\/|about:blank$)/i.test(typed)) return typed;
+  if (
+    !/\s/.test(typed) &&
+    /^[\w.-]+(:\d+)?([/?#].*)?$/.test(typed) &&
+    (/^localhost(:|\/|$)/i.test(typed) || /^[\w-]+(\.[\w-]+)+(:\d+)?([/?#]|$)/.test(typed))
+  ) {
+    const local = /^(localhost|127(\.\d+){3}|0\.0\.0\.0|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2}|[\w-]+\.local)(:|\/|$)/i.test(typed);
+    return `${local ? "http" : "https"}://${typed}`;
+  }
+  return `https://www.google.com/search?q=${encodeURIComponent(typed)}`;
+}
+
+export const addressText = (url: string) => (url === "about:blank" ? "" : url);

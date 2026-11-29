@@ -1,5 +1,5 @@
 import { InlineError, pressStyle, TranscriptDivider, useStyles } from "./ui";
-import { Alert02Icon, ArrowRight01Icon, GitForkIcon, Link04Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowDown01Icon, ArrowRight01Icon, GitForkIcon, Link04Icon } from "@hugeicons/core-free-icons";
 import { MessageToolbar } from "./message-toolbar";
 import { SendLaunch } from "./send-launch";
 import { memo, useCallback, useMemo, useRef, useState, type ComponentProps } from "react";
@@ -31,6 +31,7 @@ import { isOrchestratorAnswer } from "@milagre/shared/orchestrator";
 import { OrchestratorAnswerLine } from "./orchestrator-answer-line";
 import { ActivityTitle } from "./activity-item";
 import { ToolRow } from "./tool-row";
+import { InlineActivityList, useInlineSteps } from "./inline-activity";
 import { ArtifactCards, DesignFeedbackCard } from "./artifact";
 import { AdvisorResultCard } from "./advisor-result-card";
 import { parseDesignFeedback } from "@milagre/shared/artifact";
@@ -51,6 +52,7 @@ import { useMedia } from "./media-source";
 import { ViewedImages } from "./viewed-images";
 import { hitSlopFor, lineHeight as typeLineHeight, radius, space, type } from "./design-tokens";
 import { showImages, type MediaValue, type ViewerImage } from "./viewer-store";
+import { useOpenFile } from "./panel-page";
 
 export type MediaSource = (path: string) => MediaValue;
 
@@ -187,11 +189,14 @@ function ActivityRow({
   waitingIds,
   onPress,
   credits,
+  expanded,
 }: {
   steps: ChatStep[];
   live: boolean;
   waitingIds: string[];
   onPress: () => void;
+  /** Unfolded in place (an iPad); absent where it opens the Activity page. */
+  expanded?: boolean;
   credits?: number;
 }) {
   const { colors } = useTheme();
@@ -211,6 +216,7 @@ function ActivityRow({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${label.replace(/`/g, "")}${waiting ? ", waiting for approval" : ""}${!current && summary.failed ? `, ${summary.failed} failed` : ""}. Show activity`}
+      accessibilityState={expanded === undefined ? undefined : { expanded }}
       onPress={onPress}
       style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: space.md, minHeight: 44 }, pressStyle({ pressed, kind: "row" })]}
     >
@@ -239,7 +245,7 @@ function ActivityRow({
       {!!elapsed && (
         <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: typeLineHeight.caption1, fontVariant: ["tabular-nums"] }}>{elapsed}</Text>
       )}
-      <Icon icon={ArrowRight01Icon} tone="ink3" size={12} />
+      <Icon icon={expanded ? ArrowDown01Icon : ArrowRight01Icon} tone="ink3" size={12} />
     </Pressable>
   );
 }
@@ -253,7 +259,9 @@ function ReplyActivity({
   media,
   basePath,
   credits,
+  message,
 }: {
+  message?: ChatMessage;
   reply: ReturnType<typeof replyActivity>;
   text: string;
   steps: ChatStep[];
@@ -265,21 +273,44 @@ function ReplyActivity({
   credits?: number;
 }) {
   const [toolCallDisplay] = useToolCallDisplay();
+  const { inline, whole } = useInlineSteps(steps, message?.id, !!run);
+  const [unfolded, setUnfolded] = useState(false);
+  const stepRow = (step: ChatStep) => (
+    <ToolRow
+      key={step.id}
+      step={inline ? whole(step) : step}
+      live={!!run}
+      waiting={waitingIds.includes(step.id)}
+      onPress={inline ? undefined : () => openActivity(step.id)}
+    />
+  );
   if (toolCallDisplay === "full")
     return reply.activity.map((entry, index) =>
-      entry.type === "step" ? (
-        <ToolRow key={entry.step.id} step={entry.step} live={!!run} waiting={waitingIds.includes(entry.step.id)} onPress={() => openActivity(entry.step.id)} />
-      ) : (
-        selectableReplyText({ key: `text-${index}`, text: entry.text, media, basePath })
-      ),
+      entry.type === "step" ? stepRow(entry.step) : selectableReplyText({ key: `text-${index}`, text: entry.text, media, basePath }),
     );
   const held = run && !run.questions.length ? loaderActivity(text, steps, waitingIds) : [];
   const shown = reply.activity.flatMap((entry) => (entry.type === "step" && !held.includes(entry.step) ? [entry.step] : []));
   const only = shown.length === 1 && reply.activity.every((entry) => entry.type === "step") ? shown[0] : undefined;
-  if (only) return <ToolRow key={only.id} step={only} live={!!run} waiting={waitingIds.includes(only.id)} onPress={() => openActivity(only.id)} />;
+  if (only) return stepRow(only);
   if (!shown.length) return null;
   const live = !!run && !held.length && (!reply.answer.trim() || shown.some((step) => step.status === "running"));
-  return <ActivityRow steps={shown} live={live} waitingIds={waitingIds} onPress={() => openActivity()} credits={credits} />;
+  const row = (
+    <ActivityRow
+      steps={shown}
+      live={live}
+      waitingIds={waitingIds}
+      expanded={inline ? unfolded : undefined}
+      onPress={inline ? () => setUnfolded(!unfolded) : () => openActivity()}
+      credits={credits}
+    />
+  );
+  if (!inline || !unfolded) return row;
+  return (
+    <View style={{ gap: 4 }}>
+      {row}
+      <InlineActivityList entries={reply.activity} whole={whole} live={!!run} waitingIds={waitingIds} />
+    </View>
+  );
 }
 
 function LinkedHeader({ context, onOpenChat }: { context: LinkedContext; onOpenChat?: (chatKey: string) => void }) {
@@ -310,9 +341,9 @@ function LinkedHeader({ context, onOpenChat }: { context: LinkedContext; onOpenC
   );
 }
 
-function openMention(path: string, attached: string[], root: string) {
+function openMention(open: (params: { path: string }) => void, path: string, attached: string[], root: string) {
   const file = mentionedFile(path, attached, root);
-  if (file) router.push({ pathname: "/file-preview", params: { path: file } });
+  if (file) open({ path: file });
 }
 
 export type ReplyChat = Pick<MentionChat, "id" | "title" | "available">;
@@ -382,6 +413,7 @@ export const ChatReply = memo(function ChatReply({
 }: ChatReplyProps) {
   const { colors, textPx } = useTheme();
   const styles = useStyles();
+  const openFile = useOpenFile();
   const { userQuoted, userText, userImages, userParts } = useUserPrompt(message, run, basePath, chats);
   const savedMedia = useCallback((path: string) => media(message?.images?.find((image) => image.sourcePath === path)?.path || path), [media, message?.images]);
   const openActivity = (stepId?: string) => onActivity(message ? String(message.id) : "run", stepId);
@@ -500,7 +532,7 @@ export const ChatReply = memo(function ChatReply({
                           part.kind === "skill" ? (
                             <SkillChip key={index} name={part.name} />
                           ) : part.kind === "file" ? (
-                            <FileMentionChip key={index} path={part.path} onOpen={() => openMention(part.path, attached, root)} />
+                            <FileMentionChip key={index} path={part.path} onOpen={() => openMention(openFile, part.path, attached, root)} />
                           ) : part.kind === "computer" ? (
                             <ComputerMentionChip key={index} name={part.name} />
                           ) : part.kind === "chat" ? (
@@ -549,6 +581,7 @@ export const ChatReply = memo(function ChatReply({
         media={savedMedia}
         basePath={basePath}
         credits={message?.credits}
+        message={message}
       />
       <ViewedImages steps={reply.viewedImages} media={savedMedia} open={open} />
       {reply.images.map((step) => (
