@@ -270,3 +270,32 @@ test("email_connect reads the app password only from a request_secret file and s
     ["email_recent", "email_connect"],
   );
 });
+
+test("email_recent keeps waiting through a transient IMAP error but stops on a refused sign-in", async () => {
+  let clock = NOW;
+  const inbox = { "me@gmail.com": [{ folder: "Inbox", date: new Date(NOW + 5_000), from: "a@b.co", to: "", subject: "Code", text: "123" }] };
+  const reader = fakeReader({ inbox });
+  const email = createEmail({ dataDir: tempDir(), reader, now: () => clock });
+  await email.connect({ address: "me@gmail.com", password: "pw" });
+  const read = reader.recent;
+  let calls = 0;
+  reader.recent = async (mailbox, filters) => {
+    calls += 1;
+    if (calls === 1) throw Object.assign(new Error("Couldn't read me@gmail.com: socket hang up"), { code: "unreachable" });
+    return read(mailbox, filters);
+  };
+  const sleep = async (ms) => {
+    clock += ms;
+  };
+  const tools = createEmailTools({ email, mailboxes: () => ["me@gmail.com"], now: () => clock, sleep });
+  assert.match(await tools.recent({ waitSeconds: 60 }), /## Code/);
+  assert.equal(calls, 2);
+
+  reader.recent = async () => {
+    calls += 1;
+    throw Object.assign(new Error("refused the sign-in"), { code: "auth" });
+  };
+  calls = 0;
+  await assert.rejects(tools.recent({ waitSeconds: 60 }), /refused the sign-in/);
+  assert.equal(calls, 1);
+});
