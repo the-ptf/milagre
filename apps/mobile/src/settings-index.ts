@@ -5,7 +5,6 @@ import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/de
 import { LINEAR_HINT, LINEAR_MOVE_TO_STARTED_HINT, LINEAR_MOVE_TO_STARTED_TITLE, LINEAR_TITLE } from "@milagre/shared/linear";
 import { MAIN_SYNC_HINT, MAIN_SYNC_TITLE } from "@milagre/shared/main-sync";
 import { IMPORT_INTRO, IMPORT_TITLE } from "@milagre/shared/ade-import";
-import { NEW_CHAT_STATS_HINT, NEW_CHAT_STATS_LABEL } from "@milagre/shared/new-chat-glance";
 import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/shared/workspace-tabs";
 import { SECRETS_COPY } from "@milagre/shared/secrets";
 import { searchSettings, type SettingsSearchEntry, type SettingsSearchHit } from "@milagre/shared/settings-search";
@@ -153,6 +152,12 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     keywords: "steer queue follow-up send now later",
   },
   {
+    page: "chat-display",
+    title: DEVICE_NOTES_LABEL,
+    description: DEVICE_NOTES_DESCRIPTION,
+    keywords: "sent from phone ipad tokens",
+  },
+  {
     page: "models",
     title: "Show size beside Send",
     group: "Context size",
@@ -257,27 +262,9 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   },
   {
     page: "experimental",
-    title: "Ultracode Fatality",
-    description: "Turning Ultracode on darkens the screen, slams ULTRACODE across it Mortal Kombat style, and an announcer says it out loud.",
-    keywords: "mortal kombat announcer",
-  },
-  {
-    page: "experimental",
-    title: NEW_CHAT_STATS_LABEL,
-    description: NEW_CHAT_STATS_HINT,
-    keywords: "glance cards pull requests usage tokens",
-  },
-  {
-    page: "experimental",
     title: WORKSPACE_TABS_LABEL,
     description: WORKSPACE_TABS_DESCRIPTION,
     keywords: "tabs subchats right panel",
-  },
-  {
-    page: "experimental",
-    title: DEVICE_NOTES_LABEL,
-    description: DEVICE_NOTES_DESCRIPTION,
-    keywords: "sent from phone ipad tokens",
   },
 
   {

@@ -130,19 +130,6 @@ async function browserChecks() {
   const switches = () => evaluate(`[...document.querySelectorAll('main [data-setting-checkbox]')].map((s) => s.getAttribute("aria-label"))`);
   try {
     await window.loadURL(process.argv[2]);
-    const stats = `document.querySelector('main [role="checkbox"][aria-label="New Chat stats"]')`;
-    await openSection("Church");
-    assert.equal(await evaluate(`${stats}.getAttribute("aria-checked")`), "false", "New Chat stats default off");
-    await evaluate(`${stats}.click()`);
-    await waitFor(`JSON.parse(localStorage.getItem("milagre-settings")).newChatGlance === true`);
-    await window.loadURL(process.argv[2]);
-    await openSection("Church");
-    assert.equal(await evaluate(`${stats}.getAttribute("aria-checked")`), "true", "opting in survives a reload");
-    await evaluate(`${stats}.click()`);
-    await waitFor(`JSON.parse(localStorage.getItem("milagre-settings")).newChatGlance === false`);
-    await window.loadURL(process.argv[2]);
-    await openSection("Church");
-    assert.equal(await evaluate(`${stats}.getAttribute("aria-checked")`), "false", "opting out survives a reload");
     await openSection("Appearance");
     await waitFor(`!!document.querySelector('[data-preview-area="sidebar"]')`);
     assert.equal(await evaluate(`document.querySelector('dialog[data-settings-modal]').open`), true);
@@ -267,31 +254,24 @@ async function browserChecks() {
     await pick("Original");
     await waitFor(`!!document.querySelector("[data-provider-logo=codex] linearGradient")`);
     await openSection("Church");
-    await waitFor(`!!document.querySelector('main [role="checkbox"][aria-label="Device notes"]')`);
+    const reviewAgent = `document.querySelector('main [role="checkbox"][aria-label="Review agent"]')`;
+    await waitFor(`!!${reviewAgent}`);
     await delay(300);
     assert.deepEqual(
       [...(await switches())].sort(),
-      [
-        "Chats on the canvas",
-        "Delegate to other computers",
-        "Device notes",
-        "Floating inbox",
-        "New Chat stats",
-        "Review agent",
-        "Ultracode Fatality",
-        "Workspace tabs",
-      ],
-      "Church keeps Device notes alongside the other betas",
+      ["Chats on the canvas", "Floating inbox", "Review agent", "Workspace tabs"],
+      "Church lists only the betas still in it",
     );
-    const reviewAgent = `document.querySelector('main [role="checkbox"][aria-label="Review agent"]')`;
     await waitFor(`${reviewAgent}?.getAttribute("aria-checked") === "false" && !${reviewAgent}.disabled`);
     await evaluate(`${reviewAgent}.click()`);
     await waitFor(`window.reviewSettings.enabled && ${reviewAgent}.getAttribute("aria-checked") === "true"`);
+    await screenshot("experimental");
+    await openSection("Chat");
     const deviceNotes = `document.querySelector('main [role="checkbox"][aria-label="Device notes"]')`;
-    assert.equal(await evaluate(`${deviceNotes}.getAttribute("aria-checked")`), "false", "device notes default off");
+    assert.equal(await evaluate(`${deviceNotes}.getAttribute("aria-checked")`), "false", "the switch shows the host's saved value");
     assert.ok(
       await evaluate(
-        `document.querySelector('[data-slot="device-notes-setting"]').textContent.includes("Adds about 100 tokens to every message you send from another device.")`,
+        `document.querySelector('[data-slot="device-notes-setting"]').textContent.includes("Adds about 100 tokens to each of those messages.") && !document.querySelector('[data-slot="device-notes-setting"] .text-orange-ink')`,
       ),
     );
     await evaluate(`window.holdDeviceNotesSave = true; ${deviceNotes}.click()`);
@@ -310,13 +290,13 @@ async function browserChecks() {
     await waitFor(`${deviceNotes}.getAttribute("aria-checked") === "true"`);
     await openSection("Appearance");
     await evaluate(`window.deviceNotesRead = window.milagre.readDeviceNotesEnabled; delete window.milagre.readDeviceNotesEnabled`);
-    await openSection("Church");
+    await openSection("Chat");
     assert.equal(await evaluate(`!!${deviceNotes}`), false, "a bridge without device notes hides the setting");
     await openSection("Appearance");
     await evaluate(`window.milagre.readDeviceNotesEnabled = window.deviceNotesRead; void 0`);
-    await openSection("Church");
+    await openSection("Chat");
     await waitFor(`${deviceNotes}?.getAttribute("aria-checked") === "false"`);
-    await screenshot("experimental");
+    await screenshot("chat-device-notes");
     await openSection("Worktrees");
     const babysitRow = `document.querySelector("main [data-babysit-prs-row]")`;
     await waitFor(`${babysitRow}?.textContent.includes("Off")`);
@@ -449,6 +429,8 @@ async function browserChecks() {
     const other = `document.querySelector('main [role="checkbox"][aria-label="Drive other computers"]')`;
     await waitFor(`!!${other}`);
     assert.equal(await evaluate(`${other}.getAttribute("aria-checked")`), "false", "Drive other computers is off by default");
+    const delegate = `document.querySelector('main [data-slot="remote-delegation-setting"] [role="checkbox"][aria-label="Delegate to other computers"]')`;
+    await waitFor(`${delegate}?.getAttribute("aria-checked") === "false"`);
     assert.deepEqual(await evaluate("window.enabledCalls"), [], "opening Settings preserves the host's saved choice");
     await screenshot("devices-other-computers");
     await evaluate(`${other}.click()`);
@@ -537,12 +519,12 @@ async function browserChecks() {
     await waitFor(`document.querySelector('main h1')?.textContent.trim() === "Appearance"`);
     await waitFor(`document.querySelector('main [data-settings-found]')?.textContent.includes("Chat width")`);
     await screenshot("search-found-row");
-    await typeSearch("New Chat stats");
-    await waitFor(`document.querySelector('[data-settings-result]')?.textContent.includes("New Chat stats")`);
-    assert.equal((await results())[0], "New Chat stats Church › Beta");
+    await typeSearch("Workspace tabs");
+    await waitFor(`document.querySelector('[data-settings-result]')?.textContent.includes("Workspace tabs")`);
+    assert.equal((await results())[0], "Workspace tabs Church › Beta");
     await searchKey("Enter");
     await waitFor(`document.querySelector('main h1')?.textContent.trim() === "Church"`);
-    await waitFor(`document.querySelector('main [data-settings-found]')?.textContent.includes("New Chat stats")`);
+    await waitFor(`document.querySelector('main [data-settings-found]')?.textContent.includes("Workspace tabs")`);
     await typeSearch("token cost");
     await waitFor(`document.querySelectorAll('[data-settings-result]').length > 0`);
     assert.equal((await results())[0], "Usage", "the Usage section is found by what it holds");
@@ -593,7 +575,7 @@ async function browserChecks() {
     console.log("PASS: Worktrees cleanup contains idle and busy Escape; Stop prevents the next removal; Settings still closes on its own Escape");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: Church lists Floating inbox, Ultracode Fatality, Delegate, Device notes and New Chat stats; New Chat stats defaults off, persists opt-in/out and is found in Church; Worktrees' Babysit PRs row opens a page that saves each change and goes Back; Phone & sharing holds Published pages; Notifications holds the chime picker, which starts on the system sound, and picking one saves and plays it; This Mac holds Drive other computers, off by default, telling main each time it flips; ⌘F focuses Search settings, whose results name the section and card and open the row lit up",
+      "PASS: Church lists Floating inbox, Canvas Chats, Review agent and Workspace tabs; Chat holds Device notes; Worktrees' Babysit PRs row opens a page that saves each change and goes Back; Phone & sharing holds Published pages; Notifications holds the chime picker, which starts on the system sound, and picking one saves and plays it; This Mac holds Drive other computers, off by default, telling main each time it flips, and Delegate to other computers; ⌘F focuses Search settings, whose results name the section and card and open the row lit up",
     );
     app.exit(0);
   } catch (error) {

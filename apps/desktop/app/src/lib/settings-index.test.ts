@@ -56,7 +56,6 @@ const pageSources = [
     "device-notes.mjs",
     "linear.ts",
     "main-sync.ts",
-    "new-chat-glance.ts",
     "secrets.mjs",
     "storage.ts",
     "workspace-tabs.ts",

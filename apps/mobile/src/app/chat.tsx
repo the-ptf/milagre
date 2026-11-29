@@ -30,7 +30,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { sessionForWorktree } from "@milagre/shared/model";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { compactButtonState } from "@milagre/shared/chat-display";
-import { useCompactButtonDisplay, useNewChatStats, useShowContextSize } from "../chat-display-setting";
+import { useCompactButtonDisplay, useShowContextSize } from "../chat-display-setting";
 import type { ChatMessage, LinkIssueResult, PullRequestActionContext } from "@milagre/shared/model";
 import { BtwDock, messageForkAction } from "../chat-branch-actions";
 import { CHAT_COMMANDS, STORAGE_COMMANDS, NO_CHECKPOINTS, composerCommandHandler, readComposerDraft } from "../chat-commands";
@@ -76,7 +76,6 @@ import { NewTabPage, TabCountAction, terminalRequested, useWorkspaceTabSync, Wor
 import { tabsAt } from "../workspace-tabs-kinds";
 import { useWorkspaceTabs } from "../workspace-tabs-store";
 import { openPrPage, openPullRequest } from "../pr-nav";
-import { NewChatGlance } from "../new-chat-glance";
 import { onPullRequestRequest, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
 import { READING_WIDTH, widthClass } from "../split-width";
 import { backgroundItems, chatActivity } from "@milagre/shared/chat-activity";
@@ -263,7 +262,6 @@ function ChatPane({
   const { colors } = useTheme();
   const styles = useStyles();
   const [showContextSize] = useShowContextSize();
-  const [newChatStats] = useNewChatStats();
   const { settings: contextSettings } = useContextSettings();
   const [compactButtonDisplay] = useCompactButtonDisplay();
   const [internalBrowser] = useInternalBrowser();
@@ -2314,15 +2312,7 @@ function ChatPane({
                         </View>
                       </Pressable>
                     )}
-                    <View pointerEvents="box-none" style={{ flex: newChatStats ? 3 : 1, alignSelf: "stretch" }}>
-                      {restingKeyboard === 0 && newChatStats && (
-                        <NewChatGlance
-                          client={session.client}
-                          projectPath={chatsHomeOpen ? null : (session.snapshot?.project.path ?? null)}
-                          scopeKey={session.snapshot?.project.path ?? ""}
-                        />
-                      )}
-                    </View>
+                    <View pointerEvents="box-none" style={{ flex: 1, alignSelf: "stretch" }} />
                   </Animated.View>
                 )}
                 {!secondary && <FloatingInboxSlot bottom={dockHeight + 12} />}

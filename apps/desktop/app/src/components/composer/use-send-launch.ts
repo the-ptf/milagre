@@ -5,10 +5,7 @@ const SEND_LAUNCH_EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
 const EXIT_MS = 180;
 const EXIT_EASE = "cubic-bezier(0.4, 0, 1, 1)";
 const LAUNCH_TTL_MS = 2000;
-const EXITS = [
-  { selector: "[data-new-chat-heading]", lift: -8 },
-  { selector: "[data-new-chat-glance]", lift: 8 },
-];
+const EXITS = [{ selector: "[data-new-chat-heading]", lift: -8 }];
 
 type Launch = {
   at: number;

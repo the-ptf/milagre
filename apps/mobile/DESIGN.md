@@ -18,7 +18,7 @@ phone UI.
   Android doesn't know, "Mac" in copy, and a `Stack.Toolbar.Button` SF Symbol outside an iOS branch. An exception is
   one line, `// oxlint-disable-next-line milagre-design/<rule> -- <why>` (a disable without a reason fails too);
   tokens, theme and press-style files are exempt. Exceptions are for what the tokens can't say: artwork (the
-  onboarding scene, the pairing sky, the Ultracode glow and fatality keep their own colours, sizes and glows), mask and
+  onboarding scene, the pairing sky, the Ultracode glow keep their own colours, sizes and glows), mask and
   hit-test fills (a MaskedView's opaque black, SwiftUI's near-clear tap fill), an animated shadow (the Chats list's drag
   lift fades `shadowRadius` with its spring and takes `colors.media` as its colour), the composer's tunable tinted blur
   (`composer-glass.tsx`), and copy that is only true of macOS.

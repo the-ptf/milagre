@@ -2,5 +2,4 @@
 export const DEVICE_NOTE_TOKENS = 100;
 export const DEVICE_NOTES_LABEL = "Device notes";
 export const DEVICE_NOTES_DESCRIPTION =
-  "Tell a Chat's agent when you write from your phone, iPad or another computer, so it doesn't ask you to open files or apps on the Mac.";
-export const DEVICE_NOTES_WARNING = `Adds about ${DEVICE_NOTE_TOKENS} tokens to every message you send from another device.`;
+  "Tells the agent when you write from your phone, iPad or another computer. Adds about 100 tokens to each of those messages.";

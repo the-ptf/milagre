@@ -15,9 +15,7 @@ import { modelsFor, selectedModel, afterSheet, type TurnPreferences } from "../t
 import { Icon, ProviderLogo } from "../icons";
 import { EffortSlider } from "../effort-slider";
 import { InstallOffer } from "../install-offer";
-import { UltracodeFatality } from "../ultracode-fatality";
 import { ultraRumble } from "../ultra-haptics";
-import { useUltracodeFatality } from "../ultracode-fatality-setting";
 import { CheckRow, Chip, CircleButton, Field, InlineError, SectionLabel, SheetHeader, pressStyle, useSheetBottomInset, useStyles } from "../ui";
 import { lineHeight, radius, space, type } from "../design-tokens";
 import { useTheme } from "../theme";
@@ -59,11 +57,9 @@ export default function ModelSheet() {
   const effort = effortFor(model, draft.effort);
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const [closing, setClosing] = useState(false);
-  const [fatality, setFatality] = useState(0);
   const [panelHeight, setPanelHeight] = useState(0);
   const hasSettings = model.efforts.length > 0 || model.fastMode || model.ultracode;
   const permissionMode = useChatPermissionMode(params.chatId);
-  const [fatalityOn] = useUltracodeFatality();
   usePreventRemove(dirty && !closing, ({ repeat }) =>
     Alert.alert("Discard changes?", "Your model and effort picks will not be applied.", [
       { text: "Keep editing", style: "cancel" },
@@ -258,9 +254,7 @@ export default function ModelSheet() {
                 value={!!draft.ultracode}
                 onChange={(value) => {
                   setDraft((current) => ({ ...current, ultracode: value }));
-                  if (!value) return;
-                  ultraRumble();
-                  if (fatalityOn) setFatality((count) => count + 1);
+                  if (value) ultraRumble();
                 }}
               />
             )}
@@ -270,7 +264,6 @@ export default function ModelSheet() {
           <PermissionChip mode={permissionMode} onPress={() => router.push({ pathname: "/permission-sheet", params: { chatId: params.chatId } })} />
         </View>
       </View>
-      {fatality > 0 && <UltracodeFatality key={fatality} onDone={() => setFatality(0)} />}
     </View>
   );
 }

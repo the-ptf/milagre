@@ -28,7 +28,6 @@ const UNEXPLAINED_BASELINE = {
   "apps/mobile/src/project-navigation.tsx react-hooks/exhaustive-deps": 1,
   "apps/mobile/src/push.tsx react-hooks/refs": 1,
   "apps/mobile/src/session.tsx react-hooks/exhaustive-deps": 1,
-  "apps/mobile/src/ultracode-fatality.tsx react-hooks/exhaustive-deps": 1,
   "apps/mobile/src/usage-limit-card.tsx react-hooks/set-state-in-effect": 1,
 };
 

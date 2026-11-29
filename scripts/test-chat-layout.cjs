@@ -578,12 +578,11 @@ async function browserChecks() {
       require("node:fs").writeFileSync(require("node:path").join(process.env.MILAGRE_SCREENSHOT_DIR, `${name}.png`), image.toPNG());
     };
     await pickerShot("model-picker-fast");
-    // Ultracode turns its row and the composer purple; the Fatality overlay stays off until Settings > Experimental.
+    // Ultracode turns its row and the composer purple.
     const ultracode = '[data-model-picker] [aria-label="Ultracode"]';
     await evaluate(`document.querySelector('${ultracode}').click()`);
     await waitFor(`document.querySelector('${ultracode}').getAttribute("aria-checked") === "true"`);
     await waitFor(`!!document.querySelector('[data-promptbar] [data-ultracode]')`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-ultracode-fatality]')`), false);
     await pickerShot("model-picker-ultracode");
     await evaluate(`document.querySelector('${ultracode}').click()`);
     await waitFor(`!document.querySelector('[data-promptbar] [data-ultracode]')`);

@@ -14,7 +14,6 @@ import { effortCopy, modelMatches, PERMISSION_MODE_LABEL } from "../model";
 import { cliNotice, messageParts } from "../lib/cli-status";
 import type { ImageDraft } from "./usePastedImages";
 import { ModelPicker } from "./ModelPicker";
-import { UltracodeFatality } from "./UltracodeFatality";
 import { useDismiss } from "../lib/use-dismiss";
 import { useSettings } from "../lib/settings";
 import { shortcutCommand } from "../lib/keybindings";
@@ -166,8 +165,7 @@ export function PromptComposer({
   const mentionComputers = useMentionComputers();
   const [dismissed, setDismissed] = useState(false);
   const [modelOpen, setModelOpen] = useState(false);
-  const [fatality, setFatality] = useState(0);
-  const { ultracodeFatality, dictationAction, dictationShortcutMode, showContextSize, compactButtonDisplay } = useSettings();
+  const { dictationAction, dictationShortcutMode, showContextSize, compactButtonDisplay } = useSettings();
   const { settings: contextSettings } = useContextSettings();
   const delivery = followUpDelivery(contextSettings.followUps);
   const queuesFollowUp = delivery === "queue" || compacting || !providerCapabilities(runningProvider ?? selectedModel.provider).steer;
@@ -721,13 +719,9 @@ export function PromptComposer({
               inputRef.current?.focus();
             }}
             ultracode={ultracode}
-            onUltracodeChange={(on) => {
-              onUltracodeChange(on);
-              if (on && ultracodeFatality) setFatality((count) => count + 1);
-            }}
+            onUltracodeChange={onUltracodeChange}
           />
         )}
-        {fatality > 0 && <UltracodeFatality key={fatality} onDone={() => setFatality(0)} />}
 
         <div
           data-ultracode={ultracodeOn || undefined}
