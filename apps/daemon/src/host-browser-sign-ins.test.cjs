@@ -21,7 +21,18 @@ test("the phone sees this Mac's sign-ins and each paired computer's", async (t) 
       { id: "local", name: null },
       { id: "studio", name: "Studio" },
     ],
+    imported: [],
   });
+});
+
+test("the sites imported from another browser come along, by name and source only", async (t) => {
+  const port = createDesktopCommands();
+  t.after(() => port.close());
+  port.register("desktop", ["browser-panel:imported-sites"], (request) =>
+    queueMicrotask(() => port.respond("desktop", { id: request.id, result: [{ site: "github.com", from: "Safari · Safari", at: 1, value: "never-this" }] })),
+  );
+  const signIns = createHostBrowserSignIns({ desktop: port, computers: () => [] });
+  assert.deepEqual((await signIns.invoke("browser:sign-ins", [])).imported, [{ site: "github.com", from: "Safari · Safari", at: 1 }]);
 });
 
 test("a sign-out reaches the desktop app's clear for that session only", async (t) => {

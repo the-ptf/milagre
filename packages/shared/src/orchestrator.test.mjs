@@ -80,6 +80,9 @@ test("keyword routing matches a Project by name first, then by its hints", () =>
   assert.equal(keywordRoute("the rest timer skips on the lock screen", projects)?.projectPath, "/p/happiergym");
   assert.equal(keywordRoute("fix login in rdfood", projects)?.projectPath, "/p/rdfood");
   assert.equal(keywordRoute("write me a poem", projects), null);
+  const wordy = [{ path: "/p/docs", name: "docs", hints: "What the app does and how the tabs work" }];
+  assert.equal(keywordRoute("What needs me?", wordy), null, "a filler word alone never picks a Project");
+  assert.equal(keywordRoute("the tabs flicker", wordy)?.hit, "tabs");
 });
 
 test("a finished reply cannot bypass the required PR, but marking the Chat Done accepts the task", () => {
@@ -303,7 +306,18 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
   const kept = normalizeOrchestratorMessages([...many, { id: "x", role: "system", text: "nope" }, { role: "user", text: "no id" }]);
   assert.equal(kept.length, 150);
   assert.equal(kept[0].id, "m10");
-  assert.deepEqual(kept.at(-1), { id: "m159", role: "bot", kind: "text", text: "hi 159", at: 159, taskId: null, images: 0, pending: false, brief: null });
+  assert.deepEqual(kept.at(-1), {
+    id: "m159",
+    role: "bot",
+    kind: "text",
+    text: "hi 159",
+    at: 159,
+    taskId: null,
+    images: 0,
+    pending: false,
+    brief: null,
+    replyTo: null,
+  });
   const [briefed, half] = normalizeOrchestratorMessages([
     {
       id: "b",

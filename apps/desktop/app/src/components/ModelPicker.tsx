@@ -15,7 +15,7 @@ import { formatCredits } from "@milagre/shared/kiro-models";
 import type { AgentCliStatus, EffortLevel, ModelCapability, ModelOption, ModelProvider, PermissionMode } from "../model";
 import { effortCopy, PERMISSION_MODES } from "../model";
 import { cliMessage, cliTabLabel } from "../lib/cli-status";
-import { contextWindowFor } from "../lib/model-options";
+import { contextWindowFor } from "../model";
 import { formatTokens } from "./usage/format";
 import { ProviderLogo } from "./ProviderLogo";
 import { InstallOffer } from "./InstallOffer";

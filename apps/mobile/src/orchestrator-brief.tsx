@@ -11,6 +11,7 @@ import { Icon } from "./icons";
 import { modelName, projectName } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
 import { bubbleRadius, useTicker } from "./orchestrator-thread";
+import { replyAccessibility } from "./orchestrator-reply";
 import { ProjectIcon } from "./project-icon";
 import { fonts, useTheme } from "./theme";
 import { PillButton, pressStyle } from "./ui";
@@ -51,6 +52,7 @@ export function BriefCard({
   hostName,
   act,
   onOpen,
+  onReply,
 }: {
   brief: OrchestratorBrief;
   task: OrchestratorTask | undefined;
@@ -60,6 +62,7 @@ export function BriefCard({
   hostName: string;
   act: Act;
   onOpen?: () => void;
+  onReply?: () => void;
 }) {
   const { colors } = useTheme();
   const [full, setFull] = useState(false);
@@ -80,6 +83,7 @@ export function BriefCard({
     >
       <Pressable
         accessibilityRole={onOpen ? "button" : undefined}
+        {...replyAccessibility(onReply)}
         disabled={!onOpen}
         onPress={onOpen}
         style={({ pressed }) => [{ flexDirection: "row", alignItems: "center", gap: space.md, marginBottom: space.md }, pressStyle({ pressed, kind: "row" })]}

@@ -1,3 +1,4 @@
+import type { BrowserPanelBridge } from "./browser-panel-bridge";
 import type { PullRequestList, PullRequestListCheck, PullRequestListState } from "@milagre/shared/pull-request-list";
 import type { PrReview, ReviewCounts, ReviewFindingStatus } from "@milagre/shared/pr-review";
 import type { BranchPolicy, BranchPolicySettings } from "@milagre/shared/branch-policy";
@@ -101,7 +102,7 @@ import type {
   WorktreeRequest,
 } from "./model";
 
-import type { WorktreeStatus } from "./lib/archive";
+import type { WorktreeStatus } from "@milagre/shared/archive";
 import type { PullRequest, PullRequestSnapshot } from "./model";
 
 /**
@@ -494,7 +495,7 @@ export type MilagreBridge = {
   saveOrchestratorSettings: (patch: Partial<OrchestratorSettings>) => Promise<OrchestratorSettings>;
   sendToOrchestrator: (
     prompt: string,
-    options?: { permissionMode?: PermissionMode; images?: { id: string; name: string; dataUrl: string }[] },
+    options?: { permissionMode?: PermissionMode; images?: { id: string; name: string; dataUrl: string }[]; replyTo?: string },
   ) => Promise<OrchestratorTask>;
   pickOrchestratorProject: (taskId: string, projectPath: string) => Promise<OrchestratorTask | null>;
   showOrchestratorTaskInSidebar: (taskId: string, shown: boolean) => Promise<OrchestratorTask | null>;
@@ -506,6 +507,7 @@ export type MilagreBridge = {
   answerOrchestratorTask: (taskId: string, answer: string) => Promise<OrchestratorTask | null>;
   startOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   cancelOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
+  messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;
   forgetOrchestratorMemory: () => Promise<OrchestratorMemory>;
@@ -1035,33 +1037,7 @@ declare global {
     milagreWindowChrome?: { controls: "leading" | "overlay" | "external" };
     milagreLaunch?: { openedProjectsBefore: boolean; simpleIntro: boolean };
     /** The Browser panel's pages, which live in this window (electron/browser-guests.cjs). Absent outside Electron. */
-    milagreBrowserPanel?: {
-      partition: string;
-      /** A page asked for a new window; `from` is its webContents id. */
-      onOpenTab: (callback: (request: { from: number; url: string }) => void) => () => void;
-      /** ⌘L, ⌘R or ⌘W pressed inside the page with webContents id `from`. */
-      onKey: (callback: (request: { from: number; key: "l" | "r" | "w" }) => void) => () => void;
-      /** The agent opened a page in a Chat's Browser panel (browser_open). */
-      onOpenUrl?: (callback: (request: { chatKey: string; url: string }) => void) => () => void;
-      onClosePage?: (callback: (request: { contentsId: number; chatKey: string }) => void) => () => void;
-      onCloseChatPages?: (callback: (request: { chatKey: string }) => void) => () => void;
-      /**
-       * A page with webContents id `from` started or stopped being viewed from the phone or another computer, or its
-       * viewer's size changed: `viewport` is the size it lays out at while parked, null for its own.
-       */
-      onViewed?: (callback: (request: { from: number; viewed: boolean; viewport?: { width: number; height: number } | null }) => void) => () => void;
-      /** The panel's pages in this window, each webview's webContents id and its Chat, for the host's browser service. */
-      setPages: (pages: { contentsId: number; chatKey: string }[]) => Promise<void>;
-      /** A PNG data URL of part of the page with webContents id `contentsId`, in its CSS pixels; null if it is gone. */
-      capture: (contentsId: number, rect: { x: number; y: number; width: number; height: number }) => Promise<string | null>;
-      /**
-       * The session a Chat on another computer opens its pages in, with that computer as its proxy: the page draws here
-       * and reaches localhost and the web from there. Rejects while the computer can't be reached.
-       */
-      remotePartition?: (chatKey: string) => Promise<string>;
-      /** Signs the pages of this Mac's Chats ("local") or of one computer's out of every site; open ones reload. */
-      clearSignIns?: (computerId: string) => Promise<{ cleared: true }>;
-    };
+    milagreBrowserPanel?: BrowserPanelBridge;
     milagre: MilagreBridge & {
       /** The same calls on a paired computer, carried there by main; this Mac's own actions refuse with "Not available on a remote computer". */
       on: (computerId: string) => MilagreBridge;

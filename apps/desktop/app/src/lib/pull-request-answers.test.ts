@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PullRequest } from "../model.ts";
-import { updateBlockerDismissals } from "./pr-blockers.ts";
+import { updateBlockerDismissals } from "@milagre/shared/pr-blockers";
 import { samePullRequest, withChatPullRequests, withPullRequests } from "./pull-request-answers.ts";
 
 const pr = (number: number, extra: Partial<PullRequest> = {}): PullRequest => ({

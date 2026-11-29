@@ -56,10 +56,7 @@
     "knip": "knip"
   },
   "devDependencies": {
-    "@anthropic-ai/claude-agent-sdk": "0.3.332",
     "@babel/core": "7.29.16",
-    "@hugeicons/core-free-icons": "4.4.0",
-    "@resvg/resvg-wasm": "2.6.2",
     "@typescript/typescript6": "6.0.2",
     "babel-plugin-react-compiler": "1.0.0",
     "chrome-launcher": "^1.2.3",

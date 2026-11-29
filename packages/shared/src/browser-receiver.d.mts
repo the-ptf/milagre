@@ -43,6 +43,3 @@ export function createBrowserBridge(
   respond: (response: BrowserRpcResponse) => void,
   transform?: (method: BrowserMethod, result: unknown) => unknown,
 ): { receive(message: unknown): Promise<void>; dispose(): void };
-/** The same palette the simulator viewer takes. */
-export type BrowserTheme = import("./simulator-receiver.d.mts").SimulatorTheme;
-export function createBrowserReceiverHtml(config: { chatId: string; targetId: string; theme?: BrowserTheme }): string;

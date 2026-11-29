@@ -22,7 +22,6 @@ export type OutboxItem = OutboxInput & {
 export type OutboxData = { version: 1; revision: number; items: OutboxItem[] };
 export type OutboxSnapshot = { loaded: boolean; items: OutboxItem[]; error: string };
 export type OutboxStorage = { read(): Promise<OutboxData | null>; write(data: OutboxData, previousRevision: number): Promise<void> };
-export function outboxStatus(item: OutboxItem): string;
 export function canCancelOutbox(item: OutboxItem): boolean;
 export function createOutbox(options: {
   storage: OutboxStorage;

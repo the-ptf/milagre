@@ -7,7 +7,7 @@ import {
   GitPullRequestIcon,
   Tick02Icon,
 } from "@hugeicons/core-free-icons";
-import { pullRequestPresentation } from "./pr-blockers";
+import { pullRequestPresentation } from "@milagre/shared/pr-blockers";
 
 export const PR_ICONS = {
   merged: GitMergeIcon,

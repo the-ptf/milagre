@@ -75,8 +75,6 @@ export type ConnectorTool = {
 
 export const CONNECTORS_TITLE = "Connectors";
 export const CONNECTORS_HINT = "Sign in once. Chats on every provider and account you allow use these tools.";
-export const CONNECTOR_SIGNING_IN = "Finish signing in in your browser, then come back.";
-export const CONNECTOR_ON_COMPUTER = "Add connectors and sign in from Milagre on the computer.";
 export const CONNECTOR_SECRET_MASK = MCP_SECRET_MASK;
 
 export function searchConnectorPresets(query: string, category?: ConnectorCategory): readonly ConnectorPreset[] {

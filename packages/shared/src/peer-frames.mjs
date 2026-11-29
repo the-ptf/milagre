@@ -4,7 +4,6 @@ import { Buffer } from "node:buffer";
 export const PART_THRESHOLD = 768 * 1024;
 export const PIECE_BYTES = 512 * 1024;
 export const MAX_FRAME_BYTES = 16 * 1024 * 1024;
-export const MAX_PARTS = MAX_FRAME_BYTES / PIECE_BYTES;
 const MAX_DATA = Math.ceil(PIECE_BYTES / 3) * 4;
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const CLOSE_BRACE = Buffer.from("}");

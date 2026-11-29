@@ -23,7 +23,8 @@
     "@milagre/daemon": "0.1.0",
     "@milagre/shared": "0.1.0",
     "electron-updater": "^6.8.11",
-    "open-bot-avatar": "0.5.2"
+    "open-bot-avatar": "0.5.2",
+    "tldts": "^7.6.3"
   },
   "devDependencies": {
     "@fontsource-variable/geist": "^5.3.0",

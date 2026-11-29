@@ -87,7 +87,7 @@ test("checksProgress: failing first, then running, then passed", () => {
     running: 1,
     skipped: 1,
     total: 5,
-    label: "1 of 5 failing",
+    label: "1 of 5 failing · 1 running",
     tone: "fail",
   });
   assert.equal(checksProgress(checks("pass", "running", "running")).label, "1 of 3 done");

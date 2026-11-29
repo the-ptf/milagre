@@ -1,18 +1,19 @@
 import { Pressable, Text, View } from "react-native";
-import { router } from "expo-router";
+import { useOpenFile } from "./panel-page";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { pressStyle } from "./ui";
 
 export function FileChip({ path }: { path: string }) {
   const { colors } = useTheme();
+  const openFile = useOpenFile();
   const name = path.split(/[\\/]/).pop() || path;
   const ext = name.includes(".") ? name.split(".").pop()!.slice(0, 4).toUpperCase() : "FILE";
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`Preview ${name}`}
-      onPress={() => router.push({ pathname: "/file-preview", params: { path } })}
+      onPress={() => openFile({ path })}
       style={({ pressed }) => [
         {
           flexDirection: "row",

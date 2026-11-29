@@ -2,9 +2,6 @@ import type { ModelProvider } from "./model.ts";
 
 export type ImportSource = "t3code" | "paseo" | "orca";
 
-/** Kept on an imported Chat's AgentSession as `importedFrom`: where it came from and the thread's id there, so a second import skips it. */
-export type ImportedFrom = { source: ImportSource; id: string };
-
 export type ImportThread = {
   id: string;
   title: string;

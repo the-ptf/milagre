@@ -519,3 +519,73 @@ test("a model that names the intent under another key still gets a question answ
   assert.equal(route.intent, "chat");
   assert.equal(route.reply, "Fix login is running.");
 });
+
+test("a message that continues a task goes to that task's Chat instead of starting another", async (t) => {
+  let reply = { ...BRIEFED, question: null };
+  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => JSON.stringify(reply);
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "started");
+  reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  await orchestrator.send("also add it to the onboarding");
+  await until(() => calls.sent.length === 2);
+  assert.equal(store.read().tasks.length, 1, "no new task");
+  assert.deepEqual(
+    { sessionId: calls.sent[1].sessionId, body: calls.sent[1].body },
+    { sessionId: store.task(first.id).sessionId, body: "also add it to the onboarding" },
+  );
+  await until(() => store.read().messages.at(-1)?.text === "Passed it on.");
+  assert.equal(store.read().messages.at(-1).taskId, first.id);
+});
+
+test("a reply never sends the owner to a link, even one the model took from the owner memory", async () => {
+  const { routeTask } = require("./router.cjs");
+  const roles = normalizeOrchestratorSettings(null).roles;
+  const call = async () =>
+    JSON.stringify({
+      intent: "chat",
+      reply: "Rest timer sound waits for your review. Check the rest in your inbox at https://inbox.ptf.dev. Nothing else is open.",
+    });
+  const route = await routeTask({ prompt: "anything to review?", projects: PROJECTS.map((project) => ({ ...project, hints: null })), roles, call });
+  assert.equal(route.reply, "Rest timer sound waits for your review. Nothing else is open.");
+});
+
+test("a reply to a task's message goes to that task: it answers its question or reaches its Chat", async (t) => {
+  const question = {
+    text: "Should it follow the phone's setting?",
+    options: [
+      { label: "Yes", description: "" },
+      { label: "No", description: "" },
+    ],
+  };
+  const { orchestrator, store, calls } = setup(t, { reply: { ...BRIEFED, question } });
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "needs-answer");
+  const brief = store.read().messages.find((message) => message.kind === "brief");
+  await orchestrator.send("only light and dark please", { replyTo: brief.id });
+  await until(() => store.task(task.id)?.state === "started");
+  assert.equal(store.read().tasks.length, 1);
+  assert.match(calls.sent[0].body, /Should it follow the phone's setting\? only light and dark please$/);
+  const answer = store.read().messages.find((message) => message.kind === "answer");
+  assert.deepEqual(answer.replyTo, { id: brief.id, text: BRIEFED.reply });
+  await orchestrator.send("and add it to onboarding", { replyTo: brief.id });
+  await until(() => calls.sent.length === 2);
+  assert.equal(calls.sent[1].body, "and add it to onboarding");
+  assert.equal(store.read().messages.at(-1).text, "Sent to Dark mode switch in Settings.");
+  assert.equal(store.read().tasks.length, 1, "no new task");
+});
+
+test("a follow-up the router sends to a task that hasn't started joins its prompt instead of failing", async (t) => {
+  let reply = BRIEFED;
+  const { orchestrator, store, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => JSON.stringify(reply);
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "waiting");
+  reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  await orchestrator.send("use 2 spaces");
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("Added that to"));
+  assert.match(store.task(first.id).prompt, /use 2 spaces$/);
+  assert.equal(store.read().messages.filter((message) => message.text === "use 2 spaces").length, 1, "the owner's message shows once");
+});

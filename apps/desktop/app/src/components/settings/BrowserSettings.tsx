@@ -7,6 +7,7 @@ import { updateSettings, useSettings } from "../../lib/settings";
 import type { OpenLinksIn } from "../../lib/settings";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "./SettingsGroup";
+import { ImportedSignIns } from "./ImportedSignIns";
 import { SECONDARY_BUTTON } from "./settings-parts";
 
 export function BrowserSettings() {
@@ -23,6 +24,7 @@ export function BrowserSettings() {
           ))}
         </Group>
       )}
+      {window.milagreBrowserPanel?.importSources && <ImportedSignIns />}
     </>
   );
 }

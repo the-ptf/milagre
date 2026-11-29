@@ -1,6 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { ComputersSnapshot, ComputerView } from "../electron.d.ts";
-import { LOCAL_COMPUTER, computerOfKey, presenceTone } from "@milagre/shared/chat-scopes";
+import { LOCAL_COMPUTER, presenceTone } from "@milagre/shared/chat-scopes";
 import { getSettings, updateSettings, useSettings } from "./settings.ts";
 import { computersSnapshot, subscribeComputers } from "./computers-store.ts";
 import { readHiddenComputers, subscribeHiddenComputers } from "./hidden-projects.ts";
@@ -122,13 +122,6 @@ export function useHiddenComputers(): ReadonlySet<string> {
   const { otherComputers } = useSettings();
   const hidden = useSyncExternalStore(subscribeHiddenComputers, readHiddenComputers);
   return otherComputers ? hidden : NONE_HIDDEN;
-}
-
-export function withComputer(key: string, subtitle: string): string {
-  const id = computerOfKey(key);
-  if (id === LOCAL_COMPUTER) return subtitle;
-  const name = computersSnapshot().computers.find((computer) => computer.id === id)?.name ?? "Computer";
-  return subtitle ? `${name} · ${subtitle}` : name;
 }
 
 export const computerNameOf = (computerId: string): string => computersSnapshot().computers.find((computer) => computer.id === computerId)?.name ?? "Computer";

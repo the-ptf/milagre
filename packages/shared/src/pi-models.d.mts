@@ -32,8 +32,6 @@ export function resolvePiModel(model: string | undefined): { provider: string; i
 export function isLocalPiModel(model: string | undefined): boolean;
 export function piProviderLabel(provider: string): string;
 export function formatContext(tokens: number): string;
-export function ollamaModels(entries: readonly OllamaModelEntry[] | null | undefined): ReportedModel[];
-export function piCloudModels(models: readonly PiReportedModel[] | null | undefined): ReportedModel[];
 export function piModels(local: readonly OllamaModelEntry[] | null | undefined, cloud: readonly PiReportedModel[] | null | undefined): ReportedModel[];
 export function spendText(cost: number | undefined): string;
 export function turnMetricsParts(metrics: TurnMetrics | null | undefined): StatsPart[];

@@ -13,6 +13,7 @@ const {
 } = require("@milagre/shared/orchestrator");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
 const { createTaskFlow } = require("./task-flow.cjs");
+const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
 const { createPlacement } = require("./placement.cjs");
 const { checkedImages, savedImages } = require("./images.cjs");
@@ -215,6 +216,28 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     return store.task(taskId);
   }
 
+  async function messageTask(taskId, text) {
+    const task = store.task(taskId);
+    if (!task) throw new Error("That task is gone.");
+    if (task.remoteTaskId) return ports.remote.invoke(task.remoteComputerId, "orchestrator:task:message", [task.remoteTaskId, text]);
+    if (!task.projectPath || task.sessionId === null || !task.provider) throw new Error("That task has no Chat yet.");
+    await ports.send({
+      projectPath: task.projectPath,
+      sessionId: task.sessionId,
+      worktreeId: task.worktreeId,
+      provider: task.provider,
+      model: task.model,
+      ...(task.effort ? { effort: task.effort } : {}),
+      permissionMode: task.permissionMode,
+      body: text,
+      prompt: text,
+      images: [],
+      files: [],
+    });
+    return store.task(taskId);
+  }
+
+  const taskStatuses = createTaskStatuses({ store, ports });
   const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: (taskId, route) => start(taskId, route) });
   const flow = createTaskFlow({
     store,
@@ -225,6 +248,8 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     projectList,
     start,
     placeElsewhere: (taskId, route) => placement.placeElsewhere(taskId, route),
+    messageTask,
+    statuses: (tasks) => taskStatuses.forTasks(tasks),
   });
   const { say, announce, routeAndStart } = flow;
 
@@ -291,8 +316,13 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
       if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
       const words = prompt.trim() || IMAGES_ONLY_PROMPT;
+      const quoted = typeof options?.replyTo === "string" ? store.read().messages.find((message) => message.id === options.replyTo) : null;
+      const replyTo = quoted ? { id: quoted.id, text: quoted.text.slice(0, 200) } : null;
+      const target = quoted?.taskId ? store.task(quoted.taskId) : null;
+      if (target && !images.length && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
+        return flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo);
       const taskId = addTask(words, taskPermissionMode(settings().permissionMode, options?.permissionMode), images, settings().outcome, words);
-      const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true });
+      const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo });
       void routeAndStart(taskId, message?.id ?? null);
       return store.task(taskId);
     },
@@ -340,6 +370,11 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       store.update((current) => ({ ...current, memory: { notes: [], trust: {}, sources: [], importedAt: null, updatedAt: now() } }));
       return store.read().memory;
     },
+    messageTask: (taskId, text) => {
+      if (typeof text !== "string" || !text.trim()) throw new Error("Type what to tell the task.");
+      return messageTask(taskId, text.trim().slice(0, 20000));
+    },
+    statuses: () => taskStatuses.here(),
     capacity: () => placement.capacity(),
     startHere: (request) => placement.startHere(request),
     isStarting: (taskId) => starting.has(taskId),

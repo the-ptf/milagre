@@ -284,6 +284,8 @@ export function focusBrowserPage(tabId: string) {
 
 const pageOfContents = (contentsId: number) => [...pages.values()].find((page) => page.contentsId === contentsId);
 
+export const browserTabOfContents = (contentsId: number) => pageOfContents(contentsId)?.tabId ?? null;
+
 export function listenToBrowserPages(onKey: (chatKey: string, tabId: string, key: "l" | "r" | "w") => void): () => void {
   const bridge = window.milagreBrowserPanel;
   if (!bridge) return () => {};

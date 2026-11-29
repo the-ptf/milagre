@@ -1,7 +1,7 @@
 import { useState } from "react";
-import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, InformationCircleIcon } from "@hugeicons/core-free-icons";
-import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorTask } from "@milagre/shared/orchestrator";
-import type { TaskCard } from "../../lib/orchestrator-board";
+import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
+import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorMessage, type OrchestratorTask } from "@milagre/shared/orchestrator";
+import { replyLabel, replyQuote, type TaskCard } from "../../lib/orchestrator-board";
 import { answerTask, pickTaskProject, sendOrchestratorTask } from "../../lib/orchestrator-store";
 import { QuestionOptionRow } from "../agents/ComposerQuestion";
 import { QuickPromptBox } from "../QuickPromptBox";
@@ -104,6 +104,19 @@ function QuestionCard({ queue, env, onOpen, onHide }: { queue: AnswerQueue; env:
   );
 }
 
+function ReplyBar({ message, name, onClear }: { message: OrchestratorMessage; name: string; onClear: () => void }) {
+  return (
+    <div data-orchestrator-reply className="flex items-center gap-2">
+      <span aria-hidden className="w-0.5 self-stretch rounded-full bg-accent" />
+      <span className="grid min-w-0 flex-1">
+        <span className="text-12 font-medium text-ink-2">Replying to {replyLabel(message, name)}</span>
+        <span className="truncate text-12 text-ink-3">{replyQuote(message)}</span>
+      </span>
+      <IconButton label="Cancel reply" icon={Cancel01Icon} size={24} onClick={onClear} />
+    </div>
+  );
+}
+
 /** The page's prompt: a new message to the Orchestrator, or the typed answer to the question shown above it. */
 export function OrchestratorComposer({
   name,
@@ -113,6 +126,8 @@ export function OrchestratorComposer({
   autoFocus = false,
   focusSignal = 0,
   hidden,
+  reply = null,
+  onClearReply,
   onHide,
   onOpen,
 }: {
@@ -123,12 +138,14 @@ export function OrchestratorComposer({
   autoFocus?: boolean;
   focusSignal?: number;
   hidden: boolean;
+  reply?: OrchestratorMessage | null;
+  onClearReply: () => void;
   onHide: () => void;
   onOpen: (key: string) => void;
 }) {
   const [sent, setSent] = useState(0);
   const card = hidden ? null : queue.card;
-  const typed = card?.kind === "answer" || card?.kind === "pick-project" ? card : null;
+  const typed = !reply && (card?.kind === "answer" || card?.kind === "pick-project") ? card : null;
   const submit = async (text: string, images: { id: string; name: string; dataUrl: string }[]): Promise<OrchestratorTask | null> => {
     if (typed?.kind === "answer") {
       await queue.send(() => answerTask(typed.task.id, text));
@@ -140,7 +157,9 @@ export function OrchestratorComposer({
       await queue.send(() => pickTaskProject(typed.task.id, project.path));
       return null;
     }
-    return sendOrchestratorTask(text, images);
+    const task = await sendOrchestratorTask(text, images, reply?.id);
+    if (reply) onClearReply();
+    return task;
   };
   return (
     <QuickPromptBox<OrchestratorTask | null>
@@ -152,7 +171,13 @@ export function OrchestratorComposer({
       autoFocus={autoFocus}
       focusSignal={focusSignal + sent}
       onSent={() => setSent((count) => count + 1)}
-      header={card && <QuestionCard queue={queue} env={env} onOpen={onOpen} onHide={onHide} />}
+      onEscape={reply ? onClearReply : undefined}
+      header={
+        <>
+          {card && <QuestionCard queue={queue} env={env} onOpen={onOpen} onHide={onHide} />}
+          {reply && <ReplyBar message={reply} name={name} onClear={onClearReply} />}
+        </>
+      }
     />
   );
 }

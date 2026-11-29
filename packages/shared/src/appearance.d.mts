@@ -46,8 +46,6 @@ export const SIDEBAR_SIZES: readonly { id: SizeStep; label: string; delta: numbe
 export const CHAT_SIZES: readonly { id: SizeStep; label: string; px: number }[];
 export const CODE_SIZES: readonly { id: SizeStep; label: string; px: number }[];
 export const CHAT_WIDTHS: readonly { id: ChatWidth; label: string; px: number | null }[];
-export const SIDEBAR_USAGE_MODES: readonly { id: SidebarUsageMode; label: string }[];
-export const SIDEBAR_ROW_STYLES: readonly { id: SidebarRowStyle; label: string }[];
 export const PROVIDER_ICON_STYLES: readonly { id: ProviderIconStyle; label: string }[];
 export const DIFF_PAIRS: readonly DiffPair[];
 export const MOTION_SPEEDS: readonly { id: MotionSpeed; label: string; scale: number }[];

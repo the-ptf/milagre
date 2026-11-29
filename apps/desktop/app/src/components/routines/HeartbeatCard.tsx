@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Pulse01Icon } from "@hugeicons/core-free-icons";
 import { triggerText } from "@milagre/shared/routines";
 import { ipcErrorMessage } from "@milagre/shared/result";
-import type { HeartbeatStep } from "../../lib/reply-parts";
+import type { HeartbeatStep } from "@milagre/shared/reply-parts";
 import { qualifyKey, computerOfKey } from "@milagre/shared/chat-scopes";
 import { bridgeFor } from "../../lib/computer-bridge";
 import { refreshRoutines, routineEnd, useRoutines } from "../../lib/routines";

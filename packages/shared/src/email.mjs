@@ -12,8 +12,6 @@ const PROVIDERS = [
   { pattern: /^zoho(mail)?\.(com|eu)$/, host: "imap.zoho.com", name: "Zoho" },
 ];
 
-export const EMAIL_CONNECTOR_ID = "email";
-export const EMAIL_DESCRIPTION = "Lets agents read sign-in codes and links from your inbox. Read-only, recent messages only.";
 export const EMAIL_APP_PASSWORD_HINT =
   "Use an app password, not your account password. Milagre signs in over IMAP, reads only recent messages when an agent asks, and never marks them read.";
 

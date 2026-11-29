@@ -229,7 +229,6 @@ async function listPiCliModels({ command, env = process.env } = {}) {
 
 module.exports = {
   CODEX_FAST_TIER,
-  claudeCapability,
   claudeModels,
   codexModels,
   createModelCache,

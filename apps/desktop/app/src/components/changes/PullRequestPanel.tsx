@@ -33,7 +33,7 @@ import {
   type PullRequestFile,
   type PullRequestThread,
 } from "@milagre/shared/pull-request-review";
-import { buildDiffTree, type DiffTreeNode } from "../../lib/diff-tree";
+import { buildDiffTree, type DiffTreeNode } from "@milagre/shared/diff-tree";
 import { age, MERGE_METHODS, readMergeMethod, repoOf, saveMergeMethod } from "../../lib/pull-request-view";
 import { prImageLoader } from "../../lib/pr-images";
 import { Markdown, type MarkdownImageLoader } from "../markdown/Markdown";
@@ -337,7 +337,8 @@ function Header({
         <div data-pr-status={status.title} className="flex min-w-0 items-start gap-1.5 text-12 leading-4">
           <span className={`flex h-4 shrink-0 items-center ${line.ink}`}>{icon(line.icon, 13)}</span>
           <span className="line-clamp-2 min-w-0 text-ink-2">
-            <span className={`font-semibold ${line.title}`}>{status.title}</span> · {status.detail}
+            {pr.state === "OPEN" && !pr.isDraft && <span className={`font-semibold ${line.title}`}>{`${status.title} · `}</span>}
+            {status.detail}
           </span>
         </div>
       )}

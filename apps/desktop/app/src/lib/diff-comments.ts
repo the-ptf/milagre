@@ -1,5 +1,5 @@
 import { resolveCodeLanguage } from "./code-languages.ts";
-import type { DiffHunk, DiffLine } from "./diff-parse";
+import type { DiffHunk, DiffLine } from "@milagre/shared/diff-parse";
 import type { ChangesMode } from "./pull-request-view";
 
 export type DiffSide = "old" | "new";

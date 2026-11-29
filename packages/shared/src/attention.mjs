@@ -102,15 +102,6 @@ export function chatsNeedingAttention(runs, currentChat = "", hidden = NO_HIDDEN
     .map(([key]) => key);
 }
 
-export function attentionLabel(titles) {
-  if (titles.length <= 1) return `${titles[0]?.trim() || "Chat"} needs attention`;
-  return `${titles.length} Chats need attention`;
-}
-
-export function attentionCount(count) {
-  return `${Math.max(1, count)} waiting`;
-}
-
 export function waitingFor(run) {
   const approval = run?.approvals?.[0];
   if (approval) return approval.command?.split("\n")[0].trim() || approval.title;

@@ -18,7 +18,7 @@ export function StepOutput({ step }: { step: ChatStep }) {
   const lines = sections.output.replace(/\n$/, "").split("\n");
   const clipped = !all && lines.length > 40;
   const tail = step.kind === "shell" || step.kind === "setup";
-  const output = clipped ? (tail ? lines.slice(-40) : lines.slice(0, 40)).join("\n") : sections.output;
+  const output = (clipped ? (tail ? lines.slice(-40) : lines.slice(0, 40)) : lines).join("\n");
   const copy = (label: string, text: string) =>
     void Clipboard.setStringAsync(text).then(
       () => setCopyStatus(`${label} copied`),

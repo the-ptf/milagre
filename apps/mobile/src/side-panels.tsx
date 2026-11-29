@@ -15,18 +15,18 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { ArrowLeft01Icon, BrowserIcon, Cancel01Icon, FileDiffIcon, LayersIcon, PaintBoardIcon, SmartphoneIcon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { useSession } from "./session";
 import { ProjectNavigation } from "./project-navigation";
 import { ClosesLeftContext, hideRevealed } from "./chat-swipe-row";
 import { ChangesView } from "./app/changes";
 import { ChangesShownContext } from "./change-tree";
 import { DiffView, type DiffTarget } from "./app/diff";
-import { GlassIconButton, IconButton, PageScroll } from "./ui";
-import { chrome, duration, easing, lineHeight, radius, type } from "./design-tokens";
-import { PR_TONE } from "@milagre/shared/pr-blockers";
-import { PanelTab } from "./panel-tab";
-import { WorkspaceTabsView } from "./workspace-tabs-panel";
+import { IconButton } from "./ui";
+import { duration, easing, lineHeight, radius, type } from "./design-tokens";
+import { RightTabBar, TAB_BAR_HEIGHT, type RightTab } from "./right-tab-bar";
+import { useStripPanel, WorkspaceTabsView } from "./workspace-tabs-panel";
+import { DockedBrowser, stripOwns } from "./docked-browser";
 import { useWorkspaceTabs, workspaceTabsEnabled } from "./workspace-tabs-store";
 import { PrOverview } from "./pr-overview";
 import { openPrFile, openPrPage } from "./pr-nav";
@@ -38,19 +38,14 @@ import { useCardTop, useSplitLayout } from "./split-context";
 import { CARD_MARGIN, CHANGES_WIDTH, SIDEBAR_WIDTH, rightDocks, widthClass } from "./split-width";
 import { SimulatorSheet } from "./simulator";
 import { ArtifactPanel } from "./artifact-panel";
-import { BrowserSheet } from "./browser";
-import type { BrowserTab, ChatTab, DesignsTab, SimulatorTab } from "./panel-tabs";
-import { PR_ICONS } from "./pr-look";
+import type { BrowserTab, ChatTab, DesignsTab, PageTab, SimulatorTab } from "./panel-tabs";
+import { PanelPage } from "./panel-page";
+import { PANEL_SCREENS } from "./panel-page-screens";
 
 type Side = "left" | "right";
 type Screen = { token: object; chatId?: number; worktreeId?: number; pullRequest?: ScreenPullRequest };
 type ScreenPullRequest = { number: number; chatKey: string; choices?: PrChoice[]; cwd?: string };
-/**
- * What the right panel shows: the Worktree's Changes, the Chat's PR (when it has one), or on an iPad the Chat's
- * simulators, designs or browser, which open there instead of full screen.
- */
-type RightTab = "tabs" | "changes" | "pr" | "simulator" | "designs" | "browser";
-type ChatTabs = { token: object; chatId?: number; simulator?: SimulatorTab; designs?: DesignsTab; browser?: BrowserTab };
+type ChatTabs = { token: object; chatId?: number; simulator?: SimulatorTab; designs?: DesignsTab; browser?: BrowserTab; page?: PageTab };
 type Panels = {
   screen: Screen | null;
   open: Side | null;
@@ -400,6 +395,19 @@ export function useRightDocked() {
   return docks && docked;
 }
 
+/** What the docked right panel shows beside the Chat on an iPad, or null when nothing docks there. */
+function useShownBeside(): RightTab | null {
+  const { screen, docks, docked, chatTabs, tab } = usePanels();
+  if (!docks || !docked || !screen) return null;
+  const tabs = rightTabs(screen, chatTabs);
+  return tabs.includes(tab) ? tab : (tabs[0] ?? null);
+}
+
+/** The Chat's panel opener on an iPad, with its browser kept as a Workspace tab, and whether that browser shows beside it. */
+export function useWorkspacePanel(openInPanel: ((tab: ChatTab) => void) | null, where: Parameters<typeof useStripPanel>[1]) {
+  return { openInPanel: useStripPanel(openInPanel, where), browserBeside: useShownBeside() === "browser" };
+}
+
 export function useRightPanelScreen() {
   const { screen, docks, docked, chatTabs } = usePanels();
   const session = useSession();
@@ -415,6 +423,7 @@ function rightTabs(screen: Screen, chatTabs: ChatTabs | null, phone = false): Ri
   if (own?.simulator) tabs.push("simulator");
   if (own?.designs) tabs.push("designs");
   if (own?.browser) tabs.push("browser");
+  if (own?.page) tabs.push("page");
   return tabs;
 }
 
@@ -730,44 +739,23 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
     pr && worktreeId !== undefined ? { worktreeId: String(worktreeId), number: String(pr.number), chat: pr.chatKey, ...(prCwd ? { cwd: prCwd } : {}) } : null;
   const prTabs: PrChoice[] = choices.length ? choices : pullRequest ? [{ number: pullRequest.number, title: "", state: "OPEN", cwd: pullRequest.cwd }] : [];
   const designs = own?.designs;
-  const closeLabel = closeLabelOf(shownTab);
+  const stripOwned = stripOwns(shownTab, own?.browser);
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ marginTop: insets.top, height: TAB_BAR_HEIGHT, paddingLeft: 8, paddingRight: 6, flexDirection: "row", alignItems: "center", gap: 4 }}>
-        <PageScroll
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentInsetAdjustmentBehavior="never"
-          automaticallyAdjustContentInsets={false}
-          style={{ flex: 1, alignSelf: "stretch" }}
-          contentContainerStyle={{ padding: 0, paddingBottom: 0, gap: 2, alignItems: "center" }}
-        >
-          {tabs.includes("tabs") && <PanelTab label="Tabs" icon={LayersIcon} tone="ink2" selected={shownTab === "tabs"} onPress={() => onTab("tabs")} />}
-          {tabs.includes("changes") && (
-            <PanelTab label="Changes" icon={FileDiffIcon} tone="ink2" selected={shownTab === "changes"} onPress={() => onTab("changes")} />
-          )}
-          {tabs.includes("pr") &&
-            prTabs.map((choice) => (
-              <PanelTab
-                key={prChoiceKey(choice)}
-                label={`#${choice.number}`}
-                icon={PR_ICONS[choice.look?.icon ?? (choice.state === "MERGED" ? "merged" : choice.state === "CLOSED" ? "closed" : "open")]}
-                tone={PR_TONE[choice.look?.tone ?? (choice.state === "MERGED" ? "purple" : choice.state === "CLOSED" ? "ink3" : "green")].icon}
-                selected={!!pr && choice.number === number && (!choice.cwd || choice.cwd === prCwd)}
-                onPress={() => {
-                  onPick(prChoiceKey(choice));
-                  onTab("pr");
-                }}
-              />
-            ))}
-          {own?.simulator && (
-            <PanelTab label="Simulator" icon={SmartphoneIcon} tone="ink2" selected={shownTab === "simulator"} onPress={() => onTab("simulator")} />
-          )}
-          {own?.browser && <PanelTab label="Browser" icon={BrowserIcon} tone="ink2" selected={shownTab === "browser"} onPress={() => onTab("browser")} />}
-          {designs && <PanelTab label="Artifact" icon={PaintBoardIcon} tone="ink2" selected={shownTab === "designs"} onPress={() => onTab("designs")} />}
-        </PageScroll>
-        <GlassIconButton label={closeLabel} systemImage="xmark" icon={Cancel01Icon} onPress={onClose} />
-      </View>
+      {stripOwned ? (
+        <View style={{ marginTop: insets.top }} />
+      ) : (
+        <RightTabBar
+          tabs={tabs}
+          shown={shownTab}
+          onTab={onTab}
+          prTabs={prTabs}
+          prSelected={(choice) => !!pr && choice.number === number && (!choice.cwd || choice.cwd === prCwd)}
+          onPick={onPick}
+          own={{ ...own, designs }}
+          onClose={onClose}
+        />
+      )}
       {file && shownTab === "changes" && (
         <View style={{ paddingHorizontal: 8, flexDirection: "row", alignItems: "center", gap: 4 }}>
           <IconButton label="Back to Changes" icon={ArrowLeft01Icon} size={44} onPress={() => setFile(null)} />
@@ -825,15 +813,16 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
           />
         </View>
       )}
+      {own?.page && shownTab === "page" && <PanelPage page={own.page} screens={PANEL_SCREENS} onClose={() => closeTab("page")} />}
       {own?.browser && (
-        <View style={{ flex: 1, display: shownTab === "browser" ? "flex" : "none" }}>
-          <BrowserSheet
-            key={`${own.browser.hostId}:${own.browser.chatId}`}
-            {...own.browser}
-            visible={visible && shownTab === "browser"}
-            onClose={() => closeTab("browser")}
-          />
-        </View>
+        <DockedBrowser
+          browser={own.browser}
+          shown={shownTab === "browser"}
+          visible={visible}
+          strip={stripOwned}
+          onCloseTab={() => closeTab("browser")}
+          onHide={onClose}
+        />
       )}
       {/* The designs canvas stays drawn under the other tabs, so a visit doesn't load it again. It is hidden by opacity:
       with display none the native WebView goes away and the canvas's messages to it fail. */}
@@ -850,7 +839,3 @@ export function RightPanel({ screen, card, visible }: { screen: Screen; card: bo
     </View>
   );
 }
-
-const TAB_BAR_HEIGHT = chrome.header;
-const CLOSE_LABELS: Partial<Record<RightTab, string>> = { pr: "Close the PR", changes: "Close Changes", tabs: "Close Tabs" };
-const closeLabelOf = (tab: RightTab | undefined) => (tab && CLOSE_LABELS[tab]) || "Close the panel";

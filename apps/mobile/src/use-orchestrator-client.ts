@@ -1,0 +1,78 @@
+import { useEffect, useSyncExternalStore } from "react";
+import * as SecureStore from "expo-secure-store";
+import { allComputers, useComputerViews } from "./all-computers";
+import type { Client, RecentProject } from "./client";
+import { chooseOrchestratorHome, type OrchestratorReading } from "./orchestrator-home";
+import type { OrchestratorState } from "./orchestrator-store";
+import { useSession } from "./session";
+import { useOrchestrator, useOrchestratorState } from "./use-orchestrator";
+
+const KEY = "milagre.orchestrator-home.v1";
+let home: string | null = null;
+let loaded = false;
+let chosen = false;
+const listeners = new Set<() => void>();
+const publish = () => listeners.forEach((listener) => listener());
+void (async () => {
+  const saved = await SecureStore.getItemAsync(KEY).catch(() => null);
+  loaded = true;
+  if (!chosen && saved) home = saved;
+  publish();
+})();
+
+function setHome(next: string) {
+  if (next === home) return;
+  chosen = true;
+  home = next;
+  publish();
+  void SecureStore.setItemAsync(KEY, next, { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY }).catch(() => {});
+}
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+};
+const readHome = () => home;
+const readLoaded = () => loaded;
+
+const reading = (state: OrchestratorState): OrchestratorReading => (state.snapshot ? state.snapshot.settings.enabled : state.unavailable ? false : undefined);
+
+/** `recent` is the home computer's Projects, for names and icons until the Orchestrator lists its own. */
+export type OrchestratorHost = { client: Client | null; hostId: string | null; hostName: string; recent: readonly RecentProject[] };
+const NONE: RecentProject[] = [];
+
+/**
+ * The home computer's client for the Orchestrator, whatever Chat is open: the phone shows one Orchestrator, not the
+ * open Chat's computer's. Before a home is known it is the open Chat's computer.
+ */
+export function useOrchestratorClient(): OrchestratorHost {
+  const session = useSession();
+  const saved = useSyncExternalStore(subscribe, readHome);
+  const ready = useSyncExternalStore(subscribe, readLoaded);
+  const views = useComputerViews();
+  const current = session.client?.url ?? null;
+  const homeClient = saved === null ? null : saved === current ? session.client : allComputers.clientFor(saved);
+  const client = homeClient ?? session.client;
+  const hostId = homeClient ? saved : current;
+  const shown = useOrchestratorState(client);
+  const homeOff = !!homeClient && homeClient !== session.client && reading(shown) === false;
+  const elsewhere = useOrchestrator(homeOff ? session.client : null);
+  const shownOn = reading(shown);
+  const currentOn = client === session.client ? shownOn : homeOff ? reading(elsewhere) : undefined;
+  const synced = views.length > 0;
+  useEffect(() => {
+    if (!ready) return;
+    const next = chooseOrchestratorHome({
+      saved,
+      current,
+      reachable: (id) => id === current || !synced || allComputers.clientFor(id) !== null,
+      enabled: (id) => (id === hostId ? shownOn : id === current ? currentOn : undefined),
+    });
+    if (next && next !== saved) setHome(next);
+  }, [ready, saved, current, hostId, shownOn, currentOn, synced]);
+  const view = hostId === current ? undefined : views.find((entry) => entry.hostId === hostId);
+  return hostId === current
+    ? { client, hostId, hostName: session.hostName, recent: session.recent }
+    : { client, hostId, hostName: view?.name ?? "", recent: view?.projects ?? NONE };
+}

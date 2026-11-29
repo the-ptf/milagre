@@ -14,18 +14,28 @@ const nativeAppState: AppStateLike = {
 };
 
 const stores = new WeakMap<object, OrchestratorStore>();
+const lastRead = new Map<string, OrchestratorStore>();
+const urlOf = (client: OrchestratorClient) => ("url" in client && typeof client.url === "string" ? client.url : null);
 function orchestratorStore(client: OrchestratorClient): OrchestratorStore {
   let store = stores.get(client);
   if (!store) {
-    store = createOrchestratorStore(client, nativeAppState);
+    const url = urlOf(client);
+    store = createOrchestratorStore(client, nativeAppState, (url && lastRead.get(url)?.get().snapshot) || null);
     stores.set(client, store);
+    if (url) lastRead.set(url, store);
   }
   return store;
 }
 
-const IDLE: OrchestratorState = { snapshot: null, error: "", unavailable: false, loading: false };
+const IDLE: OrchestratorState = { snapshot: null, error: "", unavailable: false, noConversation: false, loading: false };
 const subscribeNone = () => () => {};
 const idle = () => IDLE;
+
+/** What the client's Orchestrator last read, without reading it again. */
+export function useOrchestratorState(client: OrchestratorClient | null): OrchestratorState {
+  const store = client ? orchestratorStore(client) : null;
+  return useSyncExternalStore(store?.subscribe ?? subscribeNone, store?.get ?? idle);
+}
 
 /** The connected computer's Orchestrator: its settings, tasks and memory, read again on each "orchestrator" signal. */
 export function useOrchestrator(client: OrchestratorClient | null) {

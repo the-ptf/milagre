@@ -1,7 +1,6 @@
 import { retryKind } from "./send-retry.mjs";
 import { ipcErrorMessage } from "./result.mjs";
 
-export const outboxStatus = (item) => ({ queued: "Queued on this device", sending: "Sending", sent: "Sent", failed: "Needs attention" })[item.status];
 export const canCancelOutbox = (item) => item.status !== "sending" && item.phase !== "dispatching";
 const lane = (item) => JSON.stringify([item.computerId, item.owner, item.conversation]);
 const validItem = (item) =>

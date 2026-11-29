@@ -3,7 +3,8 @@ import { fileLinkFolder, isMarkdownFile } from "@milagre/shared/file-link";
 import { File, FileMode } from "expo-file-system";
 import { Platform, Text, View } from "react-native";
 import { Download04Icon, SourceCodeIcon, TextIcon } from "@hugeicons/core-free-icons";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack } from "expo-router";
+import { useInPanel, usePageParams } from "../panel-page";
 import { useSession } from "../session";
 import { useRpc } from "../use-rpc";
 import { FileCode } from "../file-code";
@@ -24,7 +25,8 @@ function previewPaths(path: string | undefined, fallbacks: string | undefined): 
 
 export default function FilePreview() {
   const styles = useStyles();
-  const { path: named, uri, name: localName, fallbacks } = useLocalSearchParams<{ path?: string; uri?: string; name?: string; fallbacks?: string }>();
+  const { path: named, uri, name: localName, fallbacks } = usePageParams<{ path?: string; uri?: string; name?: string; fallbacks?: string }>();
+  const inPanel = useInPanel();
   const { client } = useSession();
   const paths = useMemo(() => previewPaths(named, fallbacks), [named, fallbacks]);
   const [tried, setTried] = useState({ paths, attempt: 0, namedError: "" });
@@ -92,29 +94,21 @@ export default function FilePreview() {
   const folder = path ? fileLinkFolder(path) : undefined;
   return (
     <View style={{ flex: 1 }}>
-      <Stack.Screen options={{ title: name }} />
-      {markdown && (
-        <Stack.Toolbar placement="right">
-          {Platform.OS === "ios" ? (
-            <Stack.Toolbar.Button icon={formatted ? "chevron.left.forwardslash.chevron.right" : "doc.richtext"} onPress={() => setFormatted(!formatted)}>
-              {formatted ? "Source" : "Formatted"}
-            </Stack.Toolbar.Button>
-          ) : (
-            <Stack.Toolbar.View>
-              <HeaderButton label={formatted ? "Source" : "Formatted"} icon={formatted ? SourceCodeIcon : TextIcon} onPress={() => setFormatted(!formatted)} />
-            </Stack.Toolbar.View>
-          )}
-        </Stack.Toolbar>
-      )}
+      {!inPanel && <PreviewHeader name={name} markdown={markdown} formatted={formatted} onToggle={() => setFormatted(!formatted)} />}
       <PageScroll contentContainerStyle={{ padding: 16, gap: 12 }}>
         {!error && data?.binary && <Text style={styles.muted}>This file does not have a text preview.</Text>}
-        <PillButton
-          icon={Download04Icon}
-          title={downloading ? `Downloading… ${downloadProgress}%` : "Download"}
-          loading={downloading}
-          disabled={!uri && !client}
-          onPress={() => void download()}
-        />
+        <View style={inPanel ? { flexDirection: "row", gap: 8 } : undefined}>
+          <PillButton
+            icon={Download04Icon}
+            title={downloading ? `Downloading… ${downloadProgress}%` : "Download"}
+            loading={downloading}
+            disabled={!uri && !client}
+            secondary={inPanel}
+            size={inPanel ? "small" : "regular"}
+            onPress={() => void download()}
+          />
+          {markdown && inPanel && <FormatToggle formatted={formatted} onToggle={() => setFormatted(!formatted)} />}
+        </View>
         {!!downloadError && <ErrorNotice message={downloadError} />}
         {error ? (
           <ErrorNotice message={error} retry={uri ? undefined : remote.refresh} />
@@ -138,6 +132,31 @@ export default function FilePreview() {
       {saved && <Toast text="File saved." />}
     </View>
   );
+}
+
+function PreviewHeader({ name, markdown, formatted, onToggle }: { name: string; markdown: boolean; formatted: boolean; onToggle: () => void }) {
+  return (
+    <>
+      <Stack.Screen options={{ title: name }} />
+      {markdown && (
+        <Stack.Toolbar placement="right">
+          {Platform.OS === "ios" ? (
+            <Stack.Toolbar.Button icon={formatted ? "chevron.left.forwardslash.chevron.right" : "doc.richtext"} onPress={onToggle}>
+              {formatted ? "Source" : "Formatted"}
+            </Stack.Toolbar.Button>
+          ) : (
+            <Stack.Toolbar.View>
+              <HeaderButton label={formatted ? "Source" : "Formatted"} icon={formatted ? SourceCodeIcon : TextIcon} onPress={onToggle} />
+            </Stack.Toolbar.View>
+          )}
+        </Stack.Toolbar>
+      )}
+    </>
+  );
+}
+
+function FormatToggle({ formatted, onToggle }: { formatted: boolean; onToggle: () => void }) {
+  return <PillButton icon={formatted ? SourceCodeIcon : TextIcon} title={formatted ? "Source" : "Formatted"} secondary size="small" onPress={onToggle} />;
 }
 
 async function readPickedFile(uri: string) {

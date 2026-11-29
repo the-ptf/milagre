@@ -1,6 +1,6 @@
 const { CodexRpc } = require("../agents/codex-rpc.cjs");
 const { runCli } = require("./claude.cjs");
-const { toCodexConfig, fromCodexConfig, safeDetail } = require("./definitions.cjs");
+const { toCodexConfig, safeDetail } = require("./definitions.cjs");
 
 // One Codex account's MCP servers: config/read says how each is configured, mcpServerStatus/list connects them
 
@@ -92,10 +92,6 @@ async function readCodexConfig({ name, ...options }) {
   return withAppServer(options, async (rpc) => (await rpc.request("config/read", { cwd: options.cwd })).config?.mcp_servers?.[name] ?? null);
 }
 
-async function readCodexDefinition(options) {
-  return fromCodexConfig(options.name, await readCodexConfig(options));
-}
-
 const SIGN_IN_TIMEOUT = "Sign-in timed out after 5 minutes. Try again.";
 
 async function signInCodex({ name, openUrl, signal, timeoutMs = 300_000, everywhere = [], ...options }) {
@@ -133,4 +129,4 @@ async function signInCodex({ name, openUrl, signal, timeoutMs = 300_000, everywh
   }).catch((error) => (signal?.aborted ? { cancelled: true } : { ok: false, error: error instanceof Error ? error.message : String(error) }));
 }
 
-module.exports = { checkCodex, codexServer, addCodex, removeCodex, readCodexConfig, readCodexDefinition, withAppServer, signInCodex };
+module.exports = { checkCodex, codexServer, addCodex, removeCodex, readCodexConfig, withAppServer, signInCodex };

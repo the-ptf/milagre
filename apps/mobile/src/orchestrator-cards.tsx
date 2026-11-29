@@ -9,7 +9,7 @@ import { Icon, ProviderLogo, SpinnerRing } from "./icons";
 import { modelAndEffort, projectName, relativeAge, shownPullRequestMark, type BoardItem } from "./orchestrator-board";
 import { SplitPicker } from "./orchestrator-split-picker";
 import { PR_ICONS } from "./pr-look";
-import { useSession } from "./session";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useTheme } from "./theme";
 import { pressStyle, Tag, useStyles } from "./ui";
 
@@ -73,7 +73,7 @@ export function TaskCard({
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
-  const { hostName } = useSession();
+  const { hostName } = useOrchestratorClient();
   const { task } = item;
   const role = roles.find((entry) => entry.id === task.role)?.name ?? task.role;
   const needsTone = item.kind === "failed" ? colors.redInk : colors.orangeInk;

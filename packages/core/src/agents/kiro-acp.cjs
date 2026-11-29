@@ -99,4 +99,4 @@ const kiroAcp = {
   riskFilter: true,
 };
 
-module.exports = { kiroAcp, kiroAgentFor, kiroSpawn, crashDetail, isLoginError, isUsageLimit, resolveEffort, KIRO_ACP_ARGS: ACP_ARGS, KIRO_MODES: MODES };
+module.exports = { kiroAcp, kiroAgentFor, kiroSpawn, crashDetail, isLoginError, isUsageLimit, resolveEffort, KIRO_ACP_ARGS: ACP_ARGS };

@@ -10,9 +10,9 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer }) {
       assertActive();
       return answer(taskId, text);
     },
-    orchestratorSend: ({ prompt }, assertActive) => {
+    orchestratorSend: ({ prompt, replyTo }, assertActive) => {
       assertActive();
-      return send(prompt);
+      return send(prompt, replyTo ? { replyTo } : {});
     },
     orchestratorOutcome: ({ outcome }, assertActive) => {
       assertActive();
@@ -57,7 +57,10 @@ function orchestratorTools({ read, act, host, assertActive }) {
       "orchestrator_send",
       "Hand a request to the Orchestrator: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. Use it when work belongs to another Project or the right one is unclear. Fails while the Orchestrator is off in Settings › Church.",
       "create",
-      { prompt: z.string().min(1).max(20000) },
+      {
+        prompt: z.string().min(1).max(20000),
+        replyTo: z.string().optional().describe("Id of a message in orchestrator_conversation this replies to; a reply to a task's message goes to that task"),
+      },
       (args) => host.orchestratorSend(args, assertActive),
     ),
   ];

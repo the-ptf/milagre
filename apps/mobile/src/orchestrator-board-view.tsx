@@ -12,6 +12,7 @@ import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { Chip, PageScroll, useStyles } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
 
@@ -112,11 +113,12 @@ function BoardList({
 export function OrchestratorBoardScreen() {
   const styles = useStyles();
   const session = useSession();
-  const { snapshot } = useOrchestrator(session.client);
-  const listed = useOrchestratorProjects(session.client);
-  const projects = routableProjects(listed, session.recent);
-  const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS);
-  const accounts = useAccountNames(session.client);
+  const home = useOrchestratorClient();
+  const { snapshot } = useOrchestrator(home.client);
+  const listed = useOrchestratorProjects(home.client);
+  const projects = routableProjects(listed, home.recent);
+  const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
+  const accounts = useAccountNames(home.client);
   const now = useTicker(30_000);
   const [tab, setTab] = useState<BoardColumn>("running");
   const [landing, setLanding] = useState<ReadonlySet<string>>(() => new Set());

@@ -18,7 +18,7 @@ import {
 import type { LinkedEnd } from "./SidebarLinks";
 import Tooltip from "@/components/primitives/Tooltip";
 import { ShortcutKeys } from "@/components/primitives/ShortcutKeys";
-import { type ArchiveMode, type ArchivePlan } from "@/lib/archive";
+import { type ArchiveMode, type ArchivePlan } from "@milagre/shared/archive";
 import { formatLineCount, type ChatMark } from "@/lib/chat-list";
 import { rowPullRequests } from "@/lib/chat-pull-requests";
 import type { AgentPort, DiffStat, PullRequest } from "@/model";

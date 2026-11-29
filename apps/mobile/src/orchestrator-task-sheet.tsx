@@ -15,6 +15,7 @@ import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { CheckRow, ErrorNotice, Group, ListRow, PageScroll, PillButton, PullDown, SectionLabel, useSheetBottomInset } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 import { useOrchestratorProjects } from "./use-orchestrator-lists";
 
@@ -24,7 +25,8 @@ type Projects = readonly { path: string; name?: string }[];
 
 function Routed({ task, projects, settings }: { task: OrchestratorTask; projects: Projects; settings: OrchestratorSettings }) {
   const session = useSession();
-  const accounts = useAccountNames(session.client);
+  const home = useOrchestratorClient();
+  const accounts = useAccountNames(home.client);
   const role = settings.roles.find((entry) => entry.id === task.role)?.name ?? task.role;
   const row = (title: string, value: string, why?: string | null) => (
     <ListRow key={title} title={title} value={value} subtitle={why ?? undefined} subtitleLines={2} chevron={false} />
@@ -35,7 +37,7 @@ function Routed({ task, projects, settings }: { task: OrchestratorTask; projects
       {row("Role", role, task.reason.role)}
       {row("Model", modelAndEffort(task.provider, task.model, task.effort, session.models))}
       {row("Account", accountName(accounts, task) ?? "Project's account", task.reason.account)}
-      {row("Computer", task.computer ?? (session.hostName || "This computer"), task.reason.computer)}
+      {row("Computer", task.computer ?? (home.hostName || "This computer"), task.reason.computer)}
     </Group>
   );
 }
@@ -120,6 +122,7 @@ function MoveMenu({ item, onPick }: { item: BoardItem; onPick: (column: string) 
 
 function Actions({ item, store, settings, projects }: { item: BoardItem; store: OrchestratorStore; settings: OrchestratorSettings; projects: Projects }) {
   const session = useSession();
+  const home = useOrchestratorClient();
   const [error, setError] = useState("");
   const { task } = item;
   const act = (method: string, args: unknown[], close = false) => {
@@ -142,7 +145,7 @@ function Actions({ item, store, settings, projects }: { item: BoardItem; store: 
           <PillButton
             title="Open Subchat"
             size="large"
-            onPress={() => openTaskChat(task, session, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
+            onPress={() => openTaskChat(task, session, home.hostId, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
           />
           <PillButton
             title={item.inSidebar ? "Back to board only" : "Move to sidebar"}
@@ -162,7 +165,7 @@ function Actions({ item, store, settings, projects }: { item: BoardItem; store: 
           variant="tinted"
           destructive
           onPress={() => {
-            const at = taskHost(task, session.client?.url, allComputers.views());
+            const at = taskHost(task, home.hostId, allComputers.views());
             const client = at === session.client?.url ? session.client : at ? allComputers.clientFor(at) : null;
             client?.call("agent:interrupt", [key]).catch((failure: Error) => setError(failure.message));
           }}
@@ -240,11 +243,11 @@ function ProjectPicker({
 
 export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
   const { colors } = useTheme();
-  const session = useSession();
+  const home = useOrchestratorClient();
   const bottom = useSheetBottomInset();
-  const { snapshot, store } = useOrchestrator(session.client);
-  const listed = useOrchestratorProjects(session.client);
-  const { items } = useOrchestratorBoard(snapshot?.tasks ?? []);
+  const { snapshot, store } = useOrchestrator(home.client);
+  const listed = useOrchestratorProjects(home.client);
+  const { items } = useOrchestratorBoard(snapshot?.tasks ?? [], home.hostId);
   const item = items.find((entry) => entry.task.id === taskId);
   if (!item || !snapshot || !store)
     return (
@@ -255,7 +258,7 @@ export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
       </View>
     );
   const { task } = item;
-  const projects = listed ?? session.recent;
+  const projects = listed ?? home.recent;
   return (
     <PageScroll contentContainerStyle={{ gap: space.xl, paddingTop: space.xxl, paddingBottom: bottom }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}>

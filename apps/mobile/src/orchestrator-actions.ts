@@ -6,24 +6,25 @@ import { allComputers } from "./all-computers";
 import type { HostView } from "./all-computers-store";
 import type { Session } from "./session";
 
-/** The phone's view of the computer a task's Chat runs on: this one, or a paired one the host sent it to, by name. */
-export function taskHost(task: OrchestratorTask, currentHostId: string | undefined, views: readonly HostView[]): string | undefined {
-  if (!task.remoteComputerId) return currentHostId;
-  return views.find((view) => view.hostId !== currentHostId && view.name === task.computer)?.hostId;
+/** The phone's view of the computer a task's Chat runs on: the Orchestrator's home, or a paired one the home sent it to, by name. */
+export function taskHost(task: OrchestratorTask, homeHostId: string | null | undefined, views: readonly HostView[]): string | undefined {
+  if (!task.remoteComputerId) return homeHostId ?? undefined;
+  return views.find((view) => view.hostId !== homeHostId && view.name === task.computer)?.hostId;
 }
 
-export async function openTaskChat(task: OrchestratorTask, session: Session, { fromSheet = false } = {}) {
+/** Opens the task's Chat on its computer, switching the phone to it when the open Chat is on another one. */
+export async function openTaskChat(task: OrchestratorTask, session: Session, homeHostId: string | null, { fromSheet = false } = {}) {
   const projectPath = task.projectPath;
   const sessionId = task.sessionId;
   if (!projectPath || sessionId === null || !session.client) return;
-  const hostId = taskHost(task, session.client.url, allComputers.views());
+  const hostId = taskHost(task, homeHostId ?? session.client.url, allComputers.views());
   if (!hostId) throw new Error(`Pair ${task.computer ?? "that computer"} with this phone to open its Chats.`);
   if (hostId !== session.client.url) {
     const host = allComputers.hostFor(hostId);
     if (!host || !(await session.openNotificationTarget(host, projectPath, sessionId))) throw new Error(`Couldn't reach ${task.computer ?? "that computer"}.`);
   }
   if (fromSheet) router.back();
-  router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId) } });
+  router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "1" } });
 }
 
 export function taskChatKey(task: OrchestratorTask) {

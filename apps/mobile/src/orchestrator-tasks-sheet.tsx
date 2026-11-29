@@ -15,6 +15,7 @@ import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { CircleButton, SheetHeader, pressStyle, useSheetBottomInset } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
 
@@ -98,6 +99,7 @@ function Label({ title, aside }: { title: string; aside?: string | number }) {
 function Row({ item, projects, now, onPress }: { item: BoardItem; projects: Projects; now: number; onPress: () => void }) {
   const { colors } = useTheme();
   const session = useSession();
+  const { client } = useOrchestratorClient();
   const { task } = item;
   const project = projectName(task.projectPath, projects);
   const sub = [task.projectPath ? project : null, task.model ? modelName(task.provider, task.model, session.models) : item.detail].filter(Boolean).join(" · ");
@@ -128,7 +130,7 @@ function Row({ item, projects, now, onPress }: { item: BoardItem; projects: Proj
           {task.title}
         </Text>
         <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-          {task.projectPath ? <ProjectIcon client={session.client} path={task.projectPath} name={project} size={16} /> : null}
+          {task.projectPath ? <ProjectIcon client={client} path={task.projectPath} name={project} size={16} /> : null}
           <Text numberOfLines={1} style={{ flex: 1, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
             {sub}
           </Text>
@@ -151,14 +153,14 @@ function Row({ item, projects, now, onPress }: { item: BoardItem; projects: Proj
 /** From the conversation's capsule: today's numbers, where the work ran, then every task by state. */
 export function OrchestratorTasksSheet() {
   const { colors } = useTheme();
-  const session = useSession();
+  const home = useOrchestratorClient();
   const bottom = useSheetBottomInset();
   const now = useTicker(30_000);
-  const { snapshot } = useOrchestrator(session.client);
-  const listed = useOrchestratorProjects(session.client);
-  const projects = routableProjects(listed, session.recent);
-  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS);
-  const here = session.hostName || "This computer";
+  const { snapshot } = useOrchestrator(home.client);
+  const listed = useOrchestratorProjects(home.client);
+  const projects = routableProjects(listed, home.recent);
+  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
+  const here = home.hostName || "This computer";
   const stats = useMemo(
     () =>
       orchestratorStats(

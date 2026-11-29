@@ -7,13 +7,19 @@ function conversationLines(messages) {
     .map((message) => `${message.role === "user" ? "developer" : "you"}: ${message.text}`);
 }
 
-function taskLines(tasks, projects) {
+function taskLines(tasks, projects, statuses = new Map()) {
   const names = new Map(projects.map((project) => [project.path, project.name]));
-  return tasks.map((task) => [task.title, task.state, names.get(task.projectPath) ?? "no Project yet", task.provider].filter(Boolean).join(" | "));
+  return tasks.map((task) =>
+    [task.id, task.title, statuses.get(task.id) ?? task.state, names.get(task.projectPath) ?? "no Project yet", task.provider].filter(Boolean).join(" | "),
+  );
+}
+
+function replyPrompt(replyTo, text) {
+  return replyTo ? `Replying to the message "${replyTo.text}": ${text}` : text;
 }
 
 /** The conversation side of a task: the reply and brief for each message, the question before starting, the wait-before-start window, and the events it leaves in the conversation. */
-function createTaskFlow({ store, ports, settings, now, starting, projectList, start, placeElsewhere }) {
+function createTaskFlow({ store, ports, settings, now, starting, projectList, start, placeElsewhere, messageTask, statuses }) {
   const timers = new Map();
   function say(message) {
     return store.addMessage({ at: now(), ...message });
@@ -84,28 +90,39 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         .memory.notes.filter((note) => note.enabled)
         .map((note) => note.text);
       const history = store.read().messages.filter((message) => message.id !== messageId);
+      const others = store.read().tasks.filter((entry) => entry.id !== taskId);
+      const known = statuses ? await statuses(others) : new Map();
       const route = await routeTask({
-        prompt: task.request ?? task.prompt,
+        prompt: replyPrompt(store.read().messages.find((message) => message.id === messageId)?.replyTo, task.request ?? task.prompt),
         projects,
         roles: config.roles,
         notes,
         call: ports.routerCall(config.router),
         conversation: conversationLines(history),
-        tasks: taskLines(
-          store.read().tasks.filter((entry) => entry.id !== taskId),
-          projects,
-        ),
+        tasks: taskLines(others, projects, known),
         name: config.name,
       });
       settle(messageId);
-      if (route.intent === "chat") {
+      if (route.intent === "chat" || route.intent === "followup") {
+        const target = route.intent === "followup" ? store.task(route.followUp) : null;
         store.update((current) => ({
           ...current,
           tasks: current.tasks.filter((entry) => entry.id !== taskId),
-          messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: null } : message)),
+          messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: target?.id ?? null } : message)),
         }));
         ports.images.drop(taskId);
-        say({ role: "bot", text: route.reply });
+        if (!target) say({ role: "bot", text: route.reply });
+        else if (target.state !== "started") await actions.replyToTask(target, task.request ?? task.prompt, null, true);
+        else
+          await messageTask(target.id, task.request ?? task.prompt).then(
+            () => say({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
+            (error) =>
+              say({
+                role: "bot",
+                taskId: target.id,
+                text: `I couldn't pass that to ${target.title} (${error?.message ?? error}). Open its Chat to reply there.`,
+              }),
+          );
         return null;
       }
       const brief = route.brief;
@@ -140,18 +157,34 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   for (const task of store.read().tasks) if (task.state === "waiting") schedule(task.id, task.startAt ?? now());
 
   const actions = {
-    async answer(taskId, answer) {
+    async answer(taskId, answer, replyTo = null, said = false) {
       const task = store.task(taskId);
       const label = typeof answer === "string" ? answer.trim().slice(0, 2000) : "";
       if (!task || task.state !== "needs-answer" || !task.question) return task;
       if (!label) throw new Error("Pick an answer or type one.");
-      say({ role: "user", kind: "answer", taskId, text: label });
+      if (!said) say({ role: "user", kind: "answer", taskId, text: label, replyTo });
       store.updateTask(taskId, (current) => ({
         prompt: `${current.prompt}\n\n${current.question.text} ${label}`,
         question: null,
         state: "routing",
       }));
       return waitOrStart(taskId, true);
+    },
+    /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
+    async replyToTask(task, text, replyTo, said = false) {
+      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said);
+      if (!said) say({ role: "user", taskId: task.id, text, replyTo });
+      if (task.state === "waiting") {
+        store.updateTask(task.id, (current) => ({ prompt: `${current.prompt}\n\n${text}` }));
+        say({ role: "bot", taskId: task.id, text: `Added that to ${task.title} before it starts.` });
+        return store.task(task.id);
+      }
+      await messageTask(task.id, text).then(
+        () => say({ role: "bot", taskId: task.id, text: `Sent to ${task.title}.` }),
+        (error) =>
+          say({ role: "bot", taskId: task.id, text: `I couldn't pass that to ${task.title} (${error?.message ?? error}). Open its Chat to reply there.` }),
+      );
+      return store.task(task.id);
     },
     startNow: (taskId) => go(taskId),
     cancel(taskId) {
@@ -168,4 +201,4 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   return { say, announce, routeAndStart, actions };
 }
 
-module.exports = { createTaskFlow };
+module.exports = { createTaskFlow, taskLines, conversationLines };

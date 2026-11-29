@@ -115,11 +115,3 @@ export function primaryEnabled(questions: AgentQuestion[], drafts: QuestionDraft
 export function nextTab(count: number, active: number): number {
   return Math.min(active + 1, count - 1);
 }
-
-export function arrowTab(count: number, active: number, key: string): number | null {
-  if (key === "ArrowRight") return (active + 1) % count;
-  if (key === "ArrowLeft") return (active - 1 + count) % count;
-  if (key === "Home") return 0;
-  if (key === "End") return count - 1;
-  return null;
-}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dropSlot, showSlot, trimSlots } from "./transcript-slots.ts";
+import { showSlot, trimSlots } from "./transcript-slots.ts";
 
 test("showing a Chat appends its slot once and updates it in place after", () => {
   let slots = showSlot([], "a", "a1");
@@ -44,14 +44,4 @@ test("trimming drops the parked slots shown longest ago and never the active one
     "the active slot stays even when it was shown long ago",
   );
   assert.equal(showSlot(trimmed, "g", "g").at(-1)!.id, 7, "numbers are never reused");
-});
-
-test("dropping a slot leaves the others in order", () => {
-  let slots: ReturnType<typeof showSlot<string>> = [];
-  for (const key of ["a", "b", "c"]) slots = showSlot(slots, key, key);
-  assert.deepEqual(
-    dropSlot(slots, "b").map((slot) => slot.key),
-    ["a", "c"],
-  );
-  assert.equal(dropSlot(slots, "zzz"), slots);
 });

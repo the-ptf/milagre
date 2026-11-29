@@ -8,8 +8,6 @@ import { CommentBox } from "./viewer-chrome";
 import * as Clipboard from "expo-clipboard";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
   BrowserIcon,
   Cancel01Icon,
   CommentAdd01Icon,
@@ -37,6 +35,7 @@ import type { ChatTab } from "./panel-tabs";
 import { useReachableHost } from "./routes-native";
 import type { AgentPort } from "@milagre/shared/model";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
+import { AddressBar, DockedToolbar } from "./browser-address";
 
 function useBrowsers(client: Client | null, chatId: string | undefined, visible = true) {
   const [list, setList] = useState<BrowserList | null>(null);
@@ -125,6 +124,7 @@ type Box = { kind: "new" | "draft"; key: string } | { kind: "sent"; id: string }
 const PAGE_COMMENTS_PER_SEND = 50;
 const draftsByChat = new Map<string, Draft[]>();
 let draftKey = 0;
+let typedKey = 0;
 
 /** The page a Browser view loads, and what its WebView can do. */
 /** `backOrLeave`: Android's system back goes back in the page's own history, and calls `leave` when there is none. */
@@ -295,6 +295,12 @@ export function BrowserSheet({
     if (!shown) return;
     void Clipboard.setStringAsync(shown.url).then(() => announce("Link copied."));
   };
+  const openTyped = (address: string) => {
+    resetComments();
+    setChosen({ id: `typed:${++typedKey}`, title: "", url: address, browser: "Browser", source: "panel" });
+    setPage(null);
+    setChoosing(false);
+  };
   const openPages = () => {
     resetComments();
     setChoosing(true);
@@ -396,45 +402,11 @@ export function BrowserSheet({
       {/* Keep the header as one native view: form-sheet scroll sizing cannot account for a flattened header. */}
       <View collapsable={false} style={{ flexShrink: 0 }}>
         {docked ? (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: space.md, paddingTop: 12, paddingBottom: 8 }}>
-            {selected && <CircleButton label="Back" icon={ArrowLeft01Icon} onPress={controls ? () => controls.back() : undefined} />}
-            {selected && <CircleButton label="Forward" icon={ArrowRight01Icon} onPress={controls ? () => controls.forward() : undefined} />}
-            {pagesButton}
-            <View
-              accessible
-              accessibilityRole="header"
-              accessibilityLabel={shown ? `${shown.title}, ${shown.url}` : "Browser"}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                height: 40,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 6,
-                paddingLeft: 12,
-                paddingRight: 4,
-                borderRadius: radius.control,
-                borderCurve: "continuous",
-                backgroundColor: colors.field,
-              }}
-            >
-              <Text
-                numberOfLines={1}
-                ellipsizeMode="middle"
-                style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}
-              >
-                {shown?.url || (choosing ? "All pages" : "Browser")}
-              </Text>
-              {selected && (
-                <Pressable accessibilityRole="button" accessibilityLabel="Reload page" hitSlop={8} onPress={() => controls?.reload()} style={{ padding: 6 }}>
-                  <Icon icon={Refresh01Icon} size={16} tone="ink2" />
-                </Pressable>
-              )}
-            </View>
+          <DockedToolbar page={selected?.id ?? ""} url={shown?.url ?? ""} controls={selected ? controls : null} onOpen={openTyped} leading={pagesButton}>
             {commentButton}
             {sendButton}
             {moreButton}
-          </View>
+          </DockedToolbar>
         ) : (
           <SheetHeader
             title={choosing ? "All pages" : shown?.title || "Browser"}
@@ -513,12 +485,17 @@ export function BrowserSheet({
             automaticallyAdjustContentInsets={false}
             contentContainerStyle={{ padding: 16, gap: 8, paddingBottom: insets.bottom + 16 }}
           >
+            {!docked && (
+              <View style={{ flexDirection: "row" }}>
+                <AddressBar url="" onOpen={openTyped} />
+              </View>
+            )}
             {!list && !pages.length && <Text style={styles.muted}>{"Finding this Chat's pages…"}</Text>}
             {!!list?.error && <ErrorNotice message={list.error} />}
             {list?.supported === false && <Text style={styles.muted}>Browsers are unavailable on this computer.</Text>}
             {list && !list.error && !pages.length && (
               <EmptyState icon={BrowserIcon} title="No pages in this Chat yet">
-                Pages the agent opens and links you tap in the Chat show here.
+                Enter an address above, like localhost:3000. Pages the agent opens and links you tap in the Chat show here too.
               </EmptyState>
             )}
             {pages.map((target) => {

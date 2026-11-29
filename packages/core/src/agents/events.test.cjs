@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
 const {
-  MILAGRE_INSTRUCTIONS,
   advisorInstructions,
   hostNetworkInstructions,
   milagreInstructions,
@@ -16,6 +15,8 @@ const {
   missingCliMessage,
   failedWith,
 } = require("./events.cjs");
+
+const MILAGRE_INSTRUCTIONS = milagreInstructions();
 
 test("the instructions always carry the Designs paragraph next to the explanatory Artifacts one", () => {
   const instructions = milagreInstructions(true, "Project context");

@@ -23,7 +23,7 @@ import { Attachments } from "./Attachments";
 import { QuotedField } from "./QuoteChips";
 import { useProjectFiles } from "./useProjectFiles";
 import { promptToken, fileMentionPath, insertImageMentions, insertPromptToken } from "../lib/file-mentions";
-import { mentionedImages, shiftImageMentions } from "../lib/prompt-mentions";
+import { mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
 import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";

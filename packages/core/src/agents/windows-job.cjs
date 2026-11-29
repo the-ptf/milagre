@@ -274,8 +274,4 @@ async function closeWindowsJob(child) {
   jobs.delete(child);
   return true;
 }
-function isWindowsJobActive(child) {
-  const keeper = jobs.get(child);
-  return Boolean(keeper && keeper.exitCode == null && keeper.signalCode == null);
-}
-module.exports = { spawnWindowsJob, closeWindowsJob, isWindowsJobActive, quoteWindowsArgument };
+module.exports = { spawnWindowsJob, closeWindowsJob, quoteWindowsArgument };

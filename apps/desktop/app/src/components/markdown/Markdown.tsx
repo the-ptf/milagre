@@ -11,14 +11,14 @@ import { fileLinkName, fileLinkTarget, isWindowsPath, localFileLink } from "@mil
 import { isGenuiFence } from "@milagre/shared/genui";
 import { useFileOpener, useFilesRoot } from "../editor-links";
 import { lazyView } from "../../lib/lazy-view";
-import { closeOpenMarkdown } from "../../lib/streaming-markdown";
+import { closeOpenMarkdown } from "@milagre/shared/streaming-markdown";
 import { isMermaidFence } from "@milagre/shared/diagram";
 import { isMarkdownFence } from "@milagre/shared/markdown-fence";
 import { orderedListDigits } from "@milagre/shared/ordered-list";
 import { CodeBlock } from "./CodeBlock";
 import { MermaidBlock } from "./MermaidBlock";
 import { GenerativeUI, MarkdownStreamingContext } from "../genui/GenerativeUI";
-import { splitStreamingBlocks } from "./streaming-blocks";
+import { splitStreamingBlocks } from "@milagre/shared/streaming-blocks";
 import { mediaKind, mediaUrl } from "../../lib/media";
 import { isRemoteKey, useScope } from "../../lib/computer-bridge";
 import { useComputers } from "../../lib/computers";

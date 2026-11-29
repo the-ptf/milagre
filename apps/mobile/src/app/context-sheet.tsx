@@ -3,6 +3,7 @@ import { useContextSettings } from "../context-settings";
 import { useEffect } from "react";
 import { Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
+import { PopoverFrame } from "../popover-frame";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { contextSummary } from "@milagre/shared/usage";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
@@ -33,29 +34,31 @@ export default function ContextSheet() {
   const canCompact = Boolean(chat) && providerCapabilities(chat?.provider ?? "claude").compact;
   const blocked = Boolean(session.error) || Boolean(chat?.archived);
   return (
-    <View style={{ paddingTop: 28, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 16) + 4, gap: 16 }}>
-      <Text selectable style={{ color: colors.ink2, fontSize: type.footnote, fontVariant: ["tabular-nums"] }}>
-        {tokens}
-      </Text>
-      <ContextBar percent={percent} settings={settings} />
-      {canCompact && chatId && (
-        <View style={{ gap: 8 }}>
-          <PillButton
-            tone="orange"
-            title={run ? "Compact after turn" : "Compact now"}
-            disabled={Boolean(blocked)}
-            onPress={() => {
-              composer.requestCompact(chatId);
-              router.back();
-            }}
-          />
-          {blocked && (
-            <Text accessibilityLiveRegion="polite" style={[styles.muted, { textAlign: "center", fontSize: type.footnote }]}>
-              Chat unavailable.
-            </Text>
-          )}
-        </View>
-      )}
-    </View>
+    <PopoverFrame end onDismiss={() => router.back()}>
+      <View style={{ paddingTop: 28, paddingHorizontal: 20, paddingBottom: Math.max(insets.bottom, 16) + 4, gap: 16 }}>
+        <Text selectable style={{ color: colors.ink2, fontSize: type.footnote, fontVariant: ["tabular-nums"] }}>
+          {tokens}
+        </Text>
+        <ContextBar percent={percent} settings={settings} />
+        {canCompact && chatId && (
+          <View style={{ gap: 8 }}>
+            <PillButton
+              tone="orange"
+              title={run ? "Compact after turn" : "Compact now"}
+              disabled={Boolean(blocked)}
+              onPress={() => {
+                composer.requestCompact(chatId);
+                router.back();
+              }}
+            />
+            {blocked && (
+              <Text accessibilityLiveRegion="polite" style={[styles.muted, { textAlign: "center", fontSize: type.footnote }]}>
+                Chat unavailable.
+              </Text>
+            )}
+          </View>
+        )}
+      </View>
+    </PopoverFrame>
   );
 }

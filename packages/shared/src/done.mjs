@@ -40,6 +40,3 @@ export function doneCountdown(session, retentionHours, now = Date.now()) {
   const minutes = Math.min(retentionHours * 60, Math.max(0, Math.ceil((due - now) / 60_000)));
   return `${Math.floor(minutes / 60)}:${String(minutes % 60).padStart(2, "0")}`;
 }
-
-/** Done Chats, most recently marked first: the order the Done list shows them in. */
-export const byDoneAt = (a, b) => (b.done_at ?? 0) - (a.done_at ?? 0);

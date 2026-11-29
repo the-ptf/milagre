@@ -706,10 +706,9 @@ test("Windows native job leaves its folder free as soon as the process closes", 
   fs.rmdirSync(folder);
 });
 
-test("Windows native job handles literal arguments and releases an empty job", { skip: process.platform !== "win32" }, async () => {
+test("Windows native job handles literal arguments", { skip: process.platform !== "win32" }, async () => {
   const { once } = require("node:events");
   const { spawnCommand } = require("./agents/command.cjs");
-  const { isWindowsJobActive } = require("./agents/windows-job.cjs");
   const args = ["with space", 'quote"', "C:\\path with space\\", "& echo injected", "%PATH%", "é"];
   const child = spawnCommand(process.execPath, ["-e", "process.stdout.write(JSON.stringify(process.argv.slice(1)))", ...args], {
     detached: true,
@@ -719,8 +718,6 @@ test("Windows native job handles literal arguments and releases an empty job", {
   child.stdout.on("data", (chunk) => chunks.push(chunk));
   await once(child, "close");
   assert.deepEqual(JSON.parse(Buffer.concat(chunks)), args);
-  for (let i = 0; i < 100 && isWindowsJobActive(child); i++) await new Promise((resolve) => setTimeout(resolve, 20));
-  assert.equal(isWindowsJobActive(child), false);
 });
 
 test("Windows job verbatim cmd arguments preserve embedded command quotes", () => {

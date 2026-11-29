@@ -94,6 +94,7 @@ const METHODS = new Set([
   "orchestrator:task:answer",
   "orchestrator:task:start",
   "orchestrator:task:cancel",
+  "orchestrator:task:message",
   "orchestrator:memory:import",
   "orchestrator:memory:save",
   "orchestrator:memory:forget",

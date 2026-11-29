@@ -95,6 +95,7 @@ module.exports = {
   // Another computer's daemon delegating to this Mac's Projects (spec 2026-10-23).
   "delegation:targets": [],
   "orchestrator:capacity": [],
+  "orchestrator:statuses": [],
   "orchestrator:memory:merge": [p("memory", any)],
   "orchestrator:start-here": request({ prompt: s, title: s, origin: s, role: s, reason: nullable(s) }, ["prompt", "title", "origin", "role"]),
   "delegation:prepare": request({ worktree: s, chat: s, mode: s, newWorktree: b }, ["worktree", "chat"]),
@@ -152,4 +153,8 @@ module.exports = {
   "secrets:digest": [],
   "secrets:push": request({ from: s, entries: array(any) }),
   "secrets:forget-from": request({ from: s }),
+  // Save login from the Browser panel: the desktop app's main process asks whether the vault holds a sign-in the person
+  // just submitted, and saves it when they say so (browser-login-capture.cjs).
+  "secrets:login-check": request({ origin: s, username: s }, ["origin"]),
+  "secrets:save-login": request({ origin: s, username: s, password: s, projectPath: s }, ["origin", "password"]),
 };

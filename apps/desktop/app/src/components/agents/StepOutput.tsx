@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ChatStep } from "../../model";
 import { stepSections } from "@milagre/shared/tool-activity";
-import { parsePatch } from "../../lib/diff-parse";
+import { parsePatch } from "@milagre/shared/diff-parse";
 import { CodeBlock } from "../markdown/CodeBlock";
 import { Button } from "../primitives/Button";
 import { StepDiff } from "./StepDiff";

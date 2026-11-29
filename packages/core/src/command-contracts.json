@@ -734,6 +734,24 @@
         }
       ]
     },
+    "orchestrator:task:message": {
+      "parameters": [
+        {
+          "name": "taskId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "text",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "orchestrator:memory:import": {
       "parameters": []
     },
@@ -4857,6 +4875,9 @@
         }
       ]
     },
+    "browser-panel:imported-sites": {
+      "parameters": []
+    },
     "dictation:corrections": {
       "parameters": [
         {
@@ -4947,6 +4968,7 @@
     "artifact-preview:release",
     "browser-panel:capture",
     "browser-panel:clear-sign-ins",
+    "browser-panel:imported-sites",
     "browser-panel:pages",
     "browser-panel:remote-partition",
     "editor:list",
@@ -5864,6 +5886,9 @@
           "items": {
             "$ref": "#/$defs/T45"
           }
+        },
+        "replyTo": {
+          "type": "string"
         }
       },
       "additionalProperties": false

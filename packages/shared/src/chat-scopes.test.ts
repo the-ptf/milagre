@@ -5,10 +5,8 @@ test("scope keys preserve Project paths and separate named Link Chats", async ()
   const helpers = await import("./chat-scopes.mjs");
   const project = { kind: "project" as const, projectPath: "/code/my#project" };
   assert.equal(helpers.chatKeyForScope(project, 7), "/code/my#project#7");
-  assert.deepEqual(helpers.scopeFromChatKey("/code/my#project#7"), project);
   const link = { kind: "link" as const, linkId: "f1713d69-569d-405b-a0b2-19bfdf565a76" };
   assert.equal(helpers.chatKeyForScope(link, 7), "milagre-link:f1713d69-569d-405b-a0b2-19bfdf565a76#7");
-  assert.deepEqual(helpers.scopeFromChatKey("milagre-link:f1713d69-569d-405b-a0b2-19bfdf565a76#7"), link);
   assert.throws(() => helpers.chatKeyForScope(link, Number.NaN));
   assert.throws(() => helpers.scopeKey({ kind: "link", linkId: "../../outside" }));
 });
@@ -37,8 +35,6 @@ test("a paired computer's keys carry its id, and this Mac's keys are unchanged",
   assert.equal(s.scopeKey({ kind: "project", projectPath: `${id}|/code/app` }), `${id}|/code/app`);
   assert.equal(s.scopeKey({ kind: "link", linkId: `${id}|${linkId}` }), `milagre-link:${id}|${linkId}`);
   assert.throws(() => s.scopeKey({ kind: "project", projectPath: `${id}|relative` }));
-  assert.deepEqual(s.scopeFromChatKey(`${id}|/code/app#4`), { kind: "project", projectPath: `${id}|/code/app` });
-  assert.deepEqual(s.scopeFromChatKey(`milagre-link:${id}|${linkId}#4`), { kind: "link", linkId: `${id}|${linkId}` });
   assert.equal(s.validLinkId(`${id}|${linkId}`), false, "the daemon's own check of a Link id stays strict");
 });
 

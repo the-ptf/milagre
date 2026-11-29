@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { byDoneAt, doneCountdown, doneDue, doneFromReply, isDone, normalizeDoneSettings, retentionLabel, DONE_RETENTION_OPTIONS } from "./done.mjs";
+import { doneCountdown, doneDue, doneFromReply, isDone, normalizeDoneSettings, retentionLabel, DONE_RETENTION_OPTIONS } from "./done.mjs";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -34,10 +34,6 @@ test("the countdown reads hours:minutes left, rounds up, and stops at 0:00", () 
   assert.equal(doneCountdown({ done_at: at }, 1, at + 5 * HOUR), "0:00");
   assert.equal(doneCountdown({ done_at: at }, 0, at), null);
   assert.equal(doneCountdown({ done_at: at }, 24, at - 90_000), "24:00", "a clock behind the Mac's never shows more than the retention");
-});
-
-test("the Done list shows the most recently marked first", () => {
-  assert.deepEqual([{ done_at: 1 }, { done_at: 3 }, { done_at: 2 }].sort(byDoneAt), [{ done_at: 3 }, { done_at: 2 }, { done_at: 1 }]);
 });
 
 test("a reply offers Done only on an open, writable Chat with nothing queued", () => {

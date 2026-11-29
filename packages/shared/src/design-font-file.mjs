@@ -21,12 +21,6 @@ export function designFontTables(bytes, index = 0) {
   return { view, tables };
 }
 
-/** How many faces a file holds: 1 for a plain font, n for a collection. */
-export function designFontFaceCount(bytes) {
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  return tag(view, 0) === "ttcf" ? view.getUint32(8) : 1;
-}
-
 function readNames(view, table) {
   if (!table) return new Map();
   const count = view.getUint16(table.offset + 2);

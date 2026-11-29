@@ -95,7 +95,6 @@ export type PullRequestQuery = {
 };
 type Choice<T extends string> = { id: T; label: string };
 
-export const PULL_REQUEST_STATES: PullRequestListState[];
 export const PULL_REQUEST_SORTS: Choice<PullRequestSort>[];
 export const PULL_REQUEST_FILTER_DEFAULTS: Readonly<PullRequestFilters>;
 export const PULL_REQUEST_FILTER_CHOICES: {

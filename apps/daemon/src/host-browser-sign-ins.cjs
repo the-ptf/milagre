@@ -13,7 +13,10 @@ function createHostBrowserSignIns({ desktop, computers }) {
   return {
     /** @param {string} method @param {unknown[]} args */
     async invoke(method, args) {
-      if (method === "browser:sign-ins") return { sessions: sessions() };
+      if (method === "browser:sign-ins") {
+        const imported = await desktop.invoke("browser-panel:imported-sites", []).catch(() => []);
+        return { sessions: sessions(), imported: Array.isArray(imported) ? imported.map(({ site, from, at }) => ({ site, from, at })) : [] };
+      }
       if (method === "browser:sign-ins:clear") {
         const [computerId] = args;
         if (!sessions().some((session) => session.id === computerId)) throw new Error("This Mac has no Browser sign-ins for that computer.");

@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { ClaudeSession } = require("./claude-provider.cjs");
 const {
-  MILAGRE_INSTRUCTIONS,
+  milagreInstructions,
   advisorInstructions,
   RESUME_FAILED_MESSAGE,
   AUTH_RETRY_MESSAGE,
@@ -15,6 +15,8 @@ const {
   missingCliMessage,
   failedWith,
 } = require("./events.cjs");
+
+const MILAGRE_INSTRUCTIONS = milagreInstructions();
 const { DISMISSED_MESSAGE, UNSHOWN_MESSAGE } = require("./questions.cjs");
 const { waitUntil } = require("./test-helpers.cjs");
 

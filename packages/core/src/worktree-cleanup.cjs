@@ -1,11 +1,8 @@
-const { createGit, callbackExec, LIMITS } = require("./git/client.cjs");
+const { createGit, callbackExec } = require("./git/client.cjs");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const defaultClient = createGit();
 const { text: git, commitOf } = defaultClient.read;
-
-const GIT_TIMEOUT_MS = LIMITS.READ.timeout;
-const REMOVE_TIMEOUT_MS = LIMITS.REMOVE.timeout;
 
 const { WORKTREE_CHANGED: CHANGED_AFTER_CHECK } = require("@milagre/shared/git-codes").GIT_CODES;
 
@@ -78,4 +75,4 @@ async function removeWorktree({ path: worktreePath, root, projectPath, base, see
   return { removed: true, branch: now.branch, branchDeleted };
 }
 
-module.exports = { CHANGED_AFTER_CHECK, GIT_TIMEOUT_MS, REMOVE_TIMEOUT_MS, removeWorktree, worktreeStatus };
+module.exports = { CHANGED_AFTER_CHECK, removeWorktree, worktreeStatus };

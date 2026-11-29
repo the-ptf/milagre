@@ -163,10 +163,6 @@ export function prTargetLine(remotes: number, prRepo: string | null): string | n
   return prRepo ? `PRs open against ${prRepo}.` : "This repo has several remotes. Run `gh repo set-default` in a terminal to choose where PRs open.";
 }
 
-export function isGitNote(message: ChatMessage): boolean {
-  return typeof message.context === "object" && message.context?.kind === "git-action";
-}
-
 const TEST_COMMAND = /\b(test|tests|spec|vitest|jest|pytest|mocha|playwright|rspec|phpunit|ctest)\b/i;
 
 /** Test commands the agent ran in the chat, from its shell steps ("Ran `npm test`"), last run of each. */

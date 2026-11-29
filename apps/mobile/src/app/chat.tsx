@@ -72,7 +72,7 @@ import {
 } from "../attachments";
 import { BackgroundRing } from "../status-indicators";
 import { ChatHeaderSubtitle } from "../chat-header-subtitle";
-import { TabCountAction, useWorkspaceTabSync, WorkspaceTabStrip } from "../workspace-tabs-panel";
+import { NewTabPage, TabCountAction, terminalRequested, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
 import { tabsAt } from "../workspace-tabs-kinds";
 import { useWorkspaceTabs } from "../workspace-tabs-store";
 import { openPrPage, openPullRequest } from "../pr-nav";
@@ -111,12 +111,13 @@ import { isAccountSwitch, isLimitReset } from "@milagre/shared/usage-limit";
 import { BackgroundIndicator } from "../running-logo";
 import { RunIndicator } from "../run-indicator";
 import { EdgeFade } from "../bottom-fade";
+import { JumpToBottom } from "../jump-to-bottom";
 import { useDotBackground } from "../dot-background";
 import { answersWithImages } from "../questions";
 import { followUpDelivery } from "@milagre/shared/queued-messages";
 import { afterSend, chatPreferences, modelsFor, selectedModel, sendOptions, turnTarget } from "../turn-options";
 import { Icon } from "../icons";
-import { PanelSwipe, useSidePanels } from "../side-panels";
+import { PanelSwipe, useSidePanels, useWorkspacePanel } from "../side-panels";
 import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
 import { LoadingLogo } from "../loading-logo";
@@ -128,7 +129,8 @@ import { createKnownFiles, mentionPaths } from "../file-mentions";
 import { PlanPanel, usePlanPanel } from "../plan-pill";
 import { SubchatPanel, useSubchatPanel } from "../subchat-pill";
 import { useTheme } from "../theme";
-import { ToastPill } from "../primitives/toast";
+import { TopToast } from "../primitives/toast";
+import { useOpenActivity } from "../panel-page";
 import { useHistoryToast } from "../undo-history";
 import { leaveToList, markChatDone, settleActions, SettleFlight } from "../settle-flight";
 import { archiveFromPhone, showArchiveNotice } from "../archive";
@@ -165,7 +167,7 @@ import {
   HeaderTitleBox,
   HiddenHeaderOptions,
   SidebarButton,
-  SidebarToolbar,
+  ChatLeftToolbar,
   chatPaneMenu,
 } from "../chat-header";
 import { issueRunDivider, LiveReply, transcriptRows, useLiveSteps, useMessageNavigation, useTranscriptActions } from "../chat-transcript-rows";
@@ -178,7 +180,7 @@ const PLACE_FALLBACK_MS = 500;
 
 const COMPACT_TRAY_ROW_WIDTH = 460;
 
-type ChatParams = { id?: string; worktreeId?: string; projectPath?: string; hostId?: string; draft?: string; prefill?: string };
+type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "dock" | "back", string>>;
 
 const NO_QUOTES: ComposerQuote[] = [];
 
@@ -299,7 +301,7 @@ function ChatPane({
   const [picking, setPicking] = useState(false);
   const [trayRowWidth, setTrayRowWidth] = useState(0);
   const [dockHeight, setDockHeight] = useState(140);
-  const [terminalFor, setTerminalFor] = useState<string | null>(null);
+  const [terminalFor, setTerminalFor] = useState<string | null>(() => terminalRequested(params));
   const [terminalMounted, setTerminalMounted] = useState<string | null>(null);
   const [terminalHeight, setTerminalHeight] = useState(0);
   const [terminalCount, setTerminalCount] = useState<number | undefined>(undefined);
@@ -631,10 +633,6 @@ function ChatPane({
     showBrief(brief, title);
     router.push("/handoff-brief");
   }, []);
-  const openActivity = useCallback(
-    (message: string, stepId?: string) => router.push({ pathname: "/activity", params: { id: String(params.id), message, ...(stepId ? { stepId } : {}) } }),
-    [params.id],
-  );
   const openOtherChat = useCallback(
     (key: string) => {
       const target = { projectPath: projectOfKey(key), hostId: targetHost, id: String(sessionIdFromKey(key)) };
@@ -666,6 +664,8 @@ function ChatPane({
     pullRequest: prChatKey && pr && prCwd ? { number: pr.number, chatKey: prChatKey, choices: prChoices, ...(prPath ? {} : { cwd: prCwd }) } : undefined,
     passive: secondary,
   });
+  const { openInPanel, browserBeside } = useWorkspacePanel(panels.openInPanel, tabsWhere);
+  const openActivity = useOpenActivity(openInPanel, params.id);
   const prChat = useRef<{
     send: (body: string) => Promise<boolean | "busy">;
     prefill: (text: string) => void;
@@ -689,7 +689,7 @@ function ChatPane({
   }, [prChatKey]);
   const browserShortcut = useBrowserShortcut({
     chatId: savedChatKey ?? undefined,
-    openInPanel: panels.openInPanel,
+    openInPanel: openInPanel,
   });
   useReadOpenChat(
     connected,
@@ -732,7 +732,7 @@ function ChatPane({
   const startLineStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: Math.min(0, keyboard.height.get() + startLift * keyboard.progress.get()) / 2 }],
   }));
-  const sidebar = <SidebarToolbar onOpenNavigation={panels.show} />;
+  const sidebar = <ChatLeftToolbar back={!!params.back} onOpenNavigation={panels.show} />;
   const startIssue = useRef<(issue: PickedIssue) => void>(() => {});
   const sendDesign = useRef<() => void>(() => {});
   const sendGenui = useRef<(text: string) => Promise<boolean | "busy">>(async () => false);
@@ -916,7 +916,7 @@ function ChatPane({
   }
   const links = chatLinks(rowPrs, (entry) => openPr(entry.number, undefined, placeOf(entry)?.cwd), {
     on: internalBrowser,
-    open: (url) => openBrowserLink(client.url, chatId, url, panels.openInPanel),
+    open: (url) => openBrowserLink(client.url, chatId, url, openInPanel),
   });
   prChat.current = {
     send: (body) => send(body, false),
@@ -1666,8 +1666,15 @@ function ChatPane({
     </View>
   );
   const tabsInHeader = !!shownTabs && split.widthClass !== "compact";
+  const tabActions: TabActions = {
+    openInPanel,
+    terminal: () => setTerminalFor(chatId),
+    panel: headerAction,
+    beside: { browser: browserBeside, terminal: terminalFor === chatId },
+  };
+  const tabChat = chat?.id;
   const header = tabsInHeader ? (
-    <WorkspaceTabStrip where={shownTabs} activeChatId={chat?.id} actionCount={1 + Number(!!browserShortcut) + Number(!!pr)} />
+    <WorkspaceTabStrip where={shownTabs} activeChatId={tabChat} actionCount={1 + Number(!!browserShortcut) + Number(!!pr)} actions={tabActions} />
   ) : (
     <>
       <HeaderTitleBox actionCount={1 + Number(!!browserShortcut) + Number(!!pr) + Number(!!shownTabs)}>
@@ -1978,7 +1985,7 @@ function ChatPane({
   return (
     <GenerativeUIProvider send={genuiSend}>
       <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps}>
-        <PanelTabsContext value={panels.openInPanel}>
+        <PanelTabsContext value={openInPanel}>
           <View style={[styles.screen, dots]}>
             {!paired && <ChatStackOptions title={title} starting={startingChat} header={header} />}
             {pane === "primary" && <HiddenHeaderOptions title={title} />}
@@ -2215,7 +2222,7 @@ function ChatPane({
         find this scroll view (it only follows each view's first child), so the blur is drawn here. It ends where the
         transcript's top padding does and gradually strengthens toward the status bar. It shows only while the transcript
         is under the header, so the dots run edge to edge otherwise. */}
-                {underHeader && <EdgeFade edge="top" height={topClear} width={window.width} />}
+                {underHeader && <EdgeFade edge="top" height={topClear} width={window.width} solid={tabsInHeader} ramp={tabsInHeader ? 20 : undefined} />}
                 {paneHeader}
                 {bookmark && (
                   <SubchatBookmarkHost sessions={project.state.sessions} chatKey={chatId} top={insets.top + chrome.header + 8} onBack={onOpenFamilyChat} />
@@ -2319,16 +2326,8 @@ function ChatPane({
                   </Animated.View>
                 )}
                 {!secondary && <FloatingInboxSlot bottom={dockHeight + 12} />}
-                {toast ? (
-                  <View pointerEvents="box-none" style={{ position: "absolute", left: 16, right: 16, top: insets.top + 64, alignItems: "center" }}>
-                    <ToastPill text={toast.text} />
-                  </View>
-                ) : null}
-                {historyToast && !secondary ? (
-                  <View pointerEvents="box-none" style={{ position: "absolute", left: 16, right: 16, top: insets.top + 64, alignItems: "center" }}>
-                    <ToastPill key={historyToast.id} {...historyToast} />
-                  </View>
-                ) : null}
+                {toast ? <TopToast top={insets.top + 64} text={toast.text} /> : null}
+                {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.top + 64} {...historyToast} /> : null}
                 <MessageNavigation
                   items={navigationItems}
                   onSelect={navigateToMessage}
@@ -2343,14 +2342,12 @@ function ChatPane({
                   offset={{ closed: 0, opened: lift }}
                   style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
                 >
-                  {dock}
-                  {showJumpToBottom && (
-                    <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: dockHeight, height: 56, alignItems: "center" }}>
-                      <GlassIconButton label="Go to bottom" systemImage="chevron.down" icon={ArrowDown01Icon} onPress={jumpToBottom} />
-                    </View>
-                  )}
+                  <JumpToBottom shown={showJumpToBottom} dockHeight={dockHeight} onPress={jumpToBottom}>
+                    {dock}
+                  </JumpToBottom>
                 </KeyboardStickyView>
               </PanelSwipe>
+              <NewTabPage where={shownTabs} activeChatId={tabChat} worktreeId={worktreeId} pr={pr} actions={tabActions} />
             </View>
             {terminalMounted === chatId && chat && (
               <TerminalDock

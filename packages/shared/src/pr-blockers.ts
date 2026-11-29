@@ -106,8 +106,6 @@ export function boardPullRequestMark(prs: PullRequest[]): BoardPullRequestMark |
   return { icon: "open", tone: "green", label: `${name} open` };
 }
 
-export const AUTO_MERGE_LABEL = "Merges when ready";
-
 /** Blocked PRs first, then other open PRs, then merged ones, then closed ones; retain creation order within each group. */
 export function rowPullRequests(prs: PullRequest[]): PullRequest[] {
   const rank = (pr: PullRequest) => (pr.state === "CLOSED" ? 3 : pr.state === "MERGED" ? 2 : pullRequestBlockers(pr).length ? 0 : 1);

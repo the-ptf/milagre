@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
+import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
 import { followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
 import { preferenceStorage as localStorage } from "../../lib/preference-storage.ts";
@@ -60,6 +61,8 @@ export function OrchestratorPage({
   const [view, setView] = useState<View>("chat");
   const [side, setSide] = useState(() => localStorage.getItem(SIDE_PANEL_KEY) !== "0");
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  const [reply, setReply] = useState<OrchestratorMessage | null>(null);
+  const [replyFocus, setReplyFocus] = useState(0);
   const waitingIds = queue.shown.map((card) => card.task.id).join(",");
 
   if (!settings.enabled)
@@ -97,7 +100,9 @@ export function OrchestratorPage({
       env={env}
       size={empty ? "large" : "compact"}
       autoFocus
-      focusSignal={boxFocus}
+      focusSignal={boxFocus + replyFocus}
+      reply={reply}
+      onClearReply={() => setReply(null)}
       hidden={hiddenFor === waitingIds}
       onHide={() => setHiddenFor(waitingIds)}
       onOpen={onOpenTask}
@@ -122,7 +127,17 @@ export function OrchestratorPage({
               <EmptyThread color={settings.mascotColor}>{composer(true)}</EmptyThread>
             ) : (
               <>
-                <OrchestratorThread messages={messages} cards={cards} env={env} color={settings.mascotColor} onOpen={onOpenTask} />
+                <OrchestratorThread
+                  messages={messages}
+                  cards={cards}
+                  env={env}
+                  color={settings.mascotColor}
+                  onOpen={onOpenTask}
+                  onReply={(message) => {
+                    setReply(message);
+                    setReplyFocus((count) => count + 1);
+                  }}
+                />
                 <div className="shrink-0 px-8 pb-4">
                   <div className="mx-auto w-full max-w-[680px]">{composer(false)}</div>
                 </div>

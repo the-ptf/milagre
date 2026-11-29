@@ -1,3 +1,4 @@
+import type React from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { ProgressiveBlurView } from "@sbaiahmed1/react-native-blur";
 import { LinearGradient } from "expo-linear-gradient";
@@ -8,7 +9,23 @@ import { useTheme } from "./theme";
  * whose radius grows toward the edge, so no crisp copy shows through the way it does under one masked blur. The blur
  * and page-colored tint build linearly across the whole overlay, reaching full strength only at the screen edge.
  */
-export function EdgeFade({ edge, height, width }: { edge: "top" | "bottom"; height: number; width?: number }) {
+/**
+ * `solid`: the fade turns to solid page under a row of text labels (the iPad's tab strip), where blurred copy would read as
+ * noise; `ramp` is how many points of it fade before it is solid, so a control over it sits on clean page.
+ */
+export function EdgeFade({
+  edge,
+  height,
+  width,
+  solid = false,
+  ramp,
+}: {
+  edge: "top" | "bottom";
+  height: number;
+  width?: number;
+  solid?: boolean;
+  ramp?: number;
+}) {
   const page = useTheme().colors.page;
   const flip = edge === "top" ? { start: { x: 0, y: 1 }, end: { x: 0, y: 0 } } : {};
   // A fixed `width` keeps the fade its size while the view under it grows or shrinks (the iPad's Chat as the sidebar
@@ -28,7 +45,32 @@ export function EdgeFade({ edge, height, width }: { edge: "top" | "bottom"; heig
         blurAmount={10}
         style={StyleSheet.absoluteFill}
       />
-      <LinearGradient {...flip} colors={[`${page}00`, `${page}${edge === "bottom" ? "99" : "e6"}`]} style={StyleSheet.absoluteFill} />
+      {solid ? (
+        <LinearGradient
+          {...flip}
+          colors={[`${page}00`, page, page]}
+          locations={[0, ramp === undefined ? 0.35 : Math.min(1, ramp / height), 1]}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : (
+        <LinearGradient {...flip} colors={[`${page}00`, `${page}${edge === "bottom" ? "99" : "e6"}`]} style={StyleSheet.absoluteFill} />
+      )}
+    </View>
+  );
+}
+
+/** A row that scrolls sideways past its trailing edge (the Terminal's keys): the edge fades into `color` to say there is more. */
+export function TrailingFade({ color, children }: { color: string; children: React.ReactNode }) {
+  return (
+    <View style={{ flexGrow: 0 }}>
+      {children}
+      <LinearGradient
+        pointerEvents="none"
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        colors={[`${color}00`, color]}
+        style={{ position: "absolute", top: 1, right: 0, bottom: 0, width: 32 }}
+      />
     </View>
   );
 }

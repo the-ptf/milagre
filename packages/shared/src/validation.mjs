@@ -46,9 +46,6 @@ export function normalizeValidationSettings(value) {
   return { commands, afterTask: value?.afterTask !== false };
 }
 
-const DONE = new Set(["passed", "failed", "not-run", "interrupted"]);
-export const isValidationDone = (status) => DONE.has(status);
-
 /** The run's status from its commands': interrupted wins, then a failure; a run with nothing run is not run. */
 export function validationStatus(results, { running = false, interrupted = false } = {}) {
   if (running) return "running";

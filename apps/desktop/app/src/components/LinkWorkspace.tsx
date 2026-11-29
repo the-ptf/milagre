@@ -4,7 +4,7 @@ import { outbox, outboxAttachments, queueForComputer, hasQueuedChat } from "../l
 import { OfflineTray, useOfflineTray } from "./OfflineTray";
 import { useDisplayNow } from "../lib/display-clock";
 import { computerNameOf, offlineBanner, useComputers, useHiddenComputers } from "../lib/computers";
-import { archiveLinkChat } from "../lib/archive-flow";
+import { archiveLinkChat } from "@milagre/shared/archive";
 import { shortcutCommand } from "../lib/keybindings";
 import { prepareImageUploads, prepareLocalFileUploads } from "../lib/attachment-uploads";
 import { PersistenceNotices, type UnsavedScope } from "./PersistenceNotice";

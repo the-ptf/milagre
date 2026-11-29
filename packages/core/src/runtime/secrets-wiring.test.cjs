@@ -221,6 +221,23 @@ test("a browser's passwords file becomes logins by site, shown to the agent by s
   );
 });
 
+test("a sign-in saved from the Browser panel becomes a login once, and a new password replaces it keeping its options", async (t) => {
+  const { call } = fixture(t);
+  const login = { origin: "https://github.com", username: "octo-dev", password: "typed-by-me-123456" };
+  assert.deepEqual(await call("secrets:login-check", { origin: login.origin, username: login.username }), { exists: false });
+  const saved = await call("secrets:save-login", login);
+  assert.match(saved.name, /^LOGIN_GITHUB_COM_/);
+  assert.equal(saved.replaced, false);
+  assert.deepEqual(await call("secrets:login-check", { ...login, password: "a-guess" }), { exists: true }, "the check never compares a password");
+  await call("secrets:update", { name: saved.name, unattended: true, projects: [ORIGIN] });
+  assert.deepEqual(await call("secrets:save-login", { ...login, password: "new-password-123456" }), { name: saved.name, replaced: true });
+  const kept = (await call("secrets:list")).find((secret) => secret.name === saved.name);
+  assert.equal(kept.unattended, true);
+  assert.deepEqual(kept.projects, [ORIGIN]);
+  await assert.rejects(call("secrets:save-login", { ...login, password: "" }), /needs a site and a password/);
+  await assert.rejects(call("secrets:save-login", { ...login, origin: "http://example.com" }), /https/);
+});
+
 test("a still-valid one-off secret stays redacted after the host restarts", async (t) => {
   const { dataDir, chats, wiring } = fixture(t);
   const chatId = `${PROJECT}#1`;
@@ -247,4 +264,21 @@ test("a still-valid one-off secret stays redacted after the host restarts", asyn
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(fs.readFileSync(file, "utf8"), value);
   assert.equal(restarted.redact({ text: `Bearer ${value}` }).text.includes(value), false);
+});
+
+test("secrets:import leaves a saved secret of the same name untouched and reports it skipped", async (t) => {
+  const { call, dataDir } = fixture(t);
+  await call("secrets:set", { name: "DEPLOY_TOKEN", value: "original-value-123", projects: [ORIGIN], askEachUse: true, note: "Deploys" });
+  const envFile = path.join(dataDir, "deploy.env");
+  fs.writeFileSync(envFile, "DEPLOY_TOKEN=replacement-value-456\nNEW_TOKEN=brand-new-value-789\n");
+  const result = await call("secrets:import", { file: envFile, projects: "all" });
+  assert.deepEqual(result.imported, ["NEW_TOKEN"]);
+  assert.deepEqual(
+    result.skipped.map((entry) => entry.name),
+    ["DEPLOY_TOKEN"],
+  );
+  const saved = (await call("secrets:list")).find((secret) => secret.name === "DEPLOY_TOKEN");
+  assert.equal(saved.askEachUse, true);
+  assert.equal(saved.note, "Deploys");
+  assert.deepEqual(saved.projects, [ORIGIN]);
 });
