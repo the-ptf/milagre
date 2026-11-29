@@ -134,9 +134,13 @@ test("a sent message shows at once and a reply that needs no task leaves no task
   );
 });
 
-test("a computer from before the conversation reads as an empty one", async () => {
+test("a computer from before the conversation says so instead of waiting on replies it will never send", async () => {
   const { messages: _messages, ...old } = snapshot({ enabled: true });
   const store = createOrchestratorStore(host(old as OrchestratorSnapshot).client, appState);
   await store.refresh();
   assert.deepEqual(store.get().snapshot?.messages, []);
+  assert.equal(store.get().noConversation, true);
+  const current = createOrchestratorStore(host(snapshot({ enabled: true })).client, appState);
+  await current.refresh();
+  assert.equal(current.get().noConversation, false);
 });
