@@ -371,3 +371,33 @@ test("a sidecar that does not match its name is not read", async (t) => {
   const escaping = { ...saved, detailFile: "../coordination.json" };
   assert.equal(await withDetails(p, escaping), escaping);
 });
+
+test("a finished subagent opens as the tail and length of its saved transcript, read without parsing it whole", async (t) => {
+  const { compactSubagents, hydrateSubagents, loadSubagent } = require("./project-content.cjs");
+  const p = await project(t);
+  const transcript = Array.from({ length: 9 }, (_, index) => ({
+    id: `row-${index}`,
+    kind: index % 2 ? "tool" : "message",
+    text: `${index}: {"nested": [1, 2]} ] } [ "quote\\" ç ☃ \\\\`,
+    ...(index === 3 ? { extra: { deep: [{ a: "}" }] } } : {}),
+  }));
+  const state = (agentTranscript) => ({
+    sessions: { 1: { id: 1, subagents: [{ id: "helper", status: "completed", startedAt: 1, updatedAt: 2, transcript: agentTranscript }] } },
+  });
+  const saved = await compactSubagents(p, state(transcript));
+  const opened = await hydrateSubagents(p, structuredClone(saved), { unloadFinished: true });
+  const agent = opened.sessions[1].subagents[0];
+  assert.equal(agent.transcriptLength, 9);
+  assert.deepEqual(agent.transcript, transcript.slice(-4));
+  assert.deepEqual((await loadSubagent(agent)).transcript, transcript, "the whole transcript still loads on demand");
+
+  const sidecar = path.join(p, ".milagre", "subagents", saved.sessions[1].subagents[0].transcriptFile);
+  const doubled = JSON.stringify([...transcript, { ...transcript[0], text: "again" }]);
+  const { createHash } = require("node:crypto");
+  const name = createHash("sha256").update(doubled).digest("hex") + ".json";
+  await fs.writeFile(path.join(path.dirname(sidecar), name), doubled);
+  const duplicate = structuredClone(saved);
+  duplicate.sessions[1].subagents[0].transcriptFile = name;
+  const reopened = (await hydrateSubagents(p, duplicate, { unloadFinished: true })).sessions[1].subagents[0];
+  assert.equal(reopened.transcriptLength, 9, "a transcript with a repeated id is read whole and counted once per id");
+});

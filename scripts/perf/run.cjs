@@ -402,6 +402,7 @@ async function run(name, options) {
       PERF_SECONDS: String(options.seconds),
       // `PERF_INTERVAL_MS=2000 npm run perf -- stream`: a turn that runs with little streaming, like an agent at work.
       ...(process.env.PERF_INTERVAL_MS ? { PERF_INTERVAL_MS: process.env.PERF_INTERVAL_MS } : {}),
+      ...(process.env.PERF_HOST_NODE_OPTIONS ? { NODE_OPTIONS: process.env.PERF_HOST_NODE_OPTIONS } : {}),
     };
     const flags = [
       `--user-data-dir=${path.join(work, "profile")}`,
