@@ -476,6 +476,55 @@ test("idle agent ports poll every 15 seconds and wake immediately for a new turn
   assert.equal(calls, 4);
 });
 
+test("ports poll every 3 seconds while a tool step runs and for 30 seconds after, then every 15", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let clock = 0,
+    calls = 0;
+  const watcher = new PortWatcher({
+    platform: "darwin",
+    roots: () => new Map([["/a#1", { pid: 100 }]]),
+    isRunning: () => false,
+    now: () => clock,
+    publish: () => {},
+    exec: async (command) => {
+      if (command === "ps") calls++;
+      return command === "ps" ? PS : LSOF;
+    },
+  });
+  t.after(() => watcher.close());
+  const advance = async (ms) => {
+    for (let step = 0; step < ms; step += 1000) {
+      clock += 1000;
+      t.mock.timers.tick(1000);
+      for (let i = 0; i < 10; i++) await Promise.resolve();
+    }
+  };
+  await watcher.poll();
+  assert.equal(calls, 1);
+  watcher.observe("/a#1", { type: "step-started", step: { id: "t", kind: "thinking" } });
+  await advance(3000);
+  assert.equal(calls, 1, "thinking starts no process");
+  watcher.observe("/a#1", { type: "step-started", step: { id: "s1", kind: "command" } });
+  await advance(3000);
+  assert.equal(calls, 2, "a running tool step polls at once at the fast pace");
+  await advance(60_000);
+  assert.equal(calls, 22, "an open step keeps the fast pace however long it runs");
+  watcher.observe("/a#1", { type: "step-completed", id: "s1" });
+  await advance(30_000);
+  assert.equal(calls, 32, "30 seconds of fast polls after the step ends");
+  await advance(15_000);
+  assert.equal(calls, 33);
+  await advance(15_000);
+  assert.equal(calls, 34, "then the idle pace");
+  watcher.observe("/a#1", { type: "step-started", step: { id: "s2", kind: "command" } });
+  watcher.observe("/a#1", { type: "turn-cancelled" });
+  await advance(30_000 + 15_000);
+  assert.equal(calls, 34 + 10 + 1, "a turn end closes its steps");
+  watcher.touch();
+  await advance(3000);
+  assert.equal(calls, 46, "Terminal output wakes the fast pace");
+});
+
 test("closing during a port poll does not publish or restart polling", async () => {
   let release;
   const result = new Promise((resolve) => (release = resolve));

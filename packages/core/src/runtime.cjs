@@ -437,7 +437,7 @@ function createRuntime(options) {
       emit("agent:event", { chatId, event, ...(state ? { state: scopeStates.withPersistence(projectOfKey(chatId), state) } : {}), ...(seq ? { seq } : {}) });
       return;
     }
-    for (const watcher of [routines, babysitWatch, autopilot, chatEdits]) watcher?.observe(chatId, event);
+    for (const watcher of [routines, babysitWatch, autopilot, chatEdits, ports]) watcher?.observe(chatId, event);
     if (["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type)) {
       void track(() => checkpoints.finish(chatId).then((changed) => validation?.afterTurn(chatId, event, changed)), background).catch((error) =>
         console.warn("Checkpoint end capture failed:", error.message),
@@ -499,7 +499,7 @@ function createRuntime(options) {
   });
 
   const ports = new PortWatcher({
-    isRunning: () => terminals.size > 0 || [...agents.sessions.values()].some((entry) => entry.session.turnActive) || Boolean(advisors?.processes().size),
+    isRunning: () => Boolean(advisors?.processes().size),
     roots: () => {
       const roots = agentProcesses();
       for (const [chatId, shells] of terminals.shells()) roots.set(chatId, { ...roots.get(chatId), shells });
