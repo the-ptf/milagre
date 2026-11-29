@@ -1,8 +1,8 @@
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
-import { Stack } from "expo-router";
-import { SidebarLeftIcon } from "@hugeicons/core-free-icons";
+import { Stack, router } from "expo-router";
+import { ArrowLeft01Icon, SidebarLeftIcon } from "@hugeicons/core-free-icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
 import { useSplit } from "./split-context";
@@ -142,7 +142,7 @@ export function FamilyTitleMenu({
   );
 }
 
-export function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left") => void }) {
+function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left") => void }) {
   const { dockable, pinned, toggle } = useSplit();
   const label = dockable ? (pinned ? "Hide sidebar" : "Show sidebar") : "Open navigation";
   const press = useCallback(() => (dockable ? toggle() : onOpenNavigation("left")), [dockable, toggle, onOpenNavigation]);
@@ -158,6 +158,26 @@ export function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: 
         </Stack.Toolbar.View>
       ),
     [label, press],
+  );
+  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
+}
+
+/** A Chat opened from another screen, such as the Orchestrator, goes back there; any other Chat opens the sidebar. */
+export function ChatLeftToolbar({ back, onOpenNavigation }: { back: boolean; onOpenNavigation: (side: "left") => void }) {
+  return back ? <BackToolbar /> : <SidebarToolbar onOpenNavigation={onOpenNavigation} />;
+}
+
+function BackToolbar() {
+  const items = useMemo(
+    () =>
+      Platform.OS === "ios" ? (
+        <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={() => router.back()} />
+      ) : (
+        <Stack.Toolbar.View>
+          <HeaderButton label="Back" icon={ArrowLeft01Icon} onPress={() => router.back()} />
+        </Stack.Toolbar.View>
+      ),
+    [],
   );
   return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }

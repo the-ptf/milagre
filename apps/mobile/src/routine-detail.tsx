@@ -193,7 +193,7 @@ export function RoutineDetail({ id: picked, pane }: { id?: string; pane?: Routin
     void routines.update(routine.id, { enabled: !routine.enabled }).catch((failure) => setError(failureText(failure, "Could not change this Routine.")));
   };
   const openChat = (key: string) =>
-    router.push({ pathname: "/chat", params: { projectPath: projectOfKey(key), hostId: client.url, id: String(sessionIdFromKey(key)) } });
+    router.push({ pathname: "/chat", params: { projectPath: projectOfKey(key), hostId: client.url, id: String(sessionIdFromKey(key)), back: "1" } });
   const chatTitle = (chatId: string) => targets?.projects.flatMap((project) => project.chats).find((chat) => chat.chatId === chatId)?.title;
   const modelName = (provider: RoutineWithRuns["provider"], modelId: string) =>
     provider ? modelsFor(provider, session.models).find((item) => item.id === modelId)?.name : undefined;

@@ -519,3 +519,34 @@ test("a model that names the intent under another key still gets a question answ
   assert.equal(route.intent, "chat");
   assert.equal(route.reply, "Fix login is running.");
 });
+
+test("a message that continues a task goes to that task's Chat instead of starting another", async (t) => {
+  let reply = { ...BRIEFED, question: null };
+  const { orchestrator, store, calls, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => JSON.stringify(reply);
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "started");
+  reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  await orchestrator.send("also add it to the onboarding");
+  await until(() => calls.sent.length === 2);
+  assert.equal(store.read().tasks.length, 1, "no new task");
+  assert.deepEqual(
+    { sessionId: calls.sent[1].sessionId, body: calls.sent[1].body },
+    { sessionId: store.task(first.id).sessionId, body: "also add it to the onboarding" },
+  );
+  await until(() => store.read().messages.at(-1)?.text === "Passed it on.");
+  assert.equal(store.read().messages.at(-1).taskId, first.id);
+});
+
+test("a reply never sends the owner to a link, even one the model took from the owner memory", async () => {
+  const { routeTask } = require("./router.cjs");
+  const roles = normalizeOrchestratorSettings(null).roles;
+  const call = async () =>
+    JSON.stringify({
+      intent: "chat",
+      reply: "Rest timer sound waits for your review. Check the rest in your inbox at https://inbox.ptf.dev. Nothing else is open.",
+    });
+  const route = await routeTask({ prompt: "anything to review?", projects: PROJECTS.map((project) => ({ ...project, hints: null })), roles, call });
+  assert.equal(route.reply, "Rest timer sound waits for your review. Nothing else is open.");
+});

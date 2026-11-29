@@ -358,11 +358,17 @@ export function titleFromPrompt(prompt) {
   return line ? line.charAt(0).toUpperCase() + line.slice(1) : "New task";
 }
 
+const FILLER = new Set(
+  "the and for are but not you your all any can had has her his how its may our out was who why what when where which with this that these those from into onto over than then them they their there here have been were will would should could about after before also just like only some such very more most other each make made does done need needs want using use get got let lets que para com uma por mais como não nao".split(
+    " ",
+  ),
+);
+
 function words(value) {
   return String(value ?? "")
     .toLowerCase()
     .split(/[^a-z0-9.+#-]+/)
-    .filter((word) => word.length > 2);
+    .filter((word) => word.length > 2 && !FILLER.has(word));
 }
 
 /** Scores each Project by the prompt's overlap with its name and hints; the router model's fallback and its tie-breaker. */

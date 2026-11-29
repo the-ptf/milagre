@@ -86,7 +86,8 @@ export default function RoutinesScreen() {
       }, "Could not run this Routine.");
     else if (id === "open") {
       const chatId = chatOf(routine);
-      if (chatId) router.push({ pathname: "/chat", params: { projectPath: projectOfKey(chatId), hostId: client.url, id: String(sessionIdFromKey(chatId)) } });
+      if (chatId)
+        router.push({ pathname: "/chat", params: { projectPath: projectOfKey(chatId), hostId: client.url, id: String(sessionIdFromKey(chatId)), back: "1" } });
     } else if (id === "read")
       void act(
         () =>

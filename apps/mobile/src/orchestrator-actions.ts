@@ -23,7 +23,7 @@ export async function openTaskChat(task: OrchestratorTask, session: Session, { f
     if (!host || !(await session.openNotificationTarget(host, projectPath, sessionId))) throw new Error(`Couldn't reach ${task.computer ?? "that computer"}.`);
   }
   if (fromSheet) router.back();
-  router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId) } });
+  router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "1" } });
 }
 
 export function taskChatKey(task: OrchestratorTask) {

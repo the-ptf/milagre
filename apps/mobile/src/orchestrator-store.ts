@@ -5,6 +5,8 @@ export type OrchestratorState = {
   snapshot: OrchestratorSnapshot | null;
   error: string;
   unavailable: boolean;
+  /** The computer's Milagre predates the conversation: its snapshot has no messages, so sends would never get a reply. */
+  noConversation: boolean;
   loading: boolean;
 };
 export type OrchestratorClient = {
@@ -14,7 +16,7 @@ export type OrchestratorClient = {
 export type AppStateLike = { subscribe: (listener: (active: boolean) => void) => () => void };
 export type SettingsPatch = Partial<OrchestratorSettings>;
 
-const EMPTY: OrchestratorState = { snapshot: null, error: "", unavailable: false, loading: true };
+const EMPTY: OrchestratorState = { snapshot: null, error: "", unavailable: false, noConversation: false, loading: true };
 const refused = (failure: unknown) => /not available from mobile|unknown (command|method)|no handler/i.test((failure as Error)?.message ?? "");
 const message = (failure: unknown, fallback: string) => (failure instanceof Error && failure.message ? failure.message : fallback);
 
@@ -111,7 +113,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
       }
       confirmed = confirmedSnapshot(value);
       sent = sent.filter((entry) => entry.after >= ticket);
-      emit({ unavailable: false, loading: false, error: "" });
+      emit({ unavailable: false, noConversation: !Array.isArray(value.messages), loading: false, error: "" });
       if (value.settings.enabled) openLive();
       else closeLive();
     } catch (failure) {
