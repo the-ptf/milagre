@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createConnectors, connectorUrl, idFor } = require("./index.cjs");
 const { startFakeMcp, followInBrowser } = require("./test-helpers.cjs");
+const { scopeFor, authorizationUrl } = require("./google.cjs");
 
 function fixture(t, options = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "connectors-"));
@@ -73,6 +74,27 @@ test("a server without dynamic registration uses the pre-registered client id an
   assert.equal(exchange.client_id, "preset-client");
   assert.equal(exchange.client_secret, "shh");
   assert.ok(exchange.code_verifier);
+});
+
+test("an own-app connector whose server lists tools without a sign-in waits for one (Gmail)", async (t) => {
+  const server = await fake(t, { registration: false, requireAuth: false });
+  const { connectors } = fixture(t);
+  const added = await connectors.add({ name: "Gmail", url: server.url, clientId: "preset-client" });
+  assert.equal(added.state, "needs-sign-in");
+  assert.deepEqual(connectors.ready("claude", "a"), []);
+  assert.equal((await connectors.signIn("gmail")).state, "connected");
+});
+
+test("Google sign-ins ask for Gmail's own scopes and a refresh token", () => {
+  assert.equal(
+    scopeFor("https://gmailmcp.googleapis.com/mcp/v1"),
+    ["gmail.readonly", "gmail.compose", "gmail.modify", "gmail.settings.basic"].map((scope) => `https://www.googleapis.com/auth/${scope}`).join(" "),
+  );
+  assert.equal(scopeFor("https://mcp.slack.com/mcp"), undefined);
+  const google = authorizationUrl("https://accounts.google.com/o/oauth2/v2/auth?client_id=c&access_type=online");
+  assert.equal(google.searchParams.get("access_type"), "offline");
+  assert.equal(google.searchParams.get("prompt"), "consent");
+  assert.equal(authorizationUrl("https://slack.com/oauth/v2_user/authorize?client_id=c").searchParams.has("access_type"), false);
 });
 
 test("Slack's token endpoint signs in, and its refusal names Slack's error instead of a schema dump", async (t) => {

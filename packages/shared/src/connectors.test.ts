@@ -74,8 +74,9 @@ test("the catalog groups every preset under a known category and finds a saved c
   assert.ok(CONNECTOR_PRESETS.every((preset) => preset.auth !== "browser" || preset.url.startsWith("https://")));
   assert.deepEqual(
     searchConnectorPresets("", "email").map((preset) => preset.id),
-    ["email_mcp", "microsoft365"],
+    ["email_mcp", "gmail", "microsoft365"],
   );
+  assert.equal(connectorPreset({ url: "https://gmailmcp.googleapis.com/mcp/v1" })?.id, "gmail");
   assert.equal(connectorPreset({ url: "https://mcp.datadoghq.eu/v1/mcp" })?.id, "datadog");
   assert.equal(connectorPreset({ url: "", command: "npx", args: ["-y", "@softeria/ms-365-mcp-server", "--preset", "mail"] })?.id, "microsoft365");
   assert.equal(connectorPreset({ url: "", command: "npx", args: ["-y", "some-other-server"] }), null);
