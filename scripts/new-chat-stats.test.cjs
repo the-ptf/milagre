@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
-const ts = require("typescript");
+const ts = require("@typescript/typescript6");
 
 // Load the real phone stores and hook; replace only native storage and React's snapshot reader.
 function phone(storage, read = async (key) => storage.get(key) ?? null) {

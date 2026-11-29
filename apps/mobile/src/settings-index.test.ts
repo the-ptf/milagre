@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { SETTINGS_INDEX, SETTINGS_PAGES } from "./settings-index.ts";
 
 const shared = (name: string) => `../../../packages/shared/src/${name}`;

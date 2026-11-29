@@ -64,6 +64,7 @@ async function resolveBetaFeed({ fetch = globalThis.fetch, platform = process.pl
   if (!response.ok) throw new Error(`GitHub releases answered ${response.status}`);
   /** @type {{ tag_name: string, draft: boolean, assets?: { name: string }[] }[]} */
   const releases = await response.json();
+  /** @type {{ key: number[], tag: string } | null} */
   let best = null;
   for (const release of releases) {
     const key = versionKey(release.tag_name);

@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
-const ts = require("typescript");
+const ts = require("@typescript/typescript6");
 const { setImmediate: settle } = require("node:timers/promises");
 
 function fixture(platform, { failFirst = false, stallFirst = false } = {}) {

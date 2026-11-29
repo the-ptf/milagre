@@ -106,6 +106,7 @@ async function startDesktop() {
   startingHost.catch(() => {});
   /** @type {Electron.BrowserWindow | null} */
   let mainWindow = null;
+  /** @type {any} */
   let agentCursor = null;
   let runtime;
   let computerUnlock;

@@ -238,6 +238,7 @@ function writeMessages(
       stats.renumbered = false;
       const writes = [];
       const removals = [];
+      /** @type {Map<any, any> | null} */
       let renumbered = null;
       db.exec("BEGIN");
       try {

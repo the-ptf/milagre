@@ -16,7 +16,9 @@ const keysError = (message) => Object.assign(new Error(message), { code: "keys" 
  * A missing keychain or a file this keychain can't open throws an Error with `code: "keys"`.
  */
 function createComputerKeys({ file, safeStorage, random }) {
+  /** @type {any} */
   let loaded = null;
+  /** @type {any} */
   let making = null;
   let writes = Promise.resolve();
   async function read() {

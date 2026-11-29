@@ -15,6 +15,7 @@ const TIP = { x: 5, y: 3 };
 function createAgentCursor({ BrowserWindow, screen }) {
   const windows = new Map();
   let current = null;
+  /** @type {{ x: number, y: number } | null} */
   let last = null;
 
   function windowFor(display) {

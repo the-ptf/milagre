@@ -1,6 +1,6 @@
 // Generate portable CLI contracts from the actual desktop bridge's contextual TypeScript types.
 // Runtime does not load TypeScript or Electron. --check fails when bridge inputs drift.
-const ts = require("typescript");
+const ts = require("@typescript/typescript6");
 const fs = require("node:fs");
 const path = require("node:path");
 const root = path.resolve(__dirname, "..");
