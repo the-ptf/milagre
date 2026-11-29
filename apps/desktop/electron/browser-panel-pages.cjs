@@ -10,7 +10,7 @@ const OPEN = { command: () => null, event: (_contentsId, _method, params) => par
  *   fromId: (id: number) => Electron.WebContents | undefined;
  *   publish: (request: { port?: number; prefix?: string; pages: { id: string; chatId: string; title: string; url: string }[] }) => Promise<unknown>;
  *   product?: string;
- *   guard?: { command(contentsId: number, method: string, params: unknown): string | null; event(contentsId: number, method: string, params: unknown): unknown };
+ *   guard?: { command(contentsId: number, method: string, params: unknown): string | null | Promise<string | null>; event(contentsId: number, method: string, params: unknown): unknown };
  * }} options
  */
 function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
@@ -37,30 +37,36 @@ function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Mil
       record.users++;
       if (record.users === 1 && !host.isDestroyed()) host.send("browser-panel:viewed", { from: contentsId, viewed: true });
       let released = false;
+      /** @param {string} method @param {unknown} params @param {string} [sessionId] @returns {Promise<any>} */
+      const sendToPage = (method, params, sessionId) => {
+        if (!sessionId && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
+          const { width, height } = /** @type {{ width?: unknown; height?: unknown }} */ (params ?? {});
+          const viewport =
+            method === "Emulation.setDeviceMetricsOverride" && Number.isInteger(width) && Number.isInteger(height)
+              ? { width: Number(width), height: Number(height) }
+              : null;
+          if (!host.isDestroyed()) host.send("browser-panel:viewed", { from: contentsId, viewed: true, viewport });
+          return Promise.resolve({});
+        }
+        if (!sessionId && method === "Page.reload") {
+          if (guest.isDestroyed()) return Promise.reject(new Error("The page is gone."));
+          if (/** @type {{ ignoreCache?: unknown }} */ (params ?? {}).ignoreCache === true) guest.reloadIgnoringCache();
+          else guest.reload();
+          return Promise.resolve({});
+        }
+        // Text and keys sent through a webview's debugger go to what has the focus in Milagre's window, often the
+        // Chat composer, so they go to the page itself (browser-panel-input.cjs).
+        const typed = sessionId ? null : pageInput(guest, method, params);
+        if (typed) return typed;
+        return debug.sendCommand(method, params, sessionId);
+      };
       return {
         send(method, params, sessionId) {
-          const refused = guard.command(contentsId, method, params);
-          if (refused) return Promise.reject(new Error(refused));
-          if (!sessionId && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
-            const { width, height } = /** @type {{ width?: unknown; height?: unknown }} */ (params ?? {});
-            const viewport =
-              method === "Emulation.setDeviceMetricsOverride" && Number.isInteger(width) && Number.isInteger(height)
-                ? { width: Number(width), height: Number(height) }
-                : null;
-            if (!host.isDestroyed()) host.send("browser-panel:viewed", { from: contentsId, viewed: true, viewport });
-            return Promise.resolve({});
-          }
-          if (!sessionId && method === "Page.reload") {
-            if (guest.isDestroyed()) return Promise.reject(new Error("The page is gone."));
-            if (/** @type {{ ignoreCache?: unknown }} */ (params ?? {}).ignoreCache === true) guest.reloadIgnoringCache();
-            else guest.reload();
-            return Promise.resolve({});
-          }
-          // Text and keys sent through a webview's debugger go to what has the focus in Milagre's window, often the
-          // Chat composer, so they go to the page itself (browser-panel-input.cjs).
-          const typed = sessionId ? null : pageInput(guest, method, params);
-          if (typed) return typed;
-          return debug.sendCommand(method, params, sessionId);
+          const verdict = guard.command(contentsId, method, params);
+          const forward = () => sendToPage(method, params, sessionId);
+          if (verdict && typeof verdict === "object") return verdict.then((refused) => (refused ? Promise.reject(new Error(refused)) : forward()));
+          if (verdict) return Promise.reject(new Error(verdict));
+          return forward();
         },
         onEvent(listener) {
           /** @param {unknown} _event @param {string} method @param {unknown} params @param {string} [sessionId] */

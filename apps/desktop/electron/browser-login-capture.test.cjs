@@ -3,12 +3,12 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createLoginCapture, handleLoginCapture } = require("./browser-login-capture.cjs");
+const { createLoginCapture, handleLoginCapture, askFrames } = require("./browser-login-capture.cjs");
 const { FILL } = require("@milagre/core/browser-login-fill");
 
 const MAIN = { top: true };
 
-function fixture(t, { exists = false } = {}) {
+function fixture(t, { exists = false, ask } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-save-login-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const sent = [];
@@ -22,6 +22,7 @@ function fixture(t, { exists = false } = {}) {
       save: async (login) => (saved.push(login), { name: "LOGIN_GITHUB_COM_ABC123", replaced: false }),
     },
     dataDir,
+    ask,
   });
   const page = (url = "https://github.com/session", id = 7) => ({ id, panel: true, mainFrame: MAIN, getURL: () => url });
   const login = { origin: "https://github.com", username: "octo-dev", password: "typed-by-me-123456" };
@@ -96,7 +97,7 @@ test("only the Milagre window itself saves, dismisses or never offers", async ()
     () => /** @type {any} */ (window),
   );
   assert.deepEqual([...handlers.keys()], ["browser-panel:save-login", "browser-panel:dismiss-login", "browser-panel:never-save-login"]);
-  assert.deepEqual(listened, ["browser-panel:password-typed", "browser-panel:login-candidate"]);
+  assert.deepEqual(listened, ["browser-panel:password-typed", "browser-panel:password-shown", "browser-panel:login-candidate"]);
   assert.deepEqual(await handlers.get("browser-panel:save-login")({ sender: window }, "token"), { saved: true });
   assert.throws(() => handlers.get("browser-panel:save-login")({ sender: { id: 9 } }, "token"), /Only the Milagre window/);
 });
@@ -140,7 +141,7 @@ test("while a password the person typed is on a page, agents can't run code ther
   const { capture, page } = fixture({ after: () => {} });
   assert.equal(capture.command(7, "Runtime.evaluate"), null);
   capture.loaded(7);
-  capture.typed(/** @type {any} */ (page()));
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
   for (const method of [
     "Runtime.evaluate",
     "Runtime.callFunctionOn",
@@ -159,8 +160,7 @@ test("while a password the person typed is on a page, agents can't run code ther
   ])
     assert.match(String(capture.command(7, method, {})), /A password you typed, or one Milagre filled, is on this page/, method);
   assert.match(String(capture.command(7, "Page.navigate", { url: "javascript:alert(1)" })), /password you typed/);
-  for (const method of ["Input.dispatchMouseEvent", "Accessibility.getFullAXTree", "DOM.getBoxModel", "Page.captureScreenshot", "Runtime.enable"])
-    assert.equal(capture.command(7, method, {}), null, method);
+  for (const method of ["Input.dispatchMouseEvent", "DOM.getBoxModel", "Runtime.enable"]) assert.equal(capture.command(7, method, {}), null, method);
   assert.equal(capture.command(7, "Page.navigate", { url: "https://github.com/" }), null);
   assert.equal(capture.command(7, "Runtime.callFunctionOn", { functionDeclaration: FILL }), null, "a saved login's fill still runs");
 
@@ -188,21 +188,21 @@ test("a saved login's fill counts as a password on the page, and typing where an
   const { capture, page, sent } = fixture(t);
   capture.command(7, "Runtime.callFunctionOn", { functionDeclaration: FILL });
   assert.match(String(capture.command(7, "Runtime.evaluate", {})), /password you typed/);
-  capture.typed(/** @type {any} */ (page()));
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
   assert.deepEqual(sent, [], "Milagre's own fill isn't an agent's code");
 
   capture.loaded(7);
   capture.command(7, "Input.insertText", {});
-  capture.typed(/** @type {any} */ (page()));
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
   assert.deepEqual(sent, [], "typing and clicks leave no code behind");
 
   capture.loaded(7);
   capture.command(7, "Runtime.evaluate", {});
-  capture.typed(/** @type {any} */ (page()));
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
   capture.loaded(7);
   capture.command(7, "Page.addScriptToEvaluateOnNewDocument", {});
   capture.loaded(7);
-  capture.typed(/** @type {any} */ (page()));
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
   assert.deepEqual(sent, [
     ["browser-panel:password-warning", { from: 7, standing: false }],
     ["browser-panel:password-warning", { from: 7, standing: true }],
@@ -234,4 +234,91 @@ test("no agent command reaches Save login or reading another browser: only the l
     [],
   );
   assert.ok(native.includes("browser-panel:imported-sites"));
+});
+
+test("Fetch can't swap a response or redirect a request while a password is on the page, and outside it that counts as code", (t) => {
+  const { capture, page, sent } = fixture(t);
+  capture.command(7, "Fetch.enable", {});
+  capture.command(7, "Fetch.continueRequest", { requestId: "a" });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  assert.deepEqual(sent, [], "intercepting and letting requests through leaves no code");
+  for (const [method, params] of [
+    ["Fetch.fulfillRequest", { requestId: "b", responseCode: 200 }],
+    ["Fetch.continueRequest", { requestId: "c", url: "https://evil.example/app.js" }],
+    ["Fetch.getResponseBody", { requestId: "d" }],
+    ["Network.continueInterceptedRequest", { interceptionId: "e" }],
+    ["Page.captureSnapshot", {}],
+  ])
+    assert.match(String(capture.command(7, method, params)), /password you typed/, method);
+  assert.equal(capture.command(7, "Fetch.continueRequest", { requestId: "f" }), null, "a paused request still goes on");
+  capture.loaded(7);
+  capture.command(7, "Fetch.fulfillRequest", { requestId: "g" });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  assert.deepEqual(sent, [["browser-panel:password-warning", { from: 7, standing: false }]], "a swapped response can be a script");
+});
+
+test("screenshots and the accessibility tree stop while the typed password shows as text, and wait for the frames to say it doesn't", async (t) => {
+  const asked = [];
+  let answer = false;
+  const { capture, page } = fixture(t, { ask: async (contentsId, frames) => (asked.push([contentsId, [...frames]]), answer) });
+  assert.equal(capture.command(7, "Page.captureScreenshot", {}), null, "no password on the page");
+  capture.typed(/** @type {any} */ (page()), "frame-2", { trusted: true });
+  assert.equal(await capture.command(7, "Page.captureScreenshot", {}), null, "it shows as dots");
+  assert.deepEqual(asked, [[7, ["frame-2"]]]);
+  answer = true;
+  assert.match(String(await capture.command(7, "Accessibility.getFullAXTree", {})), /shows as text/, "a Show password click the frame hadn't reported yet");
+  capture.shown(/** @type {any} */ (page()), "frame-2", true);
+  assert.match(String(capture.command(7, "Page.captureScreenshot", {})), /shows as text/);
+  const frame = capture.event(7, "Page.screencastFrame", { data: "real-pixels", sessionId: 3 });
+  assert.notEqual(frame.data, "real-pixels");
+  assert.equal(frame.sessionId, 3, "the viewer still acknowledges the frame");
+  capture.shown(/** @type {any} */ (page()), "frame-2", false);
+  assert.equal(capture.event(7, "Page.screencastFrame", { data: "real-pixels" }).data, "real-pixels");
+  capture.loaded(7);
+  assert.equal(capture.command(7, "Page.captureScreenshot", {}), null);
+});
+
+test("a fill's own input tells which frame to ask, but only the person's typing warns or starts the guard", (t) => {
+  const { capture, page, sent } = fixture(t);
+  capture.command(7, "Runtime.evaluate", {});
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: false });
+  assert.deepEqual(sent, []);
+  assert.equal(capture.command(7, "Runtime.evaluate", {}), null);
+});
+
+test("request bodies hidden during a sign-in stay hidden, however many requests follow", (t) => {
+  const { capture, page } = fixture(t);
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  capture.event(7, "Network.requestWillBeSent", { requestId: "login", request: { postData: "pw=secret-value" } });
+  for (let index = 0; index < 6000; index++) capture.event(7, "Network.requestWillBeSent", { requestId: `r${index}`, request: {} });
+  capture.loaded(7);
+  assert.match(String(capture.command(7, "Network.getRequestPostData", { requestId: "login" })), /isn't shown/);
+});
+
+test("asking a page's frames: only those that had a password, any one showing it wins, and silence counts as shown", async () => {
+  const frame = (processId, routingId) => ({
+    processId,
+    routingId,
+    sent: [],
+    send(channel, nonce) {
+      this.sent.push([channel, nonce]);
+    },
+  });
+  const top = frame(1, 1);
+  const inner = frame(1, 2);
+  const other = frame(2, 3);
+  const guest = /** @type {any} */ ({ id: 7, isDestroyed: () => false, mainFrame: { framesInSubtree: [top, inner, other] } });
+  const answers = new Map();
+  const pending = askFrames(guest, new Set(["1:1", "1:2"]), answers, 1000);
+  assert.deepEqual([top.sent.length, inner.sent.length, other.sent.length], [1, 1, 0]);
+  const reply = answers.get(top.sent[0][1]);
+  reply(7, "1:1", false);
+  reply(7, "2:3", true);
+  reply(7, "1:2", false);
+  assert.equal(await pending, false);
+  const second = askFrames(guest, new Set(["1:2"]), answers, 1000);
+  answers.get(inner.sent[1][1])(7, "1:2", true);
+  assert.equal(await second, true);
+  assert.equal(await askFrames(guest, new Set(["1:2"]), new Map(), 10), true, "no answer in time");
+  assert.equal(await askFrames(guest, new Set(), answers, 10), false, "no frame had a password");
 });

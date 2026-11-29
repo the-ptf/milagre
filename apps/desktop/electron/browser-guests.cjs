@@ -77,8 +77,9 @@ function hardenBrowserSession(session) {
  * A page of a Chat on another computer attaches in that Chat's own session, once `remoteReady` says its proxy is set
  * (browser-remote-sessions.cjs); every other page in the shared one.
  * @param {Electron.WebContents} host The main window's webContents.
- * A page in this computer's own session gets `guestPreload` in its isolated world (Save login,
- * browser-guest-preload.cjs), and `onLoaded` hears each new document in a page's top frame.
+ * A page in this computer's own session gets `guestPreload` in the isolated world of each of its frames (Save login and
+ * the typed-password guard, browser-guest-preload.cjs; the sandbox keeps Node out of every frame), and `onLoaded` hears
+ * each new document in a page's top frame.
  * @param {{ session: Electron.Session; openExternal: (url: string) => void; platform?: NodeJS.Platform; remoteReady?: (partition: string | undefined) => boolean; guestPreload?: string; onLoaded?: (contentsId: number) => void; onGone?: (contentsId: number) => void }} options
  */
 function hardenBrowserGuests(host, { session, openExternal, platform = process.platform, remoteReady = () => false, guestPreload, onLoaded, onGone }) {
@@ -91,9 +92,10 @@ function hardenBrowserGuests(host, { session, openExternal, platform = process.p
     }
     webPreferences.partition = partition;
     delete webPreferences.preload;
-    if (guestPreload && partition === BROWSER_PARTITION) webPreferences.preload = guestPreload;
+    const preloaded = Boolean(guestPreload && partition === BROWSER_PARTITION);
+    if (preloaded) webPreferences.preload = guestPreload;
     webPreferences.nodeIntegration = false;
-    webPreferences.nodeIntegrationInSubFrames = false;
+    webPreferences.nodeIntegrationInSubFrames = preloaded;
     webPreferences.contextIsolation = true;
     webPreferences.sandbox = true;
     webPreferences.webSecurity = true;

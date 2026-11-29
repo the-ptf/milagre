@@ -2,7 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
-const { classify, screen } = require("./browser-page-guard.cjs");
+const { classify, screen, SHOWN } = require("./browser-page-guard.cjs");
 
 const HELD_MS = 5 * 60 * 1000;
 const MAX_NEVER = 500;
@@ -14,6 +14,37 @@ function savableOrigin(origin) {
   } catch {
     return false;
   }
+}
+
+/** @param {Electron.WebFrameMain | null | undefined} frame */
+const frameKey = (frame) => (frame ? `${frame.processId}:${frame.routingId}` : "");
+
+/**
+ * Asks the frames of a page that had a password typed or filled whether it shows as text now; no answer in time counts
+ * as shown.
+ * @param {Electron.WebContents | undefined} guest @param {Set<string>} frames
+ * @param {Map<string, (contentsId: number, frame: string, shown: boolean) => void>} answers
+ */
+function askFrames(guest, frames, answers, timeoutMs = 500) {
+  return new Promise((resolve) => {
+    const targets = guest && !guest.isDestroyed() ? guest.mainFrame.framesInSubtree.filter((frame) => frames.has(frameKey(frame))) : [];
+    if (!guest || !targets.length) return resolve(false);
+    const nonce = randomUUID();
+    const waiting = new Set(targets.map(frameKey));
+    const done = (shown) => {
+      answers.delete(nonce);
+      clearTimeout(timer);
+      resolve(shown);
+    };
+    const timer = setTimeout(() => done(true), timeoutMs);
+    answers.set(nonce, (contentsId, frame, shown) => {
+      if (contentsId !== guest.id || !waiting.has(frame)) return;
+      if (shown) return done(true);
+      waiting.delete(frame);
+      if (!waiting.size) done(false);
+    });
+    for (const frame of targets) frame.send("browser-panel:password-shown?", nonce);
+  });
 }
 
 const fingerprint = ({ origin, username, password }) => createHash("sha256").update(`${origin}\n${username}\n${password}`).digest("hex");
@@ -33,16 +64,31 @@ const fingerprint = ({ origin, username, password }) => createHash("sha256").upd
  *   vault: { check(login: { origin: string; username: string }): Promise<{ exists: boolean }>; save(login: { origin: string; username: string; password: string; projectPath?: string }): Promise<{ name: string; replaced: boolean }> };
  *   dataDir: string;
  *   now?: () => number;
+ *   ask?: (contentsId: number, frames: Set<string>) => Promise<boolean>;
  * }} options
  */
-function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now }) {
+function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now, ask = async () => true }) {
   const pages = new Map();
   const held = new Map();
   const seen = new Set();
   const file = path.join(dataDir, "browser-save-login-never.json");
   let never = null;
   const page = (contentsId) => {
-    if (!pages.has(contentsId)) pages.set(contentsId, { generation: 0, touched: false, code: false, standing: false, typed: false, redacted: new Set() });
+    if (!pages.has(contentsId))
+      pages.set(contentsId, {
+        generation: 0,
+        touched: false,
+        code: false,
+        standing: false,
+        typed: false,
+        frames: new Set(),
+        shownIn: new Set(),
+        get shown() {
+          return this.shownIn.size > 0;
+        },
+        redacted: new Set(),
+        bodiesClosed: false,
+      });
     return pages.get(contentsId);
   };
   const readNever = async () => {
@@ -66,13 +112,22 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now 
   return {
     /**
      * Every CDP command sent to a panel page passes here first: a write marks the page, and the message comes back for
-     * one refused while a password is on it.
+     * one refused while a password is on it. A screenshot or accessibility read waits for the page's frames to say the
+     * password doesn't show as text right now.
      * @param {number} contentsId @param {string} method @param {unknown} [params]
+     * @returns {string | null | Promise<string | null>}
      */
     command(contentsId, method, params) {
       const state = page(contentsId);
-      const { refused, write, code, standing, fill } = classify(method, params, state);
+      const { refused, write, code, standing, fill, visual } = classify(method, params, state);
       if (refused) return refused;
+      if (visual)
+        return state.shown
+          ? SHOWN
+          : ask(contentsId, state.frames).then(
+              (shown) => (shown ? SHOWN : null),
+              () => SHOWN,
+            );
       if (standing) state.standing = true;
       if (code) state.code = true;
       if (fill) state.typed = true;
@@ -93,17 +148,31 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now 
       state.touched = false;
       state.code = false;
       state.typed = false;
+      state.frames.clear();
+      state.shownIn.clear();
     },
     /** The page closed. @param {number} contentsId */
     gone(contentsId) {
       pages.delete(contentsId);
     },
-    /** The person is typing into a password field on this page. @param {Electron.WebContents} sender */
-    typed(sender) {
+    /**
+     * A password field in one of the page's frames took input: the person's typing (`trusted`), or a saved-login fill.
+     * @param {Electron.WebContents} sender @param {string} frame @param {{ trusted?: unknown }} [report]
+     */
+    typed(sender, frame, report) {
       if (!isPanelPage(sender)) return;
       const state = page(sender.id);
+      state.frames.add(frame);
+      if (report?.trusted !== true) return;
       state.typed = true;
       if (state.code || state.standing) host()?.send("browser-panel:password-warning", { from: sender.id, standing: state.standing });
+    },
+    /** Whether a frame shows that password as text now. @param {Electron.WebContents} sender @param {string} frame @param {boolean} shown */
+    shown(sender, frame, shown) {
+      if (!isPanelPage(sender)) return;
+      const state = page(sender.id);
+      if (shown) state.shownIn.add(frame);
+      else state.shownIn.delete(frame);
     },
     /**
      * A sign-in a page's preload saw the person submit, from the page's top frame.
@@ -169,11 +238,15 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now 
  * @param {ReturnType<typeof createLoginCapture>} capture
  * @param {() => Electron.WebContents | null} host
  */
-function handleLoginCapture(ipcMain, capture, host) {
+function handleLoginCapture(ipcMain, capture, host, answers = new Map()) {
   const fromWindow = (event) => {
     if (event.sender !== host()) throw new Error("Only the Milagre window can save a login.");
   };
-  ipcMain.on("browser-panel:password-typed", (event) => capture.typed(event.sender));
+  ipcMain.on("browser-panel:password-typed", (event, report) => capture.typed(event.sender, frameKey(event.senderFrame), report));
+  ipcMain.on("browser-panel:password-shown", (event, report) => {
+    if (report?.nonce === undefined) capture.shown(event.sender, frameKey(event.senderFrame), report?.shown === true);
+    else answers.get(String(report.nonce))?.(event.sender.id, frameKey(event.senderFrame), report?.shown === true);
+  });
   ipcMain.on("browser-panel:login-candidate", (event, candidate) => {
     void capture.candidate(event.sender, candidate, event.senderFrame).catch((error) => console.warn("Save login:", error.message));
   });
@@ -198,14 +271,16 @@ function startBrowserLogins({ shared, window, invoke }) {
   const { createSessionImport, handleSessionImport } = require("./browser-session-import.cjs");
   const session = () => electron.session.fromPartition(BROWSER_PARTITION);
   const dataDir = electron.app.getPath("userData");
+  const answers = new Map();
   const capture = createLoginCapture({
+    ask: (contentsId, frames) => askFrames(electron.webContents.fromId(contentsId), frames, answers),
     host,
     isPanelPage: (contents) => contents.getType() === "webview" && contents.session === session(),
     vault: { check: (login) => invoke("secrets:login-check", [login]), save: (login) => invoke("secrets:save-login", [login]) },
     dataDir,
   });
   const importer = createSessionImport({ session, dataDir });
-  handleLoginCapture(electron.ipcMain, capture, host);
+  handleLoginCapture(electron.ipcMain, capture, host, answers);
   require("./browser-remote-sessions.cjs").handleClearSignIns(shared, {
     fromPartition: (partition) => electron.session.fromPartition(partition),
     localPartition: BROWSER_PARTITION,
@@ -216,4 +291,4 @@ function startBrowserLogins({ shared, window, invoke }) {
   return { capture, importer };
 }
 
-module.exports = { createLoginCapture, handleLoginCapture, startBrowserLogins, savableOrigin };
+module.exports = { createLoginCapture, handleLoginCapture, startBrowserLogins, savableOrigin, askFrames };
