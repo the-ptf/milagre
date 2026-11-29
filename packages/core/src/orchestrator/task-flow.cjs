@@ -14,6 +14,10 @@ function taskLines(tasks, projects, statuses = new Map()) {
   );
 }
 
+function replyPrompt(replyTo, text) {
+  return replyTo ? `Replying to the message "${replyTo.text}": ${text}` : text;
+}
+
 /** The conversation side of a task: the reply and brief for each message, the question before starting, the wait-before-start window, and the events it leaves in the conversation. */
 function createTaskFlow({ store, ports, settings, now, starting, projectList, start, placeElsewhere, messageTask, statuses }) {
   const timers = new Map();
@@ -89,7 +93,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       const others = store.read().tasks.filter((entry) => entry.id !== taskId);
       const known = statuses ? await statuses(others) : new Map();
       const route = await routeTask({
-        prompt: task.request ?? task.prompt,
+        prompt: replyPrompt(store.read().messages.find((message) => message.id === messageId)?.replyTo, task.request ?? task.prompt),
         projects,
         roles: config.roles,
         notes,
@@ -152,18 +156,34 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   for (const task of store.read().tasks) if (task.state === "waiting") schedule(task.id, task.startAt ?? now());
 
   const actions = {
-    async answer(taskId, answer) {
+    async answer(taskId, answer, replyTo = null) {
       const task = store.task(taskId);
       const label = typeof answer === "string" ? answer.trim().slice(0, 2000) : "";
       if (!task || task.state !== "needs-answer" || !task.question) return task;
       if (!label) throw new Error("Pick an answer or type one.");
-      say({ role: "user", kind: "answer", taskId, text: label });
+      say({ role: "user", kind: "answer", taskId, text: label, replyTo });
       store.updateTask(taskId, (current) => ({
         prompt: `${current.prompt}\n\n${current.question.text} ${label}`,
         question: null,
         state: "routing",
       }));
       return waitOrStart(taskId, true);
+    },
+    /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
+    async replyToTask(task, text, replyTo) {
+      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo);
+      say({ role: "user", taskId: task.id, text, replyTo });
+      if (task.state === "waiting") {
+        store.updateTask(task.id, (current) => ({ prompt: `${current.prompt}\n\n${text}` }));
+        say({ role: "bot", taskId: task.id, text: `Added that to ${task.title} before it starts.` });
+        return store.task(task.id);
+      }
+      await messageTask(task.id, text).then(
+        () => say({ role: "bot", taskId: task.id, text: `Sent to ${task.title}.` }),
+        (error) =>
+          say({ role: "bot", taskId: task.id, text: `I couldn't pass that to ${task.title} (${error?.message ?? error}). Open its Chat to reply there.` }),
+      );
+      return store.task(task.id);
     },
     startNow: (taskId) => go(taskId),
     cancel(taskId) {

@@ -5882,6 +5882,9 @@
           "items": {
             "$ref": "#/$defs/T45"
           }
+        },
+        "replyTo": {
+          "type": "string"
         }
       },
       "additionalProperties": false

@@ -286,6 +286,7 @@ export function normalizeOrchestratorMessage(raw) {
     images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
     pending: raw.pending === true,
     brief: normalizeBrief(raw.brief),
+    replyTo: isObject(raw.replyTo) && typeof raw.replyTo.id === "string" ? { id: raw.replyTo.id, text: oneLine(raw.replyTo.text, 200) ?? "" } : null,
   };
 }
 

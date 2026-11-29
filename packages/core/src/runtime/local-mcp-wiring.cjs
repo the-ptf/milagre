@@ -89,7 +89,7 @@ function createLocalMcpWiring({
   Object.assign(
     localMcpHost,
     require("../orchestrator/mcp.cjs").orchestratorMcpMethods({
-      send: (prompt) => handlers.get("orchestrator:send")(null, prompt),
+      send: (prompt, options) => handlers.get("orchestrator:send")(null, prompt, options),
       read: () => handlers.get("orchestrator:read")(null),
       saveSettings: (patch) => handlers.get("orchestrator:settings:save")(null, patch),
       answer: (taskId, answer) => handlers.get("orchestrator:task:answer")(null, taskId, answer),

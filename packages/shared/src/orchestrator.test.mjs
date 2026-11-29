@@ -306,7 +306,18 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
   const kept = normalizeOrchestratorMessages([...many, { id: "x", role: "system", text: "nope" }, { role: "user", text: "no id" }]);
   assert.equal(kept.length, 150);
   assert.equal(kept[0].id, "m10");
-  assert.deepEqual(kept.at(-1), { id: "m159", role: "bot", kind: "text", text: "hi 159", at: 159, taskId: null, images: 0, pending: false, brief: null });
+  assert.deepEqual(kept.at(-1), {
+    id: "m159",
+    role: "bot",
+    kind: "text",
+    text: "hi 159",
+    at: 159,
+    taskId: null,
+    images: 0,
+    pending: false,
+    brief: null,
+    replyTo: null,
+  });
   const [briefed, half] = normalizeOrchestratorMessages([
     {
       id: "b",

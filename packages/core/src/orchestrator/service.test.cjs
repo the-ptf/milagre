@@ -550,3 +550,29 @@ test("a reply never sends the owner to a link, even one the model took from the 
   const route = await routeTask({ prompt: "anything to review?", projects: PROJECTS.map((project) => ({ ...project, hints: null })), roles, call });
   assert.equal(route.reply, "Rest timer sound waits for your review. Nothing else is open.");
 });
+
+test("a reply to a task's message goes to that task: it answers its question or reaches its Chat", async (t) => {
+  const question = {
+    text: "Should it follow the phone's setting?",
+    options: [
+      { label: "Yes", description: "" },
+      { label: "No", description: "" },
+    ],
+  };
+  const { orchestrator, store, calls } = setup(t, { reply: { ...BRIEFED, question } });
+  store.update((current) => ({ ...current, settings: { ...current.settings, startDelaySeconds: 0 } }));
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "needs-answer");
+  const brief = store.read().messages.find((message) => message.kind === "brief");
+  await orchestrator.send("only light and dark please", { replyTo: brief.id });
+  await until(() => store.task(task.id)?.state === "started");
+  assert.equal(store.read().tasks.length, 1);
+  assert.match(calls.sent[0].body, /Should it follow the phone's setting\? only light and dark please$/);
+  const answer = store.read().messages.find((message) => message.kind === "answer");
+  assert.deepEqual(answer.replyTo, { id: brief.id, text: BRIEFED.reply });
+  await orchestrator.send("and add it to onboarding", { replyTo: brief.id });
+  await until(() => calls.sent.length === 2);
+  assert.equal(calls.sent[1].body, "and add it to onboarding");
+  assert.equal(store.read().messages.at(-1).text, "Sent to Dark mode switch in Settings.");
+  assert.equal(store.read().tasks.length, 1, "no new task");
+});
