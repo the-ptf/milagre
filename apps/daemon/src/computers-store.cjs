@@ -39,7 +39,9 @@ function createComputersStore({ file, now = Date.now, allowLocalRelay = false })
   let computers = [];
   let writes = Promise.resolve();
   const seenWritten = new Map();
+  let unreadable = null;
   const write = () => {
+    if (unreadable) return Promise.reject(unreadable);
     const value = computers.map(copy);
     const next = writes.then(() => writePrivate(file, value));
     writes = next.catch(() => {});
@@ -49,12 +51,27 @@ function createComputersStore({ file, now = Date.now, allowLocalRelay = false })
   const list = () => computers.map(copy);
   return {
     async load() {
+      computers = [];
+      unreadable = null;
+      let text;
       try {
-        const value = JSON.parse(await fs.readFile(file, "utf8"));
-        computers = (Array.isArray(value) ? value : []).map((item) => readComputer(item, allowLocalRelay)).filter((computer) => computer !== null);
-      } catch {
-        computers = [];
+        text = await fs.readFile(file, "utf8");
+      } catch (error) {
+        if (error?.code !== "ENOENT")
+          unreadable = new Error("computers.json can't be read, so paired computers stay as they are on disk. Close what holds it and restart.");
+        return list();
       }
+      let value;
+      try {
+        value = JSON.parse(text);
+      } catch {
+        value = null;
+      }
+      if (!Array.isArray(value)) {
+        await fs.copyFile(file, `${file}.bad`).catch(() => {});
+        return list();
+      }
+      computers = value.map((item) => readComputer(item, allowLocalRelay)).filter((computer) => computer !== null);
       return list();
     },
     list,
