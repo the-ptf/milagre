@@ -120,6 +120,7 @@ function ReplyBar({ message, name, onClear }: { message: OrchestratorMessage; na
 /** The page's prompt: a new message to the Orchestrator, or the typed answer to the question shown above it. */
 export function OrchestratorComposer({
   name,
+  color,
   queue,
   env,
   size = "compact",
@@ -132,6 +133,7 @@ export function OrchestratorComposer({
   onOpen,
 }: {
   name: string;
+  color: string;
   queue: AnswerQueue;
   env: CardEnv;
   size?: "compact" | "large";
@@ -163,6 +165,8 @@ export function OrchestratorComposer({
   };
   return (
     <QuickPromptBox<OrchestratorTask | null>
+      shape="pill"
+      voice={{ label: `Talk to ${name}`, color }}
       size={size}
       submit={submit}
       maxImages={ORCHESTRATOR_MAX_IMAGES}
@@ -173,10 +177,12 @@ export function OrchestratorComposer({
       onSent={() => setSent((count) => count + 1)}
       onEscape={reply ? onClearReply : undefined}
       header={
-        <>
-          {card && <QuestionCard queue={queue} env={env} onOpen={onOpen} onHide={onHide} />}
-          {reply && <ReplyBar message={reply} name={name} onClear={onClearReply} />}
-        </>
+        card || reply ? (
+          <>
+            {card && <QuestionCard queue={queue} env={env} onOpen={onOpen} onHide={onHide} />}
+            {reply && <ReplyBar message={reply} name={name} onClear={onClearReply} />}
+          </>
+        ) : undefined
       }
     />
   );

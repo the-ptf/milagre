@@ -318,6 +318,7 @@ function Conversation({
           {home.client ? (
             <OrchestratorPrompt
               client={home.client}
+              bot={{ name: settings.name, color }}
               busy={sending}
               placeholder={takesTypedAnswer(current) && !reply ? "Or type your answer…" : `Ask ${settings.name}`}
               reply={reply}

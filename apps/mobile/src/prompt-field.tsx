@@ -38,7 +38,7 @@ import { fileQueryAt, isOldMacError, mentionPaths, type KnownFiles } from "./fil
 import { useRpc } from "./use-rpc";
 import { Field, ListRow, PageScroll, useAnnounce, useStyles } from "./ui";
 import { MentionIcon } from "./prompt-chip";
-import { duration, easing, lineHeight, radius, type } from "./design-tokens";
+import { duration, easing, lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { useImagePaste } from "./use-image-paste";
 import { useOnScreenReturn, useReturnKey } from "./hardware-keys";
@@ -186,6 +186,7 @@ export function PromptField({
   focusRequest = 0,
   onTouchStart,
   renderControls = micAlone,
+  pill,
 }: {
   chats?: readonly MentionChat[];
   computers?: readonly MentionComputer[];
@@ -214,6 +215,7 @@ export function PromptField({
   chatTitle?: string;
   provider?: string;
   renderControls?: (mic: ReactNode) => ReactNode;
+  pill?: Pill;
   /** Each new value takes the keyboard with the caret at the end of the draft (Ask from a message selection). */
   focusRequest?: number;
   /** A finger came down on the field, before it focuses and the keyboard starts to open. */
@@ -230,14 +232,8 @@ export function PromptField({
   const { data, loading, error, refresh } = useRpc<SkillCatalog>((skillScope ?? projectPath) ? client : null, "skills:list", [skillScope ?? projectPath]);
   const skillList = data?.skills;
   const skills = useMemo(() => (commands?.length ? [...commands, ...(skillList ?? [])] : skillList), [commands, skillList]);
-  const parts = useMemo(
-    () =>
-      promptSkillParts(
-        draft,
-        (skills ?? []).map((skill) => skill.name),
-      ),
-    [draft, skills],
-  );
+  const skillNames = useMemo(() => (skills ?? []).map((skill) => skill.name), [skills]);
+  const parts = useMemo(() => promptSkillParts(draft, skillNames), [draft, skillNames]);
   const [selection, setSelection] = useState({ start: draft.length, end: draft.length });
   const [focused, setFocused] = useState(false);
   const nameable = computers.length > 1 ? computers : NO_COMPUTERS;
@@ -248,7 +244,7 @@ export function PromptField({
       readMarks(
         draft,
         {
-          skills: (skills ?? []).map((item) => item.name),
+          skills: skillNames,
           files: (path) => !!known?.has(projectPath, path),
           images,
           chats: (id) => chats.some((chat) => chat.id === id && chat.available),
@@ -256,7 +252,7 @@ export function PromptField({
         },
         lookups,
       ),
-    [draft, skills, known, projectPath, lookups, images, chats, computers],
+    [draft, skillNames, known, projectPath, lookups, images, chats, computers],
   );
   const [requested, setRequested] = useState<{ draft: string; selection: typeof selection } | null>(null);
   const latestDraft = useRef(draft);
@@ -467,9 +463,7 @@ export function PromptField({
     const caret = query.start + command.length + punctuation.length + gap.length;
     applyEdit({ value: next, caret });
   };
-  // Read once as the download starts and as a skill is picked, on both platforms (a live region speaks only on Android).
-  useAnnounce(dictation.download !== null ? "Downloading the speech model" : null);
-  useAnnounce(skill && !query ? `/${skill.name}. ${skill.description}` : null);
+  useFieldAnnouncements(dictation.download !== null, skill && !query ? skill : null);
 
   const mic = (
     <ComposerMicrophone
@@ -586,7 +580,7 @@ export function PromptField({
           </PageScroll>
         </Animated.View>
       ) : null}
-      <View>
+      <FieldRow pill={pill} mic={mic} dictate={startDictation} dictating={dictating}>
         <Field
           bare
           {...paste}
@@ -680,7 +674,7 @@ export function PromptField({
             )}
           </Text>
         </Field>
-      </View>
+      </FieldRow>
       {skill && !query ? (
         <View
           style={{
@@ -698,6 +692,26 @@ export function PromptField({
         </View>
       ) : null}
       {renderControls(mic)}
+    </View>
+  );
+}
+
+/** Read once as the download starts and as a skill is picked, on both platforms (a live region speaks only on Android). */
+function useFieldAnnouncements(downloading: boolean, skill: { name: string; description: string } | null) {
+  useAnnounce(downloading ? "Downloading the speech model" : null);
+  useAnnounce(skill ? `/${skill.name}. ${skill.description}` : null);
+}
+
+/** One row instead of controls below the field: `leading` before it, `renderTrailing` after it, given the mic and a way to dictate. */
+type Pill = { leading: ReactNode; renderTrailing: (mic: ReactNode, dictate: () => void, dictating: boolean) => ReactNode };
+
+function FieldRow({ pill, mic, dictate, dictating, children }: { pill?: Pill; mic: ReactNode; dictate: () => void; dictating: boolean; children: ReactNode }) {
+  if (!pill) return <View>{children}</View>;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm }}>
+      {pill.leading}
+      <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
+      {pill.renderTrailing(mic, dictate, dictating)}
     </View>
   );
 }

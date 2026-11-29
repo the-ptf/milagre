@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { ArrowUp02Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowUp02Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
 import { shortcutCommand } from "../lib/keybindings";
 import { caretPoint, type ScreenPoint } from "../lib/orchestrator-board";
 import { Attachments } from "./Attachments";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
+import Tooltip from "./primitives/Tooltip";
+import { PILL_BUTTON, PillMic, usePillDictation } from "./PillDictation";
 import { useQuickImages, type QuickImage } from "./useQuickImages";
 
 const MAX_HEIGHT = 160;
@@ -33,6 +35,8 @@ export function QuickPromptBox<Result>({
   onEscape,
   hidden = false,
   focusSignal = 0,
+  shape = "box",
+  voice,
   ref,
 }: {
   submit: QuickSubmit<Result>;
@@ -48,6 +52,10 @@ export function QuickPromptBox<Result>({
   onEscape?: () => void;
   hidden?: boolean;
   focusSignal?: number;
+  /** "pill": one line that grows as you type, with attach and dictate beside the field. */
+  shape?: "box" | "pill";
+  /** On a pill, the button that stands in for send while the field is empty: talk instead of type, in this colour. */
+  voice?: { label: string; color: string };
   ref?: Ref<HTMLDivElement>;
 }) {
   const [text, setText] = useState("");
@@ -57,12 +65,16 @@ export function QuickPromptBox<Result>({
   const attached = useQuickImages(maxImages);
   const large = size === "large";
   const empty = !text.trim() && !attached.images.length;
+  const files = useRef<HTMLInputElement>(null);
+  const [wrapped, setWrapped] = useState(false);
+  const pill = usePillDictation(label, text, setText);
 
   useLayoutEffect(() => {
     const node = field.current;
     if (!node) return;
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, MAX_HEIGHT)}px`;
+    setWrapped(node.scrollHeight > parseFloat(getComputedStyle(node).lineHeight || "22") * 1.5);
   }, [text]);
   useEffect(() => {
     if (autoFocus || focusSignal) field.current?.focus();
@@ -106,6 +118,111 @@ export function QuickPromptBox<Result>({
     if (withMod) requestAnimationFrame(() => field.current?.focus());
   }
 
+  const textarea = (
+    <textarea
+      ref={field}
+      rows={1}
+      value={text}
+      aria-label={label}
+      placeholder={placeholder}
+      disabled={sending}
+      onChange={(event) => {
+        setText(event.target.value);
+        requestAnimationFrame(look);
+      }}
+      onPaste={attached.onPaste}
+      onKeyUp={look}
+      onClick={look}
+      onFocus={look}
+      onBlur={() => !text && onCaret?.(null)}
+      onKeyDown={(event) => {
+        if (event.nativeEvent.isComposing) return;
+        if (shortcutCommand(event.nativeEvent) === "chat.sendStay") {
+          event.preventDefault();
+          void send(true);
+        } else if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault();
+          void send(false);
+        } else if (event.key === "Escape" && onEscape) {
+          event.preventDefault();
+          event.stopPropagation();
+          onEscape();
+        }
+      }}
+      className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${shape === "pill" ? "min-h-[22px] py-[7px] text-15 leading-[22px]" : large ? "min-h-8 text-15" : "min-h-5 text-13"}`}
+    />
+  );
+  if (shape === "pill")
+    return (
+      <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
+        <div
+          className={`flex flex-col border border-line bg-surface shadow-raised transition-[border-radius,border-color] duration-base focus-within:border-line-strong ${
+            header || wrapped || attached.images.length ? "rounded-[20px]" : "rounded-full"
+          }`}
+          onDragOver={attached.onDragOver}
+          onDrop={attached.onDrop}
+        >
+          {header && <div className="flex flex-col gap-2 px-3.5 pt-3">{header}</div>}
+          {attached.images.length > 0 && (
+            <div className="px-3 pt-3">
+              <Attachments images={attached.images} removeImage={sending ? undefined : attached.remove} />
+            </div>
+          )}
+          <div className="flex items-end gap-2 p-1.5">
+            <input
+              ref={files}
+              type="file"
+              accept="image/*"
+              multiple
+              hidden
+              onChange={(event) => {
+                attached.add(Array.from(event.target.files ?? []));
+                event.target.value = "";
+              }}
+            />
+            <Tooltip label="Attach photos">
+              <button
+                type="button"
+                aria-label="Attach photos"
+                onClick={() => files.current?.click()}
+                className={`${PILL_BUTTON} bg-field text-ink-2 transition-colors hover:bg-hover hover:text-ink`}
+              >
+                <Icon icon={Add01Icon} size={18} />
+              </button>
+            </Tooltip>
+            {textarea}
+            <PillMic pill={pill} />
+            {voice && empty && pill.dictation.phase === "idle" && pill.enabled ? (
+              <Tooltip label={voice.label} align="end">
+                <button
+                  type="button"
+                  aria-label={voice.label}
+                  onClick={pill.start}
+                  className={`${PILL_BUTTON} text-white transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
+                  style={{ background: voice.color }}
+                >
+                  <Icon icon={AudioWave01Icon} size={18} />
+                </button>
+              </Tooltip>
+            ) : (
+              <button
+                type="button"
+                aria-label="Send"
+                disabled={empty || sending}
+                onClick={(event) => void send(event.metaKey || event.ctrlKey)}
+                className={`${PILL_BUTTON} bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-30`}
+              >
+                <Icon icon={ArrowUp02Icon} size={16} />
+              </button>
+            )}
+          </div>
+        </div>
+        <InlineError size={12} className="px-1">
+          {error || attached.error || null}
+        </InlineError>
+      </div>
+    );
+
   return (
     <div ref={ref} data-quick-prompt-box={size} className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
       <div
@@ -116,38 +233,7 @@ export function QuickPromptBox<Result>({
         {header}
         <div className="flex items-start gap-3">
           {leading}
-          <textarea
-            ref={field}
-            rows={1}
-            value={text}
-            aria-label={label}
-            placeholder={placeholder}
-            disabled={sending}
-            onChange={(event) => {
-              setText(event.target.value);
-              requestAnimationFrame(look);
-            }}
-            onPaste={attached.onPaste}
-            onKeyUp={look}
-            onClick={look}
-            onFocus={look}
-            onBlur={() => !text && onCaret?.(null)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
-              if (shortcutCommand(event.nativeEvent) === "chat.sendStay") {
-                event.preventDefault();
-                void send(true);
-              } else if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                void send(false);
-              } else if (event.key === "Escape" && onEscape) {
-                event.preventDefault();
-                event.stopPropagation();
-                onEscape();
-              }
-            }}
-            className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${large ? "min-h-8 text-15" : "min-h-5 text-13"}`}
-          />
+          {textarea}
         </div>
         {attached.images.length > 0 && (
           <div className="-mb-2">

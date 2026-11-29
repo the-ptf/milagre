@@ -35,6 +35,7 @@ export function useQuickImages(max: number) {
   return {
     images,
     error,
+    add: (files: File[]) => void add(files),
     remove: (id: string) => {
       setImages((current) => current.filter((image) => image.id !== id));
       setError("");
