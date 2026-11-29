@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CoordinatorState, PullRequest } from "../model";
 import { chatInProject, sessionIdFromKey } from "../lib/agent-runs";
 import { pullRequestRefs, type PullRequestRef } from "../lib/chat-pull-requests";
-import { type PullRequestBlocker, updateBlockerDismissals } from "../lib/pr-blockers";
+import { type PullRequestBlocker, updateBlockerDismissals } from "@milagre/shared/pr-blockers";
 import { bridgeForKey, onAnyAgentEvent } from "../lib/computer-bridge";
 import { withChatPullRequests, withPullRequests } from "../lib/pull-request-answers";
 

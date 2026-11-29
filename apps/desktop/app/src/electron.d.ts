@@ -101,7 +101,7 @@ import type {
   WorktreeRequest,
 } from "./model";
 
-import type { WorktreeStatus } from "./lib/archive";
+import type { WorktreeStatus } from "@milagre/shared/archive";
 import type { PullRequest, PullRequestSnapshot } from "./model";
 
 /**

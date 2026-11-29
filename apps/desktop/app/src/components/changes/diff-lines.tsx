@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { resolveCodeLanguage } from "../../lib/code-languages";
-import { splitRows, wordChanges, type Range } from "../../lib/diff-layout";
+import { splitRows, wordChanges, type Range } from "@milagre/shared/diff-layout";
 import { extensionOf } from "../../lib/diff-comments";
-import type { DiffHunk, DiffLine } from "../../lib/diff-parse";
+import type { DiffHunk, DiffLine } from "@milagre/shared/diff-parse";
 import { highlight, type CodeToken } from "../markdown/highlighter";
 
 export type Decorated = { tokens?: CodeToken[]; words?: Range[] };

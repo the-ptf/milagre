@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { commitComparisonLabel, diffFileCountLabel } from "@milagre/shared/git-diff";
 import type { DiffFilesResult, DiffFileResult, MilagreBridge } from "../../electron";
-import { buildDiffTree } from "../../lib/diff-tree";
+import { buildDiffTree } from "@milagre/shared/diff-tree";
 import { Tree } from "./DiffTree";
 import { isLarge, type PatchState } from "./useDiffFiles";
 

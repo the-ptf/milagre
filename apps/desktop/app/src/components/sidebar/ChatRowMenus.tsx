@@ -28,7 +28,7 @@ import {
   Unlink04Icon,
 } from "@hugeicons/core-free-icons";
 import GlideMenu from "@/components/primitives/GlideMenu";
-import { archiveMode, type ArchivePlan } from "@/lib/archive";
+import { archiveMode, type ArchivePlan } from "@milagre/shared/archive";
 import { useEditors } from "@/lib/editors";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { useDismiss } from "../../lib/use-dismiss";

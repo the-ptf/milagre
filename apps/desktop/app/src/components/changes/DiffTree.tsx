@@ -4,7 +4,7 @@ import Tooltip from "../primitives/Tooltip";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowDown01Icon, ArrowRight01Icon, Comment01Icon, File01Icon } from "@hugeicons/core-free-icons";
 import type { DiffFileEntry } from "../../electron";
-import type { DiffTreeNode } from "../../lib/diff-tree";
+import type { DiffTreeNode } from "@milagre/shared/diff-tree";
 import { Counts, STATUS_CELL, StatusBox } from "./DiffIndicators";
 
 export type TreeProps = { onSelectFile: (path: string) => void; activePath?: string; commentCounts?: Record<string, number> };

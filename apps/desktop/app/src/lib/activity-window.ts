@@ -1,4 +1,4 @@
-import type { ActivityEntry } from "./reply-parts";
+import type { ActivityEntry } from "@milagre/shared/reply-parts";
 
 const ACTIVITY_CAP = 200;
 const ACTIVITY_PAGE = 150;

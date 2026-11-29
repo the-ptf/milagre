@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parsePatch } from "./diff-parse.ts";
+import { parsePatch } from "@milagre/shared/diff-parse";
 import { formatCommentsMessage, isOutdated, labelFor, locateComment, selectionFromRows, type DiffComment } from "./diff-comments.ts";
 
 const PATCH = "@@ -1,4 +1,4 @@\n a\n-b\n-c\n+B\n+C\n d\n";

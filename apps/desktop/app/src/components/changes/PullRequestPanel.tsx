@@ -33,7 +33,7 @@ import {
   type PullRequestFile,
   type PullRequestThread,
 } from "@milagre/shared/pull-request-review";
-import { buildDiffTree, type DiffTreeNode } from "../../lib/diff-tree";
+import { buildDiffTree, type DiffTreeNode } from "@milagre/shared/diff-tree";
 import { age, MERGE_METHODS, readMergeMethod, repoOf, saveMergeMethod } from "../../lib/pull-request-view";
 import { prImageLoader } from "../../lib/pr-images";
 import { Markdown, type MarkdownImageLoader } from "../markdown/Markdown";

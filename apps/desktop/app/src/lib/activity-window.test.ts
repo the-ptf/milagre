@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { activityBoundary, earlierStepsLabel } from "./activity-window.ts";
-import type { ActivityEntry } from "./reply-parts";
+import type { ActivityEntry } from "@milagre/shared/reply-parts";
 
 const entries = (count: number): ActivityEntry[] =>
   Array.from({ length: count }, (_, index) => ({ type: "step", step: { id: String(index), kind: "shell", title: `Command ${index}`, status: "done" } }));

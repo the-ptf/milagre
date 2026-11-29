@@ -4,7 +4,7 @@ import type { ChatStep } from "../../model";
 import { stepDisplayTitle, stepDuration } from "@milagre/shared/tool-activity";
 import { useDisplayValue } from "../../lib/display-clock";
 import { fileSpanIndex } from "../../lib/file-links";
-import { titleSpans } from "../../lib/reply-parts";
+import { titleSpans } from "@milagre/shared/reply-parts";
 import { useSettings } from "../../lib/settings";
 import { useStepTitleSweep } from "../../lib/step-sweep";
 import { SweepText } from "../primitives/SweepText";

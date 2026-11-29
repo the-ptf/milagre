@@ -1,4 +1,4 @@
-import { titleSpans } from "./reply-parts.ts";
+import { titleSpans } from "@milagre/shared/reply-parts";
 
 export function fileSpanIndex(title: string, file: string | undefined): number {
   if (!file || !/^(Read|Edited|Created|Wrote|Deleted) /.test(title)) return -1;

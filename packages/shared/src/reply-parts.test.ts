@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ChatStep } from "../model";
-import { desktopStepApps, desktopStepLabel } from "@milagre/shared/desktop-steps";
+import type { ChatStep } from "./model.ts";
+import { desktopStepApps, desktopStepLabel } from "./desktop-steps.ts";
 import {
   activitySummary,
   isHeartbeatCard,

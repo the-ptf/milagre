@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { DiffFileEntry, DiffFileResult, DiffFilesResult, MilagreBridge } from "../../electron";
 import type { ChangesMode, PrRange } from "../../lib/pull-request-view";
 import { useGitRefresh } from "./useGitRefresh";
-import { parsePatch, type DiffHunk } from "../../lib/diff-parse";
+import { parsePatch, type DiffHunk } from "@milagre/shared/diff-parse";
 
 const MAX_IN_FLIGHT = 4;
 const LARGE_DIFF_LINES = 3000;

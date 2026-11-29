@@ -1,4 +1,4 @@
-import { modelMatches } from "../../lib/model-options";
+import { modelMatches } from "../../model";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";

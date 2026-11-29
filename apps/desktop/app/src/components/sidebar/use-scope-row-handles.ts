@@ -1,5 +1,5 @@
 import { useMemo, useRef } from "react";
-import type { ArchiveMode, ArchivePlan } from "@/lib/archive";
+import type { ArchiveMode, ArchivePlan } from "@milagre/shared/archive";
 import { useRoutines } from "../../lib/routines";
 import { frontChat } from "./chat-row-actions";
 import { cachedProjectCopy, heartbeatKeys, heartbeatLines, withHeartbeats, type useScopeStates } from "../../lib/sidebar-scopes";

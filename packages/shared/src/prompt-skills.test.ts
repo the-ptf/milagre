@@ -54,3 +54,12 @@ test("selects the skill at a native UTF-16 caret or range contained within the c
   assert.equal(promptSkillAtSelection(parts, { start: 7, end: 12 }), "tldr");
   assert.equal(promptSkillAtSelection(parts, { start: 3, end: 12 }), null);
 });
+
+test("uses the current catalog, including repeated commands", () => {
+  assert.deepEqual(promptSkillParts("/review /review", ["review"]), [
+    { text: "/review", skill: true },
+    { text: " ", skill: false },
+    { text: "/review", skill: true },
+  ]);
+  assert.deepEqual(promptSkillParts("/review", ["tldr"]), [{ text: "/review", skill: false }]);
+});
