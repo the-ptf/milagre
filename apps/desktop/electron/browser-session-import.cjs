@@ -396,4 +396,4 @@ function handleSessionImport({ window, shared: ipcMain }, sessionImport, openExt
   ipcMain.handle("browser-panel:imported-sites", () => sessionImport.imported());
 }
 
-module.exports = { createSessionImport, handleSessionImport, siteOf, decryptChromium, chromiumKey, parseBinaryCookies, FULL_DISK_ACCESS, MAX_SITES };
+module.exports = { createSessionImport, handleSessionImport, siteOf, chromiumKey, parseBinaryCookies, MAX_SITES };

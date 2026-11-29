@@ -125,4 +125,4 @@ function hideRecent(page, now = Date.now()) {
   for (const [id, at] of page.recent) if (now - at <= RECENT_MS) page.redacted.add(id);
 }
 
-module.exports = { classify, screen, hideRecent, PAGE_WRITES, STANDING_WRITES, TYPED_REFUSED, VISUAL, TYPED, SNAPSHOT, POSTED, SHOWN };
+module.exports = { classify, screen, hideRecent, VISUAL, POSTED, SHOWN };

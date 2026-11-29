@@ -331,6 +331,7 @@ function startBrowserLogins({ shared, window, invoke }) {
   const electron = require("electron");
   const { BROWSER_PARTITION } = require("./browser-guests.cjs");
   const { createSessionImport, handleSessionImport } = require("./browser-session-import.cjs");
+  const { handleClearSignIns } = require("./browser-remote-sessions.cjs");
   const session = () => electron.session.fromPartition(BROWSER_PARTITION);
   const dataDir = electron.app.getPath("userData");
   const answers = new Map();
@@ -344,7 +345,7 @@ function startBrowserLogins({ shared, window, invoke }) {
   });
   const importer = createSessionImport({ session, dataDir });
   handleLoginCapture(electron.ipcMain, capture, host, answers);
-  require("./browser-remote-sessions.cjs").handleClearSignIns(shared, {
+  handleClearSignIns(shared, {
     fromPartition: (partition) => electron.session.fromPartition(partition),
     localPartition: BROWSER_PARTITION,
     guests: () => electron.webContents.getAllWebContents().filter((contents) => contents.getType() === "webview"),
@@ -354,4 +355,4 @@ function startBrowserLogins({ shared, window, invoke }) {
   return { capture, importer };
 }
 
-module.exports = { createLoginCapture, handleLoginCapture, startBrowserLogins, savableOrigin, askFrames };
+module.exports = { createLoginCapture, handleLoginCapture, startBrowserLogins, askFrames };
