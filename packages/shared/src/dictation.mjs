@@ -524,7 +524,7 @@ const SMALL_EN = ["ggml-small.en-q5_1.bin", 190098681, "bfdff4894dcb76bbf647d562
 const BASE = ["ggml-base-q5_1.bin", 59707625, "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898"];
 const TINY = ["ggml-tiny-q5_1.bin", 32152673, "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"];
 
-/** Each platform's models, best first; the first is the default. `accuracy` and `speed` are 1..3, relative on that platform. */
+/** Each platform's models; the first is the default. `accuracy` and `speed` are 1..3, relative on that platform. */
 export const SPEECH_MODELS = {
   desktop: [
     whisperModel("large-v3-turbo", "Best, any language", "Large v3 Turbo", ...TURBO, { accuracy: 3, speed: 2 }),
@@ -534,9 +534,10 @@ export const SPEECH_MODELS = {
     whisperModel("base", "Fastest, any language", "Base", ...BASE, { accuracy: 1, speed: 3 }),
   ],
   phone: [
-    whisperModel("small", "Best, any language", "Small", ...SMALL, { accuracy: 3, speed: 1 }),
-    whisperModel("small-en", "Best for English", "Small English", ...SMALL_EN, { english: true, accuracy: 3, speed: 1 }),
-    whisperModel("base", "Fast, any language", "Base", ...BASE, { accuracy: 2, speed: 2 }),
+    whisperModel("small", "Balanced, any language", "Small", ...SMALL, { accuracy: 2, speed: 2 }),
+    whisperModel("large-v3-turbo", "Most accurate, needs a recent phone", "Large v3 Turbo", ...TURBO, { accuracy: 3, speed: 1 }),
+    whisperModel("small-en", "Balanced, English", "Small English", ...SMALL_EN, { english: true, accuracy: 2, speed: 2 }),
+    whisperModel("base", "Fast, any language", "Base", ...BASE, { accuracy: 1, speed: 3 }),
     whisperModel("tiny", "Fastest, any language", "Tiny", ...TINY, { accuracy: 1, speed: 3 }),
   ],
 };
