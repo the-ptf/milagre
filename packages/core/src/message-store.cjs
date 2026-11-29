@@ -119,6 +119,12 @@ function loadChats(directory, state, chats) {
   return { ...state, messages: tag(messages === state.messages ? [...messages] : messages, directory, remaining) };
 }
 
+/** Marks `chats`, whose rows an open left on disk, unloaded in `messages`, as unloadChats would after reading them. */
+function openUnloaded(directory, messages, chats) {
+  storeOf(directory).unloaded = true;
+  return tag(messages, directory, new Set([...unloadedChats(messages), ...[...chats].map(Number)]));
+}
+
 function unloadChats(directory, state, chats) {
   const store = storeOf(directory);
   const saved = store.saved;
@@ -300,6 +306,7 @@ module.exports = {
   resetStore,
   forgetStore,
   loadChats,
+  openUnloaded,
   unloadChats,
   settle,
   wholeState,

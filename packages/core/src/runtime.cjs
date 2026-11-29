@@ -210,10 +210,10 @@ function createRuntime(options) {
     return (projectsWithGit.get(projectPath) && (await mainCheckoutWorktrees(projectPath))) || activeWorktrees(projectPath);
   }
 
-  async function readStoredState(projectPath) {
+  async function readStoredState(projectPath, options) {
     await ownProject(projectPath);
     try {
-      return await readProjectState(projectPath, { unloadSubagents: lazy });
+      return await readProjectState(projectPath, { unloadSubagents: lazy, ...options });
     } catch (error) {
       if (error.code === "ENOENT") return null;
       throw error;
@@ -264,8 +264,8 @@ function createRuntime(options) {
     lazyMessages: lazy ? { ...lazyMessages, unloaded: (linkId, state) => broadcastProjectState(scopeKey({ kind: "link", linkId }), state) } : null,
   });
   const states = new ProjectStates({
-    read: async (projectPath) => {
-      const stored = await readStoredState(projectPath);
+    read: async (projectPath, options) => {
+      const stored = await readStoredState(projectPath, options);
       const discovered = await discoverWorktrees(projectPath);
       return reconcileState(await withWorktreeChats(projectPath, stored, discovered), projectName(projectPath), discovered, await linkStore.ownedWorktrees());
     },

@@ -436,3 +436,32 @@ test("a transient mutation queued during recovery keeps the warning until its ow
   assert.deepEqual(saved, [1, 2]);
   await states.close();
 });
+
+test("a first read leaves idle Chats' messages on disk and marks them unloaded; a running Chat and a whole-state read get everything", async () => {
+  const { unloadedChats } = require("./message-store.cjs");
+  const asked = [];
+  const now = 100 * 60_000;
+  const sessions = {
+    1: { id: 1, summary: { lastAt: now - 60 * 60_000, count: 2 } },
+    2: { id: 2, summary: { lastAt: now - 60 * 60_000, count: 2 } },
+    3: { id: 3, summary: { lastAt: now, count: 1 } },
+  };
+  const states = new ProjectStates({
+    read: async (projectPath, options) => {
+      const skipped = options?.skipChats?.(sessions) ?? new Set();
+      asked.push([projectPath, [...skipped]]);
+      return { sessions, messages: [1, 2, 3].filter((chat) => !skipped.has(chat)).map((chat) => ({ id: `m${chat}`, session_id: chat })) };
+    },
+    save: async () => {},
+    messages: { directory: (projectPath) => projectPath, now: () => now, active: (_projectPath, chat) => chat === 2 },
+  });
+  const state = await states.get("/lazy-open");
+  assert.deepEqual(asked, [["/lazy-open", [1]]], "only the idle Chat that isn't running stays on disk");
+  assert.deepEqual([...unloadedChats(state)], [1]);
+  assert.deepEqual(
+    state.messages.map((message) => message.id),
+    ["m2", "m3"],
+  );
+  await states.update("/whole", (value) => value);
+  assert.deepEqual(asked.at(-1), ["/whole", []], "a read that wants every message skips none");
+});
