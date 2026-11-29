@@ -62,6 +62,19 @@ function callbackExec(exec) {
   };
 }
 
+const defaultReads = new Map();
+
+/** One run for identical reads asked while it waits or runs: a launch asks each repository the same few questions many times. */
+function sharedRead(reads, key, start) {
+  if (!reads.has(key)) {
+    const pending = start().finally(() => {
+      if (reads.get(key) === pending) reads.delete(key);
+    });
+    reads.set(key, pending);
+  }
+  return reads.get(key);
+}
+
 function createGit({
   execFile = execute,
   env = process.env,
@@ -70,6 +83,7 @@ function createGit({
   analysisOnly = false,
   lanes = sharedLanes,
 } = {}) {
+  const reads = execFile === execute && env === process.env && lanes === sharedLanes ? defaultReads : new Map();
   function executeGit(cwd, args, options = {}) {
     if (!LIMITS[options.profile ?? "READ"]) throw new Error(`Unknown Git limit profile: ${options.profile}`);
     return lanes.run("git", () => spawnGit(cwd, args, options));
@@ -110,7 +124,7 @@ function createGit({
   }
   async function run(cwd, args, options) {
     if (!isRead(args)) throw new Error(`Git ${args[0]} requires the write surface; this surface is read-only.`);
-    if (!analysisOnly) return executeGit(cwd, args, options);
+    if (!analysisOnly) return options ? executeGit(cwd, args, options) : sharedRead(reads, JSON.stringify([cwd, args]), () => executeGit(cwd, args));
     const filters = await executeGit(cwd, ["config", "--null", "--name-only", "--get-regexp", "^filter\\..*\\.(clean|smudge|process|required)$"]);
     if (!filters.ok && filters.code !== 1) return filters;
     const drivers = new Set(
@@ -223,6 +237,8 @@ function createGit({
   const read = Object.freeze({ run, checked, text, out, commitOf, refExists, resolveBase, createdFrom, chatBase, worktreeList, commonDir });
   const writeRun = (cwd, args, options) => {
     if (analysisOnly) throw new Error("Analysis Git is read-only.");
+    reads.clear();
+    defaultReads.clear();
     return executeGit(cwd, args, { profile: "WRITE", ...options });
   };
   const write = Object.freeze({ run: writeRun, checked: async (cwd, args, options) => check(await writeRun(cwd, args, options)) });

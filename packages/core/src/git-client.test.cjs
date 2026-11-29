@@ -311,3 +311,29 @@ test("the read surface runs git grep but never its pager option, attached or not
   await git.read.run("/repo", ["grep", "-n", "-e", "-O", "--", "-Ofile"]);
   assert.deepEqual(calls.at(-1).slice(2), ["grep", "-n", "-e", "-O", "--", "-Ofile"], "a pattern or path that looks like -O is searched for");
 });
+
+test("identical reads asked while one waits share it, and a write starts the next read fresh", async () => {
+  const calls = [];
+  const finish = [];
+  const git = createGit({
+    execFile(_command, args, _options, done) {
+      const run = calls.push(args.slice(2).join(" "));
+      finish.push(() => done(null, `${run}\n`, ""));
+      return { stdin: { on() {}, end() {} } };
+    },
+  });
+  const first = git.read.out("/repo", ["rev-parse", "--show-toplevel"]);
+  const second = git.read.out("/repo", ["rev-parse", "--show-toplevel"]);
+  const other = git.read.out("/other", ["rev-parse", "--show-toplevel"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(calls, ["rev-parse --show-toplevel", "rev-parse --show-toplevel"], "one run per repository");
+  const write = git.write.run("/repo", ["commit", "-m", "x"]);
+  const third = git.read.out("/repo", ["rev-parse", "--show-toplevel"]);
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const done of finish.splice(0)) done();
+  await new Promise((resolve) => setImmediate(resolve));
+  for (const done of finish.splice(0)) done();
+  assert.deepEqual(await Promise.all([first, second, other]), ["1", "1", "2"]);
+  await write;
+  assert.equal(await third, "4", "a read asked after a write doesn't join one started before it");
+});
