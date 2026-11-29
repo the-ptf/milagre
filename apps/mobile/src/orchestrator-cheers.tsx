@@ -68,7 +68,7 @@ export function Fold({ lead, label, children }: { lead: ReactNode; label: string
           {label}
         </Text>
         <View style={{ transform: [{ rotate: open ? "180deg" : "0deg" }] }}>
-          <Icon icon={ArrowDown01Icon} tone="ink3" size={14} />
+          <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
         </View>
       </Pressable>
       {open ? children : null}
