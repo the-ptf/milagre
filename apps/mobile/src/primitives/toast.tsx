@@ -55,22 +55,15 @@ export function BottomToast({ bottom, ...pill }: ToastPillProps & { bottom: numb
 
 function ToastMark({ tone, icon, mark }: Pick<ToastPillProps, "tone" | "icon" | "mark">) {
   const { colors } = useTheme();
-  const badge = { width: 22, height: 22, borderRadius: radius.full, alignItems: "center", justifyContent: "center" } as const;
   if (mark) return <View style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center" }}>{mark}</View>;
-  if (tone === "success")
-    return (
-      <View style={[badge, { backgroundColor: colors.green }]}>
-        <Icon icon={Tick02Icon} color={colors.onGreen} size={12} strokeWidth={2.8} />
-      </View>
-    );
   if (tone === "error")
     return (
-      <View style={[badge, { backgroundColor: colors.red }]}>
+      <View style={{ width: 22, height: 22, borderRadius: radius.full, alignItems: "center", justifyContent: "center", backgroundColor: colors.red }}>
         <Text style={{ color: colors.onRed, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>!</Text>
       </View>
     );
-  if (icon) return <Icon icon={icon} color={withAlpha(colors.onInk, 0.75)} size={18} />;
-  return null;
+  const glyph = tone === "success" ? Tick02Icon : icon;
+  return glyph ? <Icon icon={glyph} color={withAlpha(colors.onInk, 0.75)} size={18} /> : null;
 }
 
 function TimeLeft({ ms }: { ms: number }) {

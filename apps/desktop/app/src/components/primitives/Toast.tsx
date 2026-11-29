@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react";
+import type { IconSvgElement } from "@hugeicons/react";
 import { Tick02Icon } from "@hugeicons/core-free-icons";
 import type { ToastTone } from "@milagre/shared/undo-history";
 import { Icon } from "./Icon";
@@ -61,21 +61,15 @@ export function useToastPresence<T>(value: T | null) {
 
 function ToastMark({ tone, icon, mark }: Pick<ToastContent, "tone" | "icon" | "mark">) {
   if (mark) return <span className="grid size-5 shrink-0 place-items-center">{mark}</span>;
-  if (tone === "success")
-    return (
-      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-green text-on-green">
-        <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2.6} color="currentColor" aria-hidden />
-      </span>
-    );
   if (tone === "error")
     return <span className="grid size-5 shrink-0 place-items-center rounded-full bg-red text-12 leading-none font-semibold text-on-red">!</span>;
-  if (icon)
-    return (
-      <span className="grid size-5 shrink-0 place-items-center opacity-75">
-        <Icon icon={icon} size={16} />
-      </span>
-    );
-  return null;
+  const glyph = tone === "success" ? Tick02Icon : icon;
+  if (!glyph) return null;
+  return (
+    <span className="grid size-5 shrink-0 place-items-center opacity-75">
+      <Icon icon={glyph} size={16} />
+    </span>
+  );
 }
 
 /** The ink card every desktop toast uses: a mark, the text, an optional detail line, its buttons and the time it has left. */

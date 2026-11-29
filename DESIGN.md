@@ -443,8 +443,9 @@ Hugeicons everywhere (`@hugeicons/core-free-icons`), drawn in the text colour.
 <!-- specimen: toast -->
 
 - A toast is an ink card on both platforms (`ToastCard` on desktop, `ToastPill` on the phone): `bg-ink`, `on-ink` text
-  (13/18 medium desktop, 15/20 semibold phone), `rounded-card`, `shadow-overlay`. A mark leads it: a green tick for
-  success, a red `!` for an error, else the action's icon at 75%. An error may add a detail line (12 desktop, 13 phone,
+  (13/18 medium desktop, 15/20 semibold phone), `rounded-card`, `shadow-overlay`. A monochrome icon leads it at 75%
+  `on-ink` (a tick for success, else the action's icon); only an error takes a color, a red `!` mark. An error may add a
+  detail line (12 desktop, 13 phone,
   `on-ink` at 70%). Buttons (Undo, Redo, Open) are tinted `on-ink` at 14%, with the shortcut beside Undo on desktop.
 - A 2px `on-ink` line along the bottom runs out with the toast: 3 s plain or success, 6 s with a button, 8 s for an
   error (`toastMs` in `@milagre/shared/undo-history`). Hover pauses it on desktop.
