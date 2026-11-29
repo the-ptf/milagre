@@ -12,8 +12,9 @@ function createAccountRouting({ accounts, cli: baseCli, clientVersion, statusFac
     const status = await baseCli(provider);
     try {
       return { ...status, accountId, env: accounts.environment(provider, accountId) };
-    } catch {
-      return { ...status, accountId, problem: "Assigned account not found. Choose another account in Project Accounts.", env: undefined };
+    } catch (error) {
+      const problem = error.profileSetup ? error.message : "Assigned account not found. Choose another account in Project Accounts.";
+      return { ...status, accountId, problem, env: undefined };
     }
   }
   const cli = (provider, scope) => forAccount(provider, accounts.selected(provider, scope));

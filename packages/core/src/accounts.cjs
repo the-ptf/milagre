@@ -10,7 +10,9 @@ const { inheritMcp } = require("./account-mcp.cjs");
 const { AMBIENT_ENV } = require("./agents/antigravity-install.cjs");
 const { SUBSCRIPTION_MESSAGE, inspectAntigravityAccount, prepareAntigravityProfile, signInAntigravity } = require("./antigravity-account.cjs");
 const { inspectKiroAccount } = require("./kiro-account.cjs");
+const { inspectGrokAccount } = require("./grok-account.cjs");
 const { piEnvironment, piReady } = require("./agents/pi-profile.cjs");
+const { grokEnvironment, prepareGrokProfile } = require("./agents/grok-profile.cjs");
 const { PI_SIGNED_OUT_MESSAGE } = require("./agents/events.cjs");
 const { PROVIDERS, currentProvider, withCurrentProviders } = require("@milagre/shared/providers");
 
@@ -23,6 +25,7 @@ const validScope = (key) => {
 // Antigravity has no terminal login to inherit (Milagre installs it itself, and its ACP server keeps its
 const ANTIGRAVITY_DEFAULT = "antigravity-default";
 const PI_PROFILE = "pi";
+const GROK_PROFILE = "grok";
 // Where the profile lived while Pi ran only Ollama models; its sessions resume Chats from then.
 const OLLAMA_PI_PROFILE = "ollama-pi";
 // Kiro has one Account, the one kiro-cli is signed in to. Signing in to Identity Center takes the organization's start
@@ -30,6 +33,7 @@ const OLLAMA_PI_PROFILE = "ollama-pi";
 const PI_ACCOUNT_MESSAGE =
   "Pi uses the providers it is connected to on this computer. Run `pi auth login <provider>` in a terminal to connect one, then refresh.";
 const KIRO_SIGN_IN_MESSAGE = "Kiro uses the account kiro-cli is signed in to. Run `kiro-cli login` in a terminal to sign in or switch, then refresh.";
+const GROK_SIGN_IN_MESSAGE = "Grok uses the account `grok login` is signed in to. Run `grok login` in a terminal to sign in or switch, then refresh.";
 const text = (value) => (typeof value === "string" ? value.slice(0, 200) : undefined);
 const BROWSER_SIGN_IN_MESSAGE = "Finish signing in in the browser on your computer.";
 const CODE_SIGN_IN_MESSAGE = "Finish signing in in the browser on your computer, or open the sign-in link on this device and paste the code it shows.";
@@ -40,7 +44,7 @@ const signingIn = (entry) =>
   entry.url ? { state: "signing-in", message: CODE_SIGN_IN_MESSAGE, signInUrl: entry.url } : { state: "signing-in", message: BROWSER_SIGN_IN_MESSAGE };
 const validCode = (value) => typeof value === "string" && /^[\x21-\x7e]{1,2000}$/.test(value.trim());
 
-const SIGN_IN_ELSEWHERE = { kiro: KIRO_SIGN_IN_MESSAGE, pi: PI_ACCOUNT_MESSAGE };
+const SIGN_IN_ELSEWHERE = { kiro: KIRO_SIGN_IN_MESSAGE, grok: GROK_SIGN_IN_MESSAGE, pi: PI_ACCOUNT_MESSAGE };
 const DEFAULT_LABELS = { antigravity: "Default account", pi: "This computer" };
 
 // Accounts saved under a provider's earlier id (Ollama's became Pi's) read under the current one.
@@ -64,9 +68,42 @@ function piProfile(root) {
   return dir;
 }
 
+// Grok runs from a profile Milagre owns (grok-profile.cjs), never the user's GROK_HOME itself. Made once per root.
+const grokProfiles = new Map();
+function grokProfile(root, env) {
+  if (!grokProfiles.has(root)) {
+    try {
+      preparePrivateDirectory(root);
+      grokProfiles.set(root, prepareGrokProfile(path.join(root, GROK_PROFILE), { env }));
+    } catch (error) {
+      throw Object.assign(new Error(`Milagre couldn't set up Grok's profile: ${error.message}`), { profileSetup: true });
+    }
+  }
+  return grokProfiles.get(root);
+}
+
+// The default Account's environment: Pi and Grok run from Milagre's own profiles, the rest from the user's CLI.
+function defaultEnvironment(provider, env, root) {
+  if (provider === "pi") return piEnvironment(env, piProfile(root));
+  if (provider === "grok") return grokEnvironment(env, grokProfile(root, env));
+  return { ...env };
+}
+
+// A profile Milagre can't make (a symlink Windows refuses without Developer Mode) leaves only that provider unavailable.
+async function inspectWithProfile(provider, command, profileEnvironment, inspect) {
+  let env;
+  try {
+    env = profileEnvironment();
+  } catch (error) {
+    return { state: "error", message: error.message };
+  }
+  return inspect(provider, { command, env });
+}
+
 async function inspectAccount(provider, { command, env }) {
   if (provider === "antigravity") return inspectAntigravityAccount({ env });
   if (provider === "pi") return (await piReady({ env })) ? { state: "ready", email: "", plan: "" } : { state: "error", message: PI_SIGNED_OUT_MESSAGE };
+  if (provider === "grok") return inspectGrokAccount({ env });
   if (provider === "kiro") {
     const identity = await inspectKiroAccount({ command, env });
     return { state: identity.state, email: text(identity.email), plan: text(identity.plan), message: identity.message };
@@ -204,7 +241,7 @@ function createAccounts({
   }
   const directory = (provider, id) => {
     if (provider === "antigravity") return path.join(root, id === "default" ? ANTIGRAVITY_DEFAULT : id);
-    if (provider === "kiro") return path.join(home, ".kiro");
+    if (provider === "kiro" || provider === "grok") return path.join(home, provider === "kiro" ? ".kiro" : ".grok");
     return id === "default"
       ? path.resolve(env[provider === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] || path.join(home, `.${provider}`))
       : path.join(root, id);
@@ -229,7 +266,7 @@ function createAccounts({
       next.AGY_ACP_FORCE_FILE_STORAGE = "1";
       return next;
     }
-    if (id === "default") return provider === "pi" ? piEnvironment(env, piProfile(root)) : { ...env };
+    if (id === "default") return defaultEnvironment(provider, env, root);
     const next = { ...env };
     const names =
       provider === "codex"
@@ -279,12 +316,11 @@ function createAccounts({
     };
   }
   async function check(provider, id, current = () => true) {
-    const scopedEnv = environment(provider, id);
     const status = await cli(provider);
     const identity =
       status.problem || !status.command
         ? { state: "error", message: status.problem || "Install the provider CLI on your computer." }
-        : await inspect(provider, { command: status.command, env: scopedEnv });
+        : await inspectWithProfile(provider, status.command, () => environment(provider, id), inspect);
     if (current()) identities.set(key(provider, id), identity);
     return identity;
   }

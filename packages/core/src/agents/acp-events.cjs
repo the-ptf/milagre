@@ -186,6 +186,9 @@ function toolEvents(update, state) {
   const call = { ...previous };
   for (const [key, value] of Object.entries(update)) if (key !== "sessionUpdate" && value !== undefined) call[key] = value;
   if (update.rawInput && previous.rawInput) call.rawInput = { ...previous.rawInput, ...update.rawInput };
+  // Grok's first tool_call names its kind only in `_meta["x.ai/tool"]`.
+  const grokKind = meta(call)["x.ai/tool"]?.kind;
+  if (!call.kind && typeof grokKind === "string") call.kind = grokKind;
   state.calls.set(id, call);
   const status = call.status ?? "in_progress";
   const own = diffsOf(call);
