@@ -11,6 +11,16 @@ export const ORCHESTRATOR_MASCOT = Object.freeze({
 });
 export const MASCOT_COLORS = Object.freeze(["#ffffff", "#3e9afd", "#3cbb72", "#f68f3c", "#ad46ff", "#ee5c61"]);
 
+/** The colour of an icon drawn on the mascot's colour: near-black on a light mascot (white, say), white on the rest. */
+export function inkOnMascot(color) {
+  const channel = (offset) => {
+    const value = parseInt(color.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const light = 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5) > 0.45;
+  return light ? "#111418" : "#ffffff";
+}
+
 export const AUTOPILOT_MODES = Object.freeze(["answer", "ask", "off"]);
 export const COMPUTER_PREFERENCES = Object.freeze(["prefer", "normal", "less", "manual", "never"]);
 export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);

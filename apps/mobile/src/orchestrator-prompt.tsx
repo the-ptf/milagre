@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { ArrowUp01Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
+import { inkOnMascot } from "@milagre/shared/orchestrator";
 import { discardPastedImage } from "./attachment-picker";
 import type { Client } from "./client";
 import { ComposerGlass } from "./composer-glass";
@@ -11,6 +12,9 @@ import { OrchestratorAttachButton, OrchestratorImageStrip, useOrchestratorImages
 import { PromptField } from "./prompt-field";
 import { ReplyBar, type ReplyDraft } from "./orchestrator-reply";
 import { IconButton, InlineError, pressStyle } from "./ui";
+
+/** Taller than the pill's one row of buttons: the field wrapped, so the text takes its own row. */
+const ONE_LINE = 48;
 
 const ROUND = { width: 40, height: 40, borderRadius: radius.full, alignItems: "center", justifyContent: "center" } as const;
 
@@ -40,6 +44,9 @@ export function OrchestratorPrompt({
 }) {
   const { colors } = useTheme();
   const [text, setText] = useState("");
+  const [wrapAt, setWrapAt] = useState<number | null>(null);
+  if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
+  const stacked = wrapAt !== null;
   const attached = useOrchestratorImages();
   const empty = !text.trim() && !attached.items.length;
   const send = () => {
@@ -57,9 +64,10 @@ export function OrchestratorPrompt({
     attached.clear();
   };
   const above = top || (reply && onClearReply) || attached.items.length;
+  const corner = above || stacked ? radius.composer : radius.full;
   return (
-    <View style={{ borderRadius: radius.composer, borderCurve: "continuous", padding: space.sm, gap: space.xs, boxShadow: colors.shadowRaised }}>
-      <ComposerGlass radius={radius.composer} />
+    <View style={{ borderRadius: corner, borderCurve: "continuous", padding: space.sm, gap: space.xs, boxShadow: colors.shadowRaised }}>
+      <ComposerGlass radius={corner} />
       {above ? (
         <View style={{ paddingHorizontal: space.sm, paddingTop: space.xs, gap: space.xs }}>
           {top ? <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.xs }}>{top}</View> : null}
@@ -80,6 +88,10 @@ export function OrchestratorPrompt({
         }}
         renderControls={() => null}
         pill={{
+          stacked,
+          onRowHeight: (height) => {
+            if (!stacked && text && height > ONE_LINE) setWrapAt(text.length);
+          },
           leading: <OrchestratorAttachButton round disabled={busy || attached.picking} onAttach={(kind) => void attached.attach(kind)} />,
           renderTrailing: (mic, dictate, dictating) => (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
@@ -91,7 +103,7 @@ export function OrchestratorPrompt({
                   onPress={dictate}
                   style={({ pressed }) => [ROUND, { backgroundColor: bot.color || colors.accent }, pressStyle({ pressed })]}
                 >
-                  <Icon icon={AudioWave01Icon} color={colors.onAccent} size={18} />
+                  <Icon icon={AudioWave01Icon} color={inkOnMascot(bot.color || colors.accent)} size={18} />
                 </Pressable>
               ) : (
                 <IconButton label="Send" icon={ArrowUp01Icon} filled size={40} loading={busy} disabled={empty || attached.picking} onPress={send} />

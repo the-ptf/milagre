@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Add01Icon, ArrowUp02Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
+import { inkOnMascot } from "@milagre/shared/orchestrator";
 import { shortcutCommand } from "../lib/keybindings";
 import { caretPoint, type ScreenPoint } from "../lib/orchestrator-board";
 import { Attachments } from "./Attachments";
@@ -69,13 +70,19 @@ export function QuickPromptBox<Result>({
   const [wrapped, setWrapped] = useState(false);
   const pill = usePillDictation(label, text, setText);
 
+  const wrapAt = useRef<number | null>(null);
   useLayoutEffect(() => {
     const node = field.current;
     if (!node) return;
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, MAX_HEIGHT)}px`;
-    setWrapped(node.scrollHeight > parseFloat(getComputedStyle(node).lineHeight || "22") * 1.5);
-  }, [text]);
+    const style = getComputedStyle(node);
+    const lines = (node.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / (parseFloat(style.lineHeight) || 22);
+    if (wrapAt.current === null ? lines > 1.5 : text.length < wrapAt.current) {
+      wrapAt.current = wrapAt.current === null ? text.length : null;
+      setWrapped(wrapAt.current !== null);
+    }
+  }, [text, wrapped]);
   useEffect(() => {
     if (autoFocus || focusSignal) field.current?.focus();
   }, [autoFocus, focusSignal]);
@@ -149,16 +156,14 @@ export function QuickPromptBox<Result>({
           onEscape();
         }
       }}
-      className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${shape === "pill" ? "min-h-[22px] py-[7px] text-15 leading-[22px]" : large ? "min-h-8 text-15" : "min-h-5 text-13"}`}
+      className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${shape === "pill" ? `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}` : large ? "min-h-8 text-15" : "min-h-5 text-13"}`}
     />
   );
   if (shape === "pill")
     return (
       <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
         <div
-          className={`flex flex-col border border-line bg-surface shadow-raised transition-[border-radius,border-color] duration-base focus-within:border-line-strong ${
-            header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"
-          }`}
+          className={`flex flex-col bg-surface shadow-raised ${header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"}`}
           onDragOver={attached.onDragOver}
           onDrop={attached.onDrop}
         >
@@ -168,7 +173,7 @@ export function QuickPromptBox<Result>({
               <Attachments images={attached.images} removeImage={sending ? undefined : attached.remove} />
             </div>
           )}
-          <div className="flex items-end gap-2 p-1.5">
+          <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
             <input
               ref={files}
               type="file"
@@ -185,36 +190,38 @@ export function QuickPromptBox<Result>({
                 type="button"
                 aria-label="Attach photos"
                 onClick={() => files.current?.click()}
-                className={`${PILL_BUTTON} bg-field text-ink-2 transition-colors hover:bg-hover hover:text-ink`}
+                className={`${PILL_BUTTON} text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
               >
-                <Icon icon={Add01Icon} size={18} />
+                <Icon icon={Add01Icon} size={16} />
               </button>
             </Tooltip>
             {textarea}
-            <PillMic pill={pill} />
-            {voice && empty && pill.dictation.phase === "idle" && pill.enabled ? (
-              <Tooltip label={voice.label} align="end">
+            <div className={`flex items-end gap-2 ${wrapped ? "ml-auto" : ""}`}>
+              <PillMic pill={pill} />
+              {voice && empty && pill.dictation.phase === "idle" && pill.enabled ? (
+                <Tooltip label={voice.label} align="end">
+                  <button
+                    type="button"
+                    aria-label={voice.label}
+                    onClick={pill.start}
+                    className={`${PILL_BUTTON} transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
+                    style={{ background: voice.color, color: inkOnMascot(voice.color) }}
+                  >
+                    <Icon icon={AudioWave01Icon} size={14} />
+                  </button>
+                </Tooltip>
+              ) : (
                 <button
                   type="button"
-                  aria-label={voice.label}
-                  onClick={pill.start}
-                  className={`${PILL_BUTTON} text-white transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
-                  style={{ background: voice.color }}
+                  aria-label="Send"
+                  disabled={empty || sending}
+                  onClick={(event) => void send(event.metaKey || event.ctrlKey)}
+                  className={`${PILL_BUTTON} bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-30`}
                 >
-                  <Icon icon={AudioWave01Icon} size={18} />
+                  <Icon icon={ArrowUp02Icon} size={14} />
                 </button>
-              </Tooltip>
-            ) : (
-              <button
-                type="button"
-                aria-label="Send"
-                disabled={empty || sending}
-                onClick={(event) => void send(event.metaKey || event.ctrlKey)}
-                className={`${PILL_BUTTON} bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-30`}
-              >
-                <Icon icon={ArrowUp02Icon} size={16} />
-              </button>
-            )}
+              )}
+            </div>
           </div>
         </div>
         <InlineError size={12} className="px-1">

@@ -1,6 +1,6 @@
 import { saveLastDictation } from "./last-dictation";
 import { useDictationShortcut } from "./dictation-shortcut";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect } from "expo-router";
 import * as Font from "expo-font";
 import { Pressable, Text, View } from "react-native";
@@ -703,15 +703,29 @@ function useFieldAnnouncements(downloading: boolean, skill: { name: string; desc
 }
 
 /** One row instead of controls below the field: `leading` before it, `renderTrailing` after it, given the mic and a way to dictate. */
-type Pill = { leading: ReactNode; renderTrailing: (mic: ReactNode, dictate: () => void, dictating: boolean) => ReactNode };
+type Pill = {
+  leading: ReactNode;
+  renderTrailing: (mic: ReactNode, dictate: () => void, dictating: boolean) => ReactNode;
+  /** The text on its own full-width row, the buttons on a row under it: what the pill does once the text wraps. */
+  stacked?: boolean;
+  onRowHeight?: (height: number) => void;
+};
 
 function FieldRow({ pill, mic, dictate, dictating, children }: { pill?: Pill; mic: ReactNode; dictate: () => void; dictating: boolean; children: ReactNode }) {
   if (!pill) return <View>{children}</View>;
+  const field = (
+    <View key="field" style={pill.stacked ? { width: "100%", paddingHorizontal: space.sm } : { flex: 1, minWidth: 0 }}>
+      {children}
+    </View>
+  );
+  const leading = <Fragment key="leading">{pill.leading}</Fragment>;
+  const trailing = <Fragment key="trailing">{pill.renderTrailing(mic, dictate, dictating)}</Fragment>;
   return (
-    <View style={{ flexDirection: "row", alignItems: "flex-end", gap: space.sm }}>
-      {pill.leading}
-      <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
-      {pill.renderTrailing(mic, dictate, dictating)}
+    <View
+      onLayout={(event) => pill.onRowHeight?.(event.nativeEvent.layout.height)}
+      style={{ flexDirection: "row", flexWrap: pill.stacked ? "wrap" : "nowrap", alignItems: "flex-end", justifyContent: "space-between", gap: space.sm }}
+    >
+      {pill.stacked ? [field, leading, trailing] : [leading, field, trailing]}
     </View>
   );
 }

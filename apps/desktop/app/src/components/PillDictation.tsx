@@ -9,7 +9,7 @@ import { Icon } from "./primitives/Icon";
 import Tooltip from "./primitives/Tooltip";
 import { useDictation } from "./useDictation";
 
-export const PILL_BUTTON = "flex size-9 shrink-0 items-center justify-center rounded-full";
+export const PILL_BUTTON = "flex size-7 shrink-0 items-center justify-center rounded-full";
 
 /** Dictation into a pill composer: the words land after what is already typed, live while you speak. */
 export function usePillDictation(scope: string, text: string, setText: (text: string) => void) {
@@ -63,21 +63,21 @@ export function PillMic({ pill }: { pill: ReturnType<typeof usePillDictation> })
             onClick={dictation.cancel}
             className={`${PILL_BUTTON} text-ink`}
           >
-            <DownloadRing size={32} progress={dictation.download.received / dictation.download.total}>
-              <DroppingArrow size={14} well={22} />
+            <DownloadRing size={24} progress={dictation.download.received / dictation.download.total}>
+              <DroppingArrow size={12} well={18} />
             </DownloadRing>
           </button>
         </Tooltip>
       ) : dictation.phase !== "idle" ? (
-        <span data-dictation-capsule className="flex h-9 items-center gap-0.5 rounded-full bg-field px-0.5">
+        <span data-dictation-capsule className="flex h-7 items-center gap-0.5 rounded-full bg-field px-0.5">
           <button
             type="button"
             aria-label="Discard dictation"
             title="Discard dictation"
             onClick={dictation.cancel}
-            className="flex size-8 items-center justify-center rounded-full text-ink-2 transition-colors hover:text-ink"
+            className="flex size-6 items-center justify-center rounded-full text-ink-2 transition-colors hover:text-ink"
           >
-            <Icon icon={Cancel01Icon} size={14} />
+            <Icon icon={Cancel01Icon} size={12} />
           </button>
           {dictation.phase === "recording" ? (
             <button
@@ -86,7 +86,7 @@ export function PillMic({ pill }: { pill: ReturnType<typeof usePillDictation> })
               aria-label="Stop dictation"
               title="Stop dictation"
               onClick={() => void dictation.stop()}
-              className="relative flex size-8 items-center justify-center rounded-full"
+              className="relative flex size-6 items-center justify-center rounded-full"
             >
               <span
                 aria-hidden
@@ -96,8 +96,8 @@ export function PillMic({ pill }: { pill: ReturnType<typeof usePillDictation> })
               <span aria-hidden className="relative block size-2.5 rounded-inline bg-red" />
             </button>
           ) : (
-            <span aria-hidden className="flex size-8 items-center justify-center">
-              <span className="block size-4 rounded-full border-2 border-line border-t-ink-2 border-r-ink-2 motion-safe:animate-spin" />
+            <span aria-hidden className="flex size-6 items-center justify-center">
+              <span className="block size-3.5 rounded-full border-2 border-line border-t-ink-2 border-r-ink-2 motion-safe:animate-spin" />
             </span>
           )}
         </span>
@@ -107,9 +107,9 @@ export function PillMic({ pill }: { pill: ReturnType<typeof usePillDictation> })
             type="button"
             aria-label="Dictate"
             onClick={pill.start}
-            className={`${PILL_BUTTON} bg-field text-ink-2 transition-colors hover:bg-hover hover:text-ink`}
+            className={`${PILL_BUTTON} text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
           >
-            <Icon icon={Mic01Icon} size={18} />
+            <Icon icon={Mic01Icon} size={16} />
           </button>
         </Tooltip>
       )}
