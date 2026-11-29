@@ -4,14 +4,14 @@ How Milagre runs agents other than Claude and Codex (over the Agent Client Proto
 
 ## ACP client
 
-Antigravity and Kiro run over the Agent Client Protocol: JSON-RPC over stdio. `acp-session.cjs` is a generic client; each agent supplies its command, environment, modes, model ids, sign-in and login errors (`antigravity-acp.cjs`, `kiro-acp.cjs`). Another ACP agent is configuration, not a new client.
+Antigravity, Kiro and Grok run over the Agent Client Protocol: JSON-RPC over stdio. `acp-session.cjs` is a generic client; each agent supplies its command, environment, modes, model ids, sign-in and login errors (`antigravity-acp.cjs`, `kiro-acp.cjs`, `grok-acp.cjs`). Another ACP agent is configuration, not a new client.
 
 - A Chat starts with `session/new` and resumes from its saved id without replaying history as new output. Milagre's instructions and the `milagre` MCP server attach when a session is created.
 - `session/request_permission` goes to the approval cards; requests that are really questions use the question card.
 - Stop sends `session/cancel`. A session that doesn't confirm within a few seconds is killed (with the process group below it) and replaced on the next turn.
 - ACP can't steer a running turn. A message sent while the agent works becomes the next turn; Stop drops it, as it drops a steered message on Claude and Codex.
 - Before the first Chat, a short-lived empty session discovers the model list, without prompting, authenticating or attaching tools. Concurrent lookups share one per Account; Account changes invalidate it; failures retry on the next read. A static catalog stands in for a missing or signed-out agent.
-- Model ids carry a provider prefix (`antigravity:`, `kiro:`), so a Claude or GPT model run through these agents never resolves to the same model on its own provider through a saved default.
+- Model ids carry a provider prefix (`antigravity:`, `kiro:`, `grok:`), so a Claude or GPT model run through these agents never resolves to the same model on its own provider through a saved default.
 
 ## Antigravity
 
@@ -37,6 +37,19 @@ AWS's Kiro agent runs on a Kiro license's credits.
 - **Helpers.** Titles, handover briefs, dictation cleanup and commit messages on a Kiro Chat use one small-model turn in a throwaway session.
 - **Cost.** Each turn's credits come from the `session_info_update` Kiro sends before the turn ends. The month's credits come from `kiro-cli chat --no-interactive /usage`, which is free but slow and leaves a session record, so it runs rarely, in a temp folder, and never holds up other providers' numbers. Calling the backend directly would need kiro-cli's token store.
 - Kiro's subagents stay plain steps.
+
+## Grok
+
+xAI's Grok Build agent (`grok`) runs on the Grok subscription (SuperGrok or X Premium+) or an `XAI_API_KEY`. Grok models also reach Milagre through Pi with an API key; this provider is the one that uses the subscription.
+
+- **Install.** Milagre doesn't install Grok; the user installs it (`curl -fsSL https://x.ai/cli/install.sh | bash`, `irm https://x.ai/cli/install.ps1 | iex` on Windows) and updates it with `grok update`. Milagre finds `grok` on the PATH or in `~/.grok/bin` and starts `grok agent stdio`, the ACP server. Verified against 1.0.92; the floor in `cli.cjs` is that release.
+- **Profile.** Grok runs from a Milagre-owned profile, `accounts/grok` (`GROK_HOME`), whose `auth.json` is a link to the user's (`$GROK_HOME/auth.json`, default `~/.grok`), so the user's `config.toml` (permission mode, allow rules, models, MCP servers) and hooks don't load, and their sign-in, refreshes included, stays one file. Every process starts as `grok --permission-mode default agent stdio`.
+- **Approvals.** Grok still reads the user's `~/.claude/settings.json` allow rules and runs some writes (`mkdir`, `touch`) on its own, and no setting turns either off. So the profile holds a `PreToolUse` hook (`grok-profile.cjs`) that answers `ask` for every tool call except reads (`read_file`, `list_dir`, `grep`, `glob`): Grok runs hooks before any rule, and an `ask` reaches `session/request_permission` whatever an allow rule, a saved grant, a safe command or always-approve says. Milagre's mode then decides, as on Kiro and Pi: Ask shows every request, Auto runs edits inside the Chat's folders and sends commands through `command-risk.cjs`, Full asks nothing. Read-only turns (`/btw`) and Subchat wakes refuse writes the same way they do on the other ACP agents. The hook runs as `process.execPath` with `ELECTRON_RUN_AS_NODE=1`, so it needs no shell; a hook that crashes fails open, so it does nothing but read the tool name. Rejected: Grok's `yoloMode` and `autoMode` session options (set only at `session/new`), and its `read-only` sandbox, which blocks no network on macOS.
+- **Models.** Read from an empty `session/new`: `models.availableModels` carries each model's efforts (Grok 4.5 has no `xhigh`). Until Grok is signed in, `grok-models.mjs` lists the models Grok Build 1.0.92 reported. Effort is the `reasoning_effort` option (`low`, `medium`, `high`, `xhigh`), set as a plain string: Grok rejects the `{ value }` object form with `-32602`.
+- **Account.** One, whoever `grok login` is signed in to. Signed in means the profile's `auth.json` link resolves to a file, or `XAI_API_KEY` is set; checking reads no token and starts no process. Milagre adds no Grok Accounts and starts no sign-in; `addAccounts` is false.
+- **Helpers.** Titles, handover briefs, dictation cleanup and commit messages on a Grok Chat use one `grok-4.6` turn in a throwaway session. Grok keeps those sessions in its history.
+- **Usage.** Not read: the row is unavailable and hidden.
+- Grok's subagents stay plain steps.
 
 ## Pi
 

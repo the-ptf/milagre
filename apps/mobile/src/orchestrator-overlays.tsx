@@ -1,51 +1,13 @@
 import { useEffect } from "react";
 import { Pressable, Text, View } from "react-native";
-import Animated, { Easing, FadeInDown, FadeOutDown, interpolate, runOnJS, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { FadeInDown, FadeOutDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { easing, lineHeight, radius, space, type } from "./design-tokens";
+import { lineHeight, radius, space, type } from "./design-tokens";
 import { Mascot } from "./mascot";
-import { scaledTiming, useMotionScale, useReducedMotion } from "./motion";
 import { useTheme } from "./theme";
-import { pressStyle, useStyles } from "./ui";
+import { pressStyle } from "./ui";
 
-const CARRY_MS = 560;
 const TOAST_MS = 5000;
-
-/** The prompt you sent, lifted off the box and carried down onto the board, with Pebble riding on top of it. */
-export function CarriedNote({ text, from, to, color, onDone }: { text: string; from: number; to: number; color: string; onDone: () => void }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  const reduced = useReducedMotion();
-  const scale = useMotionScale();
-  const progress = useSharedValue(0);
-  useEffect(() => {
-    if (reduced || scale === 0) {
-      onDone();
-      return;
-    }
-    progress.set(
-      withTiming(1, scaledTiming({ duration: CARRY_MS, easing: Easing.bezier(...easing.slide) }, scale), (finished) => {
-        if (finished) runOnJS(onDone)();
-      }),
-    );
-  }, [onDone, progress, reduced, scale]);
-  const moving = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.8, 1], [1, 1, 0]),
-    transform: [{ translateY: interpolate(progress.value, [0, 0.2, 1], [from, from - 12, to]) }, { scale: interpolate(progress.value, [0, 1], [1, 0.92]) }],
-  }));
-  return (
-    <Animated.View pointerEvents="none" style={[{ position: "absolute", left: space.gutter, right: space.gutter, top: 0 }, moving]}>
-      <View style={{ position: "absolute", top: -20, left: space.xl }}>
-        <Mascot size={24} color={color} mood="happy" gaze={{ x: 0, y: 1 }} />
-      </View>
-      <View style={[styles.card, { paddingVertical: space.lg, boxShadow: colors.shadowRaised, borderWidth: 0 }]}>
-        <Text numberOfLines={2} style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-          {text}
-        </Text>
-      </View>
-    </Animated.View>
-  );
-}
 
 function ToastAction({ label, onPress }: { label: string; onPress: () => void }) {
   const { colors } = useTheme();

@@ -252,6 +252,10 @@
       "types": "./src/orchestrator.d.mts",
       "default": "./src/orchestrator.mjs"
     },
+    "./orchestrator-thread": {
+      "types": "./src/orchestrator-thread.d.mts",
+      "default": "./src/orchestrator-thread.mjs"
+    },
     "./done": {
       "types": "./src/done.d.mts",
       "default": "./src/done.mjs"
@@ -315,6 +319,10 @@
     "./kiro-models": {
       "types": "./src/kiro-models.d.mts",
       "default": "./src/kiro-models.mjs"
+    },
+    "./grok-models": {
+      "types": "./src/grok-models.d.mts",
+      "default": "./src/grok-models.mjs"
     },
     "./pi-models": {
       "types": "./src/pi-models.d.mts",

@@ -118,27 +118,13 @@ function MoveMenu({ item, onPick }: { item: BoardItem; onPick: (column: string) 
   );
 }
 
-function Actions({
-  item,
-  store,
-  settings,
-  projects,
-  onClose,
-  fromSheet,
-}: {
-  item: BoardItem;
-  store: OrchestratorStore;
-  settings: OrchestratorSettings;
-  projects: Projects;
-  onClose: () => void;
-  fromSheet: boolean;
-}) {
+function Actions({ item, store, settings, projects }: { item: BoardItem; store: OrchestratorStore; settings: OrchestratorSettings; projects: Projects }) {
   const session = useSession();
   const [error, setError] = useState("");
   const { task } = item;
   const act = (method: string, args: unknown[], close = false) => {
     setError("");
-    if (close) onClose();
+    if (close) router.back();
     store.act(method, args, close ? { optimisticDrop: task.id } : {}).catch((failure: Error) => setError(failure.message || "That didn't work. Try again."));
   };
   const reroute = (id: string) => {
@@ -156,7 +142,7 @@ function Actions({
           <PillButton
             title="Open Subchat"
             size="large"
-            onPress={() => openTaskChat(task, session, { fromSheet }).catch((failure: Error) => setError(failure.message))}
+            onPress={() => openTaskChat(task, session, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
           />
           <PillButton
             title={item.inSidebar ? "Back to board only" : "Move to sidebar"}
@@ -182,8 +168,15 @@ function Actions({
           }}
         />
       ) : null}
-      {item.kind === "deciding" ? (
-        <PillButton title="Cancel" size="large" variant="tinted" destructive onPress={() => act("orchestrator:task:undo", [task.id], true)} />
+      {item.kind === "waiting" ? <PillButton title="Start now" size="large" onPress={() => act("orchestrator:task:start", [task.id])} /> : null}
+      {item.kind === "deciding" || item.kind === "waiting" || item.kind === "needs-answer" ? (
+        <PillButton
+          title="Cancel"
+          size="large"
+          variant="tinted"
+          destructive
+          onPress={() => act(item.kind === "deciding" ? "orchestrator:task:undo" : "orchestrator:task:cancel", [task.id], true)}
+        />
       ) : null}
       {item.kind === "failed" || item.kind === "needs-project" || item.column === "done" ? (
         <PillButton title="Remove from board" size="large" variant="plain" muted onPress={() => act("orchestrator:task:dismiss", [task.id], true)} />
@@ -208,13 +201,11 @@ function ProjectPicker({
   store,
   settings,
   projects,
-  onClose,
 }: {
   task: OrchestratorTask;
   store: OrchestratorStore;
   settings: OrchestratorSettings;
   projects: Projects;
-  onClose: () => void;
 }) {
   const [picked, setPicked] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -232,7 +223,7 @@ function ProjectPicker({
               setPicked(project.path);
               setError("");
               store.act("orchestrator:task:project", [task.id, project.path]).then(
-                () => onClose(),
+                () => router.back(),
                 (failure: Error) => {
                   setPicked(null);
                   setError(failure.message || "Couldn't start it there.");
@@ -247,13 +238,10 @@ function ProjectPicker({
   );
 }
 
-/** An Orchestrator task's prompt, routing and actions: a sheet on a phone; with onClose, the card beside the iPad's board. */
-export function OrchestratorTaskSheet({ taskId, onClose }: { taskId: string; onClose?: () => void }) {
+export function OrchestratorTaskSheet({ taskId }: { taskId: string }) {
   const { colors } = useTheme();
   const session = useSession();
-  const sheetBottom = useSheetBottomInset();
-  const bottom = onClose ? space.xl : sheetBottom;
-  const close = onClose ?? (() => router.back());
+  const bottom = useSheetBottomInset();
   const { snapshot, store } = useOrchestrator(session.client);
   const listed = useOrchestratorProjects(session.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? []);
@@ -269,7 +257,7 @@ export function OrchestratorTaskSheet({ taskId, onClose }: { taskId: string; onC
   const { task } = item;
   const projects = listed ?? session.recent;
   return (
-    <PageScroll contentContainerStyle={{ gap: space.xl, paddingTop: onClose ? space.md : space.xxl, paddingBottom: bottom }}>
+    <PageScroll contentContainerStyle={{ gap: space.xl, paddingTop: space.xxl, paddingBottom: bottom }}>
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}>
         <View style={{ paddingTop: space.xs }}>
           <TaskMark item={item} />
@@ -299,8 +287,8 @@ export function OrchestratorTaskSheet({ taskId, onClose }: { taskId: string; onC
         </View>
       ) : null}
       {task.state === "started" ? <Routed task={task} projects={projects} settings={snapshot.settings} /> : null}
-      {task.state === "needs-project" ? <ProjectPicker task={task} store={store} settings={snapshot.settings} projects={projects} onClose={close} /> : null}
-      <Actions item={item} store={store} settings={snapshot.settings} projects={projects} onClose={close} fromSheet={!onClose} />
+      {task.state === "needs-project" ? <ProjectPicker task={task} store={store} settings={snapshot.settings} projects={projects} /> : null}
+      <Actions item={item} store={store} settings={snapshot.settings} projects={projects} />
     </PageScroll>
   );
 }

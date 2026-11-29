@@ -14,7 +14,7 @@ import { taskForChat } from "./orchestrator-board";
 import { getSettings } from "./settings";
 import { undoHistory } from "./undo-history";
 
-const EMPTY: OrchestratorSnapshot = { settings: { ...ORCHESTRATOR_DEFAULTS }, tasks: [], memory: normalizeOrchestratorMemory(null) };
+const EMPTY: OrchestratorSnapshot = { settings: { ...ORCHESTRATOR_DEFAULTS }, tasks: [], memory: normalizeOrchestratorMemory(null), messages: [] };
 
 let snapshot = EMPTY;
 let received = EMPTY;
@@ -24,8 +24,9 @@ const listeners = new Set<() => void>();
 const sentHere = new Set<string>();
 const deleting = new Set<string>();
 
-function apply(next: OrchestratorSnapshot | null | undefined) {
-  if (!next?.settings) return;
+function apply(raw: OrchestratorSnapshot | null | undefined) {
+  if (!raw?.settings) return;
+  const next = raw.messages ? raw : { ...raw, messages: [] };
   received = next;
   snapshot = deleting.size ? { ...next, tasks: next.tasks.filter((task) => !deleting.has(task.id)) } : next;
   loaded = true;
@@ -96,6 +97,19 @@ export async function rerouteTask(taskId: string, change: { projectPath?: string
   const current = snapshot.tasks.find((task) => task.id === taskId);
   if (current) withTask({ ...current, state: "routing", sessionId: null, error: null });
   withTask(await window.milagre.rerouteOrchestratorTask(taskId, change));
+}
+
+export async function answerTask(taskId: string, answer: string) {
+  withTask(await window.milagre.answerOrchestratorTask(taskId, answer));
+}
+
+export async function startTaskNow(taskId: string) {
+  withTask(await window.milagre.startOrchestratorTask(taskId));
+}
+
+export async function cancelTask(taskId: string) {
+  apply({ ...snapshot, tasks: snapshot.tasks.filter((task) => task.id !== taskId) });
+  await window.milagre.cancelOrchestratorTask(taskId);
 }
 
 export async function undoTask(taskId: string) {

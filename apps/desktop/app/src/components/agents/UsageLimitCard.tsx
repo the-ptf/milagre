@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Clock01Icon } from "@hugeicons/core-free-icons";
 import { ipcErrorMessage } from "@milagre/shared/result";
+import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { limitChoices, limitHeadline, limitResumeLabel, switchedText } from "@milagre/shared/usage-limit";
 import type { ProjectAccountsSnapshot, UsageLimitContext, LimitResume } from "../../model";
 import { isRemoteKey, useBridge, useScope } from "../../lib/computer-bridge";
@@ -163,7 +164,8 @@ export function UsageLimitCard({
                 ))}
               </ul>
             ) : (
-              onOpenAccounts && (
+              onOpenAccounts &&
+              providerCapabilities(limit.provider).addAccounts && (
                 <Button variant="secondary" size={28} data-usage-limit-add onClick={onOpenAccounts} className="self-start">
                   Add account
                 </Button>

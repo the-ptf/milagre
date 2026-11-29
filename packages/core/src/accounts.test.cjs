@@ -304,7 +304,7 @@ test("accounts saved before Antigravity existed still load and default Antigravi
   assert.equal(accounts.selected("antigravity"), "default");
   assert.deepEqual(
     (await accounts.list()).providers.map((p) => p.provider),
-    ["codex", "claude", "antigravity", "kiro", "pi"],
+    ["codex", "claude", "antigravity", "kiro", "grok", "pi"],
   );
 });
 
@@ -324,6 +324,34 @@ test("accounts saved while Pi was the Ollama provider load under Pi, and its pro
   assert.equal(env.PI_CODING_AGENT_DIR, path.join(root, "pi"));
   assert.equal(fs.existsSync(path.join(root, "pi", "sessions", "kept.jsonl")), true);
   assert.equal(fs.existsSync(path.join(root, "ollama-pi")), false);
+});
+
+test("Grok runs from Milagre's own profile, linked to the user's sign-in", async (t) => {
+  const f = fixture(t);
+  const root = path.join(f.root, "profile", "accounts");
+  const env = f.accounts.environment("grok", "default");
+  assert.equal(env.GROK_HOME, path.join(root, "grok"));
+  assert.equal(fs.lstatSync(path.join(root, "grok", "auth.json")).isSymbolicLink(), true);
+  assert.equal(fs.existsSync(path.join(root, "grok", "hooks", "milagre.json")), true);
+});
+
+test("a Grok profile Milagre can't make leaves only Grok unavailable, in Accounts and for a Chat", async (t) => {
+  const f = fixture(t);
+  const root = path.join(f.root, "profile", "accounts");
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, "grok"), "not a folder");
+  const snapshot = await f.accounts.list(true);
+  const [grok] = group(snapshot, "grok").accounts;
+  assert.equal(grok.state, "error");
+  assert.match(grok.message, /couldn't set up Grok's profile/);
+  assert.equal(group(snapshot, "codex").accounts[0].state, "ready");
+  const { createAccountRouting } = require("./account-routing.cjs");
+  const routed = await createAccountRouting({ accounts: f.accounts, cli: async (p) => ({ command: `/cli/${p}` }), clientVersion: "test" }).forAccount(
+    "grok",
+    "default",
+  );
+  assert.equal(routed.problem, grok.message, "a Grok Chat can't start, and says why");
+  assert.equal(routed.env, undefined);
 });
 
 test("an added Claude account picks up the connected account's MCP servers when its environment is built", async (t) => {

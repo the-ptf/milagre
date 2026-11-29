@@ -107,6 +107,13 @@ function antigravityModel({
         } catch (error) {
           if (!error.rpcError) throw error;
         }
+        const level = config.effortOption ? config.resolveEffort?.({ model: value, effort, offered: offered.models }) : null;
+        if (level)
+          await rpc
+            .request("session/set_config_option", { sessionId, configId: config.effortOption, value: level }, { timeoutMs: REQUEST_TIMEOUT_MS })
+            .catch((error) => {
+              if (!error.rpcError) throw error;
+            });
         const instruction = outputSchema
           ? `Reply with only a JSON object that matches this JSON schema, with no other text and no code fence:\n${JSON.stringify(outputSchema)}`
           : "Reply with only the JSON object asked for, with no other text and no code fence.";

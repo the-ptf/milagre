@@ -36,16 +36,33 @@ const NO_TASKS: OrchestratorTask[] = [];
 type Projects = readonly { path: string; name?: string }[];
 type Act = (run: () => Promise<unknown>) => void;
 
-const sentId = (item: BoardItem) => `${item.task.id}:${item.ask ? item.ask.request.requestId : item.kind}`;
+export const sentId = (item: BoardItem) => `${item.task.id}:${item.ask ? item.ask.request.requestId : item.kind}`;
 
 function kindIcon(item: BoardItem) {
   if (item.kind === "needs-project") return Folder01Icon;
   if (item.ask?.kind === "approval") return ShieldAlertIcon;
-  if (item.ask?.kind === "question") return BubbleChatQuestionIcon;
+  if (item.ask?.kind === "question" || item.kind === "needs-answer") return BubbleChatQuestionIcon;
   return Alert02Icon;
 }
 
-function projectQuestion(item: BoardItem, projects: Projects): QuestionRequest {
+export function answerQuestion(task: OrchestratorTask): QuestionRequest {
+  return {
+    requestId: `answer:${task.id}`,
+    questions: [
+      {
+        id: "answer",
+        header: "",
+        question: task.question?.text ?? "",
+        options: task.question?.options ?? [],
+        multiSelect: false,
+        allowOther: true,
+        secret: false,
+      },
+    ],
+  };
+}
+
+export function projectQuestion(item: BoardItem, projects: Projects): QuestionRequest {
   return {
     requestId: `project:${item.task.id}`,
     questions: [
@@ -62,7 +79,7 @@ function projectQuestion(item: BoardItem, projects: Projects): QuestionRequest {
   };
 }
 
-function taskClient(task: OrchestratorTask, session: Session) {
+export function taskClient(task: OrchestratorTask, session: Session) {
   const here = session.client?.url;
   const at = taskHost(task, here, allComputers.views());
   if (!at) throw new Error(`Pair ${task.computer ?? "that computer"} with this phone to answer it.`);
@@ -88,6 +105,20 @@ function Body({ item, projects, store, busy, act }: { item: BoardItem; projects:
         submit={(answers) => {
           const project = projects.find((entry) => projectName(entry.path, projects) === answers?.project?.[0]);
           act(() => (project ? store.act("orchestrator:task:project", [task.id, project.path]) : store.act("orchestrator:task:dismiss", [task.id])));
+        }}
+      />
+    );
+  if (item.kind === "needs-answer" && field && task.question)
+    return (
+      <ComposerQuestion
+        request={answerQuestion(task)}
+        busy={busy}
+        initialAnswers={{}}
+        bare
+        field={field}
+        submit={(answers) => {
+          const label = answers?.answer?.[0];
+          act(() => (label ? store.act("orchestrator:task:answer", [task.id, label]) : store.act("orchestrator:task:cancel", [task.id])));
         }}
       />
     );
@@ -144,18 +175,16 @@ function Body({ item, projects, store, busy, act }: { item: BoardItem; projects:
   return <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>{item.detail}</Text>;
 }
 
-/** Every Orchestrator task that needs the user, one at a time, answered with the Chat composer's own question card. With onClose it sits in the card beside the iPad's board. */
-export function OrchestratorWaitingSheet({ onClose }: { onClose?: () => void } = {}) {
+/** Every Orchestrator task that needs the user, one at a time, answered with the Chat composer's own question card. */
+export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string | null }) {
   const { colors } = useTheme();
   const session = useSession();
-  const sheetBottom = useSheetBottomInset();
-  const bottom = onClose ? space.xl : sheetBottom;
-  const close = onClose ?? (() => router.back());
+  const bottom = useSheetBottomInset();
   const { snapshot, store } = useOrchestrator(session.client);
   const listed = useOrchestratorProjects(session.client);
   const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS);
   const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set());
-  const [focus, setFocus] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(focusId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
@@ -168,9 +197,9 @@ export function OrchestratorWaitingSheet({ onClose }: { onClose?: () => void } =
   const ready = Boolean(snapshot);
   useEffect(() => {
     if (item || !ready) return;
-    const timer = setTimeout(() => (onClose ? onClose() : router.back()), CAUGHT_UP_MS);
+    const timer = setTimeout(() => router.back(), CAUGHT_UP_MS);
     return () => clearTimeout(timer);
-  }, [item, ready, onClose]);
+  }, [item, ready]);
   const move = (by: number) => {
     setFocus(shown[(at + by + shown.length) % shown.length]?.task.id ?? null);
     setError("");
@@ -200,7 +229,7 @@ export function OrchestratorWaitingSheet({ onClose }: { onClose?: () => void } =
   const title = !item ? (snapshot?.settings.name ?? "Orchestrator") : shown.length === 1 ? "Needs you" : `${shown.length} waiting`;
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom }}>
-      <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={close} />} />
+      <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />
       {item && store ? (
         <View style={{ paddingHorizontal: space.gutter, paddingTop: space.md, gap: space.lg }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
@@ -230,7 +259,7 @@ export function OrchestratorWaitingSheet({ onClose }: { onClose?: () => void } =
                 size="small"
                 variant="plain"
                 icon={ArrowUpRight01Icon}
-                onPress={() => void openTaskChat(item.task, session, { fromSheet: !onClose }).catch((failure: Error) => setError(failure.message))}
+                onPress={() => void openTaskChat(item.task, session, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
               />
             )}
           </View>

@@ -18,8 +18,17 @@ const {
   readConfigOptions,
   stopReasonEvent,
 } = require("./acp-events.cjs");
-const { sessionInstructions, RESUME_FAILED_MESSAGE, crashMessage, failedWith, loginMessage, missingCliMessage } = require("./events.cjs");
-const { PendingPermissions, WorkspaceAccess, capText, insideWorkspace, isAcpPlanToolPermission, unwrapShell, writesRemote } = require("./permissions.cjs");
+const { sessionInstructions, RESUME_FAILED_MESSAGE, crashMessage, failedWith, loginMessage, missingCliMessage, usageLimit } = require("./events.cjs");
+const {
+  PendingPermissions,
+  WorkspaceAccess,
+  capText,
+  insideWorkspace,
+  isAcpPlanToolPermission,
+  isUngatedMilagreTool,
+  unwrapShell,
+  writesRemote,
+} = require("./permissions.cjs");
 const { PendingQuestions } = require("./questions.cjs");
 const { babysitDenial } = require("../babysit-guard.cjs");
 const { acpCall, turnGuards } = require("../escalation-guard.cjs");
@@ -93,6 +102,9 @@ function workspaceNote(cwd, roots = []) {
 }
 
 const outcome = (option) => (option ? { outcome: { outcome: "selected", optionId: option.optionId } } : { outcome: { outcome: "cancelled" } });
+
+// "(Request ID: …)" closes some agents' errors; it means nothing on the Chat's card.
+const withoutRequestId = (message) => String(message ?? "").replace(/\s*\(Request ID: [^)]*\)\s*$/, "");
 
 class AcpSession {
   constructor({
@@ -289,6 +301,7 @@ class AcpSession {
   failure(error) {
     if (this.config.isLoginError(error)) return failedWith(loginMessage(this.provider), { login: true });
     if (this.config.isSubscriptionError?.(error)) return failedWith(this.config.subscriptionMessage);
+    if (this.config.isUsageLimit?.(error)) return failedWith(withoutRequestId(error.message), { limit: usageLimit(this.provider) });
     return { type: "turn-failed", message: error.message || `${this.config.name} could not finish this turn.` };
   }
 
@@ -344,6 +357,11 @@ class AcpSession {
     this.ready = true;
   }
 
+  // An error no retry with fewer MCP servers or another resume call can fix.
+  fatal(error) {
+    return !error.rpcError || this.config.isLoginError(error) || Boolean(this.config.isSubscriptionError?.(error) || this.config.isUsageLimit?.(error));
+  }
+
   async requestSession(method, params) {
     const own = params.mcpServers?.filter((server) => server.name === "milagre") ?? [];
     const attempts = [
@@ -357,14 +375,14 @@ class AcpSession {
         if (own.length) this.linked?.toolsAvailable(attempt.mcpServers.some((server) => server.name === "milagre"));
         return result;
       } catch (error) {
-        if (!error.rpcError || this.config.isLoginError(error) || this.config.isSubscriptionError?.(error) || index === attempts.length - 1) throw error;
+        if (this.fatal(error) || index === attempts.length - 1) throw error;
       }
     }
   }
 
   async resume(mcpServers) {
     const params = { sessionId: this.state.sessionId, cwd: this.cwd, mcpServers };
-    const fatal = (error) => !error.rpcError || this.config.isLoginError(error) || this.config.isSubscriptionError?.(error);
+    const fatal = (error) => this.fatal(error);
     if (this.agentCapabilities.sessionCapabilities?.resume) {
       try {
         return await this.requestSession("session/resume", params);
@@ -438,7 +456,9 @@ class AcpSession {
     this.mapUpdate(update);
   }
 
-  mapUpdate(update) {
+  mapUpdate(raw) {
+    const toolUpdate = raw.sessionUpdate === "tool_call" || raw.sessionUpdate === "tool_call_update";
+    const update = toolUpdate ? (this.config.normalizeCall?.(raw, this.linked?.tools) ?? raw) : raw;
     for (const event of mapAcpUpdate(update, this.state)) this.emit(this.withRefusal(event));
   }
 
@@ -465,21 +485,19 @@ class AcpSession {
     } catch {}
   }
 
-  askPermission(id, params) {
-    const options = Array.isArray(params.options) ? params.options : [];
-    const toolCall = params.toolCall ?? {};
+  askPermission(id, raw) {
+    const options = Array.isArray(raw.options) ? raw.options : [];
+    const toolCall = this.config.normalizeCall?.(raw.toolCall ?? {}, this.linked?.tools) ?? raw.toolCall ?? {};
+    const params = { ...raw, toolCall };
     if (!this.turnActive || this.cancelRequested || this.closed) {
       this.reply(id, outcome(null));
       return;
     }
     if (this.escalation || this.analysisOnly) {
-      const known = this.state.calls.get(String(toolCall.toolCallId ?? "")) ?? {};
-      const call = acpCall({ ...known, ...toolCall }, this.linked?.tools);
-      const refused = this.escalation ? this.escalation.denial(call) : !call.readOnly;
-      this.reply(id, outcome(isQuestionCall(toolCall.toolCallId) ? null : pickOption(options, refused ? "deny" : "allow")));
+      this.reply(id, outcome(this.restrictedChoice(toolCall, options)));
       return;
     }
-    if (isAcpPlanToolPermission(params)) {
+    if (isAcpPlanToolPermission(params) || this.ungatedMilagreCall(toolCall)) {
       this.reply(id, outcome(pickOption(options, "allow")));
       return;
     }
@@ -523,6 +541,24 @@ class AcpSession {
       request.reason = `${risk[0].toUpperCase()}${risk.slice(1)}.`;
     }
     this.permissions.add(request, (decision) => this.reply(id, outcome(pickOption(options, decision, once))), { inWorkspace, safeCommand: risk === null });
+  }
+
+  // A wake or read-only turn answers on its own: its guard refuses, reads run, and a question is dismissed.
+  restrictedChoice(toolCall, options) {
+    if (isQuestionCall(toolCall.toolCallId)) return null;
+    const known = this.state.calls.get(String(toolCall.toolCallId ?? "")) ?? {};
+    const call = acpCall({ ...known, ...toolCall }, this.linked?.tools);
+    const refused = this.escalation ? this.escalation.denial(call) : !call.readOnly;
+    return pickOption(options, refused ? "deny" : "allow");
+  }
+
+  // A read-only milagre tool runs without a card in every mode, as on Claude (for an agent that asks for MCP tools: Grok).
+  ungatedMilagreCall(toolCall) {
+    const { _meta: meta } = toolCall;
+    const mcp = meta?.mcp;
+    if (mcp?.server !== "milagre") return false;
+    const definition = this.linked?.tools?.find((tool) => tool.name === mcp.tool);
+    return Boolean(definition && isUngatedMilagreTool(definition));
   }
 
   // Antigravity asks the user to choose through a permission request whose tool call id starts with

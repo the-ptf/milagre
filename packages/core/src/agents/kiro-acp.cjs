@@ -55,9 +55,12 @@ const errorText = (error) => {
   return `${error?.message ?? ""} ${typeof data === "string" ? data : data ? JSON.stringify(data) : ""}`;
 };
 
+// kiro-cli answers a spent month of credits with -32000 too, ACP's "authentication required".
+const isUsageLimit = (error) => error?.rpcError?.data?.errorType === "UsageLimitReachedError";
+
 // ACP's "authentication required" is -32000; kiro-cli says "Not logged in" or names its login.
 function isLoginError(error) {
-  if (!error?.rpcError) return false;
+  if (!error?.rpcError || isUsageLimit(error)) return false;
   if (error.rpcError.code === -32000) return true;
   return /not logged in|kiro-cli login|authenticat|sign[ -]?in|token (?:has )?expired|unauthori[sz]ed/i.test(errorText(error));
 }
@@ -87,6 +90,7 @@ const kiroAcp = {
   spawn: kiroSpawn,
   crashDetail,
   isLoginError,
+  isUsageLimit,
   resolveModel,
   resolveEffort,
   // Kiro keeps every session in its history; a throwaway one (a chat title, a commit message) is deleted after use.
@@ -95,4 +99,4 @@ const kiroAcp = {
   riskFilter: true,
 };
 
-module.exports = { kiroAcp, kiroAgentFor, kiroSpawn, crashDetail, isLoginError, resolveEffort, KIRO_ACP_ARGS: ACP_ARGS, KIRO_MODES: MODES };
+module.exports = { kiroAcp, kiroAgentFor, kiroSpawn, crashDetail, isLoginError, isUsageLimit, resolveEffort, KIRO_ACP_ARGS: ACP_ARGS, KIRO_MODES: MODES };

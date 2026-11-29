@@ -3,6 +3,7 @@ import { ArrowLeft01Icon, ArrowRight01Icon, ComputerIcon, ShieldAlertIcon } from
 import {
   COMPUTER_PREFERENCES,
   MASCOT_COLORS,
+  START_DELAY_SECONDS,
   VETO_SECONDS,
   TASK_OUTCOMES,
   TASK_OUTCOME_DESCRIPTION,
@@ -34,6 +35,7 @@ import { OrchestratorRolesSettings } from "./OrchestratorRolesSettings";
 
 const PREFERENCE_TITLES: Record<ComputerPreference, string> = { prefer: "Prefer", normal: "Normal", less: "Less often", manual: "Manual only", never: "Never" };
 const VETO_TITLES: Record<number, string> = { 0: "None", 30: "30 seconds", 120: "2 minutes", 600: "10 minutes" };
+const START_DELAY_TITLES: Record<number, string> = { 0: "Start at once", 10: "10 seconds", 30: "30 seconds", 120: "2 minutes" };
 function useSave() {
   const [error, setError] = useState<string | null>(null);
   const save = (patch: Partial<Settings>) => {
@@ -313,6 +315,18 @@ function OrchestratorForm({
         <OrchestratorProjectsSettings settings={settings} save={save} />
         <OrchestratorRolesSettings settings={settings} models={models} save={save} />
         <Group title="Board">
+          <Row label="Show the board" description="Adds a Chat and Board switch to the Orchestrator page">
+            <SettingCheckbox label="Show the board" checked={!settings.boardHidden} onChange={(shown) => save({ boardHidden: !shown })} />
+          </Row>
+          <Row label="Wait before starting" description="After a brief, how long a task waits for Start now or Cancel before it starts on its own">
+            <Select
+              label="Wait before starting"
+              width={180}
+              value={String(settings.startDelaySeconds)}
+              options={START_DELAY_SECONDS.map((seconds) => ({ value: String(seconds), label: START_DELAY_TITLES[seconds] ?? `${seconds} s` }))}
+              onChange={(value) => save({ startDelaySeconds: Number(value) })}
+            />
+          </Row>
           <Row label="Keep Orchestrator task Chats out of the sidebar" description="Move any task to the sidebar from its card or its Chat">
             <SettingCheckbox
               label="Keep Orchestrator task Chats out of the sidebar"

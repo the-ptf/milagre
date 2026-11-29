@@ -14,6 +14,8 @@ export const MASCOT_COLORS = Object.freeze(["#ffffff", "#3e9afd", "#3cbb72", "#f
 export const AUTOPILOT_MODES = Object.freeze(["answer", "ask", "off"]);
 export const COMPUTER_PREFERENCES = Object.freeze(["prefer", "normal", "less", "manual", "never"]);
 export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
+export const START_DELAY_SECONDS = Object.freeze([0, 10, 30, 120]);
+export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
   { value: "pull-request", label: "PR created" },
@@ -31,12 +33,14 @@ export const TASK_PERMISSION_MODES = Object.freeze([
 export const TASK_PERMISSION_DESCRIPTION = "Applies to new tasks. Same as new Chats uses the default permission mode of the device you send from.";
 export const MEMORY_GROUPS = Object.freeze(["work", "projects", "tools", "other"]);
 
-const PROVIDER_IDS = new Set(["claude", "codex", "antigravity", "kiro", "pi"]);
+const PROVIDER_IDS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "pi"]);
 const HINTS_MAX = 600;
 const INSTRUCTIONS_MAX = 4000;
 const NOTE_MAX = 300;
 const TASKS_KEPT = 200;
 const NOTES_KEPT = 200;
+const MESSAGES_KEPT = 150;
+const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
 
 export const DEFAULT_ROLES = Object.freeze(
@@ -100,9 +104,10 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   notify: true,
   outcome: "pull-request",
   permissionMode: "chat",
-  mascotColor: "#ffffff",
+  mascotColor: "#3e9afd",
   name: "Orchestrator",
-  boardHidden: false,
+  boardHidden: true,
+  startDelaySeconds: 10,
   tourDone: false,
 });
 
@@ -179,7 +184,8 @@ export function normalizeOrchestratorSettings(raw) {
     mascotColor:
       typeof value.mascotColor === "string" && /^#[0-9a-f]{6}$/i.test(value.mascotColor) ? value.mascotColor.toLowerCase() : ORCHESTRATOR_DEFAULTS.mascotColor,
     name: oneLine(value.name, 40) ?? ORCHESTRATOR_DEFAULTS.name,
-    boardHidden: value.boardHidden === true,
+    boardHidden: value.boardHidden !== false,
+    startDelaySeconds: oneOf(value.startDelaySeconds, START_DELAY_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
     tourDone: value.tourDone === true,
   };
 }
@@ -190,6 +196,9 @@ export function normalizeOrchestratorTask(raw) {
   return {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
+    request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    question: normalizeTaskQuestion(raw.question),
+    startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),
     title: text(raw.title, 120) ?? titleFromPrompt(raw.prompt),
     projectPath: typeof raw.projectPath === "string" ? raw.projectPath : null,
@@ -209,7 +218,7 @@ export function normalizeOrchestratorTask(raw) {
       account: text(reason.account, 200),
       computer: text(reason.computer, 200),
     },
-    state: oneOf(raw.state, ["routing", "started", "needs-project", "failed"], "routing"),
+    state: oneOf(raw.state, TASK_STATES, "routing"),
     error: text(raw.error, 300),
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
     permissionMode: oneOf(raw.permissionMode, ["ask", "auto", "full"], "auto"),
@@ -227,6 +236,62 @@ export function taskLimitText(task, now = new Date()) {
   if (!task?.limit) return null;
   const { title, detail } = limitHeadline(task.limit, now);
   return `${title}. ${detail}`;
+}
+
+function normalizeTaskQuestion(raw) {
+  if (!isObject(raw)) return null;
+  const question = oneLine(raw.text, 300);
+  const options = Array.isArray(raw.options)
+    ? raw.options
+        .filter(isObject)
+        .map((option) => ({ label: oneLine(option.label, 80), description: oneLine(option.description, 160) ?? "" }))
+        .filter((option) => option.label)
+        .slice(0, 4)
+    : [];
+  return question && options.length >= 2 ? { text: question, options } : null;
+}
+
+function normalizeBrief(raw) {
+  if (!isObject(raw)) return null;
+  const summary = text(raw.summary, 600);
+  const prompt = text(raw.prompt, 20000);
+  if (!summary || !prompt) return null;
+  return {
+    title: oneLine(raw.title, 120),
+    summary,
+    assumptions: Array.isArray(raw.assumptions)
+      ? raw.assumptions
+          .map((entry) => oneLine(entry, 200))
+          .filter(Boolean)
+          .slice(0, 6)
+      : [],
+    prompt,
+  };
+}
+
+export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled"]);
+
+/** One line of the owner's conversation with the Orchestrator: what they sent, what it replied and what happened to the tasks. */
+export function normalizeOrchestratorMessage(raw) {
+  if (!isObject(raw) || typeof raw.id !== "string") return null;
+  const role = oneOf(raw.role, ["user", "bot", "event"], null);
+  if (!role) return null;
+  return {
+    id: raw.id,
+    role,
+    kind: oneOf(raw.kind, MESSAGE_KINDS, "text"),
+    text: typeof raw.text === "string" ? raw.text.slice(0, MESSAGE_MAX) : "",
+    at: Number.isFinite(raw.at) ? raw.at : 0,
+    taskId: typeof raw.taskId === "string" ? raw.taskId : null,
+    images: Number.isInteger(raw.images) && raw.images > 0 ? Math.min(raw.images, ORCHESTRATOR_MAX_IMAGES) : 0,
+    pending: raw.pending === true,
+    brief: normalizeBrief(raw.brief),
+  };
+}
+
+export function normalizeOrchestratorMessages(raw) {
+  if (!Array.isArray(raw)) return [];
+  return raw.map(normalizeOrchestratorMessage).filter(Boolean).slice(-MESSAGES_KEPT);
 }
 
 export function normalizeOrchestratorTasks(raw) {

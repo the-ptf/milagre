@@ -3,7 +3,7 @@ import type { BoardColumn } from "@milagre/shared/orchestrator";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { Select } from "../primitives/Select";
-import { COLUMNS, ChatCard, DecidingCard, FailedCard, PickProjectCard, TASK_DRAG_TYPE, type CardEnv } from "./TaskCards";
+import { AnswerCard, COLUMNS, ChatCard, DecidingCard, FailedCard, PickProjectCard, TASK_DRAG_TYPE, type CardEnv } from "./TaskCards";
 
 export { COLUMNS };
 
@@ -45,6 +45,7 @@ export function OrchestratorBoard({
   const render = (card: TaskCard) => {
     if (deciding(card)) return <DecidingCard key={card.task.id} card={card} env={env} hidden={card.task.id === hiddenTask} onSettled={settle} />;
     if (card.kind === "pick-project") return <PickProjectCard key={card.task.id} card={card} env={env} />;
+    if (card.kind === "answer") return <AnswerCard key={card.task.id} card={card} />;
     if (card.kind === "failed") return <FailedCard key={card.task.id} card={card} />;
     return <ChatCard key={card.task.id} card={card} env={env} onOpen={onOpen} />;
   };

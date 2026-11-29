@@ -316,18 +316,25 @@ async function browserChecks() {
     await showActions(22);
     assert.deepEqual(await metrics(), before, "showing actions preserves transcript height and scroll position");
     // Trusted pointer clicks also prove containment does not clip the side controls.
-    const pointerClick = async (selector) => {
+    const scrollUpToAsReader = async (selector) => {
+      await evaluate(`${selector}.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))`);
       await evaluate(`${selector}.scrollIntoView({ block: 'center' })`);
+    };
+    const pointerClick = async (selector) => {
+      await scrollUpToAsReader(selector);
       await wait(`document.querySelector('[data-measuring]') === null`);
       await evaluate(
         `Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})))`,
       );
+      await wait(`(() => { const r = ${selector}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`);
       const point = await evaluate(`(() => { const r = ${selector}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-      assert.equal(
-        await evaluate(`(() => { const p = ${JSON.stringify(point)}; return ${selector}.contains(document.elementFromPoint(p.x, p.y)); })()`),
-        true,
-        "Copy is painted and hit-testable",
-      );
+      const hit = await evaluate(`(() => {
+        const p = ${JSON.stringify(point)};
+        const node = document.elementFromPoint(p.x, p.y);
+        if (${selector}.contains(node)) return null;
+        return { point: p, viewport: [innerWidth, innerHeight], hit: node ? node.outerHTML.slice(0, 300) : null };
+      })()`);
+      assert.equal(hit, null, `Copy is painted and hit-testable: ${selector} ${JSON.stringify(hit)}`);
       window.webContents.sendInputEvent({ type: "mouseMove", ...point });
       await wait(`getComputedStyle(${selector}.parentElement.parentElement).opacity === '1'`);
       window.webContents.sendInputEvent({ type: "mouseDown", ...point, button: "left", clickCount: 1 });
