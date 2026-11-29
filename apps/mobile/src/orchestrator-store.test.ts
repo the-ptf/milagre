@@ -8,9 +8,10 @@ const snapshot = (patch: Partial<OrchestratorSnapshot["settings"]> = {}, tasks: 
   settings: { ...ORCHESTRATOR_DEFAULTS, ...patch },
   tasks,
   memory: { notes: [], trust: {}, sources: [], importedAt: null, importStartedAt: null, updatedAt: 0 },
+  messages: [],
 });
 
-function host(initial: OrchestratorSnapshot) {
+function host(initial: OrchestratorSnapshot, sending?: Promise<void>) {
   let current = initial;
   const calls: [string, unknown[]][] = [];
   const lives: { signal: (signal: LiveSignal) => void; closed: boolean }[] = [];
@@ -26,6 +27,8 @@ function host(initial: OrchestratorSnapshot) {
       }
       if (method === "orchestrator:send") {
         const task = { id: "new", prompt: String(args[0]), title: "New", state: "routing", createdAt: 9 } as OrchestratorTask;
+        current = { ...current, tasks: [...current.tasks, task] };
+        if (sending) await sending;
         return task as T;
       }
       if (method === "agent:fail") throw new Error("Not available from mobile");
@@ -102,4 +105,38 @@ test("an older computer without the Orchestrator reads as unavailable", async ()
   await store.refresh();
   assert.equal(store.get().unavailable, true);
   assert.equal(store.get().snapshot, null);
+});
+
+test("a sent message shows at once and a reply that needs no task leaves no task behind", async () => {
+  let reply = () => {};
+  const mac = host(
+    snapshot({ enabled: true }),
+    new Promise<void>((resolve) => {
+      reply = resolve;
+    }),
+  );
+  const store = createOrchestratorStore(mac.client, appState);
+  await store.refresh();
+  const sending = store.send("what's running?");
+  assert.deepEqual(
+    store.get().snapshot?.messages.map((message) => [message.role, message.text, message.pending]),
+    [["user", "what's running?", true]],
+  );
+  reply();
+  await sending;
+  const bot = { id: "m2", role: "bot", kind: "text", text: "Two tasks.", at: 2, taskId: null, images: 0, pending: false, brief: null } as const;
+  mac.set({ ...snapshot({ enabled: true }), messages: [{ ...bot, id: "m1", role: "user", text: "what's running?", at: 1 }, bot] });
+  await store.refresh();
+  assert.deepEqual(store.get().snapshot?.tasks, []);
+  assert.deepEqual(
+    store.get().snapshot?.messages.map((message) => message.text),
+    ["what's running?", "Two tasks."],
+  );
+});
+
+test("a computer from before the conversation reads as an empty one", async () => {
+  const { messages: _messages, ...old } = snapshot({ enabled: true });
+  const store = createOrchestratorStore(host(old as OrchestratorSnapshot).client, appState);
+  await store.refresh();
+  assert.deepEqual(store.get().snapshot?.messages, []);
 });

@@ -18,6 +18,7 @@ export type Projects = readonly { path: string; name?: string }[];
 export function TaskMark({ item }: { item: BoardItem }) {
   const { colors } = useTheme();
   if (item.kind === "deciding" || item.kind === "loading" || item.kind === "remote") return <SpinnerRing size={16} />;
+  if (item.kind === "waiting") return <Icon icon={HourglassIcon} tone="ink3" size={16} />;
   if (item.kind === "failed" || item.mark === "failed") return <Icon icon={Alert02Icon} tone="red" size={16} />;
   if (item.column === "needs")
     return (

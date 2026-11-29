@@ -25,6 +25,7 @@ import {
   taskSwept,
   titleFromPrompt,
   trustScore,
+  normalizeOrchestratorMessages,
 } from "./orchestrator.mjs";
 
 test("settings start off with the picked defaults and keep only known values", () => {
@@ -32,7 +33,9 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(settings.enabled, false);
   assert.equal(settings.autopilot, "answer");
   assert.equal(settings.useOtherComputers, true);
-  assert.equal(settings.mascotColor, "#ffffff");
+  assert.equal(settings.mascotColor, "#3e9afd");
+  assert.equal(settings.boardHidden, true);
+  assert.equal(settings.startDelaySeconds, 10);
   assert.equal(settings.roles.length, ORCHESTRATOR_DEFAULTS.roles.length);
   const odd = normalizeOrchestratorSettings({
     autopilot: "always",
@@ -42,7 +45,10 @@ test("settings start off with the picked defaults and keep only known values", (
   });
   assert.equal(odd.autopilot, "answer");
   assert.equal(odd.vetoSeconds, 30);
-  assert.equal(odd.mascotColor, "#ffffff");
+  assert.equal(odd.mascotColor, "#3e9afd");
+  assert.equal(normalizeOrchestratorSettings({ boardHidden: false }).boardHidden, false);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 7 }).startDelaySeconds, 10);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 0 }).startDelaySeconds, 0);
   assert.deepEqual(odd.computerPreferences, { studio: "prefer" });
 });
 
@@ -290,4 +296,48 @@ test("the sidebar names the one task that needs the owner and why, else counts t
   assert.equal(needsYouLine([]), null);
   assert.equal(needsYouLine([card("Email templates", "Blocked: Sign in to resend")]), "Email templates. Blocked: Sign in to resend");
   assert.equal(needsYouLine([card("a", "x"), card("b", "y")]), "2 need you");
+});
+
+test("the conversation keeps the last 150 known messages, and a brief needs its summary and prompt", () => {
+  const many = Array.from({ length: 160 }, (_, index) => ({ id: `m${index}`, role: index % 2 ? "bot" : "user", text: `hi ${index}`, at: index }));
+  const kept = normalizeOrchestratorMessages([...many, { id: "x", role: "system", text: "nope" }, { role: "user", text: "no id" }]);
+  assert.equal(kept.length, 150);
+  assert.equal(kept[0].id, "m10");
+  assert.deepEqual(kept.at(-1), { id: "m159", role: "bot", kind: "text", text: "hi 159", at: 159, taskId: null, images: 0, pending: false, brief: null });
+  const [briefed, half] = normalizeOrchestratorMessages([
+    {
+      id: "b",
+      role: "bot",
+      kind: "brief",
+      brief: { title: "Dark mode", summary: "Add a theme switch.", assumptions: ["Expo app", " ", 3], prompt: "In rd-bankline…" },
+    },
+    { id: "c", role: "bot", kind: "brief", brief: { summary: "No prompt" } },
+  ]);
+  assert.deepEqual(briefed.brief, { title: "Dark mode", summary: "Add a theme switch.", assumptions: ["Expo app"], prompt: "In rd-bankline…" });
+  assert.equal(half.brief, null);
+});
+
+test("a task keeps the owner's own words, its question and when it starts", () => {
+  const task = normalizeOrchestratorTask({
+    id: "t1",
+    prompt: "Expanded",
+    request: "dark mode on bankline",
+    state: "needs-answer",
+    startAt: 5,
+    question: {
+      text: "Follow the phone?",
+      options: [{ label: "System, Light and Dark" }, { label: "Only Light and Dark", description: "Simpler" }, { nope: 1 }],
+    },
+  });
+  assert.equal(task.request, "dark mode on bankline");
+  assert.equal(task.state, "needs-answer");
+  assert.equal(task.startAt, 5);
+  assert.deepEqual(task.question, {
+    text: "Follow the phone?",
+    options: [
+      { label: "System, Light and Dark", description: "" },
+      { label: "Only Light and Dark", description: "Simpler" },
+    ],
+  });
+  assert.equal(normalizeOrchestratorTask({ id: "t2", prompt: "x", question: { text: "Only one?", options: [{ label: "Yes" }] } }).question, null);
 });

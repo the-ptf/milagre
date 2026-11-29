@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
-import { activeRoles, type OrchestratorRole, type OrchestratorSettings } from "@milagre/shared/orchestrator";
+import { START_DELAY_SECONDS, activeRoles, type OrchestratorRole, type OrchestratorSettings } from "@milagre/shared/orchestrator";
 import type { AgentModels, ModelProvider } from "@milagre/shared/model";
 import { effortCopy } from "@milagre/shared/model-copy";
 import { providerName } from "@milagre/shared/providers";
@@ -13,7 +13,8 @@ import { modelsFor } from "./turn-options";
 import { Field, Toggle, useStyles } from "./ui";
 
 type Save = (patch: Partial<OrchestratorSettings>) => void;
-const PROVIDERS: ModelProvider[] = ["claude", "codex", "antigravity", "kiro", "pi"];
+const PROVIDERS: ModelProvider[] = ["claude", "codex", "antigravity", "kiro", "grok", "pi"];
+const delayLabel = (seconds: number) => (seconds === 0 ? "Start at once" : seconds < 60 ? `${seconds} s` : `${seconds / 60} min`);
 
 function RoleRow({ role, models, onChange }: { role: OrchestratorRole; models: AgentModels | null; onChange: (role: OrchestratorRole) => void }) {
   const styles = useStyles();
@@ -109,8 +110,19 @@ export function BoardSection({ settings, save }: { settings: OrchestratorSetting
       </View>
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
         <Toggle title="Show the board" selected={!settings.boardHidden} onPress={() => save({ boardHidden: !settings.boardHidden })} />
-        <Text style={styles.caption}>Off: the Orchestrator screen shows only the box and counts.</Text>
+        <Text style={styles.caption}>{"Adds Board to the Orchestrator's ⋯ menu."}</Text>
       </View>
+      <MenuRow
+        title="Wait before starting"
+        subtitle="Time to read the brief, then Start now or Cancel"
+        value={delayLabel(settings.startDelaySeconds)}
+        sections={[
+          {
+            items: START_DELAY_SECONDS.map((seconds) => ({ id: String(seconds), title: delayLabel(seconds), checked: settings.startDelaySeconds === seconds })),
+          },
+        ]}
+        onSelect={(id) => save({ startDelaySeconds: Number(id) })}
+      />
     </Group>
   );
 }

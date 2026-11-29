@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { Alert02Icon } from "@hugeicons/core-free-icons";
 import type { ProjectAccountsSnapshot, UsageLimitContext, LimitResume } from "@milagre/shared/model";
+import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { limitChoices, limitHeadline, limitResumeLabel, switchedText } from "@milagre/shared/usage-limit";
 import { lineHeight, radius, type } from "./design-tokens";
 import { Icon, SpinnerRing } from "./icons";
@@ -180,7 +181,7 @@ export function UsageLimitCard({
                 ))}
               </View>
             )}
-            {choices.every((choice) => choice.disabled) && (
+            {choices.every((choice) => choice.disabled) && (choices.length > 0 || providerCapabilities(limit.provider).addAccounts) && (
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
                 <PillButton title={choices.length ? "Manage accounts" : "Add account"} secondary onPress={() => router.push("/accounts")} />
               </View>

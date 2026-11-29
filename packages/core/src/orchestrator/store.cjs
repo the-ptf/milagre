@@ -1,10 +1,15 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { normalizeOrchestratorSettings, normalizeOrchestratorTasks, normalizeOrchestratorMemory } = require("@milagre/shared/orchestrator");
+const {
+  normalizeOrchestratorSettings,
+  normalizeOrchestratorTasks,
+  normalizeOrchestratorMemory,
+  normalizeOrchestratorMessages,
+} = require("@milagre/shared/orchestrator");
 
 function fresh() {
-  return { settings: normalizeOrchestratorSettings(null), tasks: [], memory: normalizeOrchestratorMemory(null) };
+  return { settings: normalizeOrchestratorSettings(null), tasks: [], memory: normalizeOrchestratorMemory(null), messages: [] };
 }
 
 function createOrchestratorStore({ file, emit = () => {} }) {
@@ -17,6 +22,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
         settings: normalizeOrchestratorSettings(raw?.settings),
         tasks: normalizeOrchestratorTasks(raw?.tasks),
         memory: normalizeOrchestratorMemory(raw?.memory),
+        messages: normalizeOrchestratorMessages(raw?.messages),
       };
     } catch {
       cache = fresh();
@@ -28,6 +34,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       settings: normalizeOrchestratorSettings(next.settings),
       tasks: normalizeOrchestratorTasks(next.tasks),
       memory: normalizeOrchestratorMemory(next.memory),
+      messages: normalizeOrchestratorMessages(next.messages),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temp = `${file}.${randomUUID()}.tmp`;
@@ -42,6 +49,13 @@ function createOrchestratorStore({ file, emit = () => {} }) {
     update: (change) => write(change(read())),
     task: (taskId) => read().tasks.find((task) => task.id === taskId) ?? null,
     updateTask: (taskId, change) => write({ ...read(), tasks: read().tasks.map((task) => (task.id === taskId ? { ...task, ...change(task) } : task)) }),
+    addMessage(message) {
+      const entry = { id: randomUUID(), at: Date.now(), kind: "text", text: "", taskId: null, images: 0, pending: false, brief: null, ...message };
+      write({ ...read(), messages: [...read().messages, entry] });
+      return read().messages.find((item) => item.id === entry.id) ?? null;
+    },
+    updateMessage: (messageId, change) =>
+      write({ ...read(), messages: read().messages.map((message) => (message.id === messageId ? { ...message, ...change(message) } : message)) }),
   };
 }
 

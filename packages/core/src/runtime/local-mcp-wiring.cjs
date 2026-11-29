@@ -92,6 +92,7 @@ function createLocalMcpWiring({
       send: (prompt) => handlers.get("orchestrator:send")(null, prompt),
       read: () => handlers.get("orchestrator:read")(null),
       saveSettings: (patch) => handlers.get("orchestrator:settings:save")(null, patch),
+      answer: (taskId, answer) => handlers.get("orchestrator:task:answer")(null, taskId, answer),
     }),
   );
   const localMcp = require("../local-mcp.cjs").createLocalMcp({

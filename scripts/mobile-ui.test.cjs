@@ -10956,7 +10956,7 @@ function ongoingChatHost(options = {}) {
   return screen;
 }
 
-for (const provider of ["claude", "codex", "antigravity", "kiro"]) {
+for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
   for (const followUps of ["now", "queue"]) {
     test(`mobile ${provider} follows the ${followUps} follow-up setting`, async () => {
       const screen = ongoingChatHost({ contextSettings: { buttonThreshold: 70, autoThreshold: 85, autoCompact: false, followUps } });
@@ -16218,6 +16218,19 @@ test("mobile usage-limit card lists the other accounts, switches on tap, and off
     button.props.onPress();
     assert.equal(pushed.at(-1), "/accounts");
   }
+  // A provider Milagre adds no Accounts for (Kiro, one kiro-cli sign-in) offers no Add account.
+  snapshot = { scopeKey: "/work/app", providers: [{ provider: "kiro", effectiveId: "default", selectedId: "default", accounts: [account("default")] }] };
+  react.unmount();
+  Object.assign(react, hookHost({ effects: true }));
+  const kiroLimit = { kind: "limit", provider: "kiro" };
+  render({ limit: kiroLimit, sessionId: 4, projectPath: "/work/app" });
+  await settle();
+  const kiroCard = render({ limit: kiroLimit, sessionId: 4, projectPath: "/work/app" });
+  assert.ok(texts(kiroCard).includes("Kiro hit its usage limit"));
+  assert.equal(
+    find(kiroCard, (n) => n.type === "PillButton"),
+    undefined,
+  );
   react.unmount();
   Object.assign(react, hookHost({ effects: true }));
   const props = { limit, sessionId: 4, projectPath: "/work/app", sourceMessageId: 9, resumeAvailable: true };
