@@ -783,6 +783,17 @@
     "orchestrator:memory:forget": {
       "parameters": []
     },
+    "orchestrator:memory:undo-learned": {
+      "parameters": [
+        {
+          "name": "messageId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "artifact:sharing-status": {
       "parameters": [
         {
@@ -5757,6 +5768,10 @@
         },
         "boardHidden": {
           "enum": [false, true]
+        },
+        "learnFromChat": {
+          "enum": [false, true],
+          "description": "Learn lasting preferences and decisions from what the owner tells it, into its memory."
         },
         "startDelaySeconds": {
           "type": "number",

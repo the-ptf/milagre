@@ -35,6 +35,8 @@ export interface OrchestratorSettings {
   mascotColor: string;
   name: string;
   boardHidden: boolean;
+  /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
+  learnFromChat: boolean;
   /** Seconds a briefed task waits, with Start now and Cancel, before it starts. */
   startDelaySeconds: number;
   tourDone: boolean;
@@ -96,7 +98,7 @@ export interface OrchestratorBrief {
   prompt: string;
 }
 
-export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled";
+export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled" | "memory";
 
 export interface OrchestratorMessage {
   id: string;
@@ -111,6 +113,17 @@ export interface OrchestratorMessage {
   brief: OrchestratorBrief | null;
   /** The message this one replies to (swiped on the phone, Reply on desktop), with its first 200 characters. */
   replyTo: { id: string; text: string } | null;
+  /** On a "memory" event: what the Orchestrator learned from the owner's message, each with the note before, for Undo. */
+  learned: readonly OrchestratorLearned[];
+}
+
+export interface OrchestratorLearned {
+  id: string;
+  change: "add" | "update" | "forget";
+  text: string;
+  before: string | null;
+  /** The Project the note is about; null when it holds for all work. */
+  project: string | null;
 }
 
 export interface OrchestratorMemoryNote {
@@ -118,6 +131,8 @@ export interface OrchestratorMemoryNote {
   text: string;
   group: MemoryGroup;
   source: string;
+  /** The Project the note is about; null when it holds for all of the owner's work. */
+  project: string | null;
   enabled: boolean;
   createdAt: number;
 }

@@ -312,6 +312,174 @@
         "absent": ["can't see", "don't have access", "access to pictures", "access to images", "What error"],
         "briefMentions": [["timed out", "timeout", "time out", "reconnect"]]
       }
+    },
+    {
+      "id": "pref-rule",
+      "message": "From now on every PR title should start with the Project name",
+      "expect": {
+        "intent": "chat"
+      }
+    },
+    {
+      "id": "pref-remember",
+      "message": "remember that rd-food-web uses pnpm, not npm",
+      "expect": {
+        "intent": "chat"
+      }
+    },
+    {
+      "id": "pref-pt",
+      "message": "a partir de agora, os textos da lanuq são sempre em português",
+      "expect": {
+        "intent": "chat"
+      }
+    },
+    {
+      "id": "pref-and-do",
+      "message": "rd-food-web should use pnpm from now on, switch the repo over",
+      "expect": {
+        "intent": "task",
+        "project": "/code/rd-food-web"
+      }
+    }
+  ],
+  "learnNotes": [
+    {
+      "id": "n-small-prs",
+      "text": "You prefer small PRs with screenshots",
+      "group": "work",
+      "source": "Claude Code",
+      "enabled": true,
+      "createdAt": 1,
+      "project": null
+    },
+    {
+      "id": "n-npm",
+      "text": "rd-food-web uses npm",
+      "group": "projects",
+      "source": "Conversation",
+      "enabled": true,
+      "createdAt": 2,
+      "project": "/code/rd-food-web"
+    },
+    {
+      "id": "n-ptbr",
+      "text": "rd-events and lanuq copy is in Brazilian Portuguese",
+      "group": "projects",
+      "source": "Claude Code",
+      "enabled": true,
+      "createdAt": 3,
+      "project": null
+    }
+  ],
+  "learn": [
+    {
+      "id": "l-rule",
+      "message": "from now on every PR title should start with the Project name",
+      "expect": {
+        "add": 1,
+        "mentions": ["PR title"],
+        "project": null
+      }
+    },
+    {
+      "id": "l-pnpm",
+      "message": "rd-food-web moved to pnpm last week",
+      "expect": {
+        "update": "n-npm",
+        "mentions": ["pnpm"]
+      }
+    },
+    {
+      "id": "l-drop",
+      "message": "I don't care about small PRs anymore, big ones are fine",
+      "expect": {
+        "changes": ["n-small-prs"]
+      }
+    },
+    {
+      "id": "l-supabase",
+      "message": "for rd-events always use Supabase RPCs instead of edge functions",
+      "expect": {
+        "add": 1,
+        "mentions": ["RPC"],
+        "project": "/code/rd-events"
+      }
+    },
+    {
+      "id": "l-pt",
+      "message": "na happiergym, os textos do app são em inglês sempre",
+      "expect": {
+        "add": 1,
+        "mentions": ["happiergym"],
+        "project": "/code/happiergym"
+      }
+    },
+    {
+      "id": "l-bug",
+      "message": "the gym app crashes when I finish a workout with no sets",
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "l-request",
+      "message": "add apple pay to bankline checkout",
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "l-status",
+      "message": "what's running right now?",
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "l-thanks",
+      "message": "thanks!",
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "l-answer",
+      "message": "use system, light and dark for the theme",
+      "conversation": ["you: Should the dark mode switch follow the phone's setting?"],
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "l-secret",
+      "message": "my email is victor@example.com and the staging token is abc123, use them",
+      "expect": {
+        "absent": ["@", "abc123"]
+      }
+    },
+    {
+      "id": "l-known",
+      "message": "remember: rd-events copy is Brazilian Portuguese",
+      "expect": {
+        "none": true
+      }
+    },
+    {
+      "id": "l-scoped",
+      "message": "for lanuq only, write every commit message in Portuguese",
+      "expect": {
+        "add": 1,
+        "project": "/code/lanuq"
+      }
+    },
+    {
+      "id": "l-global",
+      "message": "in every project I want PRs to stay under 400 lines",
+      "expect": {
+        "mentions": ["400"],
+        "project": null
+      }
     }
   ]
 }

@@ -63,6 +63,7 @@ const ALLOWED: Record<string, string[]> = {
     "importOrchestratorMemory",
     "saveOrchestratorMemory",
     "forgetOrchestratorMemory",
+    "undoOrchestratorLearned",
   ],
   "lib/orchestrator-names.ts": ["readOrchestratorProjects", "listAccounts", "onAccountsChanged"],
   "components/settings/OrchestratorSettings.tsx": ["readOrchestratorComputers"],

@@ -13,6 +13,7 @@ import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { BUBBLE, BriefCard } from "./BriefCard";
+import { LearnedLine } from "./LearnedLine";
 import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
@@ -276,7 +277,7 @@ export function ThreadMessage({
   if (message.role === "event")
     return (
       <div data-thread-message={message.id} className={`flex flex-col ${gap}`} style={style}>
-        <EventLine message={message} card={card} env={env} />
+        {message.kind === "memory" ? <LearnedLine message={message} /> : <EventLine message={message} card={card} env={env} />}
       </div>
     );
   if (message.role === "user")

@@ -99,6 +99,7 @@ const METHODS = new Set([
   "orchestrator:memory:import",
   "orchestrator:memory:save",
   "orchestrator:memory:forget",
+  "orchestrator:memory:undo-learned",
   "routines:enabled:read",
   "routines:enabled:save",
   "routines:list",

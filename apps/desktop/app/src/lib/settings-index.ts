@@ -708,6 +708,7 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "experimental", title: "Answer threads for me", group: "Orchestrator", keywords: "autopilot approvals" },
   { page: "experimental", title: "Time to veto", group: "Orchestrator", keywords: "autopilot wait" },
   { page: "experimental", title: "What it knows about you", group: "Orchestrator", keywords: "memory notes import" },
+  { page: "experimental", title: "Learn from the conversation", group: "Orchestrator", keywords: "memory remember preferences decisions" },
   { page: "experimental", title: "Forget everything", group: "Orchestrator", keywords: "memory reset" },
   { page: "experimental", title: "Projects it can route to", group: "Orchestrator", keywords: "hints" },
   {

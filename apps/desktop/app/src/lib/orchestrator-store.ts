@@ -186,6 +186,11 @@ export async function saveMemoryNotes(notes: OrchestratorMemoryNote[]) {
   apply({ ...snapshot, memory });
 }
 
+export async function undoLearned(messageId: string, noteId: string) {
+  const memory = await window.milagre.undoOrchestratorLearned(messageId, noteId);
+  apply({ ...snapshot, memory });
+}
+
 export async function forgetMemory() {
   const memory = await window.milagre.forgetOrchestratorMemory();
   apply({ ...snapshot, memory });

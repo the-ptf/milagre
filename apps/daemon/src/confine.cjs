@@ -208,6 +208,7 @@ const PATHS = Object.freeze({
   "orchestrator:memory:import": denied,
   "orchestrator:memory:save": denied,
   "orchestrator:memory:forget": denied,
+  "orchestrator:memory:undo-learned": denied,
   "routines:enabled:read": none,
   "routines:list": none,
   "routines:targets": none,

@@ -187,6 +187,34 @@ test("a router that sees images gets the photos, and the message keeps them afte
   assert.match(requests[1].prompt, /You can't see them/);
 });
 
+test("the Orchestrator learns from what the owner says, says so in the thread, and Undo takes it back", async (t) => {
+  const asked = [];
+  const learnCall = () => async (request) => {
+    asked.push(request.prompt);
+    return JSON.stringify({ add: [{ text: "You want PR titles in Portuguese", group: "work" }], update: [], forget: [] });
+  };
+  const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Noted." }, extraPorts: { learnCall } });
+  const task = await orchestrator.send("from now on write PR titles in Portuguese");
+  await until(() => store.read().messages.some((message) => message.kind === "memory"));
+  assert.match(asked[0], /from now on write PR titles in Portuguese/);
+  assert.equal(store.read().memory.notes.at(-1).text, "You want PR titles in Portuguese");
+  const event = store.read().messages.find((message) => message.kind === "memory");
+  assert.equal(event.text, "Remembered: You want PR titles in Portuguese");
+  assert.equal(store.task(task.id), null);
+  orchestrator.undoLearned(event.id);
+  assert.equal(store.read().memory.notes.length, 0);
+  assert.equal(
+    store.read().messages.some((message) => message.kind === "memory"),
+    false,
+  );
+
+  orchestrator.saveSettings({ learnFromChat: false });
+  await orchestrator.send("also use pnpm everywhere");
+  await until(() => store.read().messages.filter((message) => message.role === "bot").length === 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(asked.length, 1, "with learning off the model isn't asked");
+});
+
 test("a bad or excess image fails the send before a task is made", async (t) => {
   const { orchestrator, store } = setup(t);
   await assert.rejects(() => orchestrator.send("look", { images: [{ id: "a", name: "x.png", dataUrl: "data:text/plain;base64,aGk=" }] }), /PNG, JPEG/);

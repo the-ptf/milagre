@@ -13,6 +13,7 @@ const { createTaskTools } = require("../orchestrator/task-tools.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
+const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
 
 const QUESTION_SCHEMA = {
@@ -139,6 +140,7 @@ function registerOrchestrator(
       },
       routerCall: (router) => routerCall(router),
       memoryCall: (router) => routerCall(router, MEMORY_SCHEMA),
+      learnCall: (router) => routerCall(router, LEARN_SCHEMA),
       remote,
       originOf: async (projectPath) => (await git.text(projectPath, ["remote", "get-url", "origin"])).trim().replace(/\.git$/, "") || null,
       capacity: async () => {
@@ -200,6 +202,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
   commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
   commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());
+  commands.handle("orchestrator:memory:undo-learned", (_event, messageId, noteId) => orchestrator.undoLearned(String(messageId), noteId ?? null));
   commands.handle("orchestrator:memory:merge", (_event, memory) => memorySync.merge(memory));
   const taskSweep = createTaskSweep({
     store,

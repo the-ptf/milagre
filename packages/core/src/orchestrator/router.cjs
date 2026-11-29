@@ -45,9 +45,10 @@ function system(name) {
     'Decide whether the message asks for work in a Project ("task") or is a question or remark for you ("chat", such as what is running, a status check or thanks).',
     'A message that reports a bug, asks for a change or asks for new work is never "chat": it is "task", or "followup" when it clearly continues one open task. Unsure which Project? Still "task", with project null: the developer is asked to pick one.',
     'Task statuses: "working" is running now; "needs you: …" waits on the developer; "finished its turn…" waits for their review; "done" is finished; "status unknown" runs on another computer. Quote a task\'s status only as listed.',
-    'For "chat": "reply" answers it in one to three short sentences using only the task list and conversation given; never invent tasks or facts. Each task line ends with what its Chat is doing: asked what needs them, name every task whose status starts with "needs you" and what each one needs (a blocked task needs them to unblock it, so it always counts), then those waiting for their review. Set project null, prompt null, summary null, question null, assumptions [].',
+    'For "chat": "reply" answers it in one to three short sentences using only the task list and conversation given; never invent tasks or facts. Each task line ends with what its Chat is doing: asked what needs them, name every task whose status starts with "needs you", asking or blocked alike, and what each one needs (a blocked task needs them to unblock it, so it always counts), then those waiting for their review. Set project null, prompt null, summary null, question null, assumptions [].',
     'Never "followup" a task whose status is "done": a new request about the same thing is a new "task".',
     'For "followup" (the message continues, corrects or answers one of the listed tasks, or says to continue it): "task" is that task\'s id, exactly as listed before its title, and "reply" one short sentence saying you passed it on. Set project null, prompt null, summary null, question null, assumptions []. Otherwise "task" is null.',
+    'Check "followup" first: a message that answers a listed task\'s question (status "needs you: asking …"), even one that sounds like a preference, is "followup" for that task (when a task asks "Should it follow the phone\'s setting?", "use system, light and dark" answers it). Otherwise, a message that only states a preference, rule or fact for the future ("from now on…", "always…", "remember that…", "X uses Y") asks for no work now: it is "chat", and "reply" says in one short sentence that you will keep it in mind; it is a "task" only when it also asks for a change now ("…and switch it over").',
     'For "task": "project" is the exact path of one listed Project or null when none fits (prefer null over a weak guess), "role" one listed role id,',
     '"title" a specific title of 3 to 7 words, "reason" one short sentence naming what matched, "confidence" 0 to 1.',
     '"reply" says in one or two short sentences what you will do and which role takes it, like "On it. That\'s the notification code in milagre-ade, so the build role takes it."',
@@ -70,8 +71,8 @@ function describe({ prompt, projects, roles, notes, conversation = [], tasks = [
   lines.push("", "Roles:");
   for (const role of activeRoles(roles)) lines.push(`- ${role.id}: ${role.description}`);
   if (notes.length) {
-    lines.push("", "What the developer taught you before:");
-    for (const note of notes.slice(0, 30)) lines.push(`- ${note}`);
+    lines.push("", "What the developer taught you before (a note in [brackets] holds only for that Project):");
+    for (const note of notes.slice(-60)) lines.push(`- ${note}`);
   }
   if (tasks.length) {
     lines.push("", "Tasks you started, newest last (id | title | what its Chat is doing | Project | provider):");

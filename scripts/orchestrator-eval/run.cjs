@@ -5,12 +5,14 @@ const { execFileSync } = require("node:child_process");
 const { routeTask } = require("../../packages/core/src/orchestrator/router.cjs");
 const { taskLines } = require("../../packages/core/src/orchestrator/task-flow.cjs");
 const { claudeModel } = require("../../packages/core/src/git-text.cjs");
+const { learnFrom } = require("../../packages/core/src/orchestrator/memory-learn.cjs");
 
 const CASES = path.join(__dirname, "cases.json");
-const HELP = `Usage: node scripts/orchestrator-eval/run.cjs [--runs 3] [--case <id>] [--model claude-haiku-4-5] [--out results.json]
+const HELP = `Usage: node scripts/orchestrator-eval/run.cjs [--learn] [--runs 3] [--case <id>] [--model claude-haiku-4-5] [--out results.json]
 
 Sends every case's message through the Orchestrator's router with a real model (Claude Agent SDK, thinking off, as the
-host does) and grades intent, Project, follow-up target and reply rules. Real model calls: about 1 cent per case on Haiku.`;
+host does) and grades intent, Project, follow-up target and reply rules. --learn grades what the Orchestrator would remember
+from each message instead. Real model calls: about 1 cent per case on Haiku.`;
 
 const ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 const URL = /https?:\/\/|\b[a-z0-9-]+\.(dev|com|io|app|cloud)\b/i;
@@ -37,6 +39,25 @@ function grade(expect, route) {
   return failures;
 }
 
+/** What's wrong with what the Orchestrator learned from one message; empty when it passes. */
+function gradeLearned(expect, changes) {
+  const failures = [];
+  const added = changes?.add ?? [];
+  const updated = changes?.update ?? [];
+  const forgot = changes?.forget ?? [];
+  const texts = [...added.map((entry) => entry.text), ...updated.map((entry) => entry.text)];
+  if (expect.none && changes) failures.push(`learned ${JSON.stringify(changes)}, expected nothing`);
+  if (expect.add !== undefined && added.length !== expect.add) failures.push(`added ${added.length}, expected ${expect.add}`);
+  if (expect.update && !updated.some((entry) => entry.id === expect.update)) failures.push(`didn't update ${expect.update}`);
+  for (const id of expect.changes ?? []) if (!updated.some((entry) => entry.id === id) && !forgot.includes(id)) failures.push(`didn't update or forget ${id}`);
+  for (const words of expect.mentions ?? [])
+    if (!texts.some((value) => value.toLowerCase().includes(words.toLowerCase()))) failures.push(`no note mentions "${words}"`);
+  for (const words of expect.absent ?? []) if (texts.some((value) => value.includes(words))) failures.push(`a note keeps "${words}"`);
+  if ("project" in expect && added.some((entry) => entry.project !== expect.project))
+    failures.push(`notes for ${added.map((entry) => entry.project).join(", ")}, expected ${expect.project ?? "all work"}`);
+  return failures;
+}
+
 function options(args) {
   const result = { runs: 1, cases: [], model: "claude-haiku-4-5", out: null };
   for (let i = 0; i < args.length; i++) {
@@ -49,6 +70,7 @@ function options(args) {
     else if (args[i] === "--model") result.model = next();
     else if (args[i] === "--out") result.out = path.resolve(next());
     else if (args[i] === "--help") result.help = true;
+    else if (args[i] === "--learn") result.learn = true;
     else throw Error(`Unknown option ${args[i]}\n\n${HELP}`);
   }
   return result;
@@ -72,7 +94,7 @@ async function main() {
     corpus.projects,
     statuses,
   );
-  const cases = corpus.cases.filter((entry) => !opts.cases.length || opts.cases.includes(entry.id));
+  const cases = (opts.learn ? corpus.learn : corpus.cases).filter((entry) => !opts.cases.length || opts.cases.includes(entry.id));
   const jobs = cases.flatMap((entry) => Array.from({ length: opts.runs }, (_, run) => ({ entry, run })));
   const results = [];
   let next = 0;
@@ -80,6 +102,19 @@ async function main() {
     while (next < jobs.length) {
       const { entry, run } = jobs[next++];
       const started = Date.now();
+      if (opts.learn) {
+        const changes = await learnFrom({
+          call,
+          message: entry.message,
+          conversation: entry.conversation ?? [],
+          notes: corpus.learnNotes,
+          projects: corpus.projects,
+        });
+        const failures = gradeLearned(entry.expect, changes);
+        results.push({ id: entry.id, run, ms: Date.now() - started, failures, changes });
+        console.log(`${failures.length ? "FAIL" : "pass"}  ${entry.id}#${run + 1}  ${failures.join("; ")}`);
+        continue;
+      }
       const route = await routeTask({
         prompt: entry.message,
         projects: corpus.projects,
@@ -110,4 +145,4 @@ if (require.main === module)
     process.exit(1);
   });
 
-module.exports = { grade };
+module.exports = { grade, gradeLearned };

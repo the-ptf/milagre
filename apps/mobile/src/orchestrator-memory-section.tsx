@@ -5,7 +5,7 @@ import { confirm } from "./confirm-store";
 import { space } from "./design-tokens";
 import { MemoryNotes } from "./orchestrator-memory";
 import { Group, Row } from "./settings-list";
-import { ErrorNotice, useStyles } from "./ui";
+import { ErrorNotice, Toggle, useStyles } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
 
@@ -65,6 +65,13 @@ export function OrchestratorMemoryPage() {
   return (
     <View style={{ gap: space.section }}>
       {error || failed ? <ErrorNotice message={error || failed} /> : null}
+      <Group footer="Keeps the preferences and decisions you tell it, so you don't repeat them. Each one shows in the thread with Undo.">
+        <Toggle
+          title="Learn from the conversation"
+          selected={snapshot.settings.learnFromChat}
+          onPress={() => void store.saveSettings({ learnFromChat: !snapshot.settings.learnFromChat }).catch((failure: Error) => setFailed(failure.message))}
+        />
+      </Group>
       <MemorySection
         memory={snapshot.memory}
         busy={reading || isMemoryImporting(snapshot.memory)}
