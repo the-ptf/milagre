@@ -494,7 +494,7 @@ export type MilagreBridge = {
   saveOrchestratorSettings: (patch: Partial<OrchestratorSettings>) => Promise<OrchestratorSettings>;
   sendToOrchestrator: (
     prompt: string,
-    options?: { permissionMode?: PermissionMode; images?: { id: string; name: string; dataUrl: string }[] },
+    options?: { permissionMode?: PermissionMode; images?: { id: string; name: string; dataUrl: string }[]; replyTo?: string },
   ) => Promise<OrchestratorTask>;
   pickOrchestratorProject: (taskId: string, projectPath: string) => Promise<OrchestratorTask | null>;
   showOrchestratorTaskInSidebar: (taskId: string, shown: boolean) => Promise<OrchestratorTask | null>;

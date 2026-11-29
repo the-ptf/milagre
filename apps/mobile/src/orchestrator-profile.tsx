@@ -9,6 +9,7 @@ import { promptText } from "./text-prompt";
 import { useTheme } from "./theme";
 import { EmptyState, ErrorNotice, PageScroll, PillButton, useStyles } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useOrchestratorProjects } from "./use-orchestrator-lists";
 import { useRoutines } from "./use-routines";
 
@@ -19,8 +20,9 @@ export function OrchestratorProfile() {
   const styles = useStyles();
   const { colors } = useTheme();
   const session = useSession();
-  const { snapshot, error, store } = useOrchestrator(session.client);
-  const projects = useOrchestratorProjects(session.client);
+  const home = useOrchestratorClient();
+  const { snapshot, error, store } = useOrchestrator(home.client);
+  const projects = useOrchestratorProjects(home.client);
   const { routines } = useRoutines(session.client);
   const settings = snapshot?.settings;
   if (!settings || !store)
@@ -57,7 +59,7 @@ export function OrchestratorProfile() {
           <Row
             title="Computer"
             icon={LaptopIcon}
-            value={settings.useOtherComputers ? "Uses other computers" : session.hostName || "This computer"}
+            value={settings.useOtherComputers ? "Uses other computers" : home.hostName || "This computer"}
             onPress={() => router.push("/orchestrator-settings")}
           />
         </Group>

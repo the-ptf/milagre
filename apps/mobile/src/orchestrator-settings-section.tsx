@@ -19,6 +19,7 @@ import { useSession } from "./session";
 import { Group, Row } from "./settings-list";
 import { ErrorNotice, useStyles } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 
 /** The Orchestrator page's one Memory row, opening its own page. */
 function MemoryRow({ memory }: { memory: OrchestratorMemory }) {
@@ -29,14 +30,16 @@ function MemoryRow({ memory }: { memory: OrchestratorMemory }) {
   );
 }
 
-/** Settings › Church › Orchestrator: the connected computer's Orchestrator, everything below the first row dimmed while it's off. */
+/** Settings › Church › Orchestrator: the home computer's Orchestrator, everything below the first row dimmed while it's off. */
 export function OrchestratorSettingsPage() {
   const styles = useStyles();
   const session = useSession();
-  const { snapshot, error, unavailable, store } = useOrchestrator(session.client);
-  const projects = useOrchestratorProjects(session.client);
-  const computers = useOrchestratorComputers(session.client);
-  if (!session.client) return <Text style={styles.muted}>Connect to a computer to change the Orchestrator.</Text>;
+  const home = useOrchestratorClient();
+  const { client } = home;
+  const { snapshot, error, unavailable, store } = useOrchestrator(client);
+  const projects = useOrchestratorProjects(client);
+  const computers = useOrchestratorComputers(client);
+  if (!client) return <Text style={styles.muted}>Connect to a computer to change the Orchestrator.</Text>;
   if (unavailable) return <Text style={styles.muted}>Update Milagre on your computer to use the Orchestrator.</Text>;
   if (!snapshot || !store) return error ? <ErrorNotice message={error} /> : null;
   const settings = snapshot.settings;
@@ -78,10 +81,10 @@ export function OrchestratorSettingsPage() {
       <View pointerEvents={settings.enabled ? "auto" : "none"} style={[{ gap: space.section }, dimmed(settings.enabled)]}>
         <MemoryRow memory={snapshot.memory} />
         <ProjectsSection
-          client={session.client}
+          client={client}
           settings={settings}
           projects={
-            projects ?? session.recent.map((project) => ({ path: project.path, name: project.name ?? "", included: true, hints: null, defaultHints: null }))
+            projects ?? home.recent.map((project) => ({ path: project.path, name: project.name ?? "", included: true, hints: null, defaultHints: null }))
           }
           save={save}
         />

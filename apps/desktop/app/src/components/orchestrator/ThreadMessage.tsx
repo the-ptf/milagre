@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { Alert02Icon, GitMergeIcon, GitPullRequestIcon, Image01Icon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { startCountdown } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { modelName } from "../../lib/orchestrator-names";
+import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
@@ -143,6 +144,53 @@ function EventLine({ message, card, env }: { message: OrchestratorMessage; card:
   return <p className="max-w-full self-center text-center text-12 text-ink-3">{message.text}</p>;
 }
 
+const RING = "ring-2 ring-accent";
+
+/** A bubble with its Reply button beside it, shown on hover and when focused. */
+function Replyable({ end = false, onReply, children }: { end?: boolean; onReply: () => void; children: ReactNode }) {
+  const button = (
+    <IconButton
+      label="Reply"
+      icon={ArrowTurnBackwardIcon}
+      size={24}
+      onClick={onReply}
+      className="shrink-0 opacity-0 transition-opacity group-hover/reply:opacity-100 focus-visible:opacity-100"
+    />
+  );
+  return (
+    <div className={`group/reply flex max-w-full items-center gap-1 ${end ? "justify-end" : "justify-start"}`}>
+      {end && button}
+      {children}
+      {!end && button}
+    </div>
+  );
+}
+
+function Quote({
+  quote,
+  quoted,
+  color,
+  onJump,
+}: {
+  quote: { id: string; text: string };
+  quoted: OrchestratorMessage | undefined;
+  color: string;
+  onJump: (id: string) => void;
+}) {
+  return (
+    <button
+      type="button"
+      data-thread-quote={quote.id}
+      disabled={!quoted}
+      onClick={() => onJump(quote.id)}
+      className="mb-1.5 flex w-full items-stretch gap-2 text-left text-12 leading-5 text-ink-3 not-disabled:hover:text-ink-2"
+    >
+      <span aria-hidden className="w-0.5 shrink-0 rounded-full" style={{ background: quoted?.role === "bot" ? color : "var(--ink-3)" }} />
+      <span className="min-w-0 flex-1 truncate">{quote.text}</span>
+    </button>
+  );
+}
+
 export function ThreadMessage({
   message,
   card,
@@ -151,6 +199,10 @@ export function ThreadMessage({
   spaced,
   fresh,
   onOpen,
+  onReply,
+  quoted,
+  onJump,
+  flashed,
 }: {
   message: OrchestratorMessage;
   card: TaskCard | undefined;
@@ -159,7 +211,13 @@ export function ThreadMessage({
   spaced: boolean;
   fresh: boolean;
   onOpen: (key: string) => void;
+  onReply: (message: OrchestratorMessage) => void;
+  quoted: OrchestratorMessage | undefined;
+  onJump: (id: string) => void;
+  flashed: boolean;
 }) {
+  const ring = flashed ? RING : "";
+  const quote = message.replyTo && <Quote quote={message.replyTo} quoted={quoted} color={color} onJump={onJump} />;
   const style = fresh ? { animation: ENTER } : undefined;
   const gap = spaced ? "mt-3" : "";
   if (message.role === "event")
@@ -170,28 +228,39 @@ export function ThreadMessage({
     );
   if (message.role === "user")
     return (
-      <div
-        data-thread-message={message.id}
-        className={`${gap} max-w-[70%] self-end px-4 py-2.5 text-ink ${CHAT_TEXT}`}
-        style={{ ...BUBBLE, background: userBubbleColor(color), ...style }}
-      >
-        {message.text}
-        {message.images > 0 && (
-          <span className="mt-1 flex items-center gap-1 text-12 text-ink-2">
-            <Icon icon={Image01Icon} size={12} />
-            {message.images === 1 ? "1 image" : `${message.images} images`}
-          </span>
-        )}
+      <div data-thread-message={message.id} className={`flex flex-col ${gap}`} style={style}>
+        <Replyable end onReply={() => onReply(message)}>
+          <div
+            className={`max-w-[70%] min-w-0 px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`}
+            style={{ ...BUBBLE, background: userBubbleColor(color) }}
+          >
+            {quote}
+            {message.text}
+            {message.images > 0 && (
+              <span className="mt-1 flex items-center gap-1 text-12 text-ink-2">
+                <Icon icon={Image01Icon} size={12} />
+                {message.images === 1 ? "1 image" : `${message.images} images`}
+              </span>
+            )}
+          </div>
+        </Replyable>
       </div>
     );
   return (
     <div data-thread-message={message.id} className={`flex flex-col gap-1.5 ${gap}`} style={style}>
       {message.text && (
-        <div className={`max-w-[78%] self-start bg-surface px-4 py-2.5 text-ink ${CHAT_TEXT}`} style={BUBBLE}>
-          {message.text}
-        </div>
+        <Replyable onReply={() => onReply(message)}>
+          <div className={`max-w-[78%] min-w-0 bg-surface px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`} style={BUBBLE}>
+            {quote}
+            {message.text}
+          </div>
+        </Replyable>
       )}
-      {message.kind === "brief" && message.brief && <BriefCard brief={message.brief} card={card} env={env} />}
+      {message.kind === "brief" && message.brief && (
+        <Replyable onReply={() => onReply(message)}>
+          <BriefCard brief={message.brief} card={card} env={env} className={`transition-shadow ${ring}`} />
+        </Replyable>
+      )}
       {card && (message.kind !== "brief" || card.task.state === "started") && <TaskRow card={card} env={env} onOpen={onOpen} />}
     </div>
   );

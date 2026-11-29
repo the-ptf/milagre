@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { pendingMessage, threadRows } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
@@ -40,12 +40,14 @@ export function OrchestratorThread({
   env,
   color,
   onOpen,
+  onReply,
 }: {
   messages: readonly OrchestratorMessage[];
   cards: readonly TaskCard[];
   env: CardEnv;
   color: string;
   onOpen: (key: string) => void;
+  onReply: (message: OrchestratorMessage) => void;
 }) {
   const scale = useMotionScale();
   const [initial] = useState(() => new Set(messages.map((message) => message.id)));
@@ -57,6 +59,22 @@ export function OrchestratorThread({
   const cheers = useCheers(cards, last?.id ?? null);
   const placing = cards.find((card) => card.task.state === "routing");
   const since = pendingMessage(messages)?.at ?? placing?.task.createdAt ?? null;
+  const [flashed, setFlashed] = useState<string | null>(null);
+  const byId = new Map(messages.map((message) => [message.id, message]));
+  const jump = useCallback(
+    (id: string) => {
+      const node = scroller.current?.querySelector(`[data-thread-message="${CSS.escape(id)}"]`);
+      if (!node) return;
+      node.scrollIntoView({ block: "center", behavior: scale > 0 ? "smooth" : "auto" });
+      setFlashed(id);
+    },
+    [scale],
+  );
+  useEffect(() => {
+    if (!flashed) return;
+    const timer = window.setTimeout(() => setFlashed(null), 1200);
+    return () => window.clearTimeout(timer);
+  }, [flashed]);
   const cheersAfter = (id: string | null) =>
     cheers.filter((cheer) => cheer.after === id).map((cheer) => <CheerLine key={cheer.id} text={cheer.text} color={color} />);
 
@@ -96,6 +114,10 @@ export function OrchestratorThread({
               spaced={before?.type === "message" && before.message.role !== message.role}
               fresh={scale > 0 && !initial.has(message.id)}
               onOpen={onOpen}
+              onReply={onReply}
+              quoted={message.replyTo ? byId.get(message.replyTo.id) : undefined}
+              onJump={jump}
+              flashed={flashed === message.id}
             />,
             ...cheersAfter(message.id),
           ];

@@ -47,7 +47,7 @@ function BriefActions({ card, now }: { card: TaskCard | undefined; now: number }
 }
 
 /** What the Orchestrator will send for a task: its title and route, the summary, what it assumed and the full prompt. */
-export function BriefCard({ brief, card, env }: { brief: OrchestratorBrief; card: TaskCard | undefined; env: CardEnv }) {
+export function BriefCard({ brief, card, env, className = "" }: { brief: OrchestratorBrief; card: TaskCard | undefined; env: CardEnv; className?: string }) {
   const [full, setFull] = useState(false);
   const task = card?.task;
   const title = brief.title ?? task?.title ?? "";
@@ -56,7 +56,7 @@ export function BriefCard({ brief, card, env }: { brief: OrchestratorBrief; card
     : "";
   const asking = task?.state === "needs-answer" && task.question;
   return (
-    <div data-thread-brief className="w-[560px] max-w-[85%] self-start bg-surface px-4 py-3" style={BUBBLE}>
+    <div data-thread-brief className={`w-[560px] max-w-[85%] bg-surface px-4 py-3 ${className}`} style={BUBBLE}>
       {title && (
         <div className="mb-2 flex items-center gap-2.5">
           <ProjectIcon path={task?.projectPath ?? null} name={task ? env.projectName(task.projectPath) : title} size={20} />

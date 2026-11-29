@@ -4,10 +4,10 @@ import { isMemoryImporting, type OrchestratorMemory, type OrchestratorMemoryNote
 import { confirm } from "./confirm-store";
 import { space } from "./design-tokens";
 import { MemoryNotes } from "./orchestrator-memory";
-import { useSession } from "./session";
 import { Group, Row } from "./settings-list";
 import { ErrorNotice, useStyles } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 
 export function memorySummary(memory: OrchestratorMemory) {
   if (!memory.importedAt) return "Nothing read yet";
@@ -52,14 +52,14 @@ async function forgetEverything(onForget: () => void) {
   if (await confirm("Forget everything?", "The Orchestrator drops every note and what it learned from your corrections.", "Forget")) onForget();
 }
 
-/** Settings › Church › Orchestrator › Memory: what the connected computer's Orchestrator knows about you. */
+/** Settings › Church › Orchestrator › Memory: what the home computer's Orchestrator knows about you. */
 export function OrchestratorMemoryPage() {
   const styles = useStyles();
-  const session = useSession();
-  const { snapshot, error, store } = useOrchestrator(session.client);
+  const { client } = useOrchestratorClient();
+  const { snapshot, error, store } = useOrchestrator(client);
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState("");
-  if (!session.client) return <Text style={styles.muted}>Connect to a computer to change the Orchestrator.</Text>;
+  if (!client) return <Text style={styles.muted}>Connect to a computer to change the Orchestrator.</Text>;
   if (!snapshot || !store) return error ? <ErrorNotice message={error} /> : null;
   const run = (method: string) => store.act(method, []).catch((failure: Error) => setFailed(failure.message || "That didn't work. Try again."));
   return (

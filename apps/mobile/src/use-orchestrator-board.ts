@@ -36,26 +36,28 @@ function useNow(every: number) {
   return now;
 }
 
-/** The connected computer's tasks joined to their Chats, runs and PRs, as board cards. */
-export function useOrchestratorBoard(tasks: readonly OrchestratorTask[]) {
+/** The Orchestrator's tasks joined to their Chats, runs and PRs, as board cards. `homeHostId` is the computer the
+ * Orchestrator runs on, which may not be the open Chat's. */
+export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHostId: string | null) {
   const session = useSession();
   const snapshot = useListSnapshot();
   const views = useComputerViews();
-  const hostId = session.client?.url;
+  const sessionHost = session.client?.url;
+  const home = homeHostId ?? sessionHost;
   const { cachedProject } = session;
   const now = useNow(30000);
   const joined = useMemo(
     () =>
       tasks.map((task) => {
         const path = task.projectPath;
-        const at = taskHost(task, hostId, views);
+        const at = taskHost(task, home, views);
         const view = views.find((entry) => entry.hostId === at);
-        const here = at === hostId;
+        const open = at === sessionHost;
         const copy =
-          !path || !at ? undefined : here && snapshot?.project.path === path ? snapshot : (view?.copies.get(path) ?? (here ? cachedProject(path) : undefined));
+          !path || !at ? undefined : open && snapshot?.project.path === path ? snapshot : (view?.copies.get(path) ?? (open ? cachedProject(path) : undefined));
         return { ...join(task, copy), at };
       }),
-    [tasks, snapshot, views, hostId, cachedProject],
+    [tasks, snapshot, views, home, sessionHost, cachedProject],
   );
   const missing = joined
     .filter((entry) => entry.task.state === "started" && !entry.chat && entry.task.projectPath && entry.at)
@@ -80,13 +82,13 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[]) {
     }
     return [...byHost].map(([at, paths]) => ({
       hostId: at,
-      client: at === hostId ? session.client : allComputers.clientFor(at),
+      client: at === sessionHost ? session.client : allComputers.clientFor(at),
       targets: [...paths].map(([path, refs]) => ({ path, refs: [...refs] })),
     }));
-  }, [joined, hostId, session.client]);
+  }, [joined, sessionHost, session.client]);
   const status = useComputerChatPullRequests(targets);
   const hosts = [...new Set(joined.flatMap((entry) => (entry.chat?.chat.done_at && entry.at ? [entry.at] : [])))].sort();
-  const doneHours = useDoneRetention(hosts, (at) => (at === hostId ? session.client : allComputers.clientFor(at)), hosts.length > 0);
+  const doneHours = useDoneRetention(hosts, (at) => (at === sessionHost ? session.client : allComputers.clientFor(at)), hosts.length > 0);
   const items = useMemo<BoardItem[]>(
     () =>
       joined.map((entry) => {

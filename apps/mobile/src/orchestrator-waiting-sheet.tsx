@@ -27,6 +27,7 @@ import { useSession, type Session } from "./session";
 import { useTheme } from "./theme";
 import { CircleButton, ErrorNotice, IconButton, PillButton, SheetHeader, useSheetBottomInset } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient, type OrchestratorHost } from "./use-orchestrator-client";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
 
@@ -79,11 +80,12 @@ export function projectQuestion(item: BoardItem, projects: Projects): QuestionRe
   };
 }
 
-export function taskClient(task: OrchestratorTask, session: Session) {
+/** The client of the computer a task's Chat runs on; `home` is the Orchestrator's computer. */
+export function taskClient(task: OrchestratorTask, session: Session, home: OrchestratorHost) {
   const here = session.client?.url;
-  const at = taskHost(task, here, allComputers.views());
+  const at = taskHost(task, home.hostId ?? here, allComputers.views());
   if (!at) throw new Error(`Pair ${task.computer ?? "that computer"} with this phone to answer it.`);
-  const client = at === here ? session.client : allComputers.clientFor(at);
+  const client = at === here ? session.client : at === home.hostId ? home.client : allComputers.clientFor(at);
   if (!client) throw new Error("Reconnect to answer it.");
   return client;
 }
@@ -91,9 +93,10 @@ export function taskClient(task: OrchestratorTask, session: Session) {
 function Body({ item, projects, store, busy, act }: { item: BoardItem; projects: Projects; store: OrchestratorStore; busy: boolean; act: Act }) {
   const { colors } = useTheme();
   const session = useSession();
+  const home = useOrchestratorClient();
   const { task, ask } = item;
   const chatId = taskChatKey(task);
-  const field = session.client ? { client: session.client, projectPath: task.projectPath ?? "", provider: task.provider ?? undefined } : null;
+  const field = home.client ? { client: home.client, projectPath: task.projectPath ?? "", provider: task.provider ?? undefined } : null;
   if (item.kind === "needs-project" && field)
     return (
       <ComposerQuestion
@@ -155,7 +158,7 @@ function Body({ item, projects, store, busy, act }: { item: BoardItem; projects:
         field={field}
         submit={(answers, summary, images) =>
           act(async () => {
-            const client = taskClient(task, session);
+            const client = taskClient(task, session, home);
             const uploaded = answers ? await prepareAnswerImages(client, task.projectPath ?? "", images) : undefined;
             return client.call("agent:answer-question", [
               { chatId, requestId: ask.request.requestId, answers, summary, ...(uploaded ? { images: uploaded } : {}) },
@@ -169,7 +172,9 @@ function Body({ item, projects, store, busy, act }: { item: BoardItem; projects:
       <Approval
         approval={ask.request}
         busy={busy}
-        respond={(decision) => act(() => taskClient(task, session).call("agent:respond-permission", [{ chatId, requestId: ask.request.requestId, decision }]))}
+        respond={(decision) =>
+          act(() => taskClient(task, session, home).call("agent:respond-permission", [{ chatId, requestId: ask.request.requestId, decision }]))
+        }
       />
     );
   return <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>{item.detail}</Text>;
@@ -179,10 +184,11 @@ function Body({ item, projects, store, busy, act }: { item: BoardItem; projects:
 export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string | null }) {
   const { colors } = useTheme();
   const session = useSession();
+  const home = useOrchestratorClient();
   const bottom = useSheetBottomInset();
-  const { snapshot, store } = useOrchestrator(session.client);
-  const listed = useOrchestratorProjects(session.client);
-  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS);
+  const { snapshot, store } = useOrchestrator(home.client);
+  const listed = useOrchestratorProjects(home.client);
+  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
   const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set());
   const [focus, setFocus] = useState<string | null>(focusId);
   const [busy, setBusy] = useState(false);
@@ -225,7 +231,7 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
       }
     })();
   };
-  const projects = routableProjects(listed, session.recent);
+  const projects = routableProjects(listed, home.recent);
   const title = !item ? (snapshot?.settings.name ?? "Orchestrator") : shown.length === 1 ? "Needs you" : `${shown.length} waiting`;
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom }}>
@@ -259,7 +265,7 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
                 size="small"
                 variant="plain"
                 icon={ArrowUpRight01Icon}
-                onPress={() => void openTaskChat(item.task, session, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
+                onPress={() => void openTaskChat(item.task, session, home.hostId, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
               />
             )}
           </View>

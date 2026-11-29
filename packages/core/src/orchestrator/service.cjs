@@ -316,8 +316,13 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
       if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
       const words = prompt.trim() || IMAGES_ONLY_PROMPT;
+      const quoted = typeof options?.replyTo === "string" ? store.read().messages.find((message) => message.id === options.replyTo) : null;
+      const replyTo = quoted ? { id: quoted.id, text: quoted.text.slice(0, 200) } : null;
+      const target = quoted?.taskId ? store.task(quoted.taskId) : null;
+      if (target && !images.length && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
+        return flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo);
       const taskId = addTask(words, taskPermissionMode(settings().permissionMode, options?.permissionMode), images, settings().outcome, words);
-      const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true });
+      const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo });
       void routeAndStart(taskId, message?.id ?? null);
       return store.task(taskId);
     },

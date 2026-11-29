@@ -1,0 +1,25 @@
+/** What the phone knows about one computer's Orchestrator: true or false once read, undefined before. */
+export type OrchestratorReading = boolean | undefined;
+
+/**
+ * The computer whose Orchestrator the phone shows, whatever Chat is open. The first computer that reads as on becomes
+ * the home and stays it; it moves only when the phone can no longer reach the home, or the home reads as off while the
+ * open Chat's computer reads as on.
+ */
+export function chooseOrchestratorHome({
+  saved,
+  current,
+  reachable,
+  enabled,
+}: {
+  saved: string | null;
+  current: string | null;
+  reachable: (hostId: string) => boolean;
+  enabled: (hostId: string) => OrchestratorReading;
+}): string | null {
+  const currentOn = current !== null && enabled(current) === true;
+  if (saved === null) return currentOn ? current : null;
+  if (saved === current) return saved;
+  if (!reachable(saved)) return currentOn ? current : saved;
+  return enabled(saved) === false && currentOn ? current : saved;
+}

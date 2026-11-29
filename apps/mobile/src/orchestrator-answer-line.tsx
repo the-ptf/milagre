@@ -4,9 +4,9 @@ import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import { lineHeight, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { Mascot } from "./mascot";
-import { useSession } from "./session";
 import { fonts, useTheme } from "./theme";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 
 function Summary({ text, lines }: { text: string; lines?: number }) {
   const { colors } = useTheme();
@@ -28,7 +28,7 @@ function Summary({ text, lines }: { text: string; lines?: number }) {
 /** What autopilot answered in a task Chat, after the Pebble: one line, or a count that opens the list when it answered several in a row. */
 export function OrchestratorAnswerLine({ summaries }: { summaries: readonly string[] }) {
   const { colors } = useTheme();
-  const name = useOrchestrator(useSession().client).snapshot?.settings.name ?? "Orchestrator";
+  const name = useOrchestrator(useOrchestratorClient().client).snapshot?.settings.name ?? "Orchestrator";
   const [open, setOpen] = useState(false);
   const row = { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.xs } as const;
   if (summaries.length < 2)

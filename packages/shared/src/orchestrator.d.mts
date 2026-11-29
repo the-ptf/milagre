@@ -109,6 +109,8 @@ export interface OrchestratorMessage {
   /** A sent message the Orchestrator hasn't replied to yet. */
   pending: boolean;
   brief: OrchestratorBrief | null;
+  /** The message this one replies to (swiped on the phone, Reply on desktop), with its first 200 characters. */
+  replyTo: { id: string; text: string } | null;
 }
 
 export interface OrchestratorMemoryNote {

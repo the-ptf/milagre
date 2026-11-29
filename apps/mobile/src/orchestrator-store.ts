@@ -42,13 +42,21 @@ const confirmedSnapshot = (value: OrchestratorSnapshot): OrchestratorSnapshot =>
   messages: Array.isArray(value.messages) ? value.messages : [],
 });
 
-function outgoing(id: number, text: string, images: number): OrchestratorMessage {
-  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null };
+type ReplyTarget = { id: string; text: string };
+export type SendOptions = {
+  permissionMode?: "ask" | "auto" | "full";
+  images?: { id: string; name: string; dataUrl: string }[];
+  replyTo?: ReplyTarget;
+};
+
+function outgoing(id: number, text: string, images: number, replyTo: ReplyTarget | null): OrchestratorMessage {
+  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null, replyTo };
 }
 
-export function createOrchestratorStore(client: OrchestratorClient, appState: AppStateLike) {
-  let state = EMPTY;
-  let confirmed: OrchestratorSnapshot | null = null;
+/** `seed` is what another connection to the same computer last read, shown until this one reads its own. */
+export function createOrchestratorStore(client: OrchestratorClient, appState: AppStateLike, seed: OrchestratorSnapshot | null = null) {
+  let state: OrchestratorState = seed ? { ...EMPTY, snapshot: seed, loading: false } : EMPTY;
+  let confirmed: OrchestratorSnapshot | null = seed;
   let patches: { patch: SettingsPatch }[] = [];
   let sent: Sent[] = [];
   let reads = 0;
@@ -194,13 +202,14 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
         throw failure;
       }
     },
-    async send(prompt: string, options: { permissionMode?: "ask" | "auto" | "full"; images?: { id: string; name: string; dataUrl: string }[] } = {}) {
-      const entry: Sent = { task: null, message: outgoing(++sends, prompt, options.images?.length ?? 0), after: Infinity };
+    async send(prompt: string, { replyTo, ...options }: SendOptions = {}) {
+      const quoted = replyTo ? { id: replyTo.id, text: replyTo.text.slice(0, 200) } : null;
+      const entry: Sent = { task: null, message: outgoing(++sends, prompt, options.images?.length ?? 0, quoted), after: Infinity };
       sent = [...sent, entry];
       emit();
       writes++;
       try {
-        const task = await client.call<OrchestratorTask>("orchestrator:send", [prompt, options]);
+        const task = await client.call<OrchestratorTask>("orchestrator:send", [prompt, quoted ? { ...options, replyTo: quoted.id } : options]);
         sent = sent.map((item) => (item === entry ? { ...item, task: task?.id ? task : null, after: reads } : item));
         emit();
         return task;
