@@ -34,6 +34,9 @@ function task(id: string, patch: Partial<OrchestratorTask> = {}): OrchestratorTa
     effort: "high",
     accountId: null,
     reason: { project: null, role: null, account: null, computer: null },
+    request: null,
+    question: null,
+    startAt: null,
     state: "started",
     error: null,
     createdAt: NOW,
@@ -68,6 +71,25 @@ test("tasks still routing, without a Project or failed get their own cards befor
     ],
   );
   assert.equal(cards[2]!.detail, "No role has a model");
+});
+
+test("a briefed task counting down to its start runs like one being placed and says when it starts", () => {
+  const [card] = boardCards([task("t1", { state: "waiting", startAt: NOW + 7_400, sessionId: null })], {}, {}, NOW);
+  assert.deepEqual([card!.kind, card!.column, card!.key, card!.detail], ["deciding", "running", null, "Starts in 8 s"]);
+  assert.deepEqual(boardCounts([card!]), { running: 1, needs: 0 });
+});
+
+test("a task the Orchestrator asks about before starting waits in Needs you with its question", () => {
+  const question = { text: "Should it follow the phone's setting?", options: [{ label: "Yes", description: "System, Light and Dark" }] };
+  const [asking, unasked] = boardCards(
+    [task("t1", { state: "needs-answer", question, sessionId: null }), task("t2", { state: "needs-answer", sessionId: null, createdAt: NOW - 1 })],
+    {},
+    {},
+    NOW,
+  );
+  assert.deepEqual([asking!.kind, asking!.column, asking!.detail], ["answer", "needs", "Should it follow the phone's setting?"]);
+  assert.equal(unasked!.detail, "It has a question for you");
+  assert.deepEqual(boardCounts([asking!, unasked!]), { running: 0, needs: 2 });
 });
 
 test("a started task's column follows its Chat: running, waiting on the user, a PR, Done", () => {

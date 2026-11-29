@@ -1,21 +1,48 @@
-import { useEffect, useRef, useState } from "react";
-import { KanbanIcon } from "@hugeicons/core-free-icons";
-import type { OrchestratorTask } from "@milagre/shared/orchestrator";
-import { followTask, followedTask, requestTaskOpen, saveOrchestratorSettings, useOrchestratorNav } from "../../lib/orchestrator-store";
-import { gazeToward } from "../../lib/orchestrator-board";
+import { useEffect, useState, type ReactNode } from "react";
+import { BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
+import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
+import { followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
+import { preferenceStorage as localStorage } from "../../lib/preference-storage.ts";
+import { undoHistory } from "../../lib/undo-history";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
-import { useMotionScale } from "../../lib/ease";
 import { useControlsClearance } from "../../lib/window-chrome";
 import { IconButton } from "../primitives/Button";
+import { chipClass } from "../primitives/Chip";
 import { EmptyState } from "../primitives/EmptyState";
+import { Segmented } from "../primitives/Segmented";
+import { useAnswerQueue } from "./answer-queue";
 import { FirstRunTour } from "./FirstRunTour";
-import { Mascot, type Look, type MascotMood } from "./Mascot";
+import { Mascot } from "./Mascot";
 import { OrchestratorBoard } from "./OrchestratorBoard";
-import { OrchestratorBox } from "./OrchestratorBox";
+import { OrchestratorComposer } from "./OrchestratorComposer";
+import { OrchestratorSidePanel } from "./OrchestratorSidePanel";
 import { OrchestratorTaskList } from "./OrchestratorTaskList";
-import { SendFlight, type Flight } from "./SendFlight";
+import { OrchestratorThread } from "./OrchestratorThread";
 
-const WATCHING_CARD: Look = { x: -0.35, y: 1 };
+const SIDE_PANEL_KEY = "milagre.orchestrator.sidePanel";
+const SUGGESTIONS = ["What's running?", "Review today's PRs", "Pause everything tonight"];
+
+type View = "chat" | "board";
+
+function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) => void) {
+  const { pendingOpen, boxFocus } = useOrchestratorNav();
+  const following = followedTask();
+  const followedKey = cards.find((card) => card.task.id === following?.taskId && card.key && card.key !== following.leaving)?.key ?? null;
+  useEffect(() => {
+    if (!followedKey) return;
+    followTask(null);
+    requestTaskOpen(followedKey);
+  }, [followedKey]);
+  useEffect(() => {
+    if (!pendingOpen) return;
+    const timer = window.setTimeout(() => {
+      requestTaskOpen(null);
+      onOpenTask(pendingOpen);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [pendingOpen, onOpenTask]);
+  return boxFocus;
+}
 
 export function OrchestratorPage({
   pane,
@@ -27,38 +54,13 @@ export function OrchestratorPage({
   onBack: () => void;
 }) {
   const { orchestrator, cards, env, names } = useOrchestratorBoard();
-  const { settings } = orchestrator;
-  const { pendingOpen, boxFocus } = useOrchestratorNav();
-  const scale = useMotionScale();
-  const home = useRef<HTMLSpanElement>(null);
-  const [typingLook, setTypingLook] = useState<Look>(null);
-  const [flight, setFlight] = useState<(Flight & { landed: boolean }) | null>(null);
-  const [mood, setMood] = useState<MascotMood>("idle");
-  const empty = cards.length === 0 && !flight;
-  const collapsed = settings.boardHidden || empty;
-
-  const following = followedTask();
-  const followedKey = cards.find((card) => card.task.id === following?.taskId && card.key && card.key !== following.leaving)?.key ?? null;
-  useEffect(() => {
-    if (!followedKey) return;
-    followTask(null);
-    requestTaskOpen(followedKey);
-  }, [followedKey]);
-
-  useEffect(() => {
-    if (!pendingOpen) return;
-    const timer = window.setTimeout(() => {
-      requestTaskOpen(null);
-      onOpenTask(pendingOpen);
-    }, 0);
-    return () => window.clearTimeout(timer);
-  }, [pendingOpen, onOpenTask]);
-
-  useEffect(() => {
-    if (mood !== "happy" || flight) return;
-    const timer = window.setTimeout(() => setMood("idle"), 900 * scale);
-    return () => window.clearTimeout(timer);
-  }, [mood, flight, scale]);
+  const { settings, messages } = orchestrator;
+  const boxFocus = useOpenRequests(cards, onOpenTask);
+  const queue = useAnswerQueue(cardsIn(cards, "needs"));
+  const [view, setView] = useState<View>("chat");
+  const [side, setSide] = useState(() => localStorage.getItem(SIDE_PANEL_KEY) !== "0");
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  const waitingIds = queue.shown.map((card) => card.task.id).join(",");
 
   if (!settings.enabled)
     return (
@@ -83,49 +85,104 @@ export function OrchestratorPage({
       />
     );
 
-  const sent = (task: OrchestratorTask, from: DOMRect) => {
-    const bot = home.current?.getBoundingClientRect();
-    if (!bot || scale === 0) return;
-    setMood("happy");
-    setFlight({ id: task.id, text: task.prompt, from, bot, landed: false });
+  const board = !settings.boardHidden && view === "board";
+  const toggleSide = () => {
+    localStorage.setItem(SIDE_PANEL_KEY, side ? "0" : "1");
+    setSide(!side);
   };
-  const deciding = cards.some((card) => card.kind === "deciding" && card.task.id !== flight?.id);
-  const look = deciding && !typingLook ? WATCHING_CARD : typingLook;
+  const composer = (empty: boolean) => (
+    <OrchestratorComposer
+      name={settings.name}
+      queue={queue}
+      env={env}
+      size={empty ? "large" : "compact"}
+      autoFocus
+      focusSignal={boxFocus}
+      hidden={hiddenFor === waitingIds}
+      onHide={() => setHiddenFor(waitingIds)}
+      onOpen={onOpenTask}
+    />
+  );
   return (
     <div data-orchestrator-page className="relative flex min-h-0 flex-1 flex-col">
-      <OrchestratorHeader name={settings.name} projects={names.projects.length} empty={empty} collapsed={collapsed} />
-      <div className={`flex flex-col items-center gap-3.5 px-6 ${collapsed ? "flex-1 justify-center pb-24" : "pt-5 pb-4"}`}>
-        <div className="flex w-full max-w-[720px] items-center gap-3">
-          <span ref={home} className="flex" style={{ opacity: flight ? 0 : 1 }}>
-            <Mascot size={44} color={settings.mascotColor} mood={mood} look={look} followPointer />
-          </span>
-          <h2 className="text-22 font-semibold tracking-[-0.02em] text-ink">What should we work on?</h2>
+      <OrchestratorHeader
+        name={settings.name}
+        projects={names.projects.length}
+        view={settings.boardHidden ? null : view}
+        onView={setView}
+        side={board ? null : side}
+        onSide={toggleSide}
+      />
+      {board ? (
+        <OrchestratorBoard cards={cards} env={env} hiddenTask={null} onOpen={onOpenTask} />
+      ) : (
+        <div className="flex min-h-0 flex-1">
+          <div className="flex min-w-0 flex-1 flex-col">
+            {messages.length === 0 ? (
+              <EmptyThread color={settings.mascotColor}>{composer(true)}</EmptyThread>
+            ) : (
+              <>
+                <OrchestratorThread messages={messages} cards={cards} env={env} color={settings.mascotColor} onOpen={onOpenTask} />
+                <div className="shrink-0 px-8 pb-4">
+                  <div className="mx-auto w-full max-w-[680px]">{composer(false)}</div>
+                </div>
+              </>
+            )}
+          </div>
+          {side && (
+            <OrchestratorSidePanel
+              cards={cards}
+              env={env}
+              onOpen={onOpenTask}
+              onPick={(card) => {
+                queue.focusOn(card.task.id);
+                setHiddenFor(null);
+              }}
+            />
+          )}
         </div>
-        <div className="w-full max-w-[720px]">
-          <OrchestratorBox
-            size="large"
-            onSent={sent}
-            onCaret={(caret) => setTypingLook(caret && home.current ? gazeToward(home.current.getBoundingClientRect(), caret) : null)}
-            focusSignal={boxFocus}
-            autoFocus
-          />
-        </div>
-      </div>
-      {!collapsed && <OrchestratorBoard cards={cards} env={env} hiddenTask={flight && !flight.landed ? flight.id : null} onOpen={onOpenTask} />}
-      {flight && (
-        <SendFlight
-          key={flight.id}
-          flight={flight}
-          color={settings.mascotColor}
-          onLand={() => setFlight((current) => (current ? { ...current, landed: true } : current))}
-          onDone={() => setFlight(null)}
-        />
       )}
     </div>
   );
 }
 
-function OrchestratorHeader({ name, projects, empty, collapsed }: { name: string; projects: number; empty: boolean; collapsed: boolean }) {
+function EmptyThread({ color, children }: { color: string; children: ReactNode }) {
+  return (
+    <div data-orchestrator-empty className="flex flex-1 flex-col items-center justify-center gap-4 px-8 pb-24">
+      <Mascot size={72} color={color} followPointer />
+      <h2 className="text-22 font-semibold tracking-[-0.02em] text-ink">What should we work on?</h2>
+      <div className="w-full max-w-[680px]">{children}</div>
+      <div className="flex flex-wrap justify-center gap-1.5">
+        {SUGGESTIONS.map((suggestion) => (
+          <button
+            key={suggestion}
+            type="button"
+            className={chipClass({ variant: "filter" })}
+            onClick={() => void sendOrchestratorTask(suggestion).catch((error: Error) => undoHistory.notify(error.message))}
+          >
+            {suggestion}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function OrchestratorHeader({
+  name,
+  projects,
+  view,
+  onView,
+  side,
+  onSide,
+}: {
+  name: string;
+  projects: number;
+  view: View | null;
+  onView: (view: View) => void;
+  side: boolean | null;
+  onSide: () => void;
+}) {
   const { bar, inset } = useControlsClearance<HTMLDivElement>(true);
   return (
     <div
@@ -138,15 +195,27 @@ function OrchestratorHeader({ name, projects, empty, collapsed }: { name: string
         {projects} {projects === 1 ? "Project" : "Projects"}
       </span>
       <span className="flex-1" />
-      {!empty && (
+      {view && (
+        <Segmented<View>
+          label="View"
+          className="no-drag z-[60]"
+          value={view}
+          options={[
+            { value: "chat", label: "Chat", icon: BubbleChatIcon },
+            { value: "board", label: "Board", icon: KanbanIcon },
+          ]}
+          onChange={onView}
+        />
+      )}
+      {side !== null && (
         <IconButton
           size={32}
-          label={collapsed ? "Show the board" : "Hide the board"}
-          icon={KanbanIcon}
+          label={side ? "Hide the side panel" : "Show the side panel"}
+          icon={side ? PanelRightCloseIcon : PanelRightOpenIcon}
           side="bottom"
-          aria-pressed={!collapsed}
+          aria-pressed={side}
           className="no-drag z-[60]"
-          onClick={() => void saveOrchestratorSettings({ boardHidden: !collapsed })}
+          onClick={onSide}
         />
       )}
     </div>

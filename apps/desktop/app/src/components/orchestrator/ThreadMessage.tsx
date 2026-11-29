@@ -1,0 +1,198 @@
+import type { ReactNode } from "react";
+import { Alert02Icon, GitMergeIcon, GitPullRequestIcon, Image01Icon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
+import { startCountdown } from "@milagre/shared/orchestrator-thread";
+import { providerName } from "@milagre/shared/providers";
+import type { TaskCard } from "../../lib/orchestrator-board";
+import { modelName } from "../../lib/orchestrator-names";
+import { Icon } from "../primitives/Icon";
+import { SpinnerRing } from "../primitives/SpinnerRing";
+import { failedCard } from "./answer-queue";
+import { BUBBLE, BriefCard } from "./BriefCard";
+import { ProjectIcon, type CardEnv } from "./TaskCards";
+
+const WHITE = /^(#fff|#ffffff|white)$/i;
+const CHAT_TEXT = "text-[length:var(--chat-size)] leading-[1.6] whitespace-pre-wrap break-words";
+const ENTER = "fade-up var(--duration-base) var(--ease-enter)";
+
+export function userBubbleColor(color: string) {
+  return WHITE.test(color.trim()) ? "var(--field)" : `color-mix(in srgb, ${color} 42%, var(--page))`;
+}
+
+function State({ tone = "text-ink-3", children }: { tone?: string; children: ReactNode }) {
+  return <span className={`flex shrink-0 items-center gap-1.5 text-12 ${tone}`}>{children}</span>;
+}
+
+export function TaskState({ card, now }: { card: TaskCard; now: number }) {
+  const { task } = card;
+  if (task.state === "waiting") return <State>Starting in {startCountdown(task, now) ?? 1} s</State>;
+  if (card.kind === "deciding")
+    return (
+      <State>
+        <SpinnerRing size={12} />
+        Starting
+      </State>
+    );
+  if (failedCard(card))
+    return (
+      <State tone="text-red-ink">
+        <Icon icon={Alert02Icon} size={12} />
+        Failed
+      </State>
+    );
+  if (card.column === "needs")
+    return (
+      <State tone="text-orange-ink">
+        <span aria-hidden className="size-2 rounded-full bg-orange" />
+        Needs you
+      </State>
+    );
+  if (card.column === "running")
+    return (
+      <State>
+        <SpinnerRing size={12} />
+        Building
+      </State>
+    );
+  if (card.pullRequest === "merged")
+    return (
+      <State tone="text-purple-ink">
+        <Icon icon={GitMergeIcon} size={12} />
+        Merged
+      </State>
+    );
+  if (card.column === "review" && card.pullRequestMark?.icon === "passed")
+    return (
+      <State tone="text-green-ink">
+        <Icon icon={GitPullRequestIcon} size={12} />
+        Checks passed
+      </State>
+    );
+  if (card.column === "review")
+    return (
+      <State>
+        <Icon icon={ViewIcon} size={12} />
+        In review
+      </State>
+    );
+  return (
+    <State>
+      <Icon icon={Tick02Icon} size={12} />
+      Done
+    </State>
+  );
+}
+
+/** A task's live state under the message that started it; a task with a Chat opens it. */
+export function TaskRow({ card, env, onOpen }: { card: TaskCard; env: CardEnv; onOpen: (key: string) => void }) {
+  const { task } = card;
+  const key = card.kind === "chat" ? card.key : null;
+  const meta = [env.projectName(task.projectPath), task.state === "started" ? env.computerName(task) : null, task.model && modelName(task.model)]
+    .filter(Boolean)
+    .join(" · ");
+  const body = (
+    <>
+      <ProjectIcon path={task.projectPath} name={env.projectName(task.projectPath)} size={20} />
+      <span className="grid min-w-0 flex-1">
+        <span className="truncate text-13 font-medium text-ink">{task.title}</span>
+        {meta && <span className="truncate text-12 text-ink-3">{meta}</span>}
+      </span>
+      <TaskState card={card} now={env.now} />
+    </>
+  );
+  const row = "flex h-12 w-full items-center gap-2.5 px-4 text-left";
+  return (
+    <div data-thread-task={task.id} className="w-[500px] max-w-[85%] self-start overflow-hidden bg-surface" style={BUBBLE}>
+      {key ? (
+        <button type="button" onClick={() => onOpen(key)} className={`${row} transition-colors hover:bg-hover active:bg-hover-2`}>
+          {body}
+        </button>
+      ) : (
+        <div className={row}>{body}</div>
+      )}
+    </div>
+  );
+}
+
+function reasonOf(task: OrchestratorTask) {
+  return (task.reason.computer ?? task.reason.role ?? task.reason.project)?.replace(/\.$/, "") ?? null;
+}
+
+function EventLine({ message, card, env }: { message: OrchestratorMessage; card: TaskCard | undefined; env: CardEnv }) {
+  const task = card?.task;
+  if (message.kind === "started" && task?.provider) {
+    const reason = reasonOf(task);
+    return (
+      <p className="flex max-w-full items-center gap-1.5 self-center text-12 text-ink-3">
+        Started
+        <ProjectIcon path={task.projectPath} name={env.projectName(task.projectPath)} />
+        <span className="truncate">
+          {providerName(task.provider)} on {env.computerName(task)}
+          {reason && ` · ${reason.charAt(0).toLowerCase()}${reason.slice(1)}`}
+        </span>
+      </p>
+    );
+  }
+  if (message.kind === "failed")
+    return (
+      <p className="flex max-w-full items-center gap-1.5 self-center text-12 text-red-ink">
+        <Icon icon={Alert02Icon} size={12} />
+        <span className="min-w-0">{message.text}</span>
+      </p>
+    );
+  return <p className="max-w-full self-center text-center text-12 text-ink-3">{message.text}</p>;
+}
+
+export function ThreadMessage({
+  message,
+  card,
+  env,
+  color,
+  spaced,
+  fresh,
+  onOpen,
+}: {
+  message: OrchestratorMessage;
+  card: TaskCard | undefined;
+  env: CardEnv;
+  color: string;
+  spaced: boolean;
+  fresh: boolean;
+  onOpen: (key: string) => void;
+}) {
+  const style = fresh ? { animation: ENTER } : undefined;
+  const gap = spaced ? "mt-3" : "";
+  if (message.role === "event")
+    return (
+      <div data-thread-message={message.id} className={`flex flex-col ${gap}`} style={style}>
+        <EventLine message={message} card={card} env={env} />
+      </div>
+    );
+  if (message.role === "user")
+    return (
+      <div
+        data-thread-message={message.id}
+        className={`${gap} max-w-[70%] self-end px-4 py-2.5 text-ink ${CHAT_TEXT}`}
+        style={{ ...BUBBLE, background: userBubbleColor(color), ...style }}
+      >
+        {message.text}
+        {message.images > 0 && (
+          <span className="mt-1 flex items-center gap-1 text-12 text-ink-2">
+            <Icon icon={Image01Icon} size={12} />
+            {message.images === 1 ? "1 image" : `${message.images} images`}
+          </span>
+        )}
+      </div>
+    );
+  return (
+    <div data-thread-message={message.id} className={`flex flex-col gap-1.5 ${gap}`} style={style}>
+      {message.text && (
+        <div className={`max-w-[78%] self-start bg-surface px-4 py-2.5 text-ink ${CHAT_TEXT}`} style={BUBBLE}>
+          {message.text}
+        </div>
+      )}
+      {message.kind === "brief" && message.brief && <BriefCard brief={message.brief} card={card} env={env} />}
+      {card && (message.kind !== "brief" || card.task.state === "started") && <TaskRow card={card} env={env} onOpen={onOpen} />}
+    </div>
+  );
+}

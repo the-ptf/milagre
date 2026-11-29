@@ -16,11 +16,12 @@ import {
   type BoardPullRequest,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
+import { startCountdown } from "@milagre/shared/orchestrator-thread";
 import { boardPullRequestMark, type BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { pendingAsk, subchatState, type PendingAsk, type SubchatKind } from "@milagre/shared/subchat-states";
 import type { AgentSession, PullRequestSnapshot, QuestionRequest } from "../model";
 
-type TaskCardKind = "deciding" | "pick-project" | "failed" | "chat";
+type TaskCardKind = "deciding" | "pick-project" | "answer" | "failed" | "chat";
 
 /** What a waiting task Chat asks the user, answerable outside its transcript. */
 type TaskAsk = PendingAsk<QuestionRequest>;
@@ -103,10 +104,27 @@ function doneCardCountdown(column: BoardColumn, session: AgentSession | undefine
   return column === "done" && session ? doneCountdown(session, retentionHours, now) : null;
 }
 
+/** The card of a task that has no Chat yet: still being placed, counting down, asking, without a Project, or failed. */
+function beforeChat(task: OrchestratorTask, now: number): TaskCard | null {
+  switch (task.state) {
+    case "routing":
+      return pending(task, "deciding", "running", "Picking the Project, model and account…");
+    case "waiting":
+      return pending(task, "deciding", "running", `Starts in ${startCountdown(task, now) ?? 1} s`);
+    case "needs-answer":
+      return pending(task, "answer", "needs", task.question?.text ?? "It has a question for you");
+    case "needs-project":
+      return pending(task, "pick-project", "needs", "Which Project is this for?");
+    case "failed":
+      return pending(task, "failed", "needs", task.error ?? "Couldn't start this task");
+    default:
+      return null;
+  }
+}
+
 function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns, now: number, snapshots: Snapshots, retentionHours: number): TaskCard {
-  if (task.state === "routing") return pending(task, "deciding", "running", "Picking the Project, model and account…");
-  if (task.state === "needs-project") return pending(task, "pick-project", "needs", "Which Project is this for?");
-  if (task.state === "failed") return pending(task, "failed", "needs", task.error ?? "Couldn't start this task");
+  const early = beforeChat(task, now);
+  if (early) return early;
   const key = taskChatKey(task);
   const session = taskSession(task, states);
   const run = key ? runs[key] : undefined;
