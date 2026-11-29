@@ -168,8 +168,15 @@ function Actions({ item, store, settings, projects }: { item: BoardItem; store: 
           }}
         />
       ) : null}
-      {item.kind === "deciding" ? (
-        <PillButton title="Cancel" size="large" variant="tinted" destructive onPress={() => act("orchestrator:task:undo", [task.id], true)} />
+      {item.kind === "waiting" ? <PillButton title="Start now" size="large" onPress={() => act("orchestrator:task:start", [task.id])} /> : null}
+      {item.kind === "deciding" || item.kind === "waiting" || item.kind === "needs-answer" ? (
+        <PillButton
+          title="Cancel"
+          size="large"
+          variant="tinted"
+          destructive
+          onPress={() => act(item.kind === "deciding" ? "orchestrator:task:undo" : "orchestrator:task:cancel", [task.id], true)}
+        />
       ) : null}
       {item.kind === "failed" || item.kind === "needs-project" || item.column === "done" ? (
         <PillButton title="Remove from board" size="large" variant="plain" muted onPress={() => act("orchestrator:task:dismiss", [task.id], true)} />

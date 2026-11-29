@@ -183,6 +183,47 @@ function useComposerQuestion({ request, waiting, onAnswer }: ComposerQuestionPro
   };
 }
 
+/** One option of a question: its number key, label and description; a picked row fills and its key turns ink. */
+export function QuestionOptionRow({
+  index,
+  label,
+  description,
+  picked,
+  multiSelect = false,
+  disabled = false,
+  onPick,
+}: {
+  index: number;
+  label: string;
+  description?: string | null;
+  picked: boolean;
+  multiSelect?: boolean;
+  disabled?: boolean;
+  onPick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      role={multiSelect ? "checkbox" : "radio"}
+      aria-checked={picked}
+      disabled={disabled}
+      onClick={onPick}
+      className={`flex w-full items-start gap-2.5 rounded-control px-1.5 py-1.5 text-left transition-colors disabled:opacity-40 ${picked ? "bg-hover-2" : "enabled:hover:bg-hover enabled:active:bg-hover-2"}`}
+    >
+      <span
+        aria-hidden
+        className={`mt-px flex size-5 shrink-0 items-center justify-center rounded-chip text-11 font-semibold ${picked ? "bg-ink text-on-ink" : "bg-field text-ink-2"}`}
+      >
+        {multiSelect && picked ? <Icon icon={Tick02Icon} size={12} /> : index < 9 ? index + 1 : ""}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-13 font-medium text-ink">{label}</span>
+        {description && <span className="block text-12 text-ink-2">{description}</span>}
+      </span>
+    </button>
+  );
+}
+
 function QuestionBanner({
   request,
   waiting,
@@ -257,30 +298,17 @@ function QuestionBanner({
             aria-label={question.question}
             className="grid gap-0.5"
           >
-            {question.options.map((option, index) => {
-              const picked = draft.picked.includes(option.label);
-              return (
-                <button
-                  key={`${index}-${option.label}`}
-                  type="button"
-                  role={question.multiSelect ? "checkbox" : "radio"}
-                  aria-checked={picked}
-                  onClick={() => onPick(option.label)}
-                  className={`flex w-full items-start gap-2.5 rounded-control px-1.5 py-1.5 text-left transition-colors ${picked ? "bg-hover-2" : "hover:bg-hover active:bg-hover-2"}`}
-                >
-                  <span
-                    aria-hidden
-                    className={`mt-px flex size-5 shrink-0 items-center justify-center rounded-chip text-11 font-semibold ${picked ? "bg-ink text-on-ink" : "bg-field text-ink-2"}`}
-                  >
-                    {question.multiSelect && picked ? <Icon icon={Tick02Icon} size={12} /> : index < 9 ? index + 1 : ""}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-13 font-medium text-ink">{option.label}</span>
-                    {option.description && <span className="block text-12 text-ink-2">{option.description}</span>}
-                  </span>
-                </button>
-              );
-            })}
+            {question.options.map((option, index) => (
+              <QuestionOptionRow
+                key={`${index}-${option.label}`}
+                index={index}
+                label={option.label}
+                description={option.description}
+                picked={draft.picked.includes(option.label)}
+                multiSelect={question.multiSelect}
+                onPick={() => onPick(option.label)}
+              />
+            ))}
           </div>
         </ScrollArea>
       )}

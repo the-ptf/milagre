@@ -11,6 +11,7 @@ import { useScopeStates } from "./sidebar-scopes";
 import { useTaskPullRequests } from "./use-task-pull-requests";
 
 const TICK_MS = 30_000;
+const COUNTDOWN_TICK_MS = 1000;
 const MOVE_SETTLE_MS = 10_000;
 
 export function useOrchestratorBoard() {
@@ -23,10 +24,11 @@ export function useOrchestratorBoard() {
   const pullRequests = useTaskPullRequests(paths, orchestrator.settings.enabled);
   const { retentionHours } = useDoneSettings().settings;
   const [now, setNow] = useState(() => Date.now());
+  const counting = orchestrator.tasks.some((task) => task.state === "waiting");
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), TICK_MS);
+    const timer = window.setInterval(() => setNow(Date.now()), counting ? COUNTDOWN_TICK_MS : TICK_MS);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [counting]);
   const derived = useMemo(
     () => boardCards(orchestrator.tasks, states, runs, now, pullRequests, retentionHours),
     [orchestrator.tasks, states, runs, now, pullRequests, retentionHours],
@@ -56,6 +58,7 @@ export function useOrchestratorBoard() {
     projectName: names.projectName,
     accountLabel: names.accountLabel,
     computerName: (task: OrchestratorTask) => task.computer ?? thisMac,
+    here: thisMac,
     onMove: (taskId: string, column: BoardColumn) => {
       const from = derived.find((card) => card.task.id === taskId)?.column;
       if (!from) return;

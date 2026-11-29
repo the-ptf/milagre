@@ -15,7 +15,7 @@ import { roleById, type BoardColumn, type OrchestratorRole, type OrchestratorTas
 import type { ModelProvider } from "../../model";
 import { sinceLabel, type TaskCard } from "../../lib/orchestrator-board";
 import { routeLabel } from "../../lib/orchestrator-names";
-import { deleteTask, dismissTask, pickTaskProject, rerouteTask, showTaskInSidebar } from "../../lib/orchestrator-store";
+import { answerTask, cancelTask, deleteTask, dismissTask, pickTaskProject, rerouteTask, showTaskInSidebar } from "../../lib/orchestrator-store";
 import { useMotionScale } from "../../lib/ease";
 import { PR_ICONS, PR_TONES } from "../../lib/pr-look";
 import { Button, IconButton } from "../primitives/Button";
@@ -49,6 +49,7 @@ export type CardEnv = {
   projectName: (path: string | null) => string;
   accountLabel: (id: string | null) => string;
   computerName: (task: OrchestratorTask) => string;
+  here: string;
   onMove: (taskId: string, column: BoardColumn) => void;
 };
 
@@ -297,6 +298,33 @@ export function PickProjectCard({ card, env }: { card: TaskCard; env: CardEnv })
   );
 }
 
+export function AnswerCard({ card }: { card: TaskCard }) {
+  const [error, setError] = useState<string | null>(null);
+  const { task } = card;
+  const run = (action: Promise<unknown>) => {
+    setError(null);
+    void action.catch((cause: Error) => setError(cause.message));
+  };
+  return (
+    <div data-task-card={task.id} className={CARD}>
+      <CardTitle lead={<StatusMark card={card} />} title={task.title} images={task.images} />
+      <span className="self-start rounded-chip bg-orange-tint px-2 py-0.5 text-12 text-orange-ink">{card.detail}</span>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {task.question?.options.map((option) => (
+          <Button key={option.label} variant="secondary" size={24} title={option.description} onClick={() => run(answerTask(task.id, option.label))}>
+            {option.label}
+          </Button>
+        ))}
+        <span className="flex-1" />
+        <Button variant="quiet" size={24} onClick={() => run(cancelTask(task.id))}>
+          Cancel
+        </Button>
+      </div>
+      <InlineError size={12}>{error}</InlineError>
+    </div>
+  );
+}
+
 export function FailedCard({ card }: { card: TaskCard }) {
   const { task } = card;
   return (
@@ -356,7 +384,7 @@ export function DecidingCard({ card, env, hidden, onSettled }: { card: TaskCard;
       </span>
       <span className={`${META} justify-between`}>
         <SweepText running className="text-ink-3">
-          {merged ? "Starting the Chat…" : "Picking where it runs…"}
+          {task.state === "waiting" ? card.detail : merged ? "Starting the Chat…" : "Picking where it runs…"}
         </SweepText>
         <span className="text-11">now</span>
       </span>

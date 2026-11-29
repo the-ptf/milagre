@@ -3,6 +3,7 @@ import {
   boardColumn,
   placedColumn,
   taskBlockedText,
+  taskDoneAt,
   taskLimitText,
   taskOutcomeDetail,
   type BoardColumn,
@@ -10,6 +11,7 @@ import {
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatActivity } from "@milagre/shared/chat-activity";
+import { startCountdown } from "@milagre/shared/orchestrator-thread";
 import type { BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { DONE_DEFAULTS, doneCountdown } from "@milagre/shared/done";
 import type { AgentRun } from "@milagre/shared/agent-runs";
@@ -28,7 +30,7 @@ export const BOARD_TABS: { id: BoardColumn; label: string }[] = [
 
 export type TaskChat = { chat: AgentSession; run?: AgentRun; messages?: ChatMessage[] };
 export type PullRequestState = BoardPullRequest;
-type BoardKind = "deciding" | "needs-project" | "failed" | "chat" | "loading" | "remote";
+type BoardKind = "deciding" | "waiting" | "needs-answer" | "needs-project" | "failed" | "chat" | "loading" | "remote";
 
 export type BoardItem = {
   task: OrchestratorTask;
@@ -41,6 +43,7 @@ export type BoardItem = {
   inSidebar: boolean;
   countdown: string | null;
   ask: PendingAsk<QuestionRequest> | null;
+  doneAt: number | null;
 };
 
 const NEEDS_YOU = new Set<ChatMark>(["question", "waiting", "interrupted", "failed"]);
@@ -51,6 +54,20 @@ function doneItemCountdown(column: BoardColumn, chat: AgentSession, retentionHou
 
 const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot ? null : pendingAsk(run));
 
+type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "doneAt">;
+
+/** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
+function beforeChat(task: OrchestratorTask, base: Base, now: number): BoardItem | null {
+  if (task.state === "routing") return { ...base, column: "running", kind: "deciding", mark: null, detail: "Deciding where this goes…" };
+  if (task.state === "waiting") return { ...base, column: "running", kind: "waiting", mark: null, detail: `Starts in ${startCountdown(task, now) ?? 1} s` };
+  if (task.state === "needs-answer")
+    return { ...base, column: "needs", kind: "needs-answer", mark: null, detail: task.question?.text ?? "Waiting for your answer." };
+  if (task.state === "needs-project")
+    return { ...base, column: "needs", kind: "needs-project", mark: null, detail: task.reason.project ?? "No Project fits. Pick one to start." };
+  if (task.state === "failed") return { ...base, column: "needs", kind: "failed", mark: "failed", detail: task.error ?? "Couldn't start this task." };
+  return null;
+}
+
 /** `retentionHours`: how long the task's computer keeps a Done Chat before archiving it, for the countdown on Done cards. */
 export function boardItem(
   task: OrchestratorTask,
@@ -60,11 +77,9 @@ export function boardItem(
   retentionHours: number = DONE_DEFAULTS.retentionHours,
   pullRequestMark: BoardPullRequestMark | null = null,
 ): BoardItem {
-  const base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null };
-  if (task.state === "routing") return { ...base, column: "running", kind: "deciding", mark: null, detail: "Deciding where this goes…" };
-  if (task.state === "needs-project")
-    return { ...base, column: "needs", kind: "needs-project", mark: null, detail: task.reason.project ?? "No Project fits. Pick one to start." };
-  if (task.state === "failed") return { ...base, column: "needs", kind: "failed", mark: "failed", detail: task.error ?? "Couldn't start this task." };
+  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, doneAt: null };
+  const early = beforeChat(task, base, now);
+  if (early) return early;
   if (!chat && task.remoteComputerId)
     return { ...base, column: "running", kind: "remote", mark: null, detail: `Running on ${task.computer ?? "another computer"}` };
   if (!chat) return { ...base, column: "running", kind: "loading", mark: null, detail: "Starting…" };
@@ -88,6 +103,7 @@ export function boardItem(
   return {
     ...base,
     inSidebar: chat.chat.orchestrator?.hidden === false,
+    doneAt: taskDoneAt(chat.chat, Boolean(chat.run)),
     countdown: doneItemCountdown(column, chat.chat, retentionHours, now),
     column,
     kind: "chat",

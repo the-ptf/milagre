@@ -1,0 +1,156 @@
+import { useMemo } from "react";
+import { Platform, Pressable, Text, View } from "react-native";
+import { Stack, router } from "expo-router";
+import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { mix } from "@milagre/shared/themes";
+import { lineHeight, radius, space, type } from "./design-tokens";
+import { Mascot } from "./mascot";
+import { useTheme } from "./theme";
+import { Icon } from "./icons";
+import { PullDown, pressStyle, type MenuSection } from "./ui";
+
+const MENU = [
+  { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
+  { id: "settings", title: "Settings", systemImage: "gearshape" },
+  { id: "board", title: "Board", systemImage: "rectangle.split.3x1" },
+] as const;
+
+function choose(id: string) {
+  if (id === "profile") router.push("/orchestrator-profile");
+  else if (id === "settings") router.push("/orchestrator-settings");
+  else if (id === "board") router.push("/orchestrator-board");
+}
+
+function Capsule({ name, color, needs }: { name: string; color: string; needs: number }) {
+  const { colors } = useTheme();
+  const asking = needs > 0;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={asking ? `${name}, ${needs} waiting for you` : `${name}, profile`}
+      onPress={() => router.push(asking ? "/orchestrator-tasks" : "/orchestrator-profile")}
+      style={({ pressed }) => [
+        {
+          flexDirection: "row",
+          alignItems: "center",
+          gap: space.md,
+          height: 40,
+          paddingLeft: space.md,
+          paddingRight: space.lg,
+          borderRadius: radius.full,
+          backgroundColor: asking ? mix(colors.surface, colors.orange, 0.18) : colors.surface,
+          boxShadow: asking ? undefined : colors.shadowCard,
+        },
+        pressStyle({ pressed }),
+      ]}
+    >
+      <View>
+        <Mascot size={24} color={color || undefined} />
+        {asking ? (
+          <View
+            style={{
+              position: "absolute",
+              top: -7,
+              right: -8,
+              width: 15,
+              height: 15,
+              borderRadius: radius.full,
+              alignItems: "center",
+              justifyContent: "center",
+              backgroundColor: colors.surface,
+              borderWidth: 1,
+              borderColor: colors.lineStrong,
+            }}
+          >
+            <Text allowFontScaling={false} style={{ color: colors.orangeInk, fontSize: type.caption2, lineHeight: lineHeight.caption2, fontWeight: "600" }}>
+              ?
+            </Text>
+          </View>
+        ) : null}
+      </View>
+      <Text numberOfLines={1} style={{ maxWidth: 160, color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600" }}>
+        {name}
+      </Text>
+      {asking ? (
+        <View
+          style={{
+            position: "absolute",
+            top: -5,
+            right: -5,
+            minWidth: 20,
+            height: 20,
+            paddingHorizontal: space.xs,
+            borderRadius: radius.full,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: colors.orangeInk,
+            borderWidth: 2,
+            borderColor: colors.page,
+          }}
+        >
+          <Text
+            allowFontScaling={false}
+            style={{ color: colors.onOrange, fontSize: type.caption1, lineHeight: lineHeight.caption1, fontWeight: "600", fontVariant: ["tabular-nums"] }}
+          >
+            {needs}
+          </Text>
+        </View>
+      ) : null}
+    </Pressable>
+  );
+}
+
+function MoreMenu({ board }: { board: boolean }) {
+  const items = MENU.filter((item) => board || item.id !== "board");
+  if (Platform.OS === "ios")
+    return (
+      <Stack.Toolbar placement="right">
+        <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
+          {items.map((item) => (
+            <Stack.Toolbar.MenuAction key={item.id} icon={item.systemImage} onPress={() => choose(item.id)}>
+              {item.title}
+            </Stack.Toolbar.MenuAction>
+          ))}
+        </Stack.Toolbar.Menu>
+      </Stack.Toolbar>
+    );
+  const sections: MenuSection[] = [{ items: items.map((item) => ({ ...item })) }];
+  return (
+    <Stack.Toolbar placement="right">
+      <Stack.Toolbar.View>
+        <PullDown label="More" sections={sections} onSelect={choose}>
+          <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
+            <Icon icon={MoreHorizontalIcon} tone="ink" size={20} />
+          </View>
+        </PullDown>
+      </Stack.Toolbar.View>
+    </Stack.Toolbar>
+  );
+}
+
+function capsuleOptions(name: string, color: string, needs: number, shown: boolean) {
+  return { title: name, headerShown: shown, headerTitle: () => <Capsule name={name} color={color} needs={needs} /> };
+}
+
+/** Grok-style: the bot's name in a capsule (orange with a count while something waits for the owner) and a ⋯ menu. */
+export function OrchestratorHeader({
+  name,
+  color,
+  needs,
+  board,
+  shown = true,
+}: {
+  name: string;
+  color: string;
+  needs: number;
+  board: boolean;
+  shown?: boolean;
+}) {
+  const options = useMemo(() => capsuleOptions(name, color, needs, shown), [name, color, needs, shown]);
+  return (
+    <>
+      <Stack.Screen options={options} />
+      {shown ? <MoreMenu board={board} /> : null}
+    </>
+  );
+}

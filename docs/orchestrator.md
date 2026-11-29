@@ -1,9 +1,28 @@
 # Orchestrator
 
-An Experimental box (Settings › Church › Orchestrator) that takes any request, picks the Project, role, model, account and
-computer for it, and runs it as a task Chat tracked on a board. Each computer's host owns its own Orchestrator in
-`orchestrator.json` (settings, tasks, owner memory); the desktop and phone read it with `orchestrator:read` and follow
-`orchestrator:changed` (the phone gets the `orchestrator` signal).
+An Experimental bot (Settings › Church › Orchestrator) the owner talks to in one conversation: it answers questions about
+its work and turns requests into task Chats, picking the Project, role, model, account and computer for each. Each
+computer's host owns its own Orchestrator in `orchestrator.json` (settings, tasks, owner memory and the last 150 messages
+of the conversation); the desktop and phone read it with `orchestrator:read` and follow `orchestrator:changed` (the phone
+gets the `orchestrator` signal). The four-column board is off by default; Settings › Church › Orchestrator › Show the
+board brings back a Chat | Board switch.
+
+## The conversation
+
+Every send stores the owner's message with `pending` set, and one router model call (`router.cjs`) reads it with the
+conversation's last 10 lines, the open tasks, the Projects' hints and the owner memory. It returns either a reply
+(`intent: "chat"`: what's running, a status check), stored as a bot message with no task, or a task: Project, role,
+title, the reply the owner sees ("On it…") and a brief. The brief expands the message into the prompt the agent gets
+(what to change, how to verify, what done means), with a one-line summary and the assumptions it made; `task.request`
+keeps the owner's own words. When one missing answer would change the work it asks a single question instead of
+starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
+task then waits `startDelaySeconds` (Settings › Church › Orchestrator › Wait before starting; 10 s by default) in
+`waiting`, so the owner can read the brief and Start now (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`);
+the host reschedules waiting tasks after a restart. Started, failed and cancelled tasks leave an event message.
+
+Without a router model, or when it times out, the message still becomes a task the old way: keyword routing, the owner's
+words as the prompt, no brief and no wait. Agents read the conversation with `orchestrator_conversation` and answer the
+Orchestrator's question with `orchestrator_answer`.
 
 ## Task Chats are hidden Chats, not Subchats
 

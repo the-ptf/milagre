@@ -35,6 +35,8 @@ export interface OrchestratorSettings {
   mascotColor: string;
   name: string;
   boardHidden: boolean;
+  /** Seconds a briefed task waits, with Start now and Cancel, before it starts. */
+  startDelaySeconds: number;
   tourDone: boolean;
 }
 
@@ -65,13 +67,48 @@ export interface OrchestratorTask {
   effort: string | null;
   accountId: string | null;
   reason: { project: string | null; role: string | null; account: string | null; computer: string | null };
-  state: "routing" | "started" | "needs-project" | "failed";
+  /** The owner's own words when the Orchestrator expanded them into `prompt`. */
+  request: string | null;
+  /** What the Orchestrator asked before starting, while `state` is "needs-answer". */
+  question: OrchestratorTaskQuestion | null;
+  /** When a "waiting" task starts on its own. */
+  startAt: number | null;
+  state: OrchestratorTaskState;
   error: string | null;
   createdAt: number;
   permissionMode: "ask" | "auto" | "full";
   answered: OrchestratorAnswer[];
   images: number;
   limit: { provider: OrchestratorProvider; resetsAt: string | null } | null;
+}
+
+export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
+
+export interface OrchestratorTaskQuestion {
+  text: string;
+  options: { label: string; description: string }[];
+}
+
+export interface OrchestratorBrief {
+  title: string | null;
+  summary: string;
+  assumptions: string[];
+  prompt: string;
+}
+
+export type OrchestratorMessageKind = "text" | "brief" | "started" | "needs-project" | "failed" | "answer" | "cancelled";
+
+export interface OrchestratorMessage {
+  id: string;
+  role: "user" | "bot" | "event";
+  kind: OrchestratorMessageKind;
+  text: string;
+  at: number;
+  taskId: string | null;
+  images: number;
+  /** A sent message the Orchestrator hasn't replied to yet. */
+  pending: boolean;
+  brief: OrchestratorBrief | null;
 }
 
 export interface OrchestratorMemoryNote {
@@ -115,6 +152,7 @@ export interface OrchestratorSnapshot {
   settings: OrchestratorSettings;
   tasks: OrchestratorTask[];
   memory: OrchestratorMemory;
+  messages: OrchestratorMessage[];
 }
 
 export const ORCHESTRATOR_MASCOT: {
@@ -139,6 +177,9 @@ export function taskOutcomePrompt(outcome: TaskOutcome): string;
 export function taskOutcomeDetail(outcome: TaskOutcome, pullRequest: BoardPullRequest): string | null;
 export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[]): BoardPullRequest;
 export const BOARD_COLUMNS: readonly BoardColumn[];
+export const START_DELAY_SECONDS: readonly number[];
+export const TASK_STATES: readonly OrchestratorTaskState[];
+export const MESSAGE_KINDS: readonly OrchestratorMessageKind[];
 export const MEMORY_GROUPS: readonly MemoryGroup[];
 export const DEFAULT_ROLES: readonly OrchestratorRole[];
 export const ORCHESTRATOR_DEFAULTS: Readonly<OrchestratorSettings>;
@@ -146,6 +187,8 @@ export const ORCHESTRATOR_DEFAULTS: Readonly<OrchestratorSettings>;
 export function normalizeOrchestratorSettings(raw: unknown): OrchestratorSettings;
 export function normalizeOrchestratorTask(raw: unknown): OrchestratorTask | null;
 export function normalizeOrchestratorTasks(raw: unknown): OrchestratorTask[];
+export function normalizeOrchestratorMessage(raw: unknown): OrchestratorMessage | null;
+export function normalizeOrchestratorMessages(raw: unknown): OrchestratorMessage[];
 export function normalizeMemoryNote(raw: unknown): OrchestratorMemoryNote | null;
 export function normalizeOrchestratorMemory(raw: unknown): OrchestratorMemory;
 export function isMemoryImporting(memory: OrchestratorMemory | null | undefined, now?: number): boolean;

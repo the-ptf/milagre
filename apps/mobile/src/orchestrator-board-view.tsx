@@ -1,20 +1,30 @@
+import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { Stack, router } from "expo-router";
 import type { AgentModels } from "@milagre/shared/model";
 import type { BoardColumn, OrchestratorRole, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
+import { accountName, useAccountNames } from "./orchestrator-actions";
 import { BOARD_TABS, columnItems, type BoardItem } from "./orchestrator-board";
 import { DecidingCard, TaskCard, type Projects } from "./orchestrator-cards";
+import { useTicker } from "./orchestrator-thread";
+import { useSession } from "./session";
 import { useTheme } from "./theme";
-import { Chip } from "./ui";
+import { Chip, PageScroll, useStyles } from "./ui";
+import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorBoard } from "./use-orchestrator-board";
+import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
+
+const NO_TASKS: OrchestratorTask[] = [];
 
 const EMPTY: Record<BoardColumn, string> = {
-  running: "Nothing running. Send something above.",
+  running: "Nothing running.",
   needs: "Nothing needs you.",
   review: "No PRs waiting for review.",
   done: "Nothing finished yet.",
 };
 
-export function BoardTabs({ tab, counts, onTab }: { tab: BoardColumn; counts: Record<BoardColumn, number>; onTab: (tab: BoardColumn) => void }) {
+function BoardTabs({ tab, counts, onTab }: { tab: BoardColumn; counts: Record<BoardColumn, number>; onTab: (tab: BoardColumn) => void }) {
   const { colors } = useTheme();
   return (
     <ScrollView
@@ -41,7 +51,7 @@ export function BoardTabs({ tab, counts, onTab }: { tab: BoardColumn; counts: Re
   );
 }
 
-export function BoardList({
+function BoardList({
   tab,
   items,
   landing,
@@ -94,6 +104,65 @@ export function BoardList({
           <TaskCard key={item.task.id} item={item} projects={projects} roles={roles} models={models} now={now} onPress={() => onOpen(item)} />
         ),
       )}
+    </View>
+  );
+}
+
+/** The four-column board, from the conversation's ⋯ menu once Settings › Show the board is on. */
+export function OrchestratorBoardScreen() {
+  const styles = useStyles();
+  const session = useSession();
+  const { snapshot } = useOrchestrator(session.client);
+  const listed = useOrchestratorProjects(session.client);
+  const projects = routableProjects(listed, session.recent);
+  const { items, counts } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS);
+  const accounts = useAccountNames(session.client);
+  const now = useTicker(30_000);
+  const [tab, setTab] = useState<BoardColumn>("running");
+  const [landing, setLanding] = useState<ReadonlySet<string>>(() => new Set());
+  const routingKey = items
+    .filter((item) => item.kind === "deciding")
+    .map((item) => item.task.id)
+    .join(",");
+  const [seenRouting, setSeenRouting] = useState("");
+  if (routingKey !== seenRouting) {
+    setSeenRouting(routingKey);
+    if (routingKey)
+      setLanding((current) => {
+        const next = new Set(current);
+        for (const id of routingKey.split(",")) next.add(id);
+        return next.size === current.size ? current : next;
+      });
+  }
+  const landed = useCallback((task: OrchestratorTask) => {
+    setLanding((current) => {
+      const next = new Set(current);
+      next.delete(task.id);
+      return next;
+    });
+  }, []);
+  const settings = snapshot?.settings;
+  return (
+    <View style={styles.screen}>
+      <Stack.Screen options={{ title: "Board" }} />
+      <PageScroll contentContainerStyle={{ gap: space.lg }}>
+        <BoardTabs tab={tab} counts={counts} onTab={setTab} />
+        {settings ? (
+          <BoardList
+            tab={tab}
+            items={items}
+            landing={landing}
+            projects={projects}
+            roles={settings.roles}
+            models={session.models}
+            color={settings.mascotColor}
+            now={now}
+            accountOf={(task) => accountName(accounts, task)}
+            onLanded={landed}
+            onOpen={(item) => router.push({ pathname: "/orchestrator-task", params: { id: item.task.id } })}
+          />
+        ) : null}
+      </PageScroll>
     </View>
   );
 }

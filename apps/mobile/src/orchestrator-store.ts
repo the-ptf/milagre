@@ -1,4 +1,4 @@
-import type { OrchestratorMemoryNote, OrchestratorSettings, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
+import type { OrchestratorMemoryNote, OrchestratorMessage, OrchestratorSettings, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
 import type { LiveOptions, LiveSignal } from "./live.ts";
 
 export type OrchestratorState = {
@@ -18,21 +18,39 @@ const EMPTY: OrchestratorState = { snapshot: null, error: "", unavailable: false
 const refused = (failure: unknown) => /not available from mobile|unknown (command|method)|no handler/i.test((failure as Error)?.message ?? "");
 const message = (failure: unknown, fallback: string) => (failure instanceof Error && failure.message ? failure.message : fallback);
 
-function withPatches(snapshot: OrchestratorSnapshot, patches: readonly SettingsPatch[], sent: readonly OrchestratorTask[], gone: ReadonlySet<string>) {
+type Sent = { task: OrchestratorTask | null; message: OrchestratorMessage; after: number };
+
+function withPatches(snapshot: OrchestratorSnapshot, patches: readonly SettingsPatch[], sent: readonly Sent[], gone: ReadonlySet<string>) {
   if (!patches.length && !sent.length && !gone.size) return snapshot;
   const known = new Set(snapshot.tasks.map((task) => task.id));
+  const tasks = sent.flatMap((entry) => (entry.task && !known.has(entry.task.id) ? [entry.task] : []));
   return {
     ...snapshot,
     settings: Object.assign({}, snapshot.settings, ...patches),
-    tasks: [...snapshot.tasks, ...sent.filter((task) => !known.has(task.id))].filter((task) => !gone.has(task.id)),
+    tasks: [...snapshot.tasks, ...tasks].filter((task) => !gone.has(task.id)),
+    messages: [
+      ...snapshot.messages,
+      ...sent.filter((entry) => !snapshot.messages.some((listed) => entry.task && listed.taskId === entry.task.id)).map((entry) => entry.message),
+    ],
   };
+}
+
+const confirmedSnapshot = (value: OrchestratorSnapshot): OrchestratorSnapshot => ({
+  ...value,
+  messages: Array.isArray(value.messages) ? value.messages : [],
+});
+
+function outgoing(id: number, text: string, images: number): OrchestratorMessage {
+  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null };
 }
 
 export function createOrchestratorStore(client: OrchestratorClient, appState: AppStateLike) {
   let state = EMPTY;
   let confirmed: OrchestratorSnapshot | null = null;
   let patches: { patch: SettingsPatch }[] = [];
-  let sent: OrchestratorTask[] = [];
+  let sent: Sent[] = [];
+  let reads = 0;
+  let sends = 0;
   const gone = new Set<string>();
   let shown = state;
   const listeners = new Set<() => void>();
@@ -79,6 +97,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
 
   async function read() {
     const write = writes;
+    const ticket = ++reads;
     try {
       const value = await client.call<OrchestratorSnapshot | null>("orchestrator:read", []);
       if (write !== writes) {
@@ -90,8 +109,8 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
         emit({ snapshot: null, unavailable: true, loading: false, error: "" });
         return;
       }
-      confirmed = value;
-      sent = sent.filter((task) => !value.tasks.some((known) => known.id === task.id));
+      confirmed = confirmedSnapshot(value);
+      sent = sent.filter((entry) => entry.after >= ticket);
       emit({ unavailable: false, loading: false, error: "" });
       if (value.settings.enabled) openLive();
       else closeLive();
@@ -174,12 +193,22 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
       }
     },
     async send(prompt: string, options: { permissionMode?: "ask" | "auto" | "full"; images?: { id: string; name: string; dataUrl: string }[] } = {}) {
-      const task = await run<OrchestratorTask>("orchestrator:send", [prompt, options]);
-      if (task?.id && !confirmed?.tasks.some((known) => known.id === task.id)) {
-        sent = [...sent, task];
+      const entry: Sent = { task: null, message: outgoing(++sends, prompt, options.images?.length ?? 0), after: Infinity };
+      sent = [...sent, entry];
+      emit();
+      writes++;
+      try {
+        const task = await client.call<OrchestratorTask>("orchestrator:send", [prompt, options]);
+        sent = sent.map((item) => (item === entry ? { ...item, task: task?.id ? task : null, after: reads } : item));
         emit();
+        return task;
+      } catch (failure) {
+        sent = sent.filter((item) => item !== entry);
+        emit();
+        throw failure;
+      } finally {
+        void refresh();
       }
-      return task;
     },
     async act(method: string, args: unknown[], { optimisticDrop }: { optimisticDrop?: string } = {}) {
       if (optimisticDrop) {
