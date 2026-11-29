@@ -10,7 +10,7 @@ const OPEN = { command: () => null, event: (_contentsId, _method, params) => par
  *   fromId: (id: number) => Electron.WebContents | undefined;
  *   publish: (request: { port?: number; prefix?: string; pages: { id: string; chatId: string; title: string; url: string }[] }) => Promise<unknown>;
  *   product?: string;
- *   guard?: { command(contentsId: number, method: string, params: unknown): string | null | Promise<string | null>; after?(contentsId: number, method: string): string | null | Promise<string | null>; event(contentsId: number, method: string, params: unknown): unknown };
+ *   guard?: { command(contentsId: number, method: string, params: unknown): string | null | Promise<string | null>; begin?(contentsId: number): unknown; after?(contentsId: number, method: string, params: unknown, started: any): string | null | Promise<string | null>; event(contentsId: number, method: string, params: unknown): unknown };
  * }} options
  */
 function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
@@ -63,9 +63,10 @@ function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Mil
       return {
         send(method, params, sessionId) {
           const verdict = guard.command(contentsId, method, params);
+          const started = guard.begin?.(contentsId);
           const forward = () =>
             sendToPage(method, params, sessionId).then(async (result) => {
-              const late = await guard.after?.(contentsId, method);
+              const late = await guard.after?.(contentsId, method, params, started);
               if (late) throw new Error(late);
               return result;
             });

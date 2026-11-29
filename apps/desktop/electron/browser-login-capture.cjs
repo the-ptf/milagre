@@ -2,9 +2,11 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
-const { classify, screen, hideRecent, SHOWN, VISUAL } = require("./browser-page-guard.cjs");
+const { classify, screen, hideRecent, SHOWN, VISUAL, POSTED } = require("./browser-page-guard.cjs");
 
 const HELD_MS = 5 * 60 * 1000;
+/** A page with a password whose frames haven't reported for this long counts as showing it: they report twice a second. */
+const STALE_MS = 1500;
 const MAX_NEVER = 500;
 /** A site Save login may offer: https, or http on this computer. */
 function savableOrigin(origin) {
@@ -84,11 +86,19 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
         typed: false,
         frames: new Set(),
         shownIn: new Set(),
+        doc: 0,
+        reveals: 0,
+        reportedAt: 0,
+        typedDocs: new Set(),
         get shown() {
           return this.shownIn.size > 0;
         },
+        get exposed() {
+          return this.shown || (this.typed && (this.frames.size === 0 || now() - this.reportedAt > STALE_MS));
+        },
         redacted: new Set(),
         recent: [],
+        recentFullAt: -Infinity,
         bodiesClosed: false,
       });
     return pages.get(contentsId);
@@ -110,6 +120,20 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
     return entry;
   };
   const agentFree = (state) => !state.touched && !state.standing;
+  const protect = (state) => {
+    if (!state.typed) hideRecent(state, now());
+    state.typed = true;
+    state.typedDocs.add(state.doc);
+    if (state.typedDocs.size > 20) state.typedDocs.delete(state.typedDocs.values().next().value);
+  };
+  /** Shown now, by what the frames last said or, failing that, by asking them; a password on the page no frame has reported counts as shown. */
+  const exposure = (contentsId, state) => {
+    if (state.shown || (state.typed && state.frames.size === 0)) return Promise.resolve(SHOWN);
+    return ask(contentsId, state.frames).then(
+      (shown) => (shown ? SHOWN : null),
+      () => SHOWN,
+    );
+  };
 
   return {
     /**
@@ -123,16 +147,10 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       const state = page(contentsId);
       const { refused, write, code, standing, fill, visual } = classify(method, params, state);
       if (refused) return refused;
-      if (visual)
-        return state.shown
-          ? SHOWN
-          : ask(contentsId, state.frames).then(
-              (shown) => (shown ? SHOWN : null),
-              () => SHOWN,
-            );
+      if (visual) return exposure(contentsId, state);
       if (standing) state.standing = true;
       if (code) state.code = true;
-      if (fill) state.typed = true;
+      if (fill) protect(state);
       if (write) {
         state.touched = true;
         state.generation++;
@@ -140,20 +158,31 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       return null;
     },
     /**
-     * Checked again once a screenshot or accessibility read has its answer: if the password showed as text meanwhile, the
-     * answer is dropped and this message goes back instead.
-     * @param {number} contentsId @param {string} method
-     * @returns {null | Promise<string | null>}
+     * Where a command started: the page's document and how many times a password showed as text there so far.
+     * @param {number} contentsId
      */
-    after(contentsId, method) {
+    begin(contentsId) {
       const state = page(contentsId);
-      if (!state.typed || !VISUAL.test(method)) return null;
-      return state.shown
-        ? Promise.resolve(SHOWN)
-        : ask(contentsId, state.frames).then(
-            (shown) => (shown ? SHOWN : null),
-            () => SHOWN,
-          );
+      return { doc: state.doc, reveals: state.reveals };
+    },
+    /**
+     * Checked again once a command has its answer. A screenshot or accessibility read from a document that had a
+     * password is dropped if the password showed as text at any point since it started, if the page moved on meanwhile,
+     * or if it shows now; a request body is dropped if its request is hidden by then.
+     * @param {number} contentsId @param {string} method @param {unknown} params @param {{ doc: number; reveals: number }} [started]
+     * @returns {null | string | Promise<string | null>}
+     */
+    after(contentsId, method, params, started) {
+      const state = page(contentsId);
+      if (method === "Network.getRequestPostData") {
+        const id = String(/** @type {any} */ (params)?.requestId);
+        return state.typed || state.bodiesClosed || state.redacted.has(id) ? POSTED : null;
+      }
+      if (!VISUAL.test(method)) return null;
+      const from = started ?? { doc: state.doc, reveals: state.reveals };
+      if (!state.typedDocs.has(from.doc) && !state.typed) return null;
+      if (from.doc !== state.doc || state.reveals !== from.reveals) return SHOWN;
+      return exposure(contentsId, state);
     },
     /** A CDP event from a panel page, as an agent may see it, or null. @param {number} contentsId @param {string} method @param {unknown} params */
     event(contentsId, method, params) {
@@ -166,6 +195,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       state.touched = false;
       state.code = false;
       state.typed = false;
+      state.doc++;
       state.frames.clear();
       state.shownIn.clear();
     },
@@ -182,16 +212,18 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       const state = page(sender.id);
       state.frames.add(frame);
       if (report?.trusted !== true) return;
-      if (!state.typed) hideRecent(state);
-      state.typed = true;
+      protect(state);
       if (state.code || state.standing) host()?.send("browser-panel:password-warning", { from: sender.id, standing: state.standing });
     },
     /** Whether a frame shows that password as text now. @param {Electron.WebContents} sender @param {string} frame @param {boolean} shown */
     shown(sender, frame, shown) {
       if (!isGuest(sender)) return;
       const state = page(sender.id);
-      if (shown) state.shownIn.add(frame);
-      else state.shownIn.delete(frame);
+      state.reportedAt = now();
+      if (shown) {
+        if (!state.shownIn.size) state.reveals++;
+        state.shownIn.add(frame);
+      } else state.shownIn.delete(frame);
     },
     /**
      * A sign-in a page's preload saw the person submit, from the page's top frame.

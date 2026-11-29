@@ -27,6 +27,7 @@ const SHOWN =
 const MAX_REDACTED = 5000;
 /** Requests sent this long before a password was first typed are treated as sent with it: the two reports can cross. */
 const RECENT_MS = 1000;
+const RECENT_MAX = 200;
 const GRAY_FRAME =
   "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAACKADAAQAAAABAAAACAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgACAAIAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8AKKKKAP/Z";
 
@@ -38,8 +39,6 @@ const scriptUrl = (params) => {
   }
 };
 const filling = (method, params) => method === "Runtime.callFunctionOn" && /** @type {any} */ (params)?.functionDeclaration === FILL;
-const redirects = (method, params) =>
-  method === "Fetch.continueRequest" && ["url", "postData", "method"].some((key) => /** @type {any} */ (params)?.[key] !== undefined);
 const altered = (method, params) =>
   method === "Fetch.continueRequest" && Object.keys(/** @type {any} */ (params) ?? {}).some((key) => key !== "requestId" && key !== "interceptResponse");
 
@@ -59,7 +58,7 @@ function classify(method, params, page) {
   const runs = scriptUrl(params) && method === "Page.navigate";
   if (page.typed && (TYPED_REFUSED.test(method) || runs || altered(method, params))) return { refused: TYPED };
   if (page.typed && VISUAL.test(method)) return { visual: true };
-  const write = standing || runs || redirects(method, params) || PAGE_WRITES.test(method);
+  const write = standing || runs || altered(method, params) || PAGE_WRITES.test(method);
   return { write, code: write && !method.startsWith("Input."), standing };
 }
 
@@ -75,18 +74,23 @@ const withoutBody = (request) => {
  * password there on every keystroke), and while a password is on the page neither do DOM changes or a request's body,
  * nor a screencast frame while it shows as text (a gray frame takes its place, so the viewer still acknowledges it).
  * @param {string} method @param {any} params
- * @param {{ typed: boolean; shown: boolean; redacted: Set<string>; bodiesClosed: boolean; recent: [string, number][] }} page
+ * @param {{ typed: boolean; exposed: boolean; redacted: Set<string>; bodiesClosed: boolean; recent: [string, number][]; recentFullAt: number }} page
  */
 function screen(method, params, page) {
   if (method === "DOM.attributeModified" && params?.name === "value") return null;
   if (method === "Network.requestWillBeSent" && params?.requestId) {
-    page.recent.push([String(params.requestId), Date.now()]);
-    while (page.recent.length > 50 || Date.now() - (page.recent[0]?.[1] ?? Date.now()) > RECENT_MS) page.recent.shift();
+    const now = Date.now();
+    page.recent.push([String(params.requestId), now]);
+    while (now - (page.recent[0]?.[1] ?? now) > RECENT_MS) page.recent.shift();
+    if (page.recent.length > RECENT_MAX) {
+      page.recentFullAt = now;
+      page.recent.length = 0;
+    }
   }
   if (!page.typed) return params;
-  if (method.startsWith("Accessibility.") && page.shown) return null;
+  if (method.startsWith("Accessibility.") && page.exposed) return null;
   if (method.startsWith("DOM.") && method !== "DOM.documentUpdated") return null;
-  if (method === "Page.screencastFrame" && page.shown) return { ...params, data: GRAY_FRAME };
+  if (method === "Page.screencastFrame" && page.exposed) return { ...params, data: GRAY_FRAME };
   if (method === "Network.requestWillBeSent" || method === "Network.requestIntercepted" || method === "Fetch.requestPaused") {
     for (const id of [params?.requestId, params?.networkId, params?.interceptionId]) if (id) page.redacted.add(String(id));
     if (page.redacted.size > MAX_REDACTED) {
@@ -100,9 +104,11 @@ function screen(method, params, page) {
 
 /**
  * Moves the requests sent just before a password was first typed into the hidden set.
- * @param {{ redacted: Set<string>; recent: [string, number][] }} page @param {number} [now]
+ * Past RECENT_MAX in that second, every body of the page stays hidden instead.
+ * @param {{ redacted: Set<string>; recent: [string, number][]; recentFullAt: number; bodiesClosed: boolean }} page @param {number} [now]
  */
 function hideRecent(page, now = Date.now()) {
+  if (now - page.recentFullAt <= RECENT_MS) page.bodiesClosed = true;
   for (const [id, at] of page.recent) if (now - at <= RECENT_MS) page.redacted.add(id);
 }
 

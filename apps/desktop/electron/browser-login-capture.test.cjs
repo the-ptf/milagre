@@ -8,7 +8,7 @@ const { FILL } = require("@milagre/core/browser-login-fill");
 
 const MAIN = { top: true };
 
-function fixture(t, { exists = false, ask } = {}) {
+function fixture(t, { exists = false, ask, now } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-save-login-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const sent = [];
@@ -23,6 +23,7 @@ function fixture(t, { exists = false, ask } = {}) {
     },
     dataDir,
     ask,
+    now,
   });
   const page = (url = "https://github.com/session", id = 7) => ({ id, panel: true, mainFrame: MAIN, getURL: () => url });
   const login = { origin: "https://github.com", username: "octo-dev", password: "typed-by-me-123456" };
@@ -268,12 +269,12 @@ test("screenshots and the accessibility tree stop while the typed password shows
   answer = true;
   assert.match(String(await capture.command(7, "Accessibility.getFullAXTree", {})), /shows as text/, "a Show password click the frame hadn't reported yet");
   capture.shown(/** @type {any} */ (page()), "frame-2", true);
-  assert.match(String(capture.command(7, "Page.captureScreenshot", {})), /shows as text/);
+  assert.match(String(await capture.command(7, "Page.captureScreenshot", {})), /shows as text/);
   const frame = capture.event(7, "Page.screencastFrame", { data: "real-pixels", sessionId: 3 });
   assert.notEqual(frame.data, "real-pixels");
   assert.equal(frame.sessionId, 3, "the viewer still acknowledges the frame");
   capture.shown(/** @type {any} */ (page()), "frame-2", false);
-  assert.equal(capture.event(7, "Page.screencastFrame", { data: "real-pixels" }).data, "real-pixels");
+  assert.equal(capture.event(7, "Page.screencastFrame", { data: "real-pixels" }).data, "real-pixels", "dots, and the frame reported just now");
   capture.loaded(7);
   assert.equal(capture.command(7, "Page.captureScreenshot", {}), null);
 });
@@ -349,6 +350,7 @@ test("while the password shows, accessibility updates stop, and a screenshot tha
   assert.equal(await capture.after(7, "Page.captureScreenshot"), null);
   answer = true;
   assert.match(String(await capture.after(7, "Page.captureScreenshot")), /shows as text/);
+  capture.shown(/** @type {any} */ (page()), "top", false);
   assert.deepEqual(capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), { nodes: [] });
   capture.shown(/** @type {any} */ (page()), "top", true);
   assert.equal(capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), null);
@@ -368,4 +370,58 @@ test("a page of a Chat on another computer is guarded too, but never offers Save
   capture.typed(remote, "top", { trusted: true });
   assert.match(String(capture.command(9, "Runtime.evaluate", {})), /password you typed/);
   assert.equal(await capture.candidate(remote, { origin: "https://github.com", username: "octo", password: "remote-pass-1234" }, MAIN), null);
+});
+
+test("a screenshot is dropped if the password showed at any point while it was taken, or the page moved on", async (t) => {
+  const { capture, page } = fixture(t, { ask: async () => false });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  capture.shown(/** @type {any} */ (page()), "top", false);
+  let started = capture.begin(7);
+  capture.shown(/** @type {any} */ (page()), "top", true);
+  capture.shown(/** @type {any} */ (page()), "top", false);
+  assert.match(String(await capture.after(7, "Page.captureScreenshot", {}, started)), /shows as text/, "shown and hidden again during the capture");
+  started = capture.begin(7);
+  capture.loaded(7);
+  assert.match(String(await capture.after(7, "Page.captureScreenshot", {}, started)), /shows as text/, "the document that had the password is gone");
+  started = capture.begin(7);
+  assert.equal(await capture.after(7, "Page.captureScreenshot", {}, started), null, "a new document no password was typed in");
+});
+
+test("a password on the page that no frame reports, or whose frames went quiet, counts as showing", async (t) => {
+  let clock = 1000;
+  const { capture, page } = fixture(t, { ask: async () => false, now: () => clock });
+  capture.command(7, "Runtime.callFunctionOn", { functionDeclaration: FILL });
+  assert.match(String(await capture.command(7, "Page.captureScreenshot", {})), /shows as text/, "a fill no frame reported");
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: false });
+  capture.shown(/** @type {any} */ (page()), "top", false);
+  assert.equal(await capture.command(7, "Page.captureScreenshot", {}), null);
+  assert.equal(capture.event(7, "Page.screencastFrame", { data: "pixels" }).data, "pixels");
+  clock += 2000;
+  assert.notEqual(capture.event(7, "Page.screencastFrame", { data: "pixels" }).data, "pixels", "no report for two seconds");
+});
+
+test("request bodies: a fill hides the second before it too, a crowded second closes them all, and a body read under way is checked again", (t) => {
+  const fill = fixture(t);
+  fill.capture.event(7, "Network.requestWillBeSent", { requestId: "before-fill", request: {} });
+  fill.capture.command(7, "Runtime.callFunctionOn", { functionDeclaration: FILL });
+  fill.capture.loaded(7);
+  assert.match(String(fill.capture.command(7, "Network.getRequestPostData", { requestId: "before-fill" })), /isn't shown/);
+
+  const crowded = fixture(t);
+  for (let index = 0; index < 250; index++) crowded.capture.event(7, "Network.requestWillBeSent", { requestId: `r${index}`, request: {} });
+  crowded.capture.typed(/** @type {any} */ (crowded.page()), "top", { trusted: true });
+  crowded.capture.loaded(7);
+  assert.match(String(crowded.capture.command(7, "Network.getRequestPostData", { requestId: "unrelated" })), /isn't shown/);
+
+  const racing = fixture(t);
+  assert.equal(racing.capture.command(7, "Network.getRequestPostData", { requestId: "login" }), null);
+  racing.capture.typed(/** @type {any} */ (racing.page()), "top", { trusted: true });
+  assert.match(String(racing.capture.after(7, "Network.getRequestPostData", { requestId: "login" })), /isn't shown/);
+});
+
+test("changing a request's headers before a password is typed counts as an agent's code", (t) => {
+  const { capture, page, sent } = fixture(t);
+  capture.command(7, "Fetch.continueRequest", { requestId: "a", headers: [{ name: "Accept", value: "text/javascript" }] });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  assert.deepEqual(sent, [["browser-panel:password-warning", { from: 7, standing: false }]]);
 });
