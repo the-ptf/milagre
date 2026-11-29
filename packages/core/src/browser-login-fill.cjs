@@ -54,7 +54,7 @@ const FILL = `function (expected, field, value) {
     const top = Object.getOwnPropertyDescriptor(Document.prototype, "documentElement").get.call(window.top.document);
     Element.prototype.setAttribute.call(top, "${MARK}", "");
   } catch {}
-  this.dispatchEvent(new Event("input", { bubbles: true }));
+  this.dispatchEvent(new Event("input", { bubbles: true, composed: true }));
   this.dispatchEvent(new Event("change", { bubbles: true }));
   return { filled: true };
 }`;
@@ -122,7 +122,10 @@ async function holdsDocument(session, context) {
       functionDeclaration: "function () { return this === document; }",
       returnByValue: true,
     })
-    .catch(() => null);
+    .catch((error) => {
+      if (/password you typed/.test(String(error?.message))) throw error;
+      return null;
+    });
   return checked?.result?.value === true;
 }
 

@@ -45,6 +45,9 @@ import {
 import { browserWebview, focusBrowserPage, listenToBrowserPages, showBrowserPage, syncBrowserPages } from "../../lib/browser-webviews";
 import { portUrl } from "../../lib/ports";
 import { CommentControls, PageCommenting, useSentPageComments, type SendPageComments } from "./BrowserComments";
+import { listenToLoginOffers, removePasswordWarning, useLoginOffer } from "../../lib/browser-login-offers";
+import { PasswordWarningCard } from "./PasswordWarningCard";
+import { SaveLoginCard, SaveLoginKey } from "./SaveLoginCard";
 import { shortcutLabel, useKeybindings } from "../../lib/keybindings";
 import { isRemoteKey } from "../../lib/computer-bridge";
 import { targetBrowserId, useChatBrowserTargets, type ChatBrowserTargets } from "./BrowserViewer";
@@ -56,6 +59,7 @@ const FOCUS_BROWSER_ADDRESS = "milagre:browser-address";
 export function BrowserPages() {
   const chats = useAllChatBrowsers();
   useEffect(() => syncBrowserPages(chats), [chats]);
+  useEffect(() => listenToLoginOffers(), []);
   useEffect(
     () =>
       listenToBrowserPages((chatKey, _tabId, key) => {
@@ -389,11 +393,14 @@ const hostLabel = (url: string) => {
 
 function BrowserToolbar({ chatKey, tab, onSendComments }: { chatKey: string; tab: BrowserTab; onSendComments?: SendPageComments }) {
   const input = useRef<HTMLInputElement>(null);
+  const [anchor, setAnchor] = useState<HTMLFormElement | null>(null);
+  const offered = Boolean(useLoginOffer(tab.id));
   const [text, setText] = useState(addressText(tab.url));
   const [editing, setEditing] = useState(false);
   useEffect(() => {
     if (!editing) setText(addressText(tab.url));
   }, [tab.url, editing]);
+  useEffect(() => () => removePasswordWarning(tab.id), [tab.id, tab.url]);
   useEffect(() => {
     if (tab.url === "about:blank") input.current?.focus();
     const focus = (event: Event) => {
@@ -422,36 +429,41 @@ function BrowserToolbar({ chatKey, tab, onSendComments }: { chatKey: string; tab
   };
   const blank = tab.url === "about:blank";
   return (
-    <form onSubmit={submit} className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
+    <form ref={setAnchor} onSubmit={submit} className="flex h-10 shrink-0 items-center gap-1 border-b border-line px-2">
       <IconButton label="Back" icon={ArrowLeft01Icon} side="bottom" disabled={!tab.canGoBack} onClick={() => page()?.goBack()} />
       <IconButton label="Forward" icon={ArrowRight01Icon} side="bottom" disabled={!tab.canGoForward} onClick={() => page()?.goForward()} />
       <Tooltip label={tab.loading ? "Stop" : "Reload"} shortcut={tab.loading ? undefined : "⌘R"} side="bottom">
         <IconButton label={tab.loading ? "Stop loading" : "Reload"} icon={tab.loading ? Cancel01Icon : Refresh01Icon} disabled={blank} onClick={reload} />
       </Tooltip>
-      <input
-        ref={input}
-        aria-label="Address"
-        data-slot="browser-address"
-        value={text}
-        placeholder="Address or search"
-        spellCheck={false}
-        autoCapitalize="off"
-        autoCorrect="off"
-        onChange={(event) => {
-          setEditing(true);
-          setText(event.target.value);
-        }}
-        onFocus={(event) => event.currentTarget.select()}
-        onBlur={() => setEditing(false)}
-        onKeyDown={(event) => {
-          if (event.key !== "Escape") return;
-          event.preventDefault();
-          setEditing(false);
-          setText(addressText(tab.url));
-          event.currentTarget.blur();
-        }}
-        className="h-7 min-w-0 flex-1 rounded-control border border-transparent bg-hover px-2.5 text-12 text-ink outline-none transition-colors placeholder:text-ink-3 focus:bg-surface"
-      />
+      <div className="relative min-w-0 flex-1">
+        <input
+          ref={input}
+          aria-label="Address"
+          data-slot="browser-address"
+          value={text}
+          placeholder="Address or search"
+          spellCheck={false}
+          autoCapitalize="off"
+          autoCorrect="off"
+          onChange={(event) => {
+            setEditing(true);
+            setText(event.target.value);
+          }}
+          onFocus={(event) => event.currentTarget.select()}
+          onBlur={() => setEditing(false)}
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            setEditing(false);
+            setText(addressText(tab.url));
+            event.currentTarget.blur();
+          }}
+          className={`h-7 w-full min-w-0 rounded-control border border-transparent bg-hover pl-2.5 text-12 text-ink outline-none transition-colors placeholder:text-ink-3 focus:bg-surface ${offered ? "pr-8" : "pr-2.5"}`}
+        />
+        <SaveLoginKey tabId={tab.id} />
+      </div>
+      <SaveLoginCard chatKey={chatKey} tabId={tab.id} anchor={anchor} />
+      <PasswordWarningCard tabId={tab.id} anchor={anchor} />
       <CommentControls chatKey={chatKey} live={!blank && !tab.error} onSend={onSendComments} />
       <Tooltip label="Open in your default browser" side="bottom" align="end">
         <IconButton label="Open in your default browser" icon={LinkSquare02Icon} disabled={blank} onClick={() => window.open(tab.url, "_blank")} />

@@ -48,8 +48,9 @@ const { applyWindowBackground, OPAQUE_BACKGROUND } = require("./window-backgroun
 const { guardNavigation } = require("./links.cjs");
 const { forwardAppShortcuts, setForwardedRules } = require("./app-shortcuts.cjs");
 const { BROWSER_PARTITION, captureBrowserPage, hardenBrowserGuests, hardenBrowserSession } = require("./browser-guests.cjs");
-const { clearSignIns, computerPartition, createRemoteBrowserSessions, removeChatPartitions } = require("./browser-remote-sessions.cjs");
+const { createRemoteBrowserSessions, removeChatPartitions } = require("./browser-remote-sessions.cjs");
 const { createBrowserPanelPages } = require("./browser-panel-pages.cjs");
+const { startBrowserLogins } = require("./browser-login-capture.cjs");
 const { createPasskeys, passkeysSupported } = require("./passkeys.cjs");
 const { routeBrowserPanelClose } = require("./browser-panel-close.cjs");
 const { windowChrome } = require("./window-chrome.cjs");
@@ -288,7 +289,13 @@ async function startDesktop() {
       ?.invoke("app-update:auto:read", [])
       .then((value) => updates.setAuto(value?.autoUpdate === true))
       .catch(() => updates.setAuto(false));
+  const { capture: loginCapture } = startBrowserLogins({
+    shared: ipcMain,
+    window: () => mainWindow,
+    invoke: (method, args) => runtime.invoke(method, args),
+  });
   const panelPages = createBrowserPanelPages({
+    guard: loginCapture,
     fromId: (id) => require("electron").webContents.fromId(id),
     publish: async (request) => {
       if (!runtime) throw new Error("No host");
@@ -318,15 +325,6 @@ async function startDesktop() {
     harden: startPasskeys(),
   });
   ipcMain.handle("browser-panel:remote-partition", (_event, chatKey) => remoteBrowserSessions.prepare(chatKey));
-  ipcMain.handle("browser-panel:clear-sign-ins", async (_event, computerId) => {
-    if (typeof computerId !== "string" || !computerId) throw new Error("Expected a computer.");
-    const partition = computerId === LOCAL_COMPUTER ? BROWSER_PARTITION : computerPartition(computerId);
-    const guests = require("electron")
-      .webContents.getAllWebContents()
-      .filter((contents) => contents.getType() === "webview");
-    await clearSignIns(electronSession.fromPartition(partition), guests);
-    return { cleared: true };
-  });
   void removeChatPartitions(app.getPath("userData")).catch((error) => console.warn("Browser sessions of single Chats:", error.message));
   const readKeybindings = () =>
     void runtime
@@ -674,6 +672,7 @@ async function startDesktop() {
       hardenBrowserGuests,
       BROWSER_PARTITION,
       remoteBrowserSessions,
+      loginCapture,
       forwardAppShortcuts,
       indexFile,
       mainWindow: () => mainWindow,

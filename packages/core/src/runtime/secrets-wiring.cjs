@@ -35,6 +35,15 @@ async function readSmallFile(file, what, limit = SECRET_LIMITS.valueBytes) {
   return fs.readFile(file, "utf8");
 }
 
+/** A sign-in the Browser panel saw the person submit: an https site (or http on this computer), a username and a password. */
+function loginRequest(request) {
+  const origin = typeof request?.origin === "string" ? request.origin : "";
+  const username = typeof request?.username === "string" ? request.username.slice(0, 500) : "";
+  const password = typeof request?.password === "string" ? request.password : "";
+  if (!origin || !password || password.length > 1000) throw new Error("A login needs a site and a password.");
+  return { origin, username, password };
+}
+
 /**
  * Saves each login of a browser's or password manager's CSV export under its site's login name; a row that fails is
  * reported. With `remove`, the export (every password in plain text) is deleted once its logins are saved.
@@ -195,6 +204,26 @@ function createSecretsWiring({
     return { imported, skipped };
   });
   commands.handle("secrets:import-logins", (_context, request) => importLogins(vault, request ?? {}));
+  commands.handle("secrets:login-check", async (_context, request) => {
+    const origin = typeof request?.origin === "string" ? request.origin : "";
+    const username = typeof request?.username === "string" ? request.username : "";
+    return { exists: Boolean((await vault.knownLogin({ origin, username })).name) };
+  });
+  commands.handle("secrets:save-login", async (_context, request) => {
+    const { origin, username, password } = loginRequest(request);
+    const known = await vault.knownLogin({ origin, username });
+    let projects = known.projects ?? "all";
+    if (!known.name && typeof request?.projectPath === "string") {
+      const found = await currentOrigin(request.projectPath);
+      if (!found) throw new Error("This Chat's Project has no Git origin, so the login can't be kept to it.");
+      projects = [found];
+    }
+    const saved = await vault.set(
+      { name: known.name ?? loginName(origin, username), kind: "login", login: { origin, username }, value: password, projects },
+      known.name ? { keepPolicy: true } : {},
+    );
+    return { name: saved.name, replaced: Boolean(known.name) };
+  });
 
   const listTool = (chatId) => ({
     name: "secrets_list",

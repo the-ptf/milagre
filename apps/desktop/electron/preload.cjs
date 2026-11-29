@@ -838,6 +838,12 @@ contextBridge.exposeInMainWorld("milagreLaunch", {
   simpleIntro: process.argv.includes("--milagre-simple-intro=1"),
 });
 
+/**
+ * Channels only this window calls: the main process registers them outside the host's desktop commands, so an agent's
+ * `milagre desktop` command can't reach them (Save login and importing sign-ins, browser-login-capture.cjs).
+ */
+const windowOnly = (channel, ...args) => ipcRenderer.invoke(channel, ...args);
+
 contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   partition: "persist:milagre-browser",
   onOpenTab: (callback) => listenHere("browser-panel:open-tab", callback),
@@ -854,6 +860,23 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   remotePartition: (chatKey) => ipcRenderer.invoke("browser-panel:remote-partition", chatKey),
   /** @param {string} computerId */
   clearSignIns: (computerId) => ipcRenderer.invoke("browser-panel:clear-sign-ins", computerId),
+  onSaveLogin: (callback) => listenHere("browser-panel:save-login", callback),
+  onPasswordWarning: (callback) => listenHere("browser-panel:password-warning", callback),
+  /** @param {string} token @param {{ projectPath?: string }} [options] */
+  saveLogin: (token, options) => windowOnly("browser-panel:save-login", token, options),
+  /** @param {string} token */
+  dismissLogin: (token) => windowOnly("browser-panel:dismiss-login", token),
+  /** @param {string} token */
+  neverSaveLogin: (token) => windowOnly("browser-panel:never-save-login", token),
+  importSources: () => windowOnly("browser-panel:import-sources"),
+  /** @param {string} source */
+  importSites: (source) => windowOnly("browser-panel:import-sites", source),
+  /** @param {{ source: string; sites: string[] }} request */
+  importSessions: (request) => windowOnly("browser-panel:import-sessions", request),
+  importedSites: () => ipcRenderer.invoke("browser-panel:imported-sites"),
+  /** @param {string} site */
+  forgetImported: (site) => windowOnly("browser-panel:forget-imported", site),
+  openFullDiskAccess: () => windowOnly("browser-panel:open-full-disk-access"),
 });
 
 contextBridge.exposeInMainWorld("milagrePreferences", {

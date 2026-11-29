@@ -1,7 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { SIGN_INS_FOOTER, SIGN_INS_TITLE, SIGN_OUT, SIGNED_OUT, SIGNING_OUT, type BrowserSignIns } from "@milagre/shared/browser-sign-ins";
+import {
+  IMPORTED_TITLE,
+  SIGN_IN_IMPORT_ON_PHONE,
+  SIGN_INS_FOOTER,
+  SIGN_INS_TITLE,
+  SIGN_OUT,
+  SIGNED_OUT,
+  SIGNING_OUT,
+  importedLine,
+  type BrowserSignIns,
+  type ImportedSite,
+} from "@milagre/shared/browser-sign-ins";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { ErrorNotice, pressStyle, useStyles } from "./ui";
@@ -13,6 +24,7 @@ export function BrowserSignInsSection() {
   const host = session.client ? session.hosts.find((saved) => saved.id === session.client?.url) : undefined;
   const macName = host?.name || session.hostName || "your computer";
   const [list, setList] = useState<BrowserSignIns["sessions"] | null>(null);
+  const [imported, setImported] = useState<ImportedSite[]>([]);
   const [error, setError] = useState("");
   useFocusEffect(
     useCallback(() => {
@@ -20,7 +32,11 @@ export function BrowserSignInsSection() {
       if (!client) return;
       let live = true;
       client.call<BrowserSignIns>("browser:sign-ins", []).then(
-        (value) => live && setList(value.sessions),
+        (value) => {
+          if (!live) return;
+          setList(value.sessions);
+          setImported(value.imported ?? []);
+        },
         () => live && setList(null),
       );
       return () => {
@@ -42,7 +58,34 @@ export function BrowserSignInsSection() {
       </View>
       <Text style={[styles.caption, { marginTop: 8, paddingHorizontal: 4 }]}>{SIGN_INS_FOOTER}</Text>
       {error ? <ErrorNotice message={error} /> : null}
+      <Text style={[styles.section, { marginTop: 24 }]}>{IMPORTED_TITLE}</Text>
+      {imported.length > 0 && (
+        <View style={[styles.card, { paddingVertical: 0, gap: 0 }]}>
+          {imported.map((item, index) => (
+            <View key={item.site}>
+              {index > 0 && <View style={styles.separator} />}
+              <ImportedRow item={item} />
+            </View>
+          ))}
+        </View>
+      )}
+      <Text style={[styles.caption, { marginTop: 8, paddingHorizontal: 4 }]}>{SIGN_IN_IMPORT_ON_PHONE}</Text>
     </>
+  );
+}
+
+function ImportedRow({ item }: { item: ImportedSite }) {
+  const { colors } = useTheme();
+  const [now] = useState(() => Date.now());
+  return (
+    <View style={{ minHeight: 52, justifyContent: "center", paddingVertical: space.sm }}>
+      <Text numberOfLines={1} style={{ color: colors.ink, fontSize: type.body, lineHeight: lineHeight.body }}>
+        {item.site}
+      </Text>
+      <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 }}>
+        {importedLine(item, now)}
+      </Text>
+    </View>
   );
 }
 

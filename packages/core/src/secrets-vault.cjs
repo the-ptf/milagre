@@ -374,6 +374,14 @@ function createSecretsVault({ dataDir, masterKey, computerId = () => "local", no
         await record({ at: now(), names: [name], chatId, computer: computerId(), command: null, delivery: "browser" });
         return { origin: secret.login.origin, username: secret.login.username, password: secret.value };
       }),
+    /** The login a site and username already have here, by name and scope, never its value. */
+    knownLogin: ({ origin, username }) =>
+      serial(async () => {
+        const found = Object.entries((await read()).secrets).find(
+          ([, secret]) => secret.kind === "login" && secret.login.origin === origin && secret.login.username === username,
+        );
+        return found ? { name: found[0], projects: found[1].projects } : { name: null, projects: null };
+      }),
     /** The ambient secrets a turn may hold and their fingerprint, from one read so the two always agree. */
     ambient: ({ target, chatId, record: shouldRecord }) =>
       serial(async () => {

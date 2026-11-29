@@ -3,14 +3,17 @@ const { randomBytes } = require("node:crypto");
 const { createCdpProxy } = require("@milagre/core/cdp-proxy");
 const { pageInput } = require("./browser-panel-input.cjs");
 
+const OPEN = { command: () => null, event: (_contentsId, _method, params) => params };
+
 /**
  * @param {{
  *   fromId: (id: number) => Electron.WebContents | undefined;
  *   publish: (request: { port?: number; prefix?: string; pages: { id: string; chatId: string; title: string; url: string }[] }) => Promise<unknown>;
  *   product?: string;
+ *   guard?: { command(contentsId: number, method: string, params: unknown): string | null | Promise<string | null>; begin?(contentsId: number): unknown; after?(contentsId: number, method: string, params: unknown, started: any): string | null | Promise<string | null>; event(contentsId: number, method: string, params: unknown): unknown };
  * }} options
  */
-function createBrowserPanelPages({ fromId, publish, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
+function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
   /** @type {Map<number, { pageId: string; chatKey: string; host: Electron.WebContents; users: number; ours: boolean; off: () => void }>} */
   const pages = new Map();
   const live = () =>
@@ -34,32 +37,62 @@ function createBrowserPanelPages({ fromId, publish, product = `Milagre Browser p
       record.users++;
       if (record.users === 1 && !host.isDestroyed()) host.send("browser-panel:viewed", { from: contentsId, viewed: true });
       let released = false;
+      /** @param {string} method @param {unknown} params @param {string} [sessionId] @returns {Promise<any>} */
+      const sendToPage = (method, params, sessionId) => {
+        if (!sessionId && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
+          const { width, height } = /** @type {{ width?: unknown; height?: unknown }} */ (params ?? {});
+          const viewport =
+            method === "Emulation.setDeviceMetricsOverride" && Number.isInteger(width) && Number.isInteger(height)
+              ? { width: Number(width), height: Number(height) }
+              : null;
+          if (!host.isDestroyed()) host.send("browser-panel:viewed", { from: contentsId, viewed: true, viewport });
+          return Promise.resolve({});
+        }
+        if (!sessionId && method === "Page.reload") {
+          if (guest.isDestroyed()) return Promise.reject(new Error("The page is gone."));
+          if (/** @type {{ ignoreCache?: unknown }} */ (params ?? {}).ignoreCache === true) guest.reloadIgnoringCache();
+          else guest.reload();
+          return Promise.resolve({});
+        }
+        // Text and keys sent through a webview's debugger go to what has the focus in Milagre's window, often the
+        // Chat composer, so they go to the page itself (browser-panel-input.cjs).
+        const typed = sessionId ? null : pageInput(guest, method, params);
+        if (typed) return typed;
+        return debug.sendCommand(method, params, sessionId);
+      };
       return {
         send(method, params, sessionId) {
-          if (!sessionId && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
-            const { width, height } = /** @type {{ width?: unknown; height?: unknown }} */ (params ?? {});
-            const viewport =
-              method === "Emulation.setDeviceMetricsOverride" && Number.isInteger(width) && Number.isInteger(height)
-                ? { width: Number(width), height: Number(height) }
-                : null;
-            if (!host.isDestroyed()) host.send("browser-panel:viewed", { from: contentsId, viewed: true, viewport });
-            return Promise.resolve({});
-          }
-          if (!sessionId && method === "Page.reload") {
-            if (guest.isDestroyed()) return Promise.reject(new Error("The page is gone."));
-            if (/** @type {{ ignoreCache?: unknown }} */ (params ?? {}).ignoreCache === true) guest.reloadIgnoringCache();
-            else guest.reload();
-            return Promise.resolve({});
-          }
-          // Text and keys sent through a webview's debugger go to what has the focus in Milagre's window, often the
-          // Chat composer, so they go to the page itself (browser-panel-input.cjs).
-          const typed = sessionId ? null : pageInput(guest, method, params);
-          if (typed) return typed;
-          return debug.sendCommand(method, params, sessionId);
+          const verdict = guard.command(contentsId, method, params);
+          const started = guard.begin?.(contentsId);
+          const forward = () =>
+            sendToPage(method, params, sessionId).then(async (result) => {
+              const late = await guard.after?.(contentsId, method, params, started);
+              if (late) throw new Error(late);
+              return result;
+            });
+          if (verdict && typeof verdict === "object") return verdict.then((refused) => (refused ? Promise.reject(new Error(refused)) : forward()));
+          if (verdict) return Promise.reject(new Error(verdict));
+          return forward();
         },
         onEvent(listener) {
           /** @param {unknown} _event @param {string} method @param {unknown} params @param {string} [sessionId] */
-          const handler = (_event, method, params, sessionId) => listener(method, params, sessionId);
+          let waiting = 0;
+          let chain = Promise.resolve();
+          const handler = (_event, method, params, sessionId) => {
+            const shown = guard.event(contentsId, method, params);
+            if (!waiting && !(shown && typeof (/** @type {any} */ (shown).then) === "function")) {
+              if (shown) listener(method, shown, sessionId);
+              return;
+            }
+            waiting++;
+            chain = chain
+              .then(() => shown)
+              .then((value) => {
+                if (value) listener(method, value, sessionId);
+              })
+              .catch(() => {})
+              .finally(() => waiting--);
+          };
           debug.on("message", handler);
           return () => debug.removeListener("message", handler);
         },

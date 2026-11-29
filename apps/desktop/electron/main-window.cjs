@@ -21,6 +21,7 @@ function createMainWindow({
   hardenBrowserGuests,
   BROWSER_PARTITION,
   remoteBrowserSessions,
+  loginCapture,
   forwardAppShortcuts,
   indexFile,
   mainWindow,
@@ -74,6 +75,9 @@ function createMainWindow({
     session: electronSession.fromPartition(BROWSER_PARTITION),
     openExternal: (url) => shell.openExternal(url).catch(() => {}),
     remoteReady: remoteBrowserSessions.isReady,
+    guestPreload: path.join(__dirname, "browser-guest-preload.cjs"),
+    onLoaded: (contentsId) => loginCapture.loaded(contentsId),
+    onGone: (contentsId) => loginCapture.gone(contentsId),
   });
   forwardAppShortcuts(window.webContents, process.platform, electronIpcMain, () => void confirmQuit(window));
   if (!app.isPackaged) {
