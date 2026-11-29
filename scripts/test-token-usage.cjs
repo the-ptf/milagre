@@ -119,7 +119,7 @@ async function check() {
       await evaluate(
         `(() => { const button = document.querySelector(${JSON.stringify(selector + " > button")}); if (button.getAttribute("aria-expanded") !== "true") button.click(); })()`,
       );
-      await waitFor(`document.querySelector(${JSON.stringify(selector + " [data-usage-chat]")})`);
+      await waitFor(`!!document.querySelector(${JSON.stringify(selector + " [data-usage-chat]")})`);
       const text = await evaluate(`document.querySelector(${JSON.stringify(selector)}).textContent`);
       assert.match(text, owner === home ? /Plan the release/ : /Update both apps/);
       assert.doesNotMatch(text, /Outside Milagre|Archived/);
@@ -161,7 +161,7 @@ async function check() {
     await waitFor(`document.querySelector("[role=alert]")?.textContent.includes("Selection failed")`);
     assert.match(await evaluate(`document.querySelector('[data-usage-account="work"]').textContent`), /Default/);
     await evaluate(`document.querySelector('[aria-label="Plan usage display"]').click()`);
-    await waitFor(`document.querySelector("[role=listbox]")`);
+    await waitFor(`!!document.querySelector("[role=listbox]")`);
     await evaluate(`Array.from(document.querySelectorAll("[role=option]")).find(el => el.textContent.includes("Remaining")).click()`);
     await waitFor(`document.querySelector('[data-usage-account="work"]').textContent.includes("24% left")`);
     assert.equal(await evaluate(`document.querySelector('[data-usage-account="work"] .h-1 > span').style.width`), "24%");

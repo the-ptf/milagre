@@ -219,7 +219,7 @@ async function browserChecks() {
     await screenshot("chooser-dark");
     await click('[data-simulator-device="device-0"]');
     await waitFor("window.simulatorCalls.length===1");
-    await waitFor('document.querySelector("[data-slot=simulator-frame]")');
+    await waitFor('!!document.querySelector("[data-slot=simulator-frame]")');
     // A device's viewer docks beside the chat on its own; there is no undocked viewer.
     await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.docked==="true"');
     assert.equal(

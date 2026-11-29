@@ -377,11 +377,11 @@ async function browserChecks() {
       fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, "comparison-history.png"), (await window.webContents.capturePage()).toPNG());
     }
     await evaluate('[...document.querySelectorAll("[data-commit-history] button")].find(button => button.textContent === "Show files in this commit").click()');
-    await waitFor('document.querySelector("[data-commit-files] [data-diff-tree-file]")');
+    await waitFor('!!document.querySelector("[data-commit-files] [data-diff-tree-file]")');
     assert.equal(await evaluate("window.commitFileCalls.at(-1).commit"), "a".repeat(40));
     assert.equal(await evaluate('document.querySelectorAll("[data-commit-files] [data-diff-tree-file]").length'), 1);
     await evaluate('window.commitPatchFailure = true; document.querySelector("[data-commit-files] [data-diff-tree-file]").click()');
-    await waitFor('document.querySelector("[data-commit-patch-retry]")');
+    await waitFor('!!document.querySelector("[data-commit-patch-retry]")');
     const commitListReads = await evaluate("window.commitFileCalls.length");
     await evaluate(
       'window.retainedCommitTreeRow = document.querySelector("[data-commit-files] [data-diff-tree-file]"); window.commitPatchFailure = false; window.commitPatchHeld = true; document.querySelector("[data-commit-patch-retry]").click()',
@@ -390,7 +390,7 @@ async function browserChecks() {
     assert.equal(await evaluate("window.commitFileCalls.length"), commitListReads, "retry only re-reads the patch");
     assert.equal(await evaluate('document.querySelector("[data-commit-files] [data-diff-tree-file]") === window.retainedCommitTreeRow'), true);
     await evaluate("window.releaseCommitPatch()");
-    await waitFor('document.querySelector("[data-commit-files] [data-diff-hunk]")');
+    await waitFor('!!document.querySelector("[data-commit-files] [data-diff-hunk]")');
     assert.equal(await evaluate("window.commitPatchCalls.at(-1).commit"), "a".repeat(40));
     assert.ok(await evaluate('document.querySelector("[data-commit-files] [data-diff-row=add]").textContent.includes("New tagline")'));
     assert.ok(

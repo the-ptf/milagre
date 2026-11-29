@@ -74,7 +74,7 @@ async function browserChecks() {
     assert.equal(await evaluate('!!document.querySelector("[data-brief-dialog]")'), false);
 
     await evaluate(`${divider("worktree")}.querySelector("button").click()`);
-    await waitFor('document.querySelector("[data-brief-dialog]")');
+    await waitFor('!!document.querySelector("[data-brief-dialog]")');
     assert.equal(await evaluate('document.querySelector("#brief-dialog-title").textContent'), "Linked summary");
     assert.match(await evaluate('document.querySelector("[data-brief-preview]").textContent'), /^Milagre attached this summary/);
     assert.doesNotMatch(await evaluate('document.querySelector("[data-brief-preview]").textContent'), /linked_worktrees/);

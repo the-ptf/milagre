@@ -409,7 +409,7 @@ async function browserChecks() {
   }
   async function waitFor(source) {
     for (let attempt = 0; attempt < 200; attempt++) {
-      if (await evaluate(source)) return;
+      if (await evaluate(`Promise.resolve((${source})).then(Boolean)`)) return;
       await delay(25);
     }
     throw new Error(`Timed out: ${source}`);
@@ -860,7 +860,7 @@ async function browserChecks() {
     let panned = await evaluate(board);
     await dragFrom(await designCentre(), "middle");
     await waitFor(`${board} !== ${JSON.stringify(panned)}`);
-    assert.ok(!!(await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-shield]")`)), "a middle drag leaves the design as it was");
+    assert.ok(await evaluate(`!!${frame("login")}.querySelector("[data-slot=artifact-shield]")`), "a middle drag leaves the design as it was");
     assert.equal(await evaluate(`${dock}.querySelector("[data-slot=artifact-mode-view]").textContent`), "", "the tools are icons");
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "H" });
     window.webContents.sendInputEvent({ type: "char", keyCode: "h" });
@@ -871,7 +871,7 @@ async function browserChecks() {
     panned = await evaluate(board);
     await dragFrom(await designCentre(), "left");
     await waitFor(`${board} !== ${JSON.stringify(panned)}`);
-    assert.ok(!!(await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-shield]")`)), "the Hand tool drags over a design");
+    assert.ok(await evaluate(`!!${frame("login")}.querySelector("[data-slot=artifact-shield]")`), "the Hand tool drags over a design");
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "V" });
     window.webContents.sendInputEvent({ type: "char", keyCode: "v" });
     window.webContents.sendInputEvent({ type: "keyUp", keyCode: "V" });

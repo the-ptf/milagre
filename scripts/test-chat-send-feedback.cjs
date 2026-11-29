@@ -222,7 +222,7 @@ async function browserChecks() {
     await waitFor("window.calls.sent.length === 2");
     await immediate("Check the local project");
     assert.equal(await evaluate("window.calls.created"), 1, "Local still uses the selected worktree");
-    await evaluate(`window.firstSendTranscript = ${transcript}`);
+    await evaluate(`window.firstSendTranscript = ${transcript}; true`);
     await evaluate("window.saveSend(); window.ackSend()");
     await waitFor(acknowledged);
     assert.equal(await occurrences("Check the local project"), 1);
@@ -336,7 +336,7 @@ async function browserChecks() {
       "follow-up keeps the original Chat title",
     );
     await evaluate(
-      `window.followUpArticle = [...document.querySelectorAll('[data-slot="message"]')].find(el => el.textContent.includes('A follow-up message'))`,
+      `window.followUpArticle = [...document.querySelectorAll('[data-slot="message"]')].find(el => el.textContent.includes('A follow-up message')); true`,
     );
     assert.equal(await evaluate(`getComputedStyle(window.followUpArticle).animationName`), "none", "sent input is visible without a fade-in delay");
     await screenshot("follow-up-pending");

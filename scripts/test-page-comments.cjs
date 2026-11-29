@@ -57,7 +57,7 @@ async function checks() {
   };
   try {
     await window.loadURL(process.argv[2]);
-    await wait(`document.querySelector('webview')`);
+    await wait(`!!document.querySelector('webview')`);
     await delay(1000);
     const guest = webContents.fromId(await run(`document.querySelector('webview').getWebContentsId()`));
     await run(`document.querySelector('[data-slot=browser-comment-toggle]').click()`);
@@ -90,7 +90,7 @@ async function checks() {
     key("Enter", ["meta"]);
     await wait("sent.length === 1 && comments().pending.length === 0");
     assert.match(await run("sent[0]"), /More detail/, "send includes the current open draft");
-    await wait(`document.querySelector('[data-slot=artifact-sent-pin]')`);
+    await wait(`!!document.querySelector('[data-slot=artifact-sent-pin]')`);
     await run(`document.querySelector('[data-slot=artifact-sent-pin]').click()`);
     await wait(`document.querySelector('[data-slot=artifact-comment-bubble]') && !document.querySelector('textarea')`);
     assert.equal(await run(`document.querySelector('[data-slot=artifact-comment-bubble]').textContent.includes('More detail')`), true);
