@@ -1,4 +1,4 @@
-// Real Electron checks for linking an existing Worktree to a Linear issue from the sidebar row: the row menu's
+// Real Electron checks for Linear issue links: the command palette's picker links a Worktree, the hover card hints the PR line, and the row menu has no Linear item.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -11,41 +11,27 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '/src/styles.css';
 import { ChatRow } from '/src/components/sidebar/ChatRow';
+import { LinkIssueHost, requestLinkIssue } from '/src/components/LinkIssueDialog';
 const issues = [
   { key: 'ENG-1', title: 'Fix login redirect', url: 'https://linear.app/acme/issue/ENG-1', branchName: 'eng-1-fix-login-redirect', state: { name: 'In Progress', type: 'started', color: '#f2c94c' } },
   { key: 'ENG-2', title: 'Dark mode tokens', url: 'https://linear.app/acme/issue/ENG-2', branchName: 'eng-2-dark-mode-tokens', description: 'Share the palette.', state: { name: 'Backlog', type: 'backlog', color: '#8e8e93' } },
 ];
-const linearOn = new URLSearchParams(location.search).get('linear') === 'on';
-window.__linkQueries = [];
 window.__link = [];
-window.__unlink = [];
 window.milagre = {
   listEditors: async () => [],
   listLinearIssues: async (query) => {
-    window.__linkQueries.push(query ?? null);
     const search = (query ?? '').trim().toLowerCase();
     return { issues: issues.filter((issue) => !search || (issue.key + ' ' + issue.title).toLowerCase().includes(search)) };
   },
+  linkWorktreeIssue: async (request) => (window.__link.push(request), { mode: 'linked', project: { state: {} } }),
 };
-// The app only sets linearKey / linkable while Linear is on and connected; the fixture follows the same rule.
-const on = (value) => (linearOn ? value : undefined);
-const actions = {
-  onLinkIssue: (id, key) => window.__link.push({ id, key }),
-  onUnlinkIssue: (id) => window.__unlink.push({ id }),
-};
+window.requestLinkIssue = requestLinkIssue;
+const actions = {};
 const rows = [
-  // Own Worktree, no link yet: the menu offers Link.
-  { id: 'chat-link', label: 'Login redirect', mark: 'idle', details: { branch: 'milagre/login-fix-ab12', path: '/worktrees/login', linkable: on(true) } },
-  // Own Worktree stored as ENG-1 on a milagre/ branch: the menu offers Unlink, and the card explains the PR line.
-  { id: 'chat-stored', label: 'Stored link', mark: 'idle', details: { branch: 'milagre/login-fix-cd34', path: '/worktrees/stored', linkable: on(true), linearKey: on('ENG-1'), linearIssue: on(issues[0]) } },
+  // Own Worktree stored as ENG-1 on a milagre/ branch: the card explains the PR line.
+  { id: 'chat-stored', label: 'Stored link', mark: 'idle', details: { branch: 'milagre/login-fix-cd34', path: '/worktrees/stored', linkable: true, linearKey: 'ENG-1', linearIssue: issues[0] } },
   // Stored ENG-1 on a branch that names it: no hint in the card.
-  { id: 'chat-named', label: 'Named branch', mark: 'idle', details: { branch: 'eng-1-fix-login-redirect', path: '/worktrees/named', linkable: on(true), linearKey: on('ENG-1'), linearIssue: on(issues[0]) } },
-  // A Worktree another chat shares, even with a stored key: neither item, as on the phone.
-  { id: 'chat-shared', label: 'Shared worktree', mark: 'idle', details: { branch: 'milagre/login-fix-ef56', path: '/worktrees/shared', linearKey: on('ENG-1'), linearIssue: on(issues[0]) } },
-  // An own Worktree near the bottom of the window: its picker must stay inside the window.
-  { id: 'chat-low', label: 'Low chat', mark: 'idle', details: { branch: 'milagre/login-fix-gh78', path: '/worktrees/low', linkable: on(true) } },
-  // The main checkout: neither item.
-  { id: 'chat-main', label: 'Main checkout', mark: 'idle', details: { branch: 'main', path: '/fixture' } },
+  { id: 'chat-named', label: 'Named branch', mark: 'idle', details: { branch: 'eng-1-fix-login-redirect', path: '/worktrees/named', linkable: true, linearKey: 'ENG-1', linearIssue: issues[0] } },
 ];
 function Fixture() {
   return (
@@ -53,11 +39,11 @@ function Fixture() {
       <div style={{ width: 280 }}>
         {rows.map((row) => (
           <div key={row.id} data-row={row.id}>
-            {row.id === 'chat-low' && <div style={{ height: Math.max(0, window.innerHeight - 420) }} />}
             <ChatRow item={row} active={false} collapsed={false} onPick={() => {}} actions={actions} />
           </div>
         ))}
       </div>
+      <LinkIssueHost />
     </div>
   );
 }
@@ -78,15 +64,6 @@ async function checks(url) {
     throw new Error("Timed out: " + source);
   }
   const rowEl = (id) => `document.querySelector('[data-row="${id}"]')`;
-  async function openMenu(id) {
-    await evaluate(`${rowEl(id)}.querySelector('button[aria-haspopup="menu"]').click()`);
-    await waitFor(`!!document.querySelector('[data-chat-menu]')`);
-    return evaluate(`[...document.querySelectorAll('[data-chat-menu] [data-menu-row]')].map((el) => el.textContent.trim())`);
-  }
-  async function closeMenu() {
-    await evaluate(`document.querySelector('[data-chat-menu]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
-    await waitFor(`!document.querySelector('[data-chat-menu]')`);
-  }
   async function hover(id) {
     await evaluate(`${rowEl(id)}.firstElementChild.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))`);
     await delay(700);
@@ -102,63 +79,29 @@ async function checks(url) {
     if (details.level === "error") errors.push(details.message);
   });
   try {
-    await window.loadURL(url + "?linear=off");
-    await waitFor(`!!document.querySelector('[data-row="chat-link"]')`);
-    const offLabels = await openMenu("chat-link");
-    assert.equal(offLabels.includes("Link issue…"), false, "no link item while Linear is off");
-    await closeMenu();
-
-    await window.loadURL(url + "?linear=on");
-    await waitFor(`!!document.querySelector('[data-row="chat-link"]')`);
-
-    const mainLabels = await openMenu("chat-main");
+    await window.loadURL(url);
+    await waitFor(`!!document.querySelector('[data-row="chat-stored"]')`);
+    await evaluate(`${rowEl("chat-stored")}.firstElementChild.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 60, clientY: 50 }))`);
+    await waitFor(`!!document.querySelector('[data-chat-menu]')`);
+    const labels = await evaluate(`[...document.querySelectorAll('[data-chat-menu] [data-menu-row]')].map((el) => el.textContent.trim())`);
     assert.equal(
-      mainLabels.some((label) => /Linear issue/.test(label)),
+      labels.some((label) => /issue/i.test(label)),
       false,
-      "the main checkout has no Linear item",
+      `the row menu has no Linear item: ${labels}`,
     );
-    await closeMenu();
+    await evaluate(`document.querySelector('[data-chat-menu]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+    await waitFor(`!document.querySelector('[data-chat-menu]')`);
 
-    const linkLabels = await openMenu("chat-link");
-    assert.equal(linkLabels.includes("Link issue…"), true, "Link is offered for an own Worktree");
-    assert.equal(linkLabels.includes("Unlink issue"), false);
-    await screenshot("link-menu");
-
-    await evaluate(`[...document.querySelectorAll('[data-chat-menu] [data-menu-row]')].find((el) => el.textContent.trim() === 'Link issue…').click()`);
+    await evaluate(`window.requestLinkIssue({ projectPath: '/fixture', worktreeId: 3 })`);
     await waitFor(`document.querySelectorAll('[data-linear-link-picker] [data-linear-issue-row]').length === 2`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-linear-link-picker] [data-linear-logo]')`), true, "picker rows show Linear's mark");
     await screenshot("link-picker");
     await evaluate(`[...document.querySelectorAll('[data-linear-link-picker] [data-linear-issue-row] button')][1].click()`);
-    await waitFor(`!document.querySelector('[data-linear-link-picker]')`);
-    assert.deepEqual(await evaluate(`window.__link`), [{ id: "chat-link", key: "ENG-2" }], "picking calls the link action with the chat and key");
-
-    const storedLabels = await openMenu("chat-stored");
-    assert.equal(storedLabels.includes("Unlink issue"), true, "Unlink is offered for a stored link");
-    assert.equal(storedLabels.includes("Link issue…"), false, "Link is replaced by Unlink");
-    await evaluate(`[...document.querySelectorAll('[data-chat-menu] [data-menu-row]')].find((el) => el.textContent.trim() === 'Unlink issue').click()`);
-    await waitFor(`window.__unlink.length === 1`);
-    assert.deepEqual(await evaluate(`window.__unlink`), [{ id: "chat-stored" }]);
-
-    const sharedLabels = await openMenu("chat-shared");
-    assert.equal(
-      sharedLabels.some((label) => /Linear issue/.test(label)),
-      false,
-      "a shared Worktree has no Linear item",
+    await waitFor(`!document.querySelector('[data-linear-link-picker]') && window.__link.length === 1`);
+    assert.deepEqual(
+      await evaluate(`window.__link`),
+      [{ projectPath: "/fixture", worktreeId: 3, key: "ENG-2" }],
+      "the palette's picker links the Chat's Worktree",
     );
-    await closeMenu();
-
-    await evaluate(`${rowEl("chat-low")}.scrollIntoView({ block: 'end' })`);
-    await openMenu("chat-low");
-    await evaluate(`[...document.querySelectorAll('[data-chat-menu] [data-menu-row]')].find((el) => el.textContent.trim() === 'Link issue…').click()`);
-    await waitFor(`document.querySelectorAll('[data-linear-link-picker] [data-linear-issue-row]').length === 2`);
-    await waitFor(
-      `(() => { const box = document.querySelector('[data-linear-link-picker]').getBoundingClientRect(); return box.top >= 0 && box.bottom <= window.innerHeight; })()`,
-    );
-    const box = JSON.parse(await evaluate(`JSON.stringify(document.querySelector('[data-linear-link-picker]').getBoundingClientRect())`));
-    const viewport = await evaluate(`window.innerHeight`);
-    assert.ok(box.top >= 0 && box.bottom <= viewport, `the picker stays inside the window (${JSON.stringify(box)} in ${viewport})`);
-    await evaluate(`document.querySelector('[data-linear-link-picker] [data-linear-issue-row] button')?.click()`);
-    await waitFor(`!document.querySelector('[data-linear-link-picker]')`);
 
     await hover("chat-stored");
     assert.equal(
@@ -173,7 +116,9 @@ async function checks(url) {
     assert.equal(await evaluate(`!!document.querySelector('[data-chat-card-link-hint]')`), false, "no hint when the branch names the key");
 
     assert.deepEqual(errors, []);
-    console.log("PASS: row menu links, unlinks and hints per the Linear and Worktree state; picking an issue calls the link action");
+    console.log(
+      "PASS: the palette's Link Linear issue picker links the Worktree; a linked Worktree's card hints the PR line unless the branch names the key; the row menu has no Linear item",
+    );
     app.exit(0);
   } catch (error) {
     console.error(error);

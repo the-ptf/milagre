@@ -476,18 +476,6 @@ async function main() {
     await evaluate(`document.querySelector('[data-changes-toggle]').click()`);
     await waitFor(() => evaluate(`!document.querySelector('[data-changes-panel]')`), "right bar hidden");
     assert.equal(await evaluate(`!!document.querySelector('[data-diff-view]')`), false);
-    await evaluate(
-      `[...document.querySelectorAll('button[data-row]')].find(button => button.textContent.includes('Update status.txt')).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 140, clientY: 200 }))`,
-    );
-    await waitFor(
-      () => evaluate(`!![...document.querySelectorAll('[data-menu-row]')].find(button => button.textContent === 'Commit and open PR…' && !button.disabled)`),
-      "shared Chat Git action is available",
-    );
-    await click("Commit and open PR…");
-    await waitFor(() => evaluate(`!!document.querySelector('dialog[aria-label="Choose Project for Git"]')`), "Git member chooser");
-    assert.equal(await evaluate(`[...document.querySelectorAll('dialog button')].find(button=>button.textContent==='Continue').disabled`), true);
-    await shot("choose-git-project");
-    await click("Cancel");
     await input("[data-prompt-editor]", "Keep this Link draft");
     await openScope(scopeOf("food-api"));
     await waitFor(() => isCurrent(scopeOf("food-api")), "ordinary Project restored");

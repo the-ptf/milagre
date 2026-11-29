@@ -193,6 +193,8 @@ async function browserChecks() {
     await evaluate('document.querySelector("[data-message-done]").click()');
     assert.deepEqual(await evaluate("window.calls.done"), [1], "Done marks the open Chat");
     await evaluate('document.querySelector("[data-message-snooze]").click()');
+    await wait('!!document.querySelector("[data-snooze-menu] [data-snooze-choice]")');
+    await evaluate('document.querySelector("[data-snooze-menu] [data-snooze-choice]").click()');
     assert.deepEqual(await evaluate("window.calls.done"), [1, [1, "snooze"]], "Snooze snoozes the open Chat");
     await evaluate("window.setSending(true)");
     await wait('!document.querySelector("[data-message-done]")');

@@ -457,16 +457,34 @@ async function checkApp({ executable, args, profile, project, expectTheme, expec
         const menu = await evaluate(
           '[...document.querySelectorAll("[data-chat-menu] [role=menuitem]")].map(row => ({ label: row.textContent, disabled: row.disabled }))',
         );
-        for (const label of ["Rename Chat", "Reload Chat", "Mark as unread", "Pin", "Delete"])
+        for (const label of ["Rename", "Reload Chat", "Pin", "Mark Done"])
           assert.equal(menu.find((row) => row.label === label)?.disabled, false, label + " remains available outside the open Project");
-        await evaluate('[...document.querySelectorAll("[data-chat-menu] [role=menuitem]")].find(row => row.textContent === "Mark as unread").click()');
-        await waitFor(
-          async () => (await shared.call("project:read", [home.path])).state.sessions[homeChat.id]?.unread === true,
-          "unread targets the personal Chat",
+        assert.equal(
+          menu.some((row) => row.label === "Delete"),
+          false,
+          "an open Chat's menu has no Delete",
         );
-        assert.notEqual((await shared.call("project:read", [project])).state.sessions[2]?.unread, true, "the draft Project's Chat stays read");
-        await evaluate("(" + personalRow + ').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 180, clientY: 260 }))');
-        await waitFor(() => evaluate('!!document.querySelector("[data-chat-menu]")'), "reopen personal Chat actions");
+        await evaluate('[...document.querySelectorAll("[data-chat-menu] [role=menuitem]")].find(row => row.textContent === "Mark Done").click()');
+        await waitFor(
+          async () => Boolean((await shared.call("project:read", [home.path])).state.sessions[homeChat.id]?.done_at),
+          "Mark Done targets the personal Chat",
+        );
+        assert.ok(!(await shared.call("project:read", [project])).state.sessions[2]?.done_at, "the draft Project's Chat stays open");
+        const personalDone = '[...document.querySelectorAll("[data-done-row] button")].find((row) => row.textContent.includes("Personal menu regression"))';
+        await evaluate(
+          '(() => { const toggle = document.querySelector("[data-done-toggle]"); if (toggle && toggle.getAttribute("aria-expanded") !== "true") toggle.click(); })()',
+        );
+        await waitFor(() => evaluate("!!(" + personalDone + ")"), "the personal Chat moves to Done");
+        await evaluate(
+          "(() => { const row = " +
+            personalDone +
+            '; const r = row.getBoundingClientRect(); row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 20, clientY: r.top + 8 })); })()',
+        );
+        await waitFor(() => evaluate('!!document.querySelector("[data-chat-menu]")'), "a Done Chat's actions");
+        await waitFor(
+          () => evaluate('!![...document.querySelectorAll("[data-chat-menu] [role=menuitem]")].find(row => row.textContent === "Delete" && !row.disabled)'),
+          "a Done Chat offers Delete",
+        );
         await evaluate('[...document.querySelectorAll("[data-chat-menu] [role=menuitem]")].find(row => row.textContent === "Delete").click()');
         await waitFor(
           async () => (await shared.call("project:read", [home.path])).state.sessions[homeChat.id] === undefined,

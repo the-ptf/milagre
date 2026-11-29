@@ -5,16 +5,7 @@ import { SpinnerRing } from "../primitives/SpinnerRing";
 import { Fragment, memo, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
-import {
-  AlarmClockIcon,
-  AlarmClockOffIcon,
-  Folder01Icon,
-  GitBranchIcon,
-  Link04Icon,
-  MoreVerticalIcon,
-  Pulse01Icon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons";
+import { Folder01Icon, GitBranchIcon, Link04Icon, MoreVerticalIcon, Pulse01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import type { LinkedEnd } from "./SidebarLinks";
 import Tooltip from "@/components/primitives/Tooltip";
 import { ShortcutKeys } from "@/components/primitives/ShortcutKeys";
@@ -26,13 +17,13 @@ import { activityAgo, DESKTOP_CHAT_ROW_SHOW, type ChatRowShow } from "@milagre/s
 import { useDisplayNow } from "../../lib/display-clock";
 import { useOutboxWaiting } from "../../lib/outbox";
 import { useSettings } from "../../lib/settings";
-import { snoozeDurationLabel } from "@milagre/shared/snooze";
+import { ChatRowSnooze } from "./ChatRowSnooze";
 import { HugeIcon, ChatMarkDot, railDotTone } from "./ChatMarks";
 import { LinearIssueChip, PullRequestChip } from "./ChatRowChips";
 import { RowProjectIcon, InboxTitleLine, InboxLine, FamilyBadge, ClassicInboxLine } from "./InboxLines";
 import { RenameField } from "./RenameField";
 import { ChatHoverCard } from "./ChatHoverCard";
-import { LinkIssuePopover, ChatMenu } from "./ChatRowMenus";
+import { ChatMenu } from "./ChatRowMenus";
 import { computerIcon, ROW_PR_LIMIT, MENU_WIDTH } from "./chat-row-parts";
 export { PullRequestOpenContext } from "./ChatRowChips";
 
@@ -81,10 +72,7 @@ export type SidebarRecent = {
 
 export type ChatRowActions = {
   onRename?: (id: string, title: string) => void;
-  onFork?: (id: string) => void;
-  onMarkUnread?: (id: string, unread: boolean) => void;
   onReload?: (id: string) => void;
-  onReportBug?: (id: string) => void;
   onPin?: (id: string, order?: number | null) => void;
   onDone?: (id: string) => void;
   onReopen?: (id: string) => void;
@@ -93,14 +81,11 @@ export type ChatRowActions = {
   onReveal?: (id: string) => void;
   onOpenInEditor?: (id: string) => void;
   remote?: boolean;
-  onCommit?: (id: string) => void;
   gitless?: boolean;
   /** `together`: the Chats deleted with this one (a folded row's tabs), which don't keep its Worktree. */
   onArchiveCheck?: (id: string, together?: string[]) => Promise<ArchivePlan>;
   onArchive?: (id: string, mode: ArchiveMode, plan: ArchivePlan, together?: string[]) => Promise<unknown> | void;
   onUndoArchive?: (id: string) => boolean;
-  onLinkIssue?: (id: string, key: string, workspace?: string) => void;
-  onUnlinkIssue?: (id: string) => void;
   onLinkWith?: (id: string, anchor: { top: number; left: number }) => void;
   onRemoveLink?: (id: string, anchor: { top: number; left: number }) => void;
   onDetach?: (id: string) => void;
@@ -112,7 +97,6 @@ const NO_LINKS: LinkedEnd[] = [];
 const HOVER_CARD_DELAY = 500;
 const PREFETCH_DELAY = 90;
 const HOVER_CARD_GRACE = 250;
-const snoozeEnd = (minutes: number) => Date.now() + minutes * 60_000;
 
 function recentInitials(label: string) {
   const words = label.trim().split(/\s+/).filter(Boolean);
@@ -221,7 +205,6 @@ export const ChatRow = memo(function ChatRow({
   const inbox = projectName !== undefined;
   const {
     appearance: { sidebarRows: rowStyle },
-    snoozeMinutes,
   } = useSettings();
   const edge = inbox && rowStyle === "edge";
   const shownFamily = collapsed ? undefined : family;
@@ -269,7 +252,6 @@ export const ChatRow = memo(function ChatRow({
     flip: boolean;
   } | null>(null);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const [linking, setLinking] = useState<{ x: number; y: number } | null>(null);
   const [renaming, setRenaming] = useState(false);
   const doneable = Boolean(actions.onDone) && !item.pending && !collapsed && !item.doneAt;
   const markDone = () => {
@@ -279,12 +261,10 @@ export const ChatRow = memo(function ChatRow({
   };
   const snoozed = Boolean(item.snoozedUntil);
   const snoozable = doneable && Boolean(snoozed ? actions.onWake : actions.onSnooze);
-  const snoozeLabel = snoozed ? "Wake" : `Snooze for ${snoozeDurationLabel(snoozeMinutes)}`;
-  const snoozeNow = () => {
+  const snoozeAct = (action: () => void) => {
     if (!snoozable || archivePending.current) return;
     hideCard();
-    if (snoozed) actions.onWake?.(item.id);
-    else actions.onSnooze?.(item.id, snoozeEnd(snoozeMinutes));
+    action();
   };
   const markDoneRef = useRef(markDone);
   markDoneRef.current = markDone;
@@ -594,23 +574,17 @@ export const ChatRow = memo(function ChatRow({
 
         {doneable && !renaming && !shortcutHint && !archiving && (
           <div
-            className={`absolute z-30 flex items-center gap-0.5 ${edge ? "right-4 top-2" : inbox ? "right-4 top-[7px]" : `${prLines ? "top-1" : "top-1/2 -translate-y-1/2"} right-10`} opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/row:opacity-100 ${menu ? "opacity-100" : ""}`}
+            className={`absolute z-30 flex items-center gap-0.5 ${edge ? "right-4 top-2" : inbox ? "right-4 top-[7px]" : `${prLines ? "top-1" : "top-1/2 -translate-y-1/2"} right-10`} opacity-0 transition-opacity duration-100 focus-within:opacity-100 group-hover/row:opacity-100 has-[[aria-expanded=true]]:opacity-100 ${menu ? "opacity-100" : ""}`}
           >
             {snoozable && (
-              <Tooltip label={snoozeLabel} align="end" asChild>
-                <button
-                  type="button"
-                  data-chat-snooze={snoozed ? "wake" : "snooze"}
-                  aria-label={snoozed ? `Wake ${item.label}` : `Snooze ${item.label}`}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    snoozeNow();
-                  }}
-                  className="flex size-5 items-center justify-center rounded-inline text-ink-2 transition-colors hover:text-ink focus-visible:text-ink"
-                >
-                  <HugeiconsIcon icon={snoozed ? AlarmClockOffIcon : AlarmClockIcon} size={edge ? 14 : 13} strokeWidth={edge ? 1.8 : 2} color="currentColor" />
-                </button>
-              </Tooltip>
+              <ChatRowSnooze
+                label={item.label}
+                snoozed={snoozed}
+                edge={edge}
+                act={snoozeAct}
+                onSnooze={(until) => actions.onSnooze?.(item.id, until)}
+                onWake={() => actions.onWake?.(item.id)}
+              />
             )}
             <Tooltip label="Mark Done" keyHint="E" align="end">
               <button
@@ -672,7 +646,6 @@ export const ChatRow = memo(function ChatRow({
             trigger={triggerRef}
             onClose={() => setMenu(null)}
             onRename={() => setRenaming(true)}
-            onLink={() => setLinking(menu)}
             linked={linked.length > 0}
             actions={{
               ...actions,
@@ -690,16 +663,6 @@ export const ChatRow = memo(function ChatRow({
                   }
                 : undefined,
             }}
-          />
-        )}
-        {linking && (
-          <LinkIssuePopover
-            position={linking}
-            onPick={(issue) => {
-              setLinking(null);
-              actions.onLinkIssue?.(item.id, issue.key, issue.workspace);
-            }}
-            onClose={() => setLinking(null)}
           />
         )}
       </div>

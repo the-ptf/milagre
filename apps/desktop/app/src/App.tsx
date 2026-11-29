@@ -107,6 +107,7 @@ import { gitChatContext } from "./lib/git-dialog";
 import { useWorktreePullRequests } from "./components/useWorktreePullRequests";
 import { useLinear } from "./components/useLinear";
 import { useWorktreeLinearIssues } from "./components/useWorktreeLinearIssues";
+import { LinkIssueHost } from "./components/LinkIssueDialog";
 import { restoredDraft } from "@milagre/shared/linear";
 import { issueSendFields, issueStartContext, issueStartMessage, issueWorktreeFields, type PickedIssue } from "@milagre/shared/issue-start";
 import { chatPullRequests, ownBranchPullRequest, pullRequestRefsCache } from "./lib/chat-pull-requests";
@@ -538,7 +539,7 @@ function App() {
   const runStatuses = useRunStatuses(agentRuns.store);
   const { pullRequests, chatPullRequests: chatPrs, dismissedBlockers, dismissBlockerAction } = useWorktreePullRequests(project?.path ?? "", state);
   const linear = useLinear();
-  const { issues: linearIssues, refresh: refreshLinearIssues } = useWorktreeLinearIssues(project?.path ?? "", linear.active);
+  const { issues: linearIssues } = useWorktreeLinearIssues(project?.path ?? "", linear.active);
   const focusedChatKey = project && selectedSession && selectedSession.id > 0 ? chatKey(project.path, selectedSession.id) : null;
   const { runPaneOpen, chatShown } = runPaneState({ view, routineId, runPane, focusedChatKey });
   const chatPaneFrame = useChatPaneFrame(view, runPaneOpen);
@@ -917,9 +918,7 @@ function App() {
     statesRef,
     showGit,
     setNotice,
-    receiveState,
-    refreshLinearIssues,
-    handlers: { openGitDialog, archiveChat, markChatDone: settleChat, reportMilagreBug, openCanvasChat, openChat },
+    handlers: { archiveChat, markChatDone: settleChat },
   });
   function settleChat(sessionId: number, path: string | undefined, snoozeUntil?: number) {
     if (!selectedLinkRef.current && selectedSessionRef.current === sessionId) startNewChat();
@@ -2855,6 +2854,7 @@ function App() {
               onError={setNotice}
             />
           )}
+          <LinkIssueHost />
           {gitDialog && (
             <GitActionsDialog
               key={gitDialog.sessionId}

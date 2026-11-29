@@ -6080,15 +6080,8 @@ test("a linked Chat shows the Link icon, and its ⋯ menu links with another Cha
     find(nav.row("chat", 0), (node) => node.props?.accessibilityLabel?.startsWith?.("Linked to")),
     undefined,
   );
-  same(ids(login), [
-    ["copy-path", "copy-branch", "design-library"],
-    ["rename", "fork", "unread"],
-    ["pin"],
-    ["link-with", "link-remove"],
-    ["snooze-for", "snooze-until"],
-    ["done", "archive"],
-  ]);
-  same(ids(nav.row("chat", 0))[3], ["link-with"]);
+  same(ids(login), [["pin", "done", "snooze-for", "snooze-until"], ["rename", "link-with", "link-remove", "design-library"], ["copy"]]);
+  same(ids(nav.row("chat", 0))[1], ["rename", "link-with", "design-library"]);
   nav.more(login).props.onSelect("link-with");
   const [action, request] = nav.linkRequests[0];
   assert.equal(action, "link-with");
@@ -7073,6 +7066,9 @@ test("Chat swipe directions reveal Snooze and Done or mark read status once and 
     "@hugeicons/core-free-icons": {},
     "./icons": { Icon: "Icon" },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
+    "./ui": { PullDown: "PullDown" },
+    "./snooze-setting": { useSnoozePresets: () => [[{ kind: "after", minutes: 60 }], () => {}] },
+    "./snooze-actions": require("../apps/mobile/src/snooze-actions.ts"),
   });
   const render = (unread, disabled = false, done = false, doneable = true, snoozed = false) => {
     react.begin();
@@ -7111,9 +7107,10 @@ test("Chat swipe directions reveal Snooze and Done or mark read status once and 
   await settle();
   assert.deepEqual(calls, ["read", "unread"], "a revealed Snooze and Done wait for a tap");
   const [snoozeButton, doneButton] = row.props.renderRightActions().props.children;
-  snoozeButton.props.onPress();
+  assert.equal(snoozeButton.props.sections[0].items[0].id, "snooze:after:60", "Snooze opens the Snooze options");
+  snoozeButton.props.onSelect("snooze:after:60");
   await settle();
-  assert.equal(calls.pop(), "snooze-for", "Snooze uses the default in Settings › Chat");
+  assert.equal(calls.pop(), "snooze:after:60", "a picked option is the Snooze");
   doneButton.props.onPress();
   await settle();
   assert.deepEqual(calls, ["read", "unread", "done"]);
@@ -7186,6 +7183,9 @@ test("an older Mac's rows offer no Done, and their left swipe archives as before
 
 test("a sidebar Chat deletes immediately and stops the turn while preserving unsaved work", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  // A computer that keeps Done offers Delete only once a Chat is Done; an older one offers it on the open Chat.
+  globalThis.olderMac = true;
+  t.after(() => delete globalThis.olderMac);
   const alerts = [];
   const project = archiveProject();
   const nav = navigationHost(deferred().promise, {
@@ -7202,7 +7202,6 @@ test("a sidebar Chat deletes immediately and stops the turn while preserving uns
   });
   const more = nav.more(nav.row("chat"));
   const archiveItem = more.props.sections.at(-1).items.find((item) => item.id === "archive");
-  assert.equal(more.props.sections.at(-1).items[0].id, "done", "Mark Done comes before Delete");
   assert.equal(archiveItem.disabled, undefined, "a running Chat can be archived: it is stopped first");
   more.props.onSelect("archive");
   await settleAll();

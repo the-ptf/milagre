@@ -1,7 +1,6 @@
 import { useMemo, useRef, type RefObject } from "react";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { keepsOnPin } from "@milagre/shared/chat-pins";
-import { LINK_PR_HINT } from "@milagre/shared/linear";
 import type { SessionPatch } from "@milagre/shared/project-edits";
 import type { ChatRowActions } from "../components/sidebar/ChatRow";
 import { chatKey } from "../lib/agent-runs";
@@ -17,17 +16,13 @@ import { openDesignLibrary } from "../lib/design-library-page";
 import { cachedProjectCopy, cachedScopeState } from "../lib/sidebar-scopes";
 import { snoozeChat } from "../lib/snooze-pending";
 import { busyTerminals } from "../lib/terminal-actions";
-import type { CoordinatorState, LinkState } from "../model";
+import type { CoordinatorState } from "../model";
 
 type Path = string | undefined;
 
 type ChatRowHandlers = {
-  openGitDialog: (sessionId: number, path: Path) => Promise<void>;
   archiveChat: (sessionId: number, mode: ArchiveMode, plan: ArchivePlan | null, projectPath: Path, together?: number[]) => Promise<void>;
   markChatDone: (sessionId: number, path: Path) => void;
-  reportMilagreBug: (sessionId: number) => void;
-  openCanvasChat: (projectPath: string, sessionId: number) => Promise<void>;
-  openChat: (sessionId: number) => void;
 };
 
 export type ChatRowContext = {
@@ -38,8 +33,6 @@ export type ChatRowContext = {
   statesRef: RefObject<Record<string, CoordinatorState>>;
   showGit: boolean;
   setNotice: (notice: string) => void;
-  receiveState: (projectPath: string, next: CoordinatorState | LinkState) => void;
-  refreshLinearIssues: () => void;
   handlers: ChatRowHandlers;
 };
 
@@ -85,27 +78,6 @@ function rowActions(ctx: ChatRowContext) {
     const worktree = latest?.worktrees[latest.sessions[sessionId]?.worktree_id ?? -1];
     if (worktree) void openInEditor(worktree.path);
   }
-  async function linkChatIssue(sessionId: number, key: string, workspace: string | undefined, path: Path) {
-    const worktreeId = path ? archiveState(path)?.sessions[sessionId]?.worktree_id : undefined;
-    if (!path || worktreeId === undefined) return;
-    const linked = async () => {
-      const result = await bridgeForKey(path).linkWorktreeIssue({ projectPath: path, worktreeId, key, ...(workspace ? { workspace } : {}) });
-      ctx.receiveState(path, result.project.state);
-      ctx.refreshLinearIssues();
-      showNotice(result.mode === "renamed" ? `Branch renamed to ${result.branch}.` : `Issue linked. ${LINK_PR_HINT(key)}`);
-    };
-    await reportChatAction(linked(), "Could not link issue", setNotice);
-  }
-  async function unlinkChatIssue(sessionId: number, path: Path) {
-    const worktreeId = path ? archiveState(path)?.sessions[sessionId]?.worktree_id : undefined;
-    if (!path || worktreeId === undefined) return;
-    const unlinked = async () => {
-      const result = await bridgeForKey(path).unlinkWorktreeIssue({ projectPath: path, worktreeId });
-      ctx.receiveState(path, result.project.state);
-      ctx.refreshLinearIssues();
-    };
-    await reportChatAction(unlinked(), "Could not unlink issue", setNotice);
-  }
   async function reloadChat(sessionId: number, path: Path) {
     if (!path) return;
     const reloaded = async () => {
@@ -113,15 +85,6 @@ function rowActions(ctx: ChatRowContext) {
       showNotice("Chat reloaded. Your next message starts a fresh agent.");
     };
     await reportChatAction(reloaded(), "Could not reload chat", setNotice);
-  }
-  async function forkChat(sessionId: number, path: Path, messageId?: number) {
-    if (!path) return;
-    const forked = async () => {
-      const result = await bridgeForKey(path).forkChat(path, sessionId, messageId !== undefined ? { messageId } : {});
-      if (path === ctx.projectRef.current?.path) ctx.handlers.openChat(result.sessionId);
-      else await ctx.handlers.openCanvasChat(path, result.sessionId);
-    };
-    await reportChatAction(forked(), "Could not fork chat", setNotice);
   }
   async function detachChat(sessionId: number, path: Path) {
     if (!path) return;
@@ -138,10 +101,7 @@ function rowActions(ctx: ChatRowContext) {
     checkArchive,
     revealChat,
     openChatInEditor,
-    linkChatIssue,
-    unlinkChatIssue,
     reloadChat,
-    forkChat,
     detachChat,
   };
 }
@@ -151,8 +111,6 @@ type RowActions = ReturnType<typeof rowActions>;
 function scopeRowActions(latest: RefObject<RowActions>, path: string, gitless: boolean): ChatRowActions {
   return {
     onRename: (id, title) => latest.current.patchChat(Number(id), { title }, path),
-    onMarkUnread: (id, unread) => latest.current.patchChat(Number(id), { unread }, path),
-    onFork: (id) => void latest.current.forkChat(Number(id), path),
     onReload: (id) => void latest.current.reloadChat(Number(id), path),
     onSnooze: (id, until) => latest.current.snoozeChatHere(Number(id), until, path),
     onWake: (id) => latest.current.snoozeChatHere(Number(id), null, path),
@@ -165,9 +123,7 @@ function scopeRowActions(latest: RefObject<RowActions>, path: string, gitless: b
           onReveal: (id) => latest.current.revealChat(Number(id), path),
           onOpenInEditor: (id) => latest.current.openChatInEditor(Number(id), path),
         }),
-    ...(gitless ? { gitless: true } : { onCommit: (id) => void latest.current.openGitDialog(Number(id), path) }),
-    onLinkIssue: (id, key, workspace) => void latest.current.linkChatIssue(Number(id), key, workspace, path),
-    onUnlinkIssue: (id) => void latest.current.unlinkChatIssue(Number(id), path),
+    ...(gitless ? { gitless: true } : {}),
     onDetach: (id) => void latest.current.detachChat(Number(id), path),
   };
 }
@@ -175,10 +131,7 @@ function scopeRowActions(latest: RefObject<RowActions>, path: string, gitless: b
 function openRowActions(latest: RefObject<RowActions>, here: () => Path, remoteProject: boolean, showGit: boolean, link: boolean): ChatRowActions {
   return {
     onRename: (id, title) => latest.current.patchChat(Number(id), { title }, here()),
-    onMarkUnread: (id, unread) => latest.current.patchChat(Number(id), { unread }, here()),
-    onFork: (id) => void latest.current.forkChat(Number(id), here()),
     onReload: (id) => void latest.current.reloadChat(Number(id), here()),
-    onReportBug: (id) => latest.current.reportMilagreBug(Number(id)),
     onPin: (id, order) => latest.current.pinChatHere(Number(id), order ?? null, here()),
     onDone: (id) => latest.current.markChatDone(Number(id), here()),
     onReopen: (id) => latest.current.patchChat(Number(id), { done: false }, here()),
@@ -190,15 +143,13 @@ function openRowActions(latest: RefObject<RowActions>, here: () => Path, remoteP
           onReveal: (id: string) => latest.current.revealChat(Number(id), here()),
           onOpenInEditor: (id: string) => latest.current.openChatInEditor(Number(id), here()),
         }),
-    ...(showGit ? { onCommit: (id: string) => latest.current.openGitDialog(Number(id), here()) } : { gitless: true }),
+    ...(showGit ? {} : { gitless: true }),
     onArchiveCheck: (id, together) => latest.current.checkArchive(Number(id), latest.current.openPath, together?.map(Number)),
     onArchive: (id, mode, plan, together) => latest.current.archiveChat(Number(id), mode, plan, latest.current.openPath, together?.map(Number)),
     onUndoArchive: (id) => {
       const path = here();
       return !!path && undoDelete(chatKey(path, Number(id)));
     },
-    onLinkIssue: (id, key, workspace) => void latest.current.linkChatIssue(Number(id), key, workspace, here()),
-    onUnlinkIssue: (id) => void latest.current.unlinkChatIssue(Number(id), here()),
     onDetach: (id) => void latest.current.detachChat(Number(id), here()),
     ...(link
       ? {}

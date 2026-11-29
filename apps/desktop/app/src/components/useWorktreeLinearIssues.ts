@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { LinearIssue } from "@milagre/shared/linear";
 import { pollWhileActive } from "./useWorktreePullRequests";
 import { bridgeForKey } from "../lib/computer-bridge";
+import { onLinearLinksChanged } from "./LinkIssueDialog";
 
 const NO_ISSUES: Record<string, LinearIssue> = {};
 const lastIssues = new Map<string, Record<string, LinearIssue>>();
@@ -26,10 +27,12 @@ export function useWorktreeLinearIssues(projectPath: string, active: boolean): {
       () => void refresh(),
       () => lastRefresh,
     );
+    const stopListening = onLinearLinksChanged(() => void refresh());
     return () => {
       disposed = true;
       refreshRef.current = () => {};
       stopPolling();
+      stopListening();
     };
   }, [projectPath, active]);
   const refresh = useCallback(() => refreshRef.current(), []);

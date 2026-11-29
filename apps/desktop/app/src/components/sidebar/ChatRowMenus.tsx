@@ -1,7 +1,4 @@
 import { readWithTimeout } from "@milagre/shared/read-timeout";
-import { type LinearIssue } from "@milagre/shared/linear";
-import { LinearLogo } from "../ProviderLogo";
-import { LinearIssuePicker } from "../LinearIssuePicker";
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -9,20 +6,14 @@ import {
   AlarmClockOffIcon,
   ArrowRight01Icon,
   Delete02Icon,
-  CircleIcon,
   Copy01Icon,
   FolderOpenIcon,
-  GitBranchIcon,
-  GitForkIcon,
-  GitPullRequestIcon,
   LibraryIcon,
   Link04Icon,
   PencilEdit02Icon,
   PinIcon,
   PinOffIcon,
   Refresh01Icon,
-  Bug01Icon,
-  SourceCodeIcon,
   Tick02Icon,
   Undo02Icon,
   Unlink04Icon,
@@ -41,39 +32,7 @@ import { HugeIcon } from "./ChatMarks";
 import type { SidebarRecent, ChatRowActions } from "./ChatRow";
 import { HIDE_ONLY, MENU_WIDTH, SUB_MENU_WIDTH, type MenuEntry } from "./chat-row-parts";
 
-export function LinkIssuePopover({
-  position,
-  onPick,
-  onClose,
-}: {
-  position: { x: number; y: number };
-  onPick: (issue: LinearIssue) => void;
-  onClose: () => void;
-}) {
-  useDismiss(true, onClose, (target) => !!target.closest("[data-picker-panel]"));
-  const ref = useRef<HTMLDivElement>(null);
-  const [top, setTop] = useState(position.y);
-  useLayoutEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    const place = () => {
-      const height = element.getBoundingClientRect().height;
-      setTop(position.y + height > window.innerHeight - 8 ? Math.max(8, position.y - height - 8) : position.y);
-    };
-    place();
-    const observer = new ResizeObserver(place);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [position.y]);
-  return createPortal(
-    <div ref={ref} data-linear-link-picker className="fixed z-[70]" style={{ top, left: Math.min(position.x, window.innerWidth - 420 - 8) }}>
-      <LinearIssuePicker className="w-[420px] max-w-[calc(100vw-2rem)]" title="Link a Linear issue" onPick={onPick} onClose={onClose} />
-    </div>,
-    document.body,
-  );
-}
-
-const DETAILS_OMIT: ReadonlySet<string> = new Set(["report-bug", "read", "unread", "reveal", "editor", "commit", "pin", "unpin"]);
+const DETAILS_OMIT: ReadonlySet<string> = new Set(["open", "pin", "unpin"]);
 
 export function ChatContextMenu({
   item,
@@ -90,11 +49,10 @@ export function ChatContextMenu({
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(true);
-  const [linking, setLinking] = useState<{ x: number; y: number } | null>(null);
   const at = { x: Math.min(position.x, window.innerWidth - MENU_WIDTH - 8), y: position.y };
   useEffect(() => {
-    if (!menuOpen && !linking) onClose();
-  }, [menuOpen, linking, onClose]);
+    if (!menuOpen) onClose();
+  }, [menuOpen, onClose]);
   return (
     <>
       {menuOpen && (
@@ -104,20 +62,9 @@ export function ChatContextMenu({
           trigger={trigger}
           onClose={() => setMenuOpen(false)}
           onRename={onRename}
-          onLink={() => setLinking(at)}
           linked={false}
           actions={actions}
           omit={DETAILS_OMIT}
-        />
-      )}
-      {linking && (
-        <LinkIssuePopover
-          position={linking}
-          onPick={(issue) => {
-            setLinking(null);
-            actions.onLinkIssue?.(item.id, issue.key, issue.workspace);
-          }}
-          onClose={() => setLinking(null)}
         />
       )}
     </>
@@ -130,59 +77,107 @@ type MenuContext = {
   run: (action: () => void) => () => void;
 };
 
-function archiveEntries({ item, actions, run }: MenuContext, deletionPlan: ArchivePlan, openedAt: number, presets: SnoozePreset[]): MenuEntry[] {
+function stateEntries({ item, actions, run }: MenuContext, openedAt: number, presets: SnoozePreset[]): MenuEntry[] {
+  if (item.doneAt) return actions.onReopen ? [{ key: "reopen", label: "Reopen", icon: Undo02Icon, onSelect: run(() => actions.onReopen?.(item.id)) }] : [];
   const choices = snoozeChoices(openedAt, presets);
-  const snoozeItems: MenuEntry[] = item.doneAt
-    ? []
-    : item.snoozedUntil
-      ? actions.onWake
-        ? [
-            {
-              key: "wake",
-              label: "Wake",
-              icon: AlarmClockOffIcon,
-              hint: `Snoozed until ${snoozeTimeLabel(item.snoozedUntil, openedAt)}`,
-              onSelect: run(() => actions.onWake?.(item.id)),
-            },
-          ]
-        : []
-      : actions.onSnooze && choices.length > 0
-        ? [
-            {
-              key: "snooze",
-              label: "Snooze",
-              icon: AlarmClockIcon,
-              onSelect: () => {},
-              sub: choices.map((choice) => ({
-                key: choice.id,
-                label: choice.label,
-                detail: snoozeTimeLabel(choice.until, openedAt),
-                onSelect: run(() => actions.onSnooze?.(item.id, choice.until)),
-              })),
-            },
-          ]
-        : [];
   return [
-    ...snoozeItems,
-    ...(actions.onDone && !item.doneAt
+    ...(item.snoozedUntil && actions.onWake
       ? [
           {
-            key: "done",
-            label: "Mark Done",
-            icon: Tick02Icon,
-            onSelect: run(() => actions.onDone?.(item.id)),
+            key: "wake",
+            label: "Wake",
+            icon: AlarmClockOffIcon,
+            hint: `Snoozed until ${snoozeTimeLabel(item.snoozedUntil, openedAt)}`,
+            onSelect: run(() => actions.onWake?.(item.id)),
           },
         ]
-      : actions.onReopen && item.doneAt
-        ? [
-            {
-              key: "reopen",
-              label: "Reopen",
-              icon: Undo02Icon,
-              onSelect: run(() => actions.onReopen?.(item.id)),
-            },
-          ]
-        : []),
+      : []),
+    ...(actions.onDone ? [{ key: "done", label: "Mark Done", icon: Tick02Icon, onSelect: run(() => actions.onDone?.(item.id)) }] : []),
+    ...(!item.snoozedUntil && actions.onSnooze && choices.length > 0
+      ? [
+          {
+            key: "snooze",
+            label: "Snooze",
+            icon: AlarmClockIcon,
+            onSelect: () => {},
+            sub: choices.map((choice) => ({
+              key: choice.id,
+              label: choice.label,
+              detail: snoozeTimeLabel(choice.until, openedAt),
+              onSelect: run(() => actions.onSnooze?.(item.id, choice.until)),
+            })),
+          },
+        ]
+      : []),
+  ];
+}
+
+function pinEntry({ item, actions, run }: MenuContext): MenuEntry {
+  return item.pinned
+    ? { key: "unpin", label: "Unpin", icon: PinOffIcon, onSelect: run(() => actions.onPin?.(item.id, null)), disabled: !actions.onPin }
+    : { key: "pin", label: "Pin", icon: PinIcon, onSelect: run(() => actions.onPin?.(item.id)), disabled: !actions.onPin };
+}
+
+function chatEntries(
+  { item, actions, run }: MenuContext,
+  {
+    details,
+    onRename,
+    position,
+    linked,
+  }: { details: NonNullable<SidebarRecent["details"]>; onRename: () => void; position: { x: number; y: number }; linked: boolean },
+): MenuEntry[] {
+  const anchor = { top: position.y, left: position.x };
+  return [
+    ...(actions.onRename ? [{ key: "rename", label: "Rename", icon: PencilEdit02Icon, onSelect: run(onRename) }] : []),
+    {
+      key: "reload",
+      label: UI_COPY.reloadChat,
+      icon: Refresh01Icon,
+      hint: RELOAD_HINT,
+      onSelect: run(() => actions.onReload?.(item.id)),
+      disabled: !actions.onReload,
+    },
+    ...(actions.onLinkWith && details.path
+      ? [{ key: "link-with", label: "Link with…", icon: Link04Icon, onSelect: run(() => actions.onLinkWith?.(item.id, anchor)) }]
+      : []),
+    ...(actions.onRemoveLink && linked
+      ? [{ key: "remove-link", label: "Remove Link with…", icon: Unlink04Icon, onSelect: run(() => actions.onRemoveLink?.(item.id, anchor)) }]
+      : []),
+    ...(actions.onDetach && item.parent
+      ? [{ key: "detach", label: "Detach from parent", icon: Unlink04Icon, onSelect: run(() => actions.onDetach?.(item.id)) }]
+      : []),
+    ...(actions.onDesignLibrary ? [{ key: "design-library", label: "Designs", icon: LibraryIcon, onSelect: run(() => actions.onDesignLibrary?.()) }] : []),
+  ];
+}
+
+function folderEntries(
+  { item, actions, run }: MenuContext,
+  {
+    details,
+    copy,
+    editor,
+  }: { details: NonNullable<SidebarRecent["details"]>; copy: (text: string) => () => void; editor: ReturnType<typeof useEditors>["editor"] },
+): MenuEntry[] {
+  if (actions.gitless) return [];
+  const local = !actions.remote && details.path;
+  const copies = [
+    ...(details.path ? [{ key: "copy-path", label: "Path", onSelect: copy(details.path) }] : []),
+    ...(details.branch ? [{ key: "copy-branch", label: "Branch name", onSelect: copy(details.branch) }] : []),
+  ];
+  const opens = [
+    ...(local && actions.onReveal ? [{ key: "reveal", label: fileManager, onSelect: run(() => actions.onReveal?.(item.id)) }] : []),
+    ...(local && editor && actions.onOpenInEditor ? [{ key: "editor", label: editor.name, onSelect: run(() => actions.onOpenInEditor?.(item.id)) }] : []),
+  ];
+  return [
+    ...(copies.length ? [{ key: "copy", label: "Copy", icon: Copy01Icon, onSelect: () => {}, sub: copies }] : []),
+    ...(opens.length ? [{ key: "open", label: "Open in", icon: FolderOpenIcon, onSelect: () => {}, sub: opens }] : []),
+  ];
+}
+
+function deleteEntries({ item, actions, run }: MenuContext, deletionPlan: ArchivePlan): MenuEntry[] {
+  if (!item.doneAt && actions.onDone) return [];
+  return [
     {
       key: "archive",
       label: "Delete",
@@ -194,203 +189,8 @@ function archiveEntries({ item, actions, run }: MenuContext, deletionPlan: Archi
   ];
 }
 
-function chatEntries(
-  { item, actions, run }: MenuContext,
-  {
-    details,
-    copy,
-    onRename,
-    onLink,
-  }: { details: NonNullable<SidebarRecent["details"]>; copy: (text: string) => () => void; onRename: () => void; onLink: () => void },
-): MenuEntry[] {
-  return [
-    ...(actions.gitless
-      ? []
-      : [
-          {
-            key: "copy-path",
-            label: "Copy path",
-            icon: Copy01Icon,
-            onSelect: copy(details.path ?? ""),
-            disabled: !details.path,
-          },
-          {
-            key: "copy-branch",
-            label: "Copy branch name",
-            icon: GitBranchIcon,
-            onSelect: copy(details.branch ?? ""),
-            disabled: !details.branch,
-          },
-          ...(actions.onDesignLibrary
-            ? [{ key: "design-library", label: "Designs", icon: LibraryIcon, onSelect: run(() => actions.onDesignLibrary?.()) }]
-            : []),
-        ]),
-    {
-      key: "rename",
-      label: UI_COPY.renameChat,
-      icon: PencilEdit02Icon,
-      onSelect: run(onRename),
-      disabled: !actions.onRename,
-    },
-    ...(actions.onFork && !item.pending
-      ? [
-          {
-            key: "fork",
-            label: UI_COPY.forkChat,
-            icon: GitForkIcon,
-            onSelect: run(() => actions.onFork?.(item.id)),
-          },
-        ]
-      : []),
-    {
-      key: "reload",
-      label: UI_COPY.reloadChat,
-      icon: Refresh01Icon,
-      hint: RELOAD_HINT,
-      onSelect: run(() => actions.onReload?.(item.id)),
-      disabled: !actions.onReload,
-    },
-    ...(actions.onReportBug
-      ? [
-          {
-            key: "report-bug",
-            label: UI_COPY.reportMilagreBug,
-            icon: Bug01Icon,
-            onSelect: run(() => actions.onReportBug?.(item.id)),
-          },
-        ]
-      : []),
-    ...(details.linkable
-      ? details.linearKey
-        ? [
-            {
-              key: "unlink-issue",
-              label: "Unlink issue",
-              leading: <LinearLogo size={14} />,
-              onSelect: run(() => actions.onUnlinkIssue?.(item.id)),
-              disabled: !actions.onUnlinkIssue,
-            },
-          ]
-        : [
-            {
-              key: "link-issue",
-              label: "Link issue…",
-              leading: <LinearLogo size={14} />,
-              onSelect: run(onLink),
-              disabled: !actions.onLinkIssue,
-            },
-          ]
-      : []),
-    item.unread
-      ? {
-          key: "read",
-          label: "Mark as read",
-          icon: Tick02Icon,
-          onSelect: run(() => actions.onMarkUnread?.(item.id, false)),
-          disabled: !actions.onMarkUnread,
-        }
-      : {
-          key: "unread",
-          label: "Mark as unread",
-          icon: CircleIcon,
-          onSelect: run(() => actions.onMarkUnread?.(item.id, true)),
-          disabled: !actions.onMarkUnread,
-        },
-  ];
-}
-
-function folderEntries(
-  { item, actions, run }: MenuContext,
-  {
-    details,
-    editor,
-    position,
-    linked,
-  }: { details: NonNullable<SidebarRecent["details"]>; editor: ReturnType<typeof useEditors>["editor"]; position: { x: number; y: number }; linked: boolean },
-): MenuEntry[] {
-  return [
-    ...(actions.gitless
-      ? []
-      : [
-          {
-            key: "reveal",
-            label: `Open in ${fileManager}`,
-            icon: FolderOpenIcon,
-            onSelect: run(() => actions.onReveal?.(item.id)),
-            disabled: !actions.onReveal || !details.path,
-          },
-          {
-            key: "editor",
-            label: editor ? `Open in ${editor.name}` : "No editor found",
-            icon: SourceCodeIcon,
-            onSelect: run(() => actions.onOpenInEditor?.(item.id)),
-            disabled: !editor || !actions.onOpenInEditor || !details.path,
-          },
-          {
-            key: "commit",
-            label: "Commit and open PR…",
-            icon: GitPullRequestIcon,
-            onSelect: run(() => actions.onCommit?.(item.id)),
-            disabled: !actions.onCommit || !details.path,
-          },
-        ]),
-    item.pinned
-      ? {
-          key: "unpin",
-          label: "Unpin",
-          icon: PinOffIcon,
-          onSelect: run(() => actions.onPin?.(item.id, null)),
-          disabled: !actions.onPin,
-        }
-      : {
-          key: "pin",
-          label: "Pin",
-          icon: PinIcon,
-          onSelect: run(() => actions.onPin?.(item.id)),
-          disabled: !actions.onPin,
-        },
-    ...(actions.onLinkWith && details.path
-      ? [
-          {
-            key: "link-with",
-            label: "Link with…",
-            icon: Link04Icon,
-            onSelect: run(() =>
-              actions.onLinkWith?.(item.id, {
-                top: position.y,
-                left: position.x,
-              }),
-            ),
-          },
-        ]
-      : []),
-    ...(actions.onRemoveLink && linked
-      ? [
-          {
-            key: "remove-link",
-            label: "Remove Link with…",
-            icon: Unlink04Icon,
-            onSelect: run(() =>
-              actions.onRemoveLink?.(item.id, {
-                top: position.y,
-                left: position.x,
-              }),
-            ),
-          },
-        ]
-      : []),
-    ...(actions.onDetach && item.parent
-      ? [
-          {
-            key: "detach",
-            label: "Detach from parent",
-            icon: Unlink04Icon,
-            onSelect: run(() => actions.onDetach?.(item.id)),
-          },
-        ]
-      : []),
-  ];
-}
+const withDividers = (groups: MenuEntry[][]): Array<MenuEntry | "divider"> =>
+  groups.filter((group) => group.length > 0).flatMap((group, index) => (index === 0 ? group : ["divider" as const, ...group]));
 
 export function ChatMenu({
   item,
@@ -398,7 +198,6 @@ export function ChatMenu({
   trigger,
   onClose,
   onRename,
-  onLink,
   linked,
   actions,
   omit,
@@ -409,7 +208,6 @@ export function ChatMenu({
   trigger: RefObject<HTMLButtonElement | null>;
   onClose: () => void;
   onRename: () => void;
-  onLink: () => void;
   linked: boolean;
   actions: ChatRowActions;
 }) {
@@ -466,12 +264,13 @@ export function ChatMenu({
   const [openedAt] = useState(() => Date.now());
   const { snoozePresets } = useSettings();
   const context = { item, actions, run };
-  const items: Array<MenuEntry | "divider"> = [
-    ...chatEntries(context, { details, copy, onRename, onLink }),
-    ...folderEntries(context, { details, editor, position, linked }),
-    "divider" as const,
-    ...archiveEntries(context, deletionPlan, openedAt, snoozePresets),
-  ].filter((entry) => entry === "divider" || (!omit?.has(entry.key) && (!actions.remote || (entry.key !== "reveal" && entry.key !== "editor"))));
+  const keep = (entry: MenuEntry) => !omit?.has(entry.key);
+  const items = withDividers([
+    [pinEntry(context), ...stateEntries(context, openedAt, snoozePresets)].filter(keep),
+    chatEntries(context, { details, onRename, position, linked }).filter(keep),
+    folderEntries(context, { details, copy, editor }).filter(keep),
+    deleteEntries(context, deletionPlan).filter(keep),
+  ]);
 
   const moveFocus = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const rows = [...(menuRef.current?.querySelectorAll<HTMLElement>("[data-menu-row]:not(:disabled)") ?? [])];

@@ -676,9 +676,7 @@ export default memo(function SidebarNav({
           },
         ]
   )
-    .flatMap(({ key, list, done }) =>
-      done.map((item) => ({ key, item, onPick: list.onPick, onReopen: list.actions.onReopen && reopenFromDone(list.actions), computer: list.computer })),
-    )
+    .flatMap(({ key, list, done }) => done.map((item) => ({ key, item, ...list, onReopen: list.actions.onReopen && reopenFromDone(list.actions) })))
     .sort((a, b) => (b.item.doneAt ?? 0) - (a.item.doneAt ?? 0));
   const snoozedEntries: SnoozedEntry[] = (
     showAll
@@ -694,9 +692,7 @@ export default memo(function SidebarNav({
           },
         ]
   )
-    .flatMap(({ key, list, snoozed }) =>
-      snoozed.map((item) => ({ key, item, onPick: list.onPick, onWake: list.actions.onWake && wakeFromSnoozed(list.actions), computer: list.computer })),
-    )
+    .flatMap(({ key, list, snoozed }) => snoozed.map((item) => ({ key, item, ...list, onWake: list.actions.onWake && wakeFromSnoozed(list.actions) })))
     .sort((a, b) => (a.item.snoozedUntil ?? 0) - (b.item.snoozedUntil ?? 0));
   const [pinSlots, setPinSlots] = useState<Record<string, HTMLElement | null>>({});
   const pinSlotRefs = useRef(new Map<string, (node: HTMLDivElement | null) => void>());

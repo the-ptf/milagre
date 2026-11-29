@@ -64,10 +64,7 @@ import { EditorLinks } from "./editor-links";
 import { openInEditor } from "../lib/editors";
 import { appShortcutsBlocked, isModalOpen } from "../lib/modal";
 import { gitChatContext } from "../lib/git-dialog";
-import { Select } from "./primitives/Select";
-import { Button } from "./primitives/Button";
 import { InlineError } from "./primitives/InlineError";
-import { Dialog } from "./primitives/Dialog";
 import { Notice } from "./Notice";
 import { lazyView } from "../lib/lazy-view";
 import { TerminalPanel } from "./terminal/TerminalPanel";
@@ -248,9 +245,7 @@ export function LinkWorkspace({
     restore: (id) => void bridge.patchChat(owner, id, { archived: false }).catch((error) => setError(ipcErrorMessage(error))),
   });
   const [memberId, setMemberId] = useState<string>("");
-  const [gitMemberId, setGitMemberId] = useState("");
   const [gitDialog, setGitDialog] = useState<{ sessionId: number; member: WorktreeBinding } | null>(null);
-  const [gitChoice, setGitChoice] = useState<number | null>(null);
   const [commandsOpen, setCommandsOpen] = useState<false | "commands" | "messages">(false);
   const [canvasOpen, setCanvasOpen] = useState(false);
   const terminalChatId = canvasOpen || session?.archived ? null : chatId;
@@ -651,7 +646,7 @@ export function LinkWorkspace({
                 onOpenScopeChat={(key, id) => onCanvasChat(key, Number(id))}
                 onNewChatInScope={onNewChatInScope}
                 chatActions={{
-                  ...linkConversationActions(bridge, owner, pick, setError, showNotice),
+                  ...linkConversationActions(bridge, owner, setError, showNotice),
                   remote: isRemoteKey(owner),
                   onReveal: isRemoteKey(owner)
                     ? undefined
@@ -665,10 +660,6 @@ export function LinkWorkspace({
                         const target = state.sessions[id];
                         if (target) void openInEditor(target.workspacePath);
                       },
-                  onCommit: (id) => {
-                    setGitChoice(Number(id));
-                    setGitMemberId("");
-                  },
                   onArchiveCheck: async (id) => ({
                     milagreOwned: false,
                     shared: false,
@@ -922,51 +913,6 @@ export function LinkWorkspace({
             </ChangesPanelSlot>
           </div>
           <LinkCornerButtons canvasOpen={canvasOpen} onCanvas={setCanvasOpen} chat={session} changes={changes} toggle={toggleChanges} />
-          {gitChoice !== null && (
-            <Dialog
-              aria-label="Choose Project for Git"
-              title="Choose a Project"
-              description={
-                state.sessions[gitChoice]?.worktrees.length
-                  ? "Git actions apply to one Worktree."
-                  : "This Chat has no Worktree yet. It creates one when it changes a Project."
-              }
-              width={380}
-              onClose={() => setGitChoice(null)}
-              actions={
-                <>
-                  <Button variant="ghost" onClick={() => setGitChoice(null)}>
-                    Cancel
-                  </Button>
-                  <Button
-                    disabled={!gitMemberId}
-                    onClick={() => {
-                      setGitDialog({ sessionId: gitChoice, member: memberWorktreeForAction(state, gitChoice, gitMemberId) });
-                      setGitChoice(null);
-                    }}
-                  >
-                    Continue
-                  </Button>
-                </>
-              }
-            >
-              <div className="mt-4">
-                <Select
-                  label="Project"
-                  value={gitMemberId}
-                  onChange={setGitMemberId}
-                  options={[
-                    { value: "", label: "Choose Project" },
-                    ...(state.sessions[gitChoice]?.worktrees ?? []).map((member) => ({
-                      value: member.projectId,
-                      label: opened.projects.find((project) => project.id === member.projectId)?.name ?? member.projectId,
-                      description: member.worktreePath,
-                    })),
-                  ]}
-                />
-              </div>
-            </Dialog>
-          )}
           {commandsOpen && (
             <CommandPalette
               commands={[

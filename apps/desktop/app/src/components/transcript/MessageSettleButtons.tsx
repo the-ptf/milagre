@@ -1,14 +1,14 @@
+import { useRef } from "react";
 import { AlarmClockIcon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { snoozeDurationLabel } from "@milagre/shared/snooze";
-import { useSettings } from "../../lib/settings";
 import { Icon } from "../primitives/Icon";
 import Tooltip from "../primitives/Tooltip";
+import { SnoozeMenu, useSnoozeButton } from "../SnoozeMenu";
 
 const BUTTON = "flex size-7 items-center justify-center rounded-control text-ink-3 transition-colors hover:bg-hover hover:text-ink";
 
 export function MessageSettleButtons({ onSettle }: { onSettle: (snoozeUntil?: number) => void }) {
-  const { snoozeMinutes } = useSettings();
-  const snooze = `Snooze for ${snoozeDurationLabel(snoozeMinutes)}`;
+  const snoozeButton = useRef<HTMLButtonElement>(null);
+  const snooze = useSnoozeButton((until) => onSettle(until));
   return (
     <>
       <Tooltip label="Mark Done">
@@ -16,11 +16,21 @@ export function MessageSettleButtons({ onSettle }: { onSettle: (snoozeUntil?: nu
           <Icon icon={Tick02Icon} size={14} />
         </button>
       </Tooltip>
-      <Tooltip label={snooze}>
-        <button type="button" data-message-snooze aria-label={snooze} onClick={() => onSettle(Date.now() + snoozeMinutes * 60_000)} className={BUTTON}>
+      <Tooltip label="Snooze">
+        <button
+          ref={snoozeButton}
+          type="button"
+          data-message-snooze
+          aria-label="Snooze"
+          aria-haspopup="menu"
+          aria-expanded={snooze.open}
+          onClick={snooze.press}
+          className={`${BUTTON} ${snooze.open ? "bg-hover text-ink" : ""}`}
+        >
           <Icon icon={AlarmClockIcon} size={14} />
         </button>
       </Tooltip>
+      {snooze.open && <SnoozeMenu anchor={snoozeButton} label="Snooze until" onPick={(until) => onSettle(until)} onClose={snooze.close} />}
     </>
   );
 }

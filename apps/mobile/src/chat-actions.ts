@@ -12,8 +12,9 @@ import type { SnoozePreset } from "@milagre/shared/snooze";
 import { promptText } from "./text-prompt";
 
 /**
- * Desktop's ⋯ menu for a Chat, less what only makes sense at the Mac (Finder, editor, commit). `links` is the Link
- * section (chat-links.ts `linkMenuSection`), which goes after the pins when the Chat can be linked. `beside` leads with
+ * Desktop's right-click menu for a Chat, less what only makes sense at the computer (Open in): Pin, Done and Snooze first,
+ * then the Chat's own actions, Copy, and Delete once the Chat is Done (or on a computer that doesn't keep Done). `links`
+ * (chat-links.ts `linkMenuSection`) joins Rename when the Chat can be linked. `beside` leads with
  * "Open beside", which a wide iPad offers for another Chat on a computer that answers (split-chats.ts).
  */
 export function chatMenu(
@@ -28,51 +29,54 @@ export function chatMenu(
   library = false,
 ): MenuSection[] {
   const snooze = doneable && snoozeMinutes !== undefined ? snoozeMenuSection(chat, snoozeMinutes, snoozePresets) : null;
-  return [
+  const copies = project
+    ? [
+        ...(worktree?.path ? [{ id: "copy-path", title: "Path", systemImage: "folder" }] : []),
+        ...(worktree?.name ? [{ id: "copy-branch", title: "Branch name", systemImage: "arrow.triangle.branch" }] : []),
+      ]
+    : [];
+  const deletable = chat.archived || !!chat.done_at || !doneable;
+  const sections: MenuSection[] = [
     ...(beside ? [{ items: [{ id: "open-beside", title: "Open beside", systemImage: "rectangle.split.2x1" }] }] : []),
-    ...(project
-      ? [
-          {
-            items: [
-              { id: "copy-path", title: "Copy path", systemImage: "doc.on.doc", disabled: !worktree?.path },
-              { id: "copy-branch", title: "Copy branch name", systemImage: "arrow.triangle.branch", disabled: !worktree?.name },
-              ...(library ? [{ id: "design-library", title: "Designs", systemImage: "books.vertical" }] : []),
-            ],
-          },
-        ]
-      : []),
     {
       items: [
-        { id: "rename", title: UI_COPY.renameChat, systemImage: "pencil" },
-        ...(!chat.archived ? [{ id: "fork", title: UI_COPY.forkChat, systemImage: "arrow.triangle.branch" }] : []),
-        chat.unread ? { id: "read", title: "Mark as read", systemImage: "checkmark" } : { id: "unread", title: "Mark as unread", systemImage: "circle" },
-      ],
-    },
-    {
-      items: chat.pinned
-        ? [
-            { id: "unpin", title: "Unpin", systemImage: "pin.slash" },
-            { id: "pin-up", title: "Move up", systemImage: "arrow.up" },
-            { id: "pin-down", title: "Move down", systemImage: "arrow.down" },
-          ]
-        : [{ id: "pin", title: "Pin", systemImage: "pin" }],
-    },
-    ...(links ? [links] : []),
-    ...(chat.parent !== undefined && !chat.archived ? [{ items: [{ id: "detach", title: "Detach from parent", systemImage: "minus.circle" }] }] : []),
-    ...(snooze ? [snooze] : []),
-    {
-      items: [
+        ...(chat.pinned
+          ? [
+              { id: "unpin", title: "Unpin", systemImage: "pin.slash" },
+              { id: "pin-up", title: "Move up", systemImage: "arrow.up" },
+              { id: "pin-down", title: "Move down", systemImage: "arrow.down" },
+            ]
+          : [{ id: "pin", title: "Pin", systemImage: "pin" }]),
         ...(chat.archived || !doneable
           ? []
           : chat.done_at
             ? [{ id: "reopen", title: "Reopen", systemImage: "arrow.uturn.backward" }]
             : [{ id: "done", title: "Mark Done", systemImage: "checkmark.circle" }]),
-        chat.archived
-          ? { id: "archive", title: "Restore", systemImage: "tray.and.arrow.up" }
-          : { id: "archive", title: "Delete", systemImage: "trash", destructive: true },
+        ...(snooze?.items ?? []),
       ],
     },
+    {
+      items: [
+        { id: "rename", title: "Rename", systemImage: "pencil" },
+        ...(links?.items ?? []),
+        ...(chat.parent !== undefined && !chat.archived ? [{ id: "detach", title: "Detach from parent", systemImage: "minus.circle" }] : []),
+        ...(library ? [{ id: "design-library", title: "Designs", systemImage: "books.vertical" }] : []),
+      ],
+    },
+    ...(copies.length ? [{ items: [{ id: "copy", title: "Copy", systemImage: "doc.on.doc", submenu: copies }] }] : []),
+    ...(deletable
+      ? [
+          {
+            items: [
+              chat.archived
+                ? { id: "archive", title: "Restore", systemImage: "tray.and.arrow.up" }
+                : { id: "archive", title: "Delete", systemImage: "trash", destructive: true },
+            ],
+          },
+        ]
+      : []),
   ];
+  return sections;
 }
 
 export async function runChatAction({

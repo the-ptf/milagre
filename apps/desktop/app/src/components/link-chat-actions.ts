@@ -6,18 +6,11 @@ import type { ChatRowActions } from "./sidebar/ChatRow";
 export function linkConversationActions(
   bridge: MilagreBridge,
   owner: string,
-  pick: (id: number) => void,
   error: (text: string) => void,
   notice: (text: string) => void,
-): Pick<ChatRowActions, "onRename" | "onFork" | "onMarkUnread" | "onReload"> {
+): Pick<ChatRowActions, "onRename" | "onReload"> {
   return {
     onRename: (id, title) => void bridge.patchChat(owner, Number(id), { title }).catch((cause) => error(ipcErrorMessage(cause))),
-    onMarkUnread: (id, unread) => void bridge.patchChat(owner, Number(id), { unread }),
-    onFork: (id) =>
-      void bridge
-        .forkChat(owner, Number(id))
-        .then((result) => pick(result.sessionId))
-        .catch((cause) => error(ipcErrorMessage(cause))),
     onReload: (id) =>
       void bridge
         .reloadChat(`${owner}#${id}`)

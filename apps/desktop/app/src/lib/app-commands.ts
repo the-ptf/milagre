@@ -5,6 +5,7 @@ import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { GITHUB_ISSUE_TITLE } from "@milagre/shared/github-issue";
 import { requestGithubIssuePicker } from "./issue-picker-request";
+import { requestLinkIssue, unlinkIssue } from "../components/LinkIssueDialog";
 import { SECRETS_COPY } from "@milagre/shared/secrets";
 import { requestAddLogin, requestAddSecret } from "./secrets-intent";
 import type { SettingsSection } from "../components/Settings";
@@ -369,6 +370,7 @@ function currentChatCommands(ctx: AppCommandContext, session: AgentSession): Com
       keywords: "restart agent mcp skills login refresh",
       run: () => void actions.reloadChat(sessionId),
     },
+    ...linkIssueCommands(ctx, session),
     {
       id: "report-bug",
       label: UI_COPY.reportMilagreBug,
@@ -378,6 +380,16 @@ function currentChatCommands(ctx: AppCommandContext, session: AgentSession): Com
       run: () => actions.reportMilagreBug(sessionId),
     },
   ];
+}
+
+function linkIssueCommands({ chats, current }: AppCommandContext, session: AgentSession): Command[] {
+  const details = chats.find((chat) => chat.id === String(session.id))?.details;
+  if (!details?.linkable) return [];
+  const target = { projectPath: current.path, worktreeId: session.worktree_id };
+  const keywords = "linear issue ticket branch";
+  return details.linearKey
+    ? [{ id: "unlink-issue", label: `Unlink ${details.linearKey}`, group: UI_COPY.currentChat, icon: "link", keywords, run: () => unlinkIssue(target) }]
+    : [{ id: "link-issue", label: "Link Linear issue…", group: UI_COPY.currentChat, icon: "link", keywords, run: () => requestLinkIssue(target) }];
 }
 
 function chatDetail(chat: SidebarRecent) {

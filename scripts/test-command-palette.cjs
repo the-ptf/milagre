@@ -403,8 +403,10 @@ async function browserChecks() {
       row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: rect.left + 20, clientY: rect.top + 10 }));
     })()`);
     await waitFor('!!document.querySelector("[data-chat-menu]")');
-    await evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.includes('Mark as unread')).click()`);
-    await waitFor(`document.body.textContent.includes('Could not update Chat: Chat could not be saved: disk full')`);
+    await evaluate(`document.querySelector('[data-chat-menu] [data-sub="snooze"]').click()`);
+    await waitFor(`!!document.querySelector('[data-chat-submenu="snooze"] [data-sub-choice]')`);
+    await evaluate(`document.querySelector('[data-chat-submenu="snooze"] [data-sub-choice]').click()`);
+    await waitFor(`document.body.textContent.includes('Could not snooze Chat: Chat could not be saved: disk full')`);
     assert.ok(await evaluate('document.body.textContent.includes("Add a command palette")'));
     await screenshot("chat-action-failure.png");
     await evaluate('document.querySelector("[data-prompt-editor]").focus()');
