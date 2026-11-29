@@ -150,17 +150,21 @@ function Row({ item, projects, now, onPress }: { item: BoardItem; projects: Proj
   );
 }
 
-/** From the conversation's capsule: today's numbers, where the work ran, then every task by state. */
-export function OrchestratorTasksSheet() {
+/** Today's numbers with a week of bars, where the work ran, then every task by state: the phone's Tasks sheet and the iPad's side panel. */
+export function TasksOverview({
+  items,
+  projects,
+  now,
+  here,
+  onOpen,
+}: {
+  items: readonly BoardItem[];
+  projects: Projects;
+  now: number;
+  here: string;
+  onOpen: (item: BoardItem) => void;
+}) {
   const { colors } = useTheme();
-  const home = useOrchestratorClient();
-  const bottom = useSheetBottomInset();
-  const now = useTicker(30_000);
-  const { snapshot } = useOrchestrator(home.client);
-  const listed = useOrchestratorProjects(home.client);
-  const projects = routableProjects(listed, home.recent);
-  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
-  const here = home.hostName || "This computer";
   const stats = useMemo(
     () =>
       orchestratorStats(
@@ -169,77 +173,101 @@ export function OrchestratorTasksSheet() {
       ),
     [items, now],
   );
-  const open = (item: BoardItem) => {
-    router.back();
-    if (item.column === "needs") askAbout(item.task.id);
-    else router.push({ pathname: "/orchestrator-task", params: { id: item.task.id } });
-  };
+  return (
+    <View style={{ paddingHorizontal: space.gutter }}>
+      <Label title="Today" aside="Bars: last 7 days" />
+      <View
+        style={{
+          flexDirection: "row",
+          borderWidth: 1,
+          borderColor: colors.lineStrong,
+          borderRadius: radius.card,
+          borderCurve: "continuous",
+          overflow: "hidden",
+          backgroundColor: colors.surface,
+        }}
+      >
+        <Tile first value={stats.started.today ?? 0} label="Started" series={stats.started.series} />
+        <Tile first={false} value={stats.done.today ?? 0} label="Done" series={stats.done.series} />
+        <Tile first={false} value={stats.review} label="PRs in review" />
+      </View>
+      {stats.computers.length ? (
+        <>
+          <Label title="By computer" aside="Last 7 days" />
+          <View style={{ gap: space.lg }}>
+            {stats.computers.map((computer) => (
+              <View
+                key={computer.name ?? here}
+                accessible
+                accessibilityLabel={`${computer.name ?? here}: ${computer.count} tasks, ${computer.share}%`}
+                style={{ gap: space.sm }}
+              >
+                <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
+                  <Icon icon={LaptopIcon} tone="ink3" size={16} />
+                  <Text numberOfLines={1} style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
+                    {computer.name ?? here}
+                  </Text>
+                  <Text style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontVariant: ["tabular-nums"] }}>
+                    {`${computer.count} · ${computer.share}%`}
+                  </Text>
+                </View>
+                <View style={{ height: 4, borderRadius: radius.full, backgroundColor: colors.field, overflow: "hidden" }}>
+                  <View style={{ width: `${computer.share}%`, height: "100%", borderRadius: radius.full, backgroundColor: colors.accent }} />
+                </View>
+              </View>
+            ))}
+          </View>
+        </>
+      ) : null}
+      {SECTIONS.map(({ column, title }) => {
+        const rows = columnItems(items, column);
+        if (!rows.length) return null;
+        return (
+          <View key={column}>
+            <Label title={title} aside={rows.length} />
+            {rows.map((item) => (
+              <Row key={item.task.id} item={item} projects={projects} now={now} onPress={() => onOpen(item)} />
+            ))}
+          </View>
+        );
+      })}
+      {!items.length ? (
+        <Text style={{ color: colors.ink3, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, textAlign: "center", paddingVertical: space.xxl }}>
+          No tasks yet.
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** A task picked from the list: a question waiting for the owner focuses its card over the composer, anything else opens the task. */
+export function openListedTask(item: BoardItem) {
+  if (item.column === "needs") askAbout(item.task.id);
+  else router.push({ pathname: "/orchestrator-task", params: { id: item.task.id } });
+}
+
+/** From the conversation's capsule on a phone. */
+export function OrchestratorTasksSheet() {
+  const home = useOrchestratorClient();
+  const bottom = useSheetBottomInset();
+  const now = useTicker(30_000);
+  const { snapshot } = useOrchestrator(home.client);
+  const listed = useOrchestratorProjects(home.client);
+  const projects = routableProjects(listed, home.recent);
+  const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
   return (
     <ScrollView contentContainerStyle={{ paddingBottom: bottom }}>
       <SheetHeader title="Tasks" trailing={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />
-      <View style={{ paddingHorizontal: space.gutter }}>
-        <Label title="Today" aside="Bars: last 7 days" />
-        <View
-          style={{
-            flexDirection: "row",
-            borderWidth: 1,
-            borderColor: colors.lineStrong,
-            borderRadius: radius.card,
-            borderCurve: "continuous",
-            overflow: "hidden",
-            backgroundColor: colors.surface,
-          }}
-        >
-          <Tile first value={stats.started.today ?? 0} label="Started" series={stats.started.series} />
-          <Tile first={false} value={stats.done.today ?? 0} label="Done" series={stats.done.series} />
-          <Tile first={false} value={stats.review} label="PRs in review" />
-        </View>
-        {stats.computers.length ? (
-          <>
-            <Label title="By computer" aside="Last 7 days" />
-            <View style={{ gap: space.lg }}>
-              {stats.computers.map((computer) => (
-                <View
-                  key={computer.name ?? here}
-                  accessible
-                  accessibilityLabel={`${computer.name ?? here}: ${computer.count} tasks, ${computer.share}%`}
-                  style={{ gap: space.sm }}
-                >
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
-                    <Icon icon={LaptopIcon} tone="ink3" size={16} />
-                    <Text numberOfLines={1} style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
-                      {computer.name ?? here}
-                    </Text>
-                    <Text style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontVariant: ["tabular-nums"] }}>
-                      {`${computer.count} · ${computer.share}%`}
-                    </Text>
-                  </View>
-                  <View style={{ height: 4, borderRadius: radius.full, backgroundColor: colors.field, overflow: "hidden" }}>
-                    <View style={{ width: `${computer.share}%`, height: "100%", borderRadius: radius.full, backgroundColor: colors.accent }} />
-                  </View>
-                </View>
-              ))}
-            </View>
-          </>
-        ) : null}
-        {SECTIONS.map(({ column, title }) => {
-          const rows = columnItems(items, column);
-          if (!rows.length) return null;
-          return (
-            <View key={column}>
-              <Label title={title} aside={rows.length} />
-              {rows.map((item) => (
-                <Row key={item.task.id} item={item} projects={projects} now={now} onPress={() => open(item)} />
-              ))}
-            </View>
-          );
-        })}
-        {!items.length ? (
-          <Text style={{ color: colors.ink3, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, textAlign: "center", paddingVertical: space.xxl }}>
-            No tasks yet.
-          </Text>
-        ) : null}
-      </View>
+      <TasksOverview
+        items={items}
+        projects={projects}
+        now={now}
+        here={home.hostName || "This computer"}
+        onOpen={(item) => {
+          router.back();
+          openListedTask(item);
+        }}
+      />
     </ScrollView>
   );
 }

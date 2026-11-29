@@ -72,9 +72,10 @@ export function OrchestratorSidePanel({
     <aside
       data-orchestrator-side-panel
       aria-label="Today and tasks"
-      className="relative flex min-h-0 shrink-0 flex-col border-l border-line"
+      className="relative -mt-[var(--window-chrome-height)] flex min-h-0 shrink-0 flex-col border-l border-line pt-[var(--window-chrome-height)]"
       style={{ width: panel.width }}
     >
+      <div aria-hidden className="title-drag absolute inset-x-0 top-0 h-[var(--window-chrome-height)]" />
       <ResizeHandle
         label="Resize the side panel"
         side="left"
