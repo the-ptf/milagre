@@ -24,6 +24,7 @@
     "@milagre/shared": "0.1.0",
     "electron-updater": "^6.8.11",
     "open-bot-avatar": "0.5.2",
+    "sherpa-onnx-node": "2.0.3",
     "tldts": "^7.6.3"
   },
   "devDependencies": {

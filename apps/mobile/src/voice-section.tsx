@@ -1,6 +1,6 @@
 import { Platform, Text, View } from "react-native";
 import { router } from "expo-router";
-import { DICTATION_FIX_MODELS, DICTATION_LANGUAGES, whisperModelFor, type DictationFixModel } from "@milagre/shared/dictation";
+import { DICTATION_FIX_MODELS, DICTATION_LANGUAGES, speechModelFor, type DictationFixModel } from "@milagre/shared/dictation";
 import { DICTATION_ACTION_OPTIONS } from "@milagre/shared/voice-dictation";
 import {
   useDictationEnabled,
@@ -18,7 +18,7 @@ import { radius, space } from "./design-tokens";
 export function VoiceSection() {
   const styles = useStyles();
   const [dictation] = useDictationLanguage();
-  const speechModel = whisperModelFor("phone", useDictationModel()[0]);
+  const speechModel = speechModelFor("phone", useDictationModel()[0]);
   const [dictationAction, setDictationAction] = useDictationAction();
   const [enabled, setEnabled] = useDictationEnabled();
   const [symbols, setSymbols] = useDictationSymbols();

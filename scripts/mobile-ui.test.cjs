@@ -22267,8 +22267,8 @@ test("a build without Whisper still offers Apple languages and explains why auto
 test("the phone awaits model installation and keeps the moved model for later dictation", async () => {
   const files = new Map();
   const shared = require("@milagre/shared/dictation");
-  const small = shared.whisperModelFor("phone", "small");
-  const english = shared.whisperModelFor("phone", "small-en");
+  const small = shared.speechModelFor("phone", "small");
+  const english = shared.speechModelFor("phone", "small-en");
   let directoryReady = false;
   let downloads = 0;
   let options;
@@ -22308,7 +22308,7 @@ test("the phone awaits model installation and keeps the moved model for later di
     static async downloadFileAsync(url, destination, { signal, onProgress }) {
       assert.equal(directoryReady, true, "the destination directory must exist before downloading");
       downloads++;
-      const model = shared.WHISPER_MODELS.phone.find((item) => url.endsWith(item.file));
+      const model = shared.SPEECH_MODELS.phone.find((item) => url.endsWith(item.file));
       onProgress({ bytesWritten: model.size / 2 });
       if (hold) await hold;
       if (signal.aborted) throw Object.assign(new Error("aborted"), { name: "AbortError" });

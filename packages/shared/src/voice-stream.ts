@@ -1,12 +1,46 @@
-import { silentPcm } from "./dictation.mjs";
-
 export const DICTATION_SAMPLE_RATE = 16_000;
 const FRAME = 1600;
-const PAUSE = 11_200;
+// A thinking pause inside a sentence stays in its phrase: the recognizer hears the words on both sides together.
+const PAUSE = 2 * DICTATION_SAMPLE_RATE;
+// The quiet start of the first word, before the gate opens, and the soft end of the last one.
+const PRE_ROLL = 4800;
+const TAIL = 4800;
+const MIN_SPEECH_FRAMES = 2;
 const MAX_SEGMENT = 30 * DICTATION_SAMPLE_RATE;
 const OVERLAP = 8000;
+// The gate opens this far above the room's noise floor, never below SILENCE_DB (digital silence, a muted mic) nor above
+// LOUD_DB (a soft voice in a noisy room still counts).
+const ABOVE_FLOOR_DB = 12;
+const SILENCE_DB = -58;
+const LOUD_DB = -40;
+const FLOOR_RISE_DB = 0.05;
 
-type Segment = { chunks: Int16Array[]; length: number; speechEnd: number; decoded: number; text: string; sealed: boolean; overlap: boolean };
+type Segment = {
+  chunks: Int16Array[];
+  length: number;
+  speechEnd: number;
+  speechFrames: number;
+  decoded: number;
+  text: string;
+  sealed: boolean;
+  overlap: boolean;
+};
+
+function levelOf(frame: Int16Array): number {
+  let sum = 0;
+  for (const sample of frame) sum += (sample / 32768) ** 2;
+  return 10 * Math.log10(sum / Math.max(1, frame.length) || 1e-16);
+}
+
+/** Whether 100 ms frames hold speech, judged against the noise floor it learns as the take goes. */
+function createSpeechGate() {
+  let floor = -70;
+  return (frame: Int16Array) => {
+    const level = levelOf(frame);
+    floor = level < floor ? level : Math.min(level, floor + FLOOR_RISE_DB);
+    return level > Math.min(LOUD_DB, Math.max(SILENCE_DB, floor + ABOVE_FLOOR_DB));
+  };
+}
 
 function samplesOf(segment: Segment, end = segment.length): Int16Array {
   const out = new Int16Array(end);
@@ -25,6 +59,7 @@ function transcriptOf(segments: Segment[]): string {
   let words: string[] = [];
   const normalized = (word: string) => word.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
   for (const segment of segments) {
+    if (!segment.text) continue;
     const next = segment.text.trim().split(/\s+/).filter(Boolean);
     let skip = 0;
     if (segment.overlap) {
@@ -73,10 +108,21 @@ export function createStreamingDictation({
   let cancelled = false;
   let failure: unknown;
   let received = 0;
+  let preRoll: Int16Array[] = [];
+  let preRollLength = 0;
+  const speaking = createSpeechGate();
+
+  function seal(segment: Segment) {
+    segment.sealed = true;
+    if (segment.speechFrames < MIN_SPEECH_FRAMES && !segment.overlap) segments.splice(segments.indexOf(segment), 1);
+  }
 
   function pending() {
     return segments.find(
-      (segment) => segment.speechEnd > segment.decoded && (stopped || segment.sealed || segment.speechEnd - segment.decoded >= DICTATION_SAMPLE_RATE),
+      (segment) =>
+        segment.speechEnd > segment.decoded &&
+        (segment.overlap || segment.speechFrames >= MIN_SPEECH_FRAMES) &&
+        (stopped || segment.sealed || segment.speechEnd - segment.decoded >= DICTATION_SAMPLE_RATE),
     );
   }
 
@@ -86,7 +132,7 @@ export function createStreamingDictation({
       for (let segment = pending(); segment; segment = pending()) {
         if (cancelled) return;
         const through = segment.speechEnd;
-        const pcm = samplesOf(segment, Math.min(segment.length, through + 3200));
+        const pcm = samplesOf(segment, Math.min(segment.length, through + TAIL));
         const text = await transcribe(pcm.buffer as ArrayBuffer);
         if (cancelled) return;
         segment.text = text.trim();
@@ -110,22 +156,32 @@ export function createStreamingDictation({
       received += pcm.length;
       for (let offset = 0; offset < pcm.length; offset += FRAME) {
         const frame = pcm.slice(offset, offset + FRAME);
-        const speech = !silentPcm(frame);
+        const speech = speaking(frame);
         if (!current) {
-          if (!speech) continue;
-          current = { chunks: [], length: 0, speechEnd: 0, decoded: 0, text: "", sealed: false, overlap: false };
+          if (!speech) {
+            preRoll.push(frame);
+            preRollLength += frame.length;
+            while (preRollLength - preRoll[0]!.length >= PRE_ROLL) preRollLength -= preRoll.shift()!.length;
+            continue;
+          }
+          current = { chunks: preRoll, length: preRollLength, speechEnd: 0, speechFrames: 0, decoded: 0, text: "", sealed: false, overlap: false };
+          preRoll = [];
+          preRollLength = 0;
           segments.push(current);
         }
         current.chunks.push(frame);
         current.length += frame.length;
-        if (speech) current.speechEnd = current.length;
+        if (speech) {
+          current.speechEnd = current.length;
+          current.speechFrames++;
+        }
         if (current.length - current.speechEnd >= PAUSE) {
-          current.sealed = true;
+          seal(current);
           current = null;
         } else if (current.length >= MAX_SEGMENT) {
           const tail = samplesOf(current).slice(-OVERLAP);
-          current.sealed = true;
-          current = { chunks: [tail], length: tail.length, speechEnd: tail.length, decoded: 0, text: "", sealed: false, overlap: true };
+          seal(current);
+          current = { chunks: [tail], length: tail.length, speechEnd: tail.length, speechFrames: 0, decoded: 0, text: "", sealed: false, overlap: true };
           segments.push(current);
         }
       }

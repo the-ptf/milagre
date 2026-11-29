@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { ActionSheetIOS, Alert, Platform, Pressable, Text, View } from "react-native";
 import { Cancel01Icon, MoreHorizontalIcon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { WHISPER_MODELS, type WhisperModel } from "@milagre/shared/dictation";
+import { SPEECH_MODELS, type WhisperModel } from "@milagre/shared/dictation";
 import { useDictationModel } from "../../chat-display-setting";
 import { lineHeight, radius, space, type } from "../../design-tokens";
 import { Icon } from "../../icons";
@@ -123,7 +123,7 @@ export default function DictationModelScreen() {
             : "Whisper transcribes on this phone, so your voice never leaves it. Picking a model downloads it once."}
         </Text>
         <View style={[styles.card, { padding: 0, gap: 0, borderRadius: radius.card }]} accessibilityRole="radiogroup">
-          {WHISPER_MODELS.phone.map((model, index) => (
+          {SPEECH_MODELS.phone.map((model, index) => (
             <View key={model.id}>
               {index > 0 ? <View style={[styles.separator, { marginLeft: 16 }]} /> : null}
               <ModelRow

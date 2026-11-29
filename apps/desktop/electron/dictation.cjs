@@ -5,30 +5,34 @@ const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
-const { WHISPER_MODELS, silentPcm, whisperText } = require("@milagre/shared/dictation");
+const { SPEECH_MODELS, silentPcm, whisperText } = require("@milagre/shared/dictation");
 
 const IDLE_RELEASE_MS = 3 * 60 * 1000;
 const PROGRESS_MS = 100;
 
 /**
- * @typedef {{ id: string, file: string, size: number, sha256?: string, url?: string }} Model
+ * @typedef {{ file: string, size: number, sha256?: string, url?: string }} ModelFile
+ * @typedef {{ id: string, engine?: "whisper" | "parakeet", size: number, files: readonly ModelFile[] }} Model
  * @typedef {{ id: string, ready: boolean, size: number, received: number | null }} ModelState
+ * @typedef {{ transcribe: (audio: ArrayBuffer, options: { language: string, prompt: string }) => Promise<string>, release: () => Promise<void> }} Recognizer
  * @param {{ dataDir: string, models?: readonly Model[], fetch?: typeof globalThis.fetch,
  *   loadWhisper?: () => Promise<{ initWhisper: (options: { filePath: string, useGpu?: boolean }) => Promise<any> }>,
+ *   loadSherpa?: () => Promise<{ OfflineRecognizer: { createAsync: (config: object) => Promise<any> } }>,
  *   onChange?: (state: ModelState) => void }} options
  */
 function createDictation({
   dataDir,
-  models = WHISPER_MODELS.desktop,
+  models = SPEECH_MODELS.desktop,
   fetch = globalThis.fetch,
   loadWhisper = async () => require("@fugood/whisper.node"),
+  loadSherpa = async () => require("sherpa-onnx-node"),
   onChange = () => {},
 }) {
   const folder = path.join(dataDir, "dictation");
-  const fileOf = (/** @type {Model} */ model) => path.join(folder, model.file);
+  const pathOf = (/** @type {ModelFile} */ file) => path.join(folder, file.file);
   /** @type {Map<string, { promise: Promise<void>, controller: AbortController, received: number }>} */
   const downloads = new Map();
-  /** @type {{ id: string, whisper: Promise<any> } | null} */
+  /** @type {{ id: string, recognizer: Promise<Recognizer> } | null} */
   let context = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let idle = null;
@@ -49,10 +53,14 @@ function createDictation({
   }
 
   const ready = (/** @type {Model} */ model) =>
-    fsp.stat(fileOf(model)).then(
-      (stat) => stat.size === model.size,
-      () => false,
-    );
+    Promise.all(
+      model.files.map((file) =>
+        fsp.stat(pathOf(file)).then(
+          (stat) => stat.size === file.size,
+          () => false,
+        ),
+      ),
+    ).then((present) => present.every(Boolean));
 
   /** @returns {Promise<ModelState>} */
   async function stateOf(model) {
@@ -69,26 +77,36 @@ function createDictation({
     const entry = { controller, received: 0, promise: Promise.resolve() };
     entry.promise = (async () => {
       if (await ready(model)) return;
-      await fsp.mkdir(folder, { recursive: true });
-      const partial = `${fileOf(model)}.${randomUUID()}.part`;
-      try {
-        const response = await fetch(/** @type {string} */ (model.url), { signal: controller.signal });
-        if (!response.ok || !response.body) throw new Error(`The speech model didn't download (HTTP ${response.status}).`);
-        const hash = createHash("sha256");
-        let reported = 0;
-        const body = Readable.fromWeb(/** @type {any} */ (response.body));
-        body.on("data", (chunk) => {
-          hash.update(chunk);
-          entry.received += chunk.length;
-          if (Date.now() - reported < PROGRESS_MS) return;
-          reported = Date.now();
-          onChange({ id: model.id, ready: false, size: model.size, received: entry.received });
-        });
-        await pipeline(body, fs.createWriteStream(partial), { signal: controller.signal });
-        if (hash.digest("hex") !== model.sha256) throw new Error("The speech model download was damaged. Try again.");
-        await fsp.rename(partial, fileOf(model));
-      } finally {
-        await fsp.rm(partial, { force: true });
+      let reported = 0;
+      for (const file of model.files) {
+        const present = await fsp.stat(pathOf(file)).then(
+          (stat) => stat.size === file.size,
+          () => false,
+        );
+        if (present) {
+          entry.received += file.size;
+          continue;
+        }
+        await fsp.mkdir(path.dirname(pathOf(file)), { recursive: true });
+        const partial = `${pathOf(file)}.${randomUUID()}.part`;
+        try {
+          const response = await fetch(/** @type {string} */ (file.url), { signal: controller.signal });
+          if (!response.ok || !response.body) throw new Error(`The speech model didn't download (HTTP ${response.status}).`);
+          const hash = createHash("sha256");
+          const body = Readable.fromWeb(/** @type {any} */ (response.body));
+          body.on("data", (chunk) => {
+            hash.update(chunk);
+            entry.received += chunk.length;
+            if (Date.now() - reported < PROGRESS_MS) return;
+            reported = Date.now();
+            onChange({ id: model.id, ready: false, size: model.size, received: entry.received });
+          });
+          await pipeline(body, fs.createWriteStream(partial), { signal: controller.signal });
+          if (hash.digest("hex") !== file.sha256) throw new Error("The speech model download was damaged. Try again.");
+          await fsp.rename(partial, pathOf(file));
+        } finally {
+          await fsp.rm(partial, { force: true });
+        }
       }
     })().finally(() => {
       downloads.delete(model.id);
@@ -108,21 +126,65 @@ function createDictation({
     idle = null;
     const current = context;
     context = null;
-    return current?.whisper.then((whisper) => whisper.release()).catch(() => {});
+    return current?.recognizer.then((recognizer) => recognizer.release()).catch(() => {});
+  }
+
+  const threads = () => Math.max(1, Math.min(8, os.availableParallelism() - 1));
+
+  /** @returns {Promise<Recognizer>} */
+  async function openWhisper(/** @type {Model} */ model) {
+    const native = await loadWhisper();
+    const whisper = await native.initWhisper({ filePath: pathOf(/** @type {ModelFile} */ (model.files[0])), useGpu: true });
+    return {
+      async transcribe(audio, { language, prompt }) {
+        const { promise } = whisper.transcribeData(audio, { language, prompt: prompt || undefined, temperature: 0, maxThreads: threads() });
+        const { result, segments } = await promise;
+        return whisperText(result, segments, prompt);
+      },
+      release: () => whisper.release(),
+    };
+  }
+
+  /** @returns {Promise<Recognizer>} */
+  async function openParakeet(/** @type {Model} */ model) {
+    const sherpa = await loadSherpa();
+    const file = (/** @type {string} */ name) => pathOf(/** @type {ModelFile} */ (model.files.find((item) => item.file.endsWith(`/${name}`))));
+    const recognizer = await sherpa.OfflineRecognizer.createAsync({
+      featConfig: { sampleRate: 16000, featureDim: 80 },
+      modelConfig: {
+        transducer: { encoder: file("encoder.int8.onnx"), decoder: file("decoder.int8.onnx"), joiner: file("joiner.int8.onnx") },
+        tokens: file("tokens.txt"),
+        numThreads: Math.min(4, threads()),
+        provider: "cpu",
+        modelType: "nemo_transducer",
+        debug: 0,
+      },
+      decodingMethod: "greedy_search",
+    });
+    return {
+      async transcribe(audio) {
+        const pcm = new Int16Array(audio, 0, audio.byteLength >> 1);
+        const stream = recognizer.createStream();
+        stream.acceptWaveform({ sampleRate: 16000, samples: Float32Array.from(pcm, (value) => value / 32768) });
+        const result = await recognizer.decodeAsync(stream);
+        return String(result?.text ?? "").trim();
+      },
+      release: async () => {},
+    };
   }
 
   async function warm(model) {
     await download(model.id);
     if (context && context.id !== model.id) await release();
     if (!context) {
-      const whisper = loadWhisper().then((native) => native.initWhisper({ filePath: fileOf(model), useGpu: true }));
-      const loading = { id: model.id, whisper };
+      const recognizer = model.engine === "parakeet" ? openParakeet(model) : openWhisper(model);
+      const loading = { id: model.id, recognizer };
       context = loading;
-      whisper.catch(() => {
+      recognizer.catch(() => {
         if (context === loading) context = null;
       });
     }
-    return context.whisper;
+    return context.recognizer;
   }
 
   function keepWarm() {
@@ -137,16 +199,9 @@ function createDictation({
   async function transcribe({ audio, language = "auto", prompt = "", model: id }) {
     if (!(audio instanceof ArrayBuffer) || audio.byteLength < 3200 || silentPcm(new Int16Array(audio, 0, audio.byteLength >> 1))) return { text: "" };
     if (idle) clearTimeout(idle);
-    const whisper = await warm(modelOf(id));
+    const recognizer = await warm(modelOf(id));
     try {
-      const { promise } = whisper.transcribeData(audio, {
-        language,
-        prompt: prompt || undefined,
-        temperature: 0,
-        maxThreads: Math.max(1, Math.min(8, os.availableParallelism() - 1)),
-      });
-      const { result, segments } = await promise;
-      return { text: whisperText(result, segments, prompt) };
+      return { text: await recognizer.transcribe(audio, { language, prompt }) };
     } finally {
       keepWarm();
     }
@@ -158,7 +213,7 @@ function createDictation({
     await downloads.get(model.id)?.promise.catch(() => {});
     await serial(async () => {
       if (context?.id === model.id) await release();
-      await fsp.rm(fileOf(model), { force: true });
+      for (const file of model.files) await fsp.rm(pathOf(file), { force: true });
     });
     announce(model);
   }
