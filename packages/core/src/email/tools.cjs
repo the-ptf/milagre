@@ -71,7 +71,11 @@ function createEmailTools({ email, mailboxes, now = Date.now, sleep = (ms) => ne
     const deadline = now() + wait * 1000;
     let found = [];
     for (;;) {
-      found = await search(addresses, { ...filters, since: new Date(now() - minutes * MINUTE_MS) });
+      try {
+        found = await search(addresses, { ...filters, since: new Date(now() - minutes * MINUTE_MS) });
+      } catch (error) {
+        if (error?.code !== "unreachable" || now() >= deadline) throw error;
+      }
       if (found.length || now() >= deadline) break;
       await sleep(Math.min(POLL_MS, deadline - now()));
     }
