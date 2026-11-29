@@ -27,6 +27,7 @@ import { setLinkPresenter } from "../link-chat-store";
 import { SplitProvider } from "../split-context";
 import { HardwareShortcuts, SplitShell } from "../split-layout";
 import { paneScreenLayout } from "../beside-session";
+import { popoverPresentation, usePopover } from "../popover-frame";
 
 setConfirmPresenter(() => router.push("/confirm-sheet"));
 setChoicePresenter(() => router.push("/choice-sheet"));
@@ -39,6 +40,7 @@ export const unstable_settings = { anchor: "index" };
 export default function Layout() {
   const { colors: palette, scheme } = useTheme();
   const insets = useSafeAreaInsets();
+  const popover = usePopover();
   const base = scheme === "dark" ? DarkTheme : DefaultTheme;
   const theme = {
     ...base,
@@ -147,13 +149,20 @@ export default function Layout() {
                                   : {}),
                               })}
                             />
-                            <Stack.Screen name="context-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
+                            <Stack.Screen name="context-sheet" options={popover ? popoverPresentation : { ...sheet, sheetAllowedDetents: "fitToContents" }} />
                             <Stack.Screen name="permission-sheet" options={{ ...sheet, sheetAllowedDetents: [0.42, 0.6], sheetInitialDetentIndex: 0 }} />
                             <Stack.Screen name="model-sheet" options={fullSheet} />
-                            <Stack.Screen name="agents" options={{ ...sheet, sheetAllowedDetents: [0.5, 1], sheetInitialDetentIndex: 0 }} />
+                            <Stack.Screen
+                              name="agents"
+                              options={popover ? popoverPresentation : { ...sheet, sheetAllowedDetents: [0.5, 1], sheetInitialDetentIndex: 0 }}
+                            />
                             <Stack.Screen
                               name="inbox"
-                              options={{ ...sheet, sheetAllowedDetents: "fitToContents", contentStyle: { backgroundColor: palette.surface } }}
+                              options={
+                                popover
+                                  ? popoverPresentation
+                                  : { ...sheet, sheetAllowedDetents: "fitToContents", contentStyle: { backgroundColor: palette.surface } }
+                              }
                             />
                             <Stack.Screen name="ports-sheet" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
                             {/* A full-screen page, not a sheet: a downward drag on the simulator must reach the device, not dismiss the viewer. */}
@@ -176,7 +185,7 @@ export default function Layout() {
                               options={{ presentation: "fullScreenModal", headerShown: false, contentStyle: { backgroundColor: palette.surface } }}
                             />
                             <Stack.Screen name="activity" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
-                            <Stack.Screen name="background" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
+                            <Stack.Screen name="background" options={popover ? popoverPresentation : { ...sheet, sheetAllowedDetents: [0.5, 1] }} />
                             <Stack.Screen name="handoff-brief" options={{ ...sheet, sheetAllowedDetents: [0.5, 1] }} />
                             <Stack.Screen
                               name="viewer"

@@ -1,12 +1,14 @@
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, View, useWindowDimensions } from "react-native";
-import { Stack } from "expo-router";
-import { SidebarLeftIcon } from "@hugeicons/core-free-icons";
+import { Stack, router } from "expo-router";
+import { ArrowLeft01Icon, SidebarLeftIcon } from "@hugeicons/core-free-icons";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
 import { useSplit } from "./split-context";
-import { chatAreaWidth } from "./split-width";
+import { CARD_MARGIN, DOCK_GUTTER, chatAreaWidth, clampPanelWidth } from "./split-width";
+import { usePanelWidth } from "./panel-width";
+import { useRightPanelScreen } from "./side-panels";
 import { GlassIconButton, HeaderButton, PullDown, type MenuSection } from "./ui";
 import { familyMenu } from "./subchat-family";
 
@@ -23,17 +25,22 @@ function headerTitleWidth(screenWidth: number, actionCount: number) {
 
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
 export function useHeaderStripWidth(actionCount: number) {
-  const window = useWindowDimensions();
-  const { pinned } = useSplit();
   const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
   const right = HEADER_EDGE + HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH + HEADER_GAP;
-  return Math.max(0, chatAreaWidth(window.width, pinned) - left - right);
+  return Math.max(0, useChatWidth() - left - right);
+}
+
+/** The Chat's own width: the window less the pinned sidebar and the right panel docked beside it. */
+function useChatWidth() {
+  const window = useWindowDimensions();
+  const { pinned } = useSplit();
+  const panel = clampPanelWidth(window.width, usePanelWidth());
+  const docked = useRightPanelScreen().shown;
+  return chatAreaWidth(window.width, pinned) - (docked ? DOCK_GUTTER + panel + CARD_MARGIN : 0);
 }
 
 export function HeaderTitleBox({ actionCount, children }: { actionCount: number; children: ReactNode }) {
-  const window = useWindowDimensions();
-  const { pinned } = useSplit();
-  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatAreaWidth(window.width, pinned), actionCount) }}>{children}</View>;
+  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(useChatWidth(), actionCount) }}>{children}</View>;
 }
 
 /**
@@ -135,7 +142,7 @@ export function FamilyTitleMenu({
   );
 }
 
-export function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left") => void }) {
+function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: "left") => void }) {
   const { dockable, pinned, toggle } = useSplit();
   const label = dockable ? (pinned ? "Hide sidebar" : "Show sidebar") : "Open navigation";
   const press = useCallback(() => (dockable ? toggle() : onOpenNavigation("left")), [dockable, toggle, onOpenNavigation]);
@@ -151,6 +158,26 @@ export function SidebarToolbar({ onOpenNavigation }: { onOpenNavigation: (side: 
         </Stack.Toolbar.View>
       ),
     [label, press],
+  );
+  return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
+}
+
+/** A Chat opened from another screen, such as the Orchestrator, goes back there; any other Chat opens the sidebar. */
+export function ChatLeftToolbar({ back, onOpenNavigation }: { back: boolean; onOpenNavigation: (side: "left") => void }) {
+  return back ? <BackToolbar /> : <SidebarToolbar onOpenNavigation={onOpenNavigation} />;
+}
+
+function BackToolbar() {
+  const items = useMemo(
+    () =>
+      Platform.OS === "ios" ? (
+        <Stack.Toolbar.Button icon="chevron.left" accessibilityLabel="Back" onPress={() => router.back()} />
+      ) : (
+        <Stack.Toolbar.View>
+          <HeaderButton label="Back" icon={ArrowLeft01Icon} onPress={() => router.back()} />
+        </Stack.Toolbar.View>
+      ),
+    [],
   );
   return <Stack.Toolbar placement="left">{items}</Stack.Toolbar>;
 }

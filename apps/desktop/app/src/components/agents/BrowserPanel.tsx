@@ -441,7 +441,7 @@ function BrowserToolbar({ chatKey, tab, onSendComments }: { chatKey: string; tab
           aria-label="Address"
           data-slot="browser-address"
           value={text}
-          placeholder="Search or enter an address"
+          placeholder="Address or search"
           spellCheck={false}
           autoCapitalize="off"
           autoCorrect="off"

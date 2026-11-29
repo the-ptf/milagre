@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
-import { router } from "expo-router";
+import { useOpenFile } from "./panel-page";
 import { ArrowUp01Icon, Attachment01Icon, Cancel01Icon, File01Icon, StopIcon, Video01Icon } from "@hugeicons/core-free-icons";
 import type { ChatMessage, ContextUsage } from "@milagre/shared/model";
 import { compactionContext } from "@milagre/shared/compaction";
@@ -92,7 +92,7 @@ function DockChips(props: DockChipsProps) {
       {props.mergeable && own && pr && <PullRequestMerge pr={pr} onOpen={() => props.onOpenPr()} />}
       {own && pr && props.openThreads > 0 && <PullRequestReview count={props.openThreads} onOpen={() => props.onOpenPr("threads")} />}
       <View style={{ flex: 1 }} />
-      {saved && chat && !chat.archived && (
+      {saved && chat && !chat.archived && !props.terminalShown && (
         <TerminalChip
           key={`terminal-${chatId}`}
           chatId={chatId}
@@ -112,6 +112,7 @@ function DockChips(props: DockChipsProps) {
 
 function AttachmentStrip({ chatId, attachments, disabled }: { chatId: string; attachments: Attachment[]; disabled: boolean }) {
   const { colors } = useTheme();
+  const openFile = useOpenFile();
   const styles = useStyles();
   const composer = useComposer();
   return (
@@ -137,12 +138,7 @@ function AttachmentStrip({ chatId, attachments, disabled }: { chatId: string; at
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Preview ${item.name}`}
-                onPress={() =>
-                  router.push({
-                    pathname: "/file-preview",
-                    params: item.path ? { path: item.path } : { uri: item.uri, name: item.name },
-                  })
-                }
+                onPress={() => openFile(item.path ? { path: item.path } : { uri: item.uri, name: item.name })}
                 style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
               >
                 <Icon icon={item.video ? Video01Icon : File01Icon} tone="ink2" size={18} />

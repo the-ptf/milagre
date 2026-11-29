@@ -183,10 +183,15 @@ function createSecretsWiring({
     const { file, ...fields } = request ?? {};
     const imported = [];
     const skipped = [];
+    const saved = new Set((await vault.list()).map((secret) => secret.name));
     for (const { name, value } of parseDotenv(await readSmallFile(file, "The .env file"))) {
       const problem = value ? secretNameProblem(name) : "No value.";
       if (problem) {
         skipped.push({ name, reason: problem });
+        continue;
+      }
+      if (saved.has(name)) {
+        skipped.push({ name, reason: "Already saved. Open it to change its value." });
         continue;
       }
       try {

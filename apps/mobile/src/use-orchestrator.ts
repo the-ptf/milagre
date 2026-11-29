@@ -23,7 +23,7 @@ function orchestratorStore(client: OrchestratorClient): OrchestratorStore {
   return store;
 }
 
-const IDLE: OrchestratorState = { snapshot: null, error: "", unavailable: false, loading: false };
+const IDLE: OrchestratorState = { snapshot: null, error: "", unavailable: false, noConversation: false, loading: false };
 const subscribeNone = () => () => {};
 const idle = () => IDLE;
 

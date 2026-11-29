@@ -7,6 +7,7 @@
         "scripts/*.sh",
         "scripts/site-demo/*.cjs",
         "scripts/html-eval/*.cjs",
+        "scripts/orchestrator-eval/*.cjs",
         "scripts/dictation-eval/run.mjs",
         "scripts/perf/*.cjs",
         "scripts/design-council/*.cjs",

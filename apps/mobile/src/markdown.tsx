@@ -19,6 +19,8 @@ import {
 import * as Clipboard from "expo-clipboard";
 import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { router } from "expo-router";
+import { useOpenFile } from "./panel-page";
+import { TrailingFade } from "./bottom-fade";
 import type { Token } from "markdown-it";
 import { fileLinkTarget, localFileLink, touchedFileMatches } from "@milagre/shared/file-link";
 import { reachableUrl } from "@milagre/shared/loopback-url";
@@ -48,6 +50,7 @@ type MarkdownTheme = {
   codeSize: number;
   reachable?: ReachableHost | null;
   openChatLink?: ((url: string) => boolean) | null;
+  openFile: (params: Record<string, string>) => void;
   linkActions?: ChatLinkActions | null;
   steps?: { readonly current: readonly { file?: string; files?: readonly string[] }[] };
   /** False where a long press switches the message to an inline selection view (chat replies on iOS). */
@@ -211,10 +214,30 @@ function inlineContent(tokens: Token[], t: MarkdownTheme, style: TextStyle = bod
 }
 const LINK_OPTIONS = [{ name: "linkOptions", label: "Link options" }];
 
+/**
+ * Inline code on its field background. A long path or address may wrap after each slash; the break sits between shaded
+ * runs, since iOS paints a run's background to the line's end where the line breaks inside it.
+ */
+function shadedCode(code: string, background: string) {
+  const parts = code.length > 24 && !/\s/.test(code) ? (code.match(/[^/]*\/+|[^/]+$/g) ?? [code]) : [code];
+  // An address keeps its scheme with its host ("https://docs.expo.dev/"); U+2060 stops iOS breaking after the "//".
+  if (parts.length > 1 && parts[0]?.endsWith("://")) parts.splice(0, 2, `${parts[0]}\u2060${parts[1]}`);
+  return parts.flatMap((part, j) => [
+    j ? "\u200B" : null,
+    <Text key={j} style={{ backgroundColor: background }}>
+      {part}
+    </Text>,
+  ]);
+}
+
 function inlineNodes(nodes: Node[], t: MarkdownTheme, inLink = false): React.ReactNode {
   return nodes.map(({ token, children }, i) => {
     if (token.type === "softbreak" || token.type === "hardbreak") return "\n";
-    let text = children.length ? inlineNodes(children, t, inLink || token.type === "link_open") : token.content;
+    let text = children.length
+      ? inlineNodes(children, t, inLink || token.type === "link_open")
+      : token.type === "code_inline"
+        ? shadedCode(token.content, t.colors.field)
+        : token.content;
     const style: TextStyle =
       token.type === "strong_open"
         ? { fontWeight: "600" }
@@ -223,7 +246,7 @@ function inlineNodes(nodes: Node[], t: MarkdownTheme, inLink = false): React.Rea
           : token.type === "s_open"
             ? { textDecorationLine: "line-through" }
             : token.type === "code_inline"
-              ? { fontFamily: t.styles.code.fontFamily, backgroundColor: t.colors.field, fontSize: Math.round(t.codeSize + 1.5) }
+              ? { fontFamily: t.styles.code.fontFamily, fontSize: Math.round(t.codeSize + 1.5) }
               : {};
     const written = token.type === "link_open" ? String(token.attrGet("href") || "") : "";
     const href = written && reachableUrl(written, t.reachable?.host, t.reachable?.loopbackOnly);
@@ -238,21 +261,18 @@ function inlineNodes(nodes: Node[], t: MarkdownTheme, inLink = false): React.Rea
             void Linking.openURL(url).catch(() => Alert.alert("Cannot open link", "Try opening this address in your browser."));
         }
       : file
-        ? () => router.push({ pathname: "/file-preview", params: { path: file.path } })
+        ? () => t.openFile({ path: file.path })
         : named && codeFile
           ? () => {
               const fallbacks = touchedFileMatches(named.path, t.steps?.current ?? []);
-              router.push({
-                pathname: "/file-preview",
-                params: { path: codeFile.path, ...(fallbacks.length ? { fallbacks: JSON.stringify(fallbacks) } : {}) },
-              });
+              t.openFile({ path: codeFile.path, ...(fallbacks.length ? { fallbacks: JSON.stringify(fallbacks) } : {}) });
             }
           : undefined;
     const label = children.map((child) => child.token.content).join("") || href;
     const onLongPress = url
       ? () => showWebLinkSheet({ text: label, url, written: safeLink(written) ?? url, actions: t.linkActions })
       : file
-        ? () => showFileLinkSheet({ text: label, path: file.path })
+        ? () => showFileLinkSheet({ text: label, path: file.path, open: t.openFile })
         : undefined;
     return (
       <Text
@@ -321,15 +341,17 @@ const CodeBlock = memo(function CodeBlock({ code, language, t }: { code: string;
           <Icon icon={copied ? Tick02Icon : Copy01Icon} size={16} />
         </Pressable>
       </View>
-      <PageScroll horizontal contentContainerStyle={{ padding: 12, paddingBottom: 12 }}>
-        <Text
-          selectable={t.selectable}
-          style={[t.styles.code, { fontSize: t.codeSize + 1, lineHeight: Math.round((t.codeSize + 1) * 1.5) }]}
-          {...t.messageActions}
-        >
-          {code}
-        </Text>
-      </PageScroll>
+      <TrailingFade color={t.colors.field}>
+        <PageScroll horizontal contentContainerStyle={{ padding: 12, paddingBottom: 12 }}>
+          <Text
+            selectable={t.selectable}
+            style={[t.styles.code, { fontSize: t.codeSize + 1, lineHeight: Math.round((t.codeSize + 1) * 1.5) }]}
+            {...t.messageActions}
+          >
+            {code}
+          </Text>
+        </PageScroll>
+      </TrailingFade>
     </View>
   );
 });
@@ -468,11 +490,12 @@ const Chunk = memo(function Chunk({ text, streaming, media, basePath, remote, se
   const openChatLink = useContext(ChatLinkContext);
   const linkActions = useContext(ChatLinkActionsContext);
   const steps = useContext(ChatFilesContext);
+  const openFile = useOpenFile();
   const nodes = useMemo(() => tree(streaming ? markdownTokens(text, true) : cachedMarkdownTokens(text)), [text, streaming]);
   const images = useMemo(() => ({ media, basePath, remote }), [media, basePath, remote]);
   const theme = useMemo(
-    () => ({ colors, styles, basePath, textPx, codeSize, reachable, openChatLink, linkActions, steps, selectable, messageActions, tone }),
-    [colors, styles, basePath, textPx, codeSize, reachable, openChatLink, linkActions, steps, selectable, messageActions, tone],
+    () => ({ colors, styles, basePath, textPx, codeSize, reachable, openChatLink, openFile, linkActions, steps, selectable, messageActions, tone }),
+    [colors, styles, basePath, textPx, codeSize, reachable, openChatLink, openFile, linkActions, steps, selectable, messageActions, tone],
   );
   return <MarkdownStreamingContext value={streaming}>{blocks(nodes, images, theme)}</MarkdownStreamingContext>;
 });

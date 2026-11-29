@@ -5,6 +5,9 @@ import { Add01Icon, ArrowRight01Icon, RepeatIcon } from "@hugeicons/core-free-ic
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { canEditRoutine, canRunNow, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
 import { useSession } from "../session";
+import { useDetailPaneWidth } from "../detail-pane";
+import { RoutineDetail } from "../routine-detail";
+import { RoutineForm } from "../routine-form-view";
 import { useRoutines, type RoutineWithRuns } from "../use-routines";
 import { useProjectStates } from "../use-project-states";
 import { useActivityClock } from "../chat-row-store";
@@ -13,7 +16,7 @@ import { ChatMarkIcon } from "../status-indicators";
 import { confirm } from "../confirm-store";
 import { Icon } from "../icons";
 import { Chip, EmptyState, ErrorNotice, Group, HeaderButton, PageScroll, PullDown, useStyles } from "../ui";
-import { lineHeight, type } from "../design-tokens";
+import { lineHeight, radius, space, type } from "../design-tokens";
 import { useTheme } from "../theme";
 
 type Filter = "all" | "heartbeats" | "triggers" | "paused";
@@ -25,7 +28,6 @@ const FILTERS: { id: Filter; label: string }[] = [
 ];
 export const LID_HELP = "Routines run while your computer is awake. Closing the lid on battery pauses them.";
 
-const newRoutine = () => router.push("/routine-form");
 const openRoutine = (routine: RoutineWithRuns) => router.push({ pathname: "/routine", params: { id: routine.id } });
 
 const runProjects = (routines: RoutineWithRuns[]) => routines.flatMap((routine) => (routine.target.kind === "new-chat" ? [routine.target.projectPath] : []));
@@ -43,6 +45,9 @@ export default function RoutinesScreen() {
   const routines = useRoutines(client);
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState("");
+  const [selected, setSelected] = useState<string | null>(null);
+  const [editing, setEditing] = useState<string | null>(null);
+  const paneWidth = useDetailPaneWidth();
   const now = useActivityClock(true);
   const all = routines.routines;
   const states = useProjectStates(runProjects(all), all.map((routine) => routine.runs?.[0]?.id ?? "").join(","));
@@ -73,7 +78,7 @@ export default function RoutinesScreen() {
   function select(routine: RoutineWithRuns, id: string) {
     if (!client) return;
     if (id === "flip") flip(routine);
-    else if (id === "edit") router.push({ pathname: "/routine-form", params: { id: routine.id } });
+    else if (id === "edit") editRoutine(routine);
     else if (id === "run")
       void act(async () => {
         await client.call("routines:run-now", [routine.id]);
@@ -81,7 +86,8 @@ export default function RoutinesScreen() {
       }, "Could not run this Routine.");
     else if (id === "open") {
       const chatId = chatOf(routine);
-      if (chatId) router.push({ pathname: "/chat", params: { projectPath: projectOfKey(chatId), hostId: client.url, id: String(sessionIdFromKey(chatId)) } });
+      if (chatId)
+        router.push({ pathname: "/chat", params: { projectPath: projectOfKey(chatId), hostId: client.url, id: String(sessionIdFromKey(chatId)), back: "1" } });
     } else if (id === "read")
       void act(
         () =>
@@ -97,6 +103,24 @@ export default function RoutinesScreen() {
         await routines.refresh();
       }, "Could not delete this Routine.");
   }
+  const picked = paneWidth !== null && selected ? all.find((routine) => routine.id === selected && !routine.flow) : undefined;
+  const inPane = (routine?: RoutineWithRuns) => paneWidth !== null && !routine?.flow;
+  const open = (routine: RoutineWithRuns) => {
+    if (!inPane(routine)) return openRoutine(routine);
+    setEditing(null);
+    setSelected(routine.id);
+  };
+  const newRoutine = () => (inPane() ? setEditing("new") : router.push("/routine-form"));
+  function editRoutine(routine: RoutineWithRuns) {
+    if (!inPane(routine)) return router.push({ pathname: "/routine-form", params: { id: routine.id } });
+    setSelected(routine.id);
+    setEditing(routine.id);
+  }
+  const savedInPane = (id: string, flow: boolean) => {
+    setEditing(null);
+    setSelected(flow ? null : id);
+    if (flow) router.push({ pathname: "/routine", params: { id, tab: "steps" } });
+  };
   function flip(routine: RoutineWithRuns) {
     void act(() => routines.update(routine.id, { enabled: !routine.enabled }), "Could not change this Routine.");
   }
@@ -105,59 +129,86 @@ export default function RoutinesScreen() {
     <>
       <Stack.Toolbar placement="right">
         {Platform.OS === "ios" ? (
-          <Stack.Toolbar.Button icon="plus" accessibilityLabel="New Routine" disabled={!client || !!routines.unavailable} onPress={newRoutine} />
+          <Stack.Toolbar.Button
+            icon="plus"
+            accessibilityLabel="New Routine"
+            disabled={!client || !!routines.unavailable || editing === "new"}
+            onPress={newRoutine}
+          />
         ) : (
           <Stack.Toolbar.View>
-            <HeaderButton label="New Routine" icon={Add01Icon} onPress={client && !routines.unavailable ? newRoutine : undefined} />
+            <HeaderButton label="New Routine" icon={Add01Icon} onPress={client && !routines.unavailable && editing !== "new" ? newRoutine : undefined} />
           </Stack.Toolbar.View>
         )}
       </Stack.Toolbar>
-      {empty ? (
-        <View style={[styles.screen, { justifyContent: "center", padding: 16 }]}>
-          <EmptyState icon={RepeatIcon} title="No Routines yet">
-            {LID_HELP}
-          </EmptyState>
-        </View>
-      ) : (
-        <PageScroll style={{ flex: 1 }} contentContainerStyle={{ gap: 12 }}>
-          {!client ? <Text style={styles.muted}>Connect to your computer to see its Routines.</Text> : null}
-          {routines.error ? <ErrorNotice message={routines.error} retry={() => void routines.refresh()} retryTitle="Reload" /> : null}
-          {error ? <ErrorNotice message={error} /> : null}
-          {routines.unavailable ? (
-            <Text style={styles.muted}>
-              {routines.unavailable === "older" ? "Update Milagre on your computer to use Routines." : "Routines aren't available on this connection."}
-            </Text>
-          ) : null}
-          {all.length ? (
-            <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {FILTERS.map((item) => (
-                <Chip
-                  key={item.id}
-                  label={`${item.label} ${counts[item.id]}`}
-                  accessibilityLabel={`${item.label}, ${counts[item.id]}`}
-                  selected={filter === item.id}
-                  onPress={() => setFilter(item.id)}
-                />
-              ))}
+      <View style={[styles.screen, { flexDirection: "row" }]}>
+        <View style={{ flex: 1 }}>
+          {empty ? (
+            <View style={[styles.screen, { justifyContent: "center", padding: 16 }]}>
+              <EmptyState icon={RepeatIcon} title="No Routines yet">
+                {LID_HELP}
+              </EmptyState>
             </View>
-          ) : null}
-          {groups.map((group) => (
-            <Group key={group.title} title={group.title} inset="full">
-              {group.rows.map((routine) => (
-                <RoutineRow
-                  key={routine.id}
-                  routine={routine}
-                  now={now}
-                  hasChat={!!chatOf(routine)}
-                  unread={unread.has(routine.id)}
-                  onOpen={() => openRoutine(routine)}
-                  onSelect={(id) => select(routine, id)}
-                />
+          ) : (
+            <PageScroll style={{ flex: 1 }} contentContainerStyle={{ gap: 12 }}>
+              {!client ? <Text style={styles.muted}>Connect to your computer to see its Routines.</Text> : null}
+              {routines.error ? <ErrorNotice message={routines.error} retry={() => void routines.refresh()} retryTitle="Reload" /> : null}
+              {error ? <ErrorNotice message={error} /> : null}
+              {routines.unavailable ? (
+                <Text style={styles.muted}>
+                  {routines.unavailable === "older" ? "Update Milagre on your computer to use Routines." : "Routines aren't available on this connection."}
+                </Text>
+              ) : null}
+              {all.length ? (
+                <View accessibilityRole="radiogroup" style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                  {FILTERS.map((item) => (
+                    <Chip
+                      key={item.id}
+                      label={`${item.label} ${counts[item.id]}`}
+                      accessibilityLabel={`${item.label}, ${counts[item.id]}`}
+                      selected={filter === item.id}
+                      onPress={() => setFilter(item.id)}
+                    />
+                  ))}
+                </View>
+              ) : null}
+              {groups.map((group) => (
+                <Group key={group.title} title={group.title} inset="full">
+                  {group.rows.map((routine) => (
+                    <RoutineRow
+                      key={routine.id}
+                      routine={routine}
+                      now={now}
+                      hasChat={!!chatOf(routine)}
+                      unread={unread.has(routine.id)}
+                      selected={routine.id === picked?.id}
+                      onOpen={() => open(routine)}
+                      onSelect={(id) => select(routine, id)}
+                    />
+                  ))}
+                </Group>
               ))}
-            </Group>
-          ))}
-        </PageScroll>
-      )}
+            </PageScroll>
+          )}
+        </View>
+        {paneWidth !== null && editing !== null ? (
+          <RoutineForm
+            key={editing}
+            id={editing === "new" ? undefined : editing}
+            pane={{
+              width: paneWidth,
+              onCancel: () => setEditing(null),
+              onSaved: savedInPane,
+              onDeleted: () => {
+                setEditing(null);
+                setSelected(null);
+              },
+            }}
+          />
+        ) : paneWidth !== null && picked ? (
+          <RoutineDetail key={picked.id} id={picked.id} pane={{ width: paneWidth, onClose: () => setSelected(null), onEdit: () => setEditing(picked.id) }} />
+        ) : null}
+      </View>
     </>
   );
 }
@@ -167,6 +218,7 @@ function RoutineRow({
   now,
   hasChat,
   unread,
+  selected,
   onOpen,
   onSelect,
 }: {
@@ -174,6 +226,8 @@ function RoutineRow({
   now: number;
   hasChat: boolean;
   unread: boolean;
+  /** The Routine shown beside the list on an iPad. */
+  selected: boolean;
   onOpen: () => void;
   onSelect: (id: string) => void;
 }) {
@@ -203,7 +257,15 @@ function RoutineRow({
         ]}
         onSelect={onSelect}
       >
-        <View accessible accessibilityLabel={label} style={{ flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 12 }}>
+        <View
+          accessible
+          accessibilityLabel={label}
+          accessibilityState={{ selected }}
+          style={[
+            { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 56, paddingVertical: 12 },
+            selected && { backgroundColor: colors.hover2, marginHorizontal: -space.md, paddingHorizontal: space.md, borderRadius: radius.control },
+          ]}
+        >
           <Icon icon={routineIcon(routine)} tone={routine.enabled ? "ink" : "ink2"} size={20} />
           <View style={{ flex: 1, gap: 4 }}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>

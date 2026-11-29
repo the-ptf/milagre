@@ -6,7 +6,18 @@ import { radius, type } from "../design-tokens";
 import { pressStyle } from "./press-style";
 import { useTheme } from "../theme";
 
-export function ToastPill({ text, icon, badge, action }: { text: string; icon?: IconData; badge?: boolean; action?: { label: string; onPress: () => void } }) {
+type ToastPillProps = { text: string; icon?: IconData; badge?: boolean; action?: { label: string; onPress: () => void } };
+
+/** A toast centred near the top of a screen, `top` points down. */
+export function TopToast({ top, ...pill }: ToastPillProps & { top: number }) {
+  return (
+    <View pointerEvents="box-none" style={{ position: "absolute", left: 16, right: 16, top, alignItems: "center" }}>
+      <ToastPill {...pill} />
+    </View>
+  );
+}
+
+export function ToastPill({ text, icon, badge, action }: ToastPillProps) {
   const { colors } = useTheme();
   return (
     <View

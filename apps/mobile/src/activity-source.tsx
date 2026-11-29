@@ -25,7 +25,7 @@ export function ActivityIcon({ source, size = 16 }: { source: Source; size?: num
 export function ActivitySources({ steps }: { steps: ChatStep[] }) {
   const { colors } = useTheme();
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", paddingLeft: 6 }}>
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", paddingLeft: 4 }}>
       {activitySources(steps).map((source) => (
         <View
           key={source.id}

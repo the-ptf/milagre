@@ -279,7 +279,7 @@ function Conversation({ snapshot, store, items }: { snapshot: OrchestratorSnapsh
 export function OrchestratorView() {
   const styles = useStyles();
   const session = useSession();
-  const { snapshot, error, unavailable, loading, store } = useOrchestrator(session.client);
+  const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(session.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS);
   if (!session.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use its Orchestrator.</EmptyState>;
   const settings = snapshot?.settings;
@@ -303,6 +303,13 @@ export function OrchestratorView() {
       ) : !settings.enabled ? (
         <EmptyState title="The Orchestrator is off" action={{ title: "Turn it on", onPress: () => void store.saveSettings({ enabled: true }).catch(() => {}) }}>
           One conversation for every Project. It picks the Project, the role, the model and the account, then runs the work as a task Chat.
+        </EmptyState>
+      ) : noConversation ? (
+        <EmptyState
+          title={`Update Milagre on ${session.hostName || "your computer"}`}
+          action={{ title: "Open the board", onPress: () => router.push("/orchestrator-board") }}
+        >
+          {`To chat with ${settings.name}, this computer needs a newer Milagre. Its board still works.`}
         </EmptyState>
       ) : (
         <>

@@ -80,6 +80,9 @@ test("keyword routing matches a Project by name first, then by its hints", () =>
   assert.equal(keywordRoute("the rest timer skips on the lock screen", projects)?.projectPath, "/p/happiergym");
   assert.equal(keywordRoute("fix login in rdfood", projects)?.projectPath, "/p/rdfood");
   assert.equal(keywordRoute("write me a poem", projects), null);
+  const wordy = [{ path: "/p/docs", name: "docs", hints: "What the app does and how the tabs work" }];
+  assert.equal(keywordRoute("What needs me?", wordy), null, "a filler word alone never picks a Project");
+  assert.equal(keywordRoute("the tabs flicker", wordy)?.hit, "tabs");
 });
 
 test("a finished reply cannot bypass the required PR, but marking the Chat Done accepts the task", () => {
