@@ -11,7 +11,6 @@ import {
   LINEAR_TITLE,
 } from "@milagre/shared/linear";
 import { MAIN_SYNC_HINT, MAIN_SYNC_TITLE } from "@milagre/shared/main-sync";
-import { NEW_CHAT_STATS_HINT, NEW_CHAT_STATS_LABEL } from "@milagre/shared/new-chat-glance";
 import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/shared/workspace-tabs";
 import { ORCHESTRATOR_DESCRIPTION } from "./orchestrator-copy.ts";
 import { CANVAS_CHATS_HINT, CANVAS_CHATS_LABEL } from "@milagre/shared/canvas";
@@ -49,7 +48,7 @@ export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
   general: "editor sidebar chat order chat list done archive snooze snooze options plan usage keep awake",
   worktrees:
     "babysit pull requests review ci conflicts main branch sync pull fast-forward storage clean up cleanup disk idle repositories folder import migrate t3 paseo orca",
-  "this-mac": "computer resources memory disk drive other computers add computer computer use",
+  "this-mac": "computer resources memory disk drive other computers add computer delegate computer use",
   usage: "token tokens cost spend dollars analytics estimated",
   accounts: "sign in login claude codex antigravity kiro grok xai pi ollama openrouter local models profile per project link usage limits",
   appearance: "theme dark light mode font size colors look",
@@ -255,6 +254,7 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     description: "Send now steers the running turn; Queue waits for it to end.",
     keywords: "steer queue follow-up send now later",
   },
+  { page: "chat", title: DEVICE_NOTES_LABEL, description: DEVICE_NOTES_DESCRIPTION, keywords: "sent from phone ipad tokens" },
   { page: "chat", title: "Reasoning", keywords: "thinking" },
   {
     page: "chat",
@@ -671,6 +671,13 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     description: "Pair with another computer using the link from its Settings › Phone & sharing. The laptop button in the sidebar adds one too.",
     keywords: "pair mac remote",
   },
+  {
+    page: "this-mac",
+    title: "Delegate to other computers",
+    description:
+      "A Chat's agent can hand work to a Project on another paired computer. That computer runs the turn, and this Chat shows it as it runs. Needs Drive other computers on.",
+    keywords: "remote agents delegation hand off",
+  },
   { page: "this-mac", title: "Automation" },
   {
     page: "this-mac",
@@ -728,20 +735,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   },
   {
     page: "experimental",
-    title: "Ultracode Fatality",
-    group: "Beta",
-    description: "Turning Ultracode on darkens the window, slams ULTRACODE across it Mortal Kombat style, and an announcer says it out loud.",
-    keywords: "mortal kombat sound",
-  },
-  {
-    page: "experimental",
-    title: NEW_CHAT_STATS_LABEL,
-    group: "Beta",
-    description: NEW_CHAT_STATS_HINT,
-    keywords: "glance cards pull requests usage tokens",
-  },
-  {
-    page: "experimental",
     title: WORKSPACE_TABS_LABEL,
     group: "Beta",
     description: WORKSPACE_TABS_DESCRIPTION,
@@ -753,21 +746,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     group: "Beta",
     description: CANVAS_CHATS_HINT,
     keywords: "canvas window beside card approve reply",
-  },
-  {
-    page: "experimental",
-    title: "Delegate to other computers",
-    group: "Beta",
-    description:
-      "A Chat's agent can hand work to a Project on another paired computer. That computer runs the turn, and this Chat shows it as it runs. Needs Drive other computers on in Settings > Phone & sharing.",
-    keywords: "remote agents",
-  },
-  {
-    page: "experimental",
-    title: DEVICE_NOTES_LABEL,
-    group: "Beta",
-    description: DEVICE_NOTES_DESCRIPTION,
-    keywords: "phone tokens",
   },
 
   { page: "about", title: "Milagre" },

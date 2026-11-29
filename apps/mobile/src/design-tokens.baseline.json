@@ -11,12 +11,9 @@
     "loading-logo.tsx": 2,
     "running-logo.tsx": 5,
     "startup-splash.tsx": 2,
-    "ultracode-fatality.tsx": 5,
     "ultracode-glow.tsx": 1,
     "voice-mic-button.tsx": 1
   },
   "uppercase": {},
-  "tracking": {
-    "ultracode-fatality.tsx": 1
-  }
+  "tracking": {}
 }

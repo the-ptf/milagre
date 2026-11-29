@@ -46,7 +46,6 @@ import { ChatMarkDotInline } from "./sidebar/ChatMarks";
 import { UndoPanel } from "./checkpoints/UndoPanel";
 import { headingLayer, newChatLook } from "../lib/new-chat-look";
 import { WelcomeSky } from "./WelcomeSky";
-import { NewChatGlance } from "./NewChatGlance";
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import { MessageScroller } from "./agents/message-scroller";
 import { StepDetailsScope } from "./agents/step-details";
@@ -179,7 +178,7 @@ export function ChatComposer({
   pullRequestLink,
 }: ChatComposerProps) {
   const loopbackPorts = useMemo(() => loopbackOnlyPorts(ports), [ports]);
-  const { appearance, newChatGlance } = useSettings();
+  const { appearance } = useSettings();
   const chatWidth = appearance.chatWidth;
   const root = useRef<HTMLDivElement>(null);
   const chatId = messages[0]?.session_id ?? "new";
@@ -655,13 +654,7 @@ export function ChatComposer({
               <ComposerFooter onViewCheckpoints={onViewCheckpoints} note={composerNote} onRestore={onRestoreChat} />
             </div>
           </div>
-          {projectNewChat && !offScreen && (
-            <ScrollArea className={`-mx-2.5 w-[calc(100%+20px)] basis-0 [scrollbar-gutter:stable_both-edges] ${newChatGlance ? "flex-[2]" : "flex-1"}`}>
-              {newChatGlance && (
-                <NewChatGlance projectKey={chatsDraft ? null : newChatProjectKey} scopeKey={messageScope ?? projectPath} chatWidth={chatWidth} />
-              )}
-            </ScrollArea>
-          )}
+          {projectNewChat && !offScreen && <div className="flex-1 basis-0" />}
         </div>
       </PullRequestLinkContext.Provider>
     </ReplyProviders>

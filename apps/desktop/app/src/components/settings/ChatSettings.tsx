@@ -8,6 +8,7 @@ import { DONE_RETENTION_OPTIONS, retentionLabel } from "@milagre/shared/done";
 import { normalizeSnoozeMinutes, SNOOZE_DURATION_OPTIONS, snoozeDurationLabel } from "@milagre/shared/snooze";
 import { ReasoningChoice, ToolCallChoice } from "./ChatDisplayChoices";
 import { ChoiceGroup } from "./settings-parts";
+import { DeviceNotesSetting } from "./DeviceNotesSetting";
 
 /** How long a Chat waits in the sidebar's Done list before this Mac archives it. */
 export function DoneRetentionSetting() {
@@ -77,6 +78,7 @@ export function ChatSettings() {
   return (
     <>
       <FollowUpSetting />
+      <DeviceNotesSetting />
       <ChoiceGroup title="Reasoning">
         <ReasoningChoice expanded={settings.expandReasoning} onChange={(expandReasoning) => updateSettings({ expandReasoning })} />
       </ChoiceGroup>

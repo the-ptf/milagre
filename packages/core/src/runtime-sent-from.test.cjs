@@ -66,14 +66,14 @@ async function fixture(t) {
   return { send, messages, runtime };
 }
 
-test("device notes are off until the user turns them on in Settings › Experimental", async (t) => {
+test("device notes are on until the user turns them off in Settings › Chat", async (t) => {
   const f = await fixture(t);
-  assert.deepEqual(await f.runtime.invoke("device-notes:read", []), { enabled: false });
-  assert.equal(await f.send({ sentFrom: "phone" }), "check the build");
-  assert.deepEqual(await f.runtime.invoke("device-notes:save", [true]), { enabled: true });
+  assert.deepEqual(await f.runtime.invoke("device-notes:read", []), { enabled: true });
   assert.match(await f.send({ sentFrom: "phone" }), /sent this from their phone/);
-  await f.runtime.invoke("device-notes:save", [false]);
+  assert.deepEqual(await f.runtime.invoke("device-notes:save", [false]), { enabled: false });
   assert.equal(await f.send({ sentFrom: "phone" }), "check the build");
+  await f.runtime.invoke("device-notes:save", [true]);
+  assert.match(await f.send({ sentFrom: "phone" }), /sent this from their phone/);
 });
 
 test("the agent hears where each message was typed, and when the user is back at this computer", async (t) => {
@@ -101,8 +101,9 @@ test("an unknown device counts as this computer", async (t) => {
   assert.equal(await f.send({ sentFrom: "watch" }), "check the build");
 });
 
-test("a note stays within the tokens Settings warns about", async () => {
-  const { DEVICE_NOTE_TOKENS } = await import("@milagre/shared/device-notes");
+test("a note stays within the tokens Settings › Chat names", async () => {
+  const { DEVICE_NOTE_TOKENS, DEVICE_NOTES_DESCRIPTION } = await import("@milagre/shared/device-notes");
+  assert.ok(DEVICE_NOTES_DESCRIPTION.includes(`about ${DEVICE_NOTE_TOKENS} tokens`));
   const notes = createSentFromNotes();
   for (const sentFrom of ["phone", "tablet", "computer"]) {
     const note = notes.message({ body: "x", prompt: "x", sentFrom }, null).prompt.slice("x\n\n".length);

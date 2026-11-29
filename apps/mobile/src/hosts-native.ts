@@ -162,19 +162,6 @@ export async function saveExpandReasoning(on: boolean) {
     await SecureStore.setItemAsync(expandReasoningKey, on ? "on" : "off");
   } catch {}
 }
-const newChatStatsKey = "milagre.new-chat-stats.v2";
-export async function readNewChatStats(): Promise<boolean> {
-  try {
-    return (await SecureStore.getItemAsync(newChatStatsKey)) === "on";
-  } catch {
-    return false;
-  }
-}
-export async function saveNewChatStats(on: boolean) {
-  try {
-    await SecureStore.setItemAsync(newChatStatsKey, on ? "on" : "off");
-  } catch {}
-}
 const panelWidthKey = "milagre.ipad-panel-width.v1";
 /** The width the iPad's docked right panel was dragged to; null until it has been. */
 export async function readPanelWidth(): Promise<number | null> {
@@ -267,19 +254,6 @@ export async function readDictationModel(): Promise<string> {
 export async function saveDictationModel(id: string) {
   try {
     await SecureStore.setItemAsync(dictationModelKey, id);
-  } catch {}
-}
-const ultracodeFatalityKey = "milagre.ultracode-fatality.v1";
-export async function readUltracodeFatality(): Promise<boolean> {
-  try {
-    return (await SecureStore.getItemAsync(ultracodeFatalityKey)) === "on";
-  } catch {
-    return false;
-  }
-}
-export async function saveUltracodeFatality(on: boolean) {
-  try {
-    await SecureStore.setItemAsync(ultracodeFatalityKey, on ? "on" : "off");
   } catch {}
 }
 const themeKey = "milagre.theme.v1";

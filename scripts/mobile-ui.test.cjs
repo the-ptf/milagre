@@ -419,7 +419,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@hugeicons/core-free-icons" && !(id in modules)) return new Proxy({}, { get: (_target, name) => String(name) });
       if (base === "icons" && !(id in modules)) return { Icon: "Icon", SpinnerRing: "SpinnerRing" };
       if (base === "dictation-notice" && !(id in modules)) return { DictationNotice: "DictationNotice" };
-      // Settings › Experimental's Device notes copy is plain text.
+      // Settings › Chat's Device notes copy is plain text.
       if (id === "@milagre/shared/device-notes" && !(id in modules)) return require("@milagre/shared/device-notes");
       // Workspace tabs (Settings › Experimental) are off in a test unless it gives its own store.
       if (base === "workspace-tabs-store" && !(id in modules))
@@ -630,15 +630,10 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           openPrPage: (page, route, extra) => (globalThis.openedPrPages ??= []).push([page, route, extra]),
           openPrFile: (route, path) => (globalThis.openedPrPages ??= []).push(["file", route, { path }]),
         };
-      // A new Chat's glance cards (PRs, plan usage, today) read the host on their own; Chat tests render none.
-      if (base === "new-chat-glance" && !(id in modules)) return { NewChatGlance: () => null };
       // A QA persona's avatar is an Open Bot Avatar SVG string drawn by react-native-svg; tests read the persona from its props.
       if (base === "persona-avatar" && !(id in modules)) return { PersonaAvatar: "PersonaAvatar" };
-      // Church's New Chat stats switch: the shared label and hint, and off unless a test sets it.
-      if (id === "@milagre/shared/new-chat-glance" && !(id in modules)) return require("../packages/shared/src/new-chat-glance.ts");
       if (id === "@milagre/shared/pr-review" && !(id in modules)) return require("../packages/shared/src/pr-review.mjs");
       if (base === "review-agent" && !(id in modules)) return { useReviewAgent: () => ({ enabled: null }) };
-      if (file === "experimental-section.tsx" && base === "chat-display-setting" && !(id in modules)) return { useNewChatStats: () => [false, () => {}] };
       // The Chat reads its open PR's detail for the Review pill; a test stubs the store with no threads unless it sets one.
       if (base === "pr-store" && !(id in modules)) return { usePrDetail: () => ({ pr: globalThis.prDetail ?? null, error: "", loading: false, refresh() {} }) };
       // Settings search: a found row renders bare, and a Settings page's scroll is the PageScroll it wraps.
@@ -4129,7 +4124,6 @@ function chatHost({
     "../chat-display-setting": {
       useShowContextSize: () => [contextPreferences.showContextSize],
       useCompactButtonDisplay: () => [contextPreferences.compactButtonDisplay],
-      useNewChatStats: () => [true],
     },
     "@milagre/shared/chat-display": require("@milagre/shared/chat-display"),
     ...(localOutbox
@@ -11356,34 +11350,6 @@ test("native image paste adds a screenshot and its inline reference", async () =
   assert.equal(screen.field().value, "first message [Image #1] ");
 });
 
-test("the Ultracode announcer plays once and pauses when its overlay closes", async () => {
-  const react = hookHost({ effects: true });
-  const events = [];
-  const player = { volume: 1, play: () => events.push("play"), pause: () => events.push("pause") };
-  const { useUltracodeAudio } = load("ultracode-audio.ts", {
-    react,
-    "expo-audio": {
-      useAudioPlayer: () => player,
-      useAudioPlayerStatus: () => ({ isLoaded: true }),
-      setAudioModeAsync: async (mode) => {
-        assert.equal(mode.playsInSilentMode, false);
-        assert.equal(mode.shouldPlayInBackground, false);
-      },
-    },
-    "../assets/ultracode.mp3": 1,
-  });
-  react.begin();
-  useUltracodeAudio();
-  await settle();
-  react.begin();
-  useUltracodeAudio();
-  await settle();
-  assert.equal(player.volume, 0.8);
-  assert.deepEqual(events, ["play"]);
-  react.unmount();
-  assert.deepEqual(events, ["play", "pause"]);
-});
-
 test("native paste targets only the registered field and detaches when it closes", async () => {
   const react = hookHost({ effects: true });
   let receive;
@@ -15636,7 +15602,7 @@ test("mobile Accounts page shows the Mac's usage-limit auto-switch, saved on the
   );
 });
 
-test("mobile Experimental shows the Mac's Device notes switch with its token warning, off by default, and saves a tap", async () => {
+test("mobile Chat settings show the Mac's Device notes switch with its token cost and save a tap", async () => {
   const react = hookHost({ effects: true });
   const focused = [];
   const calls = [];
@@ -15657,20 +15623,18 @@ test("mobile Experimental shows the Mac's Device notes switch with its token war
       return null;
     },
   };
-  const { ExperimentalSection } = load("experimental-section.tsx", {
+  const { DeviceNotesSetting } = load("device-notes-setting.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { View: "View", Text: "Text" },
     "expo-router": { useFocusEffect: (fn) => focused.push(fn), router: { push() {} } },
-    "./ultracode-fatality-setting": { useUltracodeFatality: () => [false, () => {}] },
-    "./floating-inbox-setting": { useFloatingInbox: () => [false, () => {}], useFloatingInboxActivity: () => [true, () => {}] },
     "./session": { useSession: () => ({ client }) },
     "./settings-list": { Row: "Row" },
     "./ui": { Toggle: "Toggle" },
   });
   const render = () => {
     react.begin();
-    return ExperimentalSection();
+    return DeviceNotesSetting();
   };
   const settle = () => new Promise((resolve) => setImmediate(resolve));
   const toggle = () => find(render(), (n) => n.type === "Toggle" && n.props.title === "Device notes");
@@ -15678,7 +15642,19 @@ test("mobile Experimental shows the Mac's Device notes switch with its token war
   for (const effect of focused.splice(0)) effect();
   await settle();
   assert.equal(toggle().props.selected, false);
-  assert.ok(find(render(), (n) => n.type === "Text" && n.props.children === "Adds about 100 tokens to every message you send from another device."));
+  assert.ok(
+    find(
+      render(),
+      (n) =>
+        n.type === "Text" &&
+        n.props.children === "Tells the agent when you write from your phone, iPad or another computer. Adds about 100 tokens to each of those messages.",
+    ),
+  );
+  assert.equal(
+    find(render(), (n) => n.type === "Text" && String(n.props.children).startsWith("Adds about")),
+    undefined,
+    "no separate warning line",
+  );
   toggle().props.onPress();
   await settle();
   assert.equal(JSON.stringify(calls.at(-1)), JSON.stringify(["device-notes:save", [true]]));
@@ -15775,7 +15751,7 @@ test("mobile Device notes serializes taps, retains confirmed values and ignores 
     },
   });
   let client = makeClient("A");
-  const { ExperimentalSection } = load("experimental-section.tsx", {
+  const { DeviceNotesSetting } = load("device-notes-setting.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": { View: "View", Text: "Text" },
@@ -15785,15 +15761,13 @@ test("mobile Device notes serializes taps, retains confirmed values and ignores 
       },
       router: { push() {} },
     },
-    "./ultracode-fatality-setting": { useUltracodeFatality: () => [false, () => {}] },
-    "./floating-inbox-setting": { useFloatingInbox: () => [false, () => {}], useFloatingInboxActivity: () => [true, () => {}] },
     "./session": { useSession: () => ({ client }) },
     "./settings-list": { Row: "Row" },
     "./ui": { Toggle: "Toggle" },
   });
   const render = () => {
     react.begin();
-    return ExperimentalSection();
+    return DeviceNotesSetting();
   };
   const toggle = () => find(render(), (n) => n.type === "Toggle" && n.props.title === "Device notes");
   const settle = () => new Promise((resolve) => setImmediate(resolve));

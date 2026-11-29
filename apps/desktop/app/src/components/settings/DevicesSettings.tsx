@@ -18,6 +18,7 @@ import { ComputerResourceList, type ResourceComputer } from "./ComputerResources
 import { SimlockSettings } from "./SimlockSettings";
 import { BaguetteSettings } from "./BaguetteSettings";
 import { ComputerUseRow, ComputerUseSettings } from "./ComputerUseSettings";
+import { RemoteDelegationSetting } from "./RemoteDelegationSetting";
 import { thisComputer } from "../../lib/shortcut-hints";
 import { Icon, SECONDARY_BUTTON, DANGER_BUTTON } from "./settings-parts";
 
@@ -143,6 +144,7 @@ function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () => void }
           </button>
         </Row>
       )}
+      <RemoteDelegationSetting />
     </Group>
   );
 }

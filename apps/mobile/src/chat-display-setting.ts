@@ -15,7 +15,6 @@ import {
   readDictationFixModel,
   readDictationModel,
   readExpandReasoning,
-  readNewChatStats,
   readToolCallDisplay,
   saveChatList,
   saveDictationLanguage,
@@ -24,7 +23,6 @@ import {
   saveDictationFixModel,
   saveDictationModel,
   saveExpandReasoning,
-  saveNewChatStats,
   saveToolCallDisplay,
 } from "./hosts-native";
 
@@ -62,7 +60,6 @@ function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value: T) =>
 export const useToolCallDisplay = phoneSetting<ToolCallDisplay>("compact", readToolCallDisplay, saveToolCallDisplay);
 
 export const useExpandReasoning = phoneSetting(false, readExpandReasoning, saveExpandReasoning);
-export const useNewChatStats = phoneSetting(false, readNewChatStats, saveNewChatStats);
 export const useShowContextSize = phoneSetting(true, readShowContextSize, saveShowContextSize);
 export const useCompactButtonDisplay = phoneSetting<CompactButtonDisplay>("threshold", readCompactButtonDisplay, saveCompactButtonDisplay);
 
