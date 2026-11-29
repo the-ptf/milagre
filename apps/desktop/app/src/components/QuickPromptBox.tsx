@@ -157,7 +157,7 @@ export function QuickPromptBox<Result>({
       <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
         <div
           className={`flex flex-col border border-line bg-surface shadow-raised transition-[border-radius,border-color] duration-base focus-within:border-line-strong ${
-            header || wrapped || attached.images.length ? "rounded-[20px]" : "rounded-full"
+            header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"
           }`}
           onDragOver={attached.onDragOver}
           onDrop={attached.onDrop}
