@@ -229,6 +229,16 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     await fs.writeFile(logFile, JSON.stringify(entries.slice(0, 500)), { mode: 0o600 });
   };
   void cleanAbandonedCopies(now);
+  let queue = Promise.resolve();
+  /** @template T @param {() => Promise<T>} fn @returns {Promise<T>} */
+  const exclusive = (fn) => {
+    const run = queue.then(fn, fn);
+    queue = run.then(
+      () => {},
+      () => {},
+    );
+    return run;
+  };
 
   async function readChromium(source, sites, withValues) {
     const read = await sqlite(source.file, "SELECT * FROM cookies");
@@ -312,67 +322,83 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
      * Copies the picked sites' cookies into the Browser panel's session.
      * @param {{ source: string; sites: string[] }} request
      */
-    async import({ source: id, sites }) {
-      const picked = [...new Set((Array.isArray(sites) ? sites : []).filter((site) => typeof site === "string" && site))];
-      if (!picked.length) throw new Error("Pick at least one site.");
-      if (picked.length > MAX_SITES) throw new Error(`Pick at most ${MAX_SITES} sites at a time.`);
-      const source = await find(id);
-      const cookies = (await read(source, new Set(picked), true)).filter(live);
-      const target = session();
-      const counts = new Map(picked.map((site) => [site, { site, imported: 0, failed: 0 }]));
-      for (const cookie of cookies) {
-        const host = cookie.host.replace(/^\./, "");
-        const entry = /** @type {{ imported: number; failed: number }} */ (counts.get(siteOf(cookie.host)));
-        if (cookie.value === null) {
-          entry.failed++;
-          continue;
-        }
-        try {
-          await target.cookies.set({
-            url: `${cookie.secure ? "https" : "http"}://${host}${cookie.path}`,
-            name: cookie.name,
-            value: cookie.value,
-            ...(cookie.host.startsWith(".") ? { domain: cookie.host } : {}),
-            path: cookie.path,
-            secure: cookie.secure,
-            httpOnly: cookie.httpOnly,
-            ...(cookie.expires ? { expirationDate: cookie.expires } : {}),
-            sameSite: /** @type {any} */ (cookie.sameSite),
-          });
-          entry.imported++;
-        } catch {
-          entry.failed++;
-        }
-      }
-      await target.cookies.flushStore().catch(() => {});
-      const result = [...counts.values()];
-      const at = now();
-      const added = result.filter((entry) => entry.imported).map((entry) => ({ site: entry.site, from: `${source.browser} · ${source.profile}`, at }));
-      const kept = (await log()).filter((entry) => !added.some((item) => item.site === entry.site));
-      await writeLog([...added, ...kept]);
-      return { sites: result };
+    import(request) {
+      return exclusive(() => importSites(request));
     },
     /** The sites brought in so far, newest first: what, from where and when, never a value. */
     imported: log,
     /** Signs the Browser panel out of one imported site and forgets it. @param {string} site */
-    async forget(site) {
-      const target = session();
-      for (const cookie of await target.cookies.get({})) {
-        if (siteOf(cookie.domain ?? "") !== site) continue;
-        const host = String(cookie.domain ?? "").replace(/^\./, "");
-        await target.cookies.remove(`${cookie.secure ? "https" : "http"}://${host}${cookie.path ?? "/"}`, cookie.name);
-      }
-      if ((await target.cookies.get({})).some((cookie) => siteOf(cookie.domain ?? "") === site))
-        throw new Error(`Some of ${site}'s sign-in couldn't be removed. Try again.`);
-      await target.cookies.flushStore().catch(() => {});
-      await writeLog((await log()).filter((entry) => entry.site !== site));
-      return { forgotten: true };
+    forget(site) {
+      return exclusive(() => forgetSite(site));
     },
-    /** Every sign-in in the Browser panel's session was cleared: nothing imported is left. */
+    /**
+     * Runs `fn` once no import or Sign out is under way, and keeps the next waiting until it ends, so a Sign out can't
+     * land while an import waits on the Keychain and be undone by it, and two imports can't lose each other's sites.
+     * @template T @param {() => Promise<T>} fn @returns {Promise<T>}
+     */
+    exclusive,
+    /** Every sign-in in the Browser panel's session was cleared: nothing imported is left. Call it inside `exclusive`. */
     async cleared() {
       await writeLog([]);
     },
   };
+
+  /** @param {{ source: string; sites: string[] }} request */
+  async function importSites({ source: id, sites }) {
+    const picked = [...new Set((Array.isArray(sites) ? sites : []).filter((site) => typeof site === "string" && site))];
+    if (!picked.length) throw new Error("Pick at least one site.");
+    if (picked.length > MAX_SITES) throw new Error(`Pick at most ${MAX_SITES} sites at a time.`);
+    const source = await find(id);
+    const cookies = (await read(source, new Set(picked), true)).filter(live);
+    const target = session();
+    const counts = new Map(picked.map((site) => [site, { site, imported: 0, failed: 0 }]));
+    for (const cookie of cookies) {
+      const host = cookie.host.replace(/^\./, "");
+      const entry = /** @type {{ imported: number; failed: number }} */ (counts.get(siteOf(cookie.host)));
+      if (cookie.value === null) {
+        entry.failed++;
+        continue;
+      }
+      try {
+        await target.cookies.set({
+          url: `${cookie.secure ? "https" : "http"}://${host}${cookie.path}`,
+          name: cookie.name,
+          value: cookie.value,
+          ...(cookie.host.startsWith(".") ? { domain: cookie.host } : {}),
+          path: cookie.path,
+          secure: cookie.secure,
+          httpOnly: cookie.httpOnly,
+          ...(cookie.expires ? { expirationDate: cookie.expires } : {}),
+          sameSite: /** @type {any} */ (cookie.sameSite),
+        });
+        entry.imported++;
+      } catch {
+        entry.failed++;
+      }
+    }
+    await target.cookies.flushStore().catch(() => {});
+    const result = [...counts.values()];
+    const at = now();
+    const added = result.filter((entry) => entry.imported).map((entry) => ({ site: entry.site, from: `${source.browser} · ${source.profile}`, at }));
+    const kept = (await log()).filter((entry) => !added.some((item) => item.site === entry.site));
+    await writeLog([...added, ...kept]);
+    return { sites: result };
+  }
+
+  /** @param {string} site */
+  async function forgetSite(site) {
+    const target = session();
+    for (const cookie of await target.cookies.get({})) {
+      if (siteOf(cookie.domain ?? "") !== site) continue;
+      const host = String(cookie.domain ?? "").replace(/^\./, "");
+      await target.cookies.remove(`${cookie.secure ? "https" : "http"}://${host}${cookie.path ?? "/"}`, cookie.name);
+    }
+    if ((await target.cookies.get({})).some((cookie) => siteOf(cookie.domain ?? "") === site))
+      throw new Error(`Some of ${site}'s sign-in couldn't be removed. Try again.`);
+    await target.cookies.flushStore().catch(() => {});
+    await writeLog((await log()).filter((entry) => entry.site !== site));
+    return { forgotten: true };
+  }
 }
 
 /**

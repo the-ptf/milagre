@@ -103,7 +103,7 @@ function screen(method, params, page) {
   if (!page.typed) return params;
   if (method.startsWith("Accessibility.") && page.exposed) return null;
   if (method.startsWith("DOM.") && method !== "DOM.documentUpdated") return null;
-  if (method === "Page.screencastFrame" && page.exposed) return { ...params, data: GRAY_FRAME };
+  if (method === "Page.screencastFrame" && page.exposed) return grayFrame(params);
   if (method === "Network.requestWillBeSent" || method === "Network.requestIntercepted" || method === "Fetch.requestPaused") {
     for (const id of [params?.requestId, params?.networkId, params?.interceptionId]) if (id) page.redacted.add(String(id));
     if (page.redacted.size > MAX_REDACTED) {
@@ -125,4 +125,7 @@ function hideRecent(page, now = Date.now()) {
   for (const [id, at] of page.recent) if (now - at <= RECENT_MS) page.redacted.add(id);
 }
 
-module.exports = { classify, screen, hideRecent, VISUAL, POSTED, SHOWN };
+/** A screencast frame with its picture replaced, so the viewer still acknowledges it. @param {any} params */
+const grayFrame = (params) => ({ ...params, data: GRAY_FRAME });
+
+module.exports = { classify, screen, hideRecent, grayFrame, VISUAL, POSTED, SHOWN };

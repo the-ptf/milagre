@@ -76,9 +76,22 @@ function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Mil
         },
         onEvent(listener) {
           /** @param {unknown} _event @param {string} method @param {unknown} params @param {string} [sessionId] */
+          let waiting = 0;
+          let chain = Promise.resolve();
           const handler = (_event, method, params, sessionId) => {
             const shown = guard.event(contentsId, method, params);
-            if (shown) listener(method, shown, sessionId);
+            if (!waiting && !(shown && typeof (/** @type {any} */ (shown).then) === "function")) {
+              if (shown) listener(method, shown, sessionId);
+              return;
+            }
+            waiting++;
+            chain = chain
+              .then(() => shown)
+              .then((value) => {
+                if (value) listener(method, value, sessionId);
+              })
+              .catch(() => {})
+              .finally(() => waiting--);
           };
           debug.on("message", handler);
           return () => debug.removeListener("message", handler);

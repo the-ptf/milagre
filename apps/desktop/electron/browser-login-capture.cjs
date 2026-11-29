@@ -2,7 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
-const { classify, screen, hideRecent, SHOWN, VISUAL, POSTED } = require("./browser-page-guard.cjs");
+const { classify, screen, hideRecent, grayFrame, SHOWN, VISUAL, POSTED } = require("./browser-page-guard.cjs");
 
 const HELD_MS = 5 * 60 * 1000;
 /** A page with a password whose frames haven't reported for this long counts as showing it: they report twice a second. */
@@ -196,7 +196,14 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
     },
     /** A CDP event from a panel page, as an agent may see it, or null. @param {number} contentsId @param {string} method @param {unknown} params */
     event(contentsId, method, params) {
-      return screen(method, params, page(contentsId));
+      const state = page(contentsId);
+      const shown = screen(method, params, state);
+      if (shown !== params || !state.typed || !(method === "Page.screencastFrame" || method.startsWith("Accessibility."))) return shown;
+      const from = { doc: state.doc, reveals: state.reveals };
+      const hidden = () => (method === "Page.screencastFrame" ? grayFrame(/** @type {any} */ (params)) : null);
+      return exposure(contentsId, state).then((verdict) =>
+        verdict || from.doc !== state.doc || from.reveals !== state.reveals || state.exposed ? hidden() : params,
+      );
     },
     /** A new document in the page's top frame. @param {number} contentsId */
     loaded(contentsId) {
@@ -266,12 +273,20 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       host()?.send("browser-panel:save-login", offer);
       return offer;
     },
-    /** @param {string} token @param {{ projectPath?: string }} [options] */
+    /** Saves the offer; if the vault refuses, it stays waiting so the card can try again. @param {string} token @param {{ projectPath?: string }} [options] */
     async save(token, { projectPath } = {}) {
-      const entry = drop(token);
+      const entry = held.get(token);
       if (!entry) throw new Error("That sign-in is no longer waiting. Sign in again to save it.");
-      seen.add(fingerprint(entry));
-      return vault.save({ origin: entry.origin, username: entry.username, password: entry.password, ...(projectPath ? { projectPath } : {}) });
+      if (entry.saving) throw new Error("That sign-in is already being saved.");
+      entry.saving = true;
+      try {
+        const result = await vault.save({ origin: entry.origin, username: entry.username, password: entry.password, ...(projectPath ? { projectPath } : {}) });
+        drop(token);
+        seen.add(fingerprint(entry));
+        return result;
+      } finally {
+        entry.saving = false;
+      }
     },
     /** @param {string} token */
     dismiss(token) {
@@ -350,6 +365,7 @@ function startBrowserLogins({ shared, window, invoke }) {
     localPartition: BROWSER_PARTITION,
     guests: () => electron.webContents.getAllWebContents().filter((contents) => contents.getType() === "webview"),
     onLocalCleared: () => importer.cleared(),
+    exclusive: (fn) => importer.exclusive(fn),
   });
   handleSessionImport({ window: electron.ipcMain, shared }, importer, (url) => electron.shell.openExternal(url), host);
   return { capture, importer };

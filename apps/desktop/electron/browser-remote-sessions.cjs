@@ -87,14 +87,20 @@ function createRemoteBrowserSessions({ fromPartition, proxyPort, harden }) {
 /**
  * Settings › Browser's Sign out: this computer's own session, or the one its pages for another computer use.
  * @param {Pick<Electron.IpcMain, "handle">} ipcMain
- * @param {{ fromPartition: (partition: string) => Electron.Session; localPartition: string; guests: () => Electron.WebContents[]; onLocalCleared?: () => Promise<unknown> }} options
+ * This computer's own session is cleared inside `exclusive`, so no import is running while it signs out.
+ * @param {{ fromPartition: (partition: string) => Electron.Session; localPartition: string; guests: () => Electron.WebContents[]; onLocalCleared?: () => Promise<unknown>; exclusive?: <T>(fn: () => Promise<T>) => Promise<T> }} options
  */
-function handleClearSignIns(ipcMain, { fromPartition, localPartition, guests, onLocalCleared }) {
+function handleClearSignIns(ipcMain, { fromPartition, localPartition, guests, onLocalCleared, exclusive = (fn) => fn() }) {
   ipcMain.handle("browser-panel:clear-sign-ins", async (_event, computerId) => {
     if (typeof computerId !== "string" || !computerId) throw new Error("Expected a computer.");
-    const local = computerId === LOCAL_COMPUTER;
-    await clearSignIns(fromPartition(local ? localPartition : computerPartition(computerId)), guests());
-    if (local) await onLocalCleared?.();
+    if (computerId !== LOCAL_COMPUTER) {
+      await clearSignIns(fromPartition(computerPartition(computerId)), guests());
+      return { cleared: true };
+    }
+    await exclusive(async () => {
+      await clearSignIns(fromPartition(localPartition), guests());
+      await onLocalCleared?.();
+    });
     return { cleared: true };
   });
 }

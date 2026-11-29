@@ -271,11 +271,12 @@ test("screenshots and the accessibility tree stop while the typed password shows
   assert.match(String(await capture.command(7, "Accessibility.getFullAXTree", {})), /shows as text/, "a Show password click the frame hadn't reported yet");
   capture.shown(/** @type {any} */ (page()), "frame-2", true);
   assert.match(String(await capture.command(7, "Page.captureScreenshot", {})), /shows as text/);
-  const frame = capture.event(7, "Page.screencastFrame", { data: "real-pixels", sessionId: 3 });
+  const frame = await capture.event(7, "Page.screencastFrame", { data: "real-pixels", sessionId: 3 });
   assert.notEqual(frame.data, "real-pixels");
   assert.equal(frame.sessionId, 3, "the viewer still acknowledges the frame");
   capture.shown(/** @type {any} */ (page()), "frame-2", false);
-  assert.equal(capture.event(7, "Page.screencastFrame", { data: "real-pixels" }).data, "real-pixels", "dots, and the frame reported just now");
+  answer = false;
+  assert.equal((await capture.event(7, "Page.screencastFrame", { data: "real-pixels" })).data, "real-pixels", "dots, and the frame reported just now");
   capture.loaded(7);
   assert.equal(capture.command(7, "Page.captureScreenshot", {}), null);
 });
@@ -353,9 +354,10 @@ test("while the password shows, accessibility updates stop, and a screenshot tha
   answer = true;
   assert.match(String(await capture.after(7, "Page.captureScreenshot")), /shows as text/);
   capture.shown(/** @type {any} */ (page()), "top", false);
-  assert.deepEqual(capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), { nodes: [] });
+  answer = false;
+  assert.deepEqual(await capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), { nodes: [] });
   capture.shown(/** @type {any} */ (page()), "top", true);
-  assert.equal(capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), null);
+  assert.equal(await capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), null);
 });
 
 test("a page of a Chat on another computer is guarded too, but never offers Save login", async (t) => {
@@ -397,9 +399,9 @@ test("a password on the page that no frame reports, or whose frames went quiet, 
   capture.typed(/** @type {any} */ (page()), "top", { trusted: false });
   capture.shown(/** @type {any} */ (page()), "top", false);
   assert.equal(await capture.command(7, "Page.captureScreenshot", {}), null);
-  assert.equal(capture.event(7, "Page.screencastFrame", { data: "pixels" }).data, "pixels");
+  assert.equal((await capture.event(7, "Page.screencastFrame", { data: "pixels" })).data, "pixels");
   clock += 2000;
-  assert.notEqual(capture.event(7, "Page.screencastFrame", { data: "pixels" }).data, "pixels", "no report for two seconds");
+  assert.notEqual((await capture.event(7, "Page.screencastFrame", { data: "pixels" })).data, "pixels", "no report for two seconds");
 });
 
 test("request bodies: a fill hides the second before it too, a crowded second closes them all, and a body read under way is checked again", (t) => {
@@ -441,18 +443,19 @@ test("filling the saved username leaves the page open for filling the password; 
   assert.match(String(capture.command(7, "Runtime.evaluate", {})), /password you typed/);
 });
 
-test("one frame's reports don't vouch for another that went quiet", (t) => {
+test("one frame's reports don't vouch for another that went quiet", async (t) => {
   let clock = 0;
-  const { capture, page } = fixture(t, { now: () => clock });
+  const { capture, page } = fixture(t, { now: () => clock, ask: async () => false });
   capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
   capture.typed(/** @type {any} */ (page()), "frame-2", { trusted: true });
   capture.shown(/** @type {any} */ (page()), "top", false);
   capture.shown(/** @type {any} */ (page()), "frame-2", false);
-  assert.equal(capture.event(7, "Page.screencastFrame", { data: "pixels" }).data, "pixels");
+  answer = false;
+  assert.equal((await capture.event(7, "Page.screencastFrame", { data: "pixels" })).data, "pixels");
   clock = 1000;
   capture.shown(/** @type {any} */ (page()), "top", false);
   clock = 2000;
-  assert.notEqual(capture.event(7, "Page.screencastFrame", { data: "pixels" }).data, "pixels");
+  assert.notEqual((await capture.event(7, "Page.screencastFrame", { data: "pixels" })).data, "pixels");
 });
 
 test("a recording running when a password comes onto the page sends nothing more and keeps its stream closed", (t) => {
@@ -466,4 +469,40 @@ test("a recording running when a password comes onto the page sends nothing more
   capture.loaded(7);
   assert.match(String(capture.command(7, "IO.read", { handle: "s1" })), /recording ran while a password/);
   assert.equal(capture.command(7, "IO.read", { handle: "other" }), null);
+});
+
+test("a live frame or accessibility update is checked against the frames before it goes out", async (t) => {
+  let answer = false;
+  const { capture, page } = fixture(t, { ask: async () => answer });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  capture.shown(/** @type {any} */ (page()), "top", false);
+  assert.equal((await capture.event(7, "Page.screencastFrame", { data: "pixels" })).data, "pixels");
+  answer = true;
+  assert.notEqual((await capture.event(7, "Page.screencastFrame", { data: "pixels" })).data, "pixels", "Show clicked, its report not in yet");
+  assert.equal(await capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), null);
+});
+
+test("a save the vault refuses leaves the offer waiting, and one save runs at a time", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-save-login-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const attempts = [];
+  let next = () => Promise.reject(new Error("The vault is locked."));
+  const capture = createLoginCapture({
+    host: () => /** @type {any} */ ({ send: () => {} }),
+    isPanelPage: () => true,
+    vault: { check: async () => ({ exists: false }), save: (login) => (attempts.push(login), next()) },
+    dataDir,
+  });
+  const page = /** @type {any} */ ({ id: 7, mainFrame: MAIN, getURL: () => "https://github.com/session" });
+  const login = { origin: "https://github.com", username: "octo-dev", password: "typed-by-me-123456" };
+  const offer = await capture.candidate(page, login, MAIN);
+  await assert.rejects(capture.save(offer.token), /vault is locked/);
+  let finish = () => {};
+  next = () => new Promise((resolve) => (finish = () => resolve({ name: "LOGIN_GITHUB_COM_ABC123", replaced: false })));
+  const saving = capture.save(offer.token);
+  await assert.rejects(capture.save(offer.token), /already being saved/);
+  finish();
+  assert.deepEqual(await saving, { name: "LOGIN_GITHUB_COM_ABC123", replaced: false });
+  assert.equal(attempts.length, 2);
+  await assert.rejects(capture.save(offer.token), /no longer waiting/);
 });

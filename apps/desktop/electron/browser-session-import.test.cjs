@@ -109,9 +109,10 @@ function fixture(t, { platform = "darwin" } = {}) {
       flushStore: async () => {},
     },
   };
-  const run = async (command, args) => (commands.push([command, ...args]), KEYCHAIN_PASSWORD);
+  const keychain = { wait: null };
+  const run = async (command, args) => (commands.push([command, ...args]), await keychain.wait, KEYCHAIN_PASSWORD);
   const importer = createSessionImport({ session: () => /** @type {any} */ (session), home, platform, run, dataDir });
-  return { home, importer, jar, commands };
+  return { home, importer, jar, commands, keychain };
 }
 
 test("a site is its registrable domain, roughly", () => {
@@ -231,4 +232,26 @@ test("reading and importing answer only the Milagre window on its own channel; o
   assert.ok(window.has("browser-panel:import-sessions") && window.has("browser-panel:import-sites"));
   assert.deepEqual(await window.get("browser-panel:import-sources")({ sender: milagre }), ["profiles"]);
   assert.throws(() => window.get("browser-panel:import-sources")({ sender: { id: 2 } }), /Only the Milagre window/);
+});
+
+test("a Sign out started while an import waits on the Keychain lands after it, so nothing comes back", async (t) => {
+  const { home, importer, jar, keychain } = fixture(t);
+  chromeProfile(home);
+  let approve = () => {};
+  keychain.wait = new Promise((resolve) => (approve = resolve));
+  const importing = importer.import({ source: "chrome:Default", sites: ["github.com"] });
+  const order = [];
+  const signingOut = importer.exclusive(async () => {
+    order.push(`sign out with ${jar.length} cookies`);
+    jar.length = 0;
+    await importer.cleared();
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(order, [], "Sign out waits for the import");
+  approve();
+  await importing;
+  await signingOut;
+  assert.deepEqual(order, ["sign out with 2 cookies"]);
+  assert.deepEqual(jar, []);
+  assert.deepEqual(await importer.imported(), []);
 });
