@@ -69,12 +69,13 @@ A login is a secret of kind `login`: a password, plus the site (`login.origin`, 
 When the person signs in on a Browser panel page themselves, the panel offers to save the login (a card under the address bar, desktop only).
 
 - **What's captured:** a sandboxed preload (`browser-guest-preload.cjs`) runs in each panel page's isolated world, in the top frame only. On a trusted submit, click or Enter, it sends the site, username and password over IPC to the main process. The page can't reach that script or its channel.
+- **A password the person types stays theirs:** from the first trusted keystroke in a password field, the main process refuses `Runtime.evaluate`, `Runtime.callFunctionOn` and `DOMSnapshot.*` for that page, from Milagre's own tools and any raw CDP client alike, until its top frame loads another document. The accessibility tree shows the field as bullets.
 - **Never after an agent touched the page:** every CDP command that types into a page or runs code in it marks that page (`PAGE_WRITES` in `browser-login-capture.cjs`) until its top frame loads another document, and a marked page offers nothing. That covers the phone's remote viewer too, so Save login is desktop only.
 - **Checks before an offer:**
   - the reported site must be the page's own origin as the main process sees it, https or http on this computer;
   - the site isn't on the person's "Never for this site" list (`browser-save-login-never.json`);
-  - the vault doesn't already hold that exact login (`secrets:login-check` answers only new, same or changed).
-- **The password stays in the main process,** under a random token for 5 minutes. The window gets the site and the username. Save calls `secrets:save-login`: a new login is saved for All Projects (or the Chat's Project), and a changed password replaces the saved one and keeps its options.
+  - the vault doesn't already hold that exact login (`secrets:login-check` answers only whether a login exists for that site and username; it never takes a password, so no command can test a guess).
+- **The password stays in the main process,** under a random token for 5 minutes. The window gets the site and the username. Save calls `secrets:save-login`: a new login is saved for All Projects (or the Chat's Project), and for a known site and username the card says Update and keeps the saved login's options. A password the person dismissed or saved isn't offered again while the app runs. The offer is bound to the page's document: one that moved on, or that an agent touched, while the vault answered offers nothing.
 - **Agents can't reach it:** these channels are registered on the window's own `ipcMain`, not as desktop commands, so `milagre desktop` can't call them. A test checks the generated contracts.
 
 ## Imported sign-ins
@@ -88,6 +89,7 @@ Settings › Browser › Imported sign-ins brings cookies for sites the person p
   - Chromium browsers on Windows and Linux aren't supported yet.
 - **Where it runs:** all in the desktop main process (`browser-session-import.cjs`). Listing returns sites and cookie counts, never values, and values go straight into the panel's session.
 - **Person-only:** reading a browser and importing are window-only channels, like Save login. Only the list of imported sites (site, source, time) is a desktop command, which `browser:sign-ins` passes on so the phone can show it read-only.
+- **Agents can read what was imported:** an agent using these sessions can also read a cookie a site's own scripts can read, and the Browser panel's debugger traffic carries cookie headers. The owner chose this over refusing agent scripts on imported sites, so import only the sites agents should be able to act as you on. Saved logins stay unreadable (above).
 - **Undoing it:** Sign out per site removes that site's cookies from the panel's session and forgets it; Settings › Browser › Sign out still clears everything.
 
 ## Use log

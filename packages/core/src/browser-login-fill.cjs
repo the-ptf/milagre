@@ -122,7 +122,10 @@ async function holdsDocument(session, context) {
       functionDeclaration: "function () { return this === document; }",
       returnByValue: true,
     })
-    .catch(() => null);
+    .catch((error) => {
+      if (/password you typed/.test(String(error?.message))) throw error;
+      return null;
+    });
   return checked?.result?.value === true;
 }
 

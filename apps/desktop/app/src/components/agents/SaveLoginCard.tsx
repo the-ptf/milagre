@@ -22,16 +22,17 @@ export function SaveLoginKey({ tabId }: { tabId: string }) {
   const offer = useLoginOffer(tabId);
   if (!offer) return null;
   return (
-    <IconButton
-      label={SAVE_LOGIN.reopen}
-      icon={KeyRoundIcon}
-      size={24}
-      side="bottom"
-      aria-pressed={offer.open}
-      data-save-login-key
-      onClick={() => setLoginOfferOpen(tabId, !offer.open)}
-      className="absolute top-0.5 right-0.5"
-    />
+    <div className="absolute inset-y-0 right-0.5 flex items-center">
+      <IconButton
+        label={SAVE_LOGIN.reopen}
+        icon={KeyRoundIcon}
+        size={24}
+        side="bottom"
+        aria-pressed={offer.open}
+        data-save-login-key
+        onClick={() => setLoginOfferOpen(tabId, !offer.open)}
+      />
+    </div>
   );
 }
 

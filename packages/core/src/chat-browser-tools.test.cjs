@@ -527,3 +527,17 @@ test("a saved login is filled only on a page the Browser panel holds, whatever i
   assert.match((await f.run("browser_fill", { ref: "e2", login: { name: "LOGIN_LOCAL", field: "password" } })).text, /only in Milagre's Browser panel/);
   assert.equal(resolved, 0, "the vault is never asked for a login another browser would get");
 });
+
+test("a script refused because the person typed a password says so, not that the page moved", async () => {
+  const f = fixture();
+  const send = f.session.send;
+  f.session.send = async (method, params = {}) => {
+    if (method === "Runtime.callFunctionOn" || method === "Runtime.evaluate")
+      throw new Error(
+        "A password you typed is on this page, so agents can't run scripts on it until it loads another page. Use browser_snapshot, or navigate first.",
+      );
+    return send(method, params);
+  };
+  await f.run("browser_snapshot");
+  assert.match((await f.run("browser_evaluate", { expression: "1 + 1" })).text, /A password you typed is on this page/);
+});
