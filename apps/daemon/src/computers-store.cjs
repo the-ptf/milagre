@@ -39,9 +39,10 @@ function createComputersStore({ file, now = Date.now, allowLocalRelay = false })
   let computers = [];
   let writes = Promise.resolve();
   const seenWritten = new Map();
-  let unreadable = null;
+  let unreadable = false;
+  const unreadableMessage = "computers.json can't be read, so paired computers stay as they are on disk. Close what holds it and restart.";
   const write = () => {
-    if (unreadable) return Promise.reject(unreadable);
+    if (unreadable) return Promise.reject(new Error(unreadableMessage));
     const value = computers.map(copy);
     const next = writes.then(() => writePrivate(file, value));
     writes = next.catch(() => {});
@@ -52,13 +53,12 @@ function createComputersStore({ file, now = Date.now, allowLocalRelay = false })
   return {
     async load() {
       computers = [];
-      unreadable = null;
+      unreadable = false;
       let text;
       try {
         text = await fs.readFile(file, "utf8");
       } catch (error) {
-        if (error?.code !== "ENOENT")
-          unreadable = new Error("computers.json can't be read, so paired computers stay as they are on disk. Close what holds it and restart.");
+        if (Object(error).code !== "ENOENT") unreadable = true;
         return list();
       }
       let value;
