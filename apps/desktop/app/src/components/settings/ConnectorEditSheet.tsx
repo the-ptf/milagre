@@ -104,7 +104,7 @@ export function ConnectorEditSheet({
               </p>
               {preset?.appUrl && (
                 <a href={preset.appUrl} target="_blank" rel="noreferrer" className="inline-block text-13 font-medium text-ink underline">
-                  Create a {preset.name} app
+                  {preset.appLink ?? `Create a ${preset.name} app`}
                 </a>
               )}
               <label className={label}>

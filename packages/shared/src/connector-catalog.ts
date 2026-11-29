@@ -31,6 +31,10 @@ export type ConnectorPreset = {
   tokenUrl?: string;
   appUrl?: string;
   appSteps?: string;
+  /** The `appUrl` link's words; "Create a <name> app" otherwise. */
+  appLink?: string;
+  /** False when the app needs no redirect URL pasted: Slack's manifest carries it, and Google desktop clients take any loopback one. */
+  appRedirect?: boolean;
   /** Regional addresses, the first one the default. */
   regions?: readonly { label: string; url: string }[];
   command?: { command: string; args: readonly string[]; env: readonly ConnectorPresetEnv[]; fixedEnv: Readonly<Record<string, string>>; note: string };
@@ -85,12 +89,30 @@ export const SLACK_PRESET: ConnectorPreset = {
   description: "Messages, channels, canvases, and search.",
   url: "https://mcp.slack.com/mcp",
   auth: "app",
+  appRedirect: false,
   docsUrl: "https://docs.slack.dev/ai/slack-mcp-server",
   appUrl: `https://api.slack.com/apps?new_app=1&manifest_json=${encodeURIComponent(JSON.stringify(SLACK_APP_MANIFEST))}`,
   appSteps:
     "Slack only lets its own apps use this server. Create one for your workspace with the button, check that Agents › Slack Model Context Protocol (MCP) Server is on, then paste its Client ID and Client Secret from Basic Information.",
   iconPath:
     "M5.042 15.165a2.528 2.528 0 0 1-2.52 2.523A2.528 2.528 0 0 1 0 15.165a2.527 2.527 0 0 1 2.522-2.52h2.52v2.52zM6.313 15.165a2.527 2.527 0 0 1 2.521-2.52 2.527 2.527 0 0 1 2.521 2.52v6.313A2.528 2.528 0 0 1 8.834 24a2.528 2.528 0 0 1-2.521-2.522v-6.313zM8.834 5.042a2.528 2.528 0 0 1-2.521-2.52A2.528 2.528 0 0 1 8.834 0a2.528 2.528 0 0 1 2.521 2.522v2.52H8.834zM8.834 6.313a2.528 2.528 0 0 1 2.521 2.521 2.528 2.528 0 0 1-2.521 2.521H2.522A2.528 2.528 0 0 1 0 8.834a2.528 2.528 0 0 1 2.522-2.521h6.312zM18.956 8.834a2.528 2.528 0 0 1 2.522-2.521A2.528 2.528 0 0 1 24 8.834a2.528 2.528 0 0 1-2.522 2.521h-2.522V8.834zM17.688 8.834a2.528 2.528 0 0 1-2.523 2.521 2.527 2.527 0 0 1-2.52-2.521V2.522A2.527 2.527 0 0 1 15.165 0a2.528 2.528 0 0 1 2.523 2.522v6.312zM15.165 18.956a2.528 2.528 0 0 1 2.523 2.522A2.528 2.528 0 0 1 15.165 24a2.527 2.527 0 0 1-2.52-2.522v-2.522h2.52zM15.165 17.688a2.527 2.527 0 0 1-2.52-2.523 2.526 2.526 0 0 1 2.52-2.52h6.313A2.527 2.527 0 0 1 24 15.165a2.528 2.528 0 0 1-2.522 2.523h-6.313z",
+};
+
+export const GMAIL_PRESET: ConnectorPreset = {
+  id: "gmail",
+  category: "email",
+  name: "Gmail",
+  description: "Search, read, draft, send, and label mail.",
+  url: "https://gmailmcp.googleapis.com/mcp/v1",
+  auth: "app",
+  docsUrl: "https://developers.google.com/workspace/gmail/api/guides/configure-mcp-server",
+  appUrl: "https://console.cloud.google.com/auth/overview/personal?apis=ws,wsmcp&clientType=desktop&isAgent=true",
+  appLink: "Open Google's setup page",
+  appRedirect: false,
+  appSteps:
+    "Google's Gmail server only takes an OAuth client you make. On Google's setup page, pick or create a project, keep Desktop app and Use this client for an AI-powered agent, agree and continue, then paste the Client ID and Client Secret it shows.",
+  iconPath:
+    "M24 5.457v13.909c0 .904-.732 1.636-1.636 1.636h-3.819V11.73L12 16.64l-6.545-4.91v9.273H1.636A1.636 1.636 0 0 1 0 19.366V5.457c0-2.023 2.309-3.178 3.927-1.964L5.455 4.64 12 9.548l6.545-4.91 1.528-1.145C21.69 2.28 24 3.434 24 5.457z",
 };
 
 export const EMAIL_PRESET: ConnectorPreset = {
@@ -732,6 +754,6 @@ const MCP_PRESETS: readonly ConnectorPreset[] = [
   },
 ];
 
-export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [EMAIL_PRESET, SLACK_PRESET, ...MCP_PRESETS].sort((a, b) =>
+export const CONNECTOR_PRESETS: readonly ConnectorPreset[] = [EMAIL_PRESET, SLACK_PRESET, GMAIL_PRESET, ...MCP_PRESETS].sort((a, b) =>
   a.id === "email" ? -1 : b.id === "email" ? 1 : a.name.localeCompare(b.name),
 );

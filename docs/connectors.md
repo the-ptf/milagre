@@ -45,11 +45,11 @@ Services already ship MCP servers, so new ones join as presets in `CONNECTOR_PRE
 
 - `browser`: OAuth with dynamic client registration. A server joins only after Milagre's own sign-in code registers against it and its authorize page accepts the loopback callback; run that check again when adding one. Presets with `regions` (Datadog, Axiom, Honeycomb, PagerDuty) pick their address from a region switch, and `connectorPreset` finds a saved connector by any region's address.
 - `token`: a bearer header (Render, Terraform, GitHub).
-- `app`: the server takes no dynamic registration, so the user creates an OAuth app with the redirect URL the form shows (Slack, Asana, HubSpot, Box, PagerDuty).
+- `app`: the server takes no dynamic registration, so the user creates an OAuth app with the redirect URL the form shows (Slack, Gmail, Asana, HubSpot, Box, PagerDuty). `appRedirect: false` hides the redirect URL when the app doesn't need it pasted (Slack's manifest carries it; Google desktop clients take any loopback one).
 - `command`: a local stdio server with its environment (Email MCP server, Microsoft 365 mail). `fixedEnv` holds settings Milagre forces, such as the Email MCP server's read-only mode and clipboard copy off. A saved command connector matches its preset by package name.
 - `email`: Milagre's own IMAP connector, above.
 
-Icons are simple-icons paths (CC0); a preset without one draws its first letter. Servers that only allowlisted clients can use (Figma, Google Workspace, Microsoft 365's hosted server) and ones with 15-minute tokens (Plaid) stay out.
+Icons are simple-icons paths (CC0); a preset without one draws its first letter. Servers that only allowlisted clients can use (Figma, Microsoft 365's hosted server) and ones with 15-minute tokens (Plaid) stay out.
 
 ## Settings
 
@@ -89,6 +89,16 @@ A Chat gets the Connectors its provider Account may use: all of them unless the 
 ## Ids and tool names
 
 The id comes from the name when the Connector is added (`Slack company A` becomes `slack_company_a`, at most 16 characters) and never changes on rename, because agents see it in tool names. Names longer than Claude's 64-character limit, prefix included, are cut and end in a short hash.
+
+## Gmail
+
+Google's Gmail MCP server (`https://gmailmcp.googleapis.com/mcp/v1`) takes no dynamic registration and only clients marked **Use this client for an AI-powered agent**. A shared Milagre client would need Google's paid security review for the read scopes, so each user makes their own on Google's personal-mode page (the preset's link opens it with a Desktop app client and the agent box ticked). A Desktop client accepts Milagre's loopback callback without registering it. This is separate from the built-in Email connector: Gmail through Google adds sending, drafts and labels and needs no app password; Email keeps working for every IMAP provider.
+
+Three Google quirks live in `connectors/google.cjs` and `index.cjs`:
+
+- The server's resource metadata lists every scope that would do, full mail access included, and the MCP SDK asks for all of them. Sign-in asks for the four the setup guide names instead (`gmail.readonly`, `gmail.compose`, `gmail.modify`, `gmail.settings.basic`).
+- Google returns a refresh token for web clients only with `access_type=offline`, and on a repeat consent only with `prompt=consent`, so both go on every `accounts.google.com` authorize URL.
+- The server answers `initialize` and `tools/list` without a token and refuses only tool calls. A connector with its own OAuth app and no tokens stays `needs-sign-in` and isn't offered to agents until it signs in.
 
 ## Slack
 

@@ -73,10 +73,10 @@ function PresetFields({ preset, values, set }: { preset: ConnectorPreset; values
             data-connector-create-app
             className="inline-block text-13 font-medium text-accent-ink hover:underline"
           >
-            Create a {preset.name} app
+            {preset.appLink ?? `Create a ${preset.name} app`}
           </a>
         )}
-        {preset.id !== "slack" && <RedirectUrl />}
+        {preset.appRedirect !== false && <RedirectUrl />}
         <label className={label}>
           Client ID
           <input
