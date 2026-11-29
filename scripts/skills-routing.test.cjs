@@ -3,7 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
-const ts = require("typescript");
+const ts = require("@typescript/typescript6");
 
 const REMOTE = "6f1d2c3a-4b5e-4f60-8a71-92b3c4d5e6f7";
 const OTHER = "7f1d2c3a-4b5e-4f60-8a71-92b3c4d5e6f7";

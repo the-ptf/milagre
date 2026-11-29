@@ -64,7 +64,7 @@ async function check() {
   const waitFor = async (source) => {
     const deadline = Date.now() + 8000;
     do {
-      if (await evaluate(source)) return;
+      if (await evaluate(`Promise.resolve((${source})).then(Boolean)`)) return;
       await delay(20);
     } while (Date.now() < deadline);
     throw Error("Timed out: " + source);

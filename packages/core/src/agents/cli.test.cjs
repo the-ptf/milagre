@@ -58,7 +58,7 @@ test("a missing, outdated or broken CLI comes with the message the turn fails wi
   assert.deepEqual(await inspectCli("claude", { resolve, version: async () => ({ output: "2.1.200 (Claude Code)" }) }), {
     command: "/Users/x/.local/bin/claude",
     version: "2.1.200",
-    problem: cliTooOldMessage("claude", "2.1.200", "2.1.288"),
+    problem: cliTooOldMessage("claude", "2.1.200", "2.1.332"),
   });
   assert.deepEqual(await inspectCli("claude", { resolve, version: async () => ({ error: "Killed: 9" }) }), {
     command: "/Users/x/.local/bin/claude",
@@ -129,14 +129,14 @@ test("a CLI whose installer creates a new folder is found on the next check", as
   };
   try {
     const cli = createCliCache({
-      inspect: (name) => inspectCli(name, { resolve, version: async () => ({ output: "2.1.289 (Claude Code)" }) }),
+      inspect: (name) => inspectCli(name, { resolve, version: async () => ({ output: "2.1.333 (Claude Code)" }) }),
       refresh: () => refreshInstallPath({ target, platform: "darwin", home, dirs }),
     });
     assert.equal((await cli("claude")).problem, missingCliMessage("claude"));
     // The installer runs: a folder that didn't exist at startup appears, with the CLI in it.
     fs.mkdirSync(bin, { recursive: true });
     fs.writeFileSync(path.join(bin, "claude"), "#!/bin/sh\n");
-    assert.deepEqual(await cli("claude"), { command: path.join(bin, "claude"), version: "2.1.289" });
+    assert.deepEqual(await cli("claude"), { command: path.join(bin, "claude"), version: "2.1.333" });
   } finally {
     fs.rmSync(home, { recursive: true, force: true });
   }

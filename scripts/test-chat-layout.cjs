@@ -337,7 +337,7 @@ async function browserChecks() {
     await waitFor('document.querySelectorAll("[data-slot=preview-rail-item]").length === 15');
     // Return to a parked Chat before its message page arrives, then fill it in place.
     await evaluate("window.setLoading(true); window.switchChat(900, 0)");
-    await waitFor('document.querySelector(".chat-loading[role=status]")');
+    await waitFor('!!document.querySelector(".chat-loading[role=status]")');
     if (process.env.MILAGRE_SCREENSHOT_DIR) {
       // Past the mark's delayed fade-in and the legs' intro.
       await new Promise((resolve) => setTimeout(resolve, 1200));
@@ -671,7 +671,7 @@ async function browserChecks() {
         await waitFor(`document.querySelectorAll('[data-slot="message"]').length === ${count}`);
         const height = await evaluate(`document.querySelector('[aria-label="Conversation"]').getBoundingClientRect().height`);
         assert.ok(height > 100, "Restoring a workspace must attach its visible transcript");
-      } else await waitFor('document.querySelector(".chat-loading[role=status]")');
+      } else await waitFor('!!document.querySelector(".chat-loading[role=status]")');
     }
     console.log("PASS: short and long Chats survive hidden workspace updates and restoration");
     app.exit(0);

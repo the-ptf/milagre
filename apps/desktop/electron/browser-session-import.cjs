@@ -244,6 +244,7 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     const read = await sqlite(source.file, "SELECT * FROM cookies");
     const rows = /** @type {any[]} */ (read.rows).filter((row) => !row.top_frame_site_key && !Number(row.has_cross_site_ancestor ?? 0));
     const picked = (sites ? rows.filter((row) => sites.has(siteOf(row.host_key))) : rows).filter((row) => alive(chromiumExpiry(row.expires_utc)));
+    /** @type {Buffer | null} */
     let key = null;
     if (
       withValues &&

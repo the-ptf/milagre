@@ -33,6 +33,7 @@ function createPasskeys({ app, dialog, windowForFrame, supported }) {
    * @param {(credentialId?: string | null) => void} callback
    */
   async function pick(details, callback) {
+    /** @type {string | null} */
     let chosen = null;
     try {
       const { accounts } = details;

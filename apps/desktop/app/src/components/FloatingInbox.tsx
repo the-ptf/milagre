@@ -65,7 +65,7 @@ export function FloatingInbox({ view }: { view: "dock" | "inbox" | "preview" | "
   return view === "drag" ? <FloatingDragTargets /> : <FloatingInboxContent view={view} />;
 }
 
-export function FloatingDragTargets() {
+function FloatingDragTargets() {
   const [state, setOverlay] = useState<FloatingDragOverlay | null>(null);
   useEffect(() => {
     let live = true,

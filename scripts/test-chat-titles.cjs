@@ -62,7 +62,7 @@ async function browserChecks() {
     assert.equal(await evaluate('document.getAnimations().some(a => a.animationName?.startsWith("chat-title"))'), false, "No animation on mount");
     const before = await evaluate('document.querySelector("[data-row]").getBoundingClientRect().toJSON()');
     await evaluate('window.resolveTitle("Preserve chat scroll position")');
-    await waitFor('document.querySelector("[data-changing]")');
+    await waitFor('!!document.querySelector("[data-changing]")');
     assert.equal(await evaluate('getComputedStyle(document.querySelector(".chat-title-current")).animationName'), "chat-title-in");
     const after = await evaluate('document.querySelector("[data-row]").getBoundingClientRect().toJSON()');
     assert.deepEqual(after, before, "Title replacement must not move or resize the row");
@@ -70,7 +70,7 @@ async function browserChecks() {
     await evaluate("window.setMounted(false)");
     await waitFor('!document.querySelector("[data-chat-title]")');
     await evaluate("window.setMounted(true)");
-    await waitFor('document.querySelector("[data-chat-title]")');
+    await waitFor('!!document.querySelector("[data-chat-title]")');
     assert.equal(await evaluate('!!document.querySelector("[data-changing]")'), false, "Saved title does not replay on remount");
 
     await win.webContents.debugger.attach("1.3");

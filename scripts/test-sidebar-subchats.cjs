@@ -65,7 +65,7 @@ async function browserChecks() {
     // The hints follow the platform's shortcut modifier: ⌘ on a Mac, Ctrl on the Linux and Windows runners.
     const held = process.platform === "darwin" ? `{ key: "Meta", metaKey: true }` : `{ key: "Control", ctrlKey: true }`;
     await evaluate(`window.dispatchEvent(new KeyboardEvent("keydown", ${held}))`);
-    await waitFor(`document.querySelector('[data-chat-id="1"] [data-shortcut-hint]')`);
+    await waitFor(`!!document.querySelector('[data-chat-id="1"] [data-shortcut-hint]')`);
     return evaluate(`[...document.querySelectorAll('[data-chat-id]')].flatMap(row => {
       const hint = row.querySelector('[data-shortcut-hint]');
       return hint ? [[row.dataset.chatId, Number(hint.getAttribute('aria-label').match(/[1-9]$/)[0])]] : [];
@@ -77,14 +77,17 @@ async function browserChecks() {
   };
   try {
     await window.loadURL(process.argv[2]);
-    await waitFor(`document.querySelector('[data-chat-id="1"]')`);
+    await waitFor(`!!document.querySelector('[data-chat-id="1"]')`);
     await check(["4", "1", "3"]);
     for (const mode of ["grouped", "list"]) {
       await evaluate(`window.setMode(${JSON.stringify(mode)})`);
       await delay(150);
       await check(["4", "1", "3"]);
       assert.equal(await evaluate(`document.querySelector('[data-subchat-badge]').textContent.trim()`), "1", `${mode} folds from the icon's count`);
-      assert.ok(await evaluate(`document.querySelector('[data-chat-id="1"] [data-chat-project-icon] img')`), `${mode} keeps the Project image under the count`);
+      assert.ok(
+        await evaluate(`!!document.querySelector('[data-chat-id="1"] [data-chat-project-icon] img')`),
+        `${mode} keeps the Project image under the count`,
+      );
       await evaluate(`document.querySelector('[data-subchat-badge]').click()`);
       await delay(150);
       await check(["4", "1", "2", "3"]);
@@ -102,7 +105,7 @@ async function browserChecks() {
       await evaluate(
         `document.querySelector('[data-chat-id="${id}"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: 40, clientY: 40 }))`,
       );
-      await waitFor(`document.querySelector('[data-menu-row]')`);
+      await waitFor(`!!document.querySelector('[data-menu-row]')`);
       const labels = await evaluate(`[...document.querySelectorAll('[data-menu-row]')].map(row => row.textContent.trim())`);
       return labels;
     };
@@ -110,7 +113,7 @@ async function browserChecks() {
     await evaluate(`document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))`);
     await waitFor(`!document.querySelector('[data-menu-row]')`);
     await evaluate(`document.querySelector('[data-subchat-badge]').click()`);
-    await waitFor(`document.querySelector('[data-chat-id="2"]')`);
+    await waitFor(`!!document.querySelector('[data-chat-id="2"]')`);
     assert.ok((await menuLabels("2")).includes("Detach from parent"));
     await screenshot("detach-menu");
     await evaluate(`[...document.querySelectorAll('[data-menu-row]')].find(row => row.textContent.trim() === "Detach from parent").click()`);

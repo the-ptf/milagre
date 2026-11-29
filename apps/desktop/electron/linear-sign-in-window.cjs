@@ -3,6 +3,7 @@ const { randomUUID } = require("node:crypto");
 const AUTHORIZE = "https://linear.app/oauth/authorize?";
 
 function createLinearSignInWindow({ BrowserWindow, shell, cancel, setTimeoutImpl = setTimeout }) {
+  /** @type {any} */
   let current = null;
 
   function open(url) {

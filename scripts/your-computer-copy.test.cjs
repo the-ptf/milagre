@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { test } = require("node:test");
-const ts = require("typescript");
+const ts = require("@typescript/typescript6");
 
 // The desktop app runs on macOS, Windows and Linux, so copy calls the other machine "your computer", never "your Mac".
 // Desktop copy that names the Mac goes through lib/shortcut-hints (`thisComputer`, `ThisComputer`, `computerNoun`), which

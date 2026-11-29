@@ -87,7 +87,7 @@ async function browserChecks() {
       assert.equal(await evaluate('!!document.querySelector("[data-brief-dialog]")'), false);
     }
     await evaluate(`${divider("done")}.querySelector("button").click()`);
-    await waitFor('document.querySelector("[data-brief-dialog]")');
+    await waitFor('!!document.querySelector("[data-brief-dialog]")');
     assert.equal(await evaluate('document.querySelector("[data-brief-preview] h1").textContent'), "Goal");
     assert.equal(await evaluate('document.querySelector("[data-brief-preview] strong").textContent'), "login redirect");
     await delay(600);
@@ -96,7 +96,7 @@ async function browserChecks() {
     await waitFor('!document.querySelector("[data-brief-dialog]")');
 
     await evaluate(`${divider("restored")}.querySelector("button").click()`);
-    await waitFor('document.querySelector("[data-brief-dialog]")');
+    await waitFor('!!document.querySelector("[data-brief-dialog]")');
     await evaluate('document.querySelector("[data-brief-close]").click()');
     await waitFor('!document.querySelector("[data-brief-dialog]")');
     console.log("Handoff divider checks passed.");
