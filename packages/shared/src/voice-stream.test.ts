@@ -71,14 +71,64 @@ test("short final syllables are recognized even below the live update threshold"
   assert.equal(bytes, 6400);
 });
 
-test("pauses finalize separate phrases and preserve deliberately repeated words", async () => {
+test("long pauses finalize separate phrases and preserve deliberately repeated words", async () => {
   const words = ["sim", "sim, faça isso"];
   const stream = createStreamingDictation({ transcribe: async () => words.shift()!, onPartial: () => {} });
   stream.append(speech(1));
   await stream.idle();
-  stream.append(silence(1));
+  stream.append(silence(2.5));
   stream.append(speech(1));
   assert.equal(await stream.finish(), "sim sim, faça isso");
+});
+
+test("a thinking pause stays inside its phrase, so the recognizer hears both sides together", async () => {
+  const bytes: number[] = [];
+  const stream = createStreamingDictation({
+    transcribe: async (pcm) => {
+      bytes.push(pcm.byteLength);
+      return "então, eu queria";
+    },
+    onPartial: () => {},
+  });
+  stream.append(speech(1));
+  await stream.idle();
+  stream.append(silence(1.2));
+  stream.append(speech(1));
+  assert.equal(await stream.finish(), "então, eu queria");
+  assert.equal(bytes.at(-1), 3.2 * 32000);
+});
+
+test("the quiet start of the first word reaches the recognizer, and so does a soft voice over room noise", async () => {
+  let heard = new Int16Array();
+  const stream = createStreamingDictation({
+    transcribe: async (pcm) => {
+      heard = new Int16Array(pcm);
+      return "so";
+    },
+    onPartial: () => {},
+  });
+  stream.append(speech(1, 2));
+  stream.append(speech(0.2, 30));
+  stream.append(speech(0.5, 400));
+  assert.equal(await stream.finish(), "so");
+  assert.equal(heard.length, 0.3 * 16000 + 0.5 * 16000);
+  assert.equal(heard[1600], 30, "the -61 dB onset, below the gate, arrived ahead of the -38 dB voice");
+});
+
+test("a lone click never reaches the recognizer", async () => {
+  let calls = 0;
+  const stream = createStreamingDictation({
+    transcribe: async () => {
+      calls++;
+      return "Thank you.";
+    },
+    onPartial: () => {},
+  });
+  stream.append(silence(1));
+  stream.append(speech(0.1, 8000));
+  stream.append(silence(3));
+  assert.equal(await stream.finish(), "");
+  assert.equal(calls, 0);
 });
 
 test("continuous speech is bounded to 30 seconds and overlapping words appear once", async () => {

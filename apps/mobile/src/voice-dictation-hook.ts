@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
 import { tap } from "./primitives/tap";
-import { recognitionVocabulary, type VocabularyCorrection, fixUpModelName, whisperModelFor } from "@milagre/shared/dictation";
+import { recognitionVocabulary, type VocabularyCorrection, fixUpModelName, speechModelFor } from "@milagre/shared/dictation";
 import {
   ERRORS,
   IDLE,
@@ -298,7 +298,7 @@ export function useVoiceDictation(onTranscript: (text: string, anchor: Dictation
     available: transcriber !== null,
     phase: state.phase,
     error: state.error,
-    download: state.phase === "downloading" && downloading ? (received ?? 0) / whisperModelFor("phone", downloading).size : null,
+    download: state.phase === "downloading" && downloading ? (received ?? 0) / speechModelFor("phone", downloading).size : null,
     partial,
     level,
     start,

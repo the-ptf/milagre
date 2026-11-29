@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { Directory, File, Paths } from "expo-file-system";
-import { WHISPER_MODELS, silentPcm, whisperLanguage, whisperModelFor, whisperPrompt, whisperText, type WhisperModel } from "@milagre/shared/dictation";
+import { SPEECH_MODELS, silentPcm, whisperLanguage, speechModelFor, whisperPrompt, whisperText, type WhisperModel } from "@milagre/shared/dictation";
 import type { Transcriber } from "./voice-transcription";
 import { serializeTranscription } from "./voice-transcription-queue";
 
@@ -44,7 +44,7 @@ function readyOf(model: WhisperModel) {
 }
 
 function snapshot() {
-  states ??= Object.fromEntries(WHISPER_MODELS.phone.map((model) => [model.id, { ready: readyOf(model), received: null }]));
+  states ??= Object.fromEntries(SPEECH_MODELS.phone.map((model) => [model.id, { ready: readyOf(model), received: null }]));
   return states;
 }
 
@@ -63,7 +63,7 @@ export function useWhisperModels() {
 }
 
 export function downloadWhisperModel(id: string): Promise<void> {
-  const model = whisperModelFor("phone", id);
+  const model = speechModelFor("phone", id);
   const running = downloads.get(model.id);
   if (running) return running.promise;
   if (readyOf(model)) return Promise.resolve();
@@ -103,7 +103,7 @@ export function downloadWhisperModel(id: string): Promise<void> {
 }
 
 export function cancelWhisperModel(id: string) {
-  downloads.get(whisperModelFor("phone", id).id)?.controller.abort();
+  downloads.get(speechModelFor("phone", id).id)?.controller.abort();
 }
 
 function release() {
@@ -113,7 +113,7 @@ function release() {
 }
 
 export async function deleteWhisperModel(id: string) {
-  const model = whisperModelFor("phone", id);
+  const model = speechModelFor("phone", id);
   cancelWhisperModel(model.id);
   await downloads.get(model.id)?.promise.catch(() => {});
   await serializeTranscription(async () => {
@@ -140,17 +140,17 @@ async function warm(model: WhisperModel) {
 export function getTranscriber(): Transcriber {
   return {
     missingModel: (_language, id) => {
-      const model = whisperModelFor("phone", id);
+      const model = speechModelFor("phone", id);
       return readyOf(model) ? null : model.id;
     },
     prepare: (_language, id) =>
       serializeTranscription(async () => {
-        await warm(whisperModelFor("phone", id));
+        await warm(speechModelFor("phone", id));
       }),
     transcribe: (audio, { language, terms, model: id }) =>
       serializeTranscription(async () => {
         if (silentPcm(new Int16Array(audio))) return "";
-        const model = whisperModelFor("phone", id);
+        const model = speechModelFor("phone", id);
         const whisper = await warm(model);
         const spoken = whisperLanguage(language, model);
         const prompt = whisperPrompt(terms, spoken);

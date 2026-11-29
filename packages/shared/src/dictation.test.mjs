@@ -1,15 +1,16 @@
+import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   DICTATION_LANGUAGES,
-  WHISPER_MODELS,
+  SPEECH_MODELS,
   appleLocale,
   chatTerms,
   codeNames,
   dictationLanguage,
   dictationTerms,
   whisperLanguage,
-  whisperModelFor,
+  speechModelFor,
   whisperPrompt,
   snapTerms,
 } from "./dictation.mjs";
@@ -123,25 +124,39 @@ test("automatic detection keeps its multilingual example before long project voc
   assert.equal(whisperPrompt(["Milagre"], "pt"), "Milagre.");
 });
 
-test("each platform offers four models, best first, and an unknown saved id falls back to the first", () => {
-  for (const platform of ["desktop", "phone"]) {
-    const models = WHISPER_MODELS[platform];
-    assert.equal(models.length, 4);
-    assert.equal(new Set(models.map((model) => model.id)).size, 4);
+test("each platform offers its models best first, and an unknown saved id falls back to the first", () => {
+  for (const [platform, count] of [
+    ["desktop", 5],
+    ["phone", 4],
+  ]) {
+    const models = SPEECH_MODELS[platform];
+    assert.equal(models.length, count);
+    assert.equal(new Set(models.map((model) => model.id)).size, count);
     assert.equal(models.filter((model) => model.english).length, 1);
-    assert.equal(whisperModelFor(platform, "nope"), models[0]);
-    assert.equal(whisperModelFor(platform, models[2].id), models[2]);
-    for (const model of models) assert.match(model.url, new RegExp(`/${model.file.replace(".", "\\.")}$`));
+    assert.equal(speechModelFor(platform, "nope"), models[0]);
+    assert.equal(speechModelFor(platform, models[2].id), models[2]);
+    for (const model of models) {
+      assert.equal(
+        model.size,
+        model.files.reduce((sum, file) => sum + file.size, 0),
+      );
+      for (const file of model.files) assert.match(file.url, new RegExp(`/${path.basename(file.file).replace(".", "\\.")}$`));
+    }
   }
-  assert.equal(whisperModelFor("desktop", undefined).id, "large-v3-turbo");
-  assert.equal(whisperModelFor("phone", undefined).id, "small");
+  assert.equal(speechModelFor("desktop", "parakeet-v3").engine, "parakeet");
+  assert.ok(
+    SPEECH_MODELS.phone.every((model) => model.engine === "whisper"),
+    "the phone build has no Parakeet runtime",
+  );
+  assert.equal(speechModelFor("desktop", undefined).id, "large-v3-turbo");
+  assert.equal(speechModelFor("phone", undefined).id, "small");
 });
 
 test("an English-only model always listens for English", () => {
-  const english = WHISPER_MODELS.desktop.find((model) => model.english);
+  const english = SPEECH_MODELS.desktop.find((model) => model.english);
   assert.equal(whisperLanguage("pt", english), "en");
   assert.equal(whisperLanguage("auto", english), "en");
-  assert.equal(whisperLanguage("pt", WHISPER_MODELS.desktop[0]), "pt");
+  assert.equal(whisperLanguage("pt", SPEECH_MODELS.desktop[0]), "pt");
 });
 
 test("the files being worked on come before the rest, kebab-case ones with their extension, and their names beside them", () => {

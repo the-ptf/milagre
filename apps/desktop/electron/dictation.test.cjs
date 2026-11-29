@@ -8,9 +8,9 @@ const { createDictation } = require("./dictation.cjs");
 
 async function fixture(t, native) {
   const dataDir = await mkdtemp(path.join(os.tmpdir(), "milagre-whisper-test-"));
-  const model = { id: "test", file: "test.bin", size: 1 };
+  const model = { id: "test", size: 1, files: [{ file: "test.bin", size: 1 }] };
   await mkdir(path.join(dataDir, "dictation"));
-  await writeFile(path.join(dataDir, "dictation", model.file), "x");
+  await writeFile(path.join(dataDir, "dictation", "test.bin"), "x");
   const dictation = createDictation({ dataDir, models: [model], loadWhisper: async () => native });
   t.after(async () => {
     await dictation.release();
@@ -79,13 +79,8 @@ test("a failed model initialization can be retried; silence does not initialize 
 });
 
 const BYTES = Buffer.alloc(4096, 7);
-const remote = {
-  id: "remote",
-  file: "remote.bin",
-  size: BYTES.length,
-  sha256: createHash("sha256").update(BYTES).digest("hex"),
-  url: "https://example.test/remote.bin",
-};
+const remoteFile = (file) => ({ file, size: BYTES.length, sha256: createHash("sha256").update(BYTES).digest("hex"), url: `https://example.test/${file}` });
+const remote = { id: "remote", size: BYTES.length, files: [remoteFile("remote.bin")] };
 
 /** A response that streams the model in 1 KiB chunks, waiting on `gate` before the last one. */
 function streamed(gate = Promise.resolve()) {
@@ -109,7 +104,7 @@ async function downloads(t, fetch) {
   const changes = [];
   const dictation = createDictation({ dataDir, models: [remote], fetch, onChange: (state) => changes.push(state), loadWhisper: async () => ({}) });
   t.after(() => rm(dataDir, { recursive: true, force: true }));
-  return { dictation, changes, file: path.join(dataDir, "dictation", remote.file) };
+  return { dictation, changes, file: path.join(dataDir, "dictation", "remote.bin") };
 }
 
 test("a model downloads once, checked by hash, and status says it is ready", async (t) => {
@@ -145,4 +140,39 @@ test("a cancelled download leaves no file behind, and a downloaded model can be 
 test("an unknown model id is refused", async (t) => {
   const { dictation } = await downloads(t, streamed());
   assert.throws(() => dictation.download("nope"), /no speech model/);
+});
+
+test("Parakeet downloads every file of its folder and hears the take as float samples, without Whisper", async (t) => {
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), "milagre-parakeet-test-"));
+  t.after(() => rm(dataDir, { recursive: true, force: true }));
+  const names = ["encoder.int8.onnx", "decoder.int8.onnx", "joiner.int8.onnx", "tokens.txt"];
+  const parakeet = { id: "parakeet-v3", engine: "parakeet", size: BYTES.length * 4, files: names.map((name) => remoteFile(`parakeet/${name}`)) };
+  let config;
+  let heard;
+  const sherpa = {
+    OfflineRecognizer: {
+      createAsync: async (options) => {
+        config = options;
+        return {
+          createStream: () => ({ acceptWaveform: ({ samples }) => (heard = samples) }),
+          decodeAsync: async () => ({ text: " Corrige o sidebar. " }),
+        };
+      },
+    },
+  };
+  const dictation = createDictation({
+    dataDir,
+    models: [parakeet],
+    fetch: streamed(),
+    loadSherpa: async () => sherpa,
+    loadWhisper: async () => assert.fail("Parakeet never loads Whisper"),
+  });
+  assert.deepEqual(await dictation.transcribe({ audio: audio(), model: "parakeet-v3" }), { text: "Corrige o sidebar." });
+  assert.deepEqual(await dictation.status(), [{ id: "parakeet-v3", ready: true, size: BYTES.length * 4, received: null }]);
+  assert.equal(config.modelConfig.transducer.encoder, path.join(dataDir, "dictation", "parakeet", "encoder.int8.onnx"));
+  assert.equal(config.modelConfig.tokens, path.join(dataDir, "dictation", "parakeet", "tokens.txt"));
+  assert.equal(heard.length, 16000);
+  assert.ok(Math.abs(heard[0] - 4000 / 32768) < 1e-6);
+  await dictation.remove("parakeet-v3");
+  assert.equal((await dictation.status())[0].ready, false);
 });

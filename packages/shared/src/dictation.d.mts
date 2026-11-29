@@ -25,22 +25,25 @@ export function editedCorrection(before: string, after: string, selected?: strin
 export function formatDictation(text: string, corrections: readonly VocabularyCorrection[], symbols: boolean, terms?: readonly string[]): string;
 export function snapTerms(text: string, terms: readonly string[]): string;
 export function whisperPrompt(terms: readonly string[], language?: string): string;
-export type WhisperModel = {
+export type SpeechModelFile = { file: string; size: number; sha256: string; url: string };
+export type SpeechModel = {
   id: string;
+  engine: "whisper" | "parakeet";
   purpose: string;
   name: string;
   english: boolean;
   accuracy: 1 | 2 | 3;
   speed: 1 | 2 | 3;
-  file: string;
+  /** Every file together. */
   size: number;
-  sha256: string;
-  url: string;
+  files: readonly SpeechModelFile[];
 };
-export type WhisperPlatform = "desktop" | "phone";
-export function whisperLanguage(language: string, model?: Pick<WhisperModel, "english"> | null): string;
-export const WHISPER_MODELS: Record<WhisperPlatform, readonly WhisperModel[]>;
-export function whisperModelFor(platform: WhisperPlatform, id: unknown): WhisperModel;
+export type WhisperModel = SpeechModel & { engine: "whisper"; file: string; sha256: string; url: string };
+export type SpeechPlatform = "desktop" | "phone";
+export function whisperLanguage(language: string, model?: Pick<SpeechModel, "english"> | null): string;
+export const SPEECH_MODELS: { desktop: readonly SpeechModel[]; phone: readonly WhisperModel[] };
+export function speechModelFor(platform: "phone", id: unknown): WhisperModel;
+export function speechModelFor(platform: SpeechPlatform, id: unknown): SpeechModel;
 export function whisperText(text: unknown, segments?: readonly { text: unknown }[] | null, prompt?: string): string;
 export function silentPcm(samples: Int16Array): boolean;
 export type DictationShortcutMode = "hold" | "toggle";

@@ -1,7 +1,7 @@
 import * as SecureStore from "expo-secure-store";
 import { useSyncExternalStore } from "react";
 import type { ChatList, CompactButtonDisplay, ToolCallDisplay } from "@milagre/shared/chat-display";
-import { whisperModelFor, type DictationFixModel } from "@milagre/shared/dictation";
+import { speechModelFor, type DictationFixModel } from "@milagre/shared/dictation";
 import type { DictationActionPreference } from "@milagre/shared/voice-dictation";
 import {
   readChatList,
@@ -67,7 +67,7 @@ export const useChatList = phoneSetting<ChatList>("list", readChatList, saveChat
 
 export const useDictationLanguage = phoneSetting<string>("auto", readDictationLanguage, saveDictationLanguage);
 
-export const useDictationModel = phoneSetting<string>(whisperModelFor("phone", undefined).id, readDictationModel, saveDictationModel);
+export const useDictationModel = phoneSetting<string>(speechModelFor("phone", undefined).id, readDictationModel, saveDictationModel);
 
 export const useDictationAction = phoneSetting<DictationActionPreference>("paste", readDictationAction, saveDictationAction);
 

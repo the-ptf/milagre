@@ -1,7 +1,7 @@
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { useShortcutLabel } from "../../lib/keybindings";
 import { updateSettings, useSettings } from "../../lib/settings";
-import { DICTATION_FIX_MODELS, DICTATION_LANGUAGES, whisperModelFor } from "@milagre/shared/dictation";
+import { DICTATION_FIX_MODELS, DICTATION_LANGUAGES, speechModelFor } from "@milagre/shared/dictation";
 import { Select } from "../primitives/Select";
 import { Row } from "./SettingsGroup";
 import { DictationActionChoice, DictationShortcutModeChoice } from "./ChatDisplayChoices";
@@ -12,7 +12,7 @@ import { ChoiceGroup } from "./settings-parts";
 export function VoiceSettings({ onOpenKeybindings }: { onOpenKeybindings?: () => void }) {
   const settings = useSettings();
   const dictateKey = useShortcutLabel("dictation.toggle");
-  const speechModel = whisperModelFor("desktop", settings.dictationModel);
+  const speechModel = speechModelFor("desktop", settings.dictationModel);
   const englishOnly = speechModel.english;
   return (
     <>

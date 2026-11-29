@@ -7,7 +7,7 @@ import {
   type CompactButtonDisplay,
   type ToolCallDisplay,
 } from "@milagre/shared/chat-display";
-import { dictationLanguage, whisperModelFor, dictationFixModel, type DictationFixModel } from "@milagre/shared/dictation";
+import { dictationLanguage, speechModelFor, dictationFixModel, type DictationFixModel } from "@milagre/shared/dictation";
 import { parseDictationAction, type DictationActionPreference } from "@milagre/shared/voice-dictation";
 import { createChatDefaultsStore } from "./chat-defaults-store";
 import { createHostsStore } from "./hosts-store";
@@ -246,9 +246,9 @@ export async function saveDictationLanguage(language: string) {
 const dictationModelKey = "milagre.dictation-model.v1";
 export async function readDictationModel(): Promise<string> {
   try {
-    return whisperModelFor("phone", await SecureStore.getItemAsync(dictationModelKey)).id;
+    return speechModelFor("phone", await SecureStore.getItemAsync(dictationModelKey)).id;
   } catch {
-    return whisperModelFor("phone", undefined).id;
+    return speechModelFor("phone", undefined).id;
   }
 }
 export async function saveDictationModel(id: string) {

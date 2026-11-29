@@ -1050,7 +1050,7 @@ declare global {
       /** Every computer's runtime events. */
       onComputerEvent: (callback: (event: ComputerEvent) => void) => () => void;
       /**
-       * Whisper on this computer: `audio` is 16 kHz mono 16-bit PCM. Each model (ids from WHISPER_MODELS.desktop)
+       * Whisper on this computer: `audio` is 16 kHz mono 16-bit PCM. Each model (ids from SPEECH_MODELS.desktop)
        * downloads once; `onModel` reports every change to one, its download progress included, to every window.
        */
       dictation: {

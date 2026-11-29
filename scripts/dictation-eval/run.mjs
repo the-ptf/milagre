@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import readline from "node:readline";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +24,13 @@ if (flag("help")) {
   --parakeet v2,v3                 Parakeet models (v2: English, v3: 25 European languages), run with sherpa-onnx-node
                                    from <cache>/sherpa; downloaded once
   --models large-v3-turbo,small    Whisper models (default: large-v3-turbo,small); downloaded once into the cache
-  --voices Samantha,Daniel,Rishi   macOS voices for English cases (Portuguese cases use Luciana)
+  --voices Samantha,Daniel,Rishi   macOS voices for English cases
+  --pt-voices Luciana,Flo          macOS voices for Brazilian Portuguese cases ("Flo" means "Flo (Portuguese (Brazil))")
+  --conditions clean,quiet,noisy   clean: the voice as synthesized. quiet: 22 dB softer, a voice far from the mic.
+                                   noisy: quiet over a room's noise floor
+  --pipelines whole,stream-main,stream
+                                   whole: the recognizer hears the take at once. stream-main: the take goes through the
+                                   streaming segmenter as main ships it (voice-stream.ts). stream: as this checkout does
   --variants raw,main,new,snap     raw: no vocabulary. main: the vocabulary as main builds it. new: as this checkout
                                    builds it. snap: new + term snapping. polish: snap + the AI fix-up (Claude Haiku)
   --polish                         add the polish variant (calls Claude once per clip)
@@ -48,6 +55,11 @@ const engines = list(option("engines", "apple,whisper"));
 const whisperModels = list(option("models", "large-v3-turbo,small"));
 const parakeetModels = list(option("parakeet", "v2,v3"));
 const voices = list(option("voices", "Samantha,Daniel,Rishi"));
+const ptVoices = list(option("pt-voices", "Luciana,Flo")).map((voice) =>
+  voice === "Luciana" || voice.includes("(") ? voice : `${voice} (Portuguese (Brazil))`,
+);
+const conditions = list(option("conditions", "clean,quiet,noisy"));
+const pipelines = list(option("pipelines", "whole,stream-main,stream"));
 const variants = list(option("variants", "raw,main,new,snap"));
 if (flag("polish") && !variants.includes("polish")) variants.push("polish");
 if (flag("local") && !variants.includes("local")) variants.push("local");
@@ -60,17 +72,21 @@ const out = path.resolve(option("out", path.join(cache, "runs", new Date().toISO
 fs.mkdirSync(out, { recursive: true });
 
 const corpus = JSON.parse(fs.readFileSync(path.join(here, "corpus.json"), "utf8")).cases.filter((item) => !only || only.has(item.id));
-const PORTUGUESE_VOICE = "Luciana";
 const CHAT_TITLE = "Dictation accuracy";
 
-async function loadBaseModule() {
-  const source = execFileSync("git", ["show", `${baseRef}:packages/shared/src/dictation.mjs`], { cwd: repo, encoding: "utf8" });
-  const file = path.join(out, `dictation-${baseRef.replace(/\W+/g, "_")}.mjs`);
-  fs.writeFileSync(file, source);
+const baseDir = path.join(out, `base-${baseRef.replace(/\W+/g, "_")}`);
+async function loadBaseModule(name) {
+  fs.mkdirSync(baseDir, { recursive: true });
+  const file = path.join(baseDir, name);
+  fs.writeFileSync(file, execFileSync("git", ["show", `${baseRef}:packages/shared/src/${name}`], { cwd: repo, encoding: "utf8" }));
   return import(pathToFileURL(file).href);
 }
 const working = await import(pathToFileURL(path.join(repo, "packages/shared/src/dictation.mjs")).href);
-const base = await loadBaseModule();
+const base = await loadBaseModule("dictation.mjs");
+const streams = {
+  "stream-main": await loadBaseModule("voice-stream.ts"),
+  stream: await import(pathToFileURL(path.join(repo, "packages/shared/src/voice-stream.ts")).href),
+};
 const lsFiles = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { cwd: repo, encoding: "utf8" }).split("\n").filter(Boolean);
 const baseTerms = base.dictationTerms({ projectName: path.basename(repo), branch: "main", chatTitle: CHAT_TITLE, files: lsFiles });
 const { polishDictation, polishRequest, plausible } = require(path.join(repo, "packages/core/src/dictation.cjs"));
@@ -151,13 +167,51 @@ function wavPcm(file) {
   throw new Error(`${file} has no data chunk`);
 }
 
-const say = (voice, text, file) => execFileSync("say", ["-v", voice, "-o", file, "--data-format=LEI16@16000", text]);
+const say = (voice, text, file) =>
+  execFileSync("say", ["-v", voice, "-o", file, "--data-format=LEI16@16000", text.replace(/\s*\.\.\.\s*/g, " [[slnc 1100]] ")]);
 const toPcm16k = (input, file) => execFileSync("afconvert", ["-f", "WAVE", "-d", "LEI16@16000", "-c", "1", input, file]);
+
+function writeWav(file, samples) {
+  const header = Buffer.alloc(44);
+  header.write("RIFF", 0);
+  header.writeUInt32LE(36 + samples.byteLength, 4);
+  header.write("WAVEfmt ", 8);
+  header.writeUInt32LE(16, 16);
+  header.writeUInt16LE(1, 20);
+  header.writeUInt16LE(1, 22);
+  header.writeUInt32LE(16000, 24);
+  header.writeUInt32LE(32000, 28);
+  header.writeUInt16LE(2, 32);
+  header.writeUInt16LE(16, 34);
+  header.write("data", 36);
+  header.writeUInt32LE(samples.byteLength, 40);
+  fs.writeFileSync(file, Buffer.concat([header, Buffer.from(samples.buffer, samples.byteOffset, samples.byteLength)]));
+}
+
+// A take as a phone hears it: half a second of room before and after the voice, the voice softer, and a noise floor.
+const CONDITIONS = { clean: { gain: 0, noise: null }, quiet: { gain: -22, noise: null }, noisy: { gain: -22, noise: -52 } };
+function conditioned(source, name) {
+  const { gain, noise } = CONDITIONS[name];
+  const voice = new Int16Array(wavPcm(source));
+  const pad = 8000;
+  const samples = new Int16Array(voice.length + 2 * pad);
+  let seed = voice.length;
+  const random = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1;
+  const scale = 10 ** (gain / 20);
+  const floor = noise === null ? 0 : 10 ** (noise / 20) * 32768 * Math.sqrt(3);
+  let brown = 0;
+  for (let i = 0; i < samples.length; i++) {
+    brown = 0.98 * brown + 0.2 * random();
+    const value = (i >= pad && i < pad + voice.length ? voice[i - pad] * scale : 0) + floor * brown;
+    samples[i] = Math.max(-32768, Math.min(32767, Math.round(value)));
+  }
+  return samples;
+}
 
 function buildClips() {
   const items = [];
   for (const item of corpus) {
-    const itemVoices = item.language === "pt" ? [PORTUGUESE_VOICE] : voices;
+    const itemVoices = item.language === "pt" ? ptVoices : voices;
     for (const voice of itemVoices) {
       const key = createHash("sha1").update(`${voice}\0${item.spoken}`).digest("hex").slice(0, 10);
       const file = path.join(cache, "audio", voice, `${item.id}-${key}.wav`);
@@ -165,7 +219,18 @@ function buildClips() {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         say(voice, item.spoken, file);
       }
-      items.push({ item, voice, file });
+      for (const condition of conditions) {
+        if (condition === "clean") {
+          items.push({ item, voice, condition, file });
+          continue;
+        }
+        const derived = path.join(cache, "audio", voice, condition, path.basename(file));
+        if (!fs.existsSync(derived)) {
+          fs.mkdirSync(path.dirname(derived), { recursive: true });
+          writeWav(derived, conditioned(file, condition));
+        }
+        items.push({ item, voice, condition, file: derived });
+      }
     }
     if (clips) {
       const recorded = fs.readdirSync(clips).find((name) => path.parse(name).name === item.id);
@@ -173,7 +238,7 @@ function buildClips() {
         const file = path.join(out, "clips", `${item.id}.wav`);
         fs.mkdirSync(path.dirname(file), { recursive: true });
         toPcm16k(path.join(clips, recorded), file);
-        items.push({ item, voice: "you", file });
+        items.push({ item, voice: "you", condition: "recorded", file });
       }
     }
   }
@@ -210,26 +275,40 @@ function localPolish(texts, terms) {
   });
 }
 
-function runApple(batch, terms, language) {
-  const binary = appleCli();
-  const words = path.join(out, `words-${createHash("sha1").update(terms.join("\n")).digest("hex").slice(0, 8)}.txt`);
-  fs.writeFileSync(words, terms.join("\n"));
+const appleServers = new Map();
+function appleServer(terms, language) {
   const locale = working.appleLocale(language) || "en-US";
-  const result = spawnSync(binary, [locale, terms.length ? words : "-", ...batch.map((clip) => clip.file)], { encoding: "utf8", maxBuffer: 1 << 26 });
-  if (result.status !== 0) throw new Error(`apple-transcribe failed: ${result.stderr}`);
-  const byFile = new Map(
-    result.stdout
-      .trim()
-      .split("\n")
-      .filter(Boolean)
-      .map((line) => JSON.parse(line))
-      .map((row) => [row.file, row]),
-  );
-  return batch.map((clip) => ({ text: byFile.get(clip.file)?.text ?? "", ms: byFile.get(clip.file)?.ms ?? 0, error: byFile.get(clip.file)?.error }));
+  const key = `${locale}\0${terms.join("\n")}`;
+  if (!appleServers.has(key)) {
+    const words = path.join(out, `words-${createHash("sha1").update(terms.join("\n")).digest("hex").slice(0, 8)}.txt`);
+    fs.writeFileSync(words, terms.join("\n"));
+    const child = spawn(appleCli(), [locale, terms.length ? words : "-", "-"], { stdio: ["pipe", "pipe", "inherit"] });
+    const waiting = [];
+    readline.createInterface({ input: child.stdout }).on("line", (line) => waiting.shift()?.(JSON.parse(line)));
+    appleServers.set(key, {
+      child,
+      transcribe: (file) =>
+        new Promise((resolve) => {
+          waiting.push(resolve);
+          child.stdin.write(`${file}\n`);
+        }),
+    });
+  }
+  return appleServers.get(key);
+}
+
+let scratch = 0;
+async function runApple(pcm, terms, language) {
+  const file = path.join(out, "scratch", `${scratch++ % 64}.wav`);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  writeWav(file, new Int16Array(pcm));
+  const row = await appleServer(terms, language).transcribe(file);
+  if (row.error) throw new Error(`apple-transcribe: ${row.error}`);
+  return { text: row.text ?? "", ms: row.ms ?? 0 };
 }
 
 async function whisperModelFile(id) {
-  const model = working.WHISPER_MODELS.desktop.find((item) => item.id === id) ?? working.WHISPER_MODELS.phone.find((item) => item.id === id);
+  const model = working.SPEECH_MODELS.desktop.find((item) => item.id === id) ?? working.SPEECH_MODELS.phone.find((item) => item.id === id);
   if (!model) throw new Error(`Unknown Whisper model ${id}`);
   const file = path.join(cache, "models", model.file);
   if (fs.existsSync(file) && fs.statSync(file).size === model.size) return file;
@@ -252,24 +331,20 @@ async function whisperContext(id) {
   return whisperContexts.get(id);
 }
 
-async function runWhisper(model, batch, prompt, language) {
+async function runWhisper(model, pcm, prompt, language) {
   const whisper = await whisperContext(model);
-  const rows = [];
-  for (const clip of batch) {
-    const started = Date.now();
-    const { promise } = whisper.transcribeData(wavPcm(clip.file), {
-      language: working.whisperLanguage(
-        language,
-        working.WHISPER_MODELS.desktop.find((item) => item.id === model),
-      ),
-      prompt: prompt || undefined,
-      temperature: 0,
-      maxThreads: Math.max(1, Math.min(8, os.availableParallelism() - 1)),
-    });
-    const { result, segments } = await promise;
-    rows.push({ text: working.whisperText(result, segments, prompt), ms: Date.now() - started });
-  }
-  return rows;
+  const started = Date.now();
+  const { promise } = whisper.transcribeData(pcm, {
+    language: working.whisperLanguage(
+      language,
+      working.SPEECH_MODELS.desktop.find((item) => item.id === model),
+    ),
+    prompt: prompt || undefined,
+    temperature: 0,
+    maxThreads: Math.max(1, Math.min(8, os.availableParallelism() - 1)),
+  });
+  const { result, segments } = await promise;
+  return { text: working.whisperText(result, segments, prompt), ms: Date.now() - started };
 }
 
 const PARAKEET = {
@@ -315,16 +390,30 @@ function parakeetRecognizer(id) {
   return parakeetRecognizers.get(id);
 }
 
-function runParakeet(model, batch) {
-  const { sherpa, recognizer } = parakeetRecognizer(model);
-  return batch.map((clip) => {
-    const started = Date.now();
-    const wave = sherpa.readWave(clip.file);
-    const stream = recognizer.createStream();
-    stream.acceptWaveform({ sampleRate: wave.sampleRate, samples: wave.samples });
-    recognizer.decode(stream);
-    return { text: recognizer.getResult(stream).text.trim(), ms: Date.now() - started };
+function runParakeet(model, pcm) {
+  const { recognizer } = parakeetRecognizer(model);
+  const started = Date.now();
+  const ints = new Int16Array(pcm);
+  const samples = Float32Array.from(ints, (value) => value / 32768);
+  const stream = recognizer.createStream();
+  stream.acceptWaveform({ sampleRate: 16000, samples });
+  recognizer.decode(stream);
+  return { text: recognizer.getResult(stream).text.trim(), ms: Date.now() - started };
+}
+
+async function throughPipeline(pipeline, pcm, recognize) {
+  if (pipeline === "whole") return recognize(pcm);
+  let ms = 0;
+  const dictation = streams[pipeline].createStreamingDictation({
+    transcribe: async (part) => {
+      const result = await recognize(part);
+      ms += result.ms;
+      return result.text;
+    },
+    onPartial: () => {},
   });
+  dictation.append(new Int16Array(pcm));
+  return { text: await dictation.finish(), ms };
 }
 
 const claudeBin = (() => {
@@ -401,65 +490,71 @@ for (const { engine, model } of recognizers) {
   // polish reuses snap's transcript; recognizing once per vocabulary keeps the run short.
   const recognized = new Map();
   for (const variant of variants) {
-    for (const [language, batch] of groups((clip) => clip.item.language)) {
-      // Apple's Portuguese dictation on macOS 27.0 returns only the first word of a clip, so it can't stand in for the phone's.
+    for (const [group, batch] of groups((clip) => `${clip.item.language}\0${clip.condition}`)) {
+      const [language, condition] = group.split("\0");
+      // Apple's Portuguese dictation on macOS 27 returns one word or a garble for these voices, so it can't stand in for the phone's.
       if (engine === "apple" && language !== "en") continue;
       if (engine === "parakeet" && !PARAKEET[model].languages.includes(language)) continue;
       const setup = variantOf(variant, language);
-      const recognizeKey =
-        engine === "parakeet"
-          ? `any:${language}`
-          : `${["snap", "polish", "local"].includes(variant) ? "new" : variant === "chat-polish" ? "chat" : variant}:${language}`;
-      if (!recognized.has(recognizeKey)) {
-        console.error(`${engine}/${model} ${recognizeKey} (${batch.length} clips)`);
-        recognized.set(
-          recognizeKey,
-          engine === "apple"
-            ? runApple(batch, setup.terms, language)
-            : engine === "parakeet"
-              ? runParakeet(model, batch)
-              : await runWhisper(model, batch, setup.prompt, language),
-        );
-      }
-      const heard = recognized.get(recognizeKey);
-      const finals =
-        variant === "local"
-          ? localPolish(
-              batch.map((clip, index) => setup.post(heard[index].text)),
-              setup.terms,
-            )
-          : await mapLimit(batch, variant.endsWith("polish") ? 6 : 1, async (clip, index) => {
-              const snapped = setup.post(heard[index].text);
-              if (!variant.endsWith("polish")) return { text: snapped, extra: 0 };
-              const started = Date.now();
-              return { text: await polish(snapped, setup.terms), extra: Date.now() - started };
-            });
-      batch.forEach((clip, index) => {
-        const text = finals[index].text;
-        const { errors, length } = wordErrors(clip.item.expected, text);
-        const found = clip.item.terms.filter((term) => hasTerm(text, term));
-        rows.push({
-          engine,
-          model,
-          variant,
-          voice: clip.voice,
-          language: clip.item.language,
-          id: clip.item.id,
-          control: clip.item.terms.length === 0,
-          expected: clip.item.expected,
-          heard: heard[index].text,
-          text,
-          errors,
-          length,
-          terms: clip.item.terms.length,
-          found: found.length,
-          missed: clip.item.terms.filter((term) => !found.includes(term)),
-          ms: heard[index].ms + finals[index].extra,
+      for (const pipeline of pipelines) {
+        const vocabularyKey =
+          engine === "parakeet" ? "any" : ["snap", "polish", "local"].includes(variant) ? "new" : variant === "chat-polish" ? "chat" : variant;
+        const recognizeKey = `${vocabularyKey}:${group}:${pipeline}`;
+        if (!recognized.has(recognizeKey)) {
+          console.error(`${engine}/${model} ${vocabularyKey} ${language} ${condition} ${pipeline} (${batch.length} clips)`);
+          const recognize = (pcm) =>
+            engine === "apple"
+              ? runApple(pcm, setup.terms, language)
+              : engine === "parakeet"
+                ? runParakeet(model, pcm)
+                : runWhisper(model, pcm, setup.prompt, language);
+          const heard = [];
+          for (const clip of batch) heard.push(await throughPipeline(pipeline, wavPcm(clip.file), recognize));
+          recognized.set(recognizeKey, heard);
+        }
+        const heard = recognized.get(recognizeKey);
+        const finals =
+          variant === "local"
+            ? localPolish(
+                batch.map((clip, index) => setup.post(heard[index].text)),
+                setup.terms,
+              )
+            : await mapLimit(batch, variant.endsWith("polish") ? 6 : 1, async (clip, index) => {
+                const snapped = setup.post(heard[index].text);
+                if (!variant.endsWith("polish")) return { text: snapped, extra: 0 };
+                const started = Date.now();
+                return { text: await polish(snapped, setup.terms), extra: Date.now() - started };
+              });
+        batch.forEach((clip, index) => {
+          const text = finals[index].text;
+          const { errors, length } = wordErrors(clip.item.expected, text);
+          const found = clip.item.terms.filter((term) => hasTerm(text, term));
+          rows.push({
+            engine,
+            model,
+            variant,
+            pipeline,
+            condition,
+            voice: clip.voice,
+            language,
+            id: clip.item.id,
+            control: clip.item.terms.length === 0,
+            expected: clip.item.expected,
+            heard: heard[index].text,
+            text,
+            errors,
+            length,
+            terms: clip.item.terms.length,
+            found: found.length,
+            missed: clip.item.terms.filter((term) => !found.includes(term)),
+            ms: heard[index].ms + finals[index].extra,
+          });
         });
-      });
+      }
     }
   }
 }
+for (const server of appleServers.values()) server.child.stdin.end();
 for (const context of whisperContexts.values()) await (await context).release?.();
 
 const percent = (value) => `${(100 * value).toFixed(1)}%`;
@@ -488,34 +583,42 @@ const lines = [
   "",
   `${items.length} clips · voices ${[...new Set(items.map((clip) => clip.voice))].join(", ")} · vocabulary ${baseRef}: ${baseTerms.length} terms, this checkout: ${newTerms.length}`,
   "",
+  "WER counts every word, controls and term cases alike; term recall is the share of technical words spelled exactly.",
+  "",
 ];
-lines.push("| Recognizer | Variant | Term recall | WER | Control WER | ms/clip |", "|---|---|---|---|---|---|");
-const summary = [];
-for (const { engine, model } of recognizers)
-  for (const variant of variants) {
-    const result = summarize((row) => row.engine === engine && row.model === model && row.variant === variant);
-    summary.push({ engine, model, variant, ...result });
-    lines.push(
-      `| ${engine} ${model} | ${variant} | ${percent(result.termRecall)} | ${percent(result.wer)} | ${percent(result.controlWer)} | ${Math.round(result.ms)} |`,
-    );
-  }
+const languages = [...new Set(items.map((clip) => clip.item.language))];
+const allConditions = [...new Set(items.map((clip) => clip.condition))];
+const cells = languages.flatMap((language) => allConditions.map((condition) => ({ language, condition })));
 lines.push(
-  "",
-  "## By voice (term recall)",
-  "",
-  `| Recognizer | Variant | ${[...new Set(items.map((clip) => clip.voice))].join(" | ")} |`,
-  `|---|---|${[...new Set(items.map((clip) => clip.voice))].map(() => "---").join("|")}|`,
+  `| Recognizer | Variant | Pipeline | ${cells.map((cell) => `${cell.language} ${cell.condition} WER`).join(" | ")} | Term recall | ms/clip |`,
+  `|---|---|---|${cells.map(() => "---").join("|")}|---|---|`,
 );
+const summary = [];
+const allWer = (filter) => {
+  const picked = rows.filter(filter);
+  return (
+    picked.reduce((sum, row) => sum + row.errors, 0) /
+    Math.max(
+      1,
+      picked.reduce((sum, row) => sum + row.length, 0),
+    )
+  );
+};
 for (const { engine, model } of recognizers)
   for (const variant of variants)
-    lines.push(
-      `| ${engine} ${model} | ${variant} | ${[...new Set(items.map((clip) => clip.voice))]
-        .map((voice) => {
-          const result = summarize((row) => row.engine === engine && row.model === model && row.variant === variant && row.voice === voice);
-          return result.clips ? percent(result.termRecall) : "–";
-        })
-        .join(" | ")} |`,
-    );
+    for (const pipeline of pipelines) {
+      const mine = (row) => row.engine === engine && row.model === model && row.variant === variant && row.pipeline === pipeline;
+      const result = summarize(mine);
+      if (!result.clips) continue;
+      const byCell = cells.map(({ language, condition }) => {
+        const filter = (row) => mine(row) && row.language === language && row.condition === condition;
+        return rows.some(filter) ? allWer(filter) : null;
+      });
+      summary.push({ engine, model, variant, pipeline, ...result, cells: cells.map((cell, index) => ({ ...cell, wer: byCell[index] })) });
+      lines.push(
+        `| ${engine} ${model} | ${variant} | ${pipeline} | ${byCell.map((wer) => (wer === null ? "–" : percent(wer))).join(" | ")} | ${percent(result.termRecall)} | ${Math.round(result.ms)} |`,
+      );
+    }
 const missedCount = new Map();
 for (const row of rows.filter((item) => item.variant === variants.at(-1)))
   for (const term of row.missed) missedCount.set(term, (missedCount.get(term) ?? 0) + 1);

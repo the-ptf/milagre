@@ -487,18 +487,36 @@ export function whisperLanguage(language, model) {
 }
 
 const WHISPER_REVISION = "5359861c739e955e79d9a303bcbc70fb988958b1";
-const whisperModel = (id, purpose, name, file, size, sha256, { english = false, accuracy, speed }) => ({
-  id,
-  purpose,
-  name,
-  english,
-  accuracy,
-  speed,
-  file,
+const whisperModel = (id, purpose, name, file, size, sha256, { english = false, accuracy, speed }) => {
+  const url = `https://huggingface.co/ggerganov/whisper.cpp/resolve/${WHISPER_REVISION}/${file}`;
+  return { id, engine: "whisper", purpose, name, english, accuracy, speed, file, size, sha256, url, files: [{ file, size, sha256, url }] };
+};
+const PARAKEET_REPO = "csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8";
+const PARAKEET_REVISION = "ed5d745623472f97cfc2e6c2916ee248798fc5a8";
+const PARAKEET_FILES = [
+  ["encoder.int8.onnx", 652282294, "1afbe69c1ffdabee94755f42e4daf1d93549131a3da11356bda84fcef0f2c479"],
+  ["decoder.int8.onnx", 11845274, "0222a86147299d4dee90edf95b6d13827edb42ad8b7c9cf0b2582f030937c0b5"],
+  ["joiner.int8.onnx", 6355277, "cbd02f3696e9944970111fb439d9c3fd365a80374565f13f2b9c7007d253fc98"],
+  ["tokens.txt", 93939, "d58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d"],
+].map(([name, size, sha256]) => ({
+  file: `parakeet-tdt-0.6b-v3/${name}`,
   size,
   sha256,
-  url: `https://huggingface.co/ggerganov/whisper.cpp/resolve/${WHISPER_REVISION}/${file}`,
-});
+  url: `https://huggingface.co/${PARAKEET_REPO}/resolve/${PARAKEET_REVISION}/${name}`,
+}));
+// NVIDIA Parakeet TDT 0.6B v3: 25 European languages, detected on its own. It takes no prompt, so the project's words reach
+// it only through snapTerms and the fix-up; on Brazilian Portuguese it trails Whisper (scripts/dictation-eval).
+const PARAKEET = {
+  id: "parakeet-v3",
+  engine: "parakeet",
+  purpose: "Fastest, English and European languages",
+  name: "Parakeet v3",
+  english: false,
+  accuracy: 2,
+  speed: 3,
+  size: PARAKEET_FILES.reduce((sum, file) => sum + file.size, 0),
+  files: PARAKEET_FILES,
+};
 const TURBO = ["ggml-large-v3-turbo-q5_0.bin", 574041195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"];
 const MEDIUM_EN = ["ggml-medium.en-q5_0.bin", 539225533, "76733e26ad8fe1c7a5bf7531a9d41917b2adc0f20f2e4f5531688a8c6cd88eb0"];
 const SMALL = ["ggml-small-q5_1.bin", 190085487, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb"];
@@ -507,10 +525,11 @@ const BASE = ["ggml-base-q5_1.bin", 59707625, "422f1ae452ade6f30a004d7e5c6a43195
 const TINY = ["ggml-tiny-q5_1.bin", 32152673, "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7"];
 
 /** Each platform's models, best first; the first is the default. `accuracy` and `speed` are 1..3, relative on that platform. */
-export const WHISPER_MODELS = {
+export const SPEECH_MODELS = {
   desktop: [
     whisperModel("large-v3-turbo", "Best, any language", "Large v3 Turbo", ...TURBO, { accuracy: 3, speed: 2 }),
     whisperModel("medium-en", "Best for English", "Medium English", ...MEDIUM_EN, { english: true, accuracy: 3, speed: 2 }),
+    PARAKEET,
     whisperModel("small", "Balanced, any language", "Small", ...SMALL, { accuracy: 2, speed: 3 }),
     whisperModel("base", "Fastest, any language", "Base", ...BASE, { accuracy: 1, speed: 3 }),
   ],
@@ -522,8 +541,8 @@ export const WHISPER_MODELS = {
   ],
 };
 
-export function whisperModelFor(platform, id) {
-  const models = WHISPER_MODELS[platform];
+export function speechModelFor(platform, id) {
+  const models = SPEECH_MODELS[platform];
   return models.find((model) => model.id === id) ?? models[0];
 }
 
@@ -690,7 +709,7 @@ export function whisperText(text, segments, prompt = "") {
 }
 
 // On a silent clip Whisper writes a line it learned from video captions ("Thank you."), so silence never reaches it.
-const SPEECH_DB = -45;
+const SPEECH_DB = -50;
 const WINDOW = 1600; // 100 ms at 16 kHz
 
 /** Whether 16-bit samples never get louder than a quiet room, measured over 100 ms windows. */

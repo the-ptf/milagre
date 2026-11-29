@@ -104,7 +104,8 @@
       "node_modules/@fastify/busboy/**/*",
       "node_modules/@resvg/resvg-wasm/**/*",
       "node_modules/harfbuzzjs/**/*",
-      "node_modules/@fugood/**/*"
+      "node_modules/@fugood/**/*",
+      "node_modules/sherpa-onnx-*/**/*"
     ],
     "files": [
       "dist/**/*",

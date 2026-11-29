@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon, Delete02Icon, Download04Icon, MoreHorizontalIcon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { WHISPER_MODELS, type WhisperModel } from "@milagre/shared/dictation";
+import { SPEECH_MODELS, type SpeechModel } from "@milagre/shared/dictation";
 import type { DictationModelState } from "../../electron";
 import { useDismiss } from "../../lib/use-dismiss";
 import { DownloadRing } from "../DownloadRing";
@@ -22,13 +22,13 @@ function Dots({ label, value }: { label: string; value: number }) {
   );
 }
 
-function detail(model: WhisperModel, state: DictationModelState | undefined, selected: boolean) {
+function detail(model: SpeechModel, state: DictationModelState | undefined, selected: boolean) {
   if (state?.received != null) return `${model.name} · ${megabytes(state.received)} of ${megabytes(model.size)} MB`;
   if (state?.ready) return `${model.name} · ${megabytes(model.size)} MB · Downloaded`;
   return `${model.name} · ${megabytes(model.size)} MB${selected ? " · Downloads on your next take" : ""}`;
 }
 
-function MoreMenu({ model }: { model: WhisperModel }) {
+function MoreMenu({ model }: { model: SpeechModel }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
   useDismiss(
@@ -74,14 +74,14 @@ function MoreMenu({ model }: { model: WhisperModel }) {
 
 export function SpeechModelChoice({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const states = useDictationModels();
-  const pick = (model: WhisperModel) => {
+  const pick = (model: SpeechModel) => {
     onChange(model.id);
     const state = states[model.id];
     if (!state?.ready && state?.received == null) void dictationModels.download(model.id).catch(() => {});
   };
   return (
     <div role="radiogroup" aria-label="Speech model" className="rounded-card border border-line bg-surface">
-      {WHISPER_MODELS.desktop.map((model, index) => {
+      {SPEECH_MODELS.desktop.map((model, index) => {
         const state = states[model.id];
         const selected = model.id === value;
         const downloading = state?.received != null;

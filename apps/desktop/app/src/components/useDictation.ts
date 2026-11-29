@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import captureWorklet from "../lib/dictation-worklet.js?url&no-inline";
-import { recognitionVocabulary, fixUpModelName, whisperLanguage, whisperModelFor, whisperPrompt } from "@milagre/shared/dictation";
+import { recognitionVocabulary, fixUpModelName, whisperLanguage, speechModelFor, whisperPrompt } from "@milagre/shared/dictation";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import {
   ERRORS,
@@ -56,7 +56,7 @@ export function useDictation(
   const chatRef = useRef(chat);
   chatRef.current = chat;
   const { dictationEnabled, dictationSymbols: symbols, dictationLanguage, dictationModel, dictationFixUp, dictationFixModel } = useSettings();
-  const model = whisperModelFor("desktop", dictationModel);
+  const model = speechModelFor("desktop", dictationModel);
   const models = useDictationModels();
   const [state, setState] = useState<Dictation>(IDLE);
   const [partial, setPartial] = useState<DictationPartial>(NO_PARTIAL);
@@ -160,7 +160,9 @@ export function useDictation(
           if (releasedBeforeDownloadFinished?.()) return move({ type: "done" });
           move({ type: "downloaded" });
         }
-        stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true },
+        });
         if (!live()) return void stream.getTracks().forEach((track) => track.stop());
         const vocabulary = recognitionVocabulary(
           anchor,

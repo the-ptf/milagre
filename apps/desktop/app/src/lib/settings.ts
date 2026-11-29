@@ -24,7 +24,7 @@ import { parseUsageInSidebar, type UsageInSidebar } from "@milagre/shared/usage"
 import { parseNotificationSchedule, type NotificationSchedule } from "@milagre/shared/notification-schedule";
 import {
   dictationLanguage,
-  whisperModelFor,
+  speechModelFor,
   dictationShortcutMode,
   dictationFixModel,
   type DictationShortcutMode,
@@ -124,7 +124,7 @@ const DEFAULTS: AppSettings = {
   routineNudges: true,
   appearance: DEFAULT_APPEARANCE,
   dictationLanguage: "auto",
-  dictationModel: whisperModelFor("desktop", undefined).id,
+  dictationModel: speechModelFor("desktop", undefined).id,
   dictationAction: "paste",
   dictationShortcutMode: "hold",
   dictationEnabled: true,
@@ -183,7 +183,7 @@ function load(): AppSettings {
       routineNudges: typeof saved.routineNudges === "boolean" ? saved.routineNudges : DEFAULTS.routineNudges,
       appearance: parseAppearance(saved.appearance),
       dictationLanguage: dictationLanguage(saved.dictationLanguage),
-      dictationModel: whisperModelFor("desktop", saved.dictationModel).id,
+      dictationModel: speechModelFor("desktop", saved.dictationModel).id,
       dictationAction: parseDictationAction(saved.dictationAction),
       dictationShortcutMode: dictationShortcutMode(saved.dictationShortcutMode),
       dictationEnabled: saved.dictationEnabled !== false,
