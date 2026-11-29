@@ -31,6 +31,19 @@ function createOrchestratorStore({ file, emit = () => {} }) {
     }
     return cache;
   }
+  function keepCorrupt() {
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      return;
+    }
+    try {
+      JSON.parse(text);
+    } catch {
+      fs.renameSync(file, `${file}.corrupt-${Date.now()}`);
+    }
+  }
   function write(next) {
     const value = {
       settings: normalizeOrchestratorSettings(next.settings),
@@ -40,6 +53,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       assistant: normalizeOrchestratorAssistant(next.assistant),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    keepCorrupt();
     const temp = `${file}.${randomUUID()}.tmp`;
     fs.writeFileSync(temp, JSON.stringify(value));
     fs.renameSync(temp, file);
