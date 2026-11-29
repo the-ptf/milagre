@@ -8,9 +8,10 @@ const { pageInput } = require("./browser-panel-input.cjs");
  *   fromId: (id: number) => Electron.WebContents | undefined;
  *   publish: (request: { port?: number; prefix?: string; pages: { id: string; chatId: string; title: string; url: string }[] }) => Promise<unknown>;
  *   product?: string;
+ *   onCommand?: (contentsId: number, method: string) => void;
  * }} options
  */
-function createBrowserPanelPages({ fromId, publish, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
+function createBrowserPanelPages({ fromId, publish, onCommand = () => {}, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
   /** @type {Map<number, { pageId: string; chatKey: string; host: Electron.WebContents; users: number; ours: boolean; off: () => void }>} */
   const pages = new Map();
   const live = () =>
@@ -36,6 +37,7 @@ function createBrowserPanelPages({ fromId, publish, product = `Milagre Browser p
       let released = false;
       return {
         send(method, params, sessionId) {
+          onCommand(contentsId, method);
           if (!sessionId && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
             const { width, height } = /** @type {{ width?: unknown; height?: unknown }} */ (params ?? {});
             const viewport =

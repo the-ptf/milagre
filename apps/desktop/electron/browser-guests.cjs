@@ -77,9 +77,11 @@ function hardenBrowserSession(session) {
  * A page of a Chat on another computer attaches in that Chat's own session, once `remoteReady` says its proxy is set
  * (browser-remote-sessions.cjs); every other page in the shared one.
  * @param {Electron.WebContents} host The main window's webContents.
- * @param {{ session: Electron.Session; openExternal: (url: string) => void; platform?: NodeJS.Platform; remoteReady?: (partition: string | undefined) => boolean }} options
+ * A page in this computer's own session gets `guestPreload` in its isolated world (Save login,
+ * browser-guest-preload.cjs), and `onLoaded` hears each new document in a page's top frame.
+ * @param {{ session: Electron.Session; openExternal: (url: string) => void; platform?: NodeJS.Platform; remoteReady?: (partition: string | undefined) => boolean; guestPreload?: string; onLoaded?: (contentsId: number) => void }} options
  */
-function hardenBrowserGuests(host, { session, openExternal, platform = process.platform, remoteReady = () => false }) {
+function hardenBrowserGuests(host, { session, openExternal, platform = process.platform, remoteReady = () => false, guestPreload, onLoaded }) {
   hardenBrowserSession(session);
   host.on("will-attach-webview", (event, webPreferences, params) => {
     const partition = params.partition === BROWSER_PARTITION || remoteReady(params.partition) ? params.partition : null;
@@ -89,6 +91,7 @@ function hardenBrowserGuests(host, { session, openExternal, platform = process.p
     }
     webPreferences.partition = partition;
     delete webPreferences.preload;
+    if (guestPreload && partition === BROWSER_PARTITION) webPreferences.preload = guestPreload;
     webPreferences.nodeIntegration = false;
     webPreferences.nodeIntegrationInSubFrames = false;
     webPreferences.contextIsolation = true;
@@ -98,7 +101,10 @@ function hardenBrowserGuests(host, { session, openExternal, platform = process.p
     webPreferences.webviewTag = false;
     webPreferences.transparent = false;
   });
-  host.on("did-attach-webview", (_event, guest) => guardGuest(host, guest, { openExternal, platform }));
+  host.on("did-attach-webview", (_event, guest) => {
+    guardGuest(host, guest, { openExternal, platform });
+    if (onLoaded) guest.on("did-navigate", () => onLoaded(guest.id));
+  });
 }
 
 /**

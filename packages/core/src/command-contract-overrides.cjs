@@ -152,4 +152,8 @@ module.exports = {
   "secrets:digest": [],
   "secrets:push": request({ from: s, entries: array(any) }),
   "secrets:forget-from": request({ from: s }),
+  // Save login from the Browser panel: the desktop app's main process asks whether the vault holds a sign-in the person
+  // just submitted, and saves it when they say so (browser-login-capture.cjs).
+  "secrets:login-check": request({ origin: s, username: s, password: s }, ["origin", "password"]),
+  "secrets:save-login": request({ origin: s, username: s, password: s, projectPath: s }, ["origin", "password"]),
 };
