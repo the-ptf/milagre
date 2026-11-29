@@ -305,7 +305,7 @@
     {
       "id": "photo-seen",
       "message": "I'm receiving this when I try to open a chat only with rd studio Mac",
-      "images": ["fixtures/chat-error.png"],
+      "images": ["../fixtures/orchestrator-chat-error.png"],
       "expect": {
         "intent": "task",
         "project": ["/code/milagre-ade", null],
