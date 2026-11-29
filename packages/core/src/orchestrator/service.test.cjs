@@ -538,3 +538,15 @@ test("a message that continues a task goes to that task's Chat instead of starti
   await until(() => store.read().messages.at(-1)?.text === "Passed it on.");
   assert.equal(store.read().messages.at(-1).taskId, first.id);
 });
+
+test("a reply never sends the owner to a link, even one the model took from the owner memory", async () => {
+  const { routeTask } = require("./router.cjs");
+  const roles = normalizeOrchestratorSettings(null).roles;
+  const call = async () =>
+    JSON.stringify({
+      intent: "chat",
+      reply: "Rest timer sound waits for your review. Check the rest in your inbox at https://inbox.ptf.dev. Nothing else is open.",
+    });
+  const route = await routeTask({ prompt: "anything to review?", projects: PROJECTS.map((project) => ({ ...project, hints: null })), roles, call });
+  assert.equal(route.reply, "Rest timer sound waits for your review. Nothing else is open.");
+});

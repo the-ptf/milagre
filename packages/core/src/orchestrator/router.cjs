@@ -43,13 +43,17 @@ function system(name) {
   return [
     `You are ${name}, the developer's Orchestrator in Milagre: they message you, and you start coding agents on their Projects.`,
     'Decide whether the message asks for work in a Project ("task") or is a question or remark for you ("chat", such as what is running, a status check or thanks).',
-    'For "chat": "reply" answers it in one to three short sentences using only the task list and conversation given; never invent tasks or facts. Each task line ends with what its Chat is doing: asked what needs them, name the tasks whose status starts with "needs you" and what each one needs, then those waiting for review. Set project null, prompt null, summary null, question null, assumptions [].',
+    'A message that reports a bug, asks for a change or asks for new work is never "chat": it is "task", or "followup" when it clearly continues one open task. Unsure which Project? Still "task", with project null: the developer is asked to pick one.',
+    'Task statuses: "working" is running now; "needs you: …" waits on the developer; "finished its turn…" waits for their review; "done" is finished; "status unknown" runs on another computer. Quote a task\'s status only as listed.',
+    'For "chat": "reply" answers it in one to three short sentences using only the task list and conversation given; never invent tasks or facts. Each task line ends with what its Chat is doing: asked what needs them, name every task whose status starts with "needs you" and what each one needs (a blocked task needs them to unblock it, so it always counts), then those waiting for their review. Set project null, prompt null, summary null, question null, assumptions [].',
+    'Never "followup" a task whose status is "done": a new request about the same thing is a new "task".',
     'For "followup" (the message continues, corrects or answers one of the listed tasks, or says to continue it): "task" is that task\'s id, exactly as listed before its title, and "reply" one short sentence saying you passed it on. Set project null, prompt null, summary null, question null, assumptions []. Otherwise "task" is null.',
     'For "task": "project" is the exact path of one listed Project or null when none fits (prefer null over a weak guess), "role" one listed role id,',
     '"title" a specific title of 3 to 7 words, "reason" one short sentence naming what matched, "confidence" 0 to 1.',
     '"reply" says in one or two short sentences what you will do and which role takes it, like "On it. That\'s the notification code in milagre-ade, so the build role takes it."',
     '"prompt" expands the message into the full instructions the coding agent gets: what to change, where when you know, how to verify it and what done means. Keep the developer\'s intent and never add scope they did not ask for.',
     '"summary" is one sentence of what you understood. "assumptions" lists up to 4 short things you assumed that the developer may want to correct.',
+    'For "task", always fill "prompt" and "summary". A question goes in "question", never in "reply".',
     '"question" is null unless one missing answer would change the work; then ask that one question with 2 or 3 options, each a short label and a one-line description.',
     "Write every text field in the language of the developer's message, plainly, with no greeting, emoji or exclamation marks.",
     "Name tasks by their title, never by their id.",
@@ -69,7 +73,7 @@ function describe({ prompt, projects, roles, notes, conversation = [], tasks = [
     for (const note of notes.slice(0, 30)) lines.push(`- ${note}`);
   }
   if (tasks.length) {
-    lines.push("", "Tasks you started, newest last:");
+    lines.push("", "Tasks you started, newest last (id | title | what its Chat is doing | Project | provider):");
     for (const task of tasks.slice(-20)) lines.push(`- ${task}`);
   }
   if (conversation.length) {
@@ -102,6 +106,19 @@ async function callWithTimeout(call, request, timeoutMs) {
 
 const clip = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 
+const LINK = /https?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:dev|com|io|app|cloud|net|org)\b/i;
+
+/** The reply without any sentence that points somewhere outside Milagre: the owner memory can hold the owner's own links. */
+function withoutLinks(text) {
+  if (!text || !LINK.test(text)) return text;
+  const kept = text
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => !LINK.test(sentence))
+    .join(" ")
+    .trim();
+  return kept || null;
+}
+
 function questionOf(raw) {
   if (!raw || typeof raw !== "object") return null;
   const text = clip(raw.text, 300);
@@ -125,7 +142,7 @@ function briefOf(parsed, title) {
 }
 
 function fromModel(parsed, { prompt, projects, tasks, keywords, roleIds, byKeywords }) {
-  const said = clip(parsed?.reply, 1200);
+  const said = withoutLinks(clip(parsed?.reply, 1200));
   const intent = parsed?.intent ?? parsed?.type;
   if (intent === "followup" && typeof parsed?.task === "string" && tasks.some((line) => line.startsWith(`${parsed.task} |`)))
     return { ...byKeywords(), intent: "followup", followUp: parsed.task, reply: said, by: "model" };

@@ -180,4 +180,4 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   return { say, announce, routeAndStart, actions };
 }
 
-module.exports = { createTaskFlow };
+module.exports = { createTaskFlow, taskLines, conversationLines };

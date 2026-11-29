@@ -26,6 +26,9 @@ needs me?" gets a real answer. A message that continues one of the listed tasks 
 task's Chat through `orchestrator:task:message`, forwarded to the computer it runs on, instead of starting another task.
 Replies never send the owner to other apps or links, even ones in the owner memory.
 
+Change the router's instructions only with `scripts/orchestrator-eval` (see its README): it replays realistic messages
+against the real model and grades intent, Project, follow-up target and replies.
+
 Without a router model, or when it times out, the message still becomes a task the old way: keyword routing, the owner's
 words as the prompt, no brief and no wait. Agents read the conversation with `orchestrator_conversation` and answer the
 Orchestrator's question with `orchestrator_answer`.
