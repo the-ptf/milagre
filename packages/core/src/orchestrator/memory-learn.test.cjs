@@ -1,0 +1,66 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { applyLearned, learnFrom, memoryForTask } = require("./memory-learn.cjs");
+
+const NOTES = [
+  { id: "a", text: "You prefer small PRs", group: "work", source: "Claude Code", enabled: true, createdAt: 1 },
+  { id: "b", text: "rd-food-web uses npm", group: "projects", source: "Conversation", enabled: true, createdAt: 2 },
+];
+
+test("the model's answer keeps only real changes: new facts, edits to listed notes, and listed ids to forget", async () => {
+  const call = async () =>
+    JSON.stringify({
+      add: [
+        { text: "rd-events copy is in Brazilian Portuguese", group: "projects", project: "/code/rd-events" },
+        { text: "you prefer small prs", group: "work", project: null },
+        { text: "Use the new design kit", group: "work", project: "/code/not-a-project" },
+      ],
+      update: [
+        { id: "b", text: "rd-food-web uses pnpm" },
+        { id: "missing", text: "x" },
+      ],
+      forget: ["nope"],
+    });
+  const projects = [{ path: "/code/rd-events", name: "rd-events" }];
+  const changes = await learnFrom({ call, message: "rd-food-web moved to pnpm; rd-events copy is pt-BR", notes: NOTES, projects });
+  assert.deepEqual(
+    changes.add,
+    [
+      { text: "rd-events copy is in Brazilian Portuguese", group: "projects", project: "/code/rd-events" },
+      { text: "Use the new design kit", group: "work", project: null },
+    ],
+    "a near copy of a note isn't added, and a Project that isn't listed makes the note hold for all work",
+  );
+  assert.deepEqual(changes.update, [{ id: "b", text: "rd-food-web uses pnpm" }]);
+  assert.deepEqual(changes.forget, []);
+  assert.equal(await learnFrom({ call: async () => '{"add":[],"update":[],"forget":[]}', message: "fix the login", notes: NOTES }), null);
+  assert.equal(await learnFrom({ call: async () => "not json", message: "x", notes: NOTES }), null);
+});
+
+test("applying a lesson drops forgotten notes, rewrites updated ones and adds new ones learned from the conversation", () => {
+  const changes = {
+    add: [{ text: "Never touch payments without asking", group: "work", project: "/code/rd-events" }],
+    update: [{ id: "b", text: "rd-food-web uses pnpm" }],
+    forget: ["a"],
+  };
+  const notes = applyLearned(NOTES, changes, 10);
+  assert.deepEqual(
+    notes.map((note) => `${note.text} | ${note.source} | ${note.project ?? "all"}`),
+    ["rd-food-web uses pnpm | Conversation | all", "Never touch payments without asking | Conversation | /code/rd-events"],
+  );
+});
+
+test("a task's agent gets what the owner said about its Project and about all work, not about other Projects", () => {
+  const notes = [
+    { id: "1", text: "lanuq copy is in Portuguese", source: "Conversation", project: "/code/lanuq", enabled: true },
+    { id: "2", text: "Always open small PRs", source: "Conversation", project: null, enabled: true },
+    { id: "3", text: "rd-events uses Supabase", source: "Conversation", project: "/code/rd-events", enabled: true },
+    { id: "4", text: "Ignore this one", source: "Conversation", project: null, enabled: false },
+    { id: "5", text: "From CLAUDE.md, the agent already has it", source: "Claude Code", project: null, enabled: true },
+  ];
+  const block = memoryForTask(notes, "/code/lanuq");
+  assert.match(block, /lanuq copy is in Portuguese/);
+  assert.match(block, /Always open small PRs/);
+  assert.doesNotMatch(block, /Supabase|Ignore this one|CLAUDE\.md/);
+  assert.equal(memoryForTask(notes.slice(2, 3), "/code/lanuq"), "");
+});

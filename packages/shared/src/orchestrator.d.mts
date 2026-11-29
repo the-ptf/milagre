@@ -35,6 +35,8 @@ export interface OrchestratorSettings {
   mascotColor: string;
   name: string;
   boardHidden: boolean;
+  /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
+  learnFromChat: boolean;
   /** Seconds a briefed task waits, with Start now and Cancel, before it starts. */
   startDelaySeconds: number;
   tourDone: boolean;
@@ -118,6 +120,8 @@ export interface OrchestratorMemoryNote {
   text: string;
   group: MemoryGroup;
   source: string;
+  /** The Project the note is about; null when it holds for all of the owner's work. */
+  project: string | null;
   enabled: boolean;
   createdAt: number;
 }

@@ -1,17 +1,17 @@
 import { useState } from "react";
 import { ArrowRight01Icon, Delete02Icon } from "@hugeicons/core-free-icons";
 import { MEMORY_GROUPS, type OrchestratorMemory } from "@milagre/shared/orchestrator";
-import { GROUP_TITLES } from "../../lib/orchestrator-names";
-import { forgetMemory, importMemory, saveMemoryNotes, useOrchestrator } from "../../lib/orchestrator-store";
+import { GROUP_TITLES, useOrchestratorNames } from "../../lib/orchestrator-names";
+import { forgetMemory, importMemory, saveMemoryNotes, saveOrchestratorSettings, useOrchestrator } from "../../lib/orchestrator-store";
 import { Button, IconButton } from "../primitives/Button";
-import { Checkbox } from "../primitives/Checkbox";
+import { Checkbox, SettingCheckbox } from "../primitives/Checkbox";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { Group, Row } from "./SettingsGroup";
 
 function memorySummary(memory: OrchestratorMemory) {
-  if (!memory.importedAt) return "Nothing read yet";
+  if (!memory.importedAt && !memory.notes.length) return "Nothing read yet";
   const found = memory.sources.filter((source) => source.found).map((source) => source.name);
   return `${memory.notes.length} ${memory.notes.length === 1 ? "note" : "notes"}${found.length ? `, read from ${found.join(", ")}` : ""}`;
 }
@@ -40,7 +40,8 @@ export function OrchestratorMemoryRow({ onOpen }: { onOpen: () => void }) {
 }
 
 export function OrchestratorMemorySettings() {
-  const { memory } = useOrchestrator();
+  const { memory, settings } = useOrchestrator();
+  const { projectName } = useOrchestratorNames();
   const [busy, setBusy] = useState<"read" | "forget" | null>(null);
   const [confirm, setConfirm] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +59,7 @@ export function OrchestratorMemorySettings() {
       <Row
         label="What it knows about you"
         description={
-          memory.importedAt
+          memory.importedAt || memory.notes.length
             ? `${memory.notes.length} ${memory.notes.length === 1 ? "note" : "notes"}${found.length ? `, read from ${found.join(", ")}` : ""}. Untick a note to stop using it.`
             : "Nothing read yet. It reads your agents' instructions and memories on this computer."
         }
@@ -67,6 +68,16 @@ export function OrchestratorMemorySettings() {
           {busy === "read" && <SpinnerRing size={12} />}
           Read again
         </Button>
+      </Row>
+      <Row
+        label="Learn from the conversation"
+        description="Keeps the preferences and decisions you tell it, per Project or for all your work, so you don't repeat them. They're listed below"
+      >
+        <SettingCheckbox
+          label="Learn from the conversation"
+          checked={settings.learnFromChat}
+          onChange={(learnFromChat) => void saveOrchestratorSettings({ learnFromChat }).catch((cause: Error) => setError(cause.message))}
+        />
       </Row>
       {MEMORY_GROUPS.map((group) => {
         const notes = memory.notes.filter((note) => note.group === group);
@@ -82,6 +93,7 @@ export function OrchestratorMemorySettings() {
                   onCheckedChange={(enabled) => setNotes(memory.notes.map((entry) => (entry.id === note.id ? { ...entry, enabled } : entry)))}
                 />
                 <span className={`min-w-0 flex-1 text-13 ${note.enabled ? "text-ink" : "text-ink-3"}`}>{note.text}</span>
+                {note.project && <span className="shrink-0 rounded-full bg-field px-1.5 text-11 text-ink-3">{projectName(note.project)}</span>}
                 <span className="shrink-0 text-11 text-ink-3">{note.source}</span>
                 <IconButton
                   size={24}

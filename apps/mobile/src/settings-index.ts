@@ -361,6 +361,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "Autopilot",
     description: "When it isn't sure, it waits this long before answering so you can step in",
   },
+  { page: "orchestrator-memory", title: "Learn from the conversation", group: "Memory", keywords: "remember preferences decisions learn" },
   { page: "orchestrator-memory", title: "Read again", group: "Memory", keywords: "import notes claude code codex antigravity kiro" },
   { page: "orchestrator-memory", title: "Forget everything", group: "Memory", keywords: "memory notes reset" },
   { page: "orchestrator-settings", title: "Keep Orchestrator Subchats out of the sidebar", group: "Board", keywords: "hide task chats" },

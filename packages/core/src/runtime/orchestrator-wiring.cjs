@@ -13,6 +13,7 @@ const { createTaskTools } = require("../orchestrator/task-tools.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
+const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
 
 const QUESTION_SCHEMA = {
@@ -139,6 +140,7 @@ function registerOrchestrator(
       },
       routerCall: (router) => routerCall(router),
       memoryCall: (router) => routerCall(router, MEMORY_SCHEMA),
+      learnCall: (router) => routerCall(router, LEARN_SCHEMA),
       remote,
       originOf: async (projectPath) => (await git.text(projectPath, ["remote", "get-url", "origin"])).trim().replace(/\.git$/, "") || null,
       capacity: async () => {

@@ -108,6 +108,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   name: "Orchestrator",
   boardHidden: true,
   startDelaySeconds: 10,
+  learnFromChat: true,
   tourDone: false,
 });
 
@@ -185,6 +186,7 @@ export function normalizeOrchestratorSettings(raw) {
       typeof value.mascotColor === "string" && /^#[0-9a-f]{6}$/i.test(value.mascotColor) ? value.mascotColor.toLowerCase() : ORCHESTRATOR_DEFAULTS.mascotColor,
     name: oneLine(value.name, 40) ?? ORCHESTRATOR_DEFAULTS.name,
     boardHidden: value.boardHidden !== false,
+    learnFromChat: value.learnFromChat !== false,
     startDelaySeconds: oneOf(value.startDelaySeconds, START_DELAY_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
     tourDone: value.tourDone === true,
   };
@@ -309,6 +311,7 @@ export function normalizeMemoryNote(raw) {
     text: value,
     group: oneOf(raw.group, MEMORY_GROUPS, "other"),
     source: text(raw.source, 60) ?? "Milagre",
+    project: text(raw.project, 4096),
     enabled: raw.enabled !== false,
     createdAt: Number.isFinite(raw.createdAt) ? raw.createdAt : 0,
   };

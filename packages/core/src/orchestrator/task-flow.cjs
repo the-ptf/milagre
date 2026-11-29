@@ -91,7 +91,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       const notes = store
         .read()
         .memory.notes.filter((note) => note.enabled)
-        .map((note) => note.text);
+        .map((note) => (note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text));
       const history = store.read().messages.filter((message) => message.id !== messageId);
       const others = store.read().tasks.filter((entry) => entry.id !== taskId);
       const known = statuses ? await statuses(others) : new Map();

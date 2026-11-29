@@ -36,7 +36,7 @@ export function MemoryNotes({
                 key={note.id}
                 kind="checkbox"
                 title={note.text}
-                subtitle={note.source}
+                subtitle={note.project ? `${note.project.split("/").pop()} · ${note.source}` : note.source}
                 titleLines={3}
                 checked={note.enabled}
                 onPress={() => onChange(toggleNote(notes, note.id))}

@@ -187,6 +187,30 @@ test("a router that sees images gets the photos, and the message keeps them afte
   assert.match(requests[1].prompt, /You can't see them/);
 });
 
+test("the Orchestrator learns quietly from what the owner says, and not at all with learning off", async (t) => {
+  const asked = [];
+  const learnCall = () => async (request) => {
+    asked.push(request.prompt);
+    return JSON.stringify({ add: [{ text: "You want PR titles in Portuguese", group: "work", project: null }], update: [], forget: [] });
+  };
+  const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Noted." }, extraPorts: { learnCall } });
+  await orchestrator.send("from now on write PR titles in Portuguese");
+  await until(() => store.read().memory.notes.length === 1);
+  assert.match(asked[0], /from now on write PR titles in Portuguese/);
+  assert.equal(store.read().memory.notes[0].text, "You want PR titles in Portuguese");
+  assert.deepEqual(
+    store.read().messages.map((message) => message.role),
+    ["user", "bot"],
+    "nothing about the memory shows in the thread",
+  );
+
+  orchestrator.saveSettings({ learnFromChat: false });
+  await orchestrator.send("also use pnpm everywhere");
+  await until(() => store.read().messages.filter((message) => message.role === "bot").length === 2);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(asked.length, 1, "with learning off the model isn't asked");
+});
+
 test("a bad or excess image fails the send before a task is made", async (t) => {
   const { orchestrator, store } = setup(t);
   await assert.rejects(() => orchestrator.send("look", { images: [{ id: "a", name: "x.png", dataUrl: "data:text/plain;base64,aGk=" }] }), /PNG, JPEG/);

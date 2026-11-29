@@ -12,9 +12,10 @@ const {
   BOARD_COLUMNS,
 } = require("@milagre/shared/orchestrator");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
-const { createTaskFlow } = require("./task-flow.cjs");
+const { conversationLines, createTaskFlow } = require("./task-flow.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
+const { createLearning, LEARNED_SOURCE, memoryForTask } = require("./memory-learn.cjs");
 const { createPlacement } = require("./placement.cjs");
 const { checkedImages, keepMessageImages, savedImages } = require("./images.cjs");
 
@@ -64,7 +65,7 @@ async function readMemoryInto({ store, ports, settings, now }) {
     memory: {
       ...current.memory,
       sources: result.sources,
-      notes: [...current.memory.notes.filter((note) => note.source === "Milagre"), ...result.notes],
+      notes: [...current.memory.notes.filter((note) => note.source === "Milagre" || note.source === LEARNED_SOURCE), ...result.notes],
       importedAt: now(),
       updatedAt: now(),
     },
@@ -209,7 +210,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       ...(role.effort ? { effort: role.effort } : {}),
       permissionMode: task.permissionMode,
       body: task.prompt,
-      prompt: `${withRole(task.prompt, role)}\n\n<task_outcome>\n${taskOutcomePrompt(task.outcome)}\n</task_outcome>`,
+      prompt: `${withRole(task.prompt, role)}${memoryForTask(store.read().memory.notes, route.projectPath)}\n\n<task_outcome>\n${taskOutcomePrompt(task.outcome)}\n</task_outcome>`,
       images,
       files: [],
     });
@@ -252,6 +253,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     statuses: (tasks) => taskStatuses.forTasks(tasks),
   });
   const { say, announce, routeAndStart } = flow;
+  const learning = createLearning({ store, settings, call: (router) => ports.learnCall?.(router) ?? null, conversationLines, projectList, now });
 
   const limitWatch = createLimitWatch({
     store,
@@ -320,11 +322,11 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       const replyTo = quoted ? { id: quoted.id, text: quoted.text.slice(0, 200) } : null;
       const target = quoted?.taskId ? store.task(quoted.taskId) : null;
       if (target && !images.length && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
-        return flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo);
+        return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
       const taskId = addTask(words, taskPermissionMode(settings().permissionMode, options?.permissionMode), images, settings().outcome, words);
       const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo });
       if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
-      void routeAndStart(taskId, message?.id ?? null);
+      void learning.after(routeAndStart(taskId, message?.id ?? null), message);
       return store.task(taskId);
     },
     ...flow.actions,
@@ -363,15 +365,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       return store.read().memory;
     },
     whenImported: () => importing ?? Promise.resolve(),
-    saveMemoryNotes(notes) {
-      if (!Array.isArray(notes)) throw new Error("Memory notes must be a list");
-      store.update((current) => ({ ...current, memory: { ...current.memory, notes, updatedAt: now() } }));
-      return store.read().memory;
-    },
-    forgetMemory() {
-      store.update((current) => ({ ...current, memory: { notes: [], trust: {}, sources: [], importedAt: null, updatedAt: now() } }));
-      return store.read().memory;
-    },
+    ...learning.actions,
     messageTask: (taskId, text) => {
       if (typeof text !== "string" || !text.trim()) throw new Error("Type what to tell the task.");
       return messageTask(taskId, text.trim().slice(0, 20000));

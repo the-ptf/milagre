@@ -5758,6 +5758,10 @@
         "boardHidden": {
           "enum": [false, true]
         },
+        "learnFromChat": {
+          "enum": [false, true],
+          "description": "Learn lasting preferences and decisions from what the owner tells it, into its memory."
+        },
         "startDelaySeconds": {
           "type": "number",
           "description": "Seconds a briefed task waits, with Start now and Cancel, before it starts."
@@ -5947,6 +5951,17 @@
         "source": {
           "type": "string"
         },
+        "project": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "description": "The Project the note is about; null when it holds for all of the owner's work."
+        },
         "enabled": {
           "enum": [false, true]
         },
@@ -5954,7 +5969,7 @@
           "type": "number"
         }
       },
-      "required": ["id", "text", "group", "source", "enabled", "createdAt"],
+      "required": ["id", "text", "group", "source", "project", "enabled", "createdAt"],
       "additionalProperties": false
     },
     "T48": {
