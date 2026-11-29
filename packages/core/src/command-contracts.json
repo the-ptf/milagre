@@ -694,6 +694,46 @@
         }
       ]
     },
+    "orchestrator:task:answer": {
+      "parameters": [
+        {
+          "name": "taskId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "answer",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "orchestrator:task:start": {
+      "parameters": [
+        {
+          "name": "taskId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "orchestrator:task:cancel": {
+      "parameters": [
+        {
+          "name": "taskId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "orchestrator:memory:import": {
       "parameters": []
     },
@@ -5684,6 +5724,10 @@
         },
         "boardHidden": {
           "enum": [false, true]
+        },
+        "startDelaySeconds": {
+          "type": "number",
+          "description": "Seconds a briefed task waits, with Start now and Cancel, before it starts."
         },
         "tourDone": {
           "enum": [false, true]

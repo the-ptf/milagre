@@ -1,7 +1,15 @@
 const { z } = require("zod");
 
-function orchestratorMcpMethods({ send, read, saveSettings }) {
+function orchestratorMcpMethods({ send, read, saveSettings, answer }) {
   return {
+    async orchestratorConversation({ limit = 30 } = {}) {
+      const { settings, messages } = await read();
+      return settings.enabled ? messages.slice(-limit) : [];
+    },
+    orchestratorAnswer: ({ taskId, answer: text }, assertActive) => {
+      assertActive();
+      return answer(taskId, text);
+    },
     orchestratorSend: ({ prompt }, assertActive) => {
       assertActive();
       return send(prompt);
@@ -31,6 +39,19 @@ function orchestratorTools({ read, act, host, assertActive }) {
       "List the Orchestrator's tasks with each one's prompt, Project, role, model, account, computer, required outcome and routing state. Empty while the Orchestrator is off in Settings › Church.",
       {},
       () => host.orchestratorTasks(),
+    ),
+    read(
+      "orchestrator_conversation",
+      "Read the owner's conversation with the Orchestrator, newest last: their messages, its replies and briefs (summary, assumptions and the expanded prompt it gave the agent), and when tasks started, failed or were cancelled. Empty while the Orchestrator is off.",
+      { limit: z.number().int().min(1).max(150).optional() },
+      (args) => host.orchestratorConversation(args),
+    ),
+    act(
+      "orchestrator_answer",
+      "Answer the question the Orchestrator asked before starting a task (a task in state needs-answer, from orchestrator_tasks). The task then starts after the owner's wait-before-start window.",
+      "create",
+      { taskId: z.string().min(1), answer: z.string().min(1).max(2000) },
+      (args) => host.orchestratorAnswer(args, assertActive),
     ),
     act(
       "orchestrator_send",

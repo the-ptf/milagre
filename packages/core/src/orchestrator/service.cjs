@@ -12,7 +12,7 @@ const {
   BOARD_COLUMNS,
 } = require("@milagre/shared/orchestrator");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
-const { routeTask } = require("./router.cjs");
+const { createTaskFlow } = require("./task-flow.cjs");
 const { importMemory } = require("./memory-import.cjs");
 const { createPlacement } = require("./placement.cjs");
 const { checkedImages, savedImages } = require("./images.cjs");
@@ -141,10 +141,11 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
   }
 
-  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome) {
+  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null) {
     const task = {
       id: randomUUID(),
       prompt,
+      request,
       outcome: normalizeTaskOutcome(outcome),
       title: titleFromPrompt(prompt),
       state: "routing",
@@ -214,33 +215,18 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     return store.task(taskId);
   }
 
-  async function routeAndStart(taskId) {
-    const task = store.task(taskId);
-    if (!task) return null;
-    starting.add(taskId);
-    try {
-      const config = settings();
-      const projects = await projectList();
-      const notes = store
-        .read()
-        .memory.notes.filter((note) => note.enabled)
-        .map((note) => note.text);
-      const route = await routeTask({ prompt: task.prompt, projects, roles: config.roles, notes, call: ports.routerCall(config.router) });
-      if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
-        store.updateTask(taskId, () => ({ state: "needs-project", title: route.title, role: route.role, reason: { ...task.reason, project: route.reason } }));
-        return store.task(taskId);
-      }
-      const placed = { ...route, projectPath: route.projectPath ?? projects[0].path };
-      return (await placement.placeElsewhere(taskId, placed).catch(() => null)) ?? (await start(taskId, placed));
-    } catch (error) {
-      store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
-      return store.task(taskId);
-    } finally {
-      starting.delete(taskId);
-    }
-  }
-
   const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: (taskId, route) => start(taskId, route) });
+  const flow = createTaskFlow({
+    store,
+    ports,
+    settings,
+    now,
+    starting,
+    projectList,
+    start,
+    placeElsewhere: (taskId, route) => placement.placeElsewhere(taskId, route),
+  });
+  const { say, announce, routeAndStart } = flow;
 
   const limitWatch = createLimitWatch({
     store,
@@ -260,7 +246,12 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   function startInBackground(taskId, route) {
     store.updateTask(taskId, () => ({ state: "routing", error: null }));
-    void start(taskId, route).catch((error) => store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) })));
+    void start(taskId, route)
+      .then(announce)
+      .catch((error) => {
+        store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
+        announce(store.task(taskId));
+      });
     return store.task(taskId);
   }
 
@@ -299,16 +290,21 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       const images = checkedImages(options?.images);
       if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
       if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
-      const taskId = addTask(prompt.trim() || IMAGES_ONLY_PROMPT, taskPermissionMode(settings().permissionMode, options?.permissionMode), images);
-      void routeAndStart(taskId);
+      const words = prompt.trim() || IMAGES_ONLY_PROMPT;
+      const taskId = addTask(words, taskPermissionMode(settings().permissionMode, options?.permissionMode), images, settings().outcome, words);
+      const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true });
+      void routeAndStart(taskId, message?.id ?? null);
       return store.task(taskId);
     },
+    ...flow.actions,
     async pickProject(taskId, projectPath) {
       const task = store.task(taskId);
       if (!task || task.state === "started") return task;
       const projects = await projectList();
       if (!projects.some((project) => project.path === projectPath)) throw new Error("That Project isn't one the Orchestrator can use.");
       learn("project");
+      const name = projects.find((project) => project.path === projectPath)?.name ?? projectPath;
+      say({ role: "user", kind: "answer", taskId, text: name });
       return startInBackground(taskId, { projectPath, role: task.role, title: task.title, reason: "You picked it" });
     },
     ...taskActions({ store, ports, chatKeyOf, dropChat, forget: (taskId) => limitWatch.forget(taskId) }),

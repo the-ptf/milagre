@@ -182,6 +182,9 @@ function registerOrchestrator(
   commands.handle("orchestrator:task:delete", (_event, taskId) => orchestrator.remove(String(taskId)));
   commands.handle("orchestrator:task:reroute", (_event, taskId, change) => orchestrator.reroute(String(taskId), change ?? {}));
   commands.handle("orchestrator:task:dismiss", (_event, taskId) => orchestrator.dismiss(String(taskId)));
+  commands.handle("orchestrator:task:answer", (_event, taskId, answer) => orchestrator.answer(String(taskId), answer));
+  commands.handle("orchestrator:task:start", (_event, taskId) => orchestrator.startNow(String(taskId)));
+  commands.handle("orchestrator:task:cancel", (_event, taskId) => orchestrator.cancel(String(taskId)));
   commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
   commands.handle("orchestrator:capacity", () => orchestrator.capacity());
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));

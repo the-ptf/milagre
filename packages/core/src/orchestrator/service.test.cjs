@@ -419,3 +419,94 @@ test("agents can set the outcome through the same settings dispatcher", async (t
   await assert.rejects(() => tool.run({ outcome: "merged" }), /changed or revoked/);
   assert.equal(orchestrator.snapshot().settings.outcome, "reply");
 });
+
+const BRIEFED = {
+  intent: "task",
+  project: "/p/rdfood",
+  role: "build",
+  title: "Dark mode switch in Settings",
+  reason: "Mentions bankline settings",
+  confidence: 0.9,
+  reply: "On it. That's the Settings screen in rdfood.",
+  summary: "Add a theme option to Settings.",
+  assumptions: ["The Expo app", "Colors from theme/colors.ts"],
+  prompt: "In rdfood, add a theme setting to SettingsScreen.tsx. Done when a PR shows light and dark.",
+  question: null,
+};
+
+const messagesOf = (store) => store.read().messages.map(({ role, kind, text, pending }) => ({ role, kind, text, pending }));
+
+test("a question for the Orchestrator gets its reply in the conversation and starts no task", async (t) => {
+  const { orchestrator, store, calls } = setup(t, {
+    reply: { ...BRIEFED, intent: "chat", reply: "Two tasks are running.", project: null, prompt: null, summary: null },
+  });
+  const task = await orchestrator.send("what's running?");
+  await until(() => store.read().messages.length === 2);
+  assert.deepEqual(messagesOf(store), [
+    { role: "user", kind: "text", text: "what's running?", pending: false },
+    { role: "bot", kind: "text", text: "Two tasks are running.", pending: false },
+  ]);
+  assert.equal(store.task(task.id), null);
+  assert.equal(store.read().messages[0].taskId, null);
+  assert.equal(calls.emptyChats.length, 0);
+});
+
+test("a briefed task waits the owner's window with the expanded prompt, and Start now starts it", async (t) => {
+  const { orchestrator, store, calls } = setup(t, { reply: BRIEFED });
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "waiting");
+  const waiting = store.task(task.id);
+  assert.equal(waiting.startAt, 1000 + 10_000);
+  assert.equal(waiting.request, "dark mode on bankline settings");
+  assert.equal(waiting.prompt, BRIEFED.prompt);
+  const brief = store.read().messages.find((message) => message.kind === "brief");
+  assert.equal(brief.text, BRIEFED.reply);
+  assert.deepEqual(brief.brief.assumptions, BRIEFED.assumptions);
+  assert.equal(calls.sent.length, 0, "nothing starts inside the window");
+  await orchestrator.startNow(task.id);
+  assert.equal(store.task(task.id).state, "started");
+  assert.equal(calls.sent[0].body, BRIEFED.prompt);
+  assert.equal(store.read().messages.at(-1).kind, "started");
+});
+
+test("a task the Orchestrator asked about waits for the answer, which joins its prompt", async (t) => {
+  const question = {
+    text: "Should it follow the phone's setting?",
+    options: [
+      { label: "System, Light and Dark", description: "Follows the phone" },
+      { label: "Only Light and Dark", description: "Simpler" },
+    ],
+  };
+  const { orchestrator, store } = setup(t, { reply: { ...BRIEFED, question } });
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "needs-answer");
+  assert.deepEqual(store.task(task.id).question, question);
+  await orchestrator.answer(task.id, "Only Light and Dark");
+  const answered = store.task(task.id);
+  assert.equal(answered.state, "waiting");
+  assert.equal(answered.question, null);
+  assert.match(answered.prompt, /Should it follow the phone's setting\? Only Light and Dark$/);
+  assert.deepEqual(messagesOf(store).at(-1), { role: "user", kind: "answer", text: "Only Light and Dark", pending: false });
+});
+
+test("cancelling a waiting task drops it and says so in the conversation", async (t) => {
+  const { orchestrator, store, calls } = setup(t, { reply: BRIEFED });
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "waiting");
+  await orchestrator.cancel(task.id);
+  assert.equal(store.task(task.id), null);
+  assert.deepEqual(messagesOf(store).at(-1), { role: "event", kind: "cancelled", text: "Cancelled Dark mode switch in Settings", pending: false });
+  await orchestrator.startNow(task.id);
+  assert.equal(calls.sent.length, 0);
+});
+
+test("without a router model a task still starts at once and the conversation says what happened", async (t) => {
+  const { orchestrator, store } = setup(t);
+  const task = await orchestrator.send("rdfood: the order list paginates twice");
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "started");
+  assert.deepEqual(
+    messagesOf(store).map(({ role, kind }) => `${role}:${kind}`),
+    ["user:text", "bot:text", "event:started"],
+  );
+});
