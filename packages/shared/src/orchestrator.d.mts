@@ -169,6 +169,7 @@ export const ORCHESTRATOR_MASCOT: {
   readonly eyes: { readonly x: number; readonly y: number; readonly spacing: number; readonly scale: number };
 };
 export const MASCOT_COLORS: readonly string[];
+export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];

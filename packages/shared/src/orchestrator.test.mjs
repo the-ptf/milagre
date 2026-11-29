@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   ORCHESTRATOR_DEFAULTS,
+  MASCOT_COLORS,
+  inkOnMascot,
   autopilotDecision,
   autopilotPending,
   foldOrchestratorAnswers,
@@ -354,4 +356,9 @@ test("a task keeps the owner's own words, its question and when it starts", () =
     ],
   });
   assert.equal(normalizeOrchestratorTask({ id: "t2", prompt: "x", question: { text: "Only one?", options: [{ label: "Yes" }] } }).question, null);
+});
+
+test("an icon on the mascot's colour stays visible on white and on every darker colour", () => {
+  assert.equal(inkOnMascot("#ffffff"), "#111418");
+  for (const color of MASCOT_COLORS.filter((value) => value !== "#ffffff")) assert.equal(inkOnMascot(color), "#ffffff");
 });

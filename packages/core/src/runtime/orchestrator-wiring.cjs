@@ -103,10 +103,16 @@ function registerOrchestrator(
     ports: {
       images,
       messageImages,
-      taskStatus: (task) => {
+      taskStatus: (task, pullRequests) => {
         const key = chatKey(task.projectPath, task.sessionId);
-        return chatStatus(states.states.get(task.projectPath)?.sessions?.[task.sessionId], chats.runs?.[key], chats.busyChats?.().has(key) ?? false);
+        return chatStatus(
+          states.states.get(task.projectPath)?.sessions?.[task.sessionId],
+          chats.runs?.[key],
+          chats.busyChats?.().has(key) ?? false,
+          pullRequests,
+        );
       },
+      pullRequests: async () => (await commands.get("pull-requests:list")({}, { state: "all" }))?.items ?? [],
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
       accountUsage: async () => {
