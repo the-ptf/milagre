@@ -137,3 +137,17 @@ test("parseDotenv drops quotes before a trailing comment and reads escaped backs
     { name: "F", value: "a # b" },
   ]);
 });
+
+test("redaction masks a value base64-encoded inside a larger string at every alignment", () => {
+  const redact = secretRedactor([{ name: "TOK", kind: "text", value: "abcd1234efgh" }]);
+  for (const prefix of ["", "u:", "us:", "user:", "x"]) {
+    for (const suffix of ["", "!", "!!", "!!!"]) {
+      const encoded = Buffer.from(`${prefix}abcd1234efgh${suffix}`).toString("base64");
+      const url = encoded.replaceAll("+", "-").replaceAll("/", "_");
+      for (const form of [encoded, url]) {
+        const out = redact(`Authorization: Basic ${form}`);
+        assert.ok(out.includes("[secret TOK]"), `${prefix}|${suffix} -> ${out}`);
+      }
+    }
+  }
+});

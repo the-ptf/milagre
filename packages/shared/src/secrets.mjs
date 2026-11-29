@@ -114,6 +114,14 @@ function needles(secret) {
   const encoded = base64(value).replace(/=+$/, "");
   add(encoded);
   add(encoded.replaceAll("+", "-").replaceAll("/", "_"));
+  const size = new TextEncoder().encode(value).length;
+  for (let shift = 0; shift < 3; shift += 1) {
+    let inner = base64(String.fromCharCode(0).repeat(shift) + value).replace(/=+$/, "");
+    inner = inner.slice(shift === 0 ? 0 : shift + 1);
+    if ((shift + size) % 3 !== 0) inner = inner.slice(0, -1);
+    add(inner);
+    add(inner.replaceAll("+", "-").replaceAll("/", "_"));
+  }
   add(encodeURIComponent(value));
   add(JSON.stringify(value).slice(1, -1));
   add([...new TextEncoder().encode(value)].map((byte) => byte.toString(16).padStart(2, "0")).join(""));
