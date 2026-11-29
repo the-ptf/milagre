@@ -14,7 +14,7 @@ const { inspectGrokAccount } = require("./grok-account.cjs");
 const { piEnvironment, piReady } = require("./agents/pi-profile.cjs");
 const { grokEnvironment, prepareGrokProfile } = require("./agents/grok-profile.cjs");
 const { PI_SIGNED_OUT_MESSAGE } = require("./agents/events.cjs");
-const { PROVIDERS, currentProvider, providerName, withCurrentProviders } = require("@milagre/shared/providers");
+const { PROVIDERS, currentProvider, withCurrentProviders } = require("@milagre/shared/providers");
 
 const { scopeKey, scopeFromKey } = require("@milagre/shared/chat-scopes");
 const validScope = (key) => {
@@ -72,8 +72,12 @@ function piProfile(root) {
 const grokProfiles = new Map();
 function grokProfile(root, env) {
   if (!grokProfiles.has(root)) {
-    preparePrivateDirectory(root);
-    grokProfiles.set(root, prepareGrokProfile(path.join(root, GROK_PROFILE), { env }));
+    try {
+      preparePrivateDirectory(root);
+      grokProfiles.set(root, prepareGrokProfile(path.join(root, GROK_PROFILE), { env }));
+    } catch (error) {
+      throw Object.assign(new Error(`Milagre couldn't set up Grok's profile: ${error.message}`), { profileSetup: true });
+    }
   }
   return grokProfiles.get(root);
 }
@@ -91,7 +95,7 @@ async function inspectWithProfile(provider, command, profileEnvironment, inspect
   try {
     env = profileEnvironment();
   } catch (error) {
-    return { state: "error", message: `Milagre couldn't set up ${providerName(provider)}'s profile: ${error.message}` };
+    return { state: "error", message: error.message };
   }
   return inspect(provider, { command, env });
 }

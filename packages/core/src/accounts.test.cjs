@@ -335,7 +335,7 @@ test("Grok runs from Milagre's own profile, linked to the user's sign-in", async
   assert.equal(fs.existsSync(path.join(root, "grok", "hooks", "milagre.json")), true);
 });
 
-test("a Grok profile Milagre can't make leaves only Grok unavailable", async (t) => {
+test("a Grok profile Milagre can't make leaves only Grok unavailable, in Accounts and for a Chat", async (t) => {
   const f = fixture(t);
   const root = path.join(f.root, "profile", "accounts");
   fs.mkdirSync(root, { recursive: true });
@@ -345,6 +345,13 @@ test("a Grok profile Milagre can't make leaves only Grok unavailable", async (t)
   assert.equal(grok.state, "error");
   assert.match(grok.message, /couldn't set up Grok's profile/);
   assert.equal(group(snapshot, "codex").accounts[0].state, "ready");
+  const { createAccountRouting } = require("./account-routing.cjs");
+  const routed = await createAccountRouting({ accounts: f.accounts, cli: async (p) => ({ command: `/cli/${p}` }), clientVersion: "test" }).forAccount(
+    "grok",
+    "default",
+  );
+  assert.equal(routed.problem, grok.message, "a Grok Chat can't start, and says why");
+  assert.equal(routed.env, undefined);
 });
 
 test("an added Claude account picks up the connected account's MCP servers when its environment is built", async (t) => {
