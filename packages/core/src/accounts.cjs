@@ -14,7 +14,7 @@ const { inspectGrokAccount } = require("./grok-account.cjs");
 const { piEnvironment, piReady } = require("./agents/pi-profile.cjs");
 const { grokEnvironment, prepareGrokProfile } = require("./agents/grok-profile.cjs");
 const { PI_SIGNED_OUT_MESSAGE } = require("./agents/events.cjs");
-const { PROVIDERS, currentProvider, withCurrentProviders } = require("@milagre/shared/providers");
+const { PROVIDERS, currentProvider, providerName, withCurrentProviders } = require("@milagre/shared/providers");
 
 const { scopeKey, scopeFromKey } = require("@milagre/shared/chat-scopes");
 const validScope = (key) => {
@@ -83,6 +83,17 @@ function defaultEnvironment(provider, env, root) {
   if (provider === "pi") return piEnvironment(env, piProfile(root));
   if (provider === "grok") return grokEnvironment(env, grokProfile(root, env));
   return { ...env };
+}
+
+// A profile Milagre can't make (a symlink Windows refuses without Developer Mode) leaves only that provider unavailable.
+async function inspectWithProfile(provider, command, profileEnvironment, inspect) {
+  let env;
+  try {
+    env = profileEnvironment();
+  } catch (error) {
+    return { state: "error", message: `Milagre couldn't set up ${providerName(provider)}'s profile: ${error.message}` };
+  }
+  return inspect(provider, { command, env });
 }
 
 async function inspectAccount(provider, { command, env }) {
@@ -301,12 +312,11 @@ function createAccounts({
     };
   }
   async function check(provider, id, current = () => true) {
-    const scopedEnv = environment(provider, id);
     const status = await cli(provider);
     const identity =
       status.problem || !status.command
         ? { state: "error", message: status.problem || "Install the provider CLI on your computer." }
-        : await inspect(provider, { command: status.command, env: scopedEnv });
+        : await inspectWithProfile(provider, status.command, () => environment(provider, id), inspect);
     if (current()) identities.set(key(provider, id), identity);
     return identity;
   }

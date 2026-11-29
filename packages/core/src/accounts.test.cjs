@@ -335,6 +335,18 @@ test("Grok runs from Milagre's own profile, linked to the user's sign-in", async
   assert.equal(fs.existsSync(path.join(root, "grok", "hooks", "milagre.json")), true);
 });
 
+test("a Grok profile Milagre can't make leaves only Grok unavailable", async (t) => {
+  const f = fixture(t);
+  const root = path.join(f.root, "profile", "accounts");
+  fs.mkdirSync(root, { recursive: true });
+  fs.writeFileSync(path.join(root, "grok"), "not a folder");
+  const snapshot = await f.accounts.list(true);
+  const [grok] = group(snapshot, "grok").accounts;
+  assert.equal(grok.state, "error");
+  assert.match(grok.message, /couldn't set up Grok's profile/);
+  assert.equal(group(snapshot, "codex").accounts[0].state, "ready");
+});
+
 test("an added Claude account picks up the connected account's MCP servers when its environment is built", async (t) => {
   const f = fixture(t);
   await f.accounts.list();
