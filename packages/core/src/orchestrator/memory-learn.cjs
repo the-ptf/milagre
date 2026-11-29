@@ -64,8 +64,12 @@ function describe({ message, conversation, notes, projects = [] }) {
 }
 
 const wordsOf = (value) => new Set(value.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []);
-/** An edit that only drops or reorders words of the note says nothing new, so it isn't one. */
-const addsSomething = (before, after) => [...wordsOf(after)].some((word) => !wordsOf(before).has(word));
+/** An edit that only reorders or recases the note says nothing new, so it isn't one; adding or dropping a word (a "never") is. */
+const changesMeaning = (before, after) => {
+  const was = wordsOf(before);
+  const now = wordsOf(after);
+  return [...now].some((word) => !was.has(word)) || [...was].some((word) => !now.has(word));
+};
 
 const clean = (value) => (typeof value === "string" && value.trim() ? value.trim().replace(/\s+/g, " ").slice(0, 300) : null);
 
@@ -89,7 +93,7 @@ function changesOf(parsed, notes, projects = []) {
     .slice(0, CHANGES_MAX);
   const update = (Array.isArray(parsed?.update) ? parsed.update : [])
     .map((entry) => ({ id: String(entry?.id ?? ""), text: clean(entry?.text) }))
-    .filter((entry) => entry.text && known.has(entry.id) && addsSomething(known.get(entry.id).text, entry.text))
+    .filter((entry) => entry.text && known.has(entry.id) && changesMeaning(known.get(entry.id).text, entry.text))
     .slice(0, CHANGES_MAX);
   const forget = (Array.isArray(parsed?.forget) ? parsed.forget : [])
     .map(String)
