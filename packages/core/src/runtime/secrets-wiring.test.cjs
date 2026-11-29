@@ -248,3 +248,20 @@ test("a still-valid one-off secret stays redacted after the host restarts", asyn
   assert.equal(fs.readFileSync(file, "utf8"), value);
   assert.equal(restarted.redact({ text: `Bearer ${value}` }).text.includes(value), false);
 });
+
+test("secrets:import leaves a saved secret of the same name untouched and reports it skipped", async (t) => {
+  const { call, dataDir } = fixture(t);
+  await call("secrets:set", { name: "DEPLOY_TOKEN", value: "original-value-123", projects: [ORIGIN], askEachUse: true, note: "Deploys" });
+  const envFile = path.join(dataDir, "deploy.env");
+  fs.writeFileSync(envFile, "DEPLOY_TOKEN=replacement-value-456\nNEW_TOKEN=brand-new-value-789\n");
+  const result = await call("secrets:import", { file: envFile, projects: "all" });
+  assert.deepEqual(result.imported, ["NEW_TOKEN"]);
+  assert.deepEqual(
+    result.skipped.map((entry) => entry.name),
+    ["DEPLOY_TOKEN"],
+  );
+  const saved = (await call("secrets:list")).find((secret) => secret.name === "DEPLOY_TOKEN");
+  assert.equal(saved.askEachUse, true);
+  assert.equal(saved.note, "Deploys");
+  assert.deepEqual(saved.projects, [ORIGIN]);
+});
