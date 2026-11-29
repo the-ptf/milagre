@@ -7,6 +7,7 @@ const { createLoginCapture, handleLoginCapture, askFrames } = require("./browser
 const { FILL } = require("@milagre/core/browser-login-fill");
 
 const MAIN = { top: true };
+const PASSWORD_FILL = { functionDeclaration: FILL, arguments: [{ value: "https://github.com" }, { value: "password" }, { value: "x" }] };
 
 function fixture(t, { exists = false, ask, now } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-save-login-"));
@@ -163,7 +164,7 @@ test("while a password the person typed is on a page, agents can't run code ther
   assert.match(String(capture.command(7, "Page.navigate", { url: "javascript:alert(1)" })), /password you typed/);
   for (const method of ["Input.dispatchMouseEvent", "DOM.getBoxModel", "Runtime.enable"]) assert.equal(capture.command(7, method, {}), null, method);
   assert.equal(capture.command(7, "Page.navigate", { url: "https://github.com/" }), null);
-  assert.equal(capture.command(7, "Runtime.callFunctionOn", { functionDeclaration: FILL }), null, "a saved login's fill still runs");
+  assert.equal(capture.command(7, "Runtime.callFunctionOn", PASSWORD_FILL), null, "a saved login's fill still runs");
 
   assert.equal(capture.event(7, "DOM.setChildNodes", { nodes: [] }), null, "the DOM can hold the password in a value attribute");
   const sent = capture.event(7, "Network.requestWillBeSent", {
@@ -187,7 +188,7 @@ test("while a password the person typed is on a page, agents can't run code ther
 
 test("a saved login's fill counts as a password on the page, and typing where an agent ran code warns the person", (t) => {
   const { capture, page, sent } = fixture(t);
-  capture.command(7, "Runtime.callFunctionOn", { functionDeclaration: FILL });
+  capture.command(7, "Runtime.callFunctionOn", PASSWORD_FILL);
   assert.match(String(capture.command(7, "Runtime.evaluate", {})), /password you typed/);
   capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
   assert.deepEqual(sent, [], "Milagre's own fill isn't an agent's code");
@@ -346,6 +347,7 @@ test("while the password shows, accessibility updates stop, and a screenshot tha
   let answer = false;
   const { capture, page } = fixture(t, { ask: async () => answer });
   capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  capture.shown(/** @type {any} */ (page()), "top", false);
   assert.equal(capture.after(7, "Runtime.enable"), null);
   assert.equal(await capture.after(7, "Page.captureScreenshot"), null);
   answer = true;
@@ -390,7 +392,7 @@ test("a screenshot is dropped if the password showed at any point while it was t
 test("a password on the page that no frame reports, or whose frames went quiet, counts as showing", async (t) => {
   let clock = 1000;
   const { capture, page } = fixture(t, { ask: async () => false, now: () => clock });
-  capture.command(7, "Runtime.callFunctionOn", { functionDeclaration: FILL });
+  capture.command(7, "Runtime.callFunctionOn", PASSWORD_FILL);
   assert.match(String(await capture.command(7, "Page.captureScreenshot", {})), /shows as text/, "a fill no frame reported");
   capture.typed(/** @type {any} */ (page()), "top", { trusted: false });
   capture.shown(/** @type {any} */ (page()), "top", false);
@@ -403,7 +405,7 @@ test("a password on the page that no frame reports, or whose frames went quiet, 
 test("request bodies: a fill hides the second before it too, a crowded second closes them all, and a body read under way is checked again", (t) => {
   const fill = fixture(t);
   fill.capture.event(7, "Network.requestWillBeSent", { requestId: "before-fill", request: {} });
-  fill.capture.command(7, "Runtime.callFunctionOn", { functionDeclaration: FILL });
+  fill.capture.command(7, "Runtime.callFunctionOn", PASSWORD_FILL);
   fill.capture.loaded(7);
   assert.match(String(fill.capture.command(7, "Network.getRequestPostData", { requestId: "before-fill" })), /isn't shown/);
 
@@ -424,4 +426,44 @@ test("changing a request's headers before a password is typed counts as an agent
   capture.command(7, "Fetch.continueRequest", { requestId: "a", headers: [{ name: "Accept", value: "text/javascript" }] });
   capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
   assert.deepEqual(sent, [["browser-panel:password-warning", { from: 7, standing: false }]]);
+});
+
+test("filling the saved username leaves the page open for filling the password; only the password fill starts the guard", (t) => {
+  const { capture } = fixture(t);
+  capture.command(7, "Runtime.callFunctionOn", {
+    functionDeclaration: FILL,
+    arguments: [{ value: "https://github.com" }, { value: "username" }, { value: "octo" }],
+  });
+  assert.equal(capture.command(7, "Runtime.evaluate", {}), null);
+  capture.command(7, "Runtime.callFunctionOn", PASSWORD_FILL);
+  assert.equal(capture.command(7, "DOM.resolveNode", { backendNodeId: 4 }), null, "a later fill finds its field");
+  assert.equal(capture.command(7, "Runtime.callFunctionOn", PASSWORD_FILL), null);
+  assert.match(String(capture.command(7, "Runtime.evaluate", {})), /password you typed/);
+});
+
+test("one frame's reports don't vouch for another that went quiet", (t) => {
+  let clock = 0;
+  const { capture, page } = fixture(t, { now: () => clock });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  capture.typed(/** @type {any} */ (page()), "frame-2", { trusted: true });
+  capture.shown(/** @type {any} */ (page()), "top", false);
+  capture.shown(/** @type {any} */ (page()), "frame-2", false);
+  assert.equal(capture.event(7, "Page.screencastFrame", { data: "pixels" }).data, "pixels");
+  clock = 1000;
+  capture.shown(/** @type {any} */ (page()), "top", false);
+  clock = 2000;
+  assert.notEqual(capture.event(7, "Page.screencastFrame", { data: "pixels" }).data, "pixels");
+});
+
+test("a recording running when a password comes onto the page sends nothing more and keeps its stream closed", (t) => {
+  const { capture, page } = fixture(t);
+  assert.equal(capture.command(7, "Tracing.start", {}), null);
+  capture.event(7, "Tracing.dataCollected", { value: [1] });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  assert.equal(capture.event(7, "Tracing.dataCollected", { value: [2] }), null);
+  assert.match(String(capture.command(7, "Tracing.start", {})), /password you typed/, "no new recording");
+  capture.event(7, "Tracing.tracingComplete", { stream: "s1" });
+  capture.loaded(7);
+  assert.match(String(capture.command(7, "IO.read", { handle: "s1" })), /recording ran while a password/);
+  assert.equal(capture.command(7, "IO.read", { handle: "other" }), null);
 });

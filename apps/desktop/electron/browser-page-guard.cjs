@@ -11,7 +11,7 @@ const STANDING_WRITES = /^(Page\.addScriptToEvaluateOn\w+|Runtime\.addBinding)$/
  * debug it, dump its memory, or read the DOM, which can hold the password in a `value` attribute (React keeps it there).
  */
 const TYPED_REFUSED =
-  /^(Runtime\.(?!(enable|disable|runIfWaitingForDebugger|releaseObject|releaseObjectGroup|discardConsoleEntries)$)|Debugger\.(?!(disable|resume)$)|DOMDebugger\.|HeapProfiler\.|DOM\.(?!(enable|disable|getBoxModel|getContentQuads|scrollIntoViewIfNeeded|focus|setFileInputFiles)$)|CSS\.(set\w+|add\w+|createStyleSheet)$|Page\.(addScriptToEvaluateOn\w+|setDocumentContent|captureSnapshot)$|Fetch\.(fulfillRequest|continueResponse|getResponseBody|takeResponseBodyAsStream)$|Network\.(continueInterceptedRequest|setRequestInterception|getResponseBodyForInterception|takeResponseBodyForInterceptionAsStream)$)/;
+  /^(Runtime\.(?!(enable|disable|runIfWaitingForDebugger|releaseObject|releaseObjectGroup|discardConsoleEntries)$)|Debugger\.(?!(disable|resume)$)|DOMDebugger\.|HeapProfiler\.|DOM\.(?!(enable|disable|getBoxModel|getContentQuads|scrollIntoViewIfNeeded|focus|setFileInputFiles|resolveNode)$)|CSS\.(set\w+|add\w+|createStyleSheet)$|Page\.(addScriptToEvaluateOn\w+|setDocumentContent|captureSnapshot)$|Tracing\.start$|Fetch\.(fulfillRequest|continueResponse|getResponseBody|takeResponseBodyAsStream)$|Network\.(continueInterceptedRequest|setRequestInterception|getResponseBodyForInterception|takeResponseBodyForInterceptionAsStream)$)/;
 /** What shows the page as it looks: refused while a password on it shows as text. */
 const VISUAL =
   /^(Page\.(captureScreenshot|startScreencast|printToPDF)$|Accessibility\.|LayerTree\.(makeSnapshot|loadSnapshot|replaySnapshot|snapshotCommandLog|profileSnapshot)$|Tracing\.start$)/;
@@ -20,6 +20,7 @@ const SNAPSHOTS = /^DOMSnapshot\./;
 
 const TYPED =
   "A password you typed, or one Milagre filled, is on this page, so agents can't run scripts on it or read its fields until it loads another page. Use browser_snapshot, or navigate first.";
+const TRACED = "That recording ran while a password was on the page, so its data isn't shown.";
 const SNAPSHOT = "DOM snapshots include what's typed in password fields, so the Browser panel doesn't take them. Use browser_snapshot.";
 const POSTED = "That request was sent while a password was on the page, so its body isn't shown.";
 const SHOWN =
@@ -47,13 +48,18 @@ const altered = (method, params) =>
  * changes the page, `code` that it can leave code running there, `standing` that it runs on later documents too,
  * `fill` that it's Milagre's own saved-login fill, `visual` that it shows the page as it looks while a password is on it.
  * @param {string} method @param {unknown} params
- * @param {{ typed: boolean; redacted: Set<string>; bodiesClosed: boolean }} page
+ * @param {{ typed: boolean; redacted: Set<string>; bodiesClosed: boolean; closedStreams: Set<string> }} page
  */
 function classify(method, params, page) {
   if (SNAPSHOTS.test(method)) return { refused: SNAPSHOT };
   if (method === "Network.getRequestPostData" && (page.typed || page.bodiesClosed || page.redacted.has(String(/** @type {any} */ (params)?.requestId))))
     return { refused: POSTED };
-  if (filling(method, params)) return { write: true, fill: true };
+  if (filling(method, params)) return { write: true, fill: /** @type {any} */ (params)?.arguments?.[1]?.value === "password" ? "password" : "username" };
+  if (
+    (method === "IO.read" || method === "IO.resolveBlob") &&
+    page.closedStreams.has(String(/** @type {any} */ (params)?.handle ?? /** @type {any} */ (params)?.objectId))
+  )
+    return { refused: TRACED };
   const standing = STANDING_WRITES.test(method);
   const runs = scriptUrl(params) && method === "Page.navigate";
   if (page.typed && (TYPED_REFUSED.test(method) || runs || altered(method, params))) return { refused: TYPED };
@@ -74,9 +80,16 @@ const withoutBody = (request) => {
  * password there on every keystroke), and while a password is on the page neither do DOM changes or a request's body,
  * nor a screencast frame while it shows as text (a gray frame takes its place, so the viewer still acknowledges it).
  * @param {string} method @param {any} params
- * @param {{ typed: boolean; exposed: boolean; redacted: Set<string>; bodiesClosed: boolean; recent: [string, number][]; recentFullAt: number }} page
+ * A recording that was running when a password came onto the page sends nothing until it ends, and its stream stays closed.
+ * @param {{ typed: boolean; exposed: boolean; redacted: Set<string>; bodiesClosed: boolean; recent: [string, number][]; recentFullAt: number; traceTainted: boolean; tracing: boolean; closedStreams: Set<string> }} page
  */
 function screen(method, params, page) {
+  if (method === "Tracing.dataCollected" && page.traceTainted) return null;
+  if (method === "Tracing.tracingComplete") {
+    if (page.traceTainted && params?.stream) page.closedStreams.add(String(params.stream));
+    page.tracing = false;
+    page.traceTainted = false;
+  }
   if (method === "DOM.attributeModified" && params?.name === "value") return null;
   if (method === "Network.requestWillBeSent" && params?.requestId) {
     const now = Date.now();

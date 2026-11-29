@@ -8,6 +8,9 @@
 const { ipcRenderer } = require("electron");
 
 const USERNAME_TYPES = new Set(["text", "email", "tel", ""]);
+const SUBMITTERS = "button:not([type]), button[type=submit], input[type=submit], input[type=image]";
+/** A control that submits its form natively; such a form's sign-in is offered from its submit event, not a click. @param {Element} element */
+const submits = (element) => element.matches(SUBMITTERS);
 let last = "";
 
 /** @param {Element | null} element */
@@ -160,7 +163,10 @@ document.addEventListener(
   "click",
   (event) => {
     const target = event.target instanceof Element ? event.target.closest("button, input[type=submit], input[type=image], [role=button]") : null;
-    if (target) offer(event, target.closest("form") ?? document);
+    if (!target) return;
+    const form = target.closest("form");
+    if (form && !submits(target) && Element.prototype.querySelector.call(form, SUBMITTERS)) return;
+    offer(event, form ?? document);
   },
   true,
 );

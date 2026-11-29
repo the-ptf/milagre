@@ -88,13 +88,20 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
         shownIn: new Set(),
         doc: 0,
         reveals: 0,
-        reportedAt: 0,
+        reports: new Map(),
+        tracing: false,
+        traceTainted: false,
+        closedStreams: new Set(),
         typedDocs: new Set(),
         get shown() {
           return this.shownIn.size > 0;
         },
         get exposed() {
-          return this.shown || (this.typed && (this.frames.size === 0 || now() - this.reportedAt > STALE_MS));
+          if (this.shown) return true;
+          if (!this.typed) return false;
+          if (this.frames.size === 0) return true;
+          for (const frame of this.frames) if (now() - (this.reports.get(frame) ?? -Infinity) > STALE_MS) return true;
+          return false;
         },
         redacted: new Set(),
         recent: [],
@@ -122,6 +129,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
   const agentFree = (state) => !state.touched && !state.standing;
   const protect = (state) => {
     if (!state.typed) hideRecent(state, now());
+    if (state.tracing) state.traceTainted = true;
     state.typed = true;
     state.typedDocs.add(state.doc);
     if (state.typedDocs.size > 20) state.typedDocs.delete(state.typedDocs.values().next().value);
@@ -150,7 +158,8 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       if (visual) return exposure(contentsId, state);
       if (standing) state.standing = true;
       if (code) state.code = true;
-      if (fill) protect(state);
+      if (fill === "password") protect(state);
+      if (method === "Tracing.start") state.tracing = true;
       if (write) {
         state.touched = true;
         state.generation++;
@@ -181,8 +190,9 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       if (!VISUAL.test(method)) return null;
       const from = started ?? { doc: state.doc, reveals: state.reveals };
       if (!state.typedDocs.has(from.doc) && !state.typed) return null;
-      if (from.doc !== state.doc || state.reveals !== from.reveals) return SHOWN;
-      return exposure(contentsId, state);
+      const moved = () => from.doc !== state.doc || state.reveals !== from.reveals;
+      if (moved()) return SHOWN;
+      return exposure(contentsId, state).then((verdict) => verdict ?? (moved() || state.exposed ? SHOWN : null));
     },
     /** A CDP event from a panel page, as an agent may see it, or null. @param {number} contentsId @param {string} method @param {unknown} params */
     event(contentsId, method, params) {
@@ -198,6 +208,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       state.doc++;
       state.frames.clear();
       state.shownIn.clear();
+      state.reports.clear();
     },
     /** The page closed. @param {number} contentsId */
     gone(contentsId) {
@@ -219,7 +230,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
     shown(sender, frame, shown) {
       if (!isGuest(sender)) return;
       const state = page(sender.id);
-      state.reportedAt = now();
+      state.reports.set(frame, now());
       if (shown) {
         if (!state.shownIn.size) state.reveals++;
         state.shownIn.add(frame);
