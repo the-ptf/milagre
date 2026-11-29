@@ -326,6 +326,15 @@ test("accounts saved while Pi was the Ollama provider load under Pi, and its pro
   assert.equal(fs.existsSync(path.join(root, "ollama-pi")), false);
 });
 
+test("Grok runs from Milagre's own profile, linked to the user's sign-in", async (t) => {
+  const f = fixture(t);
+  const root = path.join(f.root, "profile", "accounts");
+  const env = f.accounts.environment("grok", "default");
+  assert.equal(env.GROK_HOME, path.join(root, "grok"));
+  assert.equal(fs.lstatSync(path.join(root, "grok", "auth.json")).isSymbolicLink(), true);
+  assert.equal(fs.existsSync(path.join(root, "grok", "hooks", "milagre.json")), true);
+});
+
 test("an added Claude account picks up the connected account's MCP servers when its environment is built", async (t) => {
   const f = fixture(t);
   await f.accounts.list();

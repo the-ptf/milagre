@@ -19,7 +19,16 @@ const {
   stopReasonEvent,
 } = require("./acp-events.cjs");
 const { sessionInstructions, RESUME_FAILED_MESSAGE, crashMessage, failedWith, loginMessage, missingCliMessage, usageLimit } = require("./events.cjs");
-const { PendingPermissions, WorkspaceAccess, capText, insideWorkspace, isAcpPlanToolPermission, unwrapShell, writesRemote } = require("./permissions.cjs");
+const {
+  PendingPermissions,
+  WorkspaceAccess,
+  capText,
+  insideWorkspace,
+  isAcpPlanToolPermission,
+  isUngatedMilagreTool,
+  unwrapShell,
+  writesRemote,
+} = require("./permissions.cjs");
 const { PendingQuestions } = require("./questions.cjs");
 const { babysitDenial } = require("../babysit-guard.cjs");
 const { acpCall, turnGuards } = require("../escalation-guard.cjs");
@@ -224,11 +233,6 @@ class AcpSession {
     const turnId = randomUUID();
     Object.assign(this.state, { turnId, hasText: false, textBreak: false, turnCredits: undefined });
     if (permissionMode) this.permissions.setMode(permissionMode);
-    const refused = this.analysisOnly ? this.config.readOnlyRefusal : this.config.refusePrompt?.(typeof prompt === "string" ? prompt : "");
-    if (refused) {
-      await this.finishTurn([failedWith(refused)]);
-      return { turnId: null, steered: false };
-    }
     try {
       this.starting ??= this.start();
       await this.starting;
@@ -479,21 +483,19 @@ class AcpSession {
     } catch {}
   }
 
-  askPermission(id, params) {
-    const options = Array.isArray(params.options) ? params.options : [];
-    const toolCall = params.toolCall ?? {};
+  askPermission(id, raw) {
+    const options = Array.isArray(raw.options) ? raw.options : [];
+    const toolCall = this.config.normalizeCall?.(raw.toolCall ?? {}, this.linked?.tools) ?? raw.toolCall ?? {};
+    const params = { ...raw, toolCall };
     if (!this.turnActive || this.cancelRequested || this.closed) {
       this.reply(id, outcome(null));
       return;
     }
     if (this.escalation || this.analysisOnly) {
-      const known = this.state.calls.get(String(toolCall.toolCallId ?? "")) ?? {};
-      const call = acpCall({ ...known, ...toolCall }, this.linked?.tools);
-      const refused = this.escalation ? this.escalation.denial(call) : !call.readOnly;
-      this.reply(id, outcome(isQuestionCall(toolCall.toolCallId) ? null : pickOption(options, refused ? "deny" : "allow")));
+      this.reply(id, outcome(this.restrictedChoice(toolCall, options)));
       return;
     }
-    if (isAcpPlanToolPermission(params)) {
+    if (isAcpPlanToolPermission(params) || this.ungatedMilagreCall(toolCall)) {
       this.reply(id, outcome(pickOption(options, "allow")));
       return;
     }
@@ -537,6 +539,24 @@ class AcpSession {
       request.reason = `${risk[0].toUpperCase()}${risk.slice(1)}.`;
     }
     this.permissions.add(request, (decision) => this.reply(id, outcome(pickOption(options, decision, once))), { inWorkspace, safeCommand: risk === null });
+  }
+
+  // A wake or read-only turn answers on its own: its guard refuses, reads run, and a question is dismissed.
+  restrictedChoice(toolCall, options) {
+    if (isQuestionCall(toolCall.toolCallId)) return null;
+    const known = this.state.calls.get(String(toolCall.toolCallId ?? "")) ?? {};
+    const call = acpCall({ ...known, ...toolCall }, this.linked?.tools);
+    const refused = this.escalation ? this.escalation.denial(call) : !call.readOnly;
+    return pickOption(options, refused ? "deny" : "allow");
+  }
+
+  // A read-only milagre tool runs without a card in every mode, as on Claude (for an agent that asks for MCP tools: Grok).
+  ungatedMilagreCall(toolCall) {
+    const { _meta: meta } = toolCall;
+    const mcp = meta?.mcp;
+    if (mcp?.server !== "milagre") return false;
+    const definition = this.linked?.tools?.find((tool) => tool.name === mcp.tool);
+    return Boolean(definition && isUngatedMilagreTool(definition));
   }
 
   // Antigravity asks the user to choose through a permission request whose tool call id starts with

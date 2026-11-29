@@ -12,6 +12,7 @@ const { SUBSCRIPTION_MESSAGE, inspectAntigravityAccount, prepareAntigravityProfi
 const { inspectKiroAccount } = require("./kiro-account.cjs");
 const { inspectGrokAccount } = require("./grok-account.cjs");
 const { piEnvironment, piReady } = require("./agents/pi-profile.cjs");
+const { grokEnvironment, prepareGrokProfile } = require("./agents/grok-profile.cjs");
 const { PI_SIGNED_OUT_MESSAGE } = require("./agents/events.cjs");
 const { PROVIDERS, currentProvider, withCurrentProviders } = require("@milagre/shared/providers");
 
@@ -24,6 +25,7 @@ const validScope = (key) => {
 // Antigravity has no terminal login to inherit (Milagre installs it itself, and its ACP server keeps its
 const ANTIGRAVITY_DEFAULT = "antigravity-default";
 const PI_PROFILE = "pi";
+const GROK_PROFILE = "grok";
 // Where the profile lived while Pi ran only Ollama models; its sessions resume Chats from then.
 const OLLAMA_PI_PROFILE = "ollama-pi";
 // Kiro has one Account, the one kiro-cli is signed in to. Signing in to Identity Center takes the organization's start
@@ -64,6 +66,23 @@ function piProfile(root) {
   preparePrivateDirectory(root);
   preparePrivateDirectory(dir);
   return dir;
+}
+
+// Grok runs from a profile Milagre owns (grok-profile.cjs), never the user's GROK_HOME itself. Made once per root.
+const grokProfiles = new Map();
+function grokProfile(root, env) {
+  if (!grokProfiles.has(root)) {
+    preparePrivateDirectory(root);
+    grokProfiles.set(root, prepareGrokProfile(path.join(root, GROK_PROFILE), { env }));
+  }
+  return grokProfiles.get(root);
+}
+
+// The default Account's environment: Pi and Grok run from Milagre's own profiles, the rest from the user's CLI.
+function defaultEnvironment(provider, env, root) {
+  if (provider === "pi") return piEnvironment(env, piProfile(root));
+  if (provider === "grok") return grokEnvironment(env, grokProfile(root, env));
+  return { ...env };
 }
 
 async function inspectAccount(provider, { command, env }) {
@@ -232,7 +251,7 @@ function createAccounts({
       next.AGY_ACP_FORCE_FILE_STORAGE = "1";
       return next;
     }
-    if (id === "default") return provider === "pi" ? piEnvironment(env, piProfile(root)) : { ...env };
+    if (id === "default") return defaultEnvironment(provider, env, root);
     const next = { ...env };
     const names =
       provider === "codex"

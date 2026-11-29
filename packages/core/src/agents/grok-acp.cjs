@@ -3,23 +3,13 @@ const { resolveGrokModel } = require("@milagre/shared/grok-models");
 // Grok is xAI's coding agent (the Grok Build CLI, `grok`) over ACP; see docs/providers.md. This is everything
 // AcpSession needs to know about it.
 
-// `--permission-mode default` holds Grok at its ask mode whatever the user's config.toml sets (`always-approve`,
-// `auto`), on every process, so a resumed session gets it too. Milagre's mode decides what reaches a card.
+// `--permission-mode default` holds Grok at its ask mode on every process, new and resumed. Grok runs from Milagre's
+// profile, whose hook sends every call except reads to session/request_permission (grok-profile.cjs); Milagre's mode
+// decides what reaches a card.
 const ACP_ARGS = ["--permission-mode", "default", "agent", "stdio"];
 
 // Milagre never switches Grok's mode: the flag above fixes it for the process.
 const MODES = {};
-
-// Slash commands Grok runs on its own, before the model: they turn approvals off for the session or add hooks that
-// run commands without one.
-const POLICY_COMMANDS = /^\s*\/(?:always-approve|hooks-add|hooks-trust)(?:\s|$)/;
-
-const POLICY_COMMAND_MESSAGE =
-  "Milagre keeps Grok's approvals itself, so it doesn't send /always-approve or hooks commands to Grok. Pick Full in the permission menu to skip approvals.";
-
-// Grok approves some writes on its own (`mkdir`, `touch` inside the folder) and honors allow rules in the user's
-// config.toml, so a read-only turn can't be guaranteed: those turns don't run on Grok.
-const READ_ONLY_REFUSAL = "Grok can't answer side questions yet: Milagre can't keep a Grok turn read-only. Ask in the Chat, or use another agent for /btw.";
 
 const EFFORTS = new Set(["minimal", "low", "medium", "high", "xhigh"]);
 
@@ -48,6 +38,25 @@ function isLoginError(error) {
   return /not logged in|not signed in|grok login|authenticat|sign[ -]?in|token (?:has )?expired|unauthori[sz]ed/i.test(errorText(error));
 }
 
+// Grok names the hook that asked in the request's title: "Execute `ls` — hook 'global/milagre:…' asks: …".
+const HOOK_NOTE = /\s+\u2014\s+hook '[^']*' asks:[\s\S]*$/;
+
+/**
+ * Grok runs every MCP tool through its own `use_tool`, naming it `<server>__<tool>` (or only `<tool>`, which is a
+ * milagre tool when Milagre linked one by that name). The call, with the hook's note off its title, as an ACP MCP call.
+ */
+function normalizeCall(call, tools = []) {
+  const { _meta: meta } = call ?? {};
+  const title = typeof call?.title === "string" ? call.title.replace(HOOK_NOTE, "") : call?.title;
+  const name = call?.rawInput?.tool_name;
+  if (meta?.["x.ai/tool"]?.name !== "use_tool" || typeof name !== "string") return { ...call, title };
+  const split = name.indexOf("__");
+  const known = tools.some((item) => item.name === name);
+  const [server, tool] = split > 0 ? [name.slice(0, split), name.slice(split + 2)] : known ? ["milagre", name] : [null, name];
+  if (!server) return { ...call, title };
+  return { ...call, title: tool, kind: "other", rawInput: { arguments: call.rawInput.tool_input ?? {} }, _meta: { ...meta, mcp: { server, tool } } };
+}
+
 /** Grok's model id for Milagre's `grok:` id. */
 const resolveModel = ({ model }) => resolveGrokModel(model);
 
@@ -69,10 +78,9 @@ const grokAcp = {
   isLoginError,
   resolveModel,
   resolveEffort,
-  refusePrompt: (text) => (POLICY_COMMANDS.test(text) ? POLICY_COMMAND_MESSAGE : null),
-  readOnlyRefusal: READ_ONLY_REFUSAL,
+  normalizeCall,
   // Grok asks before most commands; in Auto, Milagre lets the ones that stay inside the worktree run (command-risk.cjs).
   riskFilter: true,
 };
 
-module.exports = { grokAcp, grokSpawn, crashDetail, isLoginError, resolveEffort, GROK_ACP_ARGS: ACP_ARGS, GROK_MODES: MODES };
+module.exports = { grokAcp, grokSpawn, crashDetail, isLoginError, normalizeCall, resolveEffort, GROK_ACP_ARGS: ACP_ARGS, GROK_MODES: MODES };

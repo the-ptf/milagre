@@ -43,28 +43,37 @@ test("every Grok process starts in Grok's ask mode, whatever its config.toml set
   assert.deepEqual(spawned[0].args, ["--permission-mode", "default", "agent", "stdio"]);
 });
 
-test("a prompt that turns Grok's approvals off or adds a hook is refused before Grok starts", async (t) => {
-  for (const prompt of ["/always-approve on", "  /hooks-add pre_tool_use x", "/hooks-trust"]) {
-    const { session, events, spawned } = grok(t);
-    await session.startTurn({ prompt, images: [], model: "grok:grok-4.6", permissionMode: "ask" });
-    const end = events.find(isTerminal);
-    assert.equal(end.type, "turn-failed", prompt);
-    assert.match(end.message, /keeps Grok's approvals/);
-    assert.equal(spawned.length, 0, prompt);
-  }
-  const { session, events } = grok(t);
-  await session.startTurn({ prompt: "Explain /always-approve to me", images: [], model: "grok:grok-4.6", permissionMode: "ask" });
-  await ended(events);
-  assert.equal(events.find(isTerminal).type, "turn-completed");
+test("Grok's profile links only the user's sign-in and holds the hook that sends calls to Milagre", (t) => {
+  const { prepareGrokProfile } = require("./grok-profile.cjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-grok-profile-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const user = path.join(root, "user-grok");
+  const profile = path.join(root, "accounts", "grok");
+  prepareGrokProfile(profile, { env: { GROK_HOME: user }, execPath: "/opt/node" });
+  assert.equal(fs.readlinkSync(path.join(profile, "auth.json")), path.join(user, "auth.json"));
+  assert.equal(fs.existsSync(path.join(profile, "config.toml")), false, "the user's config.toml is never copied");
+  const { hooks } = JSON.parse(fs.readFileSync(path.join(profile, "hooks", "milagre.json"), "utf8"));
+  const [handler] = hooks.PreToolUse[0].hooks;
+  assert.equal(hooks.PreToolUse[0].matcher, undefined, "the hook sees every tool");
+  assert.equal(handler.command, `"/opt/node" "${path.join(profile, "hooks", "milagre-gate.cjs")}"`);
+  assert.deepEqual(handler.env, { ELECTRON_RUN_AS_NODE: "1" });
+  // A sign-in that moved (another GROK_HOME) is linked again.
+  prepareGrokProfile(profile, { env: { GROK_HOME: path.join(root, "elsewhere") }, execPath: "/opt/node" });
+  assert.equal(fs.readlinkSync(path.join(profile, "auth.json")), path.join(root, "elsewhere", "auth.json"));
 });
 
-test("a read-only turn doesn't run on Grok: it fails with a reason instead of starting the agent", async (t) => {
-  const { session, events, spawned } = grok(t, { analysisOnly: true, sideChat: true });
-  await session.startTurn({ prompt: "What does this do?", images: [], model: "grok:grok-4.6", permissionMode: "ask" });
-  const end = events.find(isTerminal);
-  assert.equal(end.type, "turn-failed");
-  assert.match(end.message, /read-only/);
-  assert.equal(spawned.length, 0);
+test("the hook asks for every call except reads, and asks when it can't read the call", (t) => {
+  const { spawnSync } = require("node:child_process");
+  const { prepareGrokProfile } = require("./grok-profile.cjs");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-grok-gate-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const profile = prepareGrokProfile(path.join(root, "grok"), { env: { GROK_HOME: root } });
+  const decide = (input) =>
+    JSON.parse(spawnSync(process.execPath, [path.join(profile, "hooks", "milagre-gate.cjs")], { input, encoding: "utf8" }).stdout).decision;
+  for (const tool of ["read_file", "list_dir", "grep", "glob"]) assert.equal(decide(JSON.stringify({ toolName: tool })), "allow", tool);
+  for (const tool of ["run_terminal_command", "write", "search_replace", "web_fetch", "spawn_subagent", "mcp__milagre__tasks_set"])
+    assert.equal(decide(JSON.stringify({ toolName: tool })), "ask", tool);
+  assert.equal(decide("not json"), "ask");
 });
 
 test("a Grok command shows as the command it runs, from the kind Grok names only in its _meta", () => {
@@ -81,4 +90,57 @@ test("a Grok command shows as the command it runs, from the kind Grok names only
   assert.equal(started.type, "step-started");
   assert.equal(started.step.kind, "shell");
   assert.equal(started.step.title, "Ran `echo yes > approved.txt`");
+});
+
+test("a Grok MCP call runs a read-only milagre tool without a card; any other tool reaches the card, or is refused on /btw", () => {
+  const tools = [
+    { name: "chat_list", readOnly: true },
+    { name: "chat_start", readOnly: false },
+  ];
+  const options = [
+    { optionId: "allow-once", kind: "allow_once" },
+    { optionId: "reject-once", kind: "reject_once" },
+  ];
+  const useTool = (name) => ({
+    toolCall: {
+      toolCallId: `call-${name}`,
+      title: `${name} \u2014 hook 'global/milagre:pre_tool_use[0].hooks[0]' asks: Milagre decides this call.`,
+      kind: "other",
+      rawInput: { variant: "UseTool", tool_name: name, tool_input: {} },
+      _meta: { "x.ai/tool": { name: "use_tool", kind: "use_tool", read_only: false } },
+    },
+    options,
+  });
+  const make = (extra = {}) => {
+    const events = [];
+    const replies = new Map();
+    const session = new AcpSession({
+      cwd: os.tmpdir(),
+      command: "/bin/grok",
+      clientVersion: "test",
+      config: grokAcp,
+      emit: (event) => events.push(event),
+      linked: { tools, url: async () => null, toolsAvailable: () => {} },
+      ...extra,
+    });
+    session.rpc = { respond: (id, result) => replies.set(id, result.outcome.optionId ?? result.outcome.outcome) };
+    session.turnActive = true;
+    session.permissions.setMode("ask");
+    return { session, events, replies };
+  };
+  const ask = make();
+  ask.session.askPermission(1, useTool("milagre__chat_list"));
+  ask.session.askPermission(2, useTool("chat_list"));
+  assert.equal(ask.replies.get(1), "allow-once", "a read-only milagre tool runs");
+  assert.equal(ask.replies.get(2), "allow-once", "Grok may drop the server name");
+  ask.session.askPermission(3, useTool("milagre__chat_start"));
+  assert.equal(ask.replies.has(3), false, "a milagre tool that changes something waits for the user");
+  const card = ask.events.find((event) => event.type === "permission-request");
+  assert.equal(card.tool, "chat_start");
+  assert.doesNotMatch(card.title, /hook/, "the hook's note stays off the card");
+  const btw = make({ analysisOnly: true, sideChat: true });
+  btw.session.askPermission(4, useTool("milagre__chat_list"));
+  btw.session.askPermission(5, useTool("milagre__chat_start"));
+  assert.equal(btw.replies.get(4), "allow-once");
+  assert.equal(btw.replies.get(5), "reject-once");
 });
