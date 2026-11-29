@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Image, View } from "react-native";
-import { Attachment01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Attachment01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
 import { ORCHESTRATOR_MAX_IMAGES } from "@milagre/shared/orchestrator";
 import { discardPastedImage, pickAttachments, preparePastedImage, type PastedImage } from "./attachment-picker";
 import type { Attachment } from "./attachments";
@@ -57,11 +57,15 @@ export function useOrchestratorImages() {
   };
 }
 
-export function OrchestratorAttachButton({ disabled, onAttach }: { disabled: boolean; onAttach: (kind: ImageSource) => void }) {
+/** `round`: the pill composer's "+" in a filled circle; otherwise a paperclip. */
+export function OrchestratorAttachButton({ disabled, onAttach, round = false }: { disabled: boolean; onAttach: (kind: ImageSource) => void; round?: boolean }) {
+  const { colors } = useTheme();
+  const circle = round ? { width: 40, height: 40, borderRadius: radius.full, overflow: "hidden" as const, backgroundColor: colors.field } : null;
   return (
     <PullDown
       label="Attach photos"
-      nativeTrigger={{ systemImage: "paperclip", iconSize: 16, disabled }}
+      style={circle ? [circle, { alignItems: "center", justifyContent: "center" }] : undefined}
+      nativeTrigger={{ systemImage: round ? "plus" : "paperclip", iconSize: round ? 18 : 16, disabled }}
       sections={[
         {
           items: [
@@ -73,8 +77,8 @@ export function OrchestratorAttachButton({ disabled, onAttach }: { disabled: boo
       ]}
       onSelect={(kind) => onAttach(kind as ImageSource)}
     >
-      <View style={{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: disabled ? DISABLED_OPACITY.control : 1 }}>
-        <Icon icon={Attachment01Icon} tone="ink2" size={18} />
+      <View style={[{ width: 44, height: 44, alignItems: "center", justifyContent: "center", opacity: disabled ? DISABLED_OPACITY.control : 1 }, circle]}>
+        <Icon icon={round ? Add01Icon : Attachment01Icon} tone="ink2" size={18} />
       </View>
     </PullDown>
   );

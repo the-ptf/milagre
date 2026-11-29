@@ -749,12 +749,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 531,
+            "max": 526,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 65]
+        "complexity": ["error", 64]
       }
     },
     {

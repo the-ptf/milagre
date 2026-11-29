@@ -74,6 +74,7 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
   const composer = (empty: boolean) => (
     <OrchestratorComposer
       name={settings.name}
+      color={settings.mascotColor}
       queue={queue}
       env={env}
       size={empty ? "large" : "compact"}
