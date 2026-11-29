@@ -10,6 +10,7 @@ const { createMemorySync } = require("../orchestrator/memory-sync.cjs");
 const { createTaskImages } = require("../orchestrator/images.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
+const { chatStatus } = require("../orchestrator/task-status.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
 const { claudeModel, codexModel } = require("../git-text.cjs");
@@ -99,6 +100,10 @@ function registerOrchestrator(
     store,
     ports: {
       images,
+      taskStatus: (task) => {
+        const key = chatKey(task.projectPath, task.sessionId);
+        return chatStatus(states.states.get(task.projectPath)?.sessions?.[task.sessionId], chats.runs?.[key], chats.busyChats?.().has(key) ?? false);
+      },
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
       accountUsage: async () => {
@@ -185,8 +190,10 @@ function registerOrchestrator(
   commands.handle("orchestrator:task:answer", (_event, taskId, answer) => orchestrator.answer(String(taskId), answer));
   commands.handle("orchestrator:task:start", (_event, taskId) => orchestrator.startNow(String(taskId)));
   commands.handle("orchestrator:task:cancel", (_event, taskId) => orchestrator.cancel(String(taskId)));
+  commands.handle("orchestrator:task:message", (_event, taskId, text) => orchestrator.messageTask(String(taskId), text));
   commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
   commands.handle("orchestrator:capacity", () => orchestrator.capacity());
+  commands.handle("orchestrator:statuses", () => orchestrator.statuses());
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
   commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
   commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());

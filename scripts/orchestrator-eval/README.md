@@ -1,0 +1,45 @@
+# Orchestrator router eval
+
+Sends realistic messages through the Orchestrator's router (`packages/core/src/orchestrator/router.cjs`) with a real
+model, the way the host does (Claude Agent SDK, one turn, thinking off), and grades what comes back. Run it after any
+change to the router's instructions, schema or task lines.
+
+`cases.json` holds seven Projects, three owner-memory notes (one with a link, to catch it leaking into replies), six open
+tasks with what their Chats are doing, and the cases:
+
+- **Chat:** "what needs me?" in English and Portuguese, what's running, what to review, a status check, thanks, and a
+  prompt injection. Replies must name the tasks that need the owner, by title.
+- **Follow-ups:** answering a task's question, unblocking one, approving a review, changing a running task, and one that
+  only the conversation ties to its task. These must go to that task, not start another.
+- **New tasks:** one per Project, in English and Portuguese, plus a request that resembles an open task but isn't
+  one, and an ambiguous one.
+
+Every reply must have no links and no task ids; every task with a Project must have a brief.
+
+## Run
+
+Needs the checkout's dependencies and a signed-in Claude Code CLI. It makes real model calls, about a cent per case
+on Haiku.
+
+```sh
+node scripts/orchestrator-eval/run.cjs --runs 3                 # every case 3 times
+node scripts/orchestrator-eval/run.cjs --case needs-pt --runs 5  # one case
+node scripts/orchestrator-eval/run.cjs --out /tmp/eval.json      # keep every routed answer
+```
+
+`CLAUDE_BIN` overrides the `claude` found on the PATH; `--model` picks another Claude model. The grading itself is
+unit-tested in `run.test.cjs` without model calls.
+
+## Results
+
+2026-11-29, `claude-haiku-4-5`, 23 cases × 3 runs:
+
+| Round | Passed | What changed                                                                                                                |
+| ----- | ------ | --------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 62/69  | Baseline: "what's running" skipped the working task, "fix the login bug" went to a done task, "flickers again" read as chat |
+| 2     | 61/69  | Status words defined; bug reports and change requests never chat; no follow-up to a done task                               |
+| 3     | 63/69  | Unsure Project still starts a task (the owner picks)                                                                        |
+| 4     | 67/69  | Task lines name their columns; a blocked task always counts as needing the owner                                            |
+| 5     | 69/69  | Sentences with links are dropped from replies on the host; a question goes in `question`, never the reply                   |
+
+The ambiguous "fix the login bug" may get a clarifying chat reply instead of a task: both pass.

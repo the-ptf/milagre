@@ -506,6 +506,7 @@ export type MilagreBridge = {
   answerOrchestratorTask: (taskId: string, answer: string) => Promise<OrchestratorTask | null>;
   startOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   cancelOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
+  messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;
   forgetOrchestratorMemory: () => Promise<OrchestratorMemory>;
