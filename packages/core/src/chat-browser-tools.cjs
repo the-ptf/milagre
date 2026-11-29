@@ -61,9 +61,43 @@ async function prepare(session, state) {
   await Promise.all([session.send("Page.enable"), session.send("Runtime.enable"), session.send("DOM.enable"), session.send("Log.enable").catch(() => {})]);
 }
 
+async function addEmbeddedFrames(session, nodes, byId) {
+  const frames = await session.send("Page.getFrameTree").then(
+    (tree) => tree.frameTree?.childFrames ?? [],
+    () => [],
+  );
+  const pending = frames.map((child) => ({ child, depth: 1 }));
+  const owners = new Map();
+  for (const node of nodes) {
+    if (node.role?.value !== "Iframe" || !node.backendDOMNodeId) continue;
+    const described = await session.send("DOM.describeNode", { backendNodeId: node.backendDOMNodeId }).catch(() => null);
+    if (described?.node?.frameId) owners.set(described.node.frameId, node);
+  }
+  while (pending.length && byId.size < MAX_SNAPSHOT_LINES * 20) {
+    const { child, depth } = pending.shift();
+    const owner = owners.get(child.frame.id);
+    const reply = owner ? await session.send("Accessibility.getFullAXTree", { frameId: child.frame.id }, 20000).catch(() => null) : null;
+    if (reply?.nodes?.length) {
+      const root = reply.nodes.find((node) => !node.parentId) ?? reply.nodes[0];
+      for (const node of reply.nodes) {
+        const own = { ...node, nodeId: `${child.frame.id}:${node.nodeId}`, childIds: (node.childIds ?? []).map((id) => `${child.frame.id}:${id}`) };
+        byId.set(own.nodeId, own);
+      }
+      owner.childIds = [...(owner.childIds ?? []), `${child.frame.id}:${root.nodeId}`];
+      for (const node of reply.nodes) {
+        if (node.role?.value !== "Iframe" || !node.backendDOMNodeId) continue;
+        const described = await session.send("DOM.describeNode", { backendNodeId: node.backendDOMNodeId }).catch(() => null);
+        if (described?.node?.frameId) owners.set(described.node.frameId, byId.get(`${child.frame.id}:${node.nodeId}`));
+      }
+    }
+    for (const next of child.childFrames ?? []) if (depth < 4) pending.push({ child: next, depth: depth + 1 });
+  }
+}
+
 async function snapshot(session, state) {
   const { nodes = [] } = await session.send("Accessibility.getFullAXTree", {}, 20000);
   const byId = new Map(nodes.map((node) => [node.nodeId, node]));
+  await addEmbeddedFrames(session, nodes, byId);
   state.refs = new Map();
   let next = 0;
   const lines = [];
@@ -505,7 +539,7 @@ function browserPageToolDefinitions(chatId, browsers, panel, uploads = { roots: 
         const { target, session } = await on(input);
         const until = Date.now() + (input.timeoutMs ?? 10000);
         const check = input.text
-          ? `document.body ? document.body.innerText.includes(${JSON.stringify(input.text)}) : false`
+          ? `(function find(doc) { try { if (doc.body && doc.body.innerText.includes(${JSON.stringify(input.text)})) return true; return Array.from(doc.querySelectorAll("iframe")).some((frame) => frame.contentDocument && find(frame.contentDocument)); } catch { return false; } })(document)`
           : `document.readyState === "complete"`;
         while (Date.now() < until) {
           const { result } = await session.send("Runtime.evaluate", { expression: check, returnByValue: true });
