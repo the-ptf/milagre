@@ -47,7 +47,7 @@ import { namedOpenFailure, readRemoteProject, requestProject } from "./lib/remot
 import { copyOpenNotice, openFirstCopy } from "@milagre/shared/project-origin";
 import { chatSummary } from "@milagre/shared/chat-summary";
 import { ipcErrorMessage } from "@milagre/shared/result";
-import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState, type CSSProperties, type SetStateAction } from "react";
+import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState, type SetStateAction } from "react";
 import { flushSync } from "react-dom";
 import {
   ChatMessage,
@@ -160,7 +160,7 @@ import { useStepApprovalScope } from "./components/agents/step-approval";
 import { reuseRows, useEvent, useStableSet } from "./lib/stable";
 import { canOpenRunChat, chatBranchLabel, unreadRunChats, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
 import { RoutineChip } from "./components/routines/RoutineChip";
-import { OrchestratorPage, OrchestratorSidebarRow } from "./components/orchestrator";
+import { OrchestratorPage, OrchestratorSidebarRow, useChatPaneFrame } from "./components/orchestrator";
 import { RunChatHeader } from "./components/routines/RunChatHeader";
 import { delegatedChats, useLinkedWork } from "./lib/linked-work";
 import { remoteDelegationsFrom } from "./lib/remote-delegation";
@@ -541,6 +541,7 @@ function App() {
   const { issues: linearIssues, refresh: refreshLinearIssues } = useWorktreeLinearIssues(project?.path ?? "", linear.active);
   const focusedChatKey = project && selectedSession && selectedSession.id > 0 ? chatKey(project.path, selectedSession.id) : null;
   const { runPaneOpen, chatShown } = runPaneState({ view, routineId, runPane, focusedChatKey });
+  const chatPaneFrame = useChatPaneFrame(view, runPaneOpen);
   const sidePanels = useSidePanels();
   const { branchPr, prChatKey, setPrPick, setRowPr, prNumber, prReview, changes, prShown, localChanges, diffComments, prDiffReview, prPanelActions } =
     usePrPanel({
@@ -2557,9 +2558,9 @@ function App() {
               )}
               <div
                 data-routine-split={runPaneOpen || undefined}
-                className={runPaneOpen ? `${diffPresence.occupied ? "hidden" : "flex"} min-h-0 flex-1 gap-3 pt-[var(--window-chrome-height)]` : "contents"}
+                className={runPaneOpen ? `${diffPresence.occupied ? "hidden" : "flex"} ${chatPaneFrame.row}` : "contents"}
               >
-                <div className={runPaneOpen ? `flex min-h-0 ${view === "orchestrator" ? "" : "w-[420px]"} shrink-0 flex-col` : "contents"}>
+                <div className={runPaneOpen ? chatPaneFrame.page : "contents"}>
                   {view === "routines" && (
                     <RoutinesPage
                       models={models}
@@ -2577,18 +2578,15 @@ function App() {
                       onCloseRunChat={closeRunPane}
                     />
                   )}
-                  {view === "orchestrator" && <OrchestratorPage pane={runPaneOpen ? runPane : null} onOpen={openRunChat} onBack={closeRunPane} />}
+                  {view === "orchestrator" && <OrchestratorPage pane={runPaneOpen ? runPane : null} onOpen={openRunChat} />}
                 </div>
                 <div
                   data-chat-pane
                   data-run-chat-pane={runPaneOpen || undefined}
-                  className={`min-h-0 flex-1 flex-col overflow-hidden ${(view === "chat" && !diffPresence.occupied) || runPaneOpen ? "flex" : "hidden"} ${runPaneOpen ? "min-w-0 rounded-window border border-line bg-surface [&_.chat-column]:pt-4" : ""}`}
-                  style={
-                    runPaneOpen
-                      ? ({ animation: "fade-in var(--duration-base) var(--ease-enter)", "--window-chrome-height": "0px" } as CSSProperties)
-                      : { animation: "fade-in var(--duration-base) var(--ease-enter)" }
-                  }
+                  className={`min-h-0 flex-col overflow-hidden ${(view === "chat" && !diffPresence.occupied) || runPaneOpen ? "flex" : "hidden"} ${chatPaneFrame.className}`}
+                  style={chatPaneFrame.style}
                 >
+                  {chatPaneFrame.handle}
                   {runPaneOpen && focusedChatKey && selectedSession && (
                     <RunChatHeader
                       chatKey={focusedChatKey}
