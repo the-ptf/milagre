@@ -87,7 +87,7 @@ export function SentPhotos({ message, client }: { message: OrchestratorMessage; 
   if (!message.images || (photos === null && sent)) return null;
   return (
     <View style={{ alignSelf: "flex-end", flexDirection: "row", alignItems: "center", gap: space.xs }}>
-      <Icon icon={Image01Icon} tone="ink3" size={14} />
+      <Icon icon={Image01Icon} tone="ink3" size={12} />
       <Text style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
         {message.images === 1 ? "1 photo" : `${message.images} photos`}
       </Text>
