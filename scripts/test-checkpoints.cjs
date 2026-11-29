@@ -316,12 +316,17 @@ async function browserChecks() {
     await showActions(22);
     assert.deepEqual(await metrics(), before, "showing actions preserves transcript height and scroll position");
     // Trusted pointer clicks also prove containment does not clip the side controls.
-    const pointerClick = async (selector) => {
+    const scrollUpToAsReader = async (selector) => {
+      await evaluate(`${selector}.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, bubbles: true, cancelable: true }))`);
       await evaluate(`${selector}.scrollIntoView({ block: 'center' })`);
+    };
+    const pointerClick = async (selector) => {
+      await scrollUpToAsReader(selector);
       await wait(`document.querySelector('[data-measuring]') === null`);
       await evaluate(
         `Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})))`,
       );
+      await wait(`(() => { const r = ${selector}.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`);
       const point = await evaluate(`(() => { const r = ${selector}.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
       const hit = await evaluate(`(() => {
         const p = ${JSON.stringify(point)};
