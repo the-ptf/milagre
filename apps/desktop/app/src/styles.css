@@ -8,6 +8,7 @@
 
 :root {
   --window-chrome-height: 44px;
+  --root-chrome-height: var(--window-chrome-height);
   --window-chrome-top: calc((var(--window-chrome-height) - 32px) / 2);
 
   --sidebar-delta: 0px;
