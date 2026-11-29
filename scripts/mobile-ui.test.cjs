@@ -381,8 +381,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (relative === "step-output" && !(id in modules))
         return load("step-output.tsx", { ...modules, "expo-clipboard": { setStringAsync: async () => {} } }, "", cache);
       // Long-press message actions are an iOS-only wrapper: tests see the message as it is without it, with its text selectable.
-      if (base === "message-actions" && !(id in modules))
-        return { MessageActions: messageActionsStub, messageActionProps: () => ({}), selectableMessageText: true };
+      if (base === "message-actions" && !(id in modules)) return { MessageActions: messageActionsStub, selectableMessageText: true };
+      if (base === "message-action-props" && !(id in modules)) return { messageActionProps: () => ({}) };
       // Fonts load at runtime; none is ready in a test, and loading one never fails.
       if (id === "expo-font" && !(id in modules)) return { isLoaded: () => false, loadAsync: async () => {} };
       if (id.endsWith(".ttf") && !(id in modules)) return { uri: id };
@@ -20570,7 +20570,8 @@ test("iOS messages select ranges inside the Chat and freeze streaming text until
   const onEdit = () => edits++;
   const showActions = () => reveals++;
   const platform = { OS: "ios" };
-  const { MessageActions, messageActionProps } = load("message-actions.tsx", {
+  const { messageActionProps } = require("../apps/mobile/src/message-action-props.ts");
+  const { MessageActions } = load("message-actions.tsx", {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {

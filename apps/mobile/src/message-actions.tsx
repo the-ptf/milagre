@@ -1,16 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  TextInput,
-  View,
-  processColor,
-  useWindowDimensions,
-  type AccessibilityActionEvent,
-  type GestureResponderEvent,
-  type ViewProps,
-} from "react-native";
+import { Platform, Pressable, StyleSheet, TextInput, View, processColor, useWindowDimensions, type GestureResponderEvent, type ViewProps } from "react-native";
 import * as Clipboard from "expo-clipboard";
 import { requireNativeViewManager, requireOptionalNativeModule } from "expo-modules-core";
 import { markdownPlainText } from "./plain-text";
@@ -199,24 +188,6 @@ function PlainSelection({ text, onQuote, onClose }: { text: string; onQuote?: (p
       </View>
     </View>
   );
-}
-
-export function messageActionProps(open?: () => void, onEdit?: () => void, showActions?: () => void) {
-  const actions = [
-    ...(open ? [{ name: "longpress", label: "Select text" }] : []),
-    ...(onEdit ? [{ name: "edit", label: "Edit message" }] : []),
-    ...(showActions ? [{ name: "activate", label: "Show message actions" }] : []),
-  ];
-  if (!actions.length) return {};
-  return {
-    accessibilityActions: actions,
-    onAccessibilityAction: (event?: AccessibilityActionEvent) => {
-      const action = event?.nativeEvent.actionName;
-      if (action === "edit") onEdit?.();
-      else if (action === "activate") showActions?.();
-      else open?.();
-    },
-  };
 }
 
 /** Message text is selectable where the system can pick a range in it (Android); on iOS the long press above takes over. */
