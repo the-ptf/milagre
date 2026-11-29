@@ -49,7 +49,7 @@ function routerModels({ agentCli, clientVersion }) {
     return status?.problem ? null : status;
   };
   return (router, outputSchema = ROUTE_SCHEMA) => {
-    if (router.provider === "claude") return claudeModel({ getCommand: getCommand("claude"), model: router.model });
+    if (router.provider === "claude") return claudeModel({ getCommand: getCommand("claude"), model: router.model, thinking: { type: "disabled" } });
     if (router.provider === "codex") return codexModel({ getCommand: getCommand("codex"), clientVersion, outputSchema, model: router.model });
     return null;
   };

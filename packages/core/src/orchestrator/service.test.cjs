@@ -510,3 +510,12 @@ test("without a router model a task still starts at once and the conversation sa
     ["user:text", "bot:text", "event:started"],
   );
 });
+
+test("a model that names the intent under another key still gets a question answered as chat", async () => {
+  const { routeTask } = require("./router.cjs");
+  const roles = normalizeOrchestratorSettings(null).roles;
+  const call = async () => '```json\n{"type":"reply","project":null,"role":null,"reply":"Fix login is running.","prompt":null}\n```';
+  const route = await routeTask({ prompt: "what's running?", projects: PROJECTS.map((project) => ({ ...project, hints: null })), roles, call });
+  assert.equal(route.intent, "chat");
+  assert.equal(route.reply, "Fix login is running.");
+});

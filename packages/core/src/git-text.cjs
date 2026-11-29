@@ -202,7 +202,7 @@ async function generateGitText(input, { provider = "claude", models = {}, timeou
 }
 
 /** One Haiku 4.5 turn through the Agent SDK, with no tools, settings or saved session (as #37's naming call). */
-function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), model = CLAUDE_MODEL }) {
+function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), model = CLAUDE_MODEL, thinking = null }) {
   return async ({ system, prompt, signal }) => {
     const resolved = await getCommand();
     const command = typeof resolved === "string" ? resolved : resolved?.command;
@@ -228,6 +228,7 @@ function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-
           pathToClaudeCodeExecutable: command,
           env: agentEnvironment(env),
           abortController,
+          ...(thinking ? { thinking } : {}),
         },
       });
       for await (const message of run) {
