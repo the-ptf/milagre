@@ -220,3 +220,31 @@ test("a browser's passwords file becomes logins by site, shown to the agent by s
     /never in the environment/,
   );
 });
+
+test("a still-valid one-off secret stays redacted after the host restarts", async (t) => {
+  const { dataDir, chats, wiring } = fixture(t);
+  const chatId = `${PROJECT}#1`;
+  const value = "one-off-token-restart-987654";
+  chats.runs[chatId] = {};
+  const run = wiring.chatSecrets.definitions(chatId)[0].run({ title: "Token", description: "Needed for a command" });
+  await new Promise((resolve) => setImmediate(resolve));
+  const request = chats.receiveSpy.find((entry) => entry.event.type === "question-request").event;
+  await wiring.chatSecrets.answer(chatId, request.requestId, { secret: [value] });
+  const file = JSON.parse(await run).path;
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(wiring.redact({ text: value }).text.includes(value), false);
+  wiring.chatSecrets.close();
+  const restarted = createSecretsWiring({
+    dataDir,
+    commands: { handle() {} },
+    chats,
+    scopeStates: { has: () => true, get: async () => ({ sessions: { 1: {} } }) },
+    options: { remoteComputers: { masterKey: async () => randomBytes(32) } },
+    origin: async () => ORIGIN,
+    mcp: () => ({ secretsUrl: async (token) => `http://127.0.0.1:1/secrets/${token}` }),
+  });
+  t.after(() => restarted.chatSecrets.close());
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(fs.readFileSync(file, "utf8"), value);
+  assert.equal(restarted.redact({ text: `Bearer ${value}` }).text.includes(value), false);
+});
