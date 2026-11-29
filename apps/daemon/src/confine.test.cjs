@@ -25,7 +25,7 @@ const repo = (folder) => {
  * A demo daemon with two projects: the allowed one (`demo`, inside `root`) and one outside it (`outside`), which the
  * owner's side opened first so it is in the recent list and its chats exist. A symlink inside the demo leads out.
  */
-async function fixture(t, { allowedRoot = true, runtime = (options) => options, bridgeOptions = {} } = {}) {
+async function fixture(t, { allowedRoot = true, runtime = (options) => options, bridgeOptions = {}, seed } = {}) {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-confine-")));
   const dataDir = path.join(root, "profile");
   const demo = path.join(root, "demo");
@@ -37,6 +37,7 @@ async function fixture(t, { allowedRoot = true, runtime = (options) => options, 
   await fs.writeFile(path.join(outside, "secret.png"), PNG);
   await fs.writeFile(path.join(demo, "shot.png"), PNG);
   await fs.symlink(outside, path.join(demo, "link-out"));
+  await seed?.({ demo, outside });
   const daemon = await startDaemon({
     dataDir,
     homeDir: dataDir,
@@ -112,6 +113,33 @@ test("a confined inbox excludes Chats and requests from other Projects in HTTP a
   const found = (await (await f.request("/search-all?q=question")).json()).result;
   assert.deepEqual([...new Set(found.matches.map((match) => match.projectPath))], [f.demo]);
   assert.equal(JSON.stringify(found).includes(f.outside), false);
+});
+
+test("a confined phone's search still finds its own Project when other Projects fill the top 100 matches", async (t) => {
+  const crowd = (folder, sessions, body) => {
+    const ids = Array.from({ length: sessions }, (_, index) => index + 2);
+    return {
+      next_id: 1000,
+      projects: { 1: { id: 1, name: path.basename(folder) } },
+      worktrees: { 1: { id: 1, project_id: 1, path: folder, name: "main" } },
+      sessions: Object.fromEntries(
+        ids.map((id) => [id, { id, worktree_id: 1, agent_name: "main", status: "Created", provider: "codex", title: `Chat ${id}` }]),
+      ),
+      messages: ids.flatMap((id) => [0, 1, 2].map((turn) => ({ id: id * 10 + turn, session_id: id, role: "user", body, context: null }))),
+      tasks: {},
+    };
+  };
+  const seed = async ({ demo, outside }) => {
+    await fs.mkdir(path.join(outside, ".milagre"));
+    await fs.mkdir(path.join(demo, ".milagre"));
+    await fs.writeFile(path.join(outside, ".milagre/coordination.json"), JSON.stringify(crowd(outside, 40, "needle")));
+    await fs.writeFile(path.join(demo, ".milagre/coordination.json"), JSON.stringify(crowd(demo, 1, "a much longer note that mentions the needle once")));
+  };
+  const f = await fixture(t, { seed });
+  await f.owner.call("project:open", [f.demo]);
+  const found = (await (await f.request("/search-all?q=needle")).json()).result;
+  assert.ok(found.matches.length > 0, "the phone's own Project has matches");
+  assert.deepEqual([...new Set(found.matches.map((match) => match.projectPath))], [f.demo]);
 });
 
 // Every command the phone may call that names a path, with that path pointing at `target`.

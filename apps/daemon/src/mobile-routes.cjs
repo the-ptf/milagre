@@ -144,6 +144,28 @@ function createMobileRoutes({
   phoneRoutes,
   serveMedia,
 }) {
+  const newest = (a, b) => b.score - a.score || (b.chat.lastAt ?? 0) - (a.chat.lastAt ?? 0) || b.message.id - a.message.id;
+  const confinedSearch = async (query, options) => {
+    const [recent, known] = await Promise.all([client.call("project:recent", []), client.call("project:known", [])]);
+    const paths = [...new Set([...recent, ...known].map((project) => project.path))];
+    const allowed = await Promise.all(paths.map((projectPath) => confine.allows(projectPath)));
+    const scopes = paths.filter((_path, index) => allowed[index]);
+    const results = await Promise.all(
+      scopes.map((projectPath) =>
+        client
+          .call("chats:search", [query, { ...options, scope: projectPath }])
+          .catch((error) => ({ matches: [], searched: 0, failed: [{ projectPath, projectName: projectPath.split("/").pop(), error: error.message }] })),
+      ),
+    );
+    return {
+      matches: results
+        .flatMap((result) => result.matches)
+        .sort(newest)
+        .slice(0, options.limit),
+      failed: results.flatMap((result) => result.failed),
+      searched: results.reduce((total, result) => total + result.searched, 0),
+    };
+  };
   const get = {
     "/media": async ({ target, res }) => {
       await serveMedia(target, res);
@@ -215,7 +237,12 @@ function createMobileRoutes({
         if (!validScope(scope)) throw failure(400, "Choose a valid Project or Link");
       }
       const options = { scope, archived: target.searchParams.get("archived") === "1", limit: 100 };
-      const found = await client.call("chats:search", [target.searchParams.get("q") ?? "", options]);
+      const query = target.searchParams.get("q") ?? "";
+      if (confine && scope === undefined) {
+        reply(200, { result: await confinedSearch(query, options) });
+        return;
+      }
+      const found = await client.call("chats:search", [query, options]);
       reply(200, { result: confine ? await confine.filterResult("chats:search", found) : found });
       return;
     },
