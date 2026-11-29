@@ -107,7 +107,7 @@ export function useChatWindows({
       const left = node.position.x * zoom + x;
       const top = node.position.y * zoom + y;
       const inSight = pane && left >= 0 && top >= 0 && left + size.width! * zoom <= pane.width && top + size.height! * zoom <= pane.height;
-      if (!inSight) void flow.fitView({ nodes: [{ id: node.id }], padding: 0.08, maxZoom: zoom, duration: FOCUS_MS });
+      if (!inSight) void flow.fitView({ nodes: [{ id: node.id }], padding: "8%", maxZoom: zoom, duration: FOCUS_MS });
     });
     return () => cancelAnimationFrame(frame);
   }, [flow, nodes, surface]);
