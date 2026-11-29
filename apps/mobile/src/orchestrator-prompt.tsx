@@ -13,8 +13,8 @@ import { PromptField } from "./prompt-field";
 import { ReplyBar, type ReplyDraft } from "./orchestrator-reply";
 import { IconButton, InlineError, pressStyle } from "./ui";
 
-/** Taller than one line of the pill: the field wrapped, so the pill turns into a rounded box. */
-const ONE_LINE = 64;
+/** Taller than the pill's one row of buttons: the field wrapped, so the text takes its own row. */
+const ONE_LINE = 48;
 
 const ROUND = { width: 40, height: 40, borderRadius: radius.full, alignItems: "center", justifyContent: "center" } as const;
 
@@ -44,7 +44,9 @@ export function OrchestratorPrompt({
 }) {
   const { colors } = useTheme();
   const [text, setText] = useState("");
-  const [tall, setTall] = useState(false);
+  const [wrapAt, setWrapAt] = useState<number | null>(null);
+  if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
+  const stacked = wrapAt !== null;
   const attached = useOrchestratorImages();
   const empty = !text.trim() && !attached.items.length;
   const send = () => {
@@ -62,12 +64,9 @@ export function OrchestratorPrompt({
     attached.clear();
   };
   const above = top || (reply && onClearReply) || attached.items.length;
-  const corner = above || tall ? radius.composer : radius.full;
+  const corner = above || stacked ? radius.composer : radius.full;
   return (
-    <View
-      onLayout={(event) => setTall(event.nativeEvent.layout.height > ONE_LINE)}
-      style={{ borderRadius: corner, borderCurve: "continuous", padding: space.sm, gap: space.xs, boxShadow: colors.shadowRaised }}
-    >
+    <View style={{ borderRadius: corner, borderCurve: "continuous", padding: space.sm, gap: space.xs, boxShadow: colors.shadowRaised }}>
       <ComposerGlass radius={corner} />
       {above ? (
         <View style={{ paddingHorizontal: space.sm, paddingTop: space.xs, gap: space.xs }}>
@@ -89,6 +88,10 @@ export function OrchestratorPrompt({
         }}
         renderControls={() => null}
         pill={{
+          stacked,
+          onRowHeight: (height) => {
+            if (!stacked && text && height > ONE_LINE) setWrapAt(text.length);
+          },
           leading: <OrchestratorAttachButton round disabled={busy || attached.picking} onAttach={(kind) => void attached.attach(kind)} />,
           renderTrailing: (mic, dictate, dictating) => (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
