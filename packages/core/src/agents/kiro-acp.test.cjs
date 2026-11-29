@@ -103,6 +103,23 @@ test("a sign-in error is told apart from other errors", () => {
   assert.equal(isLoginError(new Error("Not logged in")), false);
 });
 
+test("a spent month of credits fails as Kiro's usage limit, not as a sign-in", async (t) => {
+  const message = "You've reached your monthly usage limit. Please return next month to continue building. (Request ID: 2b1efc85)";
+  const limit = Object.assign(new Error(message), {
+    rpcError: { code: -32000, message, data: { errorType: "UsageLimitReachedError", retryErrorType: "CLIENT_ERROR", actions: ["viewUsage"] } },
+  });
+  assert.equal(isLoginError(limit), false);
+  const events = [];
+  const session = new AcpSession({ cwd: os.tmpdir(), command: "/bin/kiro-cli", clientVersion: "test", config: kiroAcp, emit: (event) => events.push(event) });
+  t.after(() => session.close());
+  assert.deepEqual(session.failure(limit), {
+    type: "turn-failed",
+    message: "You've reached your monthly usage limit. Please return next month to continue building.",
+    notice: true,
+    limit: { provider: "kiro" },
+  });
+});
+
 test("a crash names the agent's last error line without its log prefix", () => {
   assert.equal(crashDetail("starting\n2026-10-30T14:49:46.060Z ERROR kiro::acp: token refresh failed\nbye"), "token refresh failed");
   assert.equal(crashDetail("error: failed to launch /Users/me/.local/bin/kiro-cli-chat"), "failed to launch /Users/me/.local/bin/kiro-cli-chat");
