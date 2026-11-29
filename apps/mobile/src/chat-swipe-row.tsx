@@ -11,7 +11,7 @@ import { PullDown } from "./ui";
 import { useSnoozePresets } from "./snooze-setting";
 import { snoozeChoicesMenu } from "./snooze-actions";
 
-export type SwipeAction = "done" | "archive" | "reopen" | "wake" | "snooze-for" | "read" | "unread";
+type SwipeAction = "done" | "archive" | "reopen" | "wake" | "snooze-for" | "read" | "unread";
 
 export const ClosesLeftContext = createContext<SharedValue<boolean> | null>(null);
 const CLOSE_EDGE = { right: -32 };
