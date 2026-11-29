@@ -14,7 +14,8 @@
       ],
       "project": ["scripts/**"],
       "ignoreDependencies": ["expo", "expo-router", "vite", "app-builder-lib", "builder-util", "expo-device-hub"],
-      "ignore": ["scripts/fixtures/mobile-prompt-skills.tsx"]
+      "ignore": ["scripts/fixtures/mobile-prompt-skills.tsx"],
+      "electron-builder": false
     },
     "apps/desktop": {
       "entry": ["electron/preload.cjs", "app/index.html", "electron/*.test.cjs", "app/src/**/*.test.ts"],
@@ -31,7 +32,8 @@
     },
     "apps/mobile": {
       "entry": ["src/app/**/*.tsx", "src/*.test.ts", "fingerprint.config.cjs"],
-      "project": ["src/**"]
+      "project": ["src/**"],
+      "ignoreDependencies": ["buffer"]
     },
     "apps/site": {
       "entry": ["worker/worker.ts", "worker/*.test.mjs", "src/*.test.ts"],

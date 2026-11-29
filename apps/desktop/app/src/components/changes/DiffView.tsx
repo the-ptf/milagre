@@ -23,7 +23,7 @@ export type PrDiffReview = {
   error: string | null;
 };
 
-export { DiffToolbar, useDiffPreferences, useDiffPresence } from "./DiffPrefs";
+export { useDiffPreferences } from "./DiffPrefs";
 
 const NO_COMMENTS: CommentView[] = [];
 

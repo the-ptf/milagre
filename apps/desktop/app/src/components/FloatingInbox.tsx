@@ -65,7 +65,7 @@ export function FloatingInbox({ view }: { view: "dock" | "inbox" | "preview" | "
   return view === "drag" ? <FloatingDragTargets /> : <FloatingInboxContent view={view} />;
 }
 
-export function FloatingDragTargets() {
+function FloatingDragTargets() {
   const [state, setOverlay] = useState<FloatingDragOverlay | null>(null);
   useEffect(() => {
     let live = true,
@@ -204,7 +204,7 @@ function FloatingInboxContent({ view }: { view: "dock" | "inbox" | "preview" }) 
   );
 }
 
-export function FloatingBar({
+function FloatingBar({
   agents,
   error = "",
   placement = "right",
@@ -393,7 +393,7 @@ export function FloatingBar({
   );
 }
 
-export function InboxPreview({ item }: { item?: InboxItem }) {
+function InboxPreview({ item }: { item?: InboxItem }) {
   if (!item) return null;
   return (
     <section role="tooltip" data-inbox-preview className="m-2 rounded-window bg-surface p-3 text-ink shadow-card">
@@ -411,7 +411,7 @@ export function InboxPreview({ item }: { item?: InboxItem }) {
   );
 }
 
-export function InboxPanel({
+function InboxPanel({
   items,
   working,
   error = "",
