@@ -204,7 +204,7 @@ function FloatingInboxContent({ view }: { view: "dock" | "inbox" | "preview" }) 
   );
 }
 
-function FloatingBar({
+export function FloatingBar({
   agents,
   error = "",
   placement = "right",
@@ -393,7 +393,7 @@ function FloatingBar({
   );
 }
 
-function InboxPreview({ item }: { item?: InboxItem }) {
+export function InboxPreview({ item }: { item?: InboxItem }) {
   if (!item) return null;
   return (
     <section role="tooltip" data-inbox-preview className="m-2 rounded-window bg-surface p-3 text-ink shadow-card">
@@ -411,7 +411,7 @@ function InboxPreview({ item }: { item?: InboxItem }) {
   );
 }
 
-function InboxPanel({
+export function InboxPanel({
   items,
   working,
   error = "",

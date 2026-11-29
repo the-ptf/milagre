@@ -59,6 +59,7 @@
   "ignoreDependencies": [],
   "ignoreBinaries": ["say", "afconvert", "swiftc"],
   "ignoreIssues": {
+    "apps/desktop/app/src/components/FloatingInbox.tsx": ["exports"],
     "apps/mobile/src/update-sheet.tsx": ["exports"],
     "apps/mobile/src/accounts-section.tsx": ["exports"]
   }
