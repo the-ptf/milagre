@@ -156,7 +156,7 @@ export function QuickPromptBox<Result>({
           onEscape();
         }
       }}
-      className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${shape === "pill" ? `min-h-[22px] py-[7px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}` : large ? "min-h-8 text-15" : "min-h-5 text-13"}`}
+      className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${shape === "pill" ? `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}` : large ? "min-h-8 text-15" : "min-h-5 text-13"}`}
     />
   );
   if (shape === "pill")
@@ -173,7 +173,7 @@ export function QuickPromptBox<Result>({
               <Attachments images={attached.images} removeImage={sending ? undefined : attached.remove} />
             </div>
           )}
-          <div className={`flex items-end gap-2 p-1.5 ${wrapped ? "flex-wrap" : ""}`}>
+          <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
             <input
               ref={files}
               type="file"
@@ -190,9 +190,9 @@ export function QuickPromptBox<Result>({
                 type="button"
                 aria-label="Attach photos"
                 onClick={() => files.current?.click()}
-                className={`${PILL_BUTTON} bg-field text-ink-2 transition-colors hover:bg-hover hover:text-ink`}
+                className={`${PILL_BUTTON} text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
               >
-                <Icon icon={Add01Icon} size={18} />
+                <Icon icon={Add01Icon} size={16} />
               </button>
             </Tooltip>
             {textarea}
@@ -207,7 +207,7 @@ export function QuickPromptBox<Result>({
                     className={`${PILL_BUTTON} transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
                     style={{ background: voice.color, color: inkOnMascot(voice.color) }}
                   >
-                    <Icon icon={AudioWave01Icon} size={18} />
+                    <Icon icon={AudioWave01Icon} size={14} />
                   </button>
                 </Tooltip>
               ) : (
@@ -218,7 +218,7 @@ export function QuickPromptBox<Result>({
                   onClick={(event) => void send(event.metaKey || event.ctrlKey)}
                   className={`${PILL_BUTTON} bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-30`}
                 >
-                  <Icon icon={ArrowUp02Icon} size={16} />
+                  <Icon icon={ArrowUp02Icon} size={14} />
                 </button>
               )}
             </div>

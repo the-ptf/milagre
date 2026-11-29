@@ -38,3 +38,36 @@ test("another computer's tasks get the status it reports, or say it's unknown", 
   });
   assert.deepEqual(statuses.here(), { here: "working" });
 });
+
+test("a task's status says where each of its PRs stands", async () => {
+  const pr = (number, extra) => ({ url: `https://github.com/o/r/pull/${number}`, number, state: "OPEN", checks: { state: "none" }, ...extra });
+  const pullRequests = new Map(
+    [
+      pr(1, { state: "MERGED" }),
+      pr(2, { checks: { state: "fail" }, mergeable: "CONFLICTING" }),
+      pr(3, { checks: { state: "pass" }, reviewDecision: "APPROVED" }),
+      pr(4, { state: "CLOSED" }),
+    ].map((item) => [item.url, item]),
+  );
+  const session = (...numbers) => ({ orchestrator: {}, summary: { pullRequests: numbers.map((n) => `https://github.com/o/r/pull/${n}`) } });
+  const waiting = "finished its turn, waiting for you to review it or reply";
+  assert.equal(chatStatus(session(1), null, false, pullRequests), `${waiting}; PR #1 merged`);
+  assert.equal(
+    chatStatus(session(2, 3), null, false, pullRequests),
+    `${waiting}; PR #2 open, checks failing, has merge conflicts; PR #3 open, checks pass, approved`,
+  );
+  assert.equal(chatStatus(session(4, 9), null, false, pullRequests), `${waiting}; PR #4 closed without merging; PR #9`);
+  assert.equal(chatStatus(session(1), null, false), `${waiting}; PR #1`);
+
+  const statuses = createTaskStatuses({
+    store: { read: () => ({ tasks: [] }) },
+    ports: {
+      taskStatus: (_task, known) => chatStatus(session(3), null, false, known),
+      pullRequests: async () => [...pullRequests.values()],
+      withTimeout: (promise) => promise,
+    },
+  });
+  assert.deepEqual(Object.fromEntries(await statuses.forTasks([{ id: "t", projectPath: "/p", sessionId: 1 }])), {
+    t: `${waiting}; PR #3 open, checks pass, approved`,
+  });
+});

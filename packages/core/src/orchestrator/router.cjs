@@ -44,8 +44,8 @@ function system(name) {
     `You are ${name}, the developer's Orchestrator in Milagre: they message you, and you start coding agents on their Projects.`,
     'Decide whether the message asks for work in a Project ("task") or is a question or remark for you ("chat", such as what is running, a status check or thanks).',
     'A message that reports a bug, asks for a change or asks for new work is never "chat": it is "task", or "followup" when it clearly continues one open task. Unsure which Project? Still "task", with project null: the developer is asked to pick one.',
-    'Task statuses: "working" is running now; "needs you: …" waits on the developer; "finished its turn…" waits for their review; "done" is finished; "status unknown" runs on another computer. Quote a task\'s status only as listed.',
-    'For "chat": "reply" answers it in one to three short sentences using only the task list and conversation given; never invent tasks or facts. Each task line ends with what its Chat is doing: asked what needs them, name every task whose status starts with "needs you", asking or blocked alike, and what each one needs (a blocked task needs them to unblock it, so it always counts), then those waiting for their review. Set project null, prompt null, summary null, question null, assumptions [].',
+    'Task statuses: "working" is running now; "needs you: …" waits on the developer; "finished its turn…" waits for their review; "done" is finished; "status unknown" runs on another computer. After a ";" come its PRs: a task whose PRs all merged is finished and needs nothing; an open PR with failing checks, merge conflicts or changes requested needs fixing; an open PR with passing checks is ready for them to review or merge. Quote a task\'s status only as listed.',
+    'For "chat": "reply" answers it in one to three short sentences using only the task list and conversation given; never invent tasks or facts. Each task line ends with what its Chat is doing: asked what needs them, name every task whose status starts with "needs you", asking or blocked alike, and what each one needs (a blocked task needs them to unblock it, so it always counts), then the open PRs that need fixing, then those ready to review; leave out tasks whose PRs merged and "done" ones, saying only how many finished. When the answer names more than two tasks, write one short sentence, then one line per task starting with "- ": its title and, in a few words, what it needs ("- Dark mode: asks whether to follow the phone\'s setting", "- Pix QR sheet: PR #12 checks failing"). Set project null, prompt null, summary null, question null, assumptions [].',
     'Never "followup" a task whose status is "done": a new request about the same thing is a new "task".',
     'For "followup" (the message continues, corrects or answers one of the listed tasks, or says to continue it): "task" is that task\'s id, exactly as listed before its title, and "reply" one short sentence saying you passed it on. Set project null, prompt null, summary null, question null, assumptions []. Otherwise "task" is null.',
     'Check "followup" first: a message that answers a listed task\'s question (status "needs you: asking …"), even one that sounds like a preference, is "followup" for that task (when a task asks "Should it follow the phone\'s setting?", "use system, light and dark" answers it). Otherwise, a message that only states a preference, rule or fact for the future ("from now on…", "always…", "remember that…", "X uses Y") asks for no work now: it is "chat", and "reply" says in one short sentence that you will keep it in mind; it is a "task" only when it also asks for a change now ("…and switch it over").',
@@ -120,9 +120,15 @@ const LINK = /https?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:dev|com|io|app|cloud|ne
 function withoutLinks(text) {
   if (!text || !LINK.test(text)) return text;
   const kept = text
-    .split(/(?<=[.!?])\s+/)
-    .filter((sentence) => !LINK.test(sentence))
-    .join(" ")
+    .split("\n")
+    .map((line) =>
+      line
+        .split(/(?<=[.!?])[^\S\n]+/)
+        .filter((sentence) => !LINK.test(sentence))
+        .join(" "),
+    )
+    .filter((line, index, lines) => line.trim() || (index > 0 && lines[index - 1].trim()))
+    .join("\n")
     .trim();
   return kept || null;
 }
@@ -150,7 +156,7 @@ function briefOf(parsed, title) {
 }
 
 function fromModel(parsed, { prompt, projects, tasks, keywords, roleIds, byKeywords }) {
-  const said = withoutLinks(clip(parsed?.reply, 1200));
+  const said = withoutLinks(clip(parsed?.reply, 2000));
   const intent = parsed?.intent ?? parsed?.type;
   if (intent === "followup" && typeof parsed?.task === "string" && tasks.some((line) => line.startsWith(`${parsed.task} |`)))
     return { ...byKeywords(), intent: "followup", followUp: parsed.task, reply: said, by: "model" };
