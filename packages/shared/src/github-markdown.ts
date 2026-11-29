@@ -1,12 +1,6 @@
 // What GitHub writes into a PR description or comment beyond Markdown: a drag-dropped image becomes an <img> tag at
 // github.com/user-attachments, which a private repository serves only to a signed-in viewer.
 
-const ATTACHMENT = /^https:\/\/github\.com\/(?:user-attachments\/assets|[\w.-]+\/[\w.-]+\/assets\/\d+)\/[0-9a-f-]{36}$/;
-
-export function isGitHubAttachment(url: string): boolean {
-  return ATTACHMENT.test(url);
-}
-
 const attribute = (tag: string, name: string) =>
   new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))`, "i")
     .exec(tag)

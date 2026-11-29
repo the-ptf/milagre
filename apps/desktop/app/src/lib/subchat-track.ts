@@ -43,22 +43,6 @@ export function chatState(key: string, { sessions, runs, work, routines, reports
   return subchatState(input, now);
 }
 
-export function subchatStates({ parentKey, sessions, runs, work, routines, reports, now }: SubchatSource & StateExtras): SubchatState[] {
-  const states: SubchatState[] = [];
-  const read = { sessions, runs, work, routines, reports, now };
-  for (const key of directSubchats(sessions, parentKey)) {
-    const state = chatState(key, read);
-    if (state) states.push(state);
-  }
-  for (const key of deeperSubchats(sessions, parentKey)) {
-    const state = chatState(key, read);
-    const parent = sessions?.[sessionIdFromKey(key)]?.parent;
-    const via = parent === undefined ? undefined : sessions?.[parent];
-    if (state) states.push(via ? { ...state, via: chatTitle(via) } : state);
-  }
-  return states;
-}
-
 export function subchatsNeedingYou(sessions: SubchatSource["sessions"], runs: SubchatSource["runs"], parentKey: string): number {
   if (!sessions) return 0;
   const read = { sessions, runs, work: { delegations: [] }, routines: [], reports: new Map<string, string>(), now: 0 };

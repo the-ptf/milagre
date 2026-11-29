@@ -58,4 +58,4 @@ function prepareGrokProfile(profile, { env = process.env, execPath = process.exe
 /** Grok's environment for the profile. */
 const grokEnvironment = (env, profile) => ({ ...env, GROK_HOME: profile });
 
-module.exports = { GROK_READS: READS, grokEnvironment, prepareGrokProfile, userGrokHome };
+module.exports = { grokEnvironment, prepareGrokProfile, userGrokHome };

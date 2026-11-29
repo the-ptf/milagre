@@ -52,12 +52,6 @@ export function watchVisibleRunChats(client: Client, projectPath: string, listen
   };
 }
 
-export function useVisibleRunChat(client: Client | null, projectPath: string | undefined, chatId: number | undefined, visible: boolean): void {
-  useEffect(() => {
-    if (client && projectPath && chatId !== undefined && visible) return registerVisibleRunChat(client, projectPath, chatId);
-  }, [client, projectPath, chatId, visible]);
-}
-
 function splitChatKey(key: string): [string, number] | undefined {
   const at = key.lastIndexOf("#");
   const id = Number(key.slice(at + 1));

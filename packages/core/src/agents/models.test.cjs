@@ -5,7 +5,6 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { CodexRpc } = require("./codex-rpc.cjs");
 const {
-  claudeCapability,
   claudeModels,
   codexModels,
   createModelCache,
@@ -16,6 +15,11 @@ const {
   listAntigravityModels,
   recordAntigravityModels,
 } = require("./models.cjs");
+
+const claudeCapability = (info) => {
+  const [{ efforts, ultracode, fastMode }] = claudeModels([{ value: "claude-test", ...info }]);
+  return { efforts, ultracode, fastMode };
+};
 
 const FAKE = path.join(__dirname, "fixtures", "fake-app-server.cjs");
 const FULL = ["low", "medium", "high", "xhigh", "max"];

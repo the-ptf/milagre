@@ -25,7 +25,3 @@ export function trimSlots<T>(slots: TranscriptSlot<T>[], active: string | null, 
   );
   return slots.filter((slot) => !dropped.has(slot.key));
 }
-
-export function dropSlot<T>(slots: TranscriptSlot<T>[], key: string): TranscriptSlot<T>[] {
-  return slots.some((slot) => slot.key === key) ? slots.filter((slot) => slot.key !== key) : slots;
-}

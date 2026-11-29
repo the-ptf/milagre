@@ -169,4 +169,4 @@ async function routeTask({ prompt, projects, roles, notes = [], call, conversati
   }
 }
 
-module.exports = { routeTask, ROUTE_SCHEMA, describeRouteRequest: describe };
+module.exports = { routeTask, ROUTE_SCHEMA };

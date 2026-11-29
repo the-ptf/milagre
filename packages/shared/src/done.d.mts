@@ -14,4 +14,3 @@ export function doneFromReply(session: (DoneSession & { readOnlyReason?: string;
 export function doneDueAt(session: DoneSession, retentionHours: number): number | null;
 export function doneDue(session: DoneSession, retentionHours: number, now?: number): boolean;
 export function doneCountdown(session: DoneSession, retentionHours: number, now?: number): string | null;
-export function byDoneAt(a: { done_at?: number }, b: { done_at?: number }): number;

@@ -1,7 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const { EventEmitter } = require("node:events");
-const { checkCodex, codexServer, addCodex, removeCodex, readCodexConfig, readCodexDefinition, signInCodex } = require("./codex.cjs");
+const { checkCodex, codexServer, addCodex, removeCodex, readCodexConfig, signInCodex } = require("./codex.cjs");
 
 test("a Codex status maps to a report", () => {
   assert.deepEqual(
@@ -150,17 +150,6 @@ test("removeCodex calls codex mcp remove", async () => {
     run: async (command, args) => (calls.push([command, ...args]), { stdout: "", stderr: "" }),
   });
   assert.deepEqual(calls, [["/bin/codex", "mcp", "remove", "linear"]]);
-});
-
-test("readCodexDefinition reads config/read", async () => {
-  const rpc = answerRpc({ "config/read": { config: { mcp_servers: { linear: { url: "https://x" } } } } });
-  assert.deepEqual(await readCodexDefinition({ command: "/bin/codex", cwd: "/", name: "linear", createRpc: rpc.create }), {
-    name: "linear",
-    type: "http",
-    url: "https://x",
-    headers: {},
-  });
-  assert.equal(await readCodexDefinition({ command: "/bin/codex", cwd: "/", name: "nope", createRpc: rpc.create }), null);
 });
 
 test("signInCodex opens the authorization URL and waits for completion", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { glanceToday, hourShares, openPullRequestRows, pullRequestStatus, shortAge, todayKey } from "./new-chat-glance.ts";
+import { glanceToday, hourShares, openPullRequestRows, shortAge, todayKey } from "./new-chat-glance.ts";
 import type { PullRequest } from "./model.ts";
 import type { TokenUsageReport, TokenUsageTotals } from "./token-usage.ts";
 
@@ -42,6 +42,11 @@ test("short age", () => {
   assert.equal(shortAge("2026-10-01T12:00:00Z", now), "5w");
   assert.equal(shortAge(undefined, now), "");
 });
+
+const pullRequestStatus = (value: PullRequest) => {
+  const [row] = openPullRequestRows([value]);
+  return { status: row.status, tone: row.tone };
+};
 
 test("PR status names the worst thing first", () => {
   assert.deepEqual(pullRequestStatus(pr(1, { isDraft: true, checks: "failed" })), { status: "draft", tone: "muted" });

@@ -39,15 +39,12 @@ export function isMilagreWorktree(worktree: Worktree | undefined, roots: string[
 /** Whether another live Chat besides `together` (the Chats going with it) works in this Chat's Worktree. */
 export function worktreeShared(state: CoordinatorState, sessionId: number, together?: readonly number[]): boolean;
 export function lossReason(status: WorktreeStatus): string;
-export function deleteNote(status: WorktreeStatus): string;
-export function homeLossReason(status: WorktreeStatus): string;
 export function archiveChoices(options: { plan: ArchivePlan; running: boolean; chatsHome?: boolean }): {
   choices: ArchiveChoice[];
   reason: string | null;
   immediate: boolean;
 };
 export function archiveMode(plan: ArchivePlan | null): "hide" | "remove";
-export function terminalNote(busy: string[]): string | null;
 export function removeFailureNotice(error: unknown): string;
 export function archiveLinkChat(deps: { running: boolean; stop: () => Promise<unknown>; hide: () => Promise<unknown> }): Promise<void>;
 export function archiveChat(

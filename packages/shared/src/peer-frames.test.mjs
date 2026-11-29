@@ -1,6 +1,9 @@
 import { test } from "node:test";
+
 import assert from "node:assert/strict";
-import { createFrameReader, createFrameWriter, PART_THRESHOLD, PIECE_BYTES, MAX_FRAME_BYTES, MAX_PARTS } from "./peer-frames.mjs";
+import { createFrameReader, createFrameWriter, PART_THRESHOLD, PIECE_BYTES, MAX_FRAME_BYTES } from "./peer-frames.mjs";
+
+const MAX_PARTS = MAX_FRAME_BYTES / PIECE_BYTES;
 
 /** The messages a writer produced, opened as the other side would. */
 const messages = (texts) => texts.map((text) => JSON.parse(Buffer.from(text).toString("utf8")));

@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { HostView } from "./all-computers-store.ts";
 import {
-  newChatChoices,
   newChatLinks,
   newChatProjectGroups,
   newChatProjects,
@@ -80,12 +79,7 @@ test("newChatProjects lists No Project first", () => {
     // A computer whose daemon predates Chats without a Project has no home to offer.
     view("old", "online", ["/code/c"], [], null),
   ];
-  const choices = newChatChoices(views, null, "mac");
-  assert.deepEqual(
-    choices.map((choice) => (choice.kind === "no-project" ? "No Project" : choice.path)),
-    ["No Project", "/code/a", "/code/b", "/code/c"],
-  );
-  const [first] = choices;
+  const first = noProjectChoice(views, null, "mac");
   assert.ok(first?.kind === "no-project");
   assert.equal(first.name, "No Project");
   assert.deepEqual(
@@ -98,10 +92,7 @@ test("newChatProjects lists No Project first", () => {
   // The homes are never Projects of their own.
   assert.ok(newChatProjects(views).every((project) => !project.path.endsWith("/.milagre/chats")));
   // With no computer that has a home, there is no No project row.
-  assert.deepEqual(
-    newChatChoices([view("old", "online", ["/code/c"], [], null), view("unread", "checking", ["/code/d"])], null, "old").map((choice) => choice.kind),
-    ["project", "project"],
-  );
+  assert.equal(noProjectChoice([view("old", "online", ["/code/c"], [], null), view("unread", "checking", ["/code/d"])], null, "old"), undefined);
 });
 
 test("No Project is offered as soon as a computer connects, before its Chats home was read", () => {

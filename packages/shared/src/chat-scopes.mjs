@@ -60,11 +60,3 @@ export function chatKeyForScope(scope, sessionId) {
   if (!Number.isSafeInteger(sessionId) || sessionId < 1) throw new Error("Invalid Chat ID.");
   return `${scopeKey(scope)}#${sessionId}`;
 }
-
-export function scopeFromChatKey(key) {
-  if (typeof key !== "string" || !/#\d+$/.test(key)) throw new Error("Invalid Chat key.");
-  const owner = key.slice(0, key.lastIndexOf("#"));
-  const scope = scopeFromKey(owner);
-  scopeKey(scope);
-  return scope;
-}

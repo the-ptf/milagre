@@ -7,7 +7,9 @@ const { AcpRpc } = require("./acp-rpc.cjs");
 const { AcpSession, pickOption } = require("./acp-session.cjs");
 const { acpDiff, acpStepResult } = require("./acp-events.cjs");
 const { antigravityAcp, antigravityEnv, crashDetail } = require("./antigravity-acp.cjs");
-const { MILAGRE_INSTRUCTIONS, RESUME_FAILED_MESSAGE, crashMessage, failedWith, isTerminal, loginMessage, missingCliMessage } = require("./events.cjs");
+const { RESUME_FAILED_MESSAGE, crashMessage, failedWith, isTerminal, loginMessage, milagreInstructions, missingCliMessage } = require("./events.cjs");
+
+const MILAGRE_INSTRUCTIONS = milagreInstructions();
 const { waitUntil } = require("./test-helpers.cjs");
 
 const FAKE = path.join(__dirname, "fixtures", "fake-acp-agent.cjs");

@@ -2,14 +2,6 @@ import type { ContextUsage } from "./model";
 import { CONTEXT_WARN_PERCENT } from "./usage.ts";
 
 export type CompactButtonDisplay = "always" | "threshold";
-export const SHOW_CONTEXT_SIZE_TITLE = "Show context size";
-export const SHOW_CONTEXT_SIZE_HINT = "Show the current context size beside Send.";
-export const COMPACT_BUTTON_TITLE = "Compact button";
-export const COMPACT_BUTTON_HINT = "Compact manually in supported Chats. The button turns orange at the threshold.";
-export const COMPACT_BUTTON_OPTIONS: { value: CompactButtonDisplay; label: string }[] = [
-  { value: "always", label: "Always" },
-  { value: "threshold", label: `At ${CONTEXT_WARN_PERCENT}% context` },
-];
 
 export function parseCompactButtonDisplay(value: unknown): CompactButtonDisplay {
   return value === "always" ? "always" : "threshold";
@@ -33,12 +25,6 @@ export const TOOL_CALL_DISPLAYS: { id: ToolCallDisplay; label: string; descripti
   { id: "full", label: "Full detail", description: "Each call on its own row." },
 ];
 
-export const DETAIL_LEVEL_TITLE = "Detail level";
-export const EXPAND_REASONING_TITLE = "Always expand reasoning";
-export const EXPAND_REASONING_HINT = "Show the agent's thinking open, instead of folded into its row.";
-export const TOOL_CALL_DISPLAY_TITLE = "Tool call display";
-export const TOOL_CALL_DISPLAY_HINT = "How tool calls appear in the Chat.";
-
 export function parseToolCallDisplay(value: unknown, murilo?: unknown): ToolCallDisplay {
   if (value === "compact" || value === "full") return value;
   return murilo === true ? "full" : "compact";
@@ -57,7 +43,6 @@ export const CHAT_LIST_MODES: { id: ChatList; label: string; description: string
 ];
 
 export const CHAT_LIST_TITLE = "Chat list";
-export const CHAT_LIST_HINT = "How the sidebar lists your Chats.";
 
 export function chatListLabel(value: ChatList): string {
   return CHAT_LIST_MODES.find((mode) => mode.id === value)?.label ?? "One list";

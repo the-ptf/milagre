@@ -103,7 +103,6 @@ export function readRule(entry: unknown): { rule: KeybindingRule; error?: undefi
 export function readRules(value: unknown): { rules: KeybindingRule[]; issues: string[] };
 export function compileRules(rules: readonly KeybindingRule[]): CompiledRule[];
 export function commandForEvent(compiled: readonly CompiledRule[], event: KeyEventLike, context: WhenContext, mac: boolean): KeybindingCommandId | null;
-export function keysFor(rules: readonly KeybindingRule[], command: KeybindingCommandId): string[];
 export function primaryKeyFor(rules: readonly KeybindingRule[], command: KeybindingCommandId, context?: WhenContext): string | null;
 export function conflictsFor(
   rules: readonly KeybindingRule[],

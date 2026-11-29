@@ -4,7 +4,6 @@ export function isLinkScopeKey(key: unknown): key is string;
 export function scopeKey(scope: ChatScope): string;
 export function scopeFromKey(key: string): ChatScope;
 export function chatKeyForScope(scope: ChatScope, sessionId: number): string;
-export function scopeFromChatKey(key: string): ChatScope;
 export const LOCAL_COMPUTER: "local";
 export function presenceTone(state: string | null | undefined): "green" | "orange" | "red" | "ink4";
 export function computerOfKey(key: unknown): string;

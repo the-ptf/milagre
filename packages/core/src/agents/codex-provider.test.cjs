@@ -6,7 +6,7 @@ const path = require("node:path");
 const { CodexRpc } = require("./codex-rpc.cjs");
 const { CodexSession, saveGeneratedImage, recoverCodexSubagents } = require("./codex-provider.cjs");
 const {
-  MILAGRE_INSTRUCTIONS,
+  milagreInstructions,
   advisorInstructions,
   RESUME_FAILED_MESSAGE,
   crashMessage,
@@ -15,6 +15,8 @@ const {
   missingCliMessage,
   failedWith,
 } = require("./events.cjs");
+
+const MILAGRE_INSTRUCTIONS = milagreInstructions();
 const { decodeImages } = require("../image-input.cjs");
 const { waitUntil } = require("./test-helpers.cjs");
 

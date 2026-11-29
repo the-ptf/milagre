@@ -10,7 +10,6 @@ import {
   gitChatContext,
   gitRunNote,
   hookFailureMessage,
-  isGitNote,
   prTargetLine,
   testCommandsFrom,
 } from "./git-dialog.ts";
@@ -105,11 +104,6 @@ test("prTargetLine says where PRs open only when there are several remotes", () 
   assert.equal(prTargetLine(1, null), null);
   assert.equal(prTargetLine(2, "acme/shop"), "PRs open against acme/shop.");
   assert.match(prTargetLine(3, null) ?? "", /gh repo set-default/);
-});
-
-test("isGitNote tells the dialog's notes from agent replies", () => {
-  assert.equal(isGitNote({ id: 1, session_id: 1, body: "Committed abc1234.", context: { kind: "git-action" }, role: "assistant" }), true);
-  assert.equal(isGitNote({ id: 2, session_id: 1, body: "Done.", context: null, role: "assistant" }), false);
 });
 
 test("without origin, push and PR are disabled and only the commit runs", () => {

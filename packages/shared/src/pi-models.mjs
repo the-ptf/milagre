@@ -102,7 +102,7 @@ function localDescription(entry) {
 }
 
 /** Milagre models for Ollama's local models, in Ollama's order (most recently changed first). */
-export function ollamaModels(entries) {
+function ollamaModels(entries) {
   if (!Array.isArray(entries)) return [];
   const usable = entries.filter((entry) => typeof entry?.name === "string" && entry.name && entry.capabilities?.includes("tools"));
   return usable.map((entry, index) => {
@@ -131,7 +131,7 @@ function thinkingLevels(model) {
 }
 
 /** Milagre models for the hosted models Pi reported, grouped by provider in Pi's order. */
-export function piCloudModels(models) {
+function piCloudModels(models) {
   if (!Array.isArray(models)) return [];
   const seen = new Set();
   const listed = [];

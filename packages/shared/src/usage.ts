@@ -148,14 +148,3 @@ export function contextSummary({ used, size }: { used: number; size: number }) {
 }
 
 export const CONTEXT_WARN_PERCENT = 75;
-export const CONTEXT_CRITICAL_PERCENT = 90;
-
-export function contextTone(percent: number): "normal" | "warning" | "critical" {
-  if (percent >= CONTEXT_CRITICAL_PERCENT) return "critical";
-  if (percent >= CONTEXT_WARN_PERCENT) return "warning";
-  return "normal";
-}
-
-export function contextHint(percent: number): string | null {
-  return percent >= CONTEXT_WARN_PERCENT ? `Context above ${CONTEXT_WARN_PERCENT}% may reduce response quality and slow replies.` : null;
-}

@@ -4,7 +4,6 @@ import type { AgentQuestion } from "../model";
 import {
   advancesOnPick,
   answerSummary,
-  arrowTab,
   draftAnswers,
   draftImages,
   setAnswerImages,
@@ -133,15 +132,9 @@ test("the primary button is Next until the last question, then Send answers", ()
   assert.equal(primaryEnabled(questions, pickOption(pickOption(drafts, strict, "Red"), color, "Blue"), 2), true);
 });
 
-test("Next moves on by one and stays on the last question; arrows wrap around the tabs", () => {
+test("Next moves on by one and stays on the last question", () => {
   assert.equal(nextTab(3, 0), 1);
   assert.equal(nextTab(3, 2), 2);
-  assert.equal(arrowTab(3, 0, "ArrowRight"), 1);
-  assert.equal(arrowTab(3, 2, "ArrowRight"), 0);
-  assert.equal(arrowTab(3, 0, "ArrowLeft"), 2);
-  assert.equal(arrowTab(3, 1, "Home"), 0);
-  assert.equal(arrowTab(3, 1, "End"), 2);
-  assert.equal(arrowTab(3, 1, "Enter"), null);
 });
 
 test("the chat shows the answers: one question's picks alone, several after their tab labels, a secret masked", () => {

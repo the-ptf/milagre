@@ -114,7 +114,7 @@ test("Worktree creation is durably bracketed before upload, and its chosen Chat 
 });
 
 test("offline message becomes Needs attention after adoption, preserves text, and rejects a read-only recovery target", async () => {
-  const { createOutbox, outboxStatus } = await import("./outbox.mjs");
+  const { createOutbox } = await import("./outbox.mjs");
   let saved: any = null;
   let online = false;
   const f = fixture();
@@ -132,7 +132,7 @@ test("offline message becomes Needs attention after adoption, preserves text, an
   f.transport.open = async () => ({ sessions: { 4: { readOnlyReason: "Adopted" }, 5: { readOnlyReason: "Released history" }, 6: {} } });
   online = true;
   await box.flush();
-  assert.equal(outboxStatus(box.getSnapshot().items[0]), "Needs attention");
+  assert.equal(box.getSnapshot().items[0].status, "failed");
   assert.equal(box.getSnapshot().items[0].request.body, "check these");
   assert.deepEqual(f.requests, [], "no upload or send into the original Chat");
   await box.recover("stable-id", { sessionId: 5, worktreeId: 2 });

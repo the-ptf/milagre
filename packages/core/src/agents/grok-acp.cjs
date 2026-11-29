@@ -83,4 +83,4 @@ const grokAcp = {
   riskFilter: true,
 };
 
-module.exports = { grokAcp, grokSpawn, crashDetail, isLoginError, normalizeCall, resolveEffort, GROK_ACP_ARGS: ACP_ARGS, GROK_MODES: MODES };
+module.exports = { grokAcp, grokSpawn, crashDetail, isLoginError, normalizeCall, resolveEffort, GROK_ACP_ARGS: ACP_ARGS };
