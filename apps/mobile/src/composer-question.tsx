@@ -256,7 +256,7 @@ function QuestionHeader({
   );
 }
 
-function QuestionOptions({
+export function QuestionOptions({
   question,
   picked,
   busy,
