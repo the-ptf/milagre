@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeInDown, FadeOut } from "react-native-reanimated";
-import { Image01Icon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { WORKING_STEPS } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import { mix, readableOn } from "@milagre/shared/themes";
 import type { Client } from "./client";
 import { duration, lineHeight, space, type } from "./design-tokens";
-import { Icon, ProviderLogo } from "./icons";
+import { ProviderLogo } from "./icons";
 import { Mascot, type MascotGaze } from "./mascot";
 import { useReducedMotion } from "./motion";
 import { projectName, type BoardItem } from "./orchestrator-board";
@@ -84,7 +83,6 @@ export function Bubble({
 }) {
   const { colors, textPx } = useTheme();
   const mine = message.role === "user";
-  const photos = message.images ? (message.images === 1 ? "1 photo" : `${message.images} photos`) : "";
   const quote = message.replyTo;
   const actions = [
     ...(onReply ? [{ name: "reply", label: "Reply" }] : []),
@@ -93,7 +91,7 @@ export function Bubble({
   return (
     <View
       accessible
-      accessibilityLabel={`${mine ? "You" : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}${photos ? `, ${photos}` : ""}`}
+      accessibilityLabel={`${mine ? "You" : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}`}
       accessibilityActions={actions.length ? actions : undefined}
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === "reply") onReply?.();
@@ -116,12 +114,6 @@ export function Bubble({
         <Text selectable style={{ color: colors.ink, fontSize: textPx + 1, lineHeight: Math.round((textPx + 1) * 1.375) }}>
           {message.text}
         </Text>
-      ) : null}
-      {photos ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-          <Icon icon={Image01Icon} tone="ink2" size={16} />
-          <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{photos}</Text>
-        </View>
       ) : null}
     </View>
   );

@@ -96,10 +96,12 @@ function registerOrchestrator(
   const routerCall = routerModels({ agentCli, clientVersion: version });
   const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), ms).unref?.())]);
   const images = createTaskImages({ dir: path.join(dataDir, "orchestrator-images") });
+  const messageImages = createTaskImages({ dir: path.join(dataDir, "orchestrator-message-images") });
   const orchestrator = createOrchestrator({
     store,
     ports: {
       images,
+      messageImages,
       taskStatus: (task) => {
         const key = chatKey(task.projectPath, task.sessionId);
         return chatStatus(states.states.get(task.projectPath)?.sessions?.[task.sessionId], chats.runs?.[key], chats.busyChats?.().has(key) ?? false);
@@ -194,6 +196,7 @@ function registerOrchestrator(
   commands.handle("orchestrator:memory:import", () => orchestrator.importMemory());
   commands.handle("orchestrator:capacity", () => orchestrator.capacity());
   commands.handle("orchestrator:statuses", () => orchestrator.statuses());
+  commands.handle("orchestrator:message:images", (_event, messageId) => orchestrator.messageImages(String(messageId)));
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
   commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
   commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());

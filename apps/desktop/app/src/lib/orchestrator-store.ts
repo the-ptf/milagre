@@ -100,6 +100,21 @@ export async function rerouteTask(taskId: string, change: { projectPath?: string
   withTask(await window.milagre.rerouteOrchestratorTask(taskId, change));
 }
 
+const messageImages = new Map<string, Promise<{ id: string; name: string; dataUrl: string }[]>>();
+
+/** The photos sent with one message, read once: a message's photos never change. */
+export function readMessageImages(messageId: string) {
+  let images = messageImages.get(messageId);
+  if (!images) {
+    images = window.milagre.readOrchestratorMessageImages(messageId).catch(() => {
+      messageImages.delete(messageId);
+      return [];
+    });
+    messageImages.set(messageId, images);
+  }
+  return images;
+}
+
 export async function answerTask(taskId: string, answer: string) {
   withTask(await window.milagre.answerOrchestratorTask(taskId, answer));
 }

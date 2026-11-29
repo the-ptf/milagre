@@ -25,6 +25,18 @@ function savedImages(port, task) {
   return images;
 }
 
+/** The photos the owner sent stay with their message, so the thread can show them, until the message leaves the conversation. */
+function keepMessageImages(port, store, messageId, images) {
+  if (!port) return;
+  port.save(messageId, images);
+  port.prune(
+    store
+      .read()
+      .messages.filter((entry) => entry.images)
+      .map((entry) => entry.id),
+  );
+}
+
 function createTaskImages({ dir }) {
   const fileOf = (taskId) => {
     if (!TASK_ID.test(taskId)) throw new Error("Invalid task id");
@@ -64,4 +76,4 @@ function createTaskImages({ dir }) {
   };
 }
 
-module.exports = { createTaskImages, checkedImages, savedImages };
+module.exports = { checkedImages, createTaskImages, keepMessageImages, savedImages };
