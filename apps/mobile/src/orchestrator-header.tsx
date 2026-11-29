@@ -1,13 +1,14 @@
 import { useMemo } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { MoreHorizontalIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
 import { mix } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Mascot } from "./mascot";
+import { toggleSide } from "./orchestrator-side-pane";
 import { useTheme } from "./theme";
 import { Icon } from "./icons";
-import { PullDown, pressStyle, type MenuSection } from "./ui";
+import { HeaderButton, PullDown, pressStyle, type MenuSection } from "./ui";
 
 const MENU = [
   { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
@@ -100,11 +101,14 @@ function Capsule({ name, color, needs }: { name: string; color: string; needs: n
   );
 }
 
-function MoreMenu({ board }: { board: boolean }) {
+const sideLabel = (open: boolean) => (open ? "Hide the side panel" : "Show the side panel");
+
+function MoreMenu({ board, side }: { board: boolean; side: boolean | null }) {
   const items = MENU.filter((item) => board || item.id !== "board");
   if (Platform.OS === "ios")
     return (
       <Stack.Toolbar placement="right">
+        {side !== null ? <Stack.Toolbar.Button icon="sidebar.right" accessibilityLabel={sideLabel(side)} selected={side} onPress={toggleSide} /> : null}
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
           {items.map((item) => (
             <Stack.Toolbar.MenuAction key={item.id} icon={item.systemImage} onPress={() => choose(item.id)}>
@@ -117,6 +121,11 @@ function MoreMenu({ board }: { board: boolean }) {
   const sections: MenuSection[] = [{ items: items.map((item) => ({ ...item })) }];
   return (
     <Stack.Toolbar placement="right">
+      {side !== null ? (
+        <Stack.Toolbar.View>
+          <HeaderButton label={sideLabel(side)} icon={side ? PanelRightCloseIcon : PanelRightOpenIcon} onPress={toggleSide} />
+        </Stack.Toolbar.View>
+      ) : null}
       <Stack.Toolbar.View>
         <PullDown label="More" sections={sections} onSelect={choose}>
           <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
@@ -138,19 +147,22 @@ export function OrchestratorHeader({
   color,
   needs,
   board,
+  side = null,
   shown = true,
 }: {
   name: string;
   color: string;
   needs: number;
   board: boolean;
+  /** Whether the iPad's side panel is open; null where it doesn't fit. */
+  side?: boolean | null;
   shown?: boolean;
 }) {
   const options = useMemo(() => capsuleOptions(name, color, needs, shown), [name, color, needs, shown]);
   return (
     <>
       <Stack.Screen options={options} />
-      {shown ? <MoreMenu board={board} /> : null}
+      {shown ? <MoreMenu board={board} side={side} /> : null}
     </>
   );
 }

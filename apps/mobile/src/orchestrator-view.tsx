@@ -9,6 +9,7 @@ import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { pendingMessage, threadRows } from "@milagre/shared/orchestrator-thread";
 import { duration, lineHeight, space, type } from "./design-tokens";
+import { useDetailPaneWidth } from "./detail-pane";
 import { readPermission } from "./hosts-native";
 import { Mascot } from "./mascot";
 import { useReducedMotion } from "./motion";
@@ -16,11 +17,13 @@ import { BriefCard } from "./orchestrator-brief";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
 import type { OrchestratorImage } from "./orchestrator-images";
+import { SentPhotos } from "./orchestrator-photos";
 import { OrchestratorPrompt } from "./orchestrator-prompt";
 import { replyDraft, ReplySwipe, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { Bubble, bubbleRadius, CheerLine, EventLine, TaskRow, TimeLine, useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
+import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { sentId } from "./orchestrator-waiting-sheet";
 import { useSession } from "./session";
@@ -35,6 +38,7 @@ const SUGGESTIONS = ["What's running?", "What needs me?", "Review today's PRs"];
 const CHEER_MS = 6000;
 const HIGHLIGHT_MS = 1200;
 const NO_TASKS: OrchestratorTask[] = [];
+const COLUMN_WIDTH = 680;
 
 type Cheer = { id: string; text: string };
 
@@ -98,16 +102,34 @@ function Highlight() {
   );
 }
 
+function Suggestions({ disabled, onPick }: { disabled: boolean; onPick: (suggestion: string) => void }) {
+  return (
+    <ScrollView
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="handled"
+      style={{ marginHorizontal: -space.md }}
+      contentContainerStyle={{ gap: space.md, paddingHorizontal: space.md }}
+    >
+      {SUGGESTIONS.map((suggestion) => (
+        <Chip key={suggestion} label={suggestion} disabled={disabled} onPress={() => onPick(suggestion)} />
+      ))}
+    </ScrollView>
+  );
+}
+
 function Conversation({
   snapshot,
   store,
   items,
   home,
+  column,
 }: {
   snapshot: OrchestratorSnapshot;
   store: OrchestratorStore;
   items: readonly BoardItem[];
   home: OrchestratorHost;
+  column: boolean;
 }) {
   const session = useSession();
   const insets = useSafeAreaInsets();
@@ -158,6 +180,7 @@ function Conversation({
   const lift = dockPadding - space.md;
   const hostName = home.hostName;
   const roles = useMemo(() => new Map(messages.map((entry) => [entry.id, entry.role])), [messages]);
+  const centered = column ? ({ width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const) : null;
 
   useEffect(() => {
     if (!highlight) return;
@@ -230,7 +253,8 @@ function Conversation({
     return (
       <View style={[{ gap: space.sm }, turn]} onLayout={(event) => positions.current.set(entry.id, event.nativeEvent.layout.y)}>
         {highlight === entry.id ? <Highlight /> : null}
-        {entry.text || entry.images
+        {entry.role === "user" && entry.images ? <SentPhotos message={entry} client={home.client} /> : null}
+        {entry.text
           ? swipe(
               <Bubble
                 message={entry}
@@ -253,7 +277,7 @@ function Conversation({
                 hostName={hostName}
                 act={act}
                 onOpen={item ? () => openTask(item.task.id) : undefined}
-                onReply={entry.text || entry.images ? undefined : onReply}
+                onReply={entry.text ? undefined : onReply}
               />,
             )
           : null}
@@ -287,6 +311,7 @@ function Conversation({
           paddingTop: (Platform.OS === "ios" ? headerHeight : 0) + space.md,
           paddingHorizontal: space.gutter,
           paddingBottom: dockHeight + space.lg,
+          ...centered,
         }}
       >
         {empty ? <EmptyThread color={color} /> : null}
@@ -304,21 +329,9 @@ function Conversation({
         ) : null}
         <View
           onLayout={(event) => setDockHeight(event.nativeEvent.layout.height)}
-          style={{ paddingHorizontal: space.md, paddingBottom: dockPadding, gap: space.md }}
+          style={[{ paddingHorizontal: space.md, paddingBottom: dockPadding, gap: space.md }, centered]}
         >
-          {empty ? (
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              style={{ marginHorizontal: -space.md }}
-              contentContainerStyle={{ gap: space.md, paddingHorizontal: space.md }}
-            >
-              {SUGGESTIONS.map((suggestion) => (
-                <Chip key={suggestion} label={suggestion} disabled={sending} onPress={() => void send(suggestion, [])} />
-              ))}
-            </ScrollView>
-          ) : null}
+          {empty ? <Suggestions disabled={sending} onPick={(suggestion) => void send(suggestion, [])} /> : null}
           {sendError ? <ErrorNotice message={sendError} /> : null}
           {home.client ? (
             <OrchestratorPrompt
@@ -358,6 +371,9 @@ export function OrchestratorView() {
   const home = useOrchestratorClient();
   const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
+  const paneWidth = useDetailPaneWidth();
+  const sideShown = useOrchestratorSideShown();
+  const listed = useOrchestratorProjects(home.client);
   if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use its Orchestrator.</EmptyState>;
   const settings = snapshot?.settings;
   const needs = items.filter((item) => item.column === "needs").length;
@@ -369,6 +385,7 @@ export function OrchestratorView() {
         color={settings?.mascotColor ?? ""}
         needs={settings?.enabled ? needs : 0}
         board={!!settings && !settings.boardHidden}
+        side={paneWidth !== null && settings?.enabled ? sideShown : null}
         shown={!touring}
       />
       {unavailable ? (
@@ -391,7 +408,14 @@ export function OrchestratorView() {
       ) : (
         <>
           {error ? <ErrorNotice message={error} /> : null}
-          <Conversation snapshot={snapshot} store={store} items={items} home={home} />
+          <View style={{ flex: 1, flexDirection: "row" }}>
+            <View style={{ flex: 1 }}>
+              <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
+            </View>
+            {paneWidth !== null && sideShown ? (
+              <OrchestratorSidePane width={paneWidth} items={items} projects={routableProjects(listed, home.recent)} here={home.hostName || "This computer"} />
+            ) : null}
+          </View>
         </>
       )}
       {touring && snapshot && store ? <OrchestratorTour snapshot={snapshot} store={store} /> : null}
