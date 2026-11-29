@@ -124,19 +124,7 @@ test("a sent message shows at once and a reply that needs no task leaves no task
   );
   reply();
   await sending;
-  const bot = {
-    id: "m2",
-    role: "bot",
-    kind: "text",
-    text: "Two tasks.",
-    at: 2,
-    taskId: null,
-    images: 0,
-    pending: false,
-    brief: null,
-    replyTo: null,
-    learned: [],
-  } as const;
+  const bot = { id: "m2", role: "bot", kind: "text", text: "Two tasks.", at: 2, taskId: null, images: 0, pending: false, brief: null, replyTo: null } as const;
   mac.set({ ...snapshot({ enabled: true }), messages: [{ ...bot, id: "m1", role: "user", text: "what's running?", at: 1 }, bot] });
   await store.refresh();
   assert.deepEqual(store.get().snapshot?.tasks, []);

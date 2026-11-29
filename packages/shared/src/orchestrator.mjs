@@ -271,9 +271,7 @@ function normalizeBrief(raw) {
   };
 }
 
-export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled", "memory"]);
-const LEARNED_CHANGES = ["add", "update", "forget"];
-const LEARNED_KEPT = 5;
+export const MESSAGE_KINDS = Object.freeze(["text", "brief", "started", "needs-project", "failed", "answer", "cancelled"]);
 
 /** One line of the owner's conversation with the Orchestrator: what they sent, what it replied and what happened to the tasks. */
 export function normalizeOrchestratorMessage(raw) {
@@ -291,17 +289,7 @@ export function normalizeOrchestratorMessage(raw) {
     pending: raw.pending === true,
     brief: normalizeBrief(raw.brief),
     replyTo: isObject(raw.replyTo) && typeof raw.replyTo.id === "string" ? { id: raw.replyTo.id, text: oneLine(raw.replyTo.text, 200) ?? "" } : null,
-    learned: Array.isArray(raw.learned) ? raw.learned.map(normalizeLearned).filter(Boolean).slice(0, LEARNED_KEPT) : [],
   };
-}
-
-/** One change the Orchestrator made to its memory from what the owner said, with the note as it was before, for Undo. */
-function normalizeLearned(raw) {
-  if (!isObject(raw) || typeof raw.id !== "string") return null;
-  const change = oneOf(raw.change, LEARNED_CHANGES, null);
-  const value = text(raw.text, NOTE_MAX);
-  if (!change || !value) return null;
-  return { id: raw.id, change, text: value, before: text(raw.before, NOTE_MAX), project: text(raw.project, 4096) };
 }
 
 export function normalizeOrchestratorMessages(raw) {

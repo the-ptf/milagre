@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { applyLearned, learnFrom, memoryForTask, undoLearned } = require("./memory-learn.cjs");
+const { applyLearned, learnFrom, memoryForTask } = require("./memory-learn.cjs");
 
 const NOTES = [
   { id: "a", text: "You prefer small PRs", group: "work", source: "Claude Code", enabled: true, createdAt: 1 },
@@ -37,27 +37,16 @@ test("the model's answer keeps only real changes: new facts, edits to listed not
   assert.equal(await learnFrom({ call: async () => "not json", message: "x", notes: NOTES }), null);
 });
 
-test("applying a lesson and taking it back leaves the notes as they were", () => {
+test("applying a lesson drops forgotten notes, rewrites updated ones and adds new ones learned from the conversation", () => {
   const changes = {
-    add: [{ text: "Never touch payments without asking", group: "work" }],
+    add: [{ text: "Never touch payments without asking", group: "work", project: "/code/rd-events" }],
     update: [{ id: "b", text: "rd-food-web uses pnpm" }],
     forget: ["a"],
   };
-  const { notes, learned } = applyLearned(NOTES, changes, 10);
+  const notes = applyLearned(NOTES, changes, 10);
   assert.deepEqual(
-    notes.map((note) => note.text),
-    ["rd-food-web uses pnpm", "Never touch payments without asking"],
-  );
-  assert.equal(notes.at(-1).source, "Conversation");
-  assert.deepEqual(
-    learned.map((entry) => `${entry.change}:${entry.text}:${entry.before ?? ""}`),
-    ["forget:You prefer small PRs:You prefer small PRs", "update:rd-food-web uses pnpm:rd-food-web uses npm", "add:Never touch payments without asking:"],
-  );
-  assert.deepEqual(
-    undoLearned(notes, learned)
-      .map((note) => note.text)
-      .sort(),
-    ["You prefer small PRs", "rd-food-web uses npm"],
+    notes.map((note) => `${note.text} | ${note.source} | ${note.project ?? "all"}`),
+    ["rd-food-web uses pnpm | Conversation | all", "Never touch payments without asking | Conversation | /code/rd-events"],
   );
 });
 

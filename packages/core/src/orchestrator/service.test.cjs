@@ -187,25 +187,21 @@ test("a router that sees images gets the photos, and the message keeps them afte
   assert.match(requests[1].prompt, /You can't see them/);
 });
 
-test("the Orchestrator learns from what the owner says, says so in the thread, and Undo takes it back", async (t) => {
+test("the Orchestrator learns quietly from what the owner says, and not at all with learning off", async (t) => {
   const asked = [];
   const learnCall = () => async (request) => {
     asked.push(request.prompt);
-    return JSON.stringify({ add: [{ text: "You want PR titles in Portuguese", group: "work" }], update: [], forget: [] });
+    return JSON.stringify({ add: [{ text: "You want PR titles in Portuguese", group: "work", project: null }], update: [], forget: [] });
   };
   const { orchestrator, store } = setup(t, { reply: { intent: "chat", reply: "Noted." }, extraPorts: { learnCall } });
-  const task = await orchestrator.send("from now on write PR titles in Portuguese");
-  await until(() => store.read().messages.some((message) => message.kind === "memory"));
+  await orchestrator.send("from now on write PR titles in Portuguese");
+  await until(() => store.read().memory.notes.length === 1);
   assert.match(asked[0], /from now on write PR titles in Portuguese/);
-  assert.equal(store.read().memory.notes.at(-1).text, "You want PR titles in Portuguese");
-  const event = store.read().messages.find((message) => message.kind === "memory");
-  assert.equal(event.text, "Remembered: You want PR titles in Portuguese");
-  assert.equal(store.task(task.id), null);
-  orchestrator.undoLearned(event.id);
-  assert.equal(store.read().memory.notes.length, 0);
-  assert.equal(
-    store.read().messages.some((message) => message.kind === "memory"),
-    false,
+  assert.equal(store.read().memory.notes[0].text, "You want PR titles in Portuguese");
+  assert.deepEqual(
+    store.read().messages.map((message) => message.role),
+    ["user", "bot"],
+    "nothing about the memory shows in the thread",
   );
 
   orchestrator.saveSettings({ learnFromChat: false });

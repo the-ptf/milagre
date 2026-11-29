@@ -513,8 +513,6 @@ export type MilagreBridge = {
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;
   forgetOrchestratorMemory: () => Promise<OrchestratorMemory>;
-  /** Takes back what the Orchestrator learned from one message, or only one of its notes; its "memory" line goes once nothing is left. */
-  undoOrchestratorLearned: (messageId: string, noteId?: string | null) => Promise<OrchestratorMemory>;
   onOrchestrator: (callback: (value: OrchestratorSnapshot) => void) => () => void;
   /** Settings › Chats: how long a Chat stays in the Done list before the host archives it. Kept by the host. */
   readDoneSettings: () => Promise<DoneSettings>;

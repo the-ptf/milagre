@@ -50,7 +50,7 @@ export type SendOptions = {
 };
 
 function outgoing(id: number, text: string, images: number, replyTo: ReplyTarget | null): OrchestratorMessage {
-  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null, replyTo, learned: [] };
+  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null, replyTo };
 }
 
 /** `seed` is what another connection to the same computer last read, shown until this one reads its own. */

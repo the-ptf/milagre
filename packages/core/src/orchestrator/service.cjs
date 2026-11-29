@@ -253,7 +253,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     statuses: (tasks) => taskStatuses.forTasks(tasks),
   });
   const { say, announce, routeAndStart } = flow;
-  const learning = createLearning({ store, settings, call: (router) => ports.learnCall?.(router) ?? null, say, conversationLines, projectList, now });
+  const learning = createLearning({ store, settings, call: (router) => ports.learnCall?.(router) ?? null, conversationLines, projectList, now });
 
   const limitWatch = createLimitWatch({
     store,

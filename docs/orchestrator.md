@@ -133,7 +133,8 @@ conversation, on by default). After each message has been answered, the router m
 conversation and the notes, and adds, rewrites or drops notes: preferences, decisions, conventions and facts about a
 Project, never requests, bug reports, answers to one task's question or secrets. A note said about one Project carries that
 Project's path and holds only there; the rest hold for all work. Learned notes (source "Conversation") survive Read again.
-Each change shows as a "memory" line in the thread whose × takes back one note (`orchestrator:memory:undo-learned`). The
+It learns quietly, like a chat bot's memory: nothing shows in the thread, and the owner sees and edits the notes, with their
+Project, in Settings › Memory. The
 router reads the newest 60 notes, each tagged with its Project, and a task's agent gets its Project's learned notes and the
 global ones in `<developer_memory>`. A message that only states a preference is a chat ("I'll keep that in mind"), not a
 task. `scripts/orchestrator-eval --learn` grades what it keeps; change the learning prompt only with it.

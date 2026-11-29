@@ -111,64 +111,35 @@ async function learnFrom({ call, message, conversation = [], notes = [], project
   }
 }
 
-/** Applies the changes to the notes; returns the new notes and what changed, each with the note as it was, for Undo. */
+/** The notes with the changes applied: forgotten ones dropped, updated ones rewritten, new ones added as learned from the conversation. */
 function applyLearned(notes, changes, now = Date.now()) {
-  const byId = new Map(notes.map((note) => [note.id, note]));
-  const learned = [];
-  let next = notes.filter((note) => {
-    if (!changes.forget.includes(note.id)) return true;
-    learned.push({ id: note.id, change: "forget", text: note.text, before: note.text, project: note.project ?? null });
-    return false;
-  });
-  next = next.map((note) => {
-    const update = changes.update.find((entry) => entry.id === note.id);
-    if (!update) return note;
-    learned.push({ id: note.id, change: "update", text: update.text, before: byId.get(note.id).text, project: note.project ?? null });
-    return { ...note, text: update.text };
-  });
-  for (const entry of changes.add) {
-    const note = { id: randomUUID(), text: entry.text, group: entry.group, source: SOURCE, project: entry.project ?? null, enabled: true, createdAt: now };
-    next.push(note);
-    learned.push({ id: note.id, change: "add", text: note.text, before: null, project: note.project });
-  }
-  return { notes: next, learned };
-}
-
-/** Takes back what one message taught: drops added notes, restores updated and forgotten ones. */
-function undoLearned(notes, learned) {
-  let next = notes.filter((note) => !learned.some((entry) => entry.change === "add" && entry.id === note.id));
-  next = next.map((note) => {
-    const entry = learned.find((item) => item.change === "update" && item.id === note.id);
-    return entry?.before ? { ...note, text: entry.before } : note;
-  });
-  for (const entry of learned)
-    if (entry.change === "forget" && !next.some((note) => note.id === entry.id))
-      next.push({
-        id: entry.id,
-        text: entry.before ?? entry.text,
-        group: "other",
-        source: SOURCE,
-        project: entry.project ?? null,
-        enabled: true,
-        createdAt: 0,
-      });
-  return next;
-}
-
-function learnedLine(learned) {
-  const [first] = learned;
-  if (learned.length > 1) return `Remembered ${learned.length} things`;
-  if (first.change === "forget") return `Forgot: ${first.text}`;
-  return `${first.change === "update" ? "Updated" : "Remembered"}: ${first.text}`;
+  const added = changes.add.map((entry) => ({
+    id: randomUUID(),
+    text: entry.text,
+    group: entry.group,
+    source: SOURCE,
+    project: entry.project ?? null,
+    enabled: true,
+    createdAt: now,
+  }));
+  return [
+    ...notes
+      .filter((note) => !changes.forget.includes(note.id))
+      .map((note) => {
+        const update = changes.update.find((entry) => entry.id === note.id);
+        return update ? { ...note, text: update.text } : note;
+      }),
+    ...added,
+  ];
 }
 
 /**
- * The Orchestrator learning from the owner as they talk to it: after each of their messages has been answered, the router
- * model may add, refine or drop memory notes, and a "memory" event in the thread says what changed, with Undo.
+ * The Orchestrator learning from the owner as they talk to it, quietly: after each of their messages has been answered,
+ * the router model may add, refine or drop memory notes. Nothing shows in the thread; the notes are in Settings › Memory.
  */
-function createLearning({ store, settings, call, say, conversationLines, projectList = async () => [], now = () => Date.now() }) {
+function createLearning({ store, settings, call, conversationLines, projectList = async () => [], now = () => Date.now() }) {
   async function afterMessage(message) {
-    if (!message?.text || !settings().learnFromChat) return null;
+    if (!message?.text || !settings().learnFromChat) return;
     const { messages, memory } = store.read();
     const changes = await learnFrom({
       call: call(settings().router),
@@ -177,36 +148,14 @@ function createLearning({ store, settings, call, say, conversationLines, project
       notes: memory.notes,
       projects: await projectList().catch(() => []),
     });
-    if (!changes) return null;
-    let learned = [];
-    store.update((current) => {
-      const result = applyLearned(current.memory.notes, changes, now());
-      learned = result.learned;
-      return { ...current, memory: { ...current.memory, notes: result.notes, updatedAt: now() } };
-    });
-    return learned.length ? say({ role: "event", kind: "memory", text: learnedLine(learned), learned }) : null;
-  }
-
-  /** Takes back what one message taught, or only one of its notes (`noteId`); the "memory" line goes once nothing is left on it. */
-  function undo(messageId, noteId = null) {
-    const message = store.read().messages.find((entry) => entry.id === String(messageId) && entry.kind === "memory");
-    if (!message) return store.read().memory;
-    const taken = noteId === null ? message.learned : message.learned.filter((entry) => entry.id === String(noteId));
-    const left = message.learned.filter((entry) => !taken.includes(entry));
-    store.update((current) => ({
-      ...current,
-      memory: { ...current.memory, notes: undoLearned(current.memory.notes, taken), updatedAt: now() },
-      messages: left.length
-        ? current.messages.map((entry) => (entry.id === message.id ? { ...entry, learned: left, text: learnedLine(left) } : entry))
-        : current.messages.filter((entry) => entry.id !== message.id),
-    }));
-    return store.read().memory;
+    if (!changes) return;
+    store.update((current) => ({ ...current, memory: { ...current.memory, notes: applyLearned(current.memory.notes, changes, now()), updatedAt: now() } }));
   }
 
   /** Once `work` (answering the message) settles, learns from the message; resolves with what `work` resolved. */
   const after = (work, message) => Promise.resolve(work).finally(() => void afterMessage(message));
 
-  /** The owner's own edits to the memory: save the notes as edited, forget everything, or take back one message's lesson. */
+  /** The owner's own edits to the memory: save the notes as edited, or forget everything. */
   const actions = {
     saveMemoryNotes(notes) {
       if (!Array.isArray(notes)) throw new Error("Memory notes must be a list");
@@ -217,10 +166,9 @@ function createLearning({ store, settings, call, say, conversationLines, project
       store.update((current) => ({ ...current, memory: { notes: [], trust: {}, sources: [], importedAt: null, updatedAt: now() } }));
       return store.read().memory;
     },
-    undoLearned: undo,
   };
 
-  return { after, afterMessage, actions };
+  return { after, actions };
 }
 
 /** What the owner told the Orchestrator that a task in `projectPath` should follow: that Project's notes and the ones for all work. */
@@ -232,12 +180,11 @@ function memoryForTask(notes, projectPath) {
 }
 
 module.exports = {
+  applyLearned,
   memoryForTask,
   createLearning,
   LEARN_SCHEMA,
   learnFrom,
-  applyLearned,
-  undoLearned,
   describeLearnRequest: describe,
   LEARNED_SOURCE: SOURCE,
 };

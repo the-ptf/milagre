@@ -11,7 +11,7 @@ import { SpinnerRing } from "../primitives/SpinnerRing";
 import { Group, Row } from "./SettingsGroup";
 
 function memorySummary(memory: OrchestratorMemory) {
-  if (!memory.importedAt) return "Nothing read yet";
+  if (!memory.importedAt && !memory.notes.length) return "Nothing read yet";
   const found = memory.sources.filter((source) => source.found).map((source) => source.name);
   return `${memory.notes.length} ${memory.notes.length === 1 ? "note" : "notes"}${found.length ? `, read from ${found.join(", ")}` : ""}`;
 }
@@ -59,7 +59,7 @@ export function OrchestratorMemorySettings() {
       <Row
         label="What it knows about you"
         description={
-          memory.importedAt
+          memory.importedAt || memory.notes.length
             ? `${memory.notes.length} ${memory.notes.length === 1 ? "note" : "notes"}${found.length ? `, read from ${found.join(", ")}` : ""}. Untick a note to stop using it.`
             : "Nothing read yet. It reads your agents' instructions and memories on this computer."
         }
@@ -71,7 +71,7 @@ export function OrchestratorMemorySettings() {
       </Row>
       <Row
         label="Learn from the conversation"
-        description="Keeps the preferences and decisions you tell it, so you don't repeat them. Each one shows in the thread with Undo"
+        description="Keeps the preferences and decisions you tell it, per Project or for all your work, so you don't repeat them. They're listed below"
       >
         <SettingCheckbox
           label="Learn from the conversation"

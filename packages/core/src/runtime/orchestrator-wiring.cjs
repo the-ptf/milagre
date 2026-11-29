@@ -202,7 +202,6 @@ function registerOrchestrator(
   commands.handle("orchestrator:start-here", (_event, request) => orchestrator.startHere(request ?? {}));
   commands.handle("orchestrator:memory:save", (_event, notes) => orchestrator.saveMemoryNotes(notes));
   commands.handle("orchestrator:memory:forget", () => orchestrator.forgetMemory());
-  commands.handle("orchestrator:memory:undo-learned", (_event, messageId, noteId) => orchestrator.undoLearned(String(messageId), noteId ?? null));
   commands.handle("orchestrator:memory:merge", (_event, memory) => memorySync.merge(memory));
   const taskSweep = createTaskSweep({
     store,

@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { router } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -15,11 +15,10 @@ import { Mascot } from "./mascot";
 import { useReducedMotion } from "./motion";
 import { BriefCard } from "./orchestrator-brief";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
-import { columnItems, projectName, type BoardItem } from "./orchestrator-board";
+import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
 import type { OrchestratorImage } from "./orchestrator-images";
 import { SentPhotos } from "./orchestrator-photos";
-import { LearnedLine } from "./orchestrator-learned";
 import { OrchestratorPrompt } from "./orchestrator-prompt";
 import { replyDraft, ReplySwipe, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
@@ -35,7 +34,6 @@ import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient, type OrchestratorHost } from "./use-orchestrator-client";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
-import type { Projects } from "./orchestrator-cards";
 
 const SUGGESTIONS = ["What's running?", "What needs me?", "Review today's PRs"];
 const HIGHLIGHT_MS = 1200;
@@ -78,37 +76,6 @@ function Highlight() {
 function rowsWithPrevious(messages: readonly OrchestratorMessage[], now: number) {
   const previousOf = new Map(messages.map((entry, at) => [entry.id, messages[at - 1]]));
   return threadRows(messages, now).map((row) => ({ row, before: row.type === "message" ? previousOf.get(row.message.id) : undefined }));
-}
-
-/** A line about what happened rather than something said: a task started or failed, or what the Orchestrator learned. */
-function ThreadEvent({
-  entry,
-  task,
-  home,
-  projects,
-  style,
-  act,
-}: {
-  entry: OrchestratorMessage;
-  task: OrchestratorTask | undefined;
-  home: OrchestratorHost;
-  projects: Projects;
-  style: StyleProp<ViewStyle>;
-  act: (method: string, args: unknown[]) => void;
-}) {
-  return (
-    <View style={style}>
-      {entry.kind === "memory" ? (
-        <LearnedLine
-          message={entry}
-          projectName={(path) => projectName(path, projects)}
-          onForget={(noteId) => act("orchestrator:memory:undo-learned", [entry.id, noteId])}
-        />
-      ) : (
-        <EventLine message={entry} task={task} client={home.client} projects={projects} hostName={home.hostName} />
-      )}
-    </View>
-  );
 }
 
 function Suggestions({ disabled, onPick }: { disabled: boolean; onPick: (suggestion: string) => void }) {
@@ -247,7 +214,12 @@ function Conversation({
     const turn = previous && previous.role !== entry.role ? { marginTop: space.lg } : null;
     const task = entry.taskId ? tasks.find((known) => known.id === entry.taskId) : undefined;
     const item = entry.taskId ? byTask.get(entry.taskId) : undefined;
-    if (entry.role === "event") return <ThreadEvent entry={entry} task={task} home={home} projects={projects} style={turn} act={act} />;
+    if (entry.role === "event")
+      return (
+        <View style={turn}>
+          <EventLine message={entry} task={task} client={home.client} projects={projects} hostName={hostName} />
+        </View>
+      );
     const onReply = entry.id.startsWith("sending-") ? undefined : () => setReply(replyDraft(entry, settings.name));
     const quoted = entry.replyTo ? roles.get(entry.replyTo.id) : undefined;
     const swipe = (node: ReactNode) => (onReply ? <ReplySwipe onReply={onReply}>{node}</ReplySwipe> : node);
