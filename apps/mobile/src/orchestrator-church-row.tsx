@@ -1,14 +1,14 @@
 import { Text, View } from "react-native";
 import { router } from "expo-router";
-import { useSession } from "./session";
 import { Row } from "./settings-list";
 import { useStyles } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 
 /** Settings › Church: the Orchestrator's own row, On or Off, opening its page. */
 export function OrchestratorChurchRow() {
   const styles = useStyles();
-  const { snapshot } = useOrchestrator(useSession().client);
+  const { snapshot } = useOrchestrator(useOrchestratorClient().client);
   if (!snapshot) return null;
   return (
     <View style={[styles.card, { gap: 4, paddingVertical: 4 }]}>

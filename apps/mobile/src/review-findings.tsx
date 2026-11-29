@@ -4,6 +4,7 @@ import { findingsLabel, reviewCounts, type PrReview, type ReviewFinding } from "
 import type { PullRequestDetail } from "@milagre/shared/pull-request-review";
 import { ReviewButton } from "./pull-request-row";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 import { mentionsUrl, reviewPrompt, reviewingUrls } from "./pull-requests-page";
 import { repoOf } from "./pr-review";
@@ -16,12 +17,12 @@ import { PillButton, ErrorNotice, useStyles } from "./ui";
 import { useTheme } from "./theme";
 
 function StartReview({ pr, report }: { pr: PullRequestDetail; report: boolean }) {
-  const session = useSession();
-  const { snapshot, store } = useOrchestrator(session.client);
+  const home = useOrchestratorClient();
+  const { snapshot, store } = useOrchestrator(home.client);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
   const tasks = useMemo(() => snapshot?.tasks.filter((t) => mentionsUrl(t.prompt, pr.url)) ?? [], [snapshot?.tasks, pr.url]);
-  const { items } = useOrchestratorBoard(tasks);
+  const { items } = useOrchestratorBoard(tasks, home.hostId);
   if (!snapshot?.settings.enabled || !store) return null;
   const send = async () => {
     setSending(true);

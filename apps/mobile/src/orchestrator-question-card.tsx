@@ -16,6 +16,7 @@ import { answerQuestion, projectQuestion, sentId, taskClient } from "./orchestra
 import { ProjectIcon } from "./project-icon";
 import { Approval } from "./questions";
 import type { Session } from "./session";
+import type { OrchestratorHost } from "./use-orchestrator-client";
 import { useTheme } from "./theme";
 import { ErrorNotice, IconButton, PillButton, pressStyle } from "./ui";
 
@@ -45,12 +46,12 @@ function inlineQuestion(item: BoardItem): { request: QuestionRequest; question: 
   return question && !question.multiSelect ? { request: item.ask.request, question } : null;
 }
 
-function answerChat(item: BoardItem, session: Session, label: string) {
+function answerChat(item: BoardItem, session: Session, home: OrchestratorHost, label: string) {
   const inline = inlineQuestion(item);
   const chatId = taskChatKey(item.task);
   if (!inline || !chatId) return Promise.resolve(false);
   const { request, question } = inline;
-  return taskClient(item.task, session).call("agent:answer-question", [
+  return taskClient(item.task, session, home).call("agent:answer-question", [
     { chatId, requestId: request.requestId, answers: { [question.id]: [label] }, summary: `${question.header || question.question}: ${label}` },
   ]);
 }
@@ -63,14 +64,14 @@ export function takesTypedAnswer(item: BoardItem | undefined) {
 }
 
 /** Sends typed text as this card's answer; null when it doesn't take one, so the text goes to the Orchestrator instead. */
-export function answerTyped(item: BoardItem | undefined, text: string, store: OrchestratorStore, session: Session, projects: Projects) {
+export function answerTyped(item: BoardItem | undefined, text: string, store: OrchestratorStore, session: Session, home: OrchestratorHost, projects: Projects) {
   if (!item || !text) return null;
   if (item.kind === "needs-answer") return store.act("orchestrator:task:answer", [item.task.id, text]);
   if (item.kind === "needs-project") {
     const project = projects.find((entry) => projectName(entry.path, projects).toLowerCase() === text.toLowerCase());
     return project ? store.act("orchestrator:task:project", [item.task.id, project.path]) : null;
   }
-  return takesTypedAnswer(item) ? answerChat(item, session, text) : null;
+  return takesTypedAnswer(item) ? answerChat(item, session, home, text) : null;
 }
 
 function Link({ label, icon, onPress }: { label: string; icon: IconData; onPress: () => void }) {
@@ -113,6 +114,7 @@ function Body({
   projects,
   store,
   session,
+  home,
   busy,
   act,
 }: {
@@ -120,6 +122,7 @@ function Body({
   projects: Projects;
   store: OrchestratorStore;
   session: Session;
+  home: OrchestratorHost;
   busy: boolean;
   act: (run: () => Promise<unknown>) => void;
 }) {
@@ -146,7 +149,8 @@ function Body({
     );
   }
   const inline = inlineQuestion(item);
-  if (inline) return <QuestionOptions question={inline.question} picked={[]} busy={busy} onChoose={(label) => act(() => answerChat(item, session, label))} />;
+  if (inline)
+    return <QuestionOptions question={inline.question} picked={[]} busy={busy} onChoose={(label) => act(() => answerChat(item, session, home, label))} />;
   if (item.ask?.kind === "question")
     return (
       <View style={{ flexDirection: "row", paddingVertical: space.sm }}>
@@ -160,7 +164,9 @@ function Body({
         approval={approval}
         busy={busy}
         variant="inline"
-        respond={(decision) => act(() => taskClient(task, session).call("agent:respond-permission", [{ chatId, requestId: approval.requestId, decision }]))}
+        respond={(decision) =>
+          act(() => taskClient(task, session, home).call("agent:respond-permission", [{ chatId, requestId: approval.requestId, decision }]))
+        }
       />
     );
   }
@@ -189,6 +195,7 @@ export function QuestionCard({
   projects,
   store,
   session,
+  home,
   onIndex,
   onCollapse,
   onSent,
@@ -200,6 +207,7 @@ export function QuestionCard({
   projects: Projects;
   store: OrchestratorStore;
   session: Session;
+  home: OrchestratorHost;
   onIndex: (index: number) => void;
   onCollapse: () => void;
   onSent: (key: string) => void;
@@ -241,7 +249,7 @@ export function QuestionCard({
         <View style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: space.sm, minWidth: 0 }}>
           <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.orange }} />
           {!own && task.projectPath ? (
-            <ProjectIcon client={session.client} path={task.projectPath} name={projectName(task.projectPath, projects)} size={16} />
+            <ProjectIcon client={home.client} path={task.projectPath} name={projectName(task.projectPath, projects)} size={16} />
           ) : null}
           <Text numberOfLines={1} style={[text, { flexShrink: 1 }]}>
             {own ? `${name} · new task` : task.title}
@@ -282,12 +290,16 @@ export function QuestionCard({
           {context(item, messages, projects)}
         </Text>
       ) : null}
-      <Body key={sentId(item)} item={item} projects={projects} store={store} session={session} busy={busy} act={act} />
+      <Body key={sentId(item)} item={item} projects={projects} store={store} session={session} home={home} busy={busy} act={act} />
       {error ? <ErrorNotice message={error} /> : null}
       <View style={{ flexDirection: "row", gap: space.xs, marginLeft: -space.md }}>
         <Link label={more ? "Less context" : "More context"} icon={InformationCircleIcon} onPress={() => setMore(!more)} />
         {task.sessionId !== null ? (
-          <Link label="Open Chat" icon={BubbleChatIcon} onPress={() => void openTaskChat(task, session).catch((failure: Error) => setError(failure.message))} />
+          <Link
+            label="Open Chat"
+            icon={BubbleChatIcon}
+            onPress={() => void openTaskChat(task, session, home.hostId).catch((failure: Error) => setError(failure.message))}
+          />
         ) : null}
       </View>
     </View>

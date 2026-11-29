@@ -8,6 +8,7 @@ import { filterPullRequests, groupPullRequests, sortPullRequests, type PullReque
 import { useSession } from "../session";
 import { usePullRequests } from "../use-pull-requests";
 import { useOrchestrator } from "../use-orchestrator";
+import { useOrchestratorClient } from "../use-orchestrator-client";
 import { useOrchestratorBoard } from "../use-orchestrator-board";
 import { useActivityClock } from "../chat-row-store";
 import { openPullRequest } from "../pr-nav";
@@ -63,7 +64,8 @@ export default function PullRequestsScreen() {
   const data = usePullRequests(settings.filters.state, !!report);
   const now = useActivityClock(true);
   const bottomInset = useSearchBottomInset();
-  const orchestrator = useOrchestrator(session.client);
+  const home = useOrchestratorClient();
+  const orchestrator = useOrchestrator(home.client);
   const enabled = !!orchestrator.snapshot?.settings.enabled;
   const color = orchestrator.snapshot?.settings.mascotColor ?? "";
   const allTasks = orchestrator.snapshot?.tasks ?? NO_TASKS;
@@ -72,7 +74,7 @@ export default function PullRequestsScreen() {
     () => (enabled ? allTasks.filter((task) => requested.some((url) => mentionsUrl(task.prompt, url))) : NO_TASKS),
     [enabled, allTasks, requested],
   );
-  const board = useOrchestratorBoard(reviewTasks);
+  const board = useOrchestratorBoard(reviewTasks, home.hostId);
   const reviewing = useMemo(() => reviewingUrls(requested, board.items), [requested, board.items]);
   const groups = useMemo(
     () => groupPullRequests(sortPullRequests(filterPullRequests(data.rows, settings.filters, search), settings.sort)),

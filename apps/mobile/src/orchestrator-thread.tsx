@@ -12,6 +12,7 @@ import { Icon, ProviderLogo } from "./icons";
 import { Mascot, type MascotGaze } from "./mascot";
 import { useReducedMotion } from "./motion";
 import { projectName, type BoardItem } from "./orchestrator-board";
+import { ReplyQuote } from "./orchestrator-reply";
 import { TaskMark, type Projects } from "./orchestrator-cards";
 import { ProjectIcon } from "./project-icon";
 import { ShimmerText } from "./running-logo";
@@ -66,13 +67,38 @@ export function TimeLine({ label }: { label: string }) {
   );
 }
 
-export function Bubble({ message, fill }: { message: OrchestratorMessage; fill: string }) {
+export function Bubble({
+  message,
+  fill,
+  name,
+  quoteBar,
+  onQuote,
+  onReply,
+}: {
+  message: OrchestratorMessage;
+  fill: string;
+  name: string;
+  quoteBar?: string;
+  onQuote?: () => void;
+  onReply?: () => void;
+}) {
   const { colors, textPx } = useTheme();
   const mine = message.role === "user";
   const photos = message.images ? (message.images === 1 ? "1 photo" : `${message.images} photos`) : "";
+  const quote = message.replyTo;
+  const actions = [
+    ...(onReply ? [{ name: "reply", label: "Reply" }] : []),
+    ...(quote && onQuote ? [{ name: "quote", label: "Go to the quoted message" }] : []),
+  ];
   return (
     <View
-      accessibilityLabel={`${mine ? "You" : "Orchestrator"}: ${message.text}${photos ? `, ${photos}` : ""}`}
+      accessible
+      accessibilityLabel={`${mine ? "You" : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}${photos ? `, ${photos}` : ""}`}
+      accessibilityActions={actions.length ? actions : undefined}
+      onAccessibilityAction={(event) => {
+        if (event.nativeEvent.actionName === "reply") onReply?.();
+        else if (event.nativeEvent.actionName === "quote") onQuote?.();
+      }}
       style={{
         alignSelf: mine ? "flex-end" : "flex-start",
         maxWidth: mine ? "80%" : "84%",
@@ -85,6 +111,7 @@ export function Bubble({ message, fill }: { message: OrchestratorMessage; fill: 
         opacity: message.pending && message.id.startsWith("sending-") ? DISABLED_OPACITY.row : 1,
       }}
     >
+      {quote ? <ReplyQuote text={quote.text} bar={quoteBar ?? colors.ink3} onPress={onQuote} /> : null}
       {message.text ? (
         <Text selectable style={{ color: colors.ink, fontSize: textPx + 1, lineHeight: Math.round((textPx + 1) * 1.375) }}>
           {message.text}

@@ -8,20 +8,25 @@ import { radius, space } from "./design-tokens";
 import { useTheme } from "./theme";
 import { OrchestratorAttachButton, OrchestratorImageStrip, useOrchestratorImages, type OrchestratorImage } from "./orchestrator-images";
 import { PromptField } from "./prompt-field";
+import { ReplyBar, type ReplyDraft } from "./orchestrator-reply";
 import { IconButton, InlineError } from "./ui";
 
-/** The conversation's composer: what's asked of the owner on top, then the one prompt, sent to `onSend`. */
+/** The conversation's composer: what's asked of the owner on top, the message it replies to, then the one prompt, sent to `onSend`. */
 export function OrchestratorPrompt({
   client,
   placeholder,
   busy,
   top,
+  reply,
+  onClearReply,
   onSend,
 }: {
   client: Client;
   placeholder: string;
   busy: boolean;
   top?: ReactNode;
+  reply?: ReplyDraft | null;
+  onClearReply?: () => void;
   onSend: (prompt: string, images: OrchestratorImage[]) => Promise<boolean>;
 }) {
   const { colors } = useTheme();
@@ -56,6 +61,7 @@ export function OrchestratorPrompt({
     >
       <ComposerGlass radius={radius.composer} />
       {top ? <View style={{ borderBottomWidth: 1, borderBottomColor: colors.line, paddingBottom: space.xs }}>{top}</View> : null}
+      {reply && onClearReply ? <ReplyBar draft={reply} onClear={onClearReply} /> : null}
       <OrchestratorImageStrip items={attached.items} disabled={busy} onRemove={attached.remove} />
       <PromptField
         client={client}

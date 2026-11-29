@@ -3,17 +3,17 @@ import { Text, View } from "react-native";
 import { router } from "expo-router";
 import { space } from "./design-tokens";
 import { projectsPatch } from "./orchestrator-projects-section";
-import { useSession } from "./session";
 import { Field, PillButton, SheetBody, useStyles } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useOrchestratorProjects } from "./use-orchestrator-lists";
 
 /** One Project's routing hints as a bottom sheet: Save keeps the text, and the Project's own files take over when it's cleared. */
 export function OrchestratorHintSheet({ path, name }: { path: string; name: string }) {
   const styles = useStyles();
-  const session = useSession();
-  const { snapshot, store } = useOrchestrator(session.client);
-  const listed = useOrchestratorProjects(session.client)?.find((project) => project.path === path);
+  const { client } = useOrchestratorClient();
+  const { snapshot, store } = useOrchestrator(client);
+  const listed = useOrchestratorProjects(client)?.find((project) => project.path === path);
   const settings = snapshot?.settings;
   const saved = settings?.projects[path]?.hints ?? listed?.hints ?? null;
   const [text, setText] = useState<string | null>(null);

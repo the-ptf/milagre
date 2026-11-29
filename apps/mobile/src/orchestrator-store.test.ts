@@ -124,7 +124,7 @@ test("a sent message shows at once and a reply that needs no task leaves no task
   );
   reply();
   await sending;
-  const bot = { id: "m2", role: "bot", kind: "text", text: "Two tasks.", at: 2, taskId: null, images: 0, pending: false, brief: null } as const;
+  const bot = { id: "m2", role: "bot", kind: "text", text: "Two tasks.", at: 2, taskId: null, images: 0, pending: false, brief: null, replyTo: null } as const;
   mac.set({ ...snapshot({ enabled: true }), messages: [{ ...bot, id: "m1", role: "user", text: "what's running?", at: 1 }, bot] });
   await store.refresh();
   assert.deepEqual(store.get().snapshot?.tasks, []);
@@ -143,4 +143,18 @@ test("a computer from before the conversation says so instead of waiting on repl
   const current = createOrchestratorStore(host(snapshot({ enabled: true })).client, appState);
   await current.refresh();
   assert.equal(current.get().noConversation, false);
+});
+
+test("a reply sends the quoted message's id and shows the quote on the sent message at once", async () => {
+  const mac = host(snapshot({ enabled: true }));
+  const store = createOrchestratorStore(mac.client, appState);
+  await store.refresh();
+  const quoted = { id: "m7", text: "Started Fix the rest timer in gym" };
+  const sending = store.send("make it 90 seconds", { permissionMode: "auto", replyTo: quoted });
+  assert.deepEqual(store.get().snapshot?.messages.at(-1)?.replyTo, quoted);
+  await sending;
+  assert.deepEqual(
+    mac.calls.find(([method]) => method === "orchestrator:send"),
+    ["orchestrator:send", ["make it 90 seconds", { permissionMode: "auto", replyTo: "m7" }]],
+  );
 });

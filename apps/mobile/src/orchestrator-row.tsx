@@ -5,11 +5,11 @@ import { needsYouLine, type OrchestratorTask } from "@milagre/shared/orchestrato
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, SpinnerRing } from "./icons";
 import { Mascot } from "./mascot";
-import { useSession } from "./session";
 import { promptText } from "./text-prompt";
 import { useTheme } from "./theme";
 import { ListRow, pressStyle } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
+import { useOrchestratorClient } from "./use-orchestrator-client";
 import { columnItems } from "./orchestrator-board";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 
@@ -87,12 +87,12 @@ function WaitingMascot({ name, color, needs }: { name: string; color: string; ne
   );
 }
 
-/** The pinned Orchestrator row atop the Chats list, shown while the connected computer has it on. */
+/** The pinned Orchestrator row atop the Chats list, shown while the home computer has it on, whatever Chat is open. */
 export function OrchestratorRow({ onOpen }: { onOpen: () => void }) {
-  const session = useSession();
-  const { snapshot, store } = useOrchestrator(session.client);
+  const home = useOrchestratorClient();
+  const { snapshot, store } = useOrchestrator(home.client);
   const enabled = !!snapshot?.settings.enabled;
-  const { items, counts } = useOrchestratorBoard(enabled ? snapshot.tasks : NO_TASKS);
+  const { items, counts } = useOrchestratorBoard(enabled ? snapshot.tasks : NO_TASKS, home.hostId);
   if (!enabled) return null;
   const needs = needsYouLine(columnItems(items, "needs"));
   const subtitle = needs ?? (counts.running > 0 ? `${counts.running} running` : "Ask anything, I'll route it");
