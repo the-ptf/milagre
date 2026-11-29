@@ -4,6 +4,7 @@
 //
 //   swiftc -O apple-transcribe.swift -o apple-transcribe
 //   apple-transcribe <locale> <words-file or -> <wav>...
+//   apple-transcribe <locale> <words-file or -> -        (reads one wav path per line from stdin)
 //
 // Prints one JSON line per file: {"file": ..., "text": ..., "ms": ...}.
 import AVFoundation
@@ -65,7 +66,8 @@ struct AppleTranscribe {
       FileHandle.standardError.write("Couldn't install dictation assets: \(error)\n".data(using: .utf8)!)
       exit(1)
     }
-    for path in args[3...] {
+    let paths: AnySequence<String> = args[3] == "-" ? AnySequence(AnyIterator { readLine() }) : AnySequence(args[3...])
+    for path in paths {
       let started = Date()
       var line: [String: Any] = ["file": path]
       do {

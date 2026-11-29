@@ -217,6 +217,118 @@
       "spoken": "Faz o deploy no Cloudflare e depois manda a atualização O T A.",
       "expected": "Faz o deploy no Cloudflare e depois manda a atualização OTA.",
       "terms": ["Cloudflare", "OTA"]
+    },
+    {
+      "id": "pt-long-pauses",
+      "language": "pt",
+      "spoken": "Então... eu queria que você olhasse o sidebar... porque quando eu arquivo um chat ele some e depois volta.",
+      "expected": "Então, eu queria que você olhasse o sidebar, porque quando eu arquivo um chat ele some e depois volta.",
+      "terms": ["sidebar"]
+    },
+    {
+      "id": "pt-typecheck",
+      "language": "pt",
+      "spoken": "Roda o typecheck e o lint antes de abrir o PR.",
+      "expected": "Roda o typecheck e o lint antes de abrir o PR.",
+      "terms": ["typecheck", "PR"]
+    },
+    {
+      "id": "pt-worktree",
+      "language": "pt",
+      "spoken": "Cria uma worktree nova a partir da main e faz o merge depois.",
+      "expected": "Cria uma worktree nova a partir da main e faz o merge depois.",
+      "terms": ["worktree"]
+    },
+    {
+      "id": "pt-phone-bug",
+      "language": "pt",
+      "spoken": "No celular o microfone não pega direito... tenta melhorar a sensibilidade do ditado.",
+      "expected": "No celular o microfone não pega direito, tenta melhorar a sensibilidade do ditado.",
+      "terms": []
+    },
+    {
+      "id": "pt-expo-ota",
+      "language": "pt",
+      "spoken": "Publica um OTA pelo Expo... mas só depois que o TestFlight passar.",
+      "expected": "Publica um OTA pelo Expo, mas só depois que o TestFlight passar.",
+      "terms": ["OTA", "Expo", "TestFlight"]
+    },
+    {
+      "id": "pt-relay",
+      "language": "pt",
+      "spoken": "O relay caiu de novo... dá uma olhada nos logs do Cloudflare e me fala o que aconteceu.",
+      "expected": "O relay caiu de novo, dá uma olhada nos logs do Cloudflare e me fala o que aconteceu.",
+      "terms": ["Cloudflare"]
+    },
+    {
+      "id": "pt-design",
+      "language": "pt",
+      "spoken": "Faz três variações dessa tela e coloca no canvas pra eu escolher.",
+      "expected": "Faz três variações dessa tela e coloca no canvas pra eu escolher.",
+      "terms": ["canvas"]
+    },
+    {
+      "id": "pt-control-day",
+      "language": "pt",
+      "spoken": "Hoje eu vou trabalhar de casa e volto pro escritório amanhã de manhã.",
+      "expected": "Hoje eu vou trabalhar de casa e volto pro escritório amanhã de manhã.",
+      "terms": []
+    },
+    {
+      "id": "pt-control-think",
+      "language": "pt",
+      "spoken": "Acho que tá bom assim... pode seguir e me avisa quando terminar.",
+      "expected": "Acho que tá bom assim, pode seguir e me avisa quando terminar.",
+      "terms": []
+    },
+    {
+      "id": "pt-control-long",
+      "language": "pt",
+      "spoken": "Eu preciso que isso funcione bem no telefone, porque é onde eu mais uso, principalmente quando estou fora do computador.",
+      "expected": "Eu preciso que isso funcione bem no telefone, porque é onde eu mais uso, principalmente quando estou fora do computador.",
+      "terms": []
+    },
+    {
+      "id": "pt-mixed-review",
+      "language": "pt",
+      "spoken": "Pede pro Codex fazer um code review... e depois manda o resultado pro Claude corrigir.",
+      "expected": "Pede pro Codex fazer um code review, e depois manda o resultado pro Claude corrigir.",
+      "terms": ["Codex", "Claude"]
+    },
+    {
+      "id": "pt-numbers",
+      "language": "pt",
+      "spoken": "O build trinta e oito ainda está na revisão da Apple há dois dias.",
+      "expected": "O build 38 ainda está na revisão da Apple há dois dias.",
+      "terms": ["Apple"]
+    },
+    {
+      "id": "en-long-pauses",
+      "language": "en",
+      "spoken": "So... when I tap the mic on the phone... the first word gets cut off, and then it misses half of what I said.",
+      "expected": "So, when I tap the mic on the phone, the first word gets cut off, and then it misses half of what I said.",
+      "terms": []
+    },
+    {
+      "id": "en-think-aloud",
+      "language": "en",
+      "spoken": "Okay, let's see... I think the problem is in the sidebar... can you check why the archive button does nothing?",
+      "expected": "Okay, let's see, I think the problem is in the sidebar, can you check why the archive button does nothing?",
+      "terms": ["sidebar"]
+    },
+    {
+      "id": "en-control-soft",
+      "language": "en",
+      "spoken": "Sounds good to me, go ahead and ship it after lunch.",
+      "expected": "Sounds good to me, go ahead and ship it after lunch.",
+      "terms": []
+    },
+    {
+      "id": "en-control-long",
+      "language": "en",
+      "spoken": "I want the dictation to feel as good as the best apps out there, especially when I speak quietly or stop to think in the middle of a sentence.",
+      "expected": "I want the dictation to feel as good as the best apps out there, especially when I speak quietly or stop to think in the middle of a sentence.",
+      "terms": []
     }
   ]
 }

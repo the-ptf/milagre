@@ -8,17 +8,30 @@ file names, code identifiers, CLI tools. It runs the recognizers Milagre ships, 
 - **Whisper** (`@fugood/whisper.node`, the desktop binding): the same models, prompt and decoding options as
   `apps/desktop/electron/dictation.cjs`. `small` stands in for the phone's default.
 
-- **Parakeet** (`--engines …,parakeet`): Paseo's local recognizer, NVIDIA Parakeet TDT 0.6B v2 (English) and v3 (25
-  European languages) through `sherpa-onnx-node`, installed into the cache rather than the repo. It takes no prompt, so
-  the project's words reach it only through snapping and the fix-up. Not shipped in Milagre; here to compare.
+- **Parakeet** (`--engines …,parakeet`): NVIDIA Parakeet TDT 0.6B v2 (English) and v3 (25 European languages) through
+  `sherpa-onnx-node`. v3 ships as the desktop's default model (`apps/desktop/electron/dictation.cjs`). It takes no prompt,
+  so the project's words reach it only through snapping and the fix-up.
 
-Apple is scored on English only: its Portuguese dictation on macOS 27.0 returns only the first word of each clip.
+Apple is scored on English only: its Portuguese dictation on macOS 27 returns one word, or a garble, for every voice
+tried, so it can't stand in for the phone's.
+
+## Conditions and pipelines
+
+Each clip is scored under `--conditions`: `clean` (as synthesized), `quiet` (22 dB softer, half a second of room around
+the voice, like a phone held at arm's length) and `noisy` (quiet over a -52 dB room noise floor). Spoken text marks a
+thinking pause with `...`.
+
+`--pipelines` decides how a clip reaches the recognizer: `whole` hears the take at once (as Hex does); `stream-main`
+sends it through the streaming segmenter (`packages/shared/src/voice-stream.ts`) as main ships it, which is what the
+app does on desktop and phone; `stream` uses this checkout's segmenter. A segmenter change is good when `stream` closes
+the gap to `whole` without losing the live preview.
 
 ```sh
 npm ci                                       # once, for whisper.node
 node scripts/dictation-eval/run.mjs          # Apple + Whisper turbo and small, four variants
 node scripts/dictation-eval/run.mjs --polish # adds the AI fix-up (one Claude Haiku call per clip)
 node scripts/dictation-eval/run.mjs --engines apple --voices Samantha --cases codex-review,file-insert
+node scripts/dictation-eval/run.mjs --engines whisper,parakeet --variants snap --pt-voices Luciana,Flo   # en + pt-BR
 ```
 
 The first run downloads the Whisper models (about 760 MB) and synthesizes the clips into
