@@ -301,3 +301,26 @@ test("a known Project's Chat reads from its chats.db before the Project opens, a
     "an unknown folder is never read",
   );
 });
+
+test("a reopened Project leaves its idle Chats' messages on disk, keeps their summaries, and reads them when asked", async (t) => {
+  const { project, chat, send, runtime, make } = await openChat(t);
+  await send("before the restart");
+  await runtime.flush();
+  await runtime.close();
+  const restarted = make();
+  const opened = await restarted.openProject(project);
+  assert.equal(
+    [...(savedRows(project)?.values() ?? [])].some((row) => row.chat === chat.id),
+    false,
+    "the idle Chat's rows were never read",
+  );
+  assert.equal(opened.state.sessions[chat.id].summary.count, 2, "its summary is the saved one");
+  const expected = [
+    ["user", "before the restart"],
+    ["assistant", "Reply 1 from claude"],
+  ];
+  assert.deepEqual(shape((await restarted.invoke("chat:all-messages", [project])).filter((message) => message.session_id === chat.id)), expected);
+  await restarted.invoke("chat:patch", [project, chat.id, { title: "Renamed" }]);
+  await restarted.flush();
+  assert.deepEqual(shape((await readProjectState(project)).messages), expected, "a save keeps the rows it never read");
+});

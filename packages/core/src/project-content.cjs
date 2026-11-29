@@ -276,10 +276,61 @@ function parseTranscript(bytes, ref) {
   return transcript;
 }
 
-async function readTranscript(directory, ref, buffers) {
-  const file = await fs.realpath(path.join(directory, ref));
-  if (!inside(directory, file)) throw new Error("Invalid transcript path");
-  if (!buffers) return parseTranscript(await fs.readFile(file), ref);
+const ROW_START = Buffer.from('{"id":"');
+
+function closingQuote(bytes, open) {
+  for (let at = bytes.indexOf(0x22, open + 1); at >= 0; at = bytes.indexOf(0x22, at + 1)) {
+    let slashes = 0;
+    while (bytes[at - 1 - slashes] === 0x5c) slashes++;
+    if (slashes % 2 === 0) return at;
+  }
+  return -1;
+}
+
+/**
+ * A saved transcript's row count, ids and last `count` rows without parsing the rest, or null when it isn't the
+ * `[{"id":"…",…},…]` with unique ids that compactSubagents writes, for the caller to parse it whole.
+ */
+function scanTranscript(bytes, count) {
+  let at = 0;
+  while (at < bytes.length && bytes[at] <= 0x20) at++;
+  if (bytes[at++] !== 0x5b) return null;
+  const ids = new Set();
+  const spans = [];
+  let depth = 0,
+    start = 0;
+  for (; at < bytes.length; at++) {
+    const byte = bytes[at];
+    if (byte === 0x22) {
+      at = closingQuote(bytes, at);
+      if (at < 0) return null;
+    } else if (byte === 0x7b || byte === 0x5b) {
+      if (depth === 0) {
+        if (byte !== 0x7b || ROW_START.compare(bytes, at, at + ROW_START.length) !== 0) return null;
+        const close = bytes.indexOf(0x22, at + ROW_START.length);
+        const id = close < 0 ? null : bytes.toString("utf8", at + ROW_START.length, close);
+        if (id === null || id.includes("\\") || ids.has(id)) return null;
+        ids.add(id);
+        start = at;
+      }
+      depth++;
+    } else if (byte === 0x7d || byte === 0x5d) {
+      if (depth === 0) {
+        if (byte !== 0x5d || bytes.subarray(at + 1).some((rest) => rest > 0x20)) return null;
+        const tail = spans.map(([from, to]) => JSON.parse(bytes.toString("utf8", from, to)));
+        if (!tail.every((row) => typeof row.id === "string" && typeof row.text === "string" && ["message", "tool"].includes(row.kind))) return null;
+        return { length: ids.size, ids, tail };
+      }
+      if (--depth === 0) {
+        spans.push([start, at + 1]);
+        if (spans.length > count) spans.shift();
+      }
+    }
+  }
+  return null;
+}
+
+async function readFileInto(file, buffers, use) {
   const handle = await fs.open(file);
   try {
     const { size } = await handle.stat();
@@ -287,13 +338,30 @@ async function readTranscript(directory, ref, buffers) {
     if (!buffer || buffer.length < size) buffer = Buffer.allocUnsafeSlow(Math.max(size, POOLED_BYTES));
     try {
       const { bytesRead } = await handle.read(buffer, 0, size, 0);
-      return parseTranscript(buffer.subarray(0, bytesRead), ref);
+      return use(buffer.subarray(0, bytesRead));
     } finally {
       buffers.push(buffer);
     }
   } finally {
     await handle.close();
   }
+}
+
+/** A finished subagent's single saved transcript as its tail and length, or null to read it whole. */
+async function readTranscriptTail(directory, ref, buffers) {
+  const file = await fs.realpath(path.join(directory, ref));
+  if (!inside(directory, file)) throw new Error("Invalid transcript path");
+  return readFileInto(file, buffers, (bytes) => {
+    if (digest(bytes) + ".json" !== ref) throw new Error("Invalid transcript hash");
+    return scanTranscript(bytes, TRANSCRIPT_TAIL);
+  });
+}
+
+async function readTranscript(directory, ref, buffers) {
+  const file = await fs.realpath(path.join(directory, ref));
+  if (!inside(directory, file)) throw new Error("Invalid transcript path");
+  if (!buffers) return parseTranscript(await fs.readFile(file), ref);
+  return readFileInto(file, buffers, (bytes) => parseTranscript(bytes, ref));
 }
 
 function readTranscriptSync(projectPath, ref) {
@@ -317,10 +385,10 @@ function loadedAgent(agent, stub, { parts, failed }) {
   return { ...rest, transcript: union(parts, stub.rows), ...(failed.length ? { transcriptFiles: failed } : {}) };
 }
 
-function unload(agent, whole, stub) {
+function unload(agent, whole, stub, length = whole.length) {
   const tail = whole.slice(-TRANSCRIPT_TAIL);
   unloaded.set(tail, stub);
-  return { ...agent, transcript: tail, transcriptLength: whole.length };
+  return { ...agent, transcript: tail, transcriptLength: length };
 }
 
 async function hydrateSubagents(projectPath, state, { unloadFinished = false } = {}) {
@@ -335,6 +403,15 @@ async function hydrateSubagents(projectPath, state, { unloadFinished = false } =
     }
   }
   const hydrate = async ({ session, index, agent, refs }) => {
+    const rows = agent.transcript ?? [];
+    if (unloadFinished && refs.length === 1 && subagentFinished(agent)) {
+      const scanned = await readTranscriptTail(await directoryOf(), refs[0], buffers).catch(() => null);
+      if (scanned && scanned.length > TRANSCRIPT_TAIL && rows.every((row) => row.compact && scanned.ids.has(row.id))) {
+        const { transcriptFile: _file, transcriptFiles: _files, ...rest } = agent;
+        session.subagents[index] = unload(rest, scanned.tail, { projectPath, saved: savedRefs({ transcriptFiles: refs }, refs[0]), rows }, scanned.length);
+        return;
+      }
+    }
     const parts = [];
     const missing = [];
     for (const ref of refs) {
@@ -344,7 +421,6 @@ async function hydrateSubagents(projectPath, state, { unloadFinished = false } =
         missing.push(ref);
       }
     }
-    const rows = agent.transcript ?? [];
     const transcript = union(parts, rows);
     if (unloadFinished && !missing.length && subagentFinished(agent) && transcript.length > TRANSCRIPT_TAIL) {
       const { transcriptFile: _file, transcriptFiles: _files, ...rest } = agent;

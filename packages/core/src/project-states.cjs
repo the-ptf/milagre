@@ -105,8 +105,12 @@ class ProjectStates {
     return this.enqueue(projectPath, async () => {
       let state = this.states.get(projectPath);
       if (state === undefined) {
-        state = await this.slim(projectPath, await this.read(projectPath), null);
-        if (this.messages && chats !== undefined) state = this.shedOld(projectPath, state);
+        const shed = Boolean(this.messages) && chats !== undefined;
+        let skipped = new Set();
+        const read = await this.read(projectPath, shed ? { skipChats: (sessions) => (skipped = this.oldChats(projectPath, sessions)) } : undefined);
+        if (skipped.size && Array.isArray(read?.messages)) messageStore.openUnloaded(this.messages.directory(projectPath), read.messages, skipped);
+        state = await this.slim(projectPath, read, null);
+        if (shed) state = this.shedOld(projectPath, state);
         this.states.set(projectPath, state);
         if (this.messages) {
           this.readAt.set(projectPath, this.messages.now());
@@ -159,13 +163,18 @@ class ProjectStates {
     return wanted.length ? messageStore.loadChats(this.messages.directory(projectPath), state, wanted) : state;
   }
 
-  shedOld(projectPath, state) {
+  oldChats(projectPath, sessions) {
     const now = this.messages.now();
     const old = new Set();
-    for (const [id, session] of Object.entries(state?.sessions ?? {})) {
+    for (const [id, session] of Object.entries(sessions ?? {})) {
       const lastAt = Number(session?.summary?.lastAt);
       if (Number.isFinite(lastAt) && now - lastAt >= this.messages.idleMs && !this.messages.active(projectPath, Number(id))) old.add(Number(id));
     }
+    return old;
+  }
+
+  shedOld(projectPath, state) {
+    const old = this.oldChats(projectPath, state?.sessions);
     if (!old.size || !Array.isArray(state.messages)) return state;
     return messageStore.unloadChats(this.messages.directory(projectPath), state, old);
   }

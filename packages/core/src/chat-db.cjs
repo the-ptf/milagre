@@ -66,13 +66,17 @@ function open(file, work) {
   }
 }
 
-function readRows(projectPath) {
+function readRows(projectPath, { except = NONE } = {}) {
   return withDatabase(projectPath, (db) =>
     db
-      ? db
-          .prepare("SELECT session_id, position, payload FROM messages ORDER BY position, id")
-          .all()
-          .map((row) => ({ message: JSON.parse(row.payload), position: row.position, chat: row.session_id }))
+      ? (except.size
+          ? db
+              .prepare(
+                "SELECT session_id, position, payload FROM messages WHERE session_id IS NULL OR session_id NOT IN (SELECT value FROM json_each(?)) ORDER BY position, id",
+              )
+              .all(chatList(except))
+          : db.prepare("SELECT session_id, position, payload FROM messages ORDER BY position, id").all()
+        ).map((row) => ({ message: JSON.parse(row.payload), position: row.position, chat: row.session_id }))
       : null,
   );
 }

@@ -13,12 +13,27 @@ const PS = [
 ].join("\n");
 const LSOF = "p12\ncGoogle Chrome\nn127.0.0.1:53111\np14\ncchromium\nn*:9333\n";
 
+function listing(command, args, ps, lsof) {
+  const rows = ps.split("\n");
+  const pidOf = (row) => row.trim().split(/\s+/)[0];
+  if (command === "pgrep")
+    return rows
+      .filter((row) => row.includes("remote-debugging-port="))
+      .map(pidOf)
+      .join("\n");
+  if (command === "ps" && args.includes("-p")) {
+    const wanted = new Set(args.at(-1).split(","));
+    return rows.filter((row) => wanted.has(pidOf(row))).join("\n");
+  }
+  return command === "ps" ? ps : lsof;
+}
+
 function json(value) {
   return { ok: true, body: new Response(JSON.stringify(value)).body };
 }
 function adapter(overrides = {}) {
   const urls = [];
-  const execFile = async (command) => ({ stdout: command === "ps" ? PS : LSOF });
+  const execFile = async (command, args) => ({ stdout: listing(command, args, PS, LSOF) });
   const fetch = async (url) => {
     urls.push(url);
     if (url.endsWith("/json/version"))
@@ -101,6 +116,46 @@ test("discovery keeps only browser processes with a loopback endpoint owned by t
   );
 });
 
+test("with no browser started for DevTools, discovery reads no process table", async () => {
+  const calls = [];
+  const execFile = async (command, args) => {
+    calls.push(command);
+    if (command === "pgrep") throw Object.assign(new Error("no match"), { code: 1, stdout: "" });
+    return { stdout: listing(command, args, PS, LSOF) };
+  };
+  const { adapter: a } = adapter({ execFile });
+  assert.deepEqual(await a.discover(), { processes: [], browsers: [] });
+  assert.deepEqual(calls, ["pgrep"]);
+});
+
+test("without pgrep, or when it fails, discovery scans every process's arguments", async () => {
+  for (const failure of [{ code: "ENOENT" }, { code: 2, stdout: "" }]) {
+    const calls = [];
+    const execFile = async (command, args) => {
+      calls.push([command, ...args].join(" "));
+      if (command === "pgrep") throw Object.assign(new Error("pgrep failed"), failure);
+      return { stdout: listing(command, args, PS, LSOF) };
+    };
+    const { adapter: a } = adapter({ execFile });
+    assert.deepEqual(
+      (await a.discover()).browsers.map((browser) => browser.pid),
+      [12],
+    );
+    assert.ok(calls.includes("ps -axwwo pid=,ppid=,args="));
+  }
+});
+
+test("processes that only mention the DevTools flag don't crowd out a browser", async () => {
+  const noise = Array.from({ length: 100 }, (_, index) => `  ${1000 + index}     1 grep remote-debugging-port=${index}x`).join("\n");
+  const ps = `${noise}\n${PS}`;
+  const execFile = async (command, args) => ({ stdout: listing(command, args, ps, LSOF) });
+  const { adapter: a } = adapter({ execFile });
+  assert.deepEqual(
+    (await a.discover()).browsers.map((browser) => browser.pid),
+    [12],
+  );
+});
+
 test("process parsing skips helpers and names products", () => {
   assert.deepEqual(
     parseProcesses(PS).candidates.map(({ pid, port }) => ({ pid, port })),
@@ -120,7 +175,7 @@ test("discovery asks lsof only about browser processes it hasn't seen listening"
   const asked = [];
   const execFile = async (command, args) => {
     if (command === "lsof") asked.push(args[args.indexOf("-p") + 1]);
-    return { stdout: command === "ps" ? ps : lsof };
+    return { stdout: listing(command, args, ps, lsof) };
   };
   const { adapter: a } = adapter({ execFile });
   const ids = async () => (await a.discover()).browsers.map((browser) => browser.pid);
@@ -148,7 +203,7 @@ test("discovery reads the owner token a browser's launcher inherited, once per b
         stdout: ` 12 /Applications/Google Chrome.app/Contents/MacOS/Google Chrome --remote-debugging-port=0\n 11 /usr/local/bin/agent-browser HOME=/Users/me MILAGRE_BROWSER_OWNER=${token}`,
       };
     }
-    return { stdout: command === "ps" ? PS : LSOF };
+    return { stdout: listing(command, args, PS, LSOF) };
   };
   const { adapter: a } = adapter({ execFile, platform: "darwin" });
   assert.equal((await a.discover()).browsers[0].ownerToken, token, "Chrome's own environment was cleared; its daemon's wasn't");

@@ -358,6 +358,7 @@ function createToolServices({ options, dataDir, emit, commands, existingChat, ag
       onChange: (chatId) => emit("terminal:changed", { chatId }),
       onPreferencesChanged: () => emit("terminal:preferences-changed", {}),
       onShellsChanged: () => ports().wake(),
+      onOutput: () => ports().touch(),
     });
   commands.handle("terminal:list", (_context, request) => terminals.list(request));
   for (const method of ["profiles", "setShell", "open", "read", "input", "resize", "close"]) {

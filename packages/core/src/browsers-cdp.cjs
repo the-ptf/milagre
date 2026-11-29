@@ -25,11 +25,11 @@ function parseProcesses(output) {
   const processes = [],
     candidates = [];
   for (const line of output.split(/\r?\n/)) {
-    const match = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line);
+    const match = /^\s*(\d+)\s+(\d+)(?:\s+(.*))?$/.exec(line);
     if (!match) continue;
     const pid = Number(match[1]),
       ppid = Number(match[2]),
-      args = match[3];
+      args = match[3] ?? "";
     processes.push({ pid, ppid });
     const port = PORT_ARG.exec(args);
     if (port && !/(?:^|\s)--type=/.test(args) && Number(port[1]) <= 65535 && candidates.length < MAX_CANDIDATES)
@@ -159,6 +159,27 @@ function withOwnerTokens(discover, options) {
   };
 }
 
+/** Browsers started with a DevTools port, and the process table for their ancestry only when there is one. */
+async function listProcesses(run) {
+  const scanAll = async () => parseProcesses((await run("ps", ["-axwwo", "pid=,ppid=,args="])).stdout);
+  let found;
+  try {
+    found = (await run("pgrep", ["-f", "remote-debugging-port="])).stdout;
+  } catch (error) {
+    if (error?.code !== 1) return scanAll();
+    found = "";
+  }
+  const matched = [...found.matchAll(/^\s*(\d+)\s*$/gm)].map((match) => match[1]);
+  if (!matched.length) return { processes: [], candidates: [] };
+  const output = (args) =>
+    run("ps", args).then(
+      (result) => result.stdout,
+      (error) => error?.stdout ?? "",
+    );
+  const [table, args] = await Promise.all([output(["-axo", "pid=,ppid="]), output(["-ww", "-o", "pid=,ppid=,args=", "-p", matched.join(",")])]);
+  return { processes: parseProcesses(table).processes, candidates: parseProcesses(args).candidates };
+}
+
 function createBrowserAdapter(options = {}) {
   const execFile = options.execFile ?? promisify(execFileCallback);
   const fetcher = options.fetch ?? fetch;
@@ -168,7 +189,7 @@ function createBrowserAdapter(options = {}) {
 
   async function discover() {
     const run = (command, args) => execFile(command, args, { timeout: 5000, maxBuffer: 8 * 1024 * 1024, encoding: "utf8" });
-    const { processes, candidates } = parseProcesses((await run("ps", ["-axwwo", "pid=,ppid=,args="])).stdout);
+    const { processes, candidates } = await listProcesses(run);
     const listeners = await listenersOf(candidates, run);
     if (!candidates.length) return { processes, browsers: [] };
     const browsers = await Promise.all(
