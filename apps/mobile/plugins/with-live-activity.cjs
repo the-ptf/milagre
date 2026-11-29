@@ -1,4 +1,4 @@
-const { withInfoPlist, withDangerousMod, withXcodeProject } = require("@expo/config-plugins");
+const { withInfoPlist, withDangerousMod, withXcodeProject } = require("expo/config-plugins");
 const fs = require("node:fs");
 const path = require("node:path");
 const NAME = "MilagreAgentActivity";

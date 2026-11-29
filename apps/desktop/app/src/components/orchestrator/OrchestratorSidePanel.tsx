@@ -7,6 +7,7 @@ import { Icon } from "../primitives/Icon";
 import { ResizeHandle } from "../primitives/ResizeHandle";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { SectionLabel } from "../primitives/SectionLabel";
+import { SIDE_CARD } from "./chat-pane-frame";
 import { TaskListSections } from "./OrchestratorTaskList";
 import type { CardEnv } from "./TaskCards";
 
@@ -72,7 +73,7 @@ export function OrchestratorSidePanel({
     <aside
       data-orchestrator-side-panel
       aria-label="Today and tasks"
-      className="relative flex min-h-0 shrink-0 flex-col border-l border-line"
+      className={`relative mr-3 mb-3 flex min-h-0 shrink-0 flex-col ${SIDE_CARD}`}
       style={{ width: panel.width }}
     >
       <ResizeHandle
@@ -85,7 +86,7 @@ export function OrchestratorSidePanel({
         onResize={panel.onResize}
         onCommit={panel.onCommit}
       />
-      <ScrollArea className="min-h-0 flex-1 px-3 pb-6">
+      <ScrollArea className="min-h-0 flex-1 px-3 pt-1 pb-6">
         <div className="px-1">
           <Heading title="Today" note="Bars: last 7 days" />
           <div className="grid grid-cols-3 overflow-hidden rounded-window border border-line-strong">

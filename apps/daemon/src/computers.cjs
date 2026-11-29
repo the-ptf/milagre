@@ -174,7 +174,9 @@ function createComputers({
   let focused = false;
   /** @type {AbortController | null} */
   let adding = null;
+  /** @type {any} */
   let checkTimer = null;
+  /** @type {any} */
   let networkTimer = null;
   const socketOption = { ...(createSocket ? { createSocket } : {}), ...(acceptStream ? { acceptStream } : {}) };
 
@@ -549,6 +551,7 @@ function createComputers({
     }
     const relay = pairing.relay;
     if (!relay) throw new Error(TUNNEL_LINK);
+    /** @type {string | null} */
     let own = null;
     try {
       own = await ownHostId();

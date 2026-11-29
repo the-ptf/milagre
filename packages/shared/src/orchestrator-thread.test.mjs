@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { orchestratorStats, pendingMessage, startCountdown, threadRows, threadTimeLabel } from "./orchestrator-thread.mjs";
+import { cheerLabel, newlyDone, orchestratorStats, pendingMessage, startCountdown, threadRows, threadTimeLabel } from "./orchestrator-thread.mjs";
 
 const NOW = new Date(2026, 10, 28, 12, 0).getTime();
 const MIN = 60_000;
@@ -49,4 +49,70 @@ test("stats count today's starts and finishes over 7 days and split the week acr
     { name: "Santo", count: 2, share: 67 },
     { name: null, count: 1, share: 33 },
   ]);
+});
+
+test("only a move into Done seen on settled data cheers, so opening the page never replays old ones", () => {
+  const loading = [
+    { id: "merged-long-ago", column: "review", settled: false },
+    { id: "running", column: "running", settled: true },
+  ];
+  let look = newlyDone(new Map(), loading);
+  assert.deepEqual(look.done, []);
+  look = newlyDone(look.seen, [
+    { id: "merged-long-ago", column: "done", settled: true },
+    { id: "running", column: "running", settled: true },
+  ]);
+  assert.deepEqual(look.done, [], "a PR read after opening is not a fresh merge");
+  look = newlyDone(look.seen, [
+    { id: "merged-long-ago", column: "done", settled: true },
+    { id: "running", column: "done", settled: true },
+  ]);
+  assert.deepEqual(look.done, ["running"]);
+  assert.deepEqual(newlyDone(look.seen, [{ id: "running", column: "done", settled: true }]).done, [], "Done stays Done");
+});
+
+test("a run of finished tasks reads as one line", () => {
+  assert.equal(cheerLabel([{ title: "Fix login", merged: true }]), "Merged Fix login");
+  assert.equal(cheerLabel([{ title: "Fix login", merged: false }]), "Finished Fix login");
+  assert.equal(
+    cheerLabel([
+      { title: "a", merged: true },
+      { title: "b", merged: true },
+    ]),
+    "Merged 2 PRs",
+  );
+  assert.equal(
+    cheerLabel([
+      { title: "a", merged: false },
+      { title: "b", merged: false },
+    ]),
+    "Finished 2 tasks",
+  );
+  assert.equal(
+    cheerLabel([
+      { title: "a", merged: true },
+      { title: "b", merged: true },
+      { title: "c", merged: false },
+    ]),
+    "Merged 2 PRs · finished 1 task",
+  );
+});
+
+test("a task's start shows once, and starts in a row fold together", () => {
+  const at = NOW - 60_000;
+  const messages = [
+    { id: "u1", role: "user", kind: "text", text: "add a README", at, taskId: "a" },
+    { id: "b1", role: "bot", kind: "brief", text: "On it.", at, taskId: "a", brief: { summary: "README" } },
+    { id: "s1", role: "event", kind: "started", text: "Started", at, taskId: "a" },
+    { id: "s2", role: "event", kind: "started", text: "Started", at, taskId: "b" },
+    { id: "s3", role: "event", kind: "started", text: "Started", at, taskId: "c" },
+    { id: "s4", role: "event", kind: "started", text: "Started", at: at + 1, taskId: "d" },
+    { id: "u2", role: "user", kind: "text", text: "thanks", at: at + 2, taskId: null },
+    { id: "s5", role: "event", kind: "started", text: "Started", at: at + 3, taskId: "e" },
+  ];
+  const rows = threadRows(messages, NOW).filter((row) => row.type !== "time");
+  assert.deepEqual(
+    rows.map((row) => (row.type === "started" ? `started:${row.messages.map((message) => message.id).join("+")}` : row.key)),
+    ["u1", "b1", "started:s2+s3+s4", "u2", "s5"],
+  );
 });

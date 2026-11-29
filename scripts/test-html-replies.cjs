@@ -49,7 +49,7 @@ async function browserChecks() {
     await window.loadURL(process.argv[2]);
     await waitFor('document.querySelector("[data-slot=html-reply]")?.textContent.includes("Could not load")');
     await evaluate('Array.from(document.querySelectorAll("button")).find(b=>b.textContent==="Retry").click()');
-    await waitFor('document.querySelector("[data-slot=html-reply] iframe")');
+    await waitFor('!!document.querySelector("[data-slot=html-reply] iframe")');
     let guest;
     for (let i = 0; i < 100 && !guest; i++) {
       for (const frame of window.webContents.mainFrame.framesInSubtree)

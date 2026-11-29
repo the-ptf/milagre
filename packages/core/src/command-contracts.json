@@ -752,6 +752,17 @@
         }
       ]
     },
+    "orchestrator:message:images": {
+      "parameters": [
+        {
+          "name": "messageId",
+          "optional": false,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
     "orchestrator:memory:import": {
       "parameters": []
     },

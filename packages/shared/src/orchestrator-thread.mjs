@@ -19,14 +19,26 @@ export function threadTimeLabel(at, now = Date.now(), locale = undefined) {
   return `${new Date(at).toLocaleDateString(locale, { month: "short", day: "numeric" })}, ${time}`;
 }
 
-/** The conversation as rows: a time line before the first message and after any 15 minute gap, then each message. */
+const isStart = (message) => message.role === "event" && message.kind === "started";
+
+/**
+ * The conversation as rows: a time line before the first message and after any 15 minute gap, then each message. A task
+ * shows its start once: the "Started" line is dropped when its brief already says so, and starts in a row fold into one
+ * `started` row.
+ */
 export function threadRows(messages, now = Date.now(), locale = undefined) {
+  const briefed = new Set(messages.flatMap((message) => (message.role === "bot" && message.brief && message.taskId ? [message.taskId] : [])));
   const rows = [];
   let last = null;
   for (const message of messages) {
+    if (isStart(message) && briefed.has(message.taskId)) continue;
     if (last === null || message.at - last >= GAP_MS) rows.push({ type: "time", key: `time-${message.id}`, label: threadTimeLabel(message.at, now, locale) });
-    rows.push({ type: "message", key: message.id, message });
     last = message.at;
+    const previous = rows.at(-1);
+    if (isStart(message) && previous?.type === "started") previous.messages.push(message);
+    else if (isStart(message) && previous?.type === "message" && isStart(previous.message))
+      rows[rows.length - 1] = { type: "started", key: `started-${previous.message.id}`, messages: [previous.message, message] };
+    else rows.push({ type: "message", key: message.id, message });
   }
   return rows;
 }
@@ -82,4 +94,32 @@ export function orchestratorStats(cards, now = Date.now(), days = 7) {
     needs: cards.filter((card) => card.column === "needs").length,
     computers,
   };
+}
+
+/**
+ * Tasks that reached Done since the last look. Only a column read from settled data (the Chat and its pull requests
+ * loaded) counts as where a task was, so opening the page while those still load never cheers for work done long ago.
+ */
+export function newlyDone(seen, items) {
+  const next = new Map(seen);
+  const done = [];
+  for (const item of items) {
+    if (!item.settled) continue;
+    const was = seen.get(item.id);
+    if (item.column === "done" && was !== undefined && was !== "done") done.push(item.id);
+    next.set(item.id, item.column);
+  }
+  return { seen: next, done };
+}
+
+const counted = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** The line for a run of finished tasks: "Merged Fix login" for one, "Merged 3 PRs", or "Merged 2 PRs · finished 1 task". */
+export function cheerLabel(cheers) {
+  if (cheers.length === 1) return `${cheers[0].merged ? "Merged" : "Finished"} ${cheers[0].title}`;
+  const merged = cheers.filter((cheer) => cheer.merged).length;
+  const finished = cheers.length - merged;
+  if (!finished) return `Merged ${counted(merged, "PR", "PRs")}`;
+  if (!merged) return `Finished ${counted(finished, "task", "tasks")}`;
+  return `Merged ${counted(merged, "PR", "PRs")} · finished ${counted(finished, "task", "tasks")}`;
 }

@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
-const ts = require("typescript");
+const ts = require("@typescript/typescript6");
 
 const deferred = () => {
   let resolve, reject;
@@ -266,6 +266,15 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // The toast pill (primitives/toast.tsx) draws its icon as a named element, under the screen's own fake when it has one.
       if (file.startsWith("primitives/") && id === "../icons" && !(id in modules)) return modules["./icons"] ?? { Icon: "Icon" };
       if (id === "react-native-safe-area-context" && !(id in modules)) return { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) };
+      // The toast's enter and exit, and the line that runs out with it, under the screen's own fake when it has one.
+      if (file.startsWith("primitives/") && id === "react-native-reanimated" && !(id in modules))
+        return {
+          default: { View: "AnimatedView" },
+          Easing: { linear: () => 0 },
+          useSharedValue: (value) => ({ get: () => value, set() {} }),
+          useAnimatedStyle: () => ({}),
+          withTiming: (to) => to,
+        };
       // Motion helpers at Normal speed with the system's reduced motion off; a test's own fake wins.
       if (/^\.\.?\/motion$/.test(id) && !(id in modules))
         return { useReducedMotion: () => false, useMotionScale: () => 1, scaledTiming: (config) => config, springTo: (target) => target };
@@ -12609,7 +12618,7 @@ test("mobile picker exposes other devices only in Attach and detach updates this
 
 /** The toast pill (primitives/toast.tsx) saying `text`; the trees here don't draw a component's own children. */
 function toastPill(tree, text) {
-  return find(tree, (node) => (node.type?.name === "ToastPill" || node.type?.name === "TopToast") && node.props.text === text);
+  return find(tree, (node) => ["ToastPill", "TopToast", "BottomToast", "Toast"].includes(node.type?.name) && node.props.text === text);
 }
 
 /** Whether the list has a Chat row. */

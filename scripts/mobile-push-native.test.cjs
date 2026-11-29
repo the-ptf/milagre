@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 const test = require("node:test");
-const ts = require("typescript");
+const ts = require("@typescript/typescript6");
 
 function adapter({ expoGo = false, device = true, os = "ios", initial = null, permissions = { granted: true }, request = { granted: true } } = {}) {
   const calls = [];

@@ -1,47 +1,8 @@
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { modelName } from "../../lib/orchestrator-names";
-import { usePanelWidth } from "../agents/panel-width";
-import { ResizeHandle } from "../primitives/ResizeHandle";
-import { ScrollArea } from "../primitives/ScrollArea";
 import { SectionLabel } from "../primitives/SectionLabel";
 import { COLUMNS } from "./OrchestratorBoard";
-import { PebbleBox } from "./PebbleBox";
 import { CardTime, ProjectIcon, StatusMark, type CardEnv } from "./TaskCards";
-
-export function OrchestratorTaskList({
-  cards,
-  env,
-  openKey,
-  onOpen,
-  onBoard,
-}: {
-  cards: readonly TaskCard[];
-  env: CardEnv;
-  openKey: string | null;
-  onOpen: (key: string) => void;
-  onBoard: () => void;
-}) {
-  const panel = usePanelWidth("orchestrator");
-  return (
-    <div data-orchestrator-task-list className="relative flex min-h-0 flex-1 flex-col gap-2 pl-1" style={{ width: panel.width }}>
-      <ResizeHandle
-        label="Resize the task list"
-        side="right"
-        width={panel.width}
-        min={panel.min}
-        max={560}
-        reset={panel.reset}
-        onResize={panel.onResize}
-        onCommit={panel.onCommit}
-        className="!right-[-18px]"
-      />
-      <PebbleBox mascotSize={24} placeholder="Ask for something else…" />
-      <ScrollArea className="min-h-0 flex-1 pb-3">
-        <TaskListSections cards={cards} env={env} openKey={openKey} onOpen={onOpen} onBoard={onBoard} />
-      </ScrollArea>
-    </div>
-  );
-}
 
 /** The tasks grouped by board column, one row each; a task with a Chat opens it, any other calls `onBoard`. */
 export function TaskListSections({

@@ -26,6 +26,13 @@ needs me?" gets a real answer. A message that continues one of the listed tasks 
 task's Chat through `orchestrator:task:message`, forwarded to the computer it runs on, instead of starting another task.
 Replies never send the owner to other apps or links, even ones in the owner memory.
 
+Photos the owner sends reach the router when it can see images (a Claude router, `claudeModel` marks itself
+`seesImages`); a Codex router only learns how many there are. Photos travel with a new task, never with a follow-up, so the router
+treats a message with photos as a task. Each message also keeps its photos in `orchestrator-message-images/` until it
+leaves the conversation, and `orchestrator:message:images` serves them to the thread, which shows them as Chats do.
+On an iPad wide enough for a docked panel, the phone app shows the desktop layout: the conversation in a centered column
+with Today and the task list beside it, hidden and shown from the header.
+
 Change the router's instructions only with `scripts/orchestrator-eval` (see its README): it replays realistic messages
 against the real model and grades intent, Project, follow-up target and replies.
 

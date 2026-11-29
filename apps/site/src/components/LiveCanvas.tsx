@@ -215,7 +215,7 @@ function ZoomBar() {
       <button type="button" aria-label="Zoom in" onClick={() => void zoomIn()}>
         +
       </button>
-      <button type="button" aria-label="Fit the canvas" onClick={() => void fitView({ padding: 0.12 })}>
+      <button type="button" aria-label="Fit the canvas" onClick={() => void fitView({ padding: "12%" })}>
         ⇿
       </button>
     </div>
@@ -372,7 +372,7 @@ export default function LiveCanvas() {
         <div className="canvas-flow">
           <ReactFlow
             className="milagre-canvas-flow"
-            colorMode="dark"
+            forceColorMode="dark"
             nodes={nodes}
             edges={edges.map((edge) => ({ ...edge, selected: edge.id === selected }))}
             nodeTypes={nodeTypes}
@@ -387,7 +387,7 @@ export default function LiveCanvas() {
             onEdgeClick={(_event, edge) => setSelected(edge.id)}
             onPaneClick={() => setSelected(null)}
             fitView
-            fitViewOptions={{ padding: 0.12 }}
+            fitViewOptions={{ padding: "12%" }}
             nodesConnectable
             edgesReconnectable={false}
             deleteKeyCode={null}

@@ -149,10 +149,12 @@ async function browserChecks() {
     console.error("Electron UI check timed out");
     app.exit(1);
   }, 60000);
+  // Electron 45 stops drawing frames for a hidden window partway through this check, so the viewer's spring and exit
+  // never finish. Xvfb maps the Linux window off any screen; macOS stays hidden.
   const window = new BrowserWindow({
     width: 1000,
     height: 800,
-    show: false,
+    show: process.platform === "linux",
     webPreferences: { backgroundThrottling: false },
   });
   window.webContents.on("console-message", (details) => {
@@ -219,7 +221,7 @@ async function browserChecks() {
     await screenshot("chooser-dark");
     await click('[data-simulator-device="device-0"]');
     await waitFor("window.simulatorCalls.length===1");
-    await waitFor('document.querySelector("[data-slot=simulator-frame]")');
+    await waitFor('!!document.querySelector("[data-slot=simulator-frame]")');
     // A device's viewer docks beside the chat on its own; there is no undocked viewer.
     await waitFor('document.querySelector("[data-slot=simulator-popover]").dataset.docked==="true"');
     assert.equal(

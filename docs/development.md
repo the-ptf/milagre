@@ -26,6 +26,13 @@ Repository testing skills live in `.agents/skills`: `test-milagre-app` covers is
 
 The repo uses npm workspaces with one root lockfile. Run the existing commands from the repository root; `npm ci` installs every workspace. Set `DO_NOT_TRACK=1` in your shell: `@openuidev/lang-core` pings an analytics endpoint at install time otherwise. `npm test -- --only monorepo` checks package resolution and desktop packaging metadata. After building, `npm test -- --only test-desktop` opens the real app against temporary saved Chats and settings. On macOS, run `node scripts/test-desktop.cjs --packaged release/mac-arm64/Milagre.app` to check a local installer build too (use `release/mac/Milagre.app` for Intel).
 
+Some versions are held together across workspaces because one hoisted copy serves them all:
+
+- TypeScript 7 is the native compiler and has no JavaScript API. Workspaces typecheck with it, but scripts and tests that walk the AST or transpile import `@typescript/typescript6`, and `apps/site` stays on TypeScript 6 because `astro check` needs that API.
+- The root `@babel/core` stays on Babel 7: Metro's Babel plugins (react-native-worklets, `@expo/ui`) resolve it as a peer, and Babel 8 fails the mobile bundle.
+- `react` and `react-dom` are pinned to the release React Native's renderer was built from, everywhere, so the phone bundle holds a single React.
+- The phone app lists `buffer` because whisper.rn's `safe-buffer` imports it and React Native has no Node `buffer`.
+
 `npm run dev` starts Vite and opens the Electron shell. The renderer is served locally at port 5180 during development. Its production build is in `apps/desktop/dist/`; installers remain in the root `release/` directory. The desktop package keeps its existing app identity and data paths, so saved Chats and settings need no migration.
 
 An unpackaged app (`npm run dev`, the test scripts) reads two folder overrides and passes them to the background host it starts: `MILAGRE_WORKTREE_ROOT` for Milagre Worktrees (`~/.milagre/worktrees` otherwise) and `MILAGRE_CHATS_HOME` for the Chats home that holds Chats without a Project (`~/.milagre/chats` otherwise). Use absolute paths. A host that is already running keeps its folders, so stop it first. Packaged builds ignore both.

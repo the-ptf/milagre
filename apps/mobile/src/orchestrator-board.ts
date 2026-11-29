@@ -44,6 +44,8 @@ export type BoardItem = {
   countdown: string | null;
   ask: PendingAsk<QuestionRequest> | null;
   doneAt: number | null;
+  /** False while the task Chat's pull requests haven't been read yet, so `pullRequest` and `column` are guesses. */
+  pullRequestKnown: boolean;
 };
 
 const NEEDS_YOU = new Set<ChatMark>(["question", "waiting", "interrupted", "failed"]);
@@ -54,7 +56,7 @@ function doneItemCountdown(column: BoardColumn, chat: AgentSession, retentionHou
 
 const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot ? null : pendingAsk(run));
 
-type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "doneAt">;
+type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "doneAt" | "pullRequestKnown">;
 
 /** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
 function beforeChat(task: OrchestratorTask, base: Base, now: number): BoardItem | null {
@@ -76,8 +78,9 @@ export function boardItem(
   now: number,
   retentionHours: number = DONE_DEFAULTS.retentionHours,
   pullRequestMark: BoardPullRequestMark | null = null,
+  pullRequestKnown = true,
 ): BoardItem {
-  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, doneAt: null };
+  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, doneAt: null, pullRequestKnown };
   const early = beforeChat(task, base, now);
   if (early) return early;
   if (!chat && task.remoteComputerId)

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
-import { ReactFlow, ReactFlowProvider, Panel, ViewportPortal, useReactFlow, useStore, useViewport, type Node } from "@xyflow/react";
+import { ReactFlow, ReactFlowProvider, Panel, ViewportPortal, useOptionsStore, useReactFlow, useViewport, useViewportStore, type Node } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { FlowStep } from "@milagre/shared/model";
 import { layoutFlow, runPath, type FlowGraph, type FlowGraphEdge, type FlowGraphPoint } from "@milagre/shared/routine-flow-graph";
@@ -195,7 +195,7 @@ function Zoom() {
       onZoomOut={() => void flow.zoomOut({ duration: ZOOM_MS })}
       onReset={() => void flow.zoomTo(1, { duration: ZOOM_MS })}
       onZoomIn={() => void flow.zoomIn({ duration: ZOOM_MS })}
-      onFit={() => void flow.fitView({ padding: 0.12, duration: ZOOM_MS, minZoom: 0.2 })}
+      onFit={() => void flow.fitView({ padding: "12%", duration: ZOOM_MS, minZoom: 0.2 })}
       fitLabel="Show the whole flow"
     />
   );
@@ -213,7 +213,8 @@ function Camera({
   box: RefObject<HTMLDivElement | null>;
 }) {
   const flow = useReactFlow();
-  const initialized = useStore((state) => state.width > 0 && state.height > 0 && state.panZoom !== null);
+  const sized = useViewportStore((state) => state.width > 0 && state.height > 0);
+  const initialized = useOptionsStore((state) => state.panZoom !== null) && sized;
   const framed = useRef<string | null>(null);
   useEffect(() => {
     if (!initialized || framed.current === viewKey) return;
@@ -241,7 +242,7 @@ function Surface(props: FlowCanvasProps) {
   const nodes = useMemo(() => toNodes(graph), [graph]);
   const path = useMemo(() => (runState ? runPath(steps, runState as never) : null), [steps, runState]);
   const box = useRef<HTMLDivElement>(null);
-  const far = useStore((state) => state.transform[2] < FAR);
+  const far = useViewportStore((state) => state.transform[2] < FAR);
   const selectedStep = handlers.selected ? flattenSteps(steps).find((entry) => entry.step.id === handlers.selected)?.step : undefined;
   const reads = handlers.mode === "edit" && selectedStep ? stepReads(selectedStep) : [];
   const problem = selectedStep ? handlers.problems.get(selectedStep.id) : undefined;

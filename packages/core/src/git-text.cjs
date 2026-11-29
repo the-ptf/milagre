@@ -9,6 +9,7 @@ const { piTextModel } = require("./agents/pi-text.cjs");
 const { KIRO_TEXT_MODEL, kiroModelId } = require("@milagre/shared/kiro-models");
 const { GROK_TEXT_MODEL, grokModelId } = require("@milagre/shared/grok-models");
 const { agentEnvironment } = require("./agents/command.cjs");
+const { decodeImages } = require("./image-input.cjs");
 
 // small model, which returns the three as JSON. Claude chats ask Claude Haiku 4.5, Codex chats ask
 // GPT-6 Luna, Antigravity chats ask Gemini 3.8 Flash, and each falls back to the others. The model call is injected, so tests use a fake.
@@ -202,8 +203,14 @@ async function generateGitText(input, { provider = "claude", models = {}, timeou
 }
 
 /** One Haiku 4.5 turn through the Agent SDK, with no tools, settings or saved session (as #37's naming call). */
+/** A prompt with images goes to the SDK as one streamed user message: images first, then the text. */
+async function* withImages(prompt, images) {
+  const content = decodeImages(images).map((image) => ({ type: "image", source: { type: "base64", media_type: image.mime, data: image.base64 } }));
+  yield { type: "user", message: { role: "user", content: [...content, { type: "text", text: prompt }] }, parent_tool_use_id: null, session_id: "" };
+}
+
 function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), model = CLAUDE_MODEL, thinking = null }) {
-  return async ({ system, prompt, signal }) => {
+  const call = async ({ system, prompt, images = [], signal }) => {
     const resolved = await getCommand();
     const command = typeof resolved === "string" ? resolved : resolved?.command;
     const env = typeof resolved === "object" ? resolved?.env : undefined;
@@ -216,7 +223,7 @@ function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-
     else signal?.addEventListener("abort", abort, { once: true });
     try {
       const run = query({
-        prompt,
+        prompt: images.length ? withImages(prompt, images) : prompt,
         options: {
           model,
           systemPrompt: system,
@@ -241,6 +248,8 @@ function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-
       signal?.removeEventListener("abort", abort);
     }
   };
+  call.seesImages = true;
+  return call;
 }
 
 const OUTPUT_SCHEMA = {

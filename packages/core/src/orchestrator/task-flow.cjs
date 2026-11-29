@@ -4,7 +4,10 @@ function conversationLines(messages) {
   return messages
     .filter((message) => message.role !== "event" && message.text)
     .slice(-10)
-    .map((message) => `${message.role === "user" ? "developer" : "you"}: ${message.text}`);
+    .map(
+      (message) =>
+        `${message.role === "user" ? "developer" : "you"}: ${message.text}${message.images ? ` [attached ${message.images === 1 ? "1 photo" : `${message.images} photos`}]` : ""}`,
+    );
 }
 
 function taskLines(tasks, projects, statuses = new Map()) {
@@ -100,6 +103,8 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         call: ports.routerCall(config.router),
         conversation: conversationLines(history),
         tasks: taskLines(others, projects, known),
+        photos: task.images ?? 0,
+        images: task.images ? (ports.images.load(taskId) ?? []) : [],
         name: config.name,
       });
       settle(messageId);

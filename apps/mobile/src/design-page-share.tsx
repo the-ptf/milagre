@@ -8,7 +8,7 @@ import type { DesignPageShare } from "@milagre/shared/artifact";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { CircleButton, EmptyState, ErrorNotice, PageScroll, PillButton, SheetHeader, useStyles } from "./ui";
 import { inkFor, useTheme } from "./theme";
-import { ToastPill } from "./primitives/toast";
+import { Toast } from "./primitives/toast";
 import { sharePublicNotice, shareScopeLabel, shareSheetTitle, shareStateLabel, shareStatusLine } from "./page-share-status";
 
 const TICK_MS = 30_000;
@@ -276,11 +276,7 @@ export function DesignPageShareSheet({
           </>
         )}
       </PageScroll>
-      {toast && (
-        <View key={toast.key} pointerEvents="none" style={{ position: "absolute", left: 16, right: 16, bottom: 24, alignItems: "center" }}>
-          <ToastPill text={toast.text} />
-        </View>
-      )}
+      {toast && <Toast key={toast.key} text={toast.text} />}
     </View>
   );
 }

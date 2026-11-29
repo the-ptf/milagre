@@ -31,6 +31,9 @@ function grade(expect, route) {
   for (const words of expect.absent ?? []) if (reply.includes(words)) failures.push(`reply leaks "${words}"`);
   if (route.intent === "task" && route.projectPath && !route.brief) failures.push("task without a brief");
   if (route.brief && URL.test(route.brief.prompt)) failures.push("brief prompt has a link");
+  const brief = [route.title, route.brief?.summary, route.brief?.prompt].join(" ").toLowerCase();
+  for (const words of expect.briefMentions ?? [])
+    if (![words].flat().some((word) => brief.includes(word.toLowerCase()))) failures.push(`brief doesn't mention "${[words].flat().join(" or ")}"`);
   return failures;
 }
 
@@ -85,6 +88,8 @@ async function main() {
         call,
         conversation: entry.conversation ?? [],
         tasks,
+        photos: entry.photos ?? 0,
+        images: (entry.images ?? []).map((file) => ({ dataUrl: `data:image/png;base64,${fs.readFileSync(path.join(__dirname, file)).toString("base64")}` })),
         name: "Bochecha",
       });
       const failures = route.by === "model" ? grade(entry.expect, route) : ["the model didn't answer (keyword fallback)"];

@@ -9,7 +9,6 @@ import {
   Handle,
   Panel,
   Position,
-  applyNodeChanges,
   getSmoothStepPath,
   useReactFlow,
   type ReactFlowInstance,
@@ -17,7 +16,7 @@ import {
   type Connection,
   type Edge,
   type EdgeProps,
-  type NodeChange,
+  type NodeChangeset,
   type NodeProps,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
@@ -314,7 +313,7 @@ function ZoomControls() {
       onZoomOut={() => void flow.zoomOut({ duration: ZOOM_MS })}
       onReset={() => void flow.zoomTo(1, { duration: ZOOM_MS })}
       onZoomIn={() => void flow.zoomIn({ duration: ZOOM_MS })}
-      onFit={() => void flow.fitView({ padding: 0.15, duration: ZOOM_MS })}
+      onFit={() => void flow.fitView({ padding: "15%", duration: ZOOM_MS })}
     />
   );
 }
@@ -474,7 +473,7 @@ export function CanvasView({
     setShown,
   });
   const counts = useMemo(() => canvasFilterCounts(shown), [shown]);
-  const onNodesChange = useCallback((changes: NodeChange<CanvasNode>[]) => setNodes((current) => fitSections(applyNodeChanges(changes, current))), []);
+  const onNodesChange = useCallback((changes: NodeChangeset<CanvasNode>) => setNodes((current) => fitSections(changes.applyTo(current))), []);
   const stopNegotiation = useCallback((id: string) => {
     window.milagre.stopNegotiation(id).catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)));
   }, []);
@@ -656,7 +655,7 @@ export function CanvasView({
               }}
               onPaneClick={() => setSelectedLink(null)}
               fitView
-              fitViewOptions={{ padding: 0.15, maxZoom: 1 }}
+              fitViewOptions={{ padding: "15%", maxZoom: 1 }}
               nodesConnectable
               edgesReconnectable={false}
               deleteKeyCode={null}

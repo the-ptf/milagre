@@ -66,11 +66,11 @@ async function browserChecks() {
   const archiveRow = '[data-chat-menu] div > [role="menuitem"]:last-of-type';
   const openMenu = async () => {
     await click('[aria-label="Chat actions"]');
-    await waitFor('document.querySelector("[data-chat-menu]")');
+    await waitFor('!!document.querySelector("[data-chat-menu]")');
   };
   try {
     await win.loadURL(process.argv[2]);
-    await waitFor('document.querySelector("[aria-label=\\"Chat actions\\"]")');
+    await waitFor('!!document.querySelector("[aria-label=\\"Chat actions\\"]")');
     win.focus();
 
     await openMenu();

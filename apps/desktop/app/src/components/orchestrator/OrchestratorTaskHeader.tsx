@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, Delete02Icon, PanelLeftOpenIcon, ShuffleIcon, Undo02Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowLeft01Icon, ArrowUp01Icon, Delete02Icon, PanelLeftOpenIcon, ShuffleIcon, Undo02Icon } from "@hugeicons/core-free-icons";
 import { activeRoles, roleById, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { routeReason, taskChatKey, taskScope, taskSession } from "../../lib/orchestrator-board";
@@ -25,10 +25,15 @@ function Reroute({ task, onClose }: { task: OrchestratorTask; onClose: () => voi
   };
   return (
     <>
-      <Button ref={anchor} variant="ghost" size={28} aria-expanded={open} aria-haspopup="menu" onClick={() => setOpen((value) => !value)}>
-        <Icon icon={ShuffleIcon} size={14} />
-        Re-route
-      </Button>
+      <IconButton
+        ref={anchor}
+        label="Re-route"
+        icon={ShuffleIcon}
+        side="bottom"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        onClick={() => setOpen((value) => !value)}
+      />
       {open && (
         <Popover anchor={anchor} width={260} label="Re-route" onClose={() => setOpen(false)}>
           <MenuRow title="Route it again" onClick={() => go({})} />
@@ -77,11 +82,12 @@ export function OrchestratorTaskHeader({
   return (
     <header data-orchestrator-task-header={task.id} className="flex shrink-0 flex-col gap-1.5 border-b border-line py-2 pr-2 pl-3">
       <div className="flex items-center gap-1">
+        <IconButton label="Back to the tasks" shortcut="Esc" icon={ArrowLeft01Icon} side="bottom" onClick={onClose} />
         <button
           type="button"
           aria-expanded={why}
           onClick={() => setWhy((value) => !value)}
-          className="flex h-7 min-w-0 items-center gap-1.5 overflow-hidden rounded-full border border-line bg-surface px-2.5 text-12 whitespace-nowrap text-ink-2 transition-colors hover:bg-hover"
+          className="flex h-7 min-w-0 shrink items-center gap-1.5 overflow-hidden rounded-full border border-line bg-surface px-2.5 text-12 whitespace-nowrap text-ink-2 transition-colors hover:bg-hover"
         >
           <Mascot size={16} color={settings.mascotColor} />
           <span className="text-ink-3">Routed to</span>
@@ -107,10 +113,12 @@ export function OrchestratorTaskHeader({
           </span>
         </button>
         <span className="flex-1" />
-        <Button variant="ghost" size={28} onClick={() => void showTaskInSidebar(task.id, !inSidebar)}>
-          <Icon icon={inSidebar ? Undo02Icon : PanelLeftOpenIcon} size={14} />
-          {inSidebar ? "Board only" : "Move to sidebar"}
-        </Button>
+        <IconButton
+          label={inSidebar ? "Take it out of the sidebar" : "Move to sidebar"}
+          icon={inSidebar ? Undo02Icon : PanelLeftOpenIcon}
+          side="bottom"
+          onClick={() => void showTaskInSidebar(task.id, !inSidebar)}
+        />
         <Reroute task={task} onClose={onClose} />
         {running && (
           <Button variant="danger-ghost" size={28} onClick={() => void bridgeForKey(chatKey).interruptAgent(chatKey)}>
@@ -126,8 +134,6 @@ export function OrchestratorTaskHeader({
             void deleteTask(task.id);
           }}
         />
-        <span aria-hidden className="mx-1 h-4 w-px bg-line-strong" />
-        <IconButton label="Close" shortcut="Esc" icon={Cancel01Icon} side="bottom" onClick={onClose} />
       </div>
       {why && (
         <p className="px-2.5 text-12 text-ink-3" style={{ animation: "fade-in var(--duration-base) var(--ease-enter)" }}>

@@ -16,7 +16,7 @@ const { createTaskFlow } = require("./task-flow.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
 const { createPlacement } = require("./placement.cjs");
-const { checkedImages, savedImages } = require("./images.cjs");
+const { checkedImages, keepMessageImages, savedImages } = require("./images.cjs");
 
 const HINT_FILES = ["AGENTS.md", "CLAUDE.md", "README.md"];
 const HINT_CHARS = 400;
@@ -323,10 +323,12 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
         return flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo);
       const taskId = addTask(words, taskPermissionMode(settings().permissionMode, options?.permissionMode), images, settings().outcome, words);
       const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo });
+      if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
       void routeAndStart(taskId, message?.id ?? null);
       return store.task(taskId);
     },
     ...flow.actions,
+    messageImages: (messageId) => ports.messageImages?.load(String(messageId)) ?? [],
     async pickProject(taskId, projectPath) {
       const task = store.task(taskId);
       if (!task || task.state === "started") return task;

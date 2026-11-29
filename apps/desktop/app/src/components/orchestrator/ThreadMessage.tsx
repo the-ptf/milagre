@@ -1,20 +1,51 @@
-import type { ReactNode } from "react";
-import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import { useEffect, useState, type ReactNode } from "react";
+import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, PlayIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { startCountdown } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
+import type { ImageAttachment } from "../../model";
 import type { TaskCard } from "../../lib/orchestrator-board";
+import { readMessageImages } from "../../lib/orchestrator-store";
+import { Attachments } from "../Attachments";
 import { modelName } from "../../lib/orchestrator-names";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { BUBBLE, BriefCard } from "./BriefCard";
+import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
 const WHITE = /^(#fff|#ffffff|white)$/i;
 const CHAT_TEXT = "text-[length:var(--chat-size)] leading-[1.6] whitespace-pre-wrap break-words";
 const ENTER = "fade-up var(--duration-base) var(--ease-enter)";
+
+/** The photos the owner sent, as Chats show them: thumbnails that open full size. The count stands in until they load or once they're gone. */
+function SentPhotos({ message }: { message: OrchestratorMessage }) {
+  const [images, setImages] = useState<ImageAttachment[] | null>(null);
+  const sent = message.images > 0 && !message.id.startsWith("sending-");
+  useEffect(() => {
+    if (!sent) return;
+    let live = true;
+    void readMessageImages(message.id).then((found) => live && setImages(found));
+    return () => {
+      live = false;
+    };
+  }, [message.id, sent]);
+  if (images?.length)
+    return (
+      <div className="flex justify-end">
+        <Attachments images={images} />
+      </div>
+    );
+  if (message.images === 0 || (images === null && sent)) return null;
+  return (
+    <span className="flex items-center justify-end gap-1 text-12 text-ink-3">
+      <Icon icon={Image01Icon} size={12} />
+      {message.images === 1 ? "1 image" : `${message.images} images`}
+    </span>
+  );
+}
 
 function userBubbleColor(color: string) {
   return WHITE.test(color.trim()) ? "var(--field)" : `color-mix(in srgb, ${color} 42%, var(--page))`;
@@ -119,13 +150,35 @@ function reasonOf(task: OrchestratorTask) {
   return (task.reason.computer ?? task.reason.role ?? task.reason.project)?.replace(/\.$/, "") ?? null;
 }
 
-function EventLine({ message, card, env }: { message: OrchestratorMessage; card: TaskCard | undefined; env: CardEnv }) {
+/** Tasks started one after another, folded into one line: "Started 3 tasks", opened to list where each one runs. */
+export function StartedGroup({ messages, cards, env }: { messages: readonly OrchestratorMessage[]; cards: ReadonlyMap<string, TaskCard>; env: CardEnv }) {
+  return (
+    <div data-thread-started className="mt-3 flex min-w-0 flex-col px-1">
+      <Fold
+        lead={
+          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-field text-ink-2">
+            <Icon icon={PlayIcon} size={12} />
+          </span>
+        }
+        label={`Started ${messages.length} tasks`}
+      >
+        {messages.map((message) => (
+          <div key={message.id} className="flex h-6 items-center pl-1.5">
+            <EventLine message={message} card={message.taskId ? cards.get(message.taskId) : undefined} env={env} inline />
+          </div>
+        ))}
+      </Fold>
+    </div>
+  );
+}
+
+function EventLine({ message, card, env, inline = false }: { message: OrchestratorMessage; card: TaskCard | undefined; env: CardEnv; inline?: boolean }) {
   const task = card?.task;
   if (message.kind === "started" && task?.provider) {
     const reason = reasonOf(task);
     return (
-      <p className="flex max-w-full items-center gap-1.5 self-center text-12 text-ink-3">
-        Started
+      <p className={`flex max-w-full items-center gap-1.5 text-12 text-ink-3 ${inline ? "" : "self-center"}`}>
+        {inline ? task.title : "Started"}
         <ProjectIcon path={task.projectPath} name={env.projectName(task.projectPath)} />
         <span className="truncate">
           {providerName(task.provider)} on {env.computerName(task)}
@@ -228,22 +281,19 @@ export function ThreadMessage({
     );
   if (message.role === "user")
     return (
-      <div data-thread-message={message.id} className={`flex flex-col ${gap}`} style={style}>
-        <Replyable end onReply={() => onReply(message)}>
-          <div
-            className={`max-w-[70%] min-w-0 px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`}
-            style={{ ...BUBBLE, background: userBubbleColor(color) }}
-          >
-            {quote}
-            {message.text}
-            {message.images > 0 && (
-              <span className="mt-1 flex items-center gap-1 text-12 text-ink-2">
-                <Icon icon={Image01Icon} size={12} />
-                {message.images === 1 ? "1 image" : `${message.images} images`}
-              </span>
-            )}
-          </div>
-        </Replyable>
+      <div data-thread-message={message.id} className={`flex flex-col gap-1.5 ${gap}`} style={style}>
+        <SentPhotos message={message} />
+        {(message.text || quote) && (
+          <Replyable end onReply={() => onReply(message)}>
+            <div
+              className={`max-w-[70%] min-w-0 px-4 py-2.5 text-ink transition-shadow ${CHAT_TEXT} ${ring}`}
+              style={{ ...BUBBLE, background: userBubbleColor(color) }}
+            >
+              {quote}
+              {message.text}
+            </div>
+          </Replyable>
+        )}
       </div>
     );
   return (

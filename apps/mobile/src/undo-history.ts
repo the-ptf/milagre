@@ -1,7 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { Delete02Icon, Tick02Icon, Undo02Icon } from "@hugeicons/core-free-icons";
-import { DELETE_UNDO_MS } from "@milagre/shared/archive";
-import { undoHistory, type ToastKind } from "@milagre/shared/undo-history";
+import { Alert02Icon, Delete02Icon, Tick02Icon, Undo02Icon } from "@hugeicons/core-free-icons";
+import { toastMs, toneOf, undoHistory, type ToastKind } from "@milagre/shared/undo-history";
 
 /**
  * The phone's undo history is the shared one (desktop's too): the Chat list's Done, Reopen and pins, deletions
@@ -10,23 +9,25 @@ import { undoHistory, type ToastKind } from "@milagre/shared/undo-history";
  */
 export { undoHistory };
 
-const ICONS: Record<ToastKind, typeof Tick02Icon> = { done: Tick02Icon, deleted: Delete02Icon, undone: Undo02Icon };
+const ICONS: Record<ToastKind, typeof Tick02Icon> = { done: Tick02Icon, deleted: Delete02Icon, undone: Undo02Icon, failed: Alert02Icon };
 
 export function useHistoryToast(place: string) {
   const toast = useSyncExternalStore(undoHistory.subscribe, undoHistory.toast);
   const shown = toast?.place === place ? toast : null;
+  const tone = toneOf(shown?.kind);
+  const ms = toastMs({ tone, action: !!shown?.button });
   useEffect(() => {
     if (!shown) return;
-    const ms = !shown.button ? 3000 : shown.kind === "deleted" ? DELETE_UNDO_MS : 10000;
     const timer = setTimeout(() => undoHistory.dismiss(shown.id), ms);
     return () => clearTimeout(timer);
-  }, [shown]);
+  }, [shown, ms]);
   if (!shown) return null;
   return {
     id: shown.id,
     text: shown.text,
     icon: shown.kind && ICONS[shown.kind],
-    badge: shown.kind === "done",
+    tone,
+    ms,
     action:
       shown.button === "undo"
         ? { label: "Undo", onPress: () => void undoHistory.undo() }
