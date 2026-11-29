@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { SPEECH_MODELS } = require("@milagre/shared/dictation");
 
 const fixture = `
 import React, { useState } from 'react';
@@ -130,11 +131,16 @@ async function browserChecks() {
     assert.equal((await saved()).dictationFixUp, false);
     await evaluate("document.querySelector('[aria-label=\"Fix names with AI\"]').click()");
     await waitFor("!document.querySelector('[aria-label=\"Fix-up model\"]').disabled");
-    assert.equal(await evaluate(`document.querySelectorAll('[role="radiogroup"][aria-label="Speech model"] [role="radio"]').length`), 4);
+    assert.equal(
+      await evaluate(`document.querySelectorAll('[role="radiogroup"][aria-label="Speech model"] [role="radio"]').length`),
+      SPEECH_MODELS.desktop.length,
+    );
     assert.equal(await evaluate(checked("Speech model")), "Best, any language");
     await evaluate(`${card("Speech model", "Best for English")}.click()`);
     assert.equal((await saved()).dictationModel, "medium-en", "the picked speech model is saved");
     await waitFor(`document.querySelector('[aria-label="Dictation language"]')?.disabled === true`);
+    await evaluate(`${card("Speech model", "Fastest, English and European languages")}.click()`);
+    assert.equal((await saved()).dictationModel, "parakeet-v3", "Parakeet can be picked like any Whisper model");
     await evaluate(`${card("Speech model", "Best, any language")}.click()`);
     assert.equal((await saved()).dictationModel, "large-v3-turbo");
     await waitFor(`document.querySelector('[aria-label="Dictation language"]')?.disabled === false`);
