@@ -351,7 +351,14 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     async reroute(taskId, change = {}) {
       const task = store.task(taskId);
       if (!task) return null;
-      await dropChat(task);
+      if (task.remoteTaskId && !change.projectPath) {
+        await placement.rerouteThere(taskId, change);
+        limitWatch.forget(taskId);
+        learn(change.role ? "role" : "project");
+        return store.task(taskId);
+      }
+      if (task.remoteTaskId) await placement.leave(taskId);
+      else await dropChat(task);
       limitWatch.forget(taskId);
       learn(change.projectPath && change.projectPath !== task.projectPath ? "project" : "role");
       store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));

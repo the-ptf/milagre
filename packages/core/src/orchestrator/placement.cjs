@@ -82,6 +82,19 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     }
   }
 
+  async function rerouteThere(taskId, change) {
+    const task = store.task(taskId);
+    await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:reroute", [task.remoteTaskId, change]);
+    store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));
+    void follow(taskId, task.remoteComputerId, task.remoteTaskId, task.reason?.computer ?? null);
+  }
+
+  async function leave(taskId) {
+    const task = store.task(taskId);
+    await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:undo", [task.remoteTaskId]);
+    store.updateTask(taskId, () => ({ remoteComputerId: null, remoteTaskId: null, computer: null }));
+  }
+
   async function capacity() {
     const projects = await projectList();
     const origins = await Promise.all(projects.map((project) => ports.originOf(project.path).catch(() => null)));
@@ -126,7 +139,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     );
   }
 
-  return { placeElsewhere, capacity, startHere, computers };
+  return { placeElsewhere, rerouteThere, leave, capacity, startHere, computers };
 }
 
 module.exports = { createPlacement };

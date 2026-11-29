@@ -776,3 +776,86 @@ test("an explicit provider request bypasses routing, learning, roles and task cr
   await assert.rejects(orchestrator.send("run on Codex: Analyze", { analysis: { provider: "claude" } }), /not both/);
   assert.equal(store.read().tasks.length, 0);
 });
+
+test("changing a remote task's role leaves only one active agent", async (t) => {
+  const remoteStarts = [];
+  const remoteRunning = new Set();
+  const studioPath = "/p/happiergym";
+  const studio = setup(t, {
+    extraPorts: {
+      projects: async () => [{ path: studioPath, name: "happiergym" }],
+      capacity: async () => ({ cpu: 0.1, memoryFree: 0.8, agents: 0 }),
+      send: async (request) => {
+        remoteStarts.push(request);
+        remoteRunning.add(`${request.projectPath}#${request.sessionId}`);
+      },
+      stop: async (key) => {
+        remoteRunning.delete(key);
+      },
+    },
+  });
+  const invoked = [];
+  const remote = {
+    enabled: () => true,
+    list: () => [{ id: "studio-id", name: "Studio" }],
+    invoke: async (_id, method, args) => {
+      invoked.push(method);
+      if (method === "orchestrator:capacity") return studio.orchestrator.capacity();
+      if (method === "orchestrator:read") return studio.orchestrator.snapshot();
+      if (method === "orchestrator:start-here") return studio.orchestrator.startHere(args[0]);
+      if (method === "orchestrator:task:reroute") return studio.orchestrator.reroute(args[0], args[1]);
+      if (method === "orchestrator:task:undo") return studio.orchestrator.undo(args[0]);
+      throw new Error(`Unexpected method ${method}`);
+    },
+  };
+  const mac = setup(t, {
+    remote,
+    reply: { project: "/p/happiergym", role: "build", title: "Fix timer", confidence: 0.9 },
+  });
+  const task = await mac.orchestrator.send("fix the timer");
+  await until(() => Boolean(mac.store.task(task.id)?.remoteTaskId && mac.store.task(task.id)?.state === "started"));
+  await until(() => remoteStarts.length === 1);
+  const original = mac.store.task(task.id);
+  assert.equal(remoteRunning.size, 1, "exactly one remote agent is active before the role change");
+  assert.equal(mac.calls.sent.length, 0, "the sender has not started a local copy");
+  assert.equal(studio.store.task(original.remoteTaskId).role, "build");
+  await mac.orchestrator.reroute(task.id, { role: "security" });
+  await until(() => mac.calls.sent.length > 0 || remoteStarts.length > 1);
+  assert.equal(remoteRunning.size + mac.calls.sent.length, 1, "changing a task's role must leave only one agent working on it");
+  assert.equal(mac.store.task(task.id).remoteTaskId, original.remoteTaskId, "the task stays with its owning computer");
+});
+
+test("a remote task that can't be re-routed keeps its owner and starts no copy", async (t) => {
+  const remote = {
+    enabled: () => true,
+    list: () => [{ id: "studio-id", name: "Studio" }],
+    invoke: async (_id, method) => {
+      if (method === "orchestrator:task:reroute") throw new Error("offline");
+      throw new Error(`Unexpected method ${method}`);
+    },
+  };
+  const mac = setup(t, { remote });
+  mac.store.update((current) => ({
+    ...current,
+    tasks: [
+      {
+        id: "t1",
+        prompt: "x",
+        title: "x",
+        state: "started",
+        role: "build",
+        projectPath: "/p/happiergym",
+        sessionId: 3,
+        remoteComputerId: "studio-id",
+        remoteTaskId: "r1",
+        reason: {},
+        answered: [],
+        images: 0,
+      },
+    ],
+  }));
+  await assert.rejects(() => mac.orchestrator.reroute("t1", { role: "security" }), /offline/);
+  assert.equal(mac.store.task("t1").remoteTaskId, "r1");
+  assert.equal(mac.calls.sent.length, 0);
+  assert.deepEqual(mac.calls.stopped, []);
+});
