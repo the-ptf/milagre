@@ -124,10 +124,10 @@ test("automatic detection keeps its multilingual example before long project voc
   assert.equal(whisperPrompt(["Milagre"], "pt"), "Milagre.");
 });
 
-test("each platform offers its models best first, and an unknown saved id falls back to the first", () => {
+test("each platform offers its models, and an unknown saved id falls back to the first", () => {
   for (const [platform, count] of [
     ["desktop", 5],
-    ["phone", 4],
+    ["phone", 5],
   ]) {
     const models = SPEECH_MODELS[platform];
     assert.equal(models.length, count);
@@ -149,7 +149,8 @@ test("each platform offers its models best first, and an unknown saved id falls 
     "the phone build has no Parakeet runtime",
   );
   assert.equal(speechModelFor("desktop", undefined).id, "large-v3-turbo");
-  assert.equal(speechModelFor("phone", undefined).id, "small");
+  assert.equal(speechModelFor("phone", undefined).id, "small", "a phone downloads 190 MB, not Turbo's 574 MB, until someone picks Turbo");
+  assert.equal(speechModelFor("phone", "large-v3-turbo").file, speechModelFor("desktop", "large-v3-turbo").files[0].file);
 });
 
 test("an English-only model always listens for English", () => {
