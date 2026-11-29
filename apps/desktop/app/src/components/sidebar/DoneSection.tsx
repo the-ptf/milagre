@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowDown01Icon, ArrowRight01Icon, HourglassIcon, Undo02Icon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
@@ -8,8 +8,9 @@ import { useDisplayNow } from "../../lib/display-clock";
 import { ScrollArea } from "../primitives/ScrollArea";
 import Tooltip from "../primitives/Tooltip";
 import { ChatTitle } from "./ChatTitle";
-import type { RowComputer, SidebarRecent } from "./ChatRow";
-import { computerIcon } from "./chat-row-parts";
+import type { ChatRowActions, RowComputer, SidebarRecent } from "./ChatRow";
+import { ChatMenu } from "./ChatRowMenus";
+import { computerIcon, MENU_WIDTH } from "./chat-row-parts";
 
 /**
  * A Done chat with what its own scope does with it: open it, or take it back to the list. `computer`: the one it lives on,
@@ -21,6 +22,7 @@ export type DoneEntry = {
   onPick: (item: SidebarRecent) => void;
   onReopen?: (id: string) => void;
   computer?: RowComputer;
+  actions?: ChatRowActions;
 };
 
 const OPEN_KEY = "milagre.sidebarDoneOpen";
@@ -76,12 +78,13 @@ export function AsideToggle({ kind, label, count, open, onToggle }: { kind: stri
 }
 
 function DoneRow({ entry, countdown }: { entry: DoneEntry; countdown: string | null }) {
-  const { item, onPick, onReopen, computer } = entry;
+  const { item, onPick, onReopen, computer, actions } = entry;
   return (
     <AsideRow
       kind="done"
       item={item}
       computer={computer}
+      actions={actions}
       onPick={onPick}
       time={countdown ? { text: countdown, icon: HourglassIcon, title: "Time left before it is archived" } : null}
       action={onReopen && { label: "Reopen", icon: Undo02Icon, run: () => onReopen(item.id) }}
@@ -92,7 +95,7 @@ function DoneRow({ entry, countdown }: { entry: DoneEntry; countdown: string | n
 /**
  * One row of a section at the sidebar's foot (Done, Snoozed): the title with its time at the right of the same line, the
  * computer under it with two or more, and the row's one action as an icon in the time's place on hover. Clicking it
- * opens the Chat. `kind` names its data attributes: `data-done-row`, `data-done-countdown`, `data-done-reopen`, and
+ * opens the Chat; a right-click opens its Chat menu, without Rename. `kind` names its data attributes: `data-done-row`, `data-done-countdown`, `data-done-reopen`, and
  * `data-snoozed-row`, `data-snoozed-wake`, `data-snoozed-label`.
  */
 export function AsideRow({
@@ -102,6 +105,7 @@ export function AsideRow({
   onPick,
   time,
   action,
+  actions,
 }: {
   kind: "done" | "snoozed";
   item: SidebarRecent;
@@ -109,11 +113,23 @@ export function AsideRow({
   onPick: (item: SidebarRecent) => void;
   time?: { text: string; icon: IconSvgElement; title: string } | null | false;
   action?: { label: string; icon: IconSvgElement; run: () => void } | null | false;
+  actions?: ChatRowActions;
 }) {
   const attr = (name: string) => ({ [`data-${kind}-${name}`]: name === "row" ? item.id : "" });
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   return (
-    <li {...attr("row")} className="group/aside relative">
+    <li
+      {...attr("row")}
+      className="group/aside relative"
+      onContextMenu={(event) => {
+        if (!actions) return;
+        event.preventDefault();
+        setMenu({ x: Math.min(event.clientX, window.innerWidth - MENU_WIDTH - 8), y: event.clientY });
+      }}
+    >
       <button
+        ref={trigger}
         type="button"
         onClick={() => onPick(item)}
         className={`sidebar-copy flex w-full flex-col justify-center rounded-control px-2 text-left hover:bg-hover-2 ${computer ? "h-[42px]" : "h-[30px]"}`}
@@ -156,6 +172,17 @@ export function AsideRow({
             <HugeiconsIcon icon={action.icon} size={14} strokeWidth={2} color="currentColor" />
           </button>
         </Tooltip>
+      )}
+      {menu && actions && (
+        <ChatMenu
+          item={item}
+          position={menu}
+          trigger={trigger}
+          onClose={() => setMenu(null)}
+          onRename={() => {}}
+          linked={false}
+          actions={{ ...actions, onRename: undefined }}
+        />
       )}
     </li>
   );

@@ -1,6 +1,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { settleSnooze, snoozeAt, snoozeMarkFor, snoozeMenuSection, snoozePatch, snoozeUntilOf, WAKE, withSnoozeMark } from "./snooze-actions.ts";
+import {
+  settleSnooze,
+  snoozeAt,
+  snoozeChoicesMenu,
+  snoozeChoiceUntil,
+  snoozeMarkFor,
+  snoozeMenuSection,
+  snoozePatch,
+  snoozeUntilOf,
+  WAKE,
+  withSnoozeMark,
+} from "./snooze-actions.ts";
 
 const MINUTE = 60 * 1000;
 // A Wednesday at 10:00 local time: every Snooze until choice is on offer.
@@ -81,4 +92,24 @@ test("a pending Snooze or Wake shows on the row until its computer answers", () 
   assert.equal(withSnoozeMark(snoozed, { until }), snoozed);
   assert.equal(withSnoozeMark(awake, { until: null }), awake);
   assert.equal(withSnoozeMark(awake, undefined), awake);
+});
+
+test("a Snooze button's menu lists the Snooze options and each one's wake time, and is empty without options", () => {
+  const [section] = snoozeChoicesMenu(
+    [
+      { kind: "after", minutes: 60 },
+      { kind: "at", day: "today", time: "18:00" },
+    ],
+    now,
+  );
+  assert.deepEqual(
+    section?.items.map((item) => [item.title, item.subtitle]),
+    [
+      ["In 1 hour", "11:00"],
+      ["This evening", "18:00"],
+    ],
+  );
+  assert.equal(snoozeChoiceUntil(section!.items[0]!.id, now), now + 60 * MINUTE);
+  assert.equal(snoozeChoiceUntil("done", now), null);
+  assert.deepEqual(snoozeChoicesMenu([], now), []);
 });

@@ -7,6 +7,9 @@ import { type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { ReduceMotion, useDerivedValue, type SharedValue } from "react-native-reanimated";
 import { useReducedMotion } from "./motion";
+import { PullDown } from "./ui";
+import { useSnoozePresets } from "./snooze-setting";
+import { snoozeChoicesMenu } from "./snooze-actions";
 
 export type SwipeAction = "done" | "archive" | "reopen" | "wake" | "snooze-for" | "read" | "unread";
 
@@ -20,8 +23,8 @@ export function hideRevealed() {
 
 /**
  * A released swipe commits one action: left marks the Chat Done (in the sidebar, reveals it), right marks it read or unread.
- * Where the Chat's computer keeps Done, the left swipe reveals Snooze (for the default in Settings › Chat) beside Done
- * instead, and a tap picks one. A Done Chat swipes right
+ * Where the Chat's computer keeps Done, the left swipe reveals Snooze beside Done instead: a tap on Done settles it, a tap
+ * on Snooze opens the Snooze options (or snoozes for the Settings › Chat default when there are none). A Done Chat swipes right
  * to reopen and has nothing on the left; a snoozed Chat swipes right to wake, the same way. A Mac too old to keep Done (`doneable` false) archives on the left swipe, as
  * before Done. The row's ⋯ menu stays the accessible alternative.
  *
@@ -45,7 +48,7 @@ export function ChatSwipeRow({
   doneable?: boolean;
   disabled: boolean;
   background: string;
-  onAction: (action: SwipeAction) => Promise<void>;
+  onAction: (action: string) => Promise<void>;
 }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
@@ -68,7 +71,7 @@ export function ChatSwipeRow({
     left: done ? "reopen" : snoozed ? "wake" : unread ? "read" : "unread",
     right: doneable ? "done" : "archive",
   };
-  const commit = useCallback((direction: "left" | "right", choice?: SwipeAction) => {
+  const commit = useCallback((direction: "left" | "right", choice?: string) => {
     if (revealed === swipeable.current) revealed = null;
     swipeable.current?.close();
     const { disabled: off, onAction: run, left, right } = latest.current;
@@ -80,7 +83,7 @@ export function ChatSwipeRow({
       setBusy(false);
     });
   }, []);
-  const action = (label: string, icon: IconData, solid = false, onPress?: () => void, tint?: string) => (
+  const action = (label: string, icon: IconData, solid = false, onPress?: () => void, tint?: string, fill = false) => (
     <Pressable
       disabled={!onPress}
       onPress={onPress}
@@ -90,6 +93,7 @@ export function ChatSwipeRow({
       style={{
         width: 96,
         minHeight: 44,
+        flex: fill ? 1 : undefined,
         alignItems: "center",
         justifyContent: "center",
         gap: 4,
@@ -106,6 +110,8 @@ export function ChatSwipeRow({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `action` only reads the theme's colors.
     [leftLabel, done, snoozed, unread, colors],
   );
+  const [presets] = useSnoozePresets();
+  const snoozeMenu = useMemo(() => snoozeChoicesMenu(presets), [presets]);
   const twoActions = doneable;
   const reveals = useRef(twoActions);
   reveals.current = twoActions;
@@ -114,7 +120,13 @@ export function ChatSwipeRow({
       if (twoActions)
         return (
           <View style={{ flexDirection: "row" }}>
-            {action("Snooze", AlarmClockIcon, true, () => commit("left", "snooze-for"), colors.orange)}
+            {snoozeMenu.length ? (
+              <PullDown label="Snooze" style={{ flexDirection: "row" }} sections={snoozeMenu} onSelect={(choice) => commit("left", choice)}>
+                {action("Snooze", AlarmClockIcon, true, undefined, colors.orange, true)}
+              </PullDown>
+            ) : (
+              action("Snooze", AlarmClockIcon, true, () => commit("left", "snooze-for"), colors.orange)
+            )}
             {action("Done", Tick02Icon, true, () => commit("left", "done"))}
           </View>
         );
@@ -122,7 +134,7 @@ export function ChatSwipeRow({
       return action("Archive", Archive02Icon, false, tap);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `action` only reads the theme's colors.
-    [twoActions, colors, closesLeft, commit],
+    [twoActions, colors, closesLeft, commit, snoozeMenu],
   );
   const animationOptions = useMemo(() => ({ reduceMotion: reduced ? ReduceMotion.Always : ReduceMotion.System }), [reduced]);
   const childrenContainerStyle = useMemo(() => ({ backgroundColor: background }), [background]);

@@ -5,7 +5,7 @@ import { preferenceStorage as localStorage } from "../../lib/preference-storage.
 import { useDisplayNow } from "../../lib/display-clock";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { AsideRow, AsideToggle } from "./DoneSection";
-import type { RowComputer, SidebarRecent } from "./ChatRow";
+import type { ChatRowActions, RowComputer, SidebarRecent } from "./ChatRow";
 
 export type SnoozedEntry = {
   key: string;
@@ -13,6 +13,7 @@ export type SnoozedEntry = {
   onPick: (item: SidebarRecent) => void;
   onWake?: (id: string) => void;
   computer?: RowComputer;
+  actions?: ChatRowActions;
 };
 
 const OPEN_KEY = "milagre.sidebarSnoozedOpen";
@@ -31,12 +32,13 @@ export function SnoozedSection({ entries, collapsed }: { entries: SnoozedEntry[]
       {open && (
         <ScrollArea className="max-h-[186px]">
           <ul className="flex flex-col gap-px pb-0.5">
-            {entries.map(({ key, item, onPick, onWake, computer }) => (
+            {entries.map(({ key, item, onPick, onWake, computer, actions }) => (
               <AsideRow
                 key={`${key}#${item.id}`}
                 kind="snoozed"
                 item={item}
                 computer={computer}
+                actions={actions}
                 onPick={onPick}
                 time={
                   item.snoozedUntil !== undefined && {

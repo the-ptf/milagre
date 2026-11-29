@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, Extrapolation } from "react-native-reanimated";
@@ -10,7 +10,9 @@ import { springTo, useMotionScale } from "./motion";
 import { duration, lineHeight, radius, space, type } from "./design-tokens";
 import { ComposerGlass } from "./composer-glass";
 import { snoozeDurationLabel } from "@milagre/shared/snooze";
-import { useSnoozeMinutes } from "./snooze-setting";
+import { useSnoozeMinutes, useSnoozePresets } from "./snooze-setting";
+import { snoozeChoicesMenu, snoozeChoiceUntil } from "./snooze-actions";
+import { PullDown } from "./ui";
 import { useTheme } from "./theme";
 import { tap } from "./primitives/tap";
 import { useSettleFlight } from "./settle-flight";
@@ -39,7 +41,7 @@ function Half({
   label: string;
   index: number;
   chosen: { get(): number };
-  onPress: () => void;
+  onPress?: () => void;
 }) {
   const { colors } = useTheme();
   const fill = useAnimatedStyle(() => ({ opacity: chosen.get() === index ? 1 : 0 }));
@@ -53,8 +55,9 @@ function Half({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      disabled={!onPress}
       onPress={onPress}
-      style={{ flex: 1, height: HALF, borderRadius: radius.full, boxShadow: colors.shadowRaised }}
+      style={{ flex: onPress ? 1 : undefined, height: HALF, borderRadius: radius.full, boxShadow: colors.shadowRaised }}
     >
       <ComposerGlass radius={radius.full} />
       <Animated.View style={[styles.half, { backgroundColor: colors.ink }, fill]} />
@@ -69,11 +72,13 @@ const styles = StyleSheet.create({
   row: { position: "absolute", top: 0, right: 0, bottom: 0, left: 0, flexDirection: "row", alignItems: "center", justifyContent: "center", gap: space.md },
 });
 
-/** Done from within: swipe the composer up and Done and Snooze stay open under it. Tap one, or flick up again to
- * mark it Done; swipe down to close. Mark Done stays in the ⋯ menu for VoiceOver and for anyone who doesn't swipe. */
+/** Done from within: swipe the composer up and Done and Snooze stay open under it. Tap Done, or Snooze for the Snooze
+ * options, or flick up again to take the chosen half (Snooze for the Settings › Chat default); swipe down to close. Mark Done stays in the ⋯ menu for VoiceOver and for anyone who doesn't swipe. */
 export function SettleDrag({ actions, children }: { actions?: SettleActions; children: ReactNode }) {
   const scale = useMotionScale();
   const [minutes] = useSnoozeMinutes();
+  const [presets] = useSnoozePresets();
+  const snoozeMenu = useMemo(() => snoozeChoicesMenu(presets), [presets]);
   const flight = useSettleFlight();
   const [open, setOpen] = useState(false);
   const lift = useSharedValue(0);
@@ -89,10 +94,10 @@ export function SettleDrag({ actions, children }: { actions?: SettleActions; chi
     [lift, base, scale],
   );
   const commit = useCallback(
-    (choice: number) => {
+    (choice: number, snoozeUntil?: number) => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
       rest(0);
-      if (choice === SNOOZE) actions?.snooze(Date.now() + minutes * MINUTE);
+      if (choice === SNOOZE) actions?.snooze(snoozeUntil ?? Date.now() + minutes * MINUTE);
       else if (actions && flight) flight(actions.done);
       else void actions?.done();
     },
@@ -157,7 +162,21 @@ export function SettleDrag({ actions, children }: { actions?: SettleActions; chi
           ]}
         >
           <Half icon={Tick02Icon} label="Done" index={SETTLE} chosen={chosen} onPress={() => commit(SETTLE)} />
-          <Half icon={AlarmClockIcon} label={`Snooze ${snoozeDurationLabel(minutes)}`} index={SNOOZE} chosen={chosen} onPress={() => commit(SNOOZE)} />
+          {snoozeMenu.length ? (
+            <PullDown
+              label="Snooze"
+              style={{ flex: 1 }}
+              sections={snoozeMenu}
+              onSelect={(id) => {
+                const until = snoozeChoiceUntil(id);
+                if (until !== null) commit(SNOOZE, until);
+              }}
+            >
+              <Half icon={AlarmClockIcon} label="Snooze" index={SNOOZE} chosen={chosen} />
+            </PullDown>
+          ) : (
+            <Half icon={AlarmClockIcon} label={`Snooze ${snoozeDurationLabel(minutes)}`} index={SNOOZE} chosen={chosen} onPress={() => commit(SNOOZE)} />
+          )}
         </Animated.View>
         <Animated.View style={raised}>{children}</Animated.View>
       </View>

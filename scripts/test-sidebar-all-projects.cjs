@@ -68,6 +68,7 @@ window.milagre = {
 };
 window.addEventListener("milagre:project-removed", (event) => { window.removedProject = event.detail; });
 window.pushShop = (state) => listeners.forEach((callback) => callback({ path: "/work/shop", state }));
+window.shopChat = chat;
 localStorage.removeItem("milagre.sidebarClosedScopes");
 // Pins are this Mac's own (chat-pins.ts), kept in the same storage: a page reload in the restart checks keeps them.
 if (!restartRecent) localStorage.removeItem("milagre.chatPins");
@@ -356,6 +357,21 @@ async function browserChecks() {
     await evaluate(`document.querySelector('[data-sidebar-scope="/work/shop"] [data-chat-id="7"] [aria-label="Chat actions"]').click()`);
     await waitFor(`!!document.querySelector("[data-chat-menu]")`);
     const deleteRow = `[...document.querySelectorAll("[data-chat-menu] [data-menu-row]")].find((row) => row.textContent.trim() === "Delete")`;
+    assert.equal(await evaluate(`!!${deleteRow}`), false, "an open Chat's menu has no Delete");
+    await evaluate(`document.querySelector("[data-chat-menu]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(`!document.querySelector("[data-chat-menu]")`);
+    await evaluate(
+      `window.pushShop({ ...window.shopChat(7, "Shop chat"), sessions: { 7: { ...window.shopChat(7, "Shop chat").sessions[7], done_at: Date.now() } } })`,
+    );
+    await waitFor(`!!document.querySelector("[data-done-toggle]")`);
+    await evaluate(
+      `(() => { const toggle = document.querySelector("[data-done-toggle]"); if (toggle.getAttribute("aria-expanded") !== "true") toggle.click(); })()`,
+    );
+    await waitFor(`!!document.querySelector('[data-done-row="7"]')`);
+    await evaluate(
+      `(() => { const r = document.querySelector('[data-done-row="7"]').getBoundingClientRect(); document.querySelector('[data-done-row="7"] button').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 20, clientY: r.top + 8 })); })()`,
+    );
+    await waitFor(`!!document.querySelector("[data-chat-menu]")`);
     await waitFor(`!!${deleteRow} && !${deleteRow}.disabled`);
     assert.deepEqual(await evaluate("window.archiveChecked"), ["/work/shop", "7"]);
     await evaluate(`${deleteRow}.click()`);
@@ -363,6 +379,8 @@ async function browserChecks() {
     assert.deepEqual(await evaluate("window.archived"), ["/work/shop", "7", "hide"]);
     await waitFor(`!document.querySelector("[data-chat-menu]")`);
     assert.equal(await evaluate('!!document.querySelector("[data-archive-choice], [data-archive-reason]")'), false);
+    await evaluate(`window.pushShop(window.shopChat(7, "Shop chat"))`);
+    await waitFor(`!!document.querySelector('[data-sidebar-scope="/work/shop"] [data-chat-id="7"]')`);
     await evaluate(`window.setArchiving(["/work/shop#7"])`);
     await waitFor(`!document.querySelector('[data-sidebar-scope="/work/shop"] [data-chat-id="7"]')`);
     await evaluate(`window.setArchiving([])`);

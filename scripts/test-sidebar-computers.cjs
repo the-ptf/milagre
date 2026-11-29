@@ -493,7 +493,7 @@ async function browserChecks() {
       false,
       `no local-only entry on a remote chat: ${remoteMenu}`,
     );
-    assert.ok(remoteMenu.includes("Commit and open PR…"), "git works on the other Mac");
+    assert.ok(remoteMenu.includes("Copy"), `the path and branch copy from the other Mac: ${remoteMenu}`);
     const otherRemoteMenu = await menuOf("c-studio|/Users/s/homelab", "Backup rotation");
     assert.equal(
       otherRemoteMenu.some((label) => /Finder|editor|Open in/.test(label)),
@@ -501,10 +501,7 @@ async function browserChecks() {
       `no local-only entry on a remote chat that is not the open one: ${otherRemoteMenu}`,
     );
     const localMenu = await menuOf("/work/milagre-ade", "Desktop connect sidebar");
-    assert.ok(
-      localMenu.some((label) => /Finder|file manager/.test(label)),
-      "this Mac's chats keep them",
-    );
+    assert.ok(localMenu.includes("Open in"), "this Mac's chats keep them");
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "K", modifiers: ["meta"] });
     await waitFor(`!!document.querySelector('dialog[open][aria-label="Command palette"]')`);
     const commands = await evaluate(`[...document.querySelectorAll('dialog[open] [role="option"]')].map((option) => option.textContent.trim())`);

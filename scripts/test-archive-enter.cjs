@@ -17,7 +17,7 @@ const plan = { milagreOwned: true, shared: false, status: { uncommitted: 0, unpu
 const actions = {
   onArchiveCheck: () => (window.checks++, new Promise(resolve => { release = () => resolve(plan); })),
   onArchive: (id, mode) => { window.calls.push("archive:" + mode); return new Promise(resolve => { window.finishArchive = resolve; }); },
-  onMarkUnread: (id, unread) => window.calls.push("unread:" + unread),
+  onReload: () => window.calls.push("reload"),
   onRename: () => {},
 };
 document.documentElement.classList.add("dark");
@@ -106,9 +106,9 @@ async function browserChecks() {
     await openMenu();
     await evaluate(`document.querySelector('${archiveRow}').focus()`);
     await press("Up");
-    assert.equal(await evaluate("document.activeElement.textContent"), "Mark as unread");
+    assert.equal(await evaluate("document.activeElement.textContent"), "Reload Chat");
     await press("Enter");
-    assert.deepEqual(await evaluate("window.calls"), ["unread:true"]);
+    assert.deepEqual(await evaluate("window.calls"), ["reload"]);
 
     console.log("PASS: Delete acts on one click without confirmation or explanatory callouts; arrowed rows keep Enter");
     app.exit(0);

@@ -265,12 +265,20 @@ async function browserChecks() {
       "Snoozed sits above Done",
     );
     assert.equal(await evaluate(`${row(8)}.querySelector("[data-chat-snooze]")?.getAttribute("aria-label")`), "Snooze Shop chat");
-    const beforeSnooze = Date.now();
     await evaluate(`${row(8)}.querySelector("[data-chat-snooze]").click()`);
+    await waitFor(`!!document.querySelector('[data-snooze-menu] [data-snooze-choice="after:60"]')`);
+    assert.equal(
+      await evaluate(`document.querySelector("[data-snooze-menu] [data-snooze-choice]").textContent.startsWith("In 1 hour")`),
+      true,
+      "the soonest choice comes first",
+    );
+    await screenshot("one-list-snooze-menu");
+    const beforeSnooze = Date.now();
+    await evaluate(`document.querySelector('[data-snooze-menu] [data-snooze-choice="after:60"]').click()`);
     const snoozePatch = await evaluate(`window.patches.at(-1)`);
     assert.deepEqual(snoozePatch.slice(0, 2), ["/work/shop", 8]);
     assert.ok(Math.abs(snoozePatch[2].snoozed_until - (beforeSnooze + 3_600_000)) < 10_000, `an hour from now: ${JSON.stringify(snoozePatch)}`);
-    await waitFor(`!${row(8)} && !!document.querySelector('[data-snoozed-row="8"]')`);
+    await waitFor(`!document.querySelector("[data-snooze-menu]") && !${row(8)} && !!document.querySelector('[data-snoozed-row="8"]')`);
     assert.deepEqual(
       await evaluate(`[...document.querySelectorAll("[data-snoozed-row]")].map((node) => node.dataset.snoozedRow)`),
       ["5", "8"],
@@ -285,20 +293,23 @@ async function browserChecks() {
     await evaluate(
       `(() => { const r = ${row(8)}.querySelector("[data-row]").getBoundingClientRect(); ${row(8)}.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, clientX: r.left + 20, clientY: r.top + 10 })); })()`,
     );
-    await waitFor(`!!document.querySelector('[data-chat-menu] [data-sub="snooze"]')`);
+    await waitFor(`!!document.querySelector("[data-chat-menu]")`);
     await evaluate(`document.querySelector('[data-chat-menu] [data-sub="snooze"]').click()`);
     await waitFor(`!!document.querySelector('[data-chat-submenu="snooze"] [data-sub-choice="after:180"]')`);
     assert.equal(
       await evaluate(`document.querySelector('[data-chat-submenu="snooze"] [data-sub-choice]').textContent.startsWith("In 1 hour")`),
       true,
-      "the soonest choice comes first",
+      "the menu offers the same Snooze options",
     );
-    await screenshot("one-list-snooze-menu");
+    await evaluate(`document.querySelector("[data-chat-menu]").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(`!document.querySelector("[data-chat-menu]")`);
+    await evaluate(`${row(8)}.querySelector("[data-chat-snooze]").click()`);
+    await waitFor(`!!document.querySelector('[data-snooze-menu] [data-snooze-choice="after:180"]')`);
     const beforeMenu = Date.now();
-    await evaluate(`document.querySelector('[data-chat-submenu="snooze"] [data-sub-choice="after:180"]').click()`);
+    await evaluate(`document.querySelector('[data-snooze-menu] [data-snooze-choice="after:180"]').click()`);
     const menuPatch = await evaluate(`window.patches.at(-1)`);
     assert.ok(Math.abs(menuPatch[2].snoozed_until - (beforeMenu + 3 * 3_600_000)) < 10_000, `three hours from now: ${JSON.stringify(menuPatch)}`);
-    await waitFor(`!document.querySelector("[data-chat-menu]") && !${row(8)} && !!document.querySelector('[data-snoozed-row="8"]')`);
+    await waitFor(`!document.querySelector("[data-snooze-menu]") && !${row(8)} && !!document.querySelector('[data-snoozed-row="8"]')`);
     await undoKey(false);
     assert.deepEqual(await evaluate(`window.patches.at(-1)`), ["/work/shop", 8, { snoozed_until: false }]);
     await waitFor(`!!${row(8)} && !document.querySelector('[data-snoozed-row="8"]')`);

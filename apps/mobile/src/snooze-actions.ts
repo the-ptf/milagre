@@ -27,26 +27,32 @@ export function snoozeMenuSection(
 ): MenuSection | null {
   if (chat.archived || chat.done_at) return null;
   if (isSnoozed(chat, now)) return { items: [{ id: WAKE, title: "Wake", systemImage: "alarm" }] };
-  const choices = snoozeChoices(now, presets);
+  const choices = snoozeChoiceItems(presets, now);
   return {
     items: [
       { id: SNOOZE_FOR, title: `Snooze for ${snoozeDurationLabel(minutes)}`, systemImage: "moon.zzz" },
-      ...(choices.length
-        ? [
-            {
-              id: "snooze-until",
-              title: "Snooze until",
-              systemImage: "clock",
-              submenu: choices.map((choice) => ({
-                id: `${SNOOZE_CHOICE}${choice.id}`,
-                title: choice.label,
-                subtitle: snoozeTimeLabel(choice.until, now),
-              })),
-            },
-          ]
-        : []),
+      ...(choices.length ? [{ id: "snooze-until", title: "Snooze until", systemImage: "clock", submenu: choices }] : []),
     ],
   };
+}
+
+function snoozeChoiceItems(presets: readonly SnoozePreset[], now: number) {
+  return snoozeChoices(now, presets).map((choice) => ({
+    id: `${SNOOZE_CHOICE}${choice.id}`,
+    title: choice.label,
+    subtitle: snoozeTimeLabel(choice.until, now),
+  }));
+}
+
+/** The Snooze options as a menu of their own, for a Snooze button; empty when Settings › Chat has none. */
+export function snoozeChoicesMenu(presets: readonly SnoozePreset[], now = Date.now()): MenuSection[] {
+  const items = snoozeChoiceItems(presets, now);
+  return items.length ? [{ title: "Snooze until", items }] : [];
+}
+
+/** When a choice from `snoozeChoicesMenu` wakes the Chat, or null for an id it didn't make. */
+export function snoozeChoiceUntil(id: string, now = Date.now()): number | null {
+  return id.startsWith(SNOOZE_CHOICE) ? snoozeUntilForId(id.slice(SNOOZE_CHOICE.length), now) : null;
 }
 
 export function settleSnooze(action: string, minutes: number, now = Date.now()): string {

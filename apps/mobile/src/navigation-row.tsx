@@ -46,9 +46,8 @@ import { NavigationChatRow } from "./navigation-chat-row";
 
 const CHATS_GROUP_MENU = [{ items: [{ id: "new", title: "New Chat", systemImage: "square.and.pencil" }] }];
 const DONE_MENU = [
-  {
-    items: [{ id: "reopen", title: "Reopen", systemImage: "arrow.uturn.backward" }],
-  },
+  { items: [{ id: "reopen", title: "Reopen", systemImage: "arrow.uturn.backward" }] },
+  { items: [{ id: "archive", title: "Delete", systemImage: "trash", destructive: true }] },
 ];
 
 const snoozedMenu = (doneable: boolean) => [
