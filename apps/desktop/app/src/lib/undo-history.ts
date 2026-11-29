@@ -1,4 +1,4 @@
-export { undoHistory, type ToastKind, type UndoAction, type UndoToast } from "@milagre/shared/undo-history";
+export { undoHistory, type ToastKind, type UndoAction } from "@milagre/shared/undo-history";
 
 export function undoKey(event: KeyboardEvent, mac: boolean): "undo" | "redo" | null {
   if (event.defaultPrevented || event.isComposing || event.altKey || event.key.toLowerCase() !== "z") return null;

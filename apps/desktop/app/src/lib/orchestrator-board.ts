@@ -37,6 +37,8 @@ export type TaskCard = {
   state: SubchatKind | null;
   pullRequest: BoardPullRequest;
   pullRequestMark: BoardPullRequestMark | null;
+  /** False while the Chat's pull requests haven't been read yet: `pullRequest` then guesses "open". */
+  pullRequestKnown: boolean;
   detail: string;
   ask: TaskAsk | null;
   inSidebar: boolean;
@@ -73,6 +75,7 @@ function pending(task: OrchestratorTask, kind: TaskCardKind, column: BoardColumn
     state: null,
     pullRequest: null,
     pullRequestMark: null,
+    pullRequestKnown: true,
     detail,
     ask: null,
     inSidebar: false,
@@ -86,7 +89,7 @@ function taskPullRequest(
   session: AgentSession | undefined,
   states: SessionStates,
   snapshots: Snapshots,
-): { pullRequest: BoardPullRequest; pullRequestMark: BoardPullRequestMark | null } {
+): { pullRequest: BoardPullRequest; pullRequestMark: BoardPullRequestMark | null; pullRequestKnown: boolean } {
   const refs = session?.summary?.pullRequests ?? [];
   const scope = taskScope(task);
   const path = session && scope ? states[scope]?.worktrees?.[String(session.worktree_id)]?.path : undefined;
@@ -96,6 +99,7 @@ function taskPullRequest(
   return {
     pullRequest: prs.length ? pullRequestState(prs.map((pr) => pr.state)) : refs.length ? "open" : null,
     pullRequestMark: boardPullRequestMark(prs),
+    pullRequestKnown: !refs.length || Boolean(path && snapshot),
   };
 }
 
@@ -135,7 +139,7 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
   const blocked = taskBlockedText(session, Boolean(run));
   const needsYou = (state.kind === "needs-you" && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit) || Boolean(blocked);
   const active = Boolean(run) || chatActivity(session, undefined).activity === "background";
-  const { pullRequest, pullRequestMark } = taskPullRequest(task, session, states, snapshots);
+  const { pullRequest, pullRequestMark, pullRequestKnown } = taskPullRequest(task, session, states, snapshots);
   const column = boardColumn({
     outcome: task.outcome,
     active,
@@ -155,6 +159,7 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
     state: autopilot ? "working" : blocked ? "needs-you" : state.kind,
     pullRequest,
     pullRequestMark,
+    pullRequestKnown,
     detail: autopilot
       ? `Answering for you in ${Math.max(1, Math.ceil(((autopilot.until ?? now) - now) / 1000))} s unless you answer first: ${autopilot.summary}`
       : (blocked ?? limit ?? (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ?? state.detail),

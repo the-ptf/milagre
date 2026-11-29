@@ -2326,7 +2326,7 @@ function ChatPane({
                   </Animated.View>
                 )}
                 {!secondary && <FloatingInboxSlot bottom={dockHeight + 12} />}
-                {toast ? <TopToast top={insets.top + 64} text={toast.text} /> : null}
+                {toast ? <TopToast top={insets.top + 64} text={toast.text} ms={3000} /> : null}
                 {historyToast && !secondary ? <TopToast key={historyToast.id} top={insets.top + 64} {...historyToast} /> : null}
                 <MessageNavigation
                   items={navigationItems}

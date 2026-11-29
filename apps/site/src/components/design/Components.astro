@@ -206,7 +206,16 @@ const at = (index: number) => `${8 + (index / (EFFORT.length - 1)) * 84}%`;
             <span class="ds-toast">
               Chat archived <span class="ds-toast-action">Undo</span>
             </span>
-            <span class="ds-toast">Copied the branch name</span>
+            <span class="ds-toast">
+              Copied the branch name
+            </span>
+            <span class="ds-toast">
+              <span class="ds-toast-mark">!</span>
+              <span>
+                Could not save this file
+                <small>The disk is full.</small>
+              </span>
+            </span>
           </div>
         )}
 

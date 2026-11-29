@@ -1,6 +1,7 @@
 const crypto = require("node:crypto");
 const { auth } = require("@modelcontextprotocol/sdk/client/auth.js");
 const { listenForCallback, ConnectorError } = require("./callback.cjs");
+const { scopeFor, authorizationUrl } = require("./google.cjs");
 
 /** One browser sign-in: a loopback callback for this attempt, then the MCP SDK's discovery, registration and code exchange. */
 async function runSignIn({ attempt, connector, port, timeoutMs, providerFor, openBrowser, fetchImpl }) {
@@ -10,12 +11,17 @@ async function runSignIn({ attempt, connector, port, timeoutMs, providerFor, ope
   const cancelled = () => new ConnectorError("Replaced by a newer sign-in.", "cancelled");
   try {
     if (attempt.cancelled) throw cancelled();
-    const provider = providerFor(connector, { redirectUrl: callback.redirectUri, state: () => state, redirect: (url) => openBrowser(String(url)) });
-    const first = await auth(provider, { serverUrl: connector.url, fetchFn: fetchImpl });
+    const provider = providerFor(connector, {
+      redirectUrl: callback.redirectUri,
+      state: () => state,
+      redirect: (url) => openBrowser(String(authorizationUrl(url))),
+    });
+    const scope = scopeFor(connector.url);
+    const first = await auth(provider, { serverUrl: connector.url, scope, fetchFn: fetchImpl });
     if (first === "AUTHORIZED") return;
     const code = await callback.code;
     if (attempt.cancelled) throw cancelled();
-    await auth(provider, { serverUrl: connector.url, authorizationCode: code, fetchFn: fetchImpl });
+    await auth(provider, { serverUrl: connector.url, authorizationCode: code, scope, fetchFn: fetchImpl });
   } finally {
     await callback.close();
   }

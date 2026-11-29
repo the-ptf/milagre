@@ -723,9 +723,11 @@ function MenusSpecimen() {
           />
         </View>
       </Block>
-      <Block title="Toast" caption="An ink capsule with onInk text and an optional Undo.">
-        <View style={{ alignItems: "center" }}>
+      <Block title="Toast" caption="An ink card: a monochrome icon, onInk text, an optional detail line and tinted buttons, with a line for the time left.">
+        <View style={{ alignItems: "center", gap: space.md }}>
           <ToastPill text="Chat archived" icon={Archive02Icon} action={{ label: "Undo", onPress: noop }} />
+          <ToastPill text="Link copied" tone="success" />
+          <ToastPill text="Could not save this file" detail="The disk is full. Free some space and try again." tone="error" />
         </View>
       </Block>
     </>

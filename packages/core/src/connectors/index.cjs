@@ -103,6 +103,7 @@ function createConnectors({
     if (running) return running;
     const done = (async () => {
       try {
+        if (connector.clientId && !store.secrets(id).read().tokens) throw new ConnectorError(`Sign in to ${connector.name} from Milagre.`, "needs-sign-in");
         const tools = await sessionOf(connector).listTools();
         health.set(id, fromList(tools));
         store.saveTools(id, tools);

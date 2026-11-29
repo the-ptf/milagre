@@ -63,8 +63,8 @@ function PresetFields({ preset, values, set }: { preset: ConnectorPreset; values
     );
   if (preset.auth === "app")
     return (
-      <section data-connector-app className="space-y-3 rounded-card border border-line p-4">
-        <p className="text-13 text-ink-2">{preset.appSteps}</p>
+      <section data-connector-app className="space-y-3">
+        {preset.appSteps && <p className="text-13 text-ink-2">{preset.appSteps}</p>}
         {preset.appUrl && (
           <a
             href={preset.appUrl}
@@ -73,10 +73,10 @@ function PresetFields({ preset, values, set }: { preset: ConnectorPreset; values
             data-connector-create-app
             className="inline-block text-13 font-medium text-accent-ink hover:underline"
           >
-            Create a {preset.name} app
+            {preset.appLink ?? `Create a ${preset.name} app`}
           </a>
         )}
-        {preset.id !== "slack" && <RedirectUrl />}
+        {preset.appRedirect !== false && <RedirectUrl />}
         <label className={label}>
           Client ID
           <input

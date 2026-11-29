@@ -36,9 +36,9 @@ export async function saveArtifactDownload(
       await writer.abort().catch(() => {});
       throw error;
     }
-    showToast("File saved.");
+    showToast({ text: "File saved.", tone: "success" });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") return;
-    showToast(error instanceof Error ? error.message : "Could not save this file.");
+    showToast({ text: "Could not save this file.", detail: error instanceof Error ? error.message : undefined, tone: "error" });
   }
 }

@@ -451,6 +451,7 @@ test("a relay answering the upgrade with a server error is redialed on the slowe
     const failing = require("node:http").createServer();
     failing.on("upgrade", (_request, socket) => {
       dials.push(Date.now());
+      socket.on("error", () => {});
       socket.end(`HTTP/1.1 ${status} Nope\r\nconnection: close\r\n\r\n`);
     });
     const port = await listen(failing);

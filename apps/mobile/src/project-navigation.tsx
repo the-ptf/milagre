@@ -30,7 +30,7 @@ import { useSplitLayout } from "./split-context";
 import { useBesideChat } from "./split-chats";
 import { useArchiveActivity } from "./archive-progress";
 import { deletionKey } from "./archive";
-import { ToastPill } from "./primitives/toast";
+import { BottomToast } from "./primitives/toast";
 import { useHistoryToast } from "./undo-history";
 import { useAttention } from "./attention";
 import { useComputerChatPullRequests, type ComputerPullRequestTargets } from "./use-chat-pull-requests";
@@ -671,20 +671,7 @@ const NavigationBody = memo(function NavigationBody({
         onNewChat={() => startNewChat()}
         visible={visible}
       />
-      {historyToast ? (
-        <View
-          pointerEvents="box-none"
-          style={{
-            position: "absolute",
-            left: 16,
-            right: 16,
-            bottom: bottomInset + 8,
-            alignItems: "center",
-          }}
-        >
-          <ToastPill key={historyToast.id} {...historyToast} />
-        </View>
-      ) : null}
+      {historyToast ? <BottomToast key={historyToast.id} bottom={bottomInset + 8} {...historyToast} /> : null}
       {busy && (
         <View
           accessible

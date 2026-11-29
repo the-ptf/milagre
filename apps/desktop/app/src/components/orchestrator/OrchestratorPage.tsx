@@ -17,7 +17,6 @@ import { Mascot } from "./Mascot";
 import { OrchestratorBoard } from "./OrchestratorBoard";
 import { OrchestratorComposer } from "./OrchestratorComposer";
 import { OrchestratorSidePanel } from "./OrchestratorSidePanel";
-import { OrchestratorTaskList } from "./OrchestratorTaskList";
 import { OrchestratorThread } from "./OrchestratorThread";
 
 const SIDE_PANEL_KEY = "milagre.orchestrator.sidePanel";
@@ -45,15 +44,7 @@ function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) =
   return boxFocus;
 }
 
-export function OrchestratorPage({
-  pane,
-  onOpen: onOpenTask,
-  onBack: onClosePane,
-}: {
-  pane: string | null;
-  onOpen: (key: string) => void;
-  onBack: () => void;
-}) {
+export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | null; onOpen: (key: string) => void }) {
   const { orchestrator, cards, env, names } = useOrchestratorBoard();
   const { settings, messages } = orchestrator;
   const boxFocus = useOpenRequests(cards, onOpenTask);
@@ -74,19 +65,6 @@ export function OrchestratorPage({
       </div>
     );
   if (!settings.tourDone) return <FirstRunTour memory={orchestrator.memory} settings={settings} project={names.projects[0]?.name ?? "Your Project"} />;
-  if (pane)
-    return (
-      <OrchestratorTaskList
-        cards={cards}
-        env={env}
-        openKey={pane}
-        onOpen={onOpenTask}
-        onBoard={() => {
-          onClosePane();
-          requestTaskOpen(null);
-        }}
-      />
-    );
 
   const board = !settings.boardHidden && view === "board";
   const toggleSide = () => {
@@ -115,7 +93,7 @@ export function OrchestratorPage({
         projects={names.projects.length}
         view={settings.boardHidden ? null : view}
         onView={setView}
-        side={board ? null : side}
+        side={board || pane ? null : side}
         onSide={toggleSide}
       />
       {board ? (
@@ -144,7 +122,7 @@ export function OrchestratorPage({
               </>
             )}
           </div>
-          {side && (
+          {side && !pane && (
             <OrchestratorSidePanel
               cards={cards}
               env={env}

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import Animated, { FadeIn, FadeInDown, FadeOut } from "react-native-reanimated";
-import { Image01Icon } from "@hugeicons/core-free-icons";
+import Animated, { FadeInDown } from "react-native-reanimated";
+import { PlayIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { WORKING_STEPS } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
@@ -9,6 +9,7 @@ import { mix, readableOn } from "@milagre/shared/themes";
 import type { Client } from "./client";
 import { duration, lineHeight, space, type } from "./design-tokens";
 import { Icon, ProviderLogo } from "./icons";
+import { Fold, FoldChip } from "./orchestrator-cheers";
 import { Mascot, type MascotGaze } from "./mascot";
 import { useReducedMotion } from "./motion";
 import { projectName, type BoardItem } from "./orchestrator-board";
@@ -30,7 +31,6 @@ const LOOK: MascotGaze[] = [
 ];
 const GAZE_MS = 700;
 const STEP_MS = 1400;
-const CHEER_HOP_MS = 2600;
 
 export function useTicker(every: number, running = true) {
   const [now, setNow] = useState(() => Date.now());
@@ -84,7 +84,6 @@ export function Bubble({
 }) {
   const { colors, textPx } = useTheme();
   const mine = message.role === "user";
-  const photos = message.images ? (message.images === 1 ? "1 photo" : `${message.images} photos`) : "";
   const quote = message.replyTo;
   const actions = [
     ...(onReply ? [{ name: "reply", label: "Reply" }] : []),
@@ -93,7 +92,7 @@ export function Bubble({
   return (
     <View
       accessible
-      accessibilityLabel={`${mine ? "You" : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}${photos ? `, ${photos}` : ""}`}
+      accessibilityLabel={`${mine ? "You" : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}`}
       accessibilityActions={actions.length ? actions : undefined}
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === "reply") onReply?.();
@@ -116,12 +115,6 @@ export function Bubble({
         <Text selectable style={{ color: colors.ink, fontSize: textPx + 1, lineHeight: Math.round((textPx + 1) * 1.375) }}>
           {message.text}
         </Text>
-      ) : null}
-      {photos ? (
-        <View style={{ flexDirection: "row", alignItems: "center", gap: space.xs }}>
-          <Icon icon={Image01Icon} tone="ink2" size={16} />
-          <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{photos}</Text>
-        </View>
       ) : null}
     </View>
   );
@@ -175,6 +168,40 @@ export function EventLine({
     >
       {message.text}
     </Text>
+  );
+}
+
+/** Tasks started one after another, folded into one line: "Started 3 tasks", opened to list where each one runs. */
+export function StartedGroup({
+  messages,
+  tasks,
+  client,
+  projects,
+  hostName,
+}: {
+  messages: readonly OrchestratorMessage[];
+  tasks: readonly OrchestratorTask[];
+  client: Client | null;
+  projects: Projects;
+  hostName: string;
+}) {
+  return (
+    <View style={{ paddingTop: space.md, paddingHorizontal: space.xxs }}>
+      <Fold
+        lead={
+          <FoldChip>
+            <Icon icon={PlayIcon} tone="ink2" size={12} />
+          </FoldChip>
+        }
+        label={`Started ${messages.length} tasks`}
+      >
+        {messages.map((message) => (
+          <View key={message.id} style={{ alignItems: "flex-start", paddingVertical: space.xs, paddingLeft: space.xs }}>
+            <EventLine message={message} task={tasks.find((task) => task.id === message.taskId)} client={client} projects={projects} hostName={hostName} />
+          </View>
+        ))}
+      </Fold>
+    </View>
   );
 }
 
@@ -260,33 +287,6 @@ export function WorkingLine({ color, since }: { color: string; since: number }) 
       </Animated.View>
       <Elapsed since={since} />
     </View>
-  );
-}
-
-/** A task that finished while the screen was open: Pebble hops, then the line stays a moment. */
-export function CheerLine({ color, text }: { color: string; text: string }) {
-  const { colors, motionScale } = useTheme();
-  const reduced = useReducedMotion();
-  const [hopping, setHopping] = useState(true);
-  useEffect(() => {
-    const timer = setTimeout(() => setHopping(false), CHEER_HOP_MS);
-    return () => clearTimeout(timer);
-  }, []);
-  const fade = Math.round(duration.slow * motionScale);
-  return (
-    <Animated.View
-      entering={reduced ? undefined : FadeIn.duration(fade)}
-      exiting={reduced ? undefined : FadeOut.duration(fade)}
-      accessibilityLiveRegion="polite"
-      style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.md, paddingHorizontal: space.xxs, minHeight: 34 }}
-    >
-      {hopping ? (
-        <Animated.View exiting={reduced ? undefined : FadeOut.duration(fade)}>
-          <Mascot size={30} color={color} mood="happy" live />
-        </Animated.View>
-      ) : null}
-      <Text style={{ flexShrink: 1, color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>{text}</Text>
-    </Animated.View>
   );
 }
 
