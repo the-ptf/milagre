@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { Add01Icon, ArrowUp02Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
+import { inkOnMascot } from "@milagre/shared/orchestrator";
 import { shortcutCommand } from "../lib/keybindings";
 import { caretPoint, type ScreenPoint } from "../lib/orchestrator-board";
 import { Attachments } from "./Attachments";
@@ -74,7 +75,9 @@ export function QuickPromptBox<Result>({
     if (!node) return;
     node.style.height = "auto";
     node.style.height = `${Math.min(node.scrollHeight, MAX_HEIGHT)}px`;
-    setWrapped(node.scrollHeight > parseFloat(getComputedStyle(node).lineHeight || "22") * 1.5);
+    const style = getComputedStyle(node);
+    const lines = (node.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / (parseFloat(style.lineHeight) || 22);
+    setWrapped(lines > 1.5);
   }, [text]);
   useEffect(() => {
     if (autoFocus || focusSignal) field.current?.focus();
@@ -156,9 +159,7 @@ export function QuickPromptBox<Result>({
     return (
       <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
         <div
-          className={`flex flex-col border border-line bg-surface shadow-raised transition-[border-radius,border-color] duration-base focus-within:border-line-strong ${
-            header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"
-          }`}
+          className={`flex flex-col bg-surface shadow-raised ${header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"}`}
           onDragOver={attached.onDragOver}
           onDrop={attached.onDrop}
         >
@@ -198,8 +199,8 @@ export function QuickPromptBox<Result>({
                   type="button"
                   aria-label={voice.label}
                   onClick={pill.start}
-                  className={`${PILL_BUTTON} text-white transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
-                  style={{ background: voice.color }}
+                  className={`${PILL_BUTTON} transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
+                  style={{ background: voice.color, color: inkOnMascot(voice.color) }}
                 >
                   <Icon icon={AudioWave01Icon} size={18} />
                 </button>
