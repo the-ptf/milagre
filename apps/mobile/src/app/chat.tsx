@@ -2342,7 +2342,7 @@ function ChatPane({
                   offset={{ closed: 0, opened: lift }}
                   style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}
                 >
-                  <JumpToBottom shown={showJumpToBottom} dockHeight={dockHeight} solid={tabsInHeader} onPress={jumpToBottom}>
+                  <JumpToBottom shown={showJumpToBottom} dockHeight={dockHeight} onPress={jumpToBottom}>
                     {dock}
                   </JumpToBottom>
                 </KeyboardStickyView>

@@ -438,9 +438,9 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // The panel's pills and the Chat header's second line are drawing: tests get the real ones.
       if (base === "panel-tab" && !(id in modules)) return load("panel-tab.tsx", modules, "", cache);
       if ((base === "right-tab-bar" || base === "browser-address") && !(id in modules)) return load(`${base}.tsx`, modules, "", cache);
-      // The Chat's Go to bottom button (jump-to-bottom.tsx) draws with the screen's fakes; the fade under it is drawing only.
+      // The Chat's Go to bottom button (jump-to-bottom.tsx) draws with the screen's fakes.
       if (base === "jump-to-bottom" && !(id in modules)) {
-        const fromSrc = { ...modules, "./bottom-fade": { EdgeFade: () => null } };
+        const fromSrc = { ...modules };
         for (const [key, value] of Object.entries(modules))
           if (key.startsWith("../") && !(`./${key.slice(3)}` in fromSrc)) fromSrc[`./${key.slice(3)}`] = value;
         return load("jump-to-bottom.tsx", fromSrc, "", cache);
