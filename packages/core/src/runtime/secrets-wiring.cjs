@@ -200,13 +200,13 @@ function createSecretsWiring({
   });
   commands.handle("secrets:import-logins", (_context, request) => importLogins(vault, request ?? {}));
   commands.handle("secrets:login-check", async (_context, request) => {
-    const { origin, username, password } = loginRequest(request);
-    const known = await vault.knownLogin({ origin, username, password });
-    return { state: !known.name ? "new" : known.same ? "same" : "changed" };
+    const origin = typeof request?.origin === "string" ? request.origin : "";
+    const username = typeof request?.username === "string" ? request.username : "";
+    return { exists: Boolean((await vault.knownLogin({ origin, username })).name) };
   });
   commands.handle("secrets:save-login", async (_context, request) => {
     const { origin, username, password } = loginRequest(request);
-    const known = await vault.knownLogin({ origin, username, password });
+    const known = await vault.knownLogin({ origin, username });
     let projects = known.projects ?? "all";
     if (!known.name && typeof request?.projectPath === "string") {
       const found = await currentOrigin(request.projectPath);

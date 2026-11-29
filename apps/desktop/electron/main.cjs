@@ -48,7 +48,7 @@ const { applyWindowBackground, OPAQUE_BACKGROUND } = require("./window-backgroun
 const { guardNavigation } = require("./links.cjs");
 const { forwardAppShortcuts, setForwardedRules } = require("./app-shortcuts.cjs");
 const { BROWSER_PARTITION, captureBrowserPage, hardenBrowserGuests, hardenBrowserSession } = require("./browser-guests.cjs");
-const { createRemoteBrowserSessions, handleClearSignIns, removeChatPartitions } = require("./browser-remote-sessions.cjs");
+const { createRemoteBrowserSessions, removeChatPartitions } = require("./browser-remote-sessions.cjs");
 const { createBrowserPanelPages } = require("./browser-panel-pages.cjs");
 const { startBrowserLogins } = require("./browser-login-capture.cjs");
 const { createPasskeys, passkeysSupported } = require("./passkeys.cjs");
@@ -289,7 +289,11 @@ async function startDesktop() {
       ?.invoke("app-update:auto:read", [])
       .then((value) => updates.setAuto(value?.autoUpdate === true))
       .catch(() => updates.setAuto(false));
-  const loginCapture = startBrowserLogins({ shared: ipcMain, window: () => mainWindow, invoke: (method, args) => runtime.invoke(method, args) });
+  const { capture: loginCapture } = startBrowserLogins({
+    shared: ipcMain,
+    window: () => mainWindow,
+    invoke: (method, args) => runtime.invoke(method, args),
+  });
   const panelPages = createBrowserPanelPages({
     onCommand: (contentsId, method) => loginCapture.command(contentsId, method),
     fromId: (id) => require("electron").webContents.fromId(id),
@@ -321,11 +325,6 @@ async function startDesktop() {
     harden: startPasskeys(),
   });
   ipcMain.handle("browser-panel:remote-partition", (_event, chatKey) => remoteBrowserSessions.prepare(chatKey));
-  handleClearSignIns(ipcMain, {
-    fromPartition: (partition) => electronSession.fromPartition(partition),
-    localPartition: BROWSER_PARTITION,
-    guests: () => electron.webContents.getAllWebContents().filter((contents) => contents.getType() === "webview"),
-  });
   void removeChatPartitions(app.getPath("userData")).catch((error) => console.warn("Browser sessions of single Chats:", error.message));
   const readKeybindings = () =>
     void runtime

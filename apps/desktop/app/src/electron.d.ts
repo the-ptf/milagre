@@ -1,3 +1,4 @@
+import type { BrowserPanelSignIns } from "./browser-panel-sign-ins";
 import type { PullRequestList, PullRequestListCheck, PullRequestListState } from "@milagre/shared/pull-request-list";
 import type { PrReview, ReviewCounts, ReviewFindingStatus } from "@milagre/shared/pr-review";
 import type { BranchPolicy, BranchPolicySettings } from "@milagre/shared/branch-policy";
@@ -1058,7 +1059,7 @@ declare global {
       remotePartition?: (chatKey: string) => Promise<string>;
       /** Signs the pages of this Mac's Chats ("local") or of one computer's out of every site; open ones reload. */
       clearSignIns?: (computerId: string) => Promise<{ cleared: true }>;
-    };
+    } & BrowserPanelSignIns;
     milagre: MilagreBridge & {
       /** The same calls on a paired computer, carried there by main; this Mac's own actions refuse with "Not available on a remote computer". */
       on: (computerId: string) => MilagreBridge;

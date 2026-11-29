@@ -79,9 +79,9 @@ function hardenBrowserSession(session) {
  * @param {Electron.WebContents} host The main window's webContents.
  * A page in this computer's own session gets `guestPreload` in its isolated world (Save login,
  * browser-guest-preload.cjs), and `onLoaded` hears each new document in a page's top frame.
- * @param {{ session: Electron.Session; openExternal: (url: string) => void; platform?: NodeJS.Platform; remoteReady?: (partition: string | undefined) => boolean; guestPreload?: string; onLoaded?: (contentsId: number) => void }} options
+ * @param {{ session: Electron.Session; openExternal: (url: string) => void; platform?: NodeJS.Platform; remoteReady?: (partition: string | undefined) => boolean; guestPreload?: string; onLoaded?: (contentsId: number) => void; onGone?: (contentsId: number) => void }} options
  */
-function hardenBrowserGuests(host, { session, openExternal, platform = process.platform, remoteReady = () => false, guestPreload, onLoaded }) {
+function hardenBrowserGuests(host, { session, openExternal, platform = process.platform, remoteReady = () => false, guestPreload, onLoaded, onGone }) {
   hardenBrowserSession(session);
   host.on("will-attach-webview", (event, webPreferences, params) => {
     const partition = params.partition === BROWSER_PARTITION || remoteReady(params.partition) ? params.partition : null;
@@ -104,6 +104,7 @@ function hardenBrowserGuests(host, { session, openExternal, platform = process.p
   host.on("did-attach-webview", (_event, guest) => {
     guardGuest(host, guest, { openExternal, platform });
     if (onLoaded) guest.on("did-navigate", () => onLoaded(guest.id));
+    if (onGone) guest.once("destroyed", () => onGone(guest.id));
   });
 }
 

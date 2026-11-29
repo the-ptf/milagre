@@ -77,6 +77,7 @@ function createMainWindow({
     remoteReady: remoteBrowserSessions.isReady,
     guestPreload: path.join(__dirname, "browser-guest-preload.cjs"),
     onLoaded: (contentsId) => loginCapture.loaded(contentsId),
+    onGone: (contentsId) => loginCapture.gone(contentsId),
   });
   forwardAppShortcuts(window.webContents, process.platform, electronIpcMain, () => void confirmQuit(window));
   if (!app.isPackaged) {

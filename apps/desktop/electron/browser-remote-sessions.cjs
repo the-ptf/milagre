@@ -87,12 +87,14 @@ function createRemoteBrowserSessions({ fromPartition, proxyPort, harden }) {
 /**
  * Settings › Browser's Sign out: this computer's own session, or the one its pages for another computer use.
  * @param {Pick<Electron.IpcMain, "handle">} ipcMain
- * @param {{ fromPartition: (partition: string) => Electron.Session; localPartition: string; guests: () => Electron.WebContents[] }} options
+ * @param {{ fromPartition: (partition: string) => Electron.Session; localPartition: string; guests: () => Electron.WebContents[]; onLocalCleared?: () => Promise<unknown> }} options
  */
-function handleClearSignIns(ipcMain, { fromPartition, localPartition, guests }) {
+function handleClearSignIns(ipcMain, { fromPartition, localPartition, guests, onLocalCleared }) {
   ipcMain.handle("browser-panel:clear-sign-ins", async (_event, computerId) => {
     if (typeof computerId !== "string" || !computerId) throw new Error("Expected a computer.");
-    await clearSignIns(fromPartition(computerId === LOCAL_COMPUTER ? localPartition : computerPartition(computerId)), guests());
+    const local = computerId === LOCAL_COMPUTER;
+    await clearSignIns(fromPartition(local ? localPartition : computerPartition(computerId)), guests());
+    if (local) await onLocalCleared?.();
     return { cleared: true };
   });
 }

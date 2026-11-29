@@ -224,18 +224,16 @@ test("a browser's passwords file becomes logins by site, shown to the agent by s
 test("a sign-in saved from the Browser panel becomes a login once, and a new password replaces it keeping its options", async (t) => {
   const { call } = fixture(t);
   const login = { origin: "https://github.com", username: "octo-dev", password: "typed-by-me-123456" };
-  assert.deepEqual(await call("secrets:login-check", login), { state: "new" });
+  assert.deepEqual(await call("secrets:login-check", { origin: login.origin, username: login.username }), { exists: false });
   const saved = await call("secrets:save-login", login);
   assert.match(saved.name, /^LOGIN_GITHUB_COM_/);
   assert.equal(saved.replaced, false);
-  assert.deepEqual(await call("secrets:login-check", login), { state: "same" });
+  assert.deepEqual(await call("secrets:login-check", { ...login, password: "a-guess" }), { exists: true }, "the check never compares a password");
   await call("secrets:update", { name: saved.name, unattended: true, projects: [ORIGIN] });
-  assert.deepEqual(await call("secrets:login-check", { ...login, password: "new-password-123456" }), { state: "changed" });
   assert.deepEqual(await call("secrets:save-login", { ...login, password: "new-password-123456" }), { name: saved.name, replaced: true });
   const kept = (await call("secrets:list")).find((secret) => secret.name === saved.name);
   assert.equal(kept.unattended, true);
   assert.deepEqual(kept.projects, [ORIGIN]);
-  assert.deepEqual(await call("secrets:login-check", { ...login, password: "new-password-123456" }), { state: "same" });
   await assert.rejects(call("secrets:save-login", { ...login, password: "" }), /needs a site and a password/);
   await assert.rejects(call("secrets:save-login", { ...login, origin: "http://example.com" }), /https/);
 });

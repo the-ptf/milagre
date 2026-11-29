@@ -23,14 +23,20 @@ function chromeProfile(home) {
   const db = new DatabaseSync(path.join(root, "Default", "Network", "Cookies"));
   db.exec("CREATE TABLE meta (key TEXT, value TEXT); INSERT INTO meta VALUES ('version', '24');");
   db.exec(
-    "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER)",
+    "CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT, encrypted_value BLOB, path TEXT, expires_utc INTEGER, is_secure INTEGER, is_httponly INTEGER, samesite INTEGER, top_frame_site_key TEXT DEFAULT '')",
   );
-  const insert = db.prepare("INSERT INTO cookies VALUES (?, ?, '', ?, '/', ?, 1, 1, 1)");
+  const insert = db.prepare(
+    "INSERT INTO cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite) VALUES (?, ?, '', ?, '/', ?, 1, 1, 1)",
+  );
   const chromeExpiry = (FUTURE + 11644473600) * 1e6;
   insert.run(".github.com", "user_session", encryptChromium("gh-session-value", ".github.com", KEYCHAIN_PASSWORD), chromeExpiry);
   insert.run("github.com", "__Host-user_session_same_site", encryptChromium("gh-host-value", "github.com", KEYCHAIN_PASSWORD), chromeExpiry);
   insert.run(".bank.example", "auth", encryptChromium("bank-value", ".bank.example", KEYCHAIN_PASSWORD), chromeExpiry);
   insert.run(".old.example", "gone", encryptChromium("old", ".old.example", KEYCHAIN_PASSWORD), (1_000_000 + 11644473600) * 1e6);
+  insert.run(".github.com", "broken", Buffer.from("v10not-a-real-ciphertext"), chromeExpiry);
+  db.prepare(
+    "INSERT INTO cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite, top_frame_site_key) VALUES ('.github.com', 'embedded', '', ?, '/', ?, 1, 1, 0, 'https://other.example')",
+  ).run(encryptChromium("partitioned", ".github.com", KEYCHAIN_PASSWORD), chromeExpiry);
   db.close();
 }
 
@@ -38,8 +44,11 @@ function firefoxProfile(home) {
   const dir = path.join(home, "Library", "Application Support", "Firefox", "Profiles", "abc123.default-release");
   fs.mkdirSync(dir, { recursive: true });
   const db = new DatabaseSync(path.join(dir, "cookies.sqlite"));
-  db.exec("CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)");
-  db.prepare("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', ?, 0, 0, 0)").run(".linear.app", "session", "linear-value", FUTURE);
+  db.exec(
+    "CREATE TABLE moz_cookies (host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER, originAttributes TEXT)",
+  );
+  db.prepare("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', ?, 0, 0, 0, '')").run(".linear.app", "session", "linear-value", FUTURE);
+  db.prepare("INSERT INTO moz_cookies VALUES (?, ?, ?, '/', ?, 0, 0, 0, '^userContextId=2')").run(".linear.app", "work", "container-value", FUTURE);
   db.close();
 }
 
@@ -109,6 +118,8 @@ test("a site is its registrable domain, roughly", () => {
   assert.equal(siteOf("api.github.com"), "github.com");
   assert.equal(siteOf("www.bbc.co.uk"), "bbc.co.uk");
   assert.equal(siteOf("octo.github.io"), "octo.github.io");
+  assert.equal(siteOf("app.vercel.app"), "app.vercel.app", "a private suffix keeps tenants apart");
+  assert.equal(siteOf("a.b.example.com.br"), "example.com.br");
   assert.equal(siteOf("localhost"), "localhost");
   assert.equal(siteOf("127.0.0.1"), "127.0.0.1");
 });
@@ -126,11 +137,11 @@ test("Chrome's sites are listed with counts and no values, and only the picked o
   );
   assert.deepEqual(await importer.sites("chrome:Default"), [
     { site: "bank.example", cookies: 1 },
-    { site: "github.com", cookies: 2 },
+    { site: "github.com", cookies: 3 },
   ]);
   assert.equal(commands.length, 0, "listing sites never asks the Keychain");
   const result = await importer.import({ source: "chrome:Default", sites: ["github.com"] });
-  assert.deepEqual(result, { sites: [{ site: "github.com", imported: 2, failed: 0 }] });
+  assert.deepEqual(result, { sites: [{ site: "github.com", imported: 2, failed: 1 }] }, "a value that won't decrypt counts as failed and the rest come in");
   assert.deepEqual(commands, [["security", "find-generic-password", "-w", "-s", "Chrome Safe Storage", "-a", "Chrome"]]);
   assert.deepEqual(
     jar.map((cookie) => [cookie.name, cookie.value, cookie.domain ?? null, cookie.url, cookie.sameSite]),
@@ -163,6 +174,9 @@ test("Firefox needs no Keychain, and a site can be forgotten again", async (t) =
   await importer.forget("linear.app");
   assert.deepEqual(jar, []);
   assert.deepEqual(await importer.imported(), []);
+  await importer.import({ source: "firefox:abc123.default-release", sites: ["linear.app"] });
+  await importer.cleared();
+  assert.deepEqual(await importer.imported(), [], "signing the whole panel out forgets what was imported");
 });
 
 test("Safari's binary cookie file is read, and without Full Disk Access the import says how to allow it", async (t) => {
@@ -191,14 +205,18 @@ test("an import names its sites, at most a handful, from a profile that exists",
   assert.deepEqual(await fixture(t, { platform: "linux" }).importer.sources(), []);
 });
 
-test("reading and importing go through the window's own channel; only the list of sites is shared", () => {
-  const window = [];
+test("reading and importing answer only the Milagre window on its own channel; only the list of sites is shared", async () => {
+  const window = new Map();
   const shared = [];
+  const milagre = { id: 1 };
   handleSessionImport(
-    { window: { handle: (name) => window.push(name) }, shared: { handle: (name) => shared.push(name) } },
-    /** @type {any} */ ({}),
+    { window: { handle: (name, handler) => window.set(name, handler) }, shared: { handle: (name) => shared.push(name) } },
+    /** @type {any} */ ({ sources: async () => ["profiles"] }),
     async () => {},
+    () => /** @type {any} */ (milagre),
   );
   assert.deepEqual(shared, ["browser-panel:imported-sites"]);
-  assert.ok(window.includes("browser-panel:import-sessions") && window.includes("browser-panel:import-sites"));
+  assert.ok(window.has("browser-panel:import-sessions") && window.has("browser-panel:import-sites"));
+  assert.deepEqual(await window.get("browser-panel:import-sources")({ sender: milagre }), ["profiles"]);
+  assert.throws(() => window.get("browser-panel:import-sources")({ sender: { id: 2 } }), /Only the Milagre window/);
 });

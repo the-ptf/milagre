@@ -8,7 +8,7 @@ const { pageInput } = require("./browser-panel-input.cjs");
  *   fromId: (id: number) => Electron.WebContents | undefined;
  *   publish: (request: { port?: number; prefix?: string; pages: { id: string; chatId: string; title: string; url: string }[] }) => Promise<unknown>;
  *   product?: string;
- *   onCommand?: (contentsId: number, method: string) => void;
+ *   onCommand?: (contentsId: number, method: string) => string | null | void;
  * }} options
  */
 function createBrowserPanelPages({ fromId, publish, onCommand = () => {}, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
@@ -37,7 +37,8 @@ function createBrowserPanelPages({ fromId, publish, onCommand = () => {}, produc
       let released = false;
       return {
         send(method, params, sessionId) {
-          onCommand(contentsId, method);
+          const refused = onCommand(contentsId, method);
+          if (refused) return Promise.reject(new Error(refused));
           if (!sessionId && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
             const { width, height } = /** @type {{ width?: unknown; height?: unknown }} */ (params ?? {});
             const viewport =

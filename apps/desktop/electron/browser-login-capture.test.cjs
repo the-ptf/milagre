@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { createLoginCapture, handleLoginCapture } = require("./browser-login-capture.cjs");
 
-function fixture(t, { state = "new" } = {}) {
+function fixture(t, { exists = false } = {}) {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-save-login-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const sent = [];
@@ -15,12 +15,13 @@ function fixture(t, { state = "new" } = {}) {
     host: () => ({ send: (channel, payload) => sent.push([channel, payload]) }),
     isPanelPage: (contents) => contents.panel === true,
     vault: {
-      check: async (login) => (checks.push(login), { state }),
+      check: async (login) => (checks.push(login), { exists }),
       save: async (login) => (saved.push(login), { name: "LOGIN_GITHUB_COM_ABC123", replaced: false }),
     },
     dataDir,
   });
-  const page = (url = "https://github.com/session", id = 7) => ({ id, panel: true, getURL: () => url });
+  const mainFrame = { top: true };
+  const page = (url = "https://github.com/session", id = 7) => ({ id, panel: true, mainFrame, getURL: () => url });
   const login = { origin: "https://github.com", username: "octo-dev", password: "typed-by-me-123456" };
   return { capture, sent, saved, checks, page, login, dataDir };
 }
@@ -57,10 +58,10 @@ test("an offer needs a panel page on the same site, a real password, and a login
   assert.equal(await capture.candidate(page(), { ...login, password: "x".repeat(1001) }), null);
   assert.equal(await capture.candidate(page("http://example.com/"), { ...login, origin: "http://example.com" }), null, "no plain http site");
   assert.equal(checks.length, 0, "the vault isn't asked about a refused candidate");
-  const same = fixture(t, { state: "same" });
-  assert.equal(await same.capture.candidate(same.page(), same.login), null, "the vault already holds this exact login");
-  const changed = fixture(t, { state: "changed" });
-  assert.equal((await changed.capture.candidate(changed.page(), changed.login)).update, true, "a new password for a saved login");
+  assert.equal(await capture.candidate(page(), login, { top: false }), null, "a sign-in from a frame inside the page");
+  const known = fixture(t, { exists: true });
+  assert.equal((await known.capture.candidate(known.page(), known.login)).update, true, "a site and username the vault already has");
+  assert.deepEqual(known.checks, [{ origin: "https://github.com", username: "octo-dev" }], "the vault is never asked about a password");
 });
 
 test("Never for this site is remembered across restarts, and Not now forgets the password", async (t) => {
@@ -81,12 +82,76 @@ test("Never for this site is remembered across restarts, and Not now forgets the
   await assert.rejects(other.capture.save(second.token), /no longer waiting/);
 });
 
-test("only the window's own channel saves, dismisses or never offers", () => {
-  const handled = [];
+test("only the Milagre window itself saves, dismisses or never offers", async () => {
+  const handlers = new Map();
   const listened = [];
-  handleLoginCapture({ handle: (name) => handled.push(name), on: (name) => listened.push(name) }, /** @type {any} */ ({}));
-  assert.deepEqual(handled, ["browser-panel:save-login", "browser-panel:dismiss-login", "browser-panel:never-save-login"]);
-  assert.deepEqual(listened, ["browser-panel:login-candidate"]);
+  const window = { id: 1 };
+  const capture = { save: async () => ({ saved: true }), dismiss: () => ({ dismissed: true }), never: async () => ({ never: true }) };
+  handleLoginCapture(
+    { handle: (name, handler) => handlers.set(name, handler), on: (name) => listened.push(name) },
+    /** @type {any} */ (capture),
+    () => /** @type {any} */ (window),
+  );
+  assert.deepEqual([...handlers.keys()], ["browser-panel:save-login", "browser-panel:dismiss-login", "browser-panel:never-save-login"]);
+  assert.deepEqual(listened, ["browser-panel:password-typed", "browser-panel:login-candidate"]);
+  assert.deepEqual(await handlers.get("browser-panel:save-login")({ sender: window }, "token"), { saved: true });
+  assert.throws(() => handlers.get("browser-panel:save-login")({ sender: { id: 9 } }, "token"), /Only the Milagre window/);
+});
+
+test("a page that moves on, or that an agent touches, while the offer is prepared offers nothing", async (t) => {
+  let release;
+  let asked;
+  const nextAsk = () => new Promise((resolve) => (asked = resolve));
+  let waiting = nextAsk();
+  const { capture, page, login, sent } = fixture(t);
+  const slow = createLoginCapture({
+    host: () => ({ send: (channel, payload) => sent.push([channel, payload]) }),
+    isPanelPage: () => true,
+    vault: {
+      check: () =>
+        new Promise((resolve) => {
+          release = resolve;
+          asked();
+        }),
+      save: async () => ({}),
+    },
+    dataDir: fs.mkdtempSync(path.join(os.tmpdir(), "milagre-save-login-slow-")),
+  });
+  const pending = slow.candidate(page(), login);
+  await waiting;
+  waiting = nextAsk();
+  slow.loaded(7);
+  release({ exists: false });
+  assert.equal(await pending, null, "a new document came while the vault answered");
+  const second = slow.candidate(page(), { ...login, password: "another-123456" });
+  await waiting;
+  slow.command(7, "Input.dispatchKeyEvent");
+  release({ exists: false });
+  assert.equal(await second, null, "an agent typed while the vault answered");
+  assert.equal(capture.command(7, "Page.addScriptToEvaluateOnNewDocument"), null);
+  capture.loaded(7);
+  assert.equal(await capture.candidate(page(), login), null, "a script queued for every later document keeps the page marked");
+});
+
+test("while a password the person typed is on a page, agents can't run scripts there", () => {
+  const { capture, page } = fixture({ after: () => {} });
+  assert.equal(capture.command(7, "Runtime.evaluate"), null);
+  capture.typed(/** @type {any} */ (page()));
+  assert.match(capture.command(7, "Runtime.evaluate"), /A password you typed is on this page/);
+  assert.match(capture.command(7, "Runtime.callFunctionOn"), /password you typed/);
+  assert.match(capture.command(7, "DOMSnapshot.captureSnapshot"), /password you typed/);
+  assert.equal(capture.command(7, "Accessibility.getFullAXTree"), null, "the accessibility tree shows a password as bullets");
+  assert.equal(capture.command(7, "Input.dispatchMouseEvent"), null, "clicking Sign in still works");
+  capture.loaded(7);
+  assert.equal(capture.command(7, "Runtime.evaluate"), null, "a new document");
+});
+
+test("a password dismissed or saved isn't offered again", async (t) => {
+  const { capture, page, login } = fixture(t);
+  const offer = await capture.candidate(page(), login);
+  capture.dismiss(offer.token);
+  assert.equal(await capture.candidate(page(), login), null);
+  assert.notEqual(await capture.candidate(page(), { ...login, password: "different-123456" }), null);
 });
 
 test("no agent command reaches Save login or reading another browser: only the list of imported sites is a desktop command", () => {

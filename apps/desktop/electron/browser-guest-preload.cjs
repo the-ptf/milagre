@@ -43,6 +43,16 @@ function offer(event, scope) {
   ipcRenderer.send("browser-panel:login-candidate", login);
 }
 
+let typed = false;
+document.addEventListener(
+  "input",
+  (event) => {
+    if (typed || !event.isTrusted || !(event.target instanceof HTMLInputElement) || event.target.type !== "password") return;
+    typed = true;
+    ipcRenderer.send("browser-panel:password-typed");
+  },
+  true,
+);
 document.addEventListener("submit", (event) => offer(event, event.target instanceof HTMLFormElement ? event.target : null), true);
 document.addEventListener(
   "click",
