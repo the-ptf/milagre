@@ -101,6 +101,7 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
           now,
           entry.at ? retentionOf(doneHours, entry.at) : undefined,
           boardPullRequestMark(prs),
+          !entry.prRefs.length || Boolean(found),
         );
       }),
     [joined, status, now, doneHours],

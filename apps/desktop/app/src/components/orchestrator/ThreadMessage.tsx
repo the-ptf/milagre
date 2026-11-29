@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, PlayIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { startCountdown } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
@@ -13,6 +13,7 @@ import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { BUBBLE, BriefCard } from "./BriefCard";
+import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
 const WHITE = /^(#fff|#ffffff|white)$/i;
@@ -149,13 +150,35 @@ function reasonOf(task: OrchestratorTask) {
   return (task.reason.computer ?? task.reason.role ?? task.reason.project)?.replace(/\.$/, "") ?? null;
 }
 
-function EventLine({ message, card, env }: { message: OrchestratorMessage; card: TaskCard | undefined; env: CardEnv }) {
+/** Tasks started one after another, folded into one line: "Started 3 tasks", opened to list where each one runs. */
+export function StartedGroup({ messages, cards, env }: { messages: readonly OrchestratorMessage[]; cards: ReadonlyMap<string, TaskCard>; env: CardEnv }) {
+  return (
+    <div data-thread-started className="mt-3 flex min-w-0 flex-col px-1">
+      <Fold
+        lead={
+          <span aria-hidden className="flex size-5 shrink-0 items-center justify-center rounded-full bg-field text-ink-2">
+            <Icon icon={PlayIcon} size={12} />
+          </span>
+        }
+        label={`Started ${messages.length} tasks`}
+      >
+        {messages.map((message) => (
+          <div key={message.id} className="flex h-6 items-center pl-1.5">
+            <EventLine message={message} card={message.taskId ? cards.get(message.taskId) : undefined} env={env} inline />
+          </div>
+        ))}
+      </Fold>
+    </div>
+  );
+}
+
+function EventLine({ message, card, env, inline = false }: { message: OrchestratorMessage; card: TaskCard | undefined; env: CardEnv; inline?: boolean }) {
   const task = card?.task;
   if (message.kind === "started" && task?.provider) {
     const reason = reasonOf(task);
     return (
-      <p className="flex max-w-full items-center gap-1.5 self-center text-12 text-ink-3">
-        Started
+      <p className={`flex max-w-full items-center gap-1.5 text-12 text-ink-3 ${inline ? "" : "self-center"}`}>
+        {inline ? task.title : "Started"}
         <ProjectIcon path={task.projectPath} name={env.projectName(task.projectPath)} />
         <span className="truncate">
           {providerName(task.provider)} on {env.computerName(task)}

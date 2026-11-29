@@ -2,7 +2,10 @@ import type { BoardColumn, OrchestratorMessage, OrchestratorTask } from "./orche
 
 export const WORKING_STEPS: readonly string[];
 export function threadTimeLabel(at: number, now?: number, locale?: string): string;
-export type ThreadRow = { type: "time"; key: string; label: string } | { type: "message"; key: string; message: OrchestratorMessage };
+export type ThreadRow =
+  | { type: "time"; key: string; label: string }
+  | { type: "message"; key: string; message: OrchestratorMessage }
+  | { type: "started"; key: string; messages: OrchestratorMessage[] };
 export function threadRows(messages: readonly OrchestratorMessage[], now?: number, locale?: string): ThreadRow[];
 export function startCountdown(task: Pick<OrchestratorTask, "state" | "startAt"> | null | undefined, now?: number): number | null;
 export function pendingMessage(messages: readonly OrchestratorMessage[]): OrchestratorMessage | null;
@@ -21,3 +24,6 @@ export interface OrchestratorStats {
   computers: { name: string | null; count: number; share: number }[];
 }
 export function orchestratorStats(cards: readonly StatsCard[], now?: number, days?: number): OrchestratorStats;
+export type ColumnLook = { id: string; column: string; settled: boolean };
+export function newlyDone(seen: ReadonlyMap<string, string>, items: readonly ColumnLook[]): { seen: Map<string, string>; done: string[] };
+export function cheerLabel(cheers: readonly { title: string; merged: boolean }[]): string;
