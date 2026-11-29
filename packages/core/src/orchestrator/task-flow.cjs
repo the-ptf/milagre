@@ -112,6 +112,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         }));
         ports.images.drop(taskId);
         if (!target) say({ role: "bot", text: route.reply });
+        else if (target.state !== "started") await actions.replyToTask(target, task.request ?? task.prompt, null, true);
         else
           await messageTask(target.id, task.request ?? task.prompt).then(
             () => say({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
@@ -156,12 +157,12 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   for (const task of store.read().tasks) if (task.state === "waiting") schedule(task.id, task.startAt ?? now());
 
   const actions = {
-    async answer(taskId, answer, replyTo = null) {
+    async answer(taskId, answer, replyTo = null, said = false) {
       const task = store.task(taskId);
       const label = typeof answer === "string" ? answer.trim().slice(0, 2000) : "";
       if (!task || task.state !== "needs-answer" || !task.question) return task;
       if (!label) throw new Error("Pick an answer or type one.");
-      say({ role: "user", kind: "answer", taskId, text: label, replyTo });
+      if (!said) say({ role: "user", kind: "answer", taskId, text: label, replyTo });
       store.updateTask(taskId, (current) => ({
         prompt: `${current.prompt}\n\n${current.question.text} ${label}`,
         question: null,
@@ -170,9 +171,9 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       return waitOrStart(taskId, true);
     },
     /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
-    async replyToTask(task, text, replyTo) {
-      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo);
-      say({ role: "user", taskId: task.id, text, replyTo });
+    async replyToTask(task, text, replyTo, said = false) {
+      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said);
+      if (!said) say({ role: "user", taskId: task.id, text, replyTo });
       if (task.state === "waiting") {
         store.updateTask(task.id, (current) => ({ prompt: `${current.prompt}\n\n${text}` }));
         say({ role: "bot", taskId: task.id, text: `Added that to ${task.title} before it starts.` });

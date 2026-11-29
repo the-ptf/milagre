@@ -183,10 +183,11 @@ export function TaskRow({ item, client, projects, onOpen }: { item: BoardItem; c
   const { colors } = useTheme();
   const { task } = item;
   const project = projectName(task.projectPath, projects);
+  const detail = task.state === "waiting" ? "Waiting to start" : item.detail;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${task.title}. ${item.detail}`}
+      accessibilityLabel={`${task.title}. ${detail}`}
       onPress={onOpen}
       style={({ pressed }) => [
         {
@@ -214,7 +215,7 @@ export function TaskRow({ item, client, projects, onOpen }: { item: BoardItem; c
           numberOfLines={1}
           style={{ color: item.column === "needs" ? colors.orangeInk : colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}
         >
-          {task.projectPath ? `${project} · ${item.detail}` : item.detail}
+          {task.projectPath ? `${project} · ${detail}` : detail}
         </Text>
       </View>
       <TaskMark item={item} />

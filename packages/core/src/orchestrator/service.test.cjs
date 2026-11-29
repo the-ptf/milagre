@@ -576,3 +576,16 @@ test("a reply to a task's message goes to that task: it answers its question or 
   assert.equal(store.read().messages.at(-1).text, "Sent to Dark mode switch in Settings.");
   assert.equal(store.read().tasks.length, 1, "no new task");
 });
+
+test("a follow-up the router sends to a task that hasn't started joins its prompt instead of failing", async (t) => {
+  let reply = BRIEFED;
+  const { orchestrator, store, ports } = setup(t, { reply: null });
+  ports.routerCall = () => async () => JSON.stringify(reply);
+  const first = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(first.id)?.state === "waiting");
+  reply = { intent: "followup", task: first.id, reply: "Passed it on.", project: null, prompt: null, summary: null, question: null, assumptions: [] };
+  await orchestrator.send("use 2 spaces");
+  await until(() => store.read().messages.at(-1)?.text?.startsWith("Added that to"));
+  assert.match(store.task(first.id).prompt, /use 2 spaces$/);
+  assert.equal(store.read().messages.filter((message) => message.text === "use 2 spaces").length, 1, "the owner's message shows once");
+});
