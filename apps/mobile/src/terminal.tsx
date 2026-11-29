@@ -9,7 +9,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { scaledTiming, useMotionScale } from "./motion";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import { File, Paths } from "expo-file-system";
-import { Add01Icon, ArrowDown01Icon, Cancel01Icon, ClipboardPasteIcon, ComputerTerminal01Icon, KeyboardOffIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, ClipboardPasteIcon, ComputerTerminal01Icon, KeyboardOffIcon } from "@hugeicons/core-free-icons";
 import * as Clipboard from "expo-clipboard";
 import type { LinkChatSession } from "@milagre/shared/model";
 import type { TerminalInfo, TerminalList, TerminalProfiles } from "@milagre/shared/terminal";
@@ -19,10 +19,11 @@ import { useSession } from "./session";
 import { Icon, type IconData } from "./icons";
 import { fonts, useTheme } from "./theme";
 import { StatusPill } from "./status-pill";
-import { CircleButton, EmptyState, ErrorNotice, PageScroll, PillButton, PullDown, SheetHeader, showActions, useStyles } from "./ui";
+import { EmptyState, ErrorNotice, PageScroll, PillButton, PullDown, showActions, useStyles } from "./ui";
 import { confirmSheet } from "./confirm-store";
 import { duration, easing, hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";
 import { createTerminalHtml, scriptValue, xtermTheme, type TerminalTheme, type TerminalViewMessage } from "./terminal-receiver";
+import { KeyRow, TerminalHeader } from "./terminal-key-row";
 
 export type TerminalPlace = { path: string; label: string };
 
@@ -162,6 +163,9 @@ type ViewHandle = { send(data: string): void; holdCtrl(held: boolean): void; blu
  * The Chat's Terminals: a page of its own on a phone, docked below the Chat on an iPad (`onClose` set), where it keeps
  * to one header row and rides the keyboard with the Chat's composer instead of making room for it.
  */
+/** The Terminal's folder under its title; docked under the Chat it is left out, since the prompt shows it. */
+const terminalSubtitle = (cwd: string | undefined, docked: boolean) => (docked ? undefined : cwd ? cwd.split(/[\\/]/).findLast(Boolean) || cwd : "This Chat");
+
 export function TerminalSheet({
   hostId,
   chatId,
@@ -324,19 +328,12 @@ export function TerminalSheet({
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.page, paddingTop: docked ? 0 : insets.top }}>
-      <SheetHeader
+      <TerminalHeader
         title={shown?.title ?? "Terminal"}
-        subtitle={shown?.cwd ? shown.cwd.split(/[\\/]/).findLast(Boolean) || shown.cwd : "This Chat"}
-        subtitleEllipsis="middle"
-        style={docked ? { paddingHorizontal: 12, paddingTop: 0, paddingBottom: 4 } : undefined}
-        leading={
-          docked ? (
-            <CircleButton label="Hide Terminal" icon={ArrowDown01Icon} onPress={onClose} />
-          ) : (
-            <CircleButton label="Close Terminal" icon={Cancel01Icon} onPress={() => router.back()} />
-          )
-        }
-        trailing={<CircleButton label="New Terminal" icon={Add01Icon} onPress={opening ? undefined : add} />}
+        subtitle={terminalSubtitle(shown?.cwd, docked)}
+        docked={docked}
+        onClose={docked ? onClose : () => router.back()}
+        onAdd={opening ? undefined : add}
       />
       {profiles && !docked && (
         <View style={{ paddingHorizontal: 16, paddingBottom: 8, gap: 4 }}>
@@ -371,7 +368,7 @@ export function TerminalSheet({
           <Text style={{ color: colors.ink3, fontSize: type.caption2, lineHeight: lineHeight.caption2 }}>Applies to new Terminals on this computer.</Text>
         </View>
       )}
-      {!!terminals?.length && (
+      {terminals && terminalChipsShown(terminals, docked) && (
         <PageScroll
           horizontal
           contentInsetAdjustmentBehavior="never"
@@ -472,14 +469,7 @@ export function TerminalSheet({
           )}
         </View>
         {shown && !paused && (
-          <PageScroll
-            horizontal
-            contentInsetAdjustmentBehavior="never"
-            keyboardShouldPersistTaps="always"
-            showsHorizontalScrollIndicator={false}
-            style={{ flexGrow: 0, borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.surface }}
-            contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 6, paddingBottom: Math.max(insets.bottom, 6), gap: 6 }}
-          >
+          <KeyRow bottom={Math.max(insets.bottom, 6)}>
             {keyboardUp && (
               <KeyButton
                 label="Hide keyboard"
@@ -520,7 +510,7 @@ export function TerminalSheet({
             {EDIT_KEYS.map((key) => (
               <KeyButton key={key.label} label={key.label} name={key.name} repeat={key.repeat} onPress={() => view.current?.send(key.send)} />
             ))}
-          </PageScroll>
+          </KeyRow>
         )}
       </KeyboardAvoidingView>
     </View>
@@ -771,18 +761,16 @@ function TerminalView({
 
 const DOCK_MIN = 200;
 const DOCK_MAX_SHARE = 0.6;
-const DOCK_SHARE = 0.3;
+const DOCK_SHARE = 0.4;
+/** Docked under the Chat, one Terminal needs no chip of its own: the header already names it. */
+const terminalChipsShown = (terminals: readonly unknown[] | null | undefined, docked: boolean) => !!terminals?.length && !(docked && terminals.length === 1);
 /** It rises and sinks with iOS's own sheet timing, as the iPad's side panels slide. */
 const DOCK_SLIDE = { duration: duration.slow, easing: Easing.bezier(...easing.slide), reduceMotion: ReduceMotion.System };
 
 function resizeGesture(height: SharedValue<number>, start: SharedValue<number>, max: number) {
   return Gesture.Pan()
-    .onStart(() => {
-      start.set(height.get());
-    })
-    .onUpdate((event) => {
-      height.set(Math.min(max, Math.max(DOCK_MIN, start.get() - event.translationY)));
-    });
+    .onStart(() => start.set(height.get()))
+    .onUpdate((event) => height.set(Math.min(max, Math.max(DOCK_MIN, start.get() - event.translationY))));
 }
 
 /**
@@ -843,7 +831,7 @@ export function TerminalDock({
           style={[{ borderTopWidth: 1, borderTopColor: colors.line, backgroundColor: colors.page }, sized]}
         >
           <GestureDetector gesture={resize}>
-            <View accessibilityLabel="Resize Terminal" style={{ height: 18, alignItems: "center", justifyContent: "center" }}>
+            <View accessibilityLabel="Resize Terminal" style={{ height: 12, alignItems: "center", justifyContent: "center" }}>
               <View style={{ width: 36, height: 5, borderRadius: radius.full, backgroundColor: colors.lineStrong }} />
             </View>
           </GestureDetector>

@@ -424,10 +424,61 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         };
       if (base === "workspace-tabs-kinds" && !(id in modules)) return require("../apps/mobile/src/workspace-tabs-kinds.ts");
       if (base === "workspace-tabs-panel" && !(id in modules))
-        return { TabCountAction: "TabCountAction", WorkspaceTabStrip: "WorkspaceTabStrip", WorkspaceTabsView: "WorkspaceTabsView", useWorkspaceTabSync() {} };
+        return {
+          NewTabPage: "NewTabPage",
+          TabCountAction: "TabCountAction",
+          WorkspaceTabStrip: "WorkspaceTabStrip",
+          WorkspaceTabsView: "WorkspaceTabsView",
+          terminalRequested: () => null,
+          useStripPanel: (openInPanel) => openInPanel,
+          useWorkspaceTabSync() {},
+        };
       if (id === "@milagre/shared/workspace-tabs" && !(id in modules)) return require("../packages/shared/src/workspace-tabs.ts");
+      if (id === "@milagre/shared/browser" && !(id in modules)) return require("../packages/shared/src/browser.ts");
       // The panel's pills and the Chat header's second line are drawing: tests get the real ones.
       if (base === "panel-tab" && !(id in modules)) return load("panel-tab.tsx", modules, "", cache);
+      if ((base === "right-tab-bar" || base === "browser-address") && !(id in modules)) return load(`${base}.tsx`, modules, "", cache);
+      // The Chat's Go to bottom button (jump-to-bottom.tsx) draws with the screen's fakes; the fade under it is drawing only.
+      if (base === "jump-to-bottom" && !(id in modules)) {
+        const fromSrc = { ...modules, "./bottom-fade": { EdgeFade: () => null } };
+        for (const [key, value] of Object.entries(modules))
+          if (key.startsWith("../") && !(`./${key.slice(3)}` in fromSrc)) fromSrc[`./${key.slice(3)}`] = value;
+        return load("jump-to-bottom.tsx", fromSrc, "", cache);
+      }
+      if (base === "panel-page-screens" && !(id in modules)) return { PANEL_SCREENS: {} };
+      if (base === "docked-browser" && !(id in modules))
+        return { DockedBrowser: "DockedBrowser", stripOwns: (shown, browser) => shown === "browser" && !!browser?.inStrip };
+      // The Terminal's key row is drawing only; its header (the same file) draws with the screen's fakes.
+      if (base === "terminal-key-row" && !(id in modules)) {
+        const real = load("terminal-key-row.tsx", modules, "", cache);
+        return { ...real, KeyRow: ({ children }) => children };
+      }
+      if (base === "bottom-fade" && !(id in modules)) return { EdgeFade: () => null, TrailingFade: ({ children }) => children };
+      // A phone's width: a reply's activity opens its page; it unfolds in place only on an iPad (inline-activity.tsx).
+      if (base === "inline-activity" && !(id in modules))
+        return { useInlineSteps: () => ({ inline: false, whole: (step) => step }), InlineActivityList: "InlineActivityList" };
+      // A phone's width: the model and permission pickers stay sheets (popover-frame.tsx draws their screens as they are).
+      if (base === "popover-frame" && !(id in modules)) return { PopoverFrame: ({ children }) => children, popoverPresentation: {}, usePopover: () => false };
+      // A Chat's pages (panel-page.tsx) open as their sheets at a phone's width, reading the route's params.
+      if (base === "panel-page" && !(id in modules)) {
+        const routerOf = () => modules["expo-router"]?.router;
+        const openPage = (openTab, pathname, params, title) =>
+          openTab ? openTab({ kind: "page", target: { pathname, params, title } }) : routerOf()?.push({ pathname, params });
+        const openFile = (openTab, params) => openPage(openTab, "/file-preview", params, params.name || "File");
+        return {
+          openPage,
+          openFile,
+          useOpenPage: () => (pathname, params, title) => openPage(null, pathname, params, title),
+          useOpenFile: () => (params) => openFile(null, params),
+          useOpenActivity: (openTab, id) => (message, stepId) =>
+            openPage(openTab, "/activity", { id: String(id), message, ...(stepId ? { stepId } : {}) }, "Activity"),
+          usePageParams: () => modules["expo-router"]?.useLocalSearchParams?.() ?? {},
+          usePageClose: () => () => routerOf()?.back(),
+          useInPanel: () => false,
+          PanelPage: "PanelPage",
+          PanelPageTab: "PanelPageTab",
+        };
+      }
       if (base === "chat-header-subtitle" && !(id in modules))
         return load(
           "chat-header-subtitle.tsx",
@@ -522,7 +573,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "panel-width" && !(id in modules)) return { usePanelWidth: () => 420, setPanelWidth() {} };
       // A phone's width: simulators and designs open full screen, never in the panel docked beside the Chat (panel-tabs.tsx).
       if (base === "panel-tabs" && !(id in modules)) return { PanelTabsContext: ({ children }) => children, usePanelTabs: () => null };
-      if (base === "side-panels" && !(id in modules)) return { useChatPanelTabs: () => null };
+      if (base === "side-panels" && !(id in modules)) return { useChatPanelTabs: () => null, useRightPanelScreen: () => ({ screen: null, shown: false }) };
       // The Artifact's page menu and its Share entries load with the sheet's own fakes; the pages each Chat last viewed
       // (artifact-pages.ts) and a link's status copy (page-share-status.ts) are pure, one copy for every sheet.
       if (["artifact-page-menu", "use-share-available", "design-share-actions"].includes(base) && !(id in modules))
@@ -676,6 +727,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null };
+      // A phone's width: a picked Routine or task opens its page or sheet, never the iPad's card beside the list (detail-pane.tsx).
+      if (base === "detail-pane" && !(id in modules)) return { useDetailPaneWidth: () => null, DetailPane: "DetailPane" };
+      // The Routine page and its editor re-export routine-detail.tsx and routine-form-view.tsx; they load with the route's fakes, named from src/.
+      if ({ "app/routine.tsx": "routine-detail", "app/routine-form.tsx": "routine-form-view" }[file] === relative && !(id in modules))
+        return load(`${relative}.tsx`, Object.fromEntries(Object.entries(modules).map(([key, value]) => [key.replace(/^\.\.\//, "./"), value])), "", cache);
+      if (["routine-form-parts", "routine-form-run"].includes(relative) && !(id in modules)) return load(`${relative}.tsx`, modules, "", cache);
+      if (relative === "routine-detail" && !(id in modules)) return { RoutineDetail: "RoutineDetail" };
+      if (relative === "routine-form-view" && !(id in modules)) return { RoutineForm: "RoutineForm" };
       assert.ok(id in modules, `Unexpected import: ${id}`);
       return modules[id];
     },
@@ -1289,7 +1348,7 @@ test("the phone selects the computer's shell for new Terminals and keeps selecti
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/bin/bash").checked, false);
   assert.equal(picker.props.sections[0].items.find((item) => item.id === "/opt/homebrew/bin/bash").checked, true);
   assert.equal(calls.filter((call) => call.method === "terminal:open").length, 0, "changing the preference does not restart an existing Terminal");
-  find(tree, (node) => node.type === "CircleButton" && node.props.label === "New Terminal").props.onPress();
+  find(tree, (node) => node.type?.name === "TerminalHeader").props.onAdd();
   await settle();
   assert.equal(calls.at(-1).method, "terminal:open");
   assert.equal(calls.at(-1).args[0].chatId, "/p#1");
@@ -2834,7 +2893,9 @@ test("a long press or the VoiceOver action on a reply link opens its own sheet; 
     actions,
   });
   file.props.onAccessibilityAction({ nativeEvent: { actionName: "linkOptions" } });
-  assert.deepEqual(screen.sheets.at(-1), { kind: "file", text: "the helper", path: "/repo/src/a.ts" });
+  const { open: openFile, ...fileSheet } = screen.sheets.at(-1);
+  assert.equal(typeof openFile, "function");
+  assert.deepEqual(fileSheet, { kind: "file", text: "the helper", path: "/repo/src/a.ts" });
   assert.equal(JSON.stringify(web.props.accessibilityActions), JSON.stringify([{ name: "linkOptions", label: "Link options" }]));
   assert.equal(
     findAll(tree, (node) => node.type === "Text" && node.props?.onLongPress).length,
@@ -4138,7 +4199,12 @@ function chatHost({
     "../indicators": require("../apps/mobile/src/indicators.ts"),
     "../icons": { Icon: "Icon" },
     "../bottom-fade": { EdgeFade: "EdgeFade" },
-    "../side-panels": { useSidePanels: () => panels, PanelSwipe: "PanelSwipe" },
+    "../side-panels": {
+      useSidePanels: () => panels,
+      PanelSwipe: "PanelSwipe",
+      useRightPanelScreen: () => ({ screen: null, shown: false }),
+      useWorkspacePanel: (openInPanel) => ({ openInPanel, browserBeside: false }),
+    },
     "../read-open-chat": { useReadOpenChat() {} },
     "../loading-logo": { LoadingLogo: "LoadingLogo" },
     "../use-open-project": load("use-open-project.ts", {
@@ -8452,7 +8518,10 @@ test("the mobile rail stays above the composer when the keyboard lifts it", () =
 test("Go to bottom returns the mobile transcript to the end and resumes following", () => {
   const screen = chatHost({ effects: true });
   const page = () => find(screen.render(), (node) => node.type === "KeyboardChatScrollView");
-  const jump = () => find(screen.render(), (node) => node.type === "GlassIconButton" && node.props.label === "Go to bottom");
+  const jump = () => {
+    const holder = find(screen.render(), (node) => node.type?.name === "JumpToBottom");
+    return holder && find(holder.type(holder.props), (node) => node.type === "GlassIconButton" && node.props.label === "Go to bottom");
+  };
   const scrolls = [];
   page().props.ref.current = {
     scrollToEnd(options) {
@@ -11865,7 +11934,11 @@ test("mobile file preview shows Markdown formatted, with the source a tap away",
   const formatted = find(render(), (node) => node.type === "Markdown");
   assert.equal(formatted.props.text, result.data.text);
   assert.equal(formatted.props.basePath, "/project/docs", "relative links in the file resolve against its folder");
-  const toggle = find(render(), (node) => node.type === "ToolbarButton");
+  const toolbarButton = () => {
+    const header = find(render(), (node) => node.type?.name === "PreviewHeader");
+    return find(header.type(header.props), (node) => node.type === "ToolbarButton");
+  };
+  const toggle = toolbarButton();
   assert.equal(toggle.props.children, "Source");
   toggle.props.onPress();
   assert.equal(
@@ -11873,7 +11946,7 @@ test("mobile file preview shows Markdown formatted, with the source a tap away",
     undefined,
   );
   assert.equal(find(render(), (node) => node.type === "FileCode").props.text, result.data.text);
-  assert.equal(find(render(), (node) => node.type === "ToolbarButton").props.children, "Formatted");
+  assert.equal(toolbarButton().props.children, "Formatted");
 });
 
 test("mobile picked files preview locally before sending", async () => {
@@ -12537,7 +12610,7 @@ test("mobile picker exposes other devices only in Attach and detach updates this
 
 /** The toast pill (primitives/toast.tsx) saying `text`; the trees here don't draw a component's own children. */
 function toastPill(tree, text) {
-  return find(tree, (node) => node.type?.name === "ToastPill" && node.props.text === text);
+  return find(tree, (node) => (node.type?.name === "ToastPill" || node.type?.name === "TopToast") && node.props.text === text);
 }
 
 /** Whether the list has a Chat row. */

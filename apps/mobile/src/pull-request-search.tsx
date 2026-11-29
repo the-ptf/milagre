@@ -6,6 +6,7 @@ import { EdgeFade } from "./bottom-fade";
 import { GlassSurface } from "./primitives/glass-surface";
 import { Icon } from "./icons";
 import { radius, space, type } from "./design-tokens";
+import { widthClass } from "./split-width";
 import { useTheme } from "./theme";
 
 const HEIGHT = 48;
@@ -28,7 +29,7 @@ export function PullRequestSearch({ query, onQuery }: { query: string; onQuery: 
   return (
     <KeyboardStickyView pointerEvents="box-none" offset={{ closed: 0, opened: bottom - KEYBOARD_GAP }} style={StyleSheet.absoluteFill}>
       <View pointerEvents="none" style={[s.fade, { height: HEIGHT + bottom + FADE_EXTRA }]}>
-        <EdgeFade edge="bottom" height={HEIGHT + bottom + FADE_EXTRA} width={window.width} />
+        <EdgeFade edge="bottom" height={HEIGHT + bottom + FADE_EXTRA} width={window.width} solid={widthClass(window.width) !== "compact"} ramp={12} />
       </View>
       <View pointerEvents="box-none" style={[s.row, { paddingBottom: bottom }]}>
         <View style={s.search}>

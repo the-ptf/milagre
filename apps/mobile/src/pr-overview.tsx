@@ -245,7 +245,7 @@ export function PrOverview({
             style={({ pressed }) => ({ flex: 1, flexDirection: "row", alignItems: "center", gap: space.xs, ...pressStyle({ pressed }) })}
           >
             <Text numberOfLines={1} style={{ flexShrink: 1, color: colors.ink2, fontSize: type.subheadline }}>
-              {repoOf(pr.url)}
+              {repoOf(pr.url).split("/").pop()}
             </Text>
             <Text style={{ color: colors.accentInk, fontSize: type.subheadline }}>#{pr.number}</Text>
             <Icon icon={LinkSquare02Icon} tone="accentInk" size={12} />
@@ -298,14 +298,7 @@ export function PrOverview({
             <Text style={{ fontFamily: fonts.mono, color: colors.remove }}>−{pr.deletions}</Text>
           </Text>
         </View>
-        {STATUS_LINE[status.tone] && (
-          <View accessible accessibilityLabel={`${status.title}. ${status.detail}`} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-            <Icon icon={STATUS_LINE[status.tone]!.icon} tone={STATUS_LINE[status.tone]!.tone} size={12} />
-            <Text numberOfLines={2} style={{ flex: 1, color: colors.ink2, fontSize: type.subheadline }}>
-              <Text style={{ color: colors[STATUS_LINE[status.tone]!.title], fontWeight: "600" }}>{status.title}</Text> · {status.detail}
-            </Text>
-          </View>
-        )}
+        <StatusLine pr={pr} status={status} />
         {!!localLine && (
           <Pressable
             accessibilityRole="button"
@@ -416,6 +409,22 @@ const STATUS_LINE: Partial<Record<ReturnType<typeof mergeStatus>["tone"], { icon
   merged: { icon: GitMergeIcon, tone: "purpleInk", title: "purpleInk" },
   closed: { icon: GitPullRequestClosedIcon, tone: "redInk", title: "redInk" },
 };
+
+/** Why the PR can't merge, or how it ended; the state word is left to the pill beside the author when that shows it. */
+function StatusLine({ pr, status }: { pr: PullRequestDetail; status: ReturnType<typeof mergeStatus> }) {
+  const { colors } = useTheme();
+  const line = STATUS_LINE[status.tone];
+  if (!line) return null;
+  return (
+    <View accessible accessibilityLabel={`${status.title}. ${status.detail}`} style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+      <Icon icon={line.icon} tone={line.tone} size={12} />
+      <Text numberOfLines={2} style={{ flex: 1, color: colors.ink2, fontSize: type.subheadline }}>
+        {pr.state === "OPEN" && !pr.isDraft && <Text style={{ color: colors[line.title], fontWeight: "600" }}>{`${status.title} · `}</Text>}
+        {status.detail}
+      </Text>
+    </View>
+  );
+}
 
 const STATE_PILL = {
   draft: { label: "Draft", icon: GitPullRequestDraftIcon, tone: "ink2", tint: "hover" },

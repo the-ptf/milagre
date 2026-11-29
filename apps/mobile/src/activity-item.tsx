@@ -136,6 +136,9 @@ export function ActivityItem({
           {status}
         </Text>
       )}
+      {!!duration && (
+        <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1, fontVariant: ["tabular-nums"] }}>{duration}</Text>
+      )}
       {(onPress || expandable) &&
         (onPress ? (
           <Icon icon={ArrowRight01Icon} tone="ink3" size={12} />
@@ -144,9 +147,6 @@ export function ActivityItem({
             <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
           </View>
         ))}
-      {!!duration && (
-        <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1, fontVariant: ["tabular-nums"] }}>{duration}</Text>
-      )}
     </>
   );
   return (

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { usePageClose, usePageParams } from "../panel-page";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { activitySummary, replyActivity } from "@milagre/shared/reply-parts";
 import type { ChatStep } from "@milagre/shared/model";
@@ -14,7 +14,8 @@ import { useVisibleRunChatKeys } from "../visible-run-chats";
 
 export default function ActivitySheet() {
   const styles = useStyles();
-  const { id, message, stepId } = useLocalSearchParams<{ id: string; message: string; stepId?: string }>();
+  const { id, message, stepId } = usePageParams<{ id: string; message: string; stepId?: string }>();
+  const close = usePageClose();
   const session = useSession();
   const project = session.snapshot?.project;
   const chatId = `${project?.path}#${id}`;
@@ -63,7 +64,7 @@ export default function ActivitySheet() {
       <SheetHeader
         title={selected ? "Tool call" : "Activity"}
         subtitle={!selected && summary.text ? (run ? "Running" : summary.text) : undefined}
-        leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />}
+        leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={close} />}
       />
       <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
         {outputPending && (

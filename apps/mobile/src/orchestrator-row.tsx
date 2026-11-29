@@ -1,10 +1,12 @@
 import { Pressable, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, usePathname } from "expo-router";
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
 import { needsYouLine, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, SpinnerRing } from "./icons";
 import { Mascot } from "./mascot";
+import { useDetailPaneWidth } from "./detail-pane";
+import { askWaitingPane } from "./orchestrator-pane";
 import { useSession } from "./session";
 import { promptText } from "./text-prompt";
 import { useTheme } from "./theme";
@@ -16,11 +18,7 @@ import { useOrchestratorBoard } from "./use-orchestrator-board";
 const NO_TASKS: OrchestratorTask[] = [];
 const TOWARD_YOU = { x: 0.6, y: 0 };
 
-function openWaiting() {
-  router.push("/orchestrator-waiting");
-}
-
-function Counts({ running, needs }: { running: number; needs: number }) {
+function Counts({ running, needs, onAnswer }: { running: number; needs: number; onAnswer: () => void }) {
   const { colors } = useTheme();
   const count = { fontSize: type.footnote, lineHeight: lineHeight.footnote, fontVariant: ["tabular-nums" as const] };
   return (
@@ -36,7 +34,7 @@ function Counts({ running, needs }: { running: number; needs: number }) {
           accessibilityRole="button"
           accessibilityLabel={`Answer ${needs === 1 ? "the task that needs you" : `${needs} waiting tasks`}`}
           hitSlop={6}
-          onPress={openWaiting}
+          onPress={onAnswer}
           style={({ pressed }) => [
             { minHeight: 32, justifyContent: "center", paddingHorizontal: space.lg, borderRadius: radius.full, backgroundColor: colors.orangeTint },
             pressStyle({ pressed }),
@@ -52,12 +50,12 @@ function Counts({ running, needs }: { running: number; needs: number }) {
   );
 }
 
-function WaitingMascot({ name, color, needs }: { name: string; color: string; needs: number }) {
+function WaitingMascot({ name, color, needs, onAnswer }: { name: string; color: string; needs: number; onAnswer: () => void }) {
   const { colors } = useTheme();
   const mascot = <Mascot size={32} color={color} gaze={needs > 0 ? TOWARD_YOU : null} live={needs > 0} />;
   if (!needs) return mascot;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={`Answer what ${name} is asking`} onPress={openWaiting} hitSlop={8}>
+    <Pressable accessibilityRole="button" accessibilityLabel={`Answer what ${name} is asking`} onPress={onAnswer} hitSlop={8}>
       {mascot}
       <View
         style={{
@@ -93,7 +91,17 @@ export function OrchestratorRow({ onOpen }: { onOpen: () => void }) {
   const { snapshot, store } = useOrchestrator(session.client);
   const enabled = !!snapshot?.settings.enabled;
   const { items, counts } = useOrchestratorBoard(enabled ? snapshot.tasks : NO_TASKS);
+  const paneWidth = useDetailPaneWidth();
+  const pathname = usePathname();
   if (!enabled) return null;
+  const answer = () => {
+    if (paneWidth === null) {
+      router.push("/orchestrator-waiting");
+      return;
+    }
+    askWaitingPane();
+    if (pathname !== "/orchestrator") onOpen();
+  };
   const needs = needsYouLine(columnItems(items, "needs"));
   const subtitle = needs ?? (counts.running > 0 ? `${counts.running} running` : "Ask anything, I'll route it");
   return (
@@ -109,8 +117,8 @@ export function OrchestratorRow({ onOpen }: { onOpen: () => void }) {
             if (next && next !== snapshot.settings.name) void store?.saveSettings({ name: next }).catch(() => {});
           })
         }
-        leading={<WaitingMascot name={snapshot.settings.name} color={snapshot.settings.mascotColor} needs={counts.needs} />}
-        trailing={<Counts running={counts.running} needs={counts.needs} />}
+        leading={<WaitingMascot name={snapshot.settings.name} color={snapshot.settings.mascotColor} needs={counts.needs} onAnswer={answer} />}
+        trailing={<Counts running={counts.running} needs={counts.needs} onAnswer={answer} />}
       />
     </View>
   );

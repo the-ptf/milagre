@@ -144,11 +144,13 @@ function Body({ item, projects, store, busy, act }: { item: BoardItem; projects:
   return <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>{item.detail}</Text>;
 }
 
-/** Every Orchestrator task that needs the user, one at a time, answered with the Chat composer's own question card. */
-export function OrchestratorWaitingSheet() {
+/** Every Orchestrator task that needs the user, one at a time, answered with the Chat composer's own question card. With onClose it sits in the card beside the iPad's board. */
+export function OrchestratorWaitingSheet({ onClose }: { onClose?: () => void } = {}) {
   const { colors } = useTheme();
   const session = useSession();
-  const bottom = useSheetBottomInset();
+  const sheetBottom = useSheetBottomInset();
+  const bottom = onClose ? space.xl : sheetBottom;
+  const close = onClose ?? (() => router.back());
   const { snapshot, store } = useOrchestrator(session.client);
   const listed = useOrchestratorProjects(session.client);
   const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS);
@@ -166,9 +168,9 @@ export function OrchestratorWaitingSheet() {
   const ready = Boolean(snapshot);
   useEffect(() => {
     if (item || !ready) return;
-    const timer = setTimeout(() => router.back(), CAUGHT_UP_MS);
+    const timer = setTimeout(() => (onClose ? onClose() : router.back()), CAUGHT_UP_MS);
     return () => clearTimeout(timer);
-  }, [item, ready]);
+  }, [item, ready, onClose]);
   const move = (by: number) => {
     setFocus(shown[(at + by + shown.length) % shown.length]?.task.id ?? null);
     setError("");
@@ -198,7 +200,7 @@ export function OrchestratorWaitingSheet() {
   const title = !item ? (snapshot?.settings.name ?? "Orchestrator") : shown.length === 1 ? "Needs you" : `${shown.length} waiting`;
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom }}>
-      <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />
+      <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={close} />} />
       {item && store ? (
         <View style={{ paddingHorizontal: space.gutter, paddingTop: space.md, gap: space.lg }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
@@ -228,7 +230,7 @@ export function OrchestratorWaitingSheet() {
                 size="small"
                 variant="plain"
                 icon={ArrowUpRight01Icon}
-                onPress={() => void openTaskChat(item.task, session, { fromSheet: true }).catch((failure: Error) => setError(failure.message))}
+                onPress={() => void openTaskChat(item.task, session, { fromSheet: !onClose }).catch((failure: Error) => setError(failure.message))}
               />
             )}
           </View>

@@ -52,6 +52,7 @@ export function BoardList({
   now,
   accountOf,
   onLanded,
+  selectedId,
   onOpen,
 }: {
   tab: BoardColumn;
@@ -64,6 +65,8 @@ export function BoardList({
   now: number;
   accountOf: (task: OrchestratorTask) => string | null;
   onLanded: (task: OrchestratorTask) => void;
+  /** The task shown beside the board on an iPad. */
+  selectedId?: string | null;
   onOpen: (item: BoardItem) => void;
 }) {
   const { colors } = useTheme();
@@ -91,7 +94,16 @@ export function BoardList({
             onDone={() => onLanded(item.task)}
           />
         ) : (
-          <TaskCard key={item.task.id} item={item} projects={projects} roles={roles} models={models} now={now} onPress={() => onOpen(item)} />
+          <TaskCard
+            key={item.task.id}
+            item={item}
+            projects={projects}
+            roles={roles}
+            models={models}
+            now={now}
+            selected={item.task.id === selectedId}
+            onPress={() => onOpen(item)}
+          />
         ),
       )}
     </View>

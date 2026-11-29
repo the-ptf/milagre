@@ -12,6 +12,7 @@ import { useOrchestratorBoard } from "../use-orchestrator-board";
 import { useActivityClock } from "../chat-row-store";
 import { openPullRequest } from "../pr-nav";
 import { PullRequestRowSkeleton, PullRequestRowView } from "../pull-request-row";
+import { PullRequestPane, prRouteOf, usePrPaneWidth } from "../pull-request-pane";
 import { PullRequestSearch, useSearchBottomInset } from "../pull-request-search";
 import { StartedToast } from "../orchestrator-overlays";
 import {
@@ -41,12 +42,9 @@ const EMPTY_TEXT = {
 };
 
 function open(row: PullRequestRow, reviewHost?: string) {
-  const project = row.projects.find((entry) => entry.computerId === row.computerId) ?? row.projects[0];
-  if (!project) {
-    void Linking.openURL(row.url).catch(() => {});
-    return;
-  }
-  openPullRequest({ reviewHost, host: project.computerId, cwd: project.cwd, number: String(row.number), projectName: project.name, projectPath: project.path });
+  const route = prRouteOf(row, reviewHost);
+  if (route) openPullRequest(route);
+  else void Linking.openURL(row.url).catch(() => {});
 }
 
 export default function PullRequestsScreen() {
@@ -59,6 +57,8 @@ export default function PullRequestsScreen() {
   const [error, setError] = useState("");
   const [sending, setSending] = useState<ReadonlySet<string>>(() => new Set());
   const [toast, setToast] = useState<{ id: string } | null>(null);
+  const [selected, setSelected] = useState<string | null>(null);
+  const paneWidth = usePrPaneWidth();
   const { enabled: report } = useReviewAgent(session.client);
   const data = usePullRequests(settings.filters.state, !!report);
   const now = useActivityClock(true);
@@ -108,97 +108,103 @@ export default function PullRequestsScreen() {
 
   const noComputer = !data.computers;
   const filtered = data.rows.length > 0 && !groups.length;
+  const picked = paneWidth !== null && selected ? data.rows.find((row) => row.url === selected) : undefined;
+  const pickedRoute = picked ? prRouteOf(picked, data.counts?.get(picked.url)?.source) : null;
   return (
-    <View style={styles.screen}>
-      <FiltersButton groups={menu} count={count} onSelect={choose} />
-      <PageScroll
-        style={{ flex: 1 }}
-        contentContainerStyle={{ gap: space.lg, paddingBottom: bottomInset }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void data.refresh().finally(() => setRefreshing(false));
-            }}
-          />
-        }
-      >
-        {data.error ? <ErrorNotice message={data.error} retry={() => void data.refresh()} retryTitle="Reload" /> : null}
-        {error ? <ErrorNotice message={error} /> : null}
-        {noComputer ? (
-          <EmptyState icon={GitPullRequestIcon} title="Connect to a computer">
-            Open a computer from the list to see its Projects&apos; pull requests.
-          </EmptyState>
-        ) : data.older && !data.rows.length ? (
-          <EmptyState icon={GitPullRequestIcon} title="Update Milagre on your computer">
-            Its Milagre is older than the Pull requests page.
-          </EmptyState>
-        ) : !data.loaded && !data.rows.length ? (
-          <Group inset="full">
-            {[0, 1, 2, 3].map((index) => (
-              <PullRequestRowSkeleton key={index} />
-            ))}
-          </Group>
-        ) : !data.rows.length ? (
-          <EmptyState icon={GitPullRequestIcon} title={EMPTY_TEXT[settings.filters.state]} />
-        ) : filtered ? (
-          <EmptyState
-            icon={GitPullRequestIcon}
-            title="No pull requests match"
-            action={
-              count || query
-                ? {
-                    title: count ? "Reset filters" : "Clear search",
-                    onPress: () => (count ? choose(RESET_FILTERS) : setQuery("")),
-                  }
-                : undefined
-            }
-          />
-        ) : (
-          groups.map((group) => (
-            <Group key={group.id} title={group.label} inset="full">
-              {group.items.map((row) => (
-                <PullRequestRowView
-                  key={row.url}
-                  row={row}
-                  now={now}
-                  computer={data.names.get(row.computerId) ?? "Computer"}
-                  review={
-                    enabled && row.reviewRequested && row.state === "OPEN"
-                      ? {
-                          color,
-                          reviewing: sending.has(row.url) || reviewing.has(row.url),
-                          onPress: () => void reviewForMe(row),
-                        }
-                      : null
-                  }
-                  findings={row.state === "OPEN" ? data.counts?.get(row.url) : undefined}
-                  onOpen={() => open(row, data.counts?.get(row.url)?.source)}
-                />
+    <View style={[styles.screen, { flexDirection: "row" }]}>
+      <View style={{ flex: 1 }}>
+        <FiltersButton groups={menu} count={count} onSelect={choose} />
+        <PageScroll
+          style={{ flex: 1 }}
+          contentContainerStyle={{ gap: space.lg, paddingBottom: bottomInset }}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void data.refresh().finally(() => setRefreshing(false));
+              }}
+            />
+          }
+        >
+          {data.error ? <ErrorNotice message={data.error} retry={() => void data.refresh()} retryTitle="Reload" /> : null}
+          {error ? <ErrorNotice message={error} /> : null}
+          {noComputer ? (
+            <EmptyState icon={GitPullRequestIcon} title="Connect to a computer">
+              Open a computer from the list to see its Projects&apos; pull requests.
+            </EmptyState>
+          ) : data.older && !data.rows.length ? (
+            <EmptyState icon={GitPullRequestIcon} title="Update Milagre on your computer">
+              Its Milagre is older than the Pull requests page.
+            </EmptyState>
+          ) : !data.loaded && !data.rows.length ? (
+            <Group inset="full">
+              {[0, 1, 2, 3].map((index) => (
+                <PullRequestRowSkeleton key={index} />
               ))}
             </Group>
-          ))
-        )}
-      </PageScroll>
-      <PullRequestSearch query={query} onQuery={setQuery} />
-      {toast ? (
-        <StartedToast
-          key={toast.id}
-          text="Sent to the Orchestrator"
-          color={color}
-          bottom={bottomInset + space.md}
-          onHide={hideToast}
-          onUndo={() => {
-            setToast(null);
-            void orchestrator.store?.act("orchestrator:task:undo", [toast.id], { optimisticDrop: toast.id }).catch(() => {});
-          }}
-          onOpen={() => {
-            setToast(null);
-            router.push({ pathname: "/orchestrator-task", params: { id: toast.id } });
-          }}
-        />
-      ) : null}
+          ) : !data.rows.length ? (
+            <EmptyState icon={GitPullRequestIcon} title={EMPTY_TEXT[settings.filters.state]} />
+          ) : filtered ? (
+            <EmptyState
+              icon={GitPullRequestIcon}
+              title="No pull requests match"
+              action={
+                count || query
+                  ? {
+                      title: count ? "Reset filters" : "Clear search",
+                      onPress: () => (count ? choose(RESET_FILTERS) : setQuery("")),
+                    }
+                  : undefined
+              }
+            />
+          ) : (
+            groups.map((group) => (
+              <Group key={group.id} title={group.label} inset="full">
+                {group.items.map((row) => (
+                  <PullRequestRowView
+                    key={row.url}
+                    row={row}
+                    now={now}
+                    computer={data.names.get(row.computerId) ?? "Computer"}
+                    review={
+                      enabled && row.reviewRequested && row.state === "OPEN"
+                        ? {
+                            color,
+                            reviewing: sending.has(row.url) || reviewing.has(row.url),
+                            onPress: () => void reviewForMe(row),
+                          }
+                        : null
+                    }
+                    findings={row.state === "OPEN" ? data.counts?.get(row.url) : undefined}
+                    selected={!!picked && row.url === picked.url}
+                    onOpen={() => (paneWidth !== null && prRouteOf(row) ? setSelected(row.url) : open(row, data.counts?.get(row.url)?.source))}
+                  />
+                ))}
+              </Group>
+            ))
+          )}
+        </PageScroll>
+        <PullRequestSearch query={query} onQuery={setQuery} />
+        {toast ? (
+          <StartedToast
+            key={toast.id}
+            text="Sent to the Orchestrator"
+            color={color}
+            bottom={bottomInset + space.md}
+            onHide={hideToast}
+            onUndo={() => {
+              setToast(null);
+              void orchestrator.store?.act("orchestrator:task:undo", [toast.id], { optimisticDrop: toast.id }).catch(() => {});
+            }}
+            onOpen={() => {
+              setToast(null);
+              router.push({ pathname: "/orchestrator-task", params: { id: toast.id } });
+            }}
+          />
+        ) : null}
+      </View>
+      {pickedRoute && paneWidth !== null && <PullRequestPane route={pickedRoute} width={paneWidth} onClose={() => setSelected(null)} />}
     </View>
   );
 }

@@ -1,6 +1,6 @@
 import { useContext, useMemo, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-native";
-import { router } from "expo-router";
+import { useInPanel, useOpenPage, usePageClose } from "./panel-page";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SvgXml } from "react-native-svg";
 import { ArrowExpand01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
@@ -10,7 +10,7 @@ import { MarkdownStreamingContext } from "./genui/GenerativeUI";
 import { Icon } from "./icons";
 import { hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme, type Palette } from "./theme";
-import { CircleButton, pressStyle, SheetHeader, tap } from "./ui";
+import { CircleButton, PillButton, pressStyle, SheetHeader, tap } from "./ui";
 
 let opened: { code: string; title: string } | null = null;
 
@@ -28,6 +28,7 @@ function draw(code: string, width: number, colors: Palette) {
 export function MermaidBlock({ code, plain }: { code: string; plain: ReactNode }) {
   const streaming = useContext(MarkdownStreamingContext);
   const { colors } = useTheme();
+  const openPage = useOpenPage();
   const [width, setWidth] = useState(0);
   const drawn = useMemo(() => (streaming || !width ? null : draw(code, width - 32, colors)), [code, width, streaming, colors]);
   if (streaming) return <>{plain}</>;
@@ -67,14 +68,14 @@ export function MermaidBlock({ code, plain }: { code: string; plain: ReactNode }
         <Text style={{ flex: 1, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>{label}</Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={`Open the ${label.toLowerCase()} full screen`}
+          accessibilityLabel={`Open the ${label.toLowerCase()} larger`}
           accessibilityState={{ disabled: !drawn }}
           hitSlop={hitSlopFor(32)}
           disabled={!drawn}
           onPress={() => {
             tap();
             opened = { code, title: label };
-            router.push("/diagram-sheet");
+            openPage("/diagram-sheet", {}, label);
           }}
           style={({ pressed }) => [{ width: 32, height: 32, alignItems: "center", justifyContent: "center" }, pressStyle({ pressed, disabled: !drawn })]}
         >
@@ -93,36 +94,64 @@ const HEADER = 64;
 export function DiagramSheet() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
-  const { width, height } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const close = usePageClose();
+  const inPanel = useInPanel();
+  const [box, setBox] = useState<{ width: number; height: number } | null>(null);
+  const { width, height } = inPanel && box ? box : window;
   const diagram = opened;
   const code = diagram?.code;
-  const room = Math.max(240, width - insets.left - insets.right - 32);
+  const gutter = inPanel ? 32 : 16;
+  const room = Math.max(240, width - insets.left - insets.right - gutter * 2);
   const drawn = useMemo(() => (code === undefined ? null : draw(code, room, colors)), [code, room, colors]);
   const grow = drawn && drawn.width > 0 ? Math.min(2, room / drawn.width) : 1;
+  const [zoom, setZoom] = useState({ key: 0, zoomed: false });
   return (
-    <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
-      <SheetHeader
-        title={diagram?.title ?? "Diagram"}
-        leading={<CircleButton label="Close diagram" icon={Cancel01Icon} onPress={() => router.back()} />}
-        style={{ minHeight: HEADER }}
-      />
+    <View
+      onLayout={(event) => setBox({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
+      style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}
+    >
+      {!inPanel && (
+        <SheetHeader
+          title={diagram?.title ?? "Diagram"}
+          leading={<CircleButton label="Close diagram" icon={Cancel01Icon} onPress={close} />}
+          style={{ minHeight: HEADER }}
+        />
+      )}
       {drawn && !drawn.error ? (
         <ScrollView
+          key={zoom.key}
+          scrollEventThrottle={64}
+          onScroll={(event) => {
+            const zoomed = (event.nativeEvent.zoomScale ?? 1) > 1.01;
+            if (zoomed !== zoom.zoomed) setZoom({ key: zoom.key, zoomed });
+          }}
           maximumZoomScale={4}
           minimumZoomScale={1}
           bouncesZoom
           centerContent
           contentContainerStyle={{
-            minHeight: height - insets.top - HEADER,
+            minHeight: height - insets.top - (inPanel ? 40 : HEADER),
             alignItems: "center",
-            justifyContent: "center",
-            padding: 16,
+            justifyContent: inPanel ? "flex-start" : "center",
+            padding: gutter,
             paddingBottom: 16 + insets.bottom,
           }}
         >
           <SvgXml xml={drawn.svg} width={drawn.width * grow} height={drawn.height * grow} />
+          {inPanel && !zoom.zoomed && (
+            <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1, textAlign: "center", paddingTop: space.lg }}>
+              Pinch to zoom
+            </Text>
+          )}
         </ScrollView>
-      ) : (
+      ) : null}
+      {drawn && !drawn.error && zoom.zoomed ? (
+        <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: 16 + insets.bottom, alignItems: "center" }}>
+          <PillButton size="small" secondary title="Fit" onPress={() => setZoom({ key: zoom.key + 1, zoomed: false })} />
+        </View>
+      ) : null}
+      {drawn && !drawn.error ? null : (
         <Text style={{ color: colors.redInk, fontSize: type.body, lineHeight: lineHeight.body, padding: space.xl }}>
           {drawn?.error || "This diagram is no longer open."}
         </Text>

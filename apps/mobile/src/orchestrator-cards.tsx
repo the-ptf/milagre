@@ -61,6 +61,7 @@ export function TaskCard({
   roles,
   models,
   now,
+  selected = false,
   onPress,
 }: {
   item: BoardItem;
@@ -68,6 +69,8 @@ export function TaskCard({
   roles: readonly OrchestratorRole[];
   models: AgentModels | null;
   now: number;
+  /** The task shown beside the board on an iPad. */
+  selected?: boolean;
   onPress: () => void;
 }) {
   const styles = useStyles();
@@ -81,8 +84,14 @@ export function TaskCard({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${task.title}. ${pr ? `${pr.label}. ` : ""}${item.detail}${task.images ? `. ${task.images === 1 ? "1 photo" : `${task.images} photos`}` : ""}${item.countdown ? `. Archived in ${item.countdown}` : ""}`}
+      accessibilityState={{ selected }}
       onPress={onPress}
-      style={({ pressed }) => [styles.card, { gap: space.sm, paddingVertical: space.lg }, pressStyle({ pressed, kind: "row" })]}
+      style={({ pressed }) => [
+        styles.card,
+        { gap: space.sm, paddingVertical: space.lg },
+        selected && { backgroundColor: colors.hover2 },
+        pressStyle({ pressed, kind: "row" }),
+      ]}
     >
       <View style={{ flexDirection: "row", alignItems: "flex-start", gap: space.md }}>
         <View style={{ paddingTop: space.xxs }}>
