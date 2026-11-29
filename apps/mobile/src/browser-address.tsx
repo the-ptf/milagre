@@ -7,7 +7,7 @@ import { lineHeight, radius, space, type } from "./design-tokens";
 import { CircleButton, GlassIconButton, pressStyle } from "./ui";
 import { useTheme } from "./theme";
 
-export const ADDRESS_PLACEHOLDER = "Address or search";
+const ADDRESS_PLACEHOLDER = "Address or search";
 
 /** Closes the panel the browser is docked in, where its toolbar is the panel's top row (docked-browser.tsx). */
 export const PanelHideContext = createContext<(() => void) | null>(null);

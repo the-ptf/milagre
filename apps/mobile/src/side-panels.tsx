@@ -396,7 +396,7 @@ export function useRightDocked() {
 }
 
 /** What the docked right panel shows beside the Chat on an iPad, or null when nothing docks there. */
-export function useShownBeside(): RightTab | null {
+function useShownBeside(): RightTab | null {
   const { screen, docks, docked, chatTabs, tab } = usePanels();
   if (!docks || !docked || !screen) return null;
   const tabs = rightTabs(screen, chatTabs);

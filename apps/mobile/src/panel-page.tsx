@@ -29,13 +29,13 @@ let opened = 0;
  * Opens a Chat's page (a turn's activity, a file, a diagram) in the right panel docked beside the
  * Chat, as the computer shows them; where nothing docks (a phone, a narrow window) it opens as the sheet it always was.
  */
-export function openPage(openTab: ((tab: ChatTab) => void) | null | undefined, pathname: PagePath, params: Record<string, string>, title: string) {
+function openPage(openTab: ((tab: ChatTab) => void) | null | undefined, pathname: PagePath, params: Record<string, string>, title: string) {
   if (openTab) openTab({ kind: "page", target: { pathname, params, title, key: (opened += 1) } });
   else router.push({ pathname, params });
 }
 
 /** Previews a file of the Chat's computer (`path`) or a picked one (`uri` and `name`), in the panel on an iPad. */
-export function openFile(openTab: ((tab: ChatTab) => void) | null | undefined, params: Record<string, string>) {
+function openFile(openTab: ((tab: ChatTab) => void) | null | undefined, params: Record<string, string>) {
   openPage(openTab, "/file-preview", params, params.name || params.path?.split(/[\\/]/).pop() || "File");
 }
 

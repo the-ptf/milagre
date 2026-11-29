@@ -34,7 +34,7 @@ export type LinearOptions = {
 };
 export type Hook = { url: string; signed: boolean; signingHeader?: string };
 export type Colors = ReturnType<typeof useTheme>["colors"];
-export type FormModel = ReturnType<typeof modelsFor>[number] & { provider: ModelProvider };
+type FormModel = ReturnType<typeof modelsFor>[number] & { provider: ModelProvider };
 
 /** What the Routine form's sections read and change, built once per render by the form. */
 export type FormContext = {
