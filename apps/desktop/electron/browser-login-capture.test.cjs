@@ -322,3 +322,50 @@ test("asking a page's frames: only those that had a password, any one showing it
   assert.equal(await askFrames(guest, new Set(["1:2"]), new Map(), 10), true, "no answer in time");
   assert.equal(await askFrames(guest, new Set(), answers, 10), false, "no frame had a password");
 });
+
+test("the guard reads addresses and request changes the way Chromium does", (t) => {
+  const { capture, page } = fixture(t);
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  for (const url of ["java\nscript:alert(1)", " javascript:alert(1)", "JAVASCRIPT:alert(1)", "java\tscript:void 0"])
+    assert.match(String(capture.command(7, "Page.navigate", { url })), /password you typed/, JSON.stringify(url));
+  assert.match(String(capture.command(7, "Fetch.continueRequest", { requestId: "a", headers: [{ name: "Accept", value: "*/*" }] })), /password you typed/);
+  assert.equal(capture.command(7, "Fetch.continueRequest", { requestId: "b", interceptResponse: false }), null);
+  assert.match(String(capture.command(7, "Network.getRequestPostData", { requestId: "never-seen" })), /isn't shown/, "no body while a password is on the page");
+});
+
+test("a request sent just before the first keystroke reached Milagre is hidden like one sent after it", (t) => {
+  const { capture, page } = fixture(t);
+  capture.event(7, "Network.requestWillBeSent", { requestId: "crossed", request: {} });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  capture.loaded(7);
+  assert.match(String(capture.command(7, "Network.getRequestPostData", { requestId: "crossed" })), /isn't shown/);
+});
+
+test("while the password shows, accessibility updates stop, and a screenshot that finished as it appeared is dropped", async (t) => {
+  let answer = false;
+  const { capture, page } = fixture(t, { ask: async () => answer });
+  capture.typed(/** @type {any} */ (page()), "top", { trusted: true });
+  assert.equal(capture.after(7, "Runtime.enable"), null);
+  assert.equal(await capture.after(7, "Page.captureScreenshot"), null);
+  answer = true;
+  assert.match(String(await capture.after(7, "Page.captureScreenshot")), /shows as text/);
+  assert.deepEqual(capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), { nodes: [] });
+  capture.shown(/** @type {any} */ (page()), "top", true);
+  assert.equal(capture.event(7, "Accessibility.nodesUpdated", { nodes: [] }), null);
+});
+
+test("a page of a Chat on another computer is guarded too, but never offers Save login", async (t) => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-save-login-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
+  const capture = createLoginCapture({
+    host: () => /** @type {any} */ ({ send: () => {} }),
+    isPanelPage: () => false,
+    isGuest: () => true,
+    vault: { check: async () => ({ exists: false }), save: async () => ({ name: "", replaced: false }) },
+    dataDir,
+  });
+  const remote = /** @type {any} */ ({ id: 9, mainFrame: MAIN, getURL: () => "https://github.com/session" });
+  capture.typed(remote, "top", { trusted: true });
+  assert.match(String(capture.command(9, "Runtime.evaluate", {})), /password you typed/);
+  assert.equal(await capture.candidate(remote, { origin: "https://github.com", username: "octo", password: "remote-pass-1234" }, MAIN), null);
+});

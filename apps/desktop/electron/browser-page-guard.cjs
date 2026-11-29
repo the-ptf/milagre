@@ -25,13 +25,23 @@ const POSTED = "That request was sent while a password was on the page, so its b
 const SHOWN =
   "A password shows as text on this page, so agents get no screenshot or accessibility tree of it until it's hidden again or the page loads another one.";
 const MAX_REDACTED = 5000;
+/** Requests sent this long before a password was first typed are treated as sent with it: the two reports can cross. */
+const RECENT_MS = 1000;
 const GRAY_FRAME =
   "/9j/4AAQSkZJRgABAQAASABIAAD/4QBMRXhpZgAATU0AKgAAAAgAAYdpAAQAAAABAAAAGgAAAAAAA6ABAAMAAAABAAEAAKACAAQAAAABAAAACKADAAQAAAABAAAACAAAAAD/7QA4UGhvdG9zaG9wIDMuMAA4QklNBAQAAAAAAAA4QklNBCUAAAAAABDUHYzZjwCyBOmACZjs+EJ+/8AAEQgACAAIAwEiAAIRAQMRAf/EAB8AAAEFAQEBAQEBAAAAAAAAAAABAgMEBQYHCAkKC//EALUQAAIBAwMCBAMFBQQEAAABfQECAwAEEQUSITFBBhNRYQcicRQygZGhCCNCscEVUtHwJDNicoIJChYXGBkaJSYnKCkqNDU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6g4SFhoeIiYqSk5SVlpeYmZqio6Slpqeoqaqys7S1tre4ubrCw8TFxsfIycrS09TV1tfY2drh4uPk5ebn6Onq8fLz9PX29/j5+v/EAB8BAAMBAQEBAQEBAQEAAAAAAAABAgMEBQYHCAkKC//EALURAAIBAgQEAwQHBQQEAAECdwABAgMRBAUhMQYSQVEHYXETIjKBCBRCkaGxwQkjM1LwFWJy0QoWJDThJfEXGBkaJicoKSo1Njc4OTpDREVGR0hJSlNUVVZXWFlaY2RlZmdoaWpzdHV2d3h5eoKDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uLj5OXm5+jp6vLz9PX29/j5+v/bAEMAAgICAgICAwICAwUDAwMFBgUFBQUGCAYGBgYGCAoICAgICAgKCgoKCgoKCgwMDAwMDA4ODg4ODw8PDw8PDw8PD//bAEMBAgICBAQEBwQEBxALCQsQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEP/dAAQAAf/aAAwDAQACEQMRAD8AKKKKAP/Z";
 
-const scriptUrl = (params) => /^\s*javascript:/i.test(String(/** @type {any} */ (params)?.url ?? ""));
+const scriptUrl = (params) => {
+  try {
+    return new URL(String(/** @type {any} */ (params)?.url ?? "")).protocol === "javascript:";
+  } catch {
+    return false;
+  }
+};
 const filling = (method, params) => method === "Runtime.callFunctionOn" && /** @type {any} */ (params)?.functionDeclaration === FILL;
 const redirects = (method, params) =>
   method === "Fetch.continueRequest" && ["url", "postData", "method"].some((key) => /** @type {any} */ (params)?.[key] !== undefined);
+const altered = (method, params) =>
+  method === "Fetch.continueRequest" && Object.keys(/** @type {any} */ (params) ?? {}).some((key) => key !== "requestId" && key !== "interceptResponse");
 
 /**
  * What a CDP command does to a page, before it's sent: `refused` is the message an agent gets instead, `write` that it
@@ -42,12 +52,12 @@ const redirects = (method, params) =>
  */
 function classify(method, params, page) {
   if (SNAPSHOTS.test(method)) return { refused: SNAPSHOT };
-  if (method === "Network.getRequestPostData" && (page.bodiesClosed || page.redacted.has(String(/** @type {any} */ (params)?.requestId))))
+  if (method === "Network.getRequestPostData" && (page.typed || page.bodiesClosed || page.redacted.has(String(/** @type {any} */ (params)?.requestId))))
     return { refused: POSTED };
   if (filling(method, params)) return { write: true, fill: true };
   const standing = STANDING_WRITES.test(method);
   const runs = scriptUrl(params) && method === "Page.navigate";
-  if (page.typed && (TYPED_REFUSED.test(method) || runs || redirects(method, params))) return { refused: TYPED };
+  if (page.typed && (TYPED_REFUSED.test(method) || runs || altered(method, params))) return { refused: TYPED };
   if (page.typed && VISUAL.test(method)) return { visual: true };
   const write = standing || runs || redirects(method, params) || PAGE_WRITES.test(method);
   return { write, code: write && !method.startsWith("Input."), standing };
@@ -65,11 +75,16 @@ const withoutBody = (request) => {
  * password there on every keystroke), and while a password is on the page neither do DOM changes or a request's body,
  * nor a screencast frame while it shows as text (a gray frame takes its place, so the viewer still acknowledges it).
  * @param {string} method @param {any} params
- * @param {{ typed: boolean; shown: boolean; redacted: Set<string>; bodiesClosed: boolean }} page
+ * @param {{ typed: boolean; shown: boolean; redacted: Set<string>; bodiesClosed: boolean; recent: [string, number][] }} page
  */
 function screen(method, params, page) {
   if (method === "DOM.attributeModified" && params?.name === "value") return null;
+  if (method === "Network.requestWillBeSent" && params?.requestId) {
+    page.recent.push([String(params.requestId), Date.now()]);
+    while (page.recent.length > 50 || Date.now() - (page.recent[0]?.[1] ?? Date.now()) > RECENT_MS) page.recent.shift();
+  }
   if (!page.typed) return params;
+  if (method.startsWith("Accessibility.") && page.shown) return null;
   if (method.startsWith("DOM.") && method !== "DOM.documentUpdated") return null;
   if (method === "Page.screencastFrame" && page.shown) return { ...params, data: GRAY_FRAME };
   if (method === "Network.requestWillBeSent" || method === "Network.requestIntercepted" || method === "Fetch.requestPaused") {
@@ -83,4 +98,12 @@ function screen(method, params, page) {
   return params;
 }
 
-module.exports = { classify, screen, PAGE_WRITES, STANDING_WRITES, TYPED_REFUSED, VISUAL, TYPED, SNAPSHOT, POSTED, SHOWN };
+/**
+ * Moves the requests sent just before a password was first typed into the hidden set.
+ * @param {{ redacted: Set<string>; recent: [string, number][] }} page @param {number} [now]
+ */
+function hideRecent(page, now = Date.now()) {
+  for (const [id, at] of page.recent) if (now - at <= RECENT_MS) page.redacted.add(id);
+}
+
+module.exports = { classify, screen, hideRecent, PAGE_WRITES, STANDING_WRITES, TYPED_REFUSED, VISUAL, TYPED, SNAPSHOT, POSTED, SHOWN };

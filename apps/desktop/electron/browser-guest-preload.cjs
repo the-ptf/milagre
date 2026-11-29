@@ -46,38 +46,54 @@ function offer(event, scope) {
   ipcRenderer.send("browser-panel:login-candidate", login);
 }
 
-let field = /** @type {HTMLInputElement | null} */ (null);
-let value = "";
+/** Every field that held a password in this document, with what it last held, even after a Show button made it text. */
+const fields = new Map();
 let shownNow = false;
+let pending = 0;
 const sent = { trusted: false, filled: false };
 /** @type {Set<Document | ShadowRoot>} */
-const roots = new Set();
+const watched = new Set();
+const native = (proto, name, target) => /** @type {any} */ (Object.getOwnPropertyDescriptor(proto, name)).get.call(target);
+
+/** @param {Document | ShadowRoot} root @param {(Document | ShadowRoot)[]} out */
+function openRoots(root, out = []) {
+  out.push(root);
+  for (const element of root.querySelectorAll("*")) if (element.shadowRoot) openRoots(element.shadowRoot, out);
+  return out;
+}
 
 function shown() {
-  if (!field || !value) return false;
-  for (const root of roots) {
-    for (const input of root.querySelectorAll("input, textarea"))
-      if (input instanceof HTMLInputElement ? input.type !== "password" && input.value === value : /** @type {HTMLTextAreaElement} */ (input).value === value)
-        return true;
+  const values = new Set([...fields.values()].filter(Boolean));
+  if (!values.size) return false;
+  for (const root of openRoots(document)) {
+    watch(root);
+    for (const input of root.querySelectorAll("input, textarea")) {
+      const plain = input instanceof HTMLTextAreaElement || (input instanceof HTMLInputElement && input.type !== "password");
+      if (plain && values.has(/** @type {HTMLInputElement} */ (input).value)) return true;
+    }
     const text = root instanceof Document ? root.documentElement?.textContent : root.textContent;
-    if (value.length >= 4 && text?.includes(value)) return true;
+    for (const value of values) if (value.length >= 4 && text?.includes(value)) return true;
   }
   return false;
 }
 
 function update() {
-  const now = shown();
-  if (now === shownNow) return;
-  shownNow = now;
-  ipcRenderer.send("browser-panel:password-shown", { shown: now });
+  if (pending) return;
+  pending = window.setTimeout(() => {
+    pending = 0;
+    const now = shown();
+    if (now === shownNow) return;
+    shownNow = now;
+    ipcRenderer.send("browser-panel:password-shown", { shown: now });
+  }, 30);
 }
 
 const observer = new MutationObserver(update);
 
 /** @param {Document | ShadowRoot} root */
 function watch(root) {
-  if (roots.has(root)) return;
-  roots.add(root);
+  if (watched.has(root)) return;
+  watched.add(root);
   observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ["type"] });
   if (root instanceof ShadowRoot) {
     root.addEventListener("input", onInput, true);
@@ -88,34 +104,32 @@ function watch(root) {
 /** @param {Event} event */
 function onInput(event) {
   const target = event.composedPath()[0];
-  if (target instanceof HTMLInputElement && target === field) value = target.value;
-  else if (target instanceof HTMLInputElement && target.type === "password" && target.value) {
-    field = target;
-    value = target.value;
-    watch(document);
-    const root = target.getRootNode();
-    if (root instanceof ShadowRoot) watch(root);
-  }
-  if (field && target === field && !sent[event.isTrusted ? "trusted" : "filled"]) {
-    sent[event.isTrusted ? "trusted" : "filled"] = true;
+  if (!(target instanceof HTMLInputElement)) return;
+  if (!fields.has(target) && !(target.type === "password" && target.value)) return;
+  fields.set(target, target.value);
+  watch(document);
+  const root = target.getRootNode();
+  if (root instanceof ShadowRoot) watch(root);
+  const kind = event.isTrusted ? "trusted" : "filled";
+  if (!sent[kind]) {
+    sent[kind] = true;
     ipcRenderer.send("browser-panel:password-typed", { trusted: event.isTrusted });
   }
-  if (field) update();
+  update();
 }
 
 /** @param {Event} event */
 function onSubmit(event) {
   const form = event.composedPath()[0];
   if (!(form instanceof HTMLFormElement)) return;
-  if ([...form.elements].some(filledPassword)) {
-    if (form.method === "get") form.setAttribute("method", "post");
+  const controls = [...native(HTMLFormElement.prototype, "elements", form)];
+  if (controls.some((control) => filledPassword(control) || (fields.has(control) && control.value))) {
+    if (native(HTMLFormElement.prototype, "method", form) === "get") Element.prototype.setAttribute.call(form, "method", "post");
     const submitter = /** @type {SubmitEvent} */ (event).submitter;
-    if (
-      (submitter instanceof HTMLButtonElement || submitter instanceof HTMLInputElement) &&
-      submitter.hasAttribute("formmethod") &&
-      submitter.formMethod === "get"
-    )
-      submitter.setAttribute("formmethod", "post");
+    const proto =
+      submitter instanceof HTMLButtonElement ? HTMLButtonElement.prototype : submitter instanceof HTMLInputElement ? HTMLInputElement.prototype : null;
+    if (proto && Element.prototype.hasAttribute.call(submitter, "formmethod") && native(proto, "formMethod", submitter) === "get")
+      Element.prototype.setAttribute.call(submitter, "formmethod", "post");
   }
   offer(event, form);
 }

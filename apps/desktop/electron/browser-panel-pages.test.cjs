@@ -208,12 +208,13 @@ test("text and keys sent to a page go to the page, never to what has the focus i
   ws.close();
 });
 
-test("every command and event of a page passes the guard: a refused command never reaches the page, a screened event never reaches the client", async (t) => {
+test("every command and event of a page passes the guard: a refused command never reaches the page, a screened event or answer never reaches the client", async (t) => {
   const seen = [];
   const f = fixture(t, {
     guard: {
       command: (contentsId, method, params) => (seen.push([contentsId, method, params]), method === "Runtime.evaluate" ? "Refused here." : null),
       event: (_contentsId, method, params) => (method === "DOM.setChildNodes" ? null : params),
+      after: async (_contentsId, method) => (method === "Page.captureScreenshot" ? "Shown meanwhile." : null),
     },
   });
   f.pages.setPages(f.host, [{ contentsId: 7, chatKey: "/p#1" }]);
@@ -232,6 +233,11 @@ test("every command and event of a page passes the guard: a refused command neve
   assert.match(JSON.stringify(await reply), /Refused here\./);
   assert.deepEqual(debug.commands, []);
   assert.deepEqual(seen, [[7, "Runtime.evaluate", { expression: "1" }]]);
+  reply = next();
+  ws.send(JSON.stringify({ id: 2, method: "Page.captureScreenshot", params: {} }));
+  const late = await reply;
+  assert.match(JSON.stringify(late), /Shown meanwhile\./, "an answer the guard rejects afterwards never reaches the client");
+  assert.equal(JSON.stringify(late).includes("ok"), false);
   const event = next();
   debug.emit("message", {}, "DOM.setChildNodes", { nodes: [] });
   debug.emit("message", {}, "Page.loadEventFired", { timestamp: 1 });

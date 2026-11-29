@@ -2,7 +2,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
-const { classify, screen, SHOWN } = require("./browser-page-guard.cjs");
+const { classify, screen, hideRecent, SHOWN, VISUAL } = require("./browser-page-guard.cjs");
 
 const HELD_MS = 5 * 60 * 1000;
 const MAX_NEVER = 500;
@@ -65,9 +65,10 @@ const fingerprint = ({ origin, username, password }) => createHash("sha256").upd
  *   dataDir: string;
  *   now?: () => number;
  *   ask?: (contentsId: number, frames: Set<string>) => Promise<boolean>;
+ *   isGuest?: (contents: Electron.WebContents) => boolean;
  * }} options
  */
-function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now, ask = async () => true }) {
+function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now, ask = async () => true, isGuest = isPanelPage }) {
   const pages = new Map();
   const held = new Map();
   const seen = new Set();
@@ -87,6 +88,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
           return this.shownIn.size > 0;
         },
         redacted: new Set(),
+        recent: [],
         bodiesClosed: false,
       });
     return pages.get(contentsId);
@@ -137,6 +139,22 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
       }
       return null;
     },
+    /**
+     * Checked again once a screenshot or accessibility read has its answer: if the password showed as text meanwhile, the
+     * answer is dropped and this message goes back instead.
+     * @param {number} contentsId @param {string} method
+     * @returns {null | Promise<string | null>}
+     */
+    after(contentsId, method) {
+      const state = page(contentsId);
+      if (!state.typed || !VISUAL.test(method)) return null;
+      return state.shown
+        ? Promise.resolve(SHOWN)
+        : ask(contentsId, state.frames).then(
+            (shown) => (shown ? SHOWN : null),
+            () => SHOWN,
+          );
+    },
     /** A CDP event from a panel page, as an agent may see it, or null. @param {number} contentsId @param {string} method @param {unknown} params */
     event(contentsId, method, params) {
       return screen(method, params, page(contentsId));
@@ -160,16 +178,17 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now,
      * @param {Electron.WebContents} sender @param {string} frame @param {{ trusted?: unknown }} [report]
      */
     typed(sender, frame, report) {
-      if (!isPanelPage(sender)) return;
+      if (!isGuest(sender)) return;
       const state = page(sender.id);
       state.frames.add(frame);
       if (report?.trusted !== true) return;
+      if (!state.typed) hideRecent(state);
       state.typed = true;
       if (state.code || state.standing) host()?.send("browser-panel:password-warning", { from: sender.id, standing: state.standing });
     },
     /** Whether a frame shows that password as text now. @param {Electron.WebContents} sender @param {string} frame @param {boolean} shown */
     shown(sender, frame, shown) {
-      if (!isPanelPage(sender)) return;
+      if (!isGuest(sender)) return;
       const state = page(sender.id);
       if (shown) state.shownIn.add(frame);
       else state.shownIn.delete(frame);
@@ -276,6 +295,7 @@ function startBrowserLogins({ shared, window, invoke }) {
     ask: (contentsId, frames) => askFrames(electron.webContents.fromId(contentsId), frames, answers),
     host,
     isPanelPage: (contents) => contents.getType() === "webview" && contents.session === session(),
+    isGuest: (contents) => contents.getType() === "webview" && contents.hostWebContents === host(),
     vault: { check: (login) => invoke("secrets:login-check", [login]), save: (login) => invoke("secrets:save-login", [login]) },
     dataDir,
   });
