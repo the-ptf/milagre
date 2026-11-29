@@ -161,17 +161,23 @@ function withOwnerTokens(discover, options) {
 
 /** Browsers started with a DevTools port, and the process table for their ancestry only when there is one. */
 async function listProcesses(run) {
-  const output = (command, args) =>
-    run(command, args).then(
-      (result) => result.stdout,
-      (error) => (error?.code === "ENOENT" ? null : (error?.stdout ?? "")),
-    );
-  const found = await output("pgrep", ["-f", "remote-debugging-port="]);
-  if (found === null) return parseProcesses((await run("ps", ["-axwwo", "pid=,ppid=,args="])).stdout);
-  const matched = [...found.matchAll(/^\s*(\d+)\s*$/gm)].map((match) => match[1]).slice(0, 4 * MAX_CANDIDATES);
+  const scanAll = async () => parseProcesses((await run("ps", ["-axwwo", "pid=,ppid=,args="])).stdout);
+  let found;
+  try {
+    found = (await run("pgrep", ["-f", "remote-debugging-port="])).stdout;
+  } catch (error) {
+    if (error?.code !== 1) return scanAll();
+    found = "";
+  }
+  const matched = [...found.matchAll(/^\s*(\d+)\s*$/gm)].map((match) => match[1]);
   if (!matched.length) return { processes: [], candidates: [] };
-  const [table, args] = await Promise.all([output("ps", ["-axo", "pid=,ppid="]), output("ps", ["-ww", "-o", "pid=,ppid=,args=", "-p", matched.join(",")])]);
-  return { processes: parseProcesses(table ?? "").processes, candidates: parseProcesses(args ?? "").candidates };
+  const output = (args) =>
+    run("ps", args).then(
+      (result) => result.stdout,
+      (error) => error?.stdout ?? "",
+    );
+  const [table, args] = await Promise.all([output(["-axo", "pid=,ppid="]), output(["-ww", "-o", "pid=,ppid=,args=", "-p", matched.join(",")])]);
+  return { processes: parseProcesses(table).processes, candidates: parseProcesses(args).candidates };
 }
 
 function createBrowserAdapter(options = {}) {

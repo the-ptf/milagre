@@ -128,19 +128,32 @@ test("with no browser started for DevTools, discovery reads no process table", a
   assert.deepEqual(calls, ["pgrep"]);
 });
 
-test("without pgrep, discovery scans every process's arguments", async () => {
-  const calls = [];
-  const execFile = async (command, args) => {
-    calls.push([command, ...args].join(" "));
-    if (command === "pgrep") throw Object.assign(new Error("spawn pgrep ENOENT"), { code: "ENOENT" });
-    return { stdout: listing(command, args, PS, LSOF) };
-  };
+test("without pgrep, or when it fails, discovery scans every process's arguments", async () => {
+  for (const failure of [{ code: "ENOENT" }, { code: 2, stdout: "" }]) {
+    const calls = [];
+    const execFile = async (command, args) => {
+      calls.push([command, ...args].join(" "));
+      if (command === "pgrep") throw Object.assign(new Error("pgrep failed"), failure);
+      return { stdout: listing(command, args, PS, LSOF) };
+    };
+    const { adapter: a } = adapter({ execFile });
+    assert.deepEqual(
+      (await a.discover()).browsers.map((browser) => browser.pid),
+      [12],
+    );
+    assert.ok(calls.includes("ps -axwwo pid=,ppid=,args="));
+  }
+});
+
+test("processes that only mention the DevTools flag don't crowd out a browser", async () => {
+  const noise = Array.from({ length: 100 }, (_, index) => `  ${1000 + index}     1 grep remote-debugging-port=${index}x`).join("\n");
+  const ps = `${noise}\n${PS}`;
+  const execFile = async (command, args) => ({ stdout: listing(command, args, ps, LSOF) });
   const { adapter: a } = adapter({ execFile });
   assert.deepEqual(
     (await a.discover()).browsers.map((browser) => browser.pid),
     [12],
   );
-  assert.ok(calls.includes("ps -axwwo pid=,ppid=,args="));
 });
 
 test("process parsing skips helpers and names products", () => {
