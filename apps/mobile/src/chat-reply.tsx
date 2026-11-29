@@ -23,7 +23,8 @@ import { ChatMentionChip, ComputerMentionChip, FileMentionChip, ImageMentionChip
 import { promptAccessibilityLabel } from "./prompt-label";
 import { useSkillNames } from "./use-skill-names";
 import { Markdown } from "./markdown";
-import { MessageActions, messageActionProps, selectableMessageText } from "./message-actions";
+import { messageActionProps } from "./message-action-props";
+import { MessageActions, selectableMessageText } from "./message-actions";
 import { canEditMessage } from "@milagre/shared/message-edit";
 import { SentQuote } from "./quote-chips";
 import { Icon } from "./icons";

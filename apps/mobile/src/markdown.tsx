@@ -35,7 +35,7 @@ import { showImages, type MediaValue, type ThumbRect } from "./viewer-store";
 
 import { resolveMarkdownImage } from "./markdown-image";
 import { useTheme, type Palette } from "./theme";
-import type { messageActionProps } from "./message-actions";
+import type { messageActionProps } from "./message-action-props";
 import { Icon } from "./icons";
 import { tap } from "./primitives/tap";
 import { markdownCellText, markdownColumnWidths, markdownTableRows, type MarkdownNode as Node } from "./markdown-table";
