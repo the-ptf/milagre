@@ -24,7 +24,7 @@ const EMPTY: Record<BoardColumn, string> = {
   done: "Nothing finished yet.",
 };
 
-export function BoardTabs({ tab, counts, onTab }: { tab: BoardColumn; counts: Record<BoardColumn, number>; onTab: (tab: BoardColumn) => void }) {
+function BoardTabs({ tab, counts, onTab }: { tab: BoardColumn; counts: Record<BoardColumn, number>; onTab: (tab: BoardColumn) => void }) {
   const { colors } = useTheme();
   return (
     <ScrollView
@@ -51,7 +51,7 @@ export function BoardTabs({ tab, counts, onTab }: { tab: BoardColumn; counts: Re
   );
 }
 
-export function BoardList({
+function BoardList({
   tab,
   items,
   landing,

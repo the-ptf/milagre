@@ -38,7 +38,7 @@ type Act = (run: () => Promise<unknown>) => void;
 
 export const sentId = (item: BoardItem) => `${item.task.id}:${item.ask ? item.ask.request.requestId : item.kind}`;
 
-export function kindIcon(item: BoardItem) {
+function kindIcon(item: BoardItem) {
   if (item.kind === "needs-project") return Folder01Icon;
   if (item.ask?.kind === "approval") return ShieldAlertIcon;
   if (item.ask?.kind === "question" || item.kind === "needs-answer") return BubbleChatQuestionIcon;

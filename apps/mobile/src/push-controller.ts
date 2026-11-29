@@ -76,6 +76,7 @@ export const SHEETS_OVER_PAGES = new Set([
   "flow-add-step",
   "flow-publish",
   "orchestrator-task",
+  "orchestrator-tasks",
   "orchestrator-hint",
   "orchestrator-waiting",
 ]);

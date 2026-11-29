@@ -15,7 +15,7 @@ const WHITE = /^(#fff|#ffffff|white)$/i;
 const CHAT_TEXT = "text-[length:var(--chat-size)] leading-[1.6] whitespace-pre-wrap break-words";
 const ENTER = "fade-up var(--duration-base) var(--ease-enter)";
 
-export function userBubbleColor(color: string) {
+function userBubbleColor(color: string) {
   return WHITE.test(color.trim()) ? "var(--field)" : `color-mix(in srgb, ${color} 42%, var(--page))`;
 }
 
@@ -23,7 +23,7 @@ function State({ tone = "text-ink-3", children }: { tone?: string; children: Rea
   return <span className={`flex shrink-0 items-center gap-1.5 text-12 ${tone}`}>{children}</span>;
 }
 
-export function TaskState({ card, now }: { card: TaskCard; now: number }) {
+function TaskState({ card, now }: { card: TaskCard; now: number }) {
   const { task } = card;
   if (task.state === "waiting") return <State>Starting in {startCountdown(task, now) ?? 1} s</State>;
   if (card.kind === "deciding")
@@ -84,7 +84,7 @@ export function TaskState({ card, now }: { card: TaskCard; now: number }) {
 }
 
 /** A task's live state under the message that started it; a task with a Chat opens it. */
-export function TaskRow({ card, env, onOpen }: { card: TaskCard; env: CardEnv; onOpen: (key: string) => void }) {
+function TaskRow({ card, env, onOpen }: { card: TaskCard; env: CardEnv; onOpen: (key: string) => void }) {
   const { task } = card;
   const key = card.kind === "chat" ? card.key : null;
   const meta = [env.projectName(task.projectPath), task.state === "started" ? env.computerName(task) : null, task.model && modelName(task.model)]
