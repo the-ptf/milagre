@@ -295,7 +295,7 @@ async function startDesktop() {
     invoke: (method, args) => runtime.invoke(method, args),
   });
   const panelPages = createBrowserPanelPages({
-    onCommand: (contentsId, method) => loginCapture.command(contentsId, method),
+    guard: loginCapture,
     fromId: (id) => require("electron").webContents.fromId(id),
     publish: async (request) => {
       if (!runtime) throw new Error("No host");

@@ -34,6 +34,7 @@ function chromeProfile(home) {
   insert.run(".bank.example", "auth", encryptChromium("bank-value", ".bank.example", KEYCHAIN_PASSWORD), chromeExpiry);
   insert.run(".old.example", "gone", encryptChromium("old", ".old.example", KEYCHAIN_PASSWORD), (1_000_000 + 11644473600) * 1e6);
   insert.run(".github.com", "broken", Buffer.from("v10not-a-real-ciphertext"), chromeExpiry);
+  insert.run(".newer.example", "sid", Buffer.from("v20a-format-this-version-cannot-read"), chromeExpiry);
   db.prepare(
     "INSERT INTO cookies (host_key, name, value, encrypted_value, path, expires_utc, is_secure, is_httponly, samesite, top_frame_site_key) VALUES ('.github.com', 'embedded', '', ?, '/', ?, 1, 1, 0, 'https://other.example')",
   ).run(encryptChromium("partitioned", ".github.com", KEYCHAIN_PASSWORD), chromeExpiry);
@@ -138,6 +139,7 @@ test("Chrome's sites are listed with counts and no values, and only the picked o
   assert.deepEqual(await importer.sites("chrome:Default"), [
     { site: "bank.example", cookies: 1 },
     { site: "github.com", cookies: 3 },
+    { site: "newer.example", cookies: 1 },
   ]);
   assert.equal(commands.length, 0, "listing sites never asks the Keychain");
   const result = await importer.import({ source: "chrome:Default", sites: ["github.com"] });
@@ -159,6 +161,16 @@ test("Chrome's sites are listed with counts and no values, and only the picked o
     (await importer.imported()).map((entry) => [entry.site, entry.from]),
     [["github.com", "Google Chrome · Work"]],
   );
+});
+
+test("a site whose cookies are in a format Milagre can't read never asks the Keychain", async (t) => {
+  const { home, importer, jar, commands } = fixture(t);
+  chromeProfile(home);
+  assert.deepEqual(await importer.import({ source: "chrome:Default", sites: ["newer.example"] }), {
+    sites: [{ site: "newer.example", imported: 0, failed: 1 }],
+  });
+  assert.deepEqual(commands, []);
+  assert.deepEqual(jar, []);
 });
 
 test("Firefox needs no Keychain, and a site can be forgotten again", async (t) => {

@@ -46,7 +46,7 @@ function fakeGuest(id, host, { title = "Checkout", url = "http://localhost:5173/
   return guest;
 }
 
-function fixture(t) {
+function fixture(t, { guard } = {}) {
   const sent = [];
   const host = { id: 1, isDestroyed: () => false, send: (channel, payload) => sent.push([channel, payload]) };
   const other = { id: 2, isDestroyed: () => false, send: () => {} };
@@ -56,7 +56,7 @@ function fixture(t) {
     [9, fakeGuest(9, other)],
   ]);
   const published = [];
-  const pages = createBrowserPanelPages({ fromId: (id) => guests.get(id), publish: async (request) => published.push(request), product: "test" });
+  const pages = createBrowserPanelPages({ fromId: (id) => guests.get(id), publish: async (request) => published.push(request), product: "test", guard });
   t.after(() => pages.close());
   const settle = () => new Promise((resolve) => setTimeout(resolve, 320));
   return { host, sent, guests, published, pages, settle };
@@ -206,4 +206,34 @@ test("text and keys sent to a page go to the page, never to what has the focus i
     { type: "char", keyCode: "\r", modifiers: [] },
   ]);
   ws.close();
+});
+
+test("every command and event of a page passes the guard: a refused command never reaches the page, a screened event never reaches the client", async (t) => {
+  const seen = [];
+  const f = fixture(t, {
+    guard: {
+      command: (contentsId, method, params) => (seen.push([contentsId, method, params]), method === "Runtime.evaluate" ? "Refused here." : null),
+      event: (_contentsId, method, params) => (method === "DOM.setChildNodes" ? null : params),
+    },
+  });
+  f.pages.setPages(f.host, [{ contentsId: 7, chatKey: "/p#1" }]);
+  await f.settle();
+  const { port, prefix, pages } = f.published.at(-1);
+  const debug = f.guests.get(7).debugger;
+  const ws = new WebSocket(`ws://127.0.0.1:${port}${prefix}/devtools/page/${pages[0].id}`);
+  t.after(() => ws.close());
+  await new Promise((resolve, reject) => {
+    ws.addEventListener("open", resolve);
+    ws.addEventListener("error", reject);
+  });
+  const next = () => new Promise((resolve) => ws.addEventListener("message", (message) => resolve(JSON.parse(message.data)), { once: true }));
+  let reply = next();
+  ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: "1" } }));
+  assert.match(JSON.stringify(await reply), /Refused here\./);
+  assert.deepEqual(debug.commands, []);
+  assert.deepEqual(seen, [[7, "Runtime.evaluate", { expression: "1" }]]);
+  const event = next();
+  debug.emit("message", {}, "DOM.setChildNodes", { nodes: [] });
+  debug.emit("message", {}, "Page.loadEventFired", { timestamp: 1 });
+  assert.deepEqual(await event, { method: "Page.loadEventFired", params: { timestamp: 1 } });
 });

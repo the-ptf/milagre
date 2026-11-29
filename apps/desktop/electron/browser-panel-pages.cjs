@@ -3,15 +3,17 @@ const { randomBytes } = require("node:crypto");
 const { createCdpProxy } = require("@milagre/core/cdp-proxy");
 const { pageInput } = require("./browser-panel-input.cjs");
 
+const OPEN = { command: () => null, event: (_contentsId, _method, params) => params };
+
 /**
  * @param {{
  *   fromId: (id: number) => Electron.WebContents | undefined;
  *   publish: (request: { port?: number; prefix?: string; pages: { id: string; chatId: string; title: string; url: string }[] }) => Promise<unknown>;
  *   product?: string;
- *   onCommand?: (contentsId: number, method: string) => string | null | void;
+ *   guard?: { command(contentsId: number, method: string, params: unknown): string | null; event(contentsId: number, method: string, params: unknown): unknown };
  * }} options
  */
-function createBrowserPanelPages({ fromId, publish, onCommand = () => {}, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
+function createBrowserPanelPages({ fromId, publish, guard = OPEN, product = `Milagre Browser panel (Electron ${process.versions.electron ?? ""})` }) {
   /** @type {Map<number, { pageId: string; chatKey: string; host: Electron.WebContents; users: number; ours: boolean; off: () => void }>} */
   const pages = new Map();
   const live = () =>
@@ -37,7 +39,7 @@ function createBrowserPanelPages({ fromId, publish, onCommand = () => {}, produc
       let released = false;
       return {
         send(method, params, sessionId) {
-          const refused = onCommand(contentsId, method);
+          const refused = guard.command(contentsId, method, params);
           if (refused) return Promise.reject(new Error(refused));
           if (!sessionId && (method === "Emulation.setDeviceMetricsOverride" || method === "Emulation.clearDeviceMetricsOverride")) {
             const { width, height } = /** @type {{ width?: unknown; height?: unknown }} */ (params ?? {});
@@ -62,7 +64,10 @@ function createBrowserPanelPages({ fromId, publish, onCommand = () => {}, produc
         },
         onEvent(listener) {
           /** @param {unknown} _event @param {string} method @param {unknown} params @param {string} [sessionId] */
-          const handler = (_event, method, params, sessionId) => listener(method, params, sessionId);
+          const handler = (_event, method, params, sessionId) => {
+            const shown = guard.event(contentsId, method, params);
+            if (shown) listener(method, shown, sessionId);
+          };
           debug.on("message", handler);
           return () => debug.removeListener("message", handler);
         },

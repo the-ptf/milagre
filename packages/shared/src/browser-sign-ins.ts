@@ -77,3 +77,13 @@ export const SAVE_LOGIN = {
   reopen: "Save login",
   saved: (site: string, replaced: boolean) => (replaced ? `Updated the login for ${site}` : `Saved the login for ${site}`),
 } as const;
+
+export const PASSWORD_WARNING = {
+  title: "An agent ran code on this page",
+  body: (standing: boolean) =>
+    standing
+      ? "Its script runs on every page in this tab and can read the password you type. Open the site in a new tab before you sign in."
+      : "That code can still be on the page and read the password you type. Reload before you sign in.",
+  reload: "Reload",
+  dismiss: "Dismiss",
+} as const;

@@ -45,7 +45,8 @@ import {
 import { browserWebview, focusBrowserPage, listenToBrowserPages, showBrowserPage, syncBrowserPages } from "../../lib/browser-webviews";
 import { portUrl } from "../../lib/ports";
 import { CommentControls, PageCommenting, useSentPageComments, type SendPageComments } from "./BrowserComments";
-import { listenToLoginOffers, useLoginOffer } from "../../lib/browser-login-offers";
+import { listenToLoginOffers, removePasswordWarning, useLoginOffer } from "../../lib/browser-login-offers";
+import { PasswordWarningCard } from "./PasswordWarningCard";
 import { SaveLoginCard, SaveLoginKey } from "./SaveLoginCard";
 import { shortcutLabel, useKeybindings } from "../../lib/keybindings";
 import { isRemoteKey } from "../../lib/computer-bridge";
@@ -399,6 +400,7 @@ function BrowserToolbar({ chatKey, tab, onSendComments }: { chatKey: string; tab
   useEffect(() => {
     if (!editing) setText(addressText(tab.url));
   }, [tab.url, editing]);
+  useEffect(() => () => removePasswordWarning(tab.id), [tab.id, tab.url]);
   useEffect(() => {
     if (tab.url === "about:blank") input.current?.focus();
     const focus = (event: Event) => {
@@ -461,6 +463,7 @@ function BrowserToolbar({ chatKey, tab, onSendComments }: { chatKey: string; tab
         <SaveLoginKey tabId={tab.id} />
       </div>
       <SaveLoginCard chatKey={chatKey} tabId={tab.id} anchor={anchor} />
+      <PasswordWarningCard tabId={tab.id} anchor={anchor} />
       <CommentControls chatKey={chatKey} live={!blank && !tab.error} onSend={onSendComments} />
       <Tooltip label="Open in your default browser" side="bottom" align="end">
         <IconButton label="Open in your default browser" icon={LinkSquare02Icon} disabled={blank} onClick={() => window.open(tab.url, "_blank")} />

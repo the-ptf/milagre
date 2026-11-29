@@ -68,9 +68,15 @@ A login is a secret of kind `login`: a password, plus the site (`login.origin`, 
 
 When the person signs in on a Browser panel page themselves, the panel offers to save the login (a card under the address bar, desktop only).
 
-- **What's captured:** a sandboxed preload (`browser-guest-preload.cjs`) runs in each panel page's isolated world, in the top frame only. On a trusted submit, click or Enter, it sends the site, username and password over IPC to the main process. The page can't reach that script or its channel.
-- **A password the person types stays theirs:** from the first trusted keystroke in a password field, the main process refuses `Runtime.evaluate`, `Runtime.callFunctionOn` and `DOMSnapshot.*` for that page, from Milagre's own tools and any raw CDP client alike, until its top frame loads another document. The accessibility tree shows the field as bullets.
-- **Never after an agent touched the page:** every CDP command that types into a page or runs code in it marks that page (`PAGE_WRITES` in `browser-login-capture.cjs`) until its top frame loads another document, and a marked page offers nothing. That covers the phone's remote viewer too, so Save login is desktop only.
+- **What's captured:** a sandboxed preload (`browser-guest-preload.cjs`) runs in each panel page's isolated world, in the top frame only; a report that doesn't come from the page's main frame is ignored. On a trusted submit, click or Enter, it sends the site, username and password over IPC to the main process. The page can't reach that script or its channel.
+- **A password on a page stays out of agents' reach:** from the first trusted keystroke in a password field, or Milagre's own saved-login fill, until the page's top frame loads another document, `browser-page-guard.cjs` checks every CDP command and event for that page, from Milagre's tools and any raw CDP client alike:
+  - refused: running code (`Runtime.*` past enable, `Debugger.*`, `Page.addScriptToEvaluateOnNewDocument`, whose `runImmediately` runs in the current document, a `javascript:` navigation), heap snapshots, and DOM reads other than boxes, since a page can mirror the password in a `value` attribute (React does);
+  - DOM events are dropped, and a request sent meanwhile (the sign-in itself) reaches the agent without its body; `Network.getRequestPostData` stays refused for it after the page moves on;
+  - always, on every page: `DOMSnapshot.*` is refused (it carries every field's value) and a `value` attribute change never goes out.
+
+  The accessibility tree shows the field as bullets, so `browser_snapshot` keeps working; it reads the title and address from the navigation history, not page script.
+
+- **Code an agent left on the page:** the guard can't stop a listener an agent's script installed before the person typed. When the person starts typing a password on a page an agent ran code in since it loaded (anything but typing and clicks), or in a tab with a script that runs on every document, the panel warns them to reload or to open a new tab first; the person chose a warning over blocking the field. A service worker an agent registered on a site outlives both; Sign out in Settings › Browser clears it.
 - **Checks before an offer:**
   - the reported site must be the page's own origin as the main process sees it, https or http on this computer;
   - the site isn't on the person's "Never for this site" list (`browser-save-login-never.json`);

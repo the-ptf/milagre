@@ -43,7 +43,7 @@ export function SaveLoginCard({ chatKey, tabId, anchor }: { chatKey: string; tab
   return createPortal(<Card chatKey={chatKey} tabId={tabId} offer={offer} rect={rect} />, document.body);
 }
 
-function useAnchorRect(anchor: HTMLElement | null, active: boolean) {
+export function useAnchorRect(anchor: HTMLElement | null, active: boolean) {
   const [rect, setRect] = useState<{ top: number; right: number } | null>(null);
   useLayoutEffect(() => {
     if (!anchor || !active) return;

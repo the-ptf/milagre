@@ -8,6 +8,9 @@ const { runTool } = require("./linked-tools.cjs");
 
 const TARGET = { id: `panel-${"a".repeat(24)}:${"A".repeat(32)}`, title: "Checkout", url: "http://localhost:5173/", source: "panel" };
 
+const TYPED =
+  "A password you typed, or one Milagre filled, is on this page, so agents can't run scripts on it or read its fields until it loads another page. Use browser_snapshot, or navigate first.";
+
 let loaders = 0;
 
 function fakeSession() {
@@ -26,11 +29,8 @@ function fakeSession() {
     }),
     "Runtime.evaluate": ({ expression: sent }) => replies.evaluated(sent.replace(/^if \(document\.documentElement[^\n]*\n/, "")),
     evaluated: (expression) =>
-      expression.startsWith("JSON.stringify([document.title")
-        ? { result: { value: JSON.stringify(["Checkout", "http://localhost:5173/"]) } }
-        : expression.includes("innerText.includes")
-          ? { result: { value: true } }
-          : { result: { value: expression === "1 + 1" ? 2 : undefined } },
+      expression.includes("innerText.includes") ? { result: { value: true } } : { result: { value: expression === "1 + 1" ? 2 : undefined } },
+    "Page.getNavigationHistory": () => ({ currentIndex: 0, entries: [{ id: 1, url: "http://localhost:5173/", title: "Checkout" }] }),
     "DOM.getBoxModel": () => ({ model: { content: [10, 20, 110, 20, 110, 60, 10, 60], border: [8, 18, 112, 18, 112, 62, 8, 62] } }),
     "DOM.getDocument": () => ({ root: { nodeId: 1, backendNodeId: 1 } }),
     "DOM.resolveNode": (params) => ({ object: { objectId: params.executionContextId === undefined ? "obj-1" : `document-in-${params.executionContextId}` } }),
@@ -528,16 +528,13 @@ test("a saved login is filled only on a page the Browser panel holds, whatever i
   assert.equal(resolved, 0, "the vault is never asked for a login another browser would get");
 });
 
-test("a script refused because the person typed a password says so, not that the page moved", async () => {
+test("while a typed password is on the page, a snapshot still works and a script's refusal says why", async () => {
   const f = fixture();
   const send = f.session.send;
   f.session.send = async (method, params = {}) => {
-    if (method === "Runtime.callFunctionOn" || method === "Runtime.evaluate")
-      throw new Error(
-        "A password you typed is on this page, so agents can't run scripts on it until it loads another page. Use browser_snapshot, or navigate first.",
-      );
+    if (method.startsWith("Runtime.") && method !== "Runtime.enable") throw new Error(TYPED);
     return send(method, params);
   };
-  await f.run("browser_snapshot");
-  assert.match((await f.run("browser_evaluate", { expression: "1 + 1" })).text, /A password you typed is on this page/);
+  assert.match((await f.run("browser_snapshot")).text, /^Page: Checkout \(http:\/\/localhost:5173\/\)/);
+  assert.match((await f.run("browser_evaluate", { expression: "1 + 1" })).text, /A password you typed, or one Milagre filled, is on this page/);
 });

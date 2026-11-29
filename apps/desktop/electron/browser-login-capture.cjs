@@ -2,18 +2,10 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { createHash, randomUUID } = require("node:crypto");
+const { classify, screen } = require("./browser-page-guard.cjs");
 
 const HELD_MS = 5 * 60 * 1000;
 const MAX_NEVER = 500;
-/** CDP methods that type into a page or run code in it: after one, a password on that page may not be the person's. */
-const PAGE_WRITES =
-  /^(Input\.|Runtime\.(evaluate|callFunctionOn|compileScript|runScript)$|DOM\.(setAttributeValue|setNodeValue|setOuterHTML|setFileInputFiles)$)/;
-/** CDP methods that run code in every later document of the page too: the page stays marked until it closes. */
-const STANDING_WRITES = /^(Page\.addScriptToEvaluateOnNewDocument|Runtime\.addBinding)$/;
-/** CDP methods that could read a field's value back: refused while a password the person typed is on the page. */
-const PAGE_READS = /^(Runtime\.(evaluate|callFunctionOn|compileScript|runScript)|DOMSnapshot\.\w+)$/;
-const TYPED = "A password you typed is on this page, so agents can't run scripts on it until it loads another page. Use browser_snapshot, or navigate first.";
-
 /** A site Save login may offer: https, or http on this computer. */
 function savableOrigin(origin) {
   try {
@@ -32,7 +24,9 @@ const fingerprint = ({ origin, username, password }) => createHash("sha256").upd
  *   process, until they save or dismiss it. The window gets the site and the username, never the password.
  * - Nothing is offered on a page an agent typed into or ran code in since it last loaded, nor once the page has moved on
  *   while the offer was being prepared, nor for a site the person said never to.
- * - While a password the person typed is on a page, agents' scripts and DOM snapshots are refused there.
+ * - While a password the person typed (or Milagre filled) is on a page, agents can't run code there or read its fields,
+ *   and a request it sends meanwhile goes to them without its body. Typing a password on a page an agent ran code in
+ *   since it loaded warns the person, since that code may still be listening.
  * @param {{
  *   host: () => Electron.WebContents | null;
  *   isPanelPage: (contents: Electron.WebContents) => boolean;
@@ -48,7 +42,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now 
   const file = path.join(dataDir, "browser-save-login-never.json");
   let never = null;
   const page = (contentsId) => {
-    if (!pages.has(contentsId)) pages.set(contentsId, { generation: 0, touched: false, standing: false, typed: false });
+    if (!pages.has(contentsId)) pages.set(contentsId, { generation: 0, touched: false, code: false, standing: false, typed: false, redacted: new Set() });
     return pages.get(contentsId);
   };
   const readNever = async () => {
@@ -71,25 +65,33 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now 
 
   return {
     /**
-     * Every CDP command sent to a panel page passes here first: a write marks the page, and a read is refused (the
-     * message comes back) while a password the person typed is on it.
-     * @param {number} contentsId @param {string} method
+     * Every CDP command sent to a panel page passes here first: a write marks the page, and the message comes back for
+     * one refused while a password is on it.
+     * @param {number} contentsId @param {string} method @param {unknown} [params]
      */
-    command(contentsId, method) {
+    command(contentsId, method, params) {
       const state = page(contentsId);
-      if (state.typed && PAGE_READS.test(method)) return TYPED;
-      if (STANDING_WRITES.test(method)) state.standing = true;
-      if (PAGE_WRITES.test(method) || STANDING_WRITES.test(method)) {
+      const { refused, write, code, standing, fill } = classify(method, params, state);
+      if (refused) return refused;
+      if (standing) state.standing = true;
+      if (code) state.code = true;
+      if (fill) state.typed = true;
+      if (write) {
         state.touched = true;
         state.generation++;
       }
       return null;
+    },
+    /** A CDP event from a panel page, as an agent may see it, or null. @param {number} contentsId @param {string} method @param {unknown} params */
+    event(contentsId, method, params) {
+      return screen(method, params, page(contentsId));
     },
     /** A new document in the page's top frame. @param {number} contentsId */
     loaded(contentsId) {
       const state = page(contentsId);
       state.generation++;
       state.touched = false;
+      state.code = false;
       state.typed = false;
     },
     /** The page closed. @param {number} contentsId */
@@ -98,7 +100,10 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now 
     },
     /** The person is typing into a password field on this page. @param {Electron.WebContents} sender */
     typed(sender) {
-      if (isPanelPage(sender)) page(sender.id).typed = true;
+      if (!isPanelPage(sender)) return;
+      const state = page(sender.id);
+      state.typed = true;
+      if (state.code || state.standing) host()?.send("browser-panel:password-warning", { from: sender.id, standing: state.standing });
     },
     /**
      * A sign-in a page's preload saw the person submit, from the page's top frame.
@@ -107,7 +112,7 @@ function createLoginCapture({ host, isPanelPage, vault, dataDir, now = Date.now 
      * @param {Electron.WebFrameMain | null} [frame]
      */
     async candidate(sender, candidate, frame) {
-      if (!isPanelPage(sender) || (frame && frame !== sender.mainFrame)) return null;
+      if (!isPanelPage(sender) || !frame || frame !== sender.mainFrame) return null;
       const state = page(sender.id);
       const generation = state.generation;
       if (!agentFree(state)) return null;
@@ -211,4 +216,4 @@ function startBrowserLogins({ shared, window, invoke }) {
   return { capture, importer };
 }
 
-module.exports = { createLoginCapture, handleLoginCapture, startBrowserLogins, savableOrigin, PAGE_WRITES, PAGE_READS };
+module.exports = { createLoginCapture, handleLoginCapture, startBrowserLogins, savableOrigin };

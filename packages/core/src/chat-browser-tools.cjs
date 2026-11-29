@@ -93,8 +93,8 @@ async function snapshot(session, state) {
     for (const child of node.childIds ?? []) walk(byId.get(child), childDepth);
   };
   walk(nodes.find((node) => !node.parentId) ?? nodes[0], 0);
-  const { result } = await session.send("Runtime.evaluate", { expression: "JSON.stringify([document.title, location.href])", returnByValue: true });
-  const [title, url] = JSON.parse(result?.value ?? '["",""]');
+  const { entries = [], currentIndex = 0 } = await session.send("Page.getNavigationHistory").catch(() => ({}));
+  const { title = "", url = "" } = entries[currentIndex] ?? {};
   return `Page: ${title} (${url})\n${lines.join("\n")}${lines.length >= MAX_SNAPSHOT_LINES ? "\n… (more elements; act on what is shown or scroll)" : ""}`;
 }
 

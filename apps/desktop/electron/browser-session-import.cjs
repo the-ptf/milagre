@@ -235,7 +235,16 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     const rows = /** @type {any[]} */ (read.rows).filter((row) => !row.top_frame_site_key && !Number(row.has_cross_site_ancestor ?? 0));
     const picked = (sites ? rows.filter((row) => sites.has(siteOf(row.host_key))) : rows).filter((row) => alive(chromiumExpiry(row.expires_utc)));
     let key = null;
-    if (withValues && picked.some((row) => !row.value && row.encrypted_value?.length))
+    if (
+      withValues &&
+      picked.some(
+        (row) =>
+          !row.value &&
+          Buffer.from(row.encrypted_value ?? [])
+            .subarray(0, 3)
+            .toString() === "v10",
+      )
+    )
       key = chromiumKey(await run("security", ["find-generic-password", "-w", "-s", source.keychain[0], "-a", source.keychain[1]]));
     const valueOf = (row) => {
       if (!withValues) return null;

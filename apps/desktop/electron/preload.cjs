@@ -857,6 +857,7 @@ contextBridge.exposeInMainWorld("milagreBrowserPanel", {
   /** @param {string} computerId */
   clearSignIns: (computerId) => ipcRenderer.invoke("browser-panel:clear-sign-ins", computerId),
   onSaveLogin: (callback) => listenHere("browser-panel:save-login", callback),
+  onPasswordWarning: (callback) => listenHere("browser-panel:password-warning", callback),
   /** @param {string} token @param {{ projectPath?: string }} [options] */
   saveLogin: (token, options) => windowOnly("browser-panel:save-login", token, options),
   /** @param {string} token */
