@@ -42,3 +42,4 @@ export function githubIssueContext(issue: GithubIssue, note?: string): GithubIss
 export function isGithubIssueContext(context: unknown): context is GithubIssueContext;
 export function githubIssueState(issue: Pick<GithubIssue, "state" | "closedAs">): { name: string; color: string };
 export function githubIssuePrompt(issue: GithubIssue, note?: string): string;
+export function githubIssuesAvailability(result: GithubIssuesResult | null | undefined, failed?: boolean): { available: boolean; remember: boolean };

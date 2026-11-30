@@ -23,6 +23,14 @@ export function githubIssuesFailure(message) {
     : text;
 }
 
+const HIDDEN_CODES = new Set(["no-github", "issues-off"]);
+
+/** Whether New Chat offers "GitHub issue" after asking the Project's computer. Only an answer is worth remembering: a call that threw (dropped relay, slow computer) says nothing about the Project. */
+export function githubIssuesAvailability(result, failed = false) {
+  if (failed) return { available: false, remember: false };
+  return { available: !!result && !("error" in result && HIDDEN_CODES.has(result.code)), remember: true };
+}
+
 /** `owner/repo` for github.com, `host/owner/repo` for GitHub Enterprise: the form `gh --repo` takes. */
 export function isGithubRepo(repo) {
   return typeof repo === "string" && REPO.test(repo) && !repo.split("/").some((part) => part === "." || part === "..");

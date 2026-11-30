@@ -7,6 +7,7 @@ import {
   githubIssuesFailure,
   githubIssuePrompt,
   githubIssueRequest,
+  githubIssuesAvailability,
   githubIssueState,
   isGithubIssueContext,
   parseGithubIssueRef,
@@ -149,4 +150,13 @@ test("a computer whose Milagre predates GitHub issues gets a message that says t
   assert.equal(githubIssuesFailure("Command is not available from mobile"), "Update Milagre on this Project's computer to start Chats from GitHub issues.");
   assert.equal(githubIssuesFailure(""), "Update Milagre on this Project's computer to start Chats from GitHub issues.", "no answer at all");
   assert.equal(githubIssuesFailure("offline"), "offline");
+});
+
+test("only a real answer is remembered; a failed call is asked again", () => {
+  assert.deepEqual(githubIssuesAvailability({ repo: "acme/web", issues: [] }), { available: true, remember: true });
+  assert.deepEqual(githubIssuesAvailability({ error: "no remote", code: "no-github" }), { available: false, remember: true });
+  assert.deepEqual(githubIssuesAvailability({ error: "off", code: "issues-off" }), { available: false, remember: true });
+  assert.deepEqual(githubIssuesAvailability({ error: "gh failed", code: "failed" }), { available: true, remember: true });
+  assert.deepEqual(githubIssuesAvailability(null), { available: false, remember: true });
+  assert.deepEqual(githubIssuesAvailability(undefined, true), { available: false, remember: false });
 });
