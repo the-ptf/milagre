@@ -133,7 +133,12 @@ function createVoice({ dataDir, onChange = () => {}, load = loadKokoro, now = ()
 }
 
 async function loadKokoro({ cacheDir, progress }) {
-  const transformers = require("@huggingface/transformers");
+  let transformers;
+  try {
+    transformers = require("@huggingface/transformers");
+  } catch {
+    throw new Error("The voice isn't installed on this computer. Calls need the Milagre desktop app.");
+  }
   transformers.env.cacheDir = cacheDir;
   const { KokoroTTS } = require("kokoro-js");
   const files = new Map();

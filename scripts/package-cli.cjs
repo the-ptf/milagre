@@ -8,6 +8,10 @@ const { promisify } = require("node:util");
 const exec = promisify(execFile);
 const root = path.resolve(__dirname, "..");
 const readPackage = async (directory) => JSON.parse(await fs.readFile(path.join(directory, "package.json"), "utf8"));
+// The Orchestrator's voice (Kokoro on onnxruntime-node) stays out of the headless CLI: onnxruntime-node's install
+// script downloads CUDA binaries on Linux x64, that download 404s, and npm fails a global install over it even as an
+// optional dependency. A CLI host answers voice calls with "the voice isn't installed".
+const NOT_IN_CLI = new Set(["kokoro-js", "@huggingface/transformers"]);
 
 async function copySource(from, to) {
   await fs.cp(path.join(from, "src"), path.join(to, "src"), {
@@ -33,7 +37,7 @@ async function packageCli({ outDir = path.join(root, "release", "cli") } = {}) {
         if (dependencies[name] && dependencies[name] !== range) throw new Error(`Conflicting CLI dependency: ${name}`);
         dependencies[name] = range;
       }
-      Object.assign(optionalDependencies, pkg.optionalDependencies);
+      for (const [name, range] of Object.entries(pkg.optionalDependencies ?? {})) if (!NOT_IN_CLI.has(name)) optionalDependencies[name] = range;
       bundled.push(pkg.name);
       const target = path.join(stage, "node_modules", pkg.name);
       await copySource(from, target);
