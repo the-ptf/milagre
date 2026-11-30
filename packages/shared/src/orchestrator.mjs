@@ -312,6 +312,7 @@ export function normalizeOrchestratorMessage(raw) {
     call: typeof raw.call === "string" && raw.call ? raw.call.slice(0, 64) : null,
     answers: typeof raw.answers === "string" && raw.answers ? raw.answers.slice(0, 64) : null,
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
+    status: raw.pending === true ? oneLine(raw.status, 120) : null,
   };
 }
 

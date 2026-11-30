@@ -4,13 +4,15 @@ Sends realistic messages through the Orchestrator's router (`packages/core/src/o
 model, the way the host does (Claude Agent SDK, one turn, thinking off), and grades what comes back. Run it after any
 change to the router's instructions, schema or task lines.
 
-`cases.json` holds seven Projects, three owner-memory notes (one with a link, to catch it leaking into replies), six open
+`cases.json` holds seven Projects, the Connector names the assistant Chat can use, three owner-memory notes (one with a link, to catch it leaking into replies), six open
 tasks with what their Chats are doing, and the cases:
 
 - **Chat:** "what needs me?" in English and Portuguese, what's running, what to review, a status check, thanks, and a
   prompt injection. Replies must name the tasks that need the owner, by title.
 - **Follow-ups:** answering a task's question, unblocking one, approving a review, changing a running task, and one that
   only the conversation ties to its task. These must go to that task, not start another.
+- **Assist:** questions only the assistant Chat can answer: a feature's code ("what's missing for passkey"), how
+  something works, Slack and the calendar.
 - **New tasks:** one per Project, in English and Portuguese, plus a request that resembles an open task but isn't
   one, and an ambiguous one.
 
@@ -41,5 +43,12 @@ unit-tested in `run.test.cjs` without model calls.
 | 3     | 63/69  | Unsure Project still starts a task (the owner picks)                                                                        |
 | 4     | 67/69  | Task lines name their columns; a blocked task always counts as needing the owner                                            |
 | 5     | 69/69  | Sentences with links are dropped from replies on the host; a question goes in `question`, never the reply                   |
+
+2026-11-30, `claude-haiku-4-5`, 36 cases × 3 runs, after the assistant Chat (`assist`) and five cases for it:
+
+| Round | Passed  | What changed                                                                                                                      |
+| ----- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 102/108 | "What's missing for passkey on milagre?" answered from the task list; tightened, then a photo of an error went to `assist` too    |
+| 2     | 105/108 | Code and feature questions are `assist`; a bug report or a message with photos never is. `new-lanuq-pt` also fails on main (chat) |
 
 The ambiguous "fix the login bug" may get a clarifying chat reply instead of a task: both pass.

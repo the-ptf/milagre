@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ArrowDown01Icon, GitMergeIcon, Tick02Icon } from "@hugeicons/core-free-icons";
-import { cheerLabel, WORKING_STEPS } from "@milagre/shared/orchestrator-thread";
+import { cheerLabel } from "@milagre/shared/orchestrator-thread";
 import { useMotionScale } from "../../lib/ease";
 import { HOVER_FILL } from "../agents/StepRow";
 import { Icon } from "../primitives/Icon";
@@ -8,7 +8,6 @@ import { SweepText } from "../primitives/SweepText";
 import { Mascot, type Look } from "./Mascot";
 
 const LOOK_MS = 700;
-const STEP_TICKS = 2;
 const CHEER_MS = 2600;
 const LOOKS: Look[] = [
   { x: -0.85, y: -0.15 },
@@ -20,7 +19,7 @@ const LOOKS: Look[] = [
 ];
 
 /** While the Orchestrator reads a message or places a task: Pebble looking around, what it is doing, and for how long. */
-export function WorkingLine({ since, color }: { since: number; color: string }) {
+export function WorkingLine({ since, color, status }: { since: number; color: string; status: string }) {
   const scale = useMotionScale();
   const [tick, setTick] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -31,14 +30,13 @@ export function WorkingLine({ since, color }: { since: number; color: string }) 
     }, LOOK_MS);
     return () => window.clearInterval(timer);
   }, []);
-  const step = Math.floor(tick / STEP_TICKS) % WORKING_STEPS.length;
   return (
     <div role="status" data-orchestrator-working className="mt-3 flex items-center gap-2.5 px-1 pt-1 text-12 text-ink-3">
       <span className="sr-only">Working</span>
       <Mascot size={28} color={color} mood="thinking" look={scale ? (LOOKS[tick % LOOKS.length] ?? null) : null} />
       <span aria-hidden className="flex min-w-0 items-center gap-1.5">
-        <SweepText key={step} running className="truncate" style={scale ? { animation: "fade-up var(--duration-base) var(--ease-enter)" } : undefined}>
-          {WORKING_STEPS[step]}
+        <SweepText key={status} running className="truncate" style={scale ? { animation: "fade-up var(--duration-base) var(--ease-enter)" } : undefined}>
+          {status}
         </SweepText>
         <span className="shrink-0 tabular-nums">· {Math.max(0, Math.floor((now - since) / 1000))}s</span>
       </span>

@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
-import { pendingMessage, threadRows } from "@milagre/shared/orchestrator-thread";
+import { pendingMessage, threadRows, workingStatus } from "@milagre/shared/orchestrator-thread";
 import { duration, lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
 import { readPermission } from "./hosts-native";
@@ -315,7 +315,7 @@ function Conversation({
             </Fragment>
           ),
         )}
-        {workingSince !== null ? <WorkingLine color={color} since={workingSince} /> : null}
+        {workingSince !== null ? <WorkingLine color={color} since={workingSince} status={workingStatus(pending, Boolean(routing))} /> : null}
       </KeyboardChatScrollView>
       <OrchestratorCallPill call={call} name={settings.name} color={color} top={(Platform.OS === "ios" ? headerHeight : 0) + space.sm} />
       <KeyboardStickyView pointerEvents="box-none" offset={{ closed: 0, opened: lift }} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>

@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cheerLabel, newlyDone, orchestratorStats, pendingMessage, startCountdown, threadRows, threadTimeLabel } from "./orchestrator-thread.mjs";
+import {
+  cheerLabel,
+  leadStatus,
+  newlyDone,
+  orchestratorStats,
+  pendingMessage,
+  startCountdown,
+  stepStatus,
+  threadRows,
+  threadTimeLabel,
+} from "./orchestrator-thread.mjs";
 
 const NOW = new Date(2026, 10, 28, 12, 0).getTime();
 const MIN = 60_000;
@@ -115,4 +125,26 @@ test("a task's start shows once, and starts in a row fold together", () => {
     rows.map((row) => (row.type === "started" ? `started:${row.messages.map((message) => message.id).join("+")}` : row.key)),
     ["u1", "b1", "started:s2+s3+s4", "u2", "s5"],
   );
+});
+
+test("the working line says what the Orchestrator is doing, from the router's line and its Chat's steps", () => {
+  assert.equal(leadStatus("Checking your calendar."), "Checking your calendar…");
+  assert.equal(leadStatus(""), null);
+  assert.equal(
+    stepStatus({ kind: "search", title: "Searched the web for `passkey support in Electron`" }),
+    "Searching the web for passkey support in Electron…",
+  );
+  assert.equal(stepStatus({ kind: "read", title: "Read `auth.ts`" }), "Reading auth.ts…");
+  assert.equal(stepStatus({ kind: "search", title: "Searched for `passkey` in `apps/desktop`" }), "Searching for passkey…");
+  assert.equal(stepStatus({ kind: "other", title: "Used `search_messages` from slack_company_a" }), "Using Slack company a…");
+  assert.equal(stepStatus({ kind: "other", title: "Used `linear__list_issues` from milagre" }), "Using Linear…");
+  assert.equal(stepStatus({ kind: "shell", title: "Ran `git log -5`" }), "Running a command…");
+  assert.equal(
+    stepStatus({ kind: "shell", title: "Ran `cat package.json`", description: "Check the Electron version in package.json" }),
+    "Checking the Electron version in package.json…",
+  );
+  assert.equal(stepStatus({ kind: "shell", title: "Ran `ls`", description: "Project files" }), "Project files…");
+  assert.equal(stepStatus({ kind: "thinking", title: "Thinking" }), "Thinking…");
+  assert.equal(stepStatus({ kind: "other", title: "Updated the to-do list" }), "Working on it…");
+  assert.ok(stepStatus({ kind: "search", title: `Searched the web for ${"x".repeat(200)}` }).length <= 80);
 });

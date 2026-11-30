@@ -1,6 +1,10 @@
 import type { BoardColumn, OrchestratorMessage, OrchestratorTask } from "./orchestrator.mjs";
 
-export const WORKING_STEPS: readonly string[];
+export const WORKING_FIRST: string;
+export const WORKING_PLACING: string;
+export function workingStatus(pending: Pick<OrchestratorMessage, "status"> | null | undefined, placing?: boolean): string;
+export function leadStatus(line: string | null | undefined): string | null;
+export function stepStatus(step: { kind?: string; title?: string; description?: string } | null | undefined): string | null;
 export function threadTimeLabel(at: number, now?: number, locale?: string): string;
 export type ThreadRow =
   | { type: "time"; key: string; label: string }

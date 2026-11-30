@@ -40,7 +40,14 @@ const settled = () => new Promise((resolve) => setImmediate(resolve));
 
 test("a question opens one hidden Chat in the No project home and its answer becomes the reply", async (t) => {
   const { store, assistant, calls, said } = setup(t);
-  await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "auto", spoken: "en", conversation: ["developer: hi"] });
+  await assistant.ask({
+    messageId: said.id,
+    text: said.text,
+    permissionMode: "auto",
+    spoken: "en",
+    conversation: ["developer: hi"],
+    projects: [{ name: "milagre-ade", path: "/code/milagre-ade" }],
+  });
   assert.deepEqual(calls.emptyChats, [
     { projectPath: HOME, worktreeId: "main", options: { title: "Orchestrator", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } } },
   ]);
@@ -53,6 +60,7 @@ test("a question opens one hidden Chat in the No project home and its answer bec
   assert.equal(sent.clientMessageId, said.id);
   assert.match(sent.prompt, /voice call/);
   assert.match(sent.prompt, /developer: hi/);
+  assert.match(sent.prompt, /- milagre-ade: \/code\/milagre-ade/);
   assert.equal(store.read().messages.find((message) => message.id === said.id).pending, true, "the message waits for the answer");
 
   assistant.observe(`${HOME}#7`, { type: "turn-completed" });
@@ -109,4 +117,21 @@ test("the answer the conversation shows keeps a link's words and drops bare addr
     "It's 27°C in São Paulo. The Weather Channel\n\nSee for alerts.",
   );
   assert.equal(plainAnswer("Two meetings (www.example.com) today."), "Two meetings today.");
+});
+
+test("while the hidden Chat works, the waiting message says what it is doing", async (t) => {
+  const { store, assistant, said } = setup(t);
+  await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "auto" });
+  const status = () => store.read().messages.find((message) => message.id === said.id).status;
+  assistant.observe(`${HOME}#7`, { type: "text-delta", text: "Let me" });
+  assert.equal(status(), null, "text before any step isn't the answer yet");
+  assistant.observe(`${HOME}#7`, { type: "step-started", step: { kind: "search", title: "Searched the web for `calendar api`" } });
+  assert.equal(status(), "Searching the web for calendar api…");
+  assistant.observe(`${HOME}#7`, { type: "step-started", step: { kind: "other", title: "Used `list_events` from google_calendar" } });
+  assert.equal(status(), "Using Google calendar…");
+  assistant.observe(`${HOME}#7`, { type: "text-delta", text: "You have" });
+  assert.equal(status(), "Writing the answer…");
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  assert.equal(status(), null, "the status goes with the wait");
 });
