@@ -65,7 +65,8 @@ function createDevices(dataDir, { now = Date.now } = {}) {
       assertPrivate(file);
       value = JSON.parse(await fs.readFile(file, "utf8"));
     } catch (error) {
-      const migrated = error.code === "ENOENT" ? await legacyDevices() : null;
+      if (error.code !== "ENOENT") throw new Error("Unable to read devices.json", { cause: error });
+      const migrated = await legacyDevices();
       devices = migrated ?? [];
       removed = new Map();
       if (!migrated) return;
@@ -81,14 +82,20 @@ function createDevices(dataDir, { now = Date.now } = {}) {
     devices = (Array.isArray(value?.devices) ? value.devices : []).map(readDevice).filter(Boolean).slice(-MAX_DEVICES);
     removed = nextRemoved;
   }
-  const ready = () => (loaded ??= read());
+  function load() {
+    const reading = read();
+    loaded = reading;
+    void reading.catch(() => {
+      if (loaded === reading) loaded = null;
+    });
+    return reading;
+  }
+  const ready = () => loaded ?? load();
   const find = (key) => devices.find((device) => device.key === key);
 
   return {
-    load() {
-      loaded = read();
-      return loaded;
-    },
+    load,
+    ready,
     isKnown: (key) => devices.some((device) => device.key === key),
     count: () => devices.length,
     list: () => devices.map(shown),
