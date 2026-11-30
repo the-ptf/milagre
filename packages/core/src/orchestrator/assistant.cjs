@@ -1,5 +1,6 @@
 const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
 const { CALL_LANGUAGES } = require("@milagre/shared/orchestrator-voice");
+const { stepStatus } = require("@milagre/shared/orchestrator-thread");
 
 const TURN_ENDS = new Set(["turn-completed", "turn-failed", "turn-cancelled"]);
 
@@ -13,7 +14,7 @@ function plainAnswer(text) {
     .trim();
 }
 
-function assistantPrompt({ name, text, conversation, spoken }) {
+function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
   const lines = [
     `You are ${name}, the developer's Orchestrator in Milagre, answering a question they asked you in your conversation with them.`,
     "Look it up with your tools: the Connectors in milagre (their calendar, mail, Slack, Linear, docs and other services), the web, and files on this computer.",
@@ -26,6 +27,12 @@ function assistantPrompt({ name, text, conversation, spoken }) {
       `They are on a voice call and your answer is read aloud: answer in ${language}, start with the answer itself, no lists, markdown, ids or links, and nothing before the answer.`,
     );
   }
+  if (projects.length)
+    lines.push(
+      "",
+      "Their Projects on this computer, for questions about their code (read them, don't change them):",
+      ...projects.slice(0, 40).map((project) => `- ${project.name}: ${project.path}`),
+    );
   if (conversation.length) lines.push("", "<conversation>", ...conversation.map((line) => line.replace(/\s+/g, " ").slice(0, 400)), "</conversation>");
   lines.push("", `<message>\n${String(text).slice(0, 6000)}\n</message>`);
   return lines.join("\n");
@@ -72,9 +79,10 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
   }
 
   /** Sends the owner's message to the assistant Chat; its answer arrives through `observe`. */
-  async function ask({ messageId, text, permissionMode, spoken = null, conversation = [], rest = null }) {
-    const entry = { messageId, rest, chat: null };
+  async function ask({ messageId, text, permissionMode, spoken = null, conversation = [], projects = [], status = null, rest = null }) {
+    const entry = { messageId, rest, chat: null, status };
     waiting.push(entry);
+    if (status) store.updateMessage(messageId, (message) => (message.pending ? { status } : {}));
     try {
       const chat = await open();
       entry.chat = chatKeyOf(chat);
@@ -88,7 +96,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
         model,
         permissionMode,
         body: text,
-        prompt: assistantPrompt({ name: settings().name, text, conversation, spoken }),
+        prompt: assistantPrompt({ name: settings().name, text, conversation, spoken, projects }),
         clientMessageId: messageId,
         delivery: "queue",
         images: [],
@@ -123,9 +131,19 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     say({ role: "bot", text, answers: entry.messageId });
   }
 
+  /** What the waiting message's working line says: the Chat's latest step, then that it is writing the answer. */
+  function report(chatKey, status) {
+    const entry = waiting.find((item) => item.chat === chatKey);
+    if (!entry || !status || entry.status === status) return;
+    entry.status = status;
+    store.updateMessage(entry.messageId, (message) => (message.pending ? { status } : {}));
+  }
+
   function observe(chatKey, event) {
     if (TURN_ENDS.has(event?.type)) void settleTurn(chatKey, event);
     else if (event?.type === "permission-request" || event?.type === "question-request") waitsForOwner(chatKey, event);
+    else if (event?.type === "step-started") report(chatKey, stepStatus(event.step));
+    else if (event?.type === "text-delta" && waiting.some((item) => item.chat === chatKey && item.status)) report(chatKey, "Writing the answer…");
   }
 
   return { ask, observe, open };

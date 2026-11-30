@@ -52,7 +52,11 @@ task. It runs on Settings › Orchestrator › Routing › Assistant model (Sonn
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
 with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
 (`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. The owner's message stays `pending`
-until then.
+until then, with a `status` the working line shows instead of a generic line: the router's line ("Checking the
+passkey code in milagre-ade…"), then the Chat's latest step in a few words (`stepStatus`: "Searching the web for…",
+"Using Slack…", "Reading auth.ts…"), then "Writing the answer…". The Chat's prompt lists the Projects on this computer, so
+questions about their code (how something works, what's missing) are answered from it; the router sends those questions
+there instead of replying from the task list.
 
 The Chat runs in the task permission mode (Completion › Permission mode), so a Connector tool that changes something
 runs without asking in Auto or Full. In Ask mode an approval or a question in it posts "I need your OK…" as the reply,

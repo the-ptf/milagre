@@ -1,4 +1,5 @@
 const { speechSentences } = require("@milagre/shared/orchestrator-voice");
+const { leadStatus } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
 
 const ROUTED_TASKS = 20;
@@ -23,6 +24,16 @@ function taskLines(tasks, projects, statuses = new Map()) {
 
 function replyPrompt(replyTo, text) {
   return replyTo ? `Replying to the message "${replyTo.text}": ${text}` : text;
+}
+
+/** A message the router answered without a task: its placeholder task goes, and the message points at `targetId`. */
+function dropRouted({ store, ports }, taskId, messageId, targetId) {
+  store.update((current) => ({
+    ...current,
+    tasks: current.tasks.filter((entry) => entry.id !== taskId),
+    messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: targetId } : message)),
+  }));
+  ports.images.drop(taskId);
 }
 
 /** The conversation side of a task: the reply and brief for each message, the question before starting, the wait-before-start window, and the events it leaves in the conversation. */
@@ -135,27 +146,19 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     return Promise.all([ready?.projects ?? projectList(), ready?.known ?? (statuses ? statuses(recent) : new Map()), services]);
   }
 
-  /** A message the router answered without a task: its placeholder task goes, and the message points at `targetId`. */
-  function dropRouted(taskId, messageId, targetId) {
-    store.update((current) => ({
-      ...current,
-      tasks: current.tasks.filter((entry) => entry.id !== taskId),
-      messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: targetId } : message)),
-    }));
-    ports.images.drop(taskId);
-  }
-
   /** A reply that needs no new task: a chat answer, the assistant Chat's lookup, or a message passed to an open task. */
-  async function answered(route, { taskId, messageId, task, said, drafting, history, reply, config }) {
+  async function answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects }) {
     const text = task.request ?? task.prompt;
     if (route.intent === "assist" && assistant) {
-      dropRouted(taskId, messageId, null);
+      dropRouted({ store, ports }, taskId, messageId, null);
       await assistant.ask({
         messageId,
         text,
         permissionMode: task.permissionMode,
         spoken: said?.call ? config.callLanguage : null,
         conversation: conversationLines(history),
+        projects,
+        status: leadStatus(route.reply),
         rest: drafting?.rest ?? null,
       });
       return true;
@@ -163,7 +166,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     if (route.intent !== "chat" && route.intent !== "followup" && route.intent !== "assist") return false;
     settle(messageId);
     const target = route.intent === "followup" ? store.task(route.followUp) : null;
-    dropRouted(taskId, messageId, target?.id ?? null);
+    dropRouted({ store, ports }, taskId, messageId, target?.id ?? null);
     if (!target) {
       drafting?.rest(route.reply);
       reply({ role: "bot", text: route.reply });
@@ -212,7 +215,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         name: config.name,
         services,
       });
-      if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config })) return null;
+      if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects })) return null;
       settle(messageId);
       const brief = route.brief;
       const base = {

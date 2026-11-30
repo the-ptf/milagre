@@ -1,8 +1,79 @@
 const GAP_MS = 15 * 60_000;
 const DAY_MS = 86_400_000;
 
-/** What the working line cycles through while the Orchestrator reads a message. */
-export const WORKING_STEPS = Object.freeze(["Reading your message…", "Checking your Projects…", "Picking the Project and model…", "Writing the brief…"]);
+/** What the working line says before the Orchestrator reports what it is doing. */
+export const WORKING_FIRST = "Reading your message…";
+/** What the working line says while a task is being placed. */
+export const WORKING_PLACING = "Starting the task…";
+
+const trimmed = (text, max = 80) => {
+  const plain = String(text ?? "")
+    .replace(/`/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return plain.length > max ? `${plain.slice(0, max - 1).trimEnd()}…` : plain;
+};
+
+/** What the working line says: the waiting message's status, else a plain first line for a message or a task being placed. */
+export function workingStatus(pending, placing = false) {
+  return pending?.status ?? (pending || !placing ? WORKING_FIRST : WORKING_PLACING);
+}
+
+/** A router line such as "Checking your calendar." as a working line: "Checking your calendar…". */
+export function leadStatus(line) {
+  const text = trimmed(line).replace(/[.!…]+$/, "");
+  return text ? `${text}…` : null;
+}
+
+const SERVICE = (id) => id.replace(/_/g, " ").replace(/^\w/, (first) => first.toUpperCase());
+
+const DOING = {
+  check: "Checking",
+  count: "Counting",
+  fetch: "Fetching",
+  find: "Finding",
+  get: "Getting",
+  list: "Listing",
+  look: "Looking",
+  read: "Reading",
+  run: "Running",
+  search: "Searching",
+  show: "Showing",
+  view: "Viewing",
+};
+
+/** A command's own description ("Check the Electron version") as what is happening: "Checking the Electron version…". */
+function doing(description) {
+  const [first = "", ...rest] = trimmed(description, 70).split(" ");
+  const verb = DOING[first.toLowerCase()];
+  return `${verb ? [verb, ...rest].join(" ") : [first, ...rest].join(" ")}…`;
+}
+
+/** A step the Orchestrator's own Chat started, as what it is doing now: "Read foo.ts" is "Reading foo.ts…". */
+export function stepStatus(step) {
+  const title = trimmed(step?.title, 200);
+  if (step?.kind === "thinking") return "Thinking…";
+  if (step?.kind === "shell" && typeof step.description === "string" && step.description.trim()) return doing(step.description);
+  const used = /^Used (.+?) from (.+)$/.exec(title);
+  if (used) {
+    const [, tool, server] = used;
+    const connector = server === "milagre" && tool.includes("__") ? tool.slice(0, tool.indexOf("__")) : server === "milagre" ? null : server;
+    return connector ? `Using ${SERVICE(connector)}…` : "Checking Milagre…";
+  }
+  const rules = [
+    [/^Searched the web for (.+)$/, (query) => `Searching the web for ${query}`],
+    [/^Searched for (.+?)(?: in .+)?$/, (pattern) => `Searching for ${pattern}`],
+    [/^Found files matching/, () => "Looking for files"],
+    [/^Read (.+)$/, (file) => `Reading ${file}`],
+    [/^Fetched /, () => "Opening a page"],
+    [/^Ran /, () => "Running a command"],
+  ];
+  for (const [pattern, phrase] of rules) {
+    const match = pattern.exec(title);
+    if (match) return `${trimmed(phrase(match[1]), 70)}…`;
+  }
+  return title ? "Working on it…" : null;
+}
 
 function startOfDay(at) {
   const day = new Date(at);

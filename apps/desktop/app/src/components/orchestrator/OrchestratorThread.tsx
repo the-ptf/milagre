@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { newlyDone, pendingMessage, threadRows } from "@milagre/shared/orchestrator-thread";
+import { newlyDone, pendingMessage, threadRows, workingStatus } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
@@ -130,7 +130,7 @@ export function OrchestratorThread({
             ...cheersAfter(message.id),
           ];
         })}
-        {since !== null && <WorkingLine since={since} color={color} />}
+        {since !== null && <WorkingLine since={since} color={color} status={workingStatus(pending, Boolean(placing))} />}
       </div>
     </ScrollArea>
   );

@@ -125,6 +125,8 @@ export interface OrchestratorMessage {
   call?: string | null;
   /** While a call's message waits, the finished sentences of the reply being written. */
   replyDraft?: string | null;
+  /** While a message waits, what the Orchestrator is doing about it in a few words ("Searching the web for…"). */
+  status?: string | null;
   /** On Orchestrator replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
 }

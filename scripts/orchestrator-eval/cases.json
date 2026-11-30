@@ -341,6 +341,41 @@
         "intent": "task",
         "project": "/code/rd-food-web"
       }
+    },
+    {
+      "id": "assist-code",
+      "message": "whats missing for us to configure passkey on milagre?",
+      "expect": {
+        "intent": "assist"
+      }
+    },
+    {
+      "id": "assist-code-pt",
+      "message": "o que falta pra gente configurar passkey no milagre?",
+      "expect": {
+        "intent": "assist"
+      }
+    },
+    {
+      "id": "assist-how",
+      "message": "how does the phone relay authenticate a phone?",
+      "expect": {
+        "intent": "assist"
+      }
+    },
+    {
+      "id": "assist-slack",
+      "message": "anything new from Ana in Slack today?",
+      "expect": {
+        "intent": "assist"
+      }
+    },
+    {
+      "id": "assist-calendar",
+      "message": "what's on my calendar tomorrow?",
+      "expect": {
+        "intent": "assist"
+      }
     }
   ],
   "learnNotes": [
@@ -481,5 +516,6 @@
         "project": null
       }
     }
-  ]
+  ],
+  "services": ["Slack", "Google Calendar", "Linear", "Gmail"]
 }
