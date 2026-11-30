@@ -351,6 +351,13 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "Routing",
     description: "Sends your prompt, your kept notes and the Project hints to this model's provider, on your account",
   },
+  {
+    page: "orchestrator-settings",
+    title: "Assistant model",
+    group: "Routing",
+    description: "Answers what needs your Connectors, the web or files, in the Orchestrator's own Chat",
+    keywords: "connectors tools web own chat",
+  },
   { page: "orchestrator-settings", title: "When no Project fits", group: "Routing", keywords: "ask me best guess" },
   { page: "orchestrator-settings", title: "Account", group: "Routing", keywords: "least used today project's account limit" },
   { page: "orchestrator-settings", title: "Use other computers", group: "Computers", keywords: "load balancing room cpu memory" },

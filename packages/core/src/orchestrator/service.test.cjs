@@ -710,3 +710,33 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
     "the host starts the reply's voice",
   );
 });
+
+test("a question that needs a look elsewhere goes to the Orchestrator's own Chat, which answers it without a task", async (t) => {
+  const prompts = [];
+  const call = async (request) => {
+    prompts.push(request.prompt);
+    return JSON.stringify({ intent: "assist", reply: "Checking your calendar." });
+  };
+  const sent = [];
+  const { orchestrator, store, calls } = setup(t, {
+    extraPorts: {
+      routerCall: () => call,
+      chatsHome: async () => "/home/chats",
+      chatExists: async () => false,
+      serviceNames: async () => ["Google Calendar", "Slack"],
+      send: async (request) => sent.push(request),
+      replyAfter: async () => "Two meetings, the first at 10.",
+    },
+  });
+  const task = await orchestrator.send("what's on my calendar today?", { call: "call-1", permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  assert.match(prompts[0], /Services your assistant Chat can use: Google Calendar, Slack\./);
+  assert.equal(store.task(task.id), null, "no task is started");
+  assert.equal(calls.emptyChats[0].projectPath, "/home/chats");
+  assert.equal(sent[0].clientMessageId, store.read().messages.find((message) => message.role === "user").id);
+  const said = store.read().messages.find((message) => message.role === "user");
+  assert.equal(said.pending, true);
+  orchestrator.observe("/home/chats#7", { type: "turn-completed" });
+  await until(() => store.read().messages.some((message) => message.answers === said.id));
+  assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "Two meetings, the first at 10.");
+});

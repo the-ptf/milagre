@@ -504,6 +504,7 @@ export type MilagreBridge = {
   speakLine: (text: string, options?: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number }) => Promise<{ audio: string; sampleRate: number }>;
   cancelSpeech: () => Promise<void>;
   warmOrchestratorCall: (options: { voices: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number } }) => Promise<void>;
+  openOrchestratorAssistant: () => Promise<{ projectPath: string; sessionId: number }>;
   pickOrchestratorProject: (taskId: string, projectPath: string) => Promise<OrchestratorTask | null>;
   showOrchestratorTaskInSidebar: (taskId: string, shown: boolean) => Promise<OrchestratorTask | null>;
   undoOrchestratorTask: (taskId: string) => Promise<null>;

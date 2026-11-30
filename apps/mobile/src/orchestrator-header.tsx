@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Alert, Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { MoreHorizontalIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
 import { mix } from "@milagre/shared/themes";
@@ -10,14 +10,17 @@ import { useTheme } from "./theme";
 import { Icon } from "./icons";
 import { HeaderButton, PullDown, pressStyle, type MenuSection } from "./ui";
 
-const MENU = [
-  { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
-  { id: "settings", title: "Settings", systemImage: "gearshape" },
-  { id: "board", title: "Board", systemImage: "rectangle.split.3x1" },
-] as const;
+const menu = (name: string) =>
+  [
+    { id: "assistant", title: `Open ${name}'s Chat`, systemImage: "bubble.left.and.text.bubble.right" },
+    { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
+    { id: "settings", title: "Settings", systemImage: "gearshape" },
+    { id: "board", title: "Board", systemImage: "rectangle.split.3x1" },
+  ] as const;
 
-function choose(id: string) {
-  if (id === "profile") router.push("/orchestrator-profile");
+function choose(id: string, onAssistant: () => Promise<void>) {
+  if (id === "assistant") void onAssistant().catch((error: Error) => Alert.alert("Couldn't open the Chat", error.message));
+  else if (id === "profile") router.push("/orchestrator-profile");
   else if (id === "settings") router.push("/orchestrator-settings");
   else if (id === "board") router.push("/orchestrator-board");
 }
@@ -103,15 +106,15 @@ function Capsule({ name, color, needs }: { name: string; color: string; needs: n
 
 const sideLabel = (open: boolean) => (open ? "Hide the side panel" : "Show the side panel");
 
-function MoreMenu({ board, side }: { board: boolean; side: boolean | null }) {
-  const items = MENU.filter((item) => board || item.id !== "board");
+function MoreMenu({ name, board, side, onAssistant }: { name: string; board: boolean; side: boolean | null; onAssistant: () => Promise<void> }) {
+  const items = menu(name).filter((item) => board || item.id !== "board");
   if (Platform.OS === "ios")
     return (
       <Stack.Toolbar placement="right">
         {side !== null ? <Stack.Toolbar.Button icon="sidebar.right" accessibilityLabel={sideLabel(side)} selected={side} onPress={toggleSide} /> : null}
         <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="More">
           {items.map((item) => (
-            <Stack.Toolbar.MenuAction key={item.id} icon={item.systemImage} onPress={() => choose(item.id)}>
+            <Stack.Toolbar.MenuAction key={item.id} icon={item.systemImage} onPress={() => choose(item.id, onAssistant)}>
               {item.title}
             </Stack.Toolbar.MenuAction>
           ))}
@@ -127,7 +130,7 @@ function MoreMenu({ board, side }: { board: boolean; side: boolean | null }) {
         </Stack.Toolbar.View>
       ) : null}
       <Stack.Toolbar.View>
-        <PullDown label="More" sections={sections} onSelect={choose}>
+        <PullDown label="More" sections={sections} onSelect={(id) => choose(id, onAssistant)}>
           <View style={{ width: 36, height: 36, alignItems: "center", justifyContent: "center" }}>
             <Icon icon={MoreHorizontalIcon} tone="ink" size={20} />
           </View>
@@ -149,6 +152,7 @@ export function OrchestratorHeader({
   board,
   side = null,
   shown = true,
+  onAssistant,
 }: {
   name: string;
   color: string;
@@ -157,12 +161,14 @@ export function OrchestratorHeader({
   /** Whether the iPad's side panel is open; null where it doesn't fit. */
   side?: boolean | null;
   shown?: boolean;
+  /** Opens the Orchestrator's own Chat. */
+  onAssistant: () => Promise<void>;
 }) {
   const options = useMemo(() => capsuleOptions(name, color, needs, shown), [name, color, needs, shown]);
   return (
     <>
       <Stack.Screen options={options} />
-      {shown ? <MoreMenu board={board} side={side} /> : null}
+      {shown ? <MoreMenu name={name} board={board} side={side} onAssistant={onAssistant} /> : null}
     </>
   );
 }

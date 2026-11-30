@@ -30,6 +30,7 @@ import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TimeLine, useTi
 import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { sentId } from "./orchestrator-waiting-sheet";
+import { openAssistantChat } from "./orchestrator-actions";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { Chip, EmptyState, ErrorNotice, GlassIconButton, useStyles } from "./ui";
@@ -366,6 +367,7 @@ function Conversation({
 
 export function OrchestratorView() {
   const styles = useStyles();
+  const session = useSession();
   const home = useOrchestratorClient();
   const { snapshot, error, unavailable, noConversation, loading, store } = useOrchestrator(home.client);
   const { items } = useOrchestratorBoard(snapshot?.tasks ?? NO_TASKS, home.hostId);
@@ -385,6 +387,7 @@ export function OrchestratorView() {
         board={!!settings && !settings.boardHidden}
         side={paneWidth !== null && settings?.enabled ? sideShown : null}
         shown={!touring}
+        onAssistant={() => openAssistantChat(home, session)}
       />
       {unavailable ? (
         <EmptyState title="Update Milagre on your computer">{"This computer's Milagre doesn't have the Orchestrator yet."}</EmptyState>

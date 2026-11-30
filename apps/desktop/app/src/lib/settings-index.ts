@@ -709,6 +709,7 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "experimental", title: "Open from anywhere", group: "Orchestrator", keywords: "shortcut quick box" },
   { page: "experimental", title: "Routing", group: "Orchestrator", keywords: "route project" },
   { page: "experimental", title: "Router model", group: "Orchestrator", keywords: "route model" },
+  { page: "experimental", title: "Assistant model", group: "Orchestrator", keywords: "connectors tools web own chat model" },
   { page: "experimental", title: "When no Project fits", group: "Orchestrator", keywords: "ask best guess" },
   { page: "experimental", title: "Use other computers", group: "Orchestrator", keywords: "load balancing computers prefer" },
   { page: "experimental", title: "Autopilot", group: "Orchestrator", keywords: "answer approvals questions" },

@@ -6,10 +6,11 @@ const {
   normalizeOrchestratorTasks,
   normalizeOrchestratorMemory,
   normalizeOrchestratorMessages,
+  normalizeOrchestratorAssistant,
 } = require("@milagre/shared/orchestrator");
 
 function fresh() {
-  return { settings: normalizeOrchestratorSettings(null), tasks: [], memory: normalizeOrchestratorMemory(null), messages: [] };
+  return { settings: normalizeOrchestratorSettings(null), tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null };
 }
 
 function createOrchestratorStore({ file, emit = () => {} }) {
@@ -23,6 +24,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
         tasks: normalizeOrchestratorTasks(raw?.tasks),
         memory: normalizeOrchestratorMemory(raw?.memory),
         messages: normalizeOrchestratorMessages(raw?.messages),
+        assistant: normalizeOrchestratorAssistant(raw?.assistant),
       };
     } catch {
       cache = fresh();
@@ -35,6 +37,7 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       tasks: normalizeOrchestratorTasks(next.tasks),
       memory: normalizeOrchestratorMemory(next.memory),
       messages: normalizeOrchestratorMessages(next.messages),
+      assistant: normalizeOrchestratorAssistant(next.assistant),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const temp = `${file}.${randomUUID()}.tmp`;

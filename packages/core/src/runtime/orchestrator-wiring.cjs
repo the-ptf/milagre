@@ -12,6 +12,7 @@ const { createTaskImages } = require("../orchestrator/images.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
+const { replyAfter } = require("../linked-tools.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
 const { LEARN_SCHEMA } = require("../orchestrator/memory-learn.cjs");
@@ -95,7 +96,7 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests },
+  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages },
   { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
 ) {
   let memorySync = null;
@@ -116,6 +117,7 @@ function registerOrchestrator(
   commands.handle("voice:synthesize", async (_event, text, options) => toWire(await voice.synthesize(text, options ?? {})));
   commands.handle("voice:cancel", () => voice.cancel());
   commands.handle("orchestrator:call:warm", (_event, options) => orchestrator.warmCall(options ?? {}));
+  commands.handle("orchestrator:assistant:open", () => orchestrator.openAssistant());
   const images = createTaskImages({ dir: path.join(dataDir, "orchestrator-images") });
   const messageImages = createTaskImages({ dir: path.join(dataDir, "orchestrator-message-images") });
   const orchestrator = createOrchestrator({
@@ -164,6 +166,20 @@ function registerOrchestrator(
         await markTaskChat(updateProject, projectPath, sessionId, { column: column === "done" ? undefined : column });
       },
       routerCall: (router) => routerCall(router),
+      chatsHome: async () => (await commands.get("chats:ensure")({})).path,
+      chatExists: async ({ projectPath, sessionId }) => {
+        const session = (await states.get(projectPath).catch(() => null))?.sessions?.[sessionId];
+        return Boolean(session && !session.archived);
+      },
+      replyAfter: async ({ projectPath, sessionId }, messageId) => replyAfter(await linkedMessages(projectPath, [sessionId]), sessionId, messageId),
+      serviceNames: async () =>
+        (
+          (await commands
+            .get("connectors:list")({})
+            .catch(() => null)) ?? []
+        )
+          .map((connector) => connector.name)
+          .filter(Boolean),
       speakAhead: (lines, voices) => voice.ahead(lines, voices),
       memoryCall: (router) => routerCall(router, MEMORY_SCHEMA),
       learnCall: (router) => routerCall(router, LEARN_SCHEMA),

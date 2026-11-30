@@ -26,7 +26,7 @@ function replyPrompt(replyTo, text) {
 }
 
 /** The conversation side of a task: the reply and brief for each message, the question before starting, the wait-before-start window, and the events it leaves in the conversation. */
-function createTaskFlow({ store, ports, settings, now, starting, projectList, start, placeElsewhere, messageTask, statuses }) {
+function createTaskFlow({ store, ports, settings, now, starting, projectList, start, placeElsewhere, messageTask, statuses, assistant = null }) {
   const timers = new Map();
   function say(message) {
     return store.addMessage({ at: now(), ...message });
@@ -131,7 +131,54 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     const recent = others.slice(-ROUTED_TASKS);
     const ready = warm && now() - warm.at < WARM_MS && warm.ids === recent.map((task) => task.id).join() ? warm : null;
     warm = null;
-    return Promise.all([ready?.projects ?? projectList(), ready?.known ?? (statuses ? statuses(recent) : new Map())]);
+    const services = assistant && ports.serviceNames ? ports.serviceNames().catch(() => []) : [];
+    return Promise.all([ready?.projects ?? projectList(), ready?.known ?? (statuses ? statuses(recent) : new Map()), services]);
+  }
+
+  /** A message the router answered without a task: its placeholder task goes, and the message points at `targetId`. */
+  function dropRouted(taskId, messageId, targetId) {
+    store.update((current) => ({
+      ...current,
+      tasks: current.tasks.filter((entry) => entry.id !== taskId),
+      messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: targetId } : message)),
+    }));
+    ports.images.drop(taskId);
+  }
+
+  /** A reply that needs no new task: a chat answer, the assistant Chat's lookup, or a message passed to an open task. */
+  async function answered(route, { taskId, messageId, task, said, drafting, history, reply, config }) {
+    const text = task.request ?? task.prompt;
+    if (route.intent === "assist" && assistant) {
+      dropRouted(taskId, messageId, null);
+      await assistant.ask({
+        messageId,
+        text,
+        permissionMode: task.permissionMode,
+        spoken: said?.call ? config.callLanguage : null,
+        conversation: conversationLines(history),
+        rest: drafting?.rest ?? null,
+      });
+      return true;
+    }
+    if (route.intent !== "chat" && route.intent !== "followup" && route.intent !== "assist") return false;
+    settle(messageId);
+    const target = route.intent === "followup" ? store.task(route.followUp) : null;
+    dropRouted(taskId, messageId, target?.id ?? null);
+    if (!target) {
+      drafting?.rest(route.reply);
+      reply({ role: "bot", text: route.reply });
+    } else if (target.state !== "started") await actions.replyToTask(target, text, null, true, messageId);
+    else
+      await messageTask(target.id, text).then(
+        () => reply({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
+        (error) =>
+          reply({
+            role: "bot",
+            taskId: target.id,
+            text: `I couldn't pass that to ${target.title} (${error?.message ?? error}). Open its Chat to reply there.`,
+          }),
+      );
+    return true;
   }
 
   async function routeAndStart(taskId, messageId = null) {
@@ -142,7 +189,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     try {
       const config = settings();
       const others = store.read().tasks.filter((entry) => entry.id !== taskId);
-      const [projects, known] = await routingContext(others);
+      const [projects, known, services] = await routingContext(others);
       const notes = store
         .read()
         .memory.notes.filter((note) => note.enabled)
@@ -163,32 +210,10 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         photos: task.images ?? 0,
         images: task.images ? (ports.images.load(taskId) ?? []) : [],
         name: config.name,
+        services,
       });
+      if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config })) return null;
       settle(messageId);
-      if (route.intent === "chat" || route.intent === "followup") {
-        const target = route.intent === "followup" ? store.task(route.followUp) : null;
-        store.update((current) => ({
-          ...current,
-          tasks: current.tasks.filter((entry) => entry.id !== taskId),
-          messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: target?.id ?? null } : message)),
-        }));
-        ports.images.drop(taskId);
-        if (!target) {
-          drafting?.rest(route.reply);
-          reply({ role: "bot", text: route.reply });
-        } else if (target.state !== "started") await actions.replyToTask(target, task.request ?? task.prompt, null, true, messageId);
-        else
-          await messageTask(target.id, task.request ?? task.prompt).then(
-            () => reply({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
-            (error) =>
-              reply({
-                role: "bot",
-                taskId: target.id,
-                text: `I couldn't pass that to ${target.title} (${error?.message ?? error}). Open its Chat to reply there.`,
-              }),
-          );
-        return null;
-      }
       const brief = route.brief;
       const base = {
         title: route.title,

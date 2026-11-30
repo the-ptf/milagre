@@ -107,6 +107,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   useOtherComputers: true,
   computerPreferences: Object.freeze({}),
   router: Object.freeze({ provider: "claude", model: "claude-haiku-4-5" }),
+  assistant: Object.freeze({ provider: "claude", model: "claude-sonnet-5-5" }),
   whenUnsure: "ask",
   account: "least-used",
   roles: DEFAULT_ROLES,
@@ -173,10 +174,11 @@ export function normalizeOrchestratorSettings(raw) {
   if (isObject(value.projects))
     for (const [projectPath, entry] of Object.entries(value.projects))
       if (isObject(entry)) projects[projectPath] = { included: entry.included !== false, hints: text(entry.hints, HINTS_MAX) };
-  const router =
-    isObject(value.router) && PROVIDER_IDS.has(currentProvider(value.router.provider)) && text(value.router.model, 120)
-      ? { provider: currentProvider(value.router.provider), model: currentModelId(text(value.router.model, 120)) }
-      : { ...ORCHESTRATOR_DEFAULTS.router };
+  const modelChoice = (raw, fallback) =>
+    isObject(raw) && PROVIDER_IDS.has(currentProvider(raw.provider)) && text(raw.model, 120)
+      ? { provider: currentProvider(raw.provider), model: currentModelId(text(raw.model, 120)) }
+      : { ...fallback };
+  const router = modelChoice(value.router, ORCHESTRATOR_DEFAULTS.router);
   return {
     enabled: value.enabled === true,
     autopilot: oneOf(value.autopilot, AUTOPILOT_MODES, ORCHESTRATOR_DEFAULTS.autopilot),
@@ -184,6 +186,7 @@ export function normalizeOrchestratorSettings(raw) {
     useOtherComputers: value.useOtherComputers !== false,
     computerPreferences: preferences,
     router,
+    assistant: modelChoice(value.assistant, ORCHESTRATOR_DEFAULTS.assistant),
     whenUnsure: oneOf(value.whenUnsure, ["ask", "guess"], ORCHESTRATOR_DEFAULTS.whenUnsure),
     account: oneOf(value.account, ["least-used", "project"], ORCHESTRATOR_DEFAULTS.account),
     roles: normalizeRoles(value.roles),
@@ -652,4 +655,12 @@ export function pickComputer({ candidates, preferences }) {
     if (!best || score > best.score) best = { ...candidate, score };
   }
   return best;
+}
+
+export const ASSISTANT_TASK_ID = "orchestrator-assistant";
+
+/** Where the Orchestrator's own Chat lives (a hidden Chat in the No project home), or null before its first question. */
+export function normalizeOrchestratorAssistant(raw) {
+  if (!isObject(raw) || typeof raw.projectPath !== "string" || !raw.projectPath || !Number.isInteger(raw.sessionId)) return null;
+  return { projectPath: raw.projectPath, sessionId: raw.sessionId };
 }
