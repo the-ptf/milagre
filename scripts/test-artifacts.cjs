@@ -1539,8 +1539,9 @@ async function browserChecks() {
         });
       await delay(250);
     }
-    await waitFor(`!!${railBox} && ${dock}.querySelector("[data-slot=artifact-rail-card]").getBoundingClientRect().top > 0`);
-    const cardAt = await evaluate(`${dock}.querySelector("[data-slot=artifact-rail-card]").getBoundingClientRect().top`);
+    const railCard = `${dock}.querySelector("[data-slot=artifact-rail-card]")`;
+    await waitFor(`!!${railBox} && Math.abs(${railCard}.getBoundingClientRect().top - ${heading.y - 8}) < 4`).catch(() => {});
+    const cardAt = await evaluate(`${railCard}.getBoundingClientRect().top`);
     assert.ok(Math.abs(cardAt - (heading.y - 8)) < 4, `the card sits level with the pin: ${JSON.stringify({ cardAt, heading })}`);
     await evaluate(`(() => {
       const input = ${railBox};

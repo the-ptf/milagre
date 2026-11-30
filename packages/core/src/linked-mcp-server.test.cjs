@@ -47,6 +47,7 @@ test("the live MCP endpoint lists Designs tools and never exposes the HTML artif
     "design_export",
     "design_delete",
     "artifact_comments",
+    "artifact_reply_comment",
     "artifact_resolve_comment",
   ]);
   const document = {
