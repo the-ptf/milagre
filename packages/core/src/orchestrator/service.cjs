@@ -72,6 +72,19 @@ async function readMemoryInto({ store, ports, settings, now }) {
   }));
 }
 
+/** A task on another computer is rerouted there; one that moves Project ends there first and starts here. */
+async function rerouteRemote({ store, ports, placement }, task, change) {
+  if (change) {
+    await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:reroute", [task.remoteTaskId, change.role ? { role: change.role } : {}]);
+    store.updateTask(task.id, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null, ...(change.role ? { role: change.role } : {}) }));
+    void placement.follow(task.id, task.remoteComputerId, task.remoteTaskId, task.reason?.computer ?? null);
+    return store.task(task.id);
+  }
+  await ports.remote.invoke(task.remoteComputerId, "orchestrator:task:undo", [task.remoteTaskId]);
+  store.updateTask(task.id, () => ({ computer: null, remoteComputerId: null, remoteTaskId: null }));
+  return null;
+}
+
 /** What the owner does to a task by hand: show it in the sidebar, move it on the board, delete, undo or dismiss it. */
 function taskActions({ store, ports, chatKeyOf, dropChat, forget }) {
   const drop = (taskId) => {
@@ -345,9 +358,11 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     async reroute(taskId, change = {}) {
       const task = store.task(taskId);
       if (!task) return null;
-      await dropChat(task);
+      const projectChange = Boolean(change.projectPath && change.projectPath !== task.projectPath);
+      const there = task.remoteTaskId ? await rerouteRemote({ store, ports, placement }, task, projectChange ? null : change) : await dropChat(task);
       limitWatch.forget(taskId);
-      learn(change.projectPath && change.projectPath !== task.projectPath ? "project" : "role");
+      learn(projectChange ? "project" : "role");
+      if (there) return there;
       store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));
       if (!change.projectPath && !change.role) {
         void routeAndStart(taskId);

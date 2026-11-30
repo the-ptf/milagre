@@ -643,3 +643,84 @@ test("a follow-up the router sends to a task that hasn't started joins its promp
   assert.match(store.task(first.id).prompt, /use 2 spaces$/);
   assert.equal(store.read().messages.filter((message) => message.text === "use 2 spaces").length, 1, "the owner's message shows once");
 });
+
+function pairedComputers(t, { offline = false } = {}) {
+  const remoteStarts = [];
+  const remoteRunning = new Set();
+  const studio = setup(t, {
+    extraPorts: {
+      projects: async () => [{ path: "/p/happiergym", name: "happiergym" }],
+      capacity: async () => ({ cpu: 0.1, memoryFree: 0.8, agents: 0 }),
+      send: async (request) => {
+        remoteStarts.push(request);
+        remoteRunning.add(`${request.projectPath}#${request.sessionId}`);
+      },
+      stop: async (key) => {
+        remoteRunning.delete(key);
+      },
+    },
+  });
+  const state = { offline };
+  const remote = {
+    enabled: () => true,
+    list: () => [{ id: "studio-id", name: "Studio" }],
+    invoke: async (_id, method, args) => {
+      if (state.offline && method !== "orchestrator:capacity" && method !== "orchestrator:start-here" && method !== "orchestrator:read")
+        throw new Error("Studio is offline");
+      if (method === "orchestrator:capacity") return studio.orchestrator.capacity();
+      if (method === "orchestrator:read") return studio.orchestrator.snapshot();
+      if (method === "orchestrator:start-here") return studio.orchestrator.startHere(args[0]);
+      if (method === "orchestrator:task:reroute") return studio.orchestrator.reroute(args[0], args[1]);
+      if (method === "orchestrator:task:undo") return studio.orchestrator.undo(args[0]);
+      throw new Error(`Unexpected method ${method}`);
+    },
+  };
+  const mac = setup(t, { remote, reply: { project: "/p/happiergym", role: "build", title: "Fix timer", confidence: 0.9 } });
+  return { studio, mac, remoteStarts, remoteRunning, state };
+}
+
+test("changing a remote task's role reroutes it on its computer and leaves one agent working", async (t) => {
+  const { studio, mac, remoteStarts, remoteRunning } = pairedComputers(t);
+  const task = await mac.orchestrator.send("fix the timer");
+  await until(() => mac.store.task(task.id)?.remoteTaskId && mac.store.task(task.id)?.state === "started");
+  const original = mac.store.task(task.id);
+  assert.equal(remoteRunning.size, 1);
+  await mac.orchestrator.reroute(task.id, { role: "security" });
+  await until(() => remoteStarts.length === 2);
+  await until(() => mac.store.task(task.id).state === "started" && mac.store.task(task.id).sessionId !== original.sessionId);
+  assert.equal(remoteRunning.size + mac.calls.sent.length, 1, "changing a task's role must leave only one agent working on it");
+  assert.deepEqual(mac.calls.stopped, [], "the sender doesn't stop a Chat that isn't its own");
+  const after = mac.store.task(task.id);
+  assert.equal(after.remoteTaskId, original.remoteTaskId);
+  assert.equal(after.computer, "Studio");
+  assert.equal(after.role, "security");
+  assert.equal(studio.store.task(original.remoteTaskId).role, "security");
+});
+
+test("moving a remote task to another Project ends it on its computer before starting here", async (t) => {
+  const { mac, remoteRunning, studio } = pairedComputers(t);
+  const task = await mac.orchestrator.send("fix the timer");
+  await until(() => mac.store.task(task.id)?.remoteTaskId && mac.store.task(task.id)?.state === "started");
+  const original = mac.store.task(task.id);
+  await mac.orchestrator.reroute(task.id, { projectPath: "/p/rdfood" });
+  await until(() => mac.calls.sent.length === 1);
+  assert.equal(remoteRunning.size, 0, "the remote agent stopped");
+  assert.ok(!studio.store.task(original.remoteTaskId), "the remote task is gone");
+  const after = mac.store.task(task.id);
+  assert.equal(after.remoteTaskId ?? null, null);
+  assert.equal(after.remoteComputerId ?? null, null);
+  assert.equal(after.projectPath, "/p/rdfood");
+});
+
+test("a reroute that can't reach the task's computer starts nothing and keeps the task", async (t) => {
+  const { mac, remoteRunning, state } = pairedComputers(t);
+  const task = await mac.orchestrator.send("fix the timer");
+  await until(() => mac.store.task(task.id)?.remoteTaskId && mac.store.task(task.id)?.state === "started");
+  const original = mac.store.task(task.id);
+  state.offline = true;
+  await assert.rejects(() => mac.orchestrator.reroute(task.id, { role: "security" }), /offline/);
+  await assert.rejects(() => mac.orchestrator.reroute(task.id, { projectPath: "/p/rdfood" }), /offline/);
+  assert.equal(mac.calls.sent.length, 0);
+  assert.equal(remoteRunning.size, 1);
+  assert.deepEqual(mac.store.task(task.id), original);
+});

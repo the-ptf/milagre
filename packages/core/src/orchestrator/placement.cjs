@@ -121,7 +121,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     );
   }
 
-  return { placeElsewhere, capacity, startHere, computers };
+  return { placeElsewhere, follow, capacity, startHere, computers };
 }
 
 module.exports = { createPlacement };
