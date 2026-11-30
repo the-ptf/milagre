@@ -14,6 +14,7 @@ import { useReducedMotion } from "./motion";
 import { projectName, type BoardItem } from "./orchestrator-board";
 import { ReplyQuote } from "./orchestrator-reply";
 import { TaskMark, type Projects } from "./orchestrator-cards";
+import { PullRequestAction } from "./orchestrator-reply-cards";
 import { ProjectIcon } from "./project-icon";
 import { ShimmerText } from "./running-logo";
 import { useTheme } from "./theme";
@@ -256,6 +257,7 @@ export function TaskRow({
           {task.projectPath ? `${project} · ${detail}` : detail}
         </Text>
       </View>
+      {inList && item.mergeTarget ? <PullRequestAction item={item} /> : null}
       <TaskMark item={item} />
     </Pressable>
   );

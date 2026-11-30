@@ -135,3 +135,30 @@ test("while the hidden Chat works, the waiting message says what it is doing", a
   await settled();
   assert.equal(status(), null, "the status goes with the wait");
 });
+
+test("only the assistant Chat gets the show tool, and what it shows lands under the answer with the answer's sources", async (t) => {
+  const { store, assistant, said, replies } = setup(t, { answer: "Two issues are open. [Linear](https://linear.app/x/issue/ENG-1)" });
+  await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "auto" });
+  assert.deepEqual(assistant.tools(`${HOME}#8`), []);
+  const [tool] = assistant.tools(`${HOME}#7`);
+  assert.equal(tool.name, "orchestrator_show");
+  assert.match(
+    await tool.run({
+      items: [
+        { kind: "issue", title: "ENG-1 Passkey", status: "In Progress", url: "https://linear.app/x/issue/ENG-1" },
+        { kind: "issue", title: "ENG-2" },
+      ],
+    }),
+    /under your answer/,
+  );
+  replies.set(said.id, "");
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  const reply = store.read().messages.find((message) => message.answers === said.id);
+  assert.equal(reply.text, "Two issues are open. Linear");
+  assert.deepEqual(reply.cards, [
+    { kind: "issue", title: "ENG-1 Passkey", status: "In Progress", url: "https://linear.app/x/issue/ENG-1" },
+    { kind: "issue", title: "ENG-2" },
+  ]);
+  assert.deepEqual(reply.sources, [{ title: "Linear", url: "https://linear.app/x/issue/ENG-1" }]);
+});

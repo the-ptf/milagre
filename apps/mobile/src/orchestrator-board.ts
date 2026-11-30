@@ -12,7 +12,7 @@ import {
 } from "@milagre/shared/orchestrator";
 import { chatActivity } from "@milagre/shared/chat-activity";
 import { startCountdown } from "@milagre/shared/orchestrator-thread";
-import type { BoardPullRequestMark } from "@milagre/shared/pr-blockers";
+import type { BoardMergeTarget, BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { DONE_DEFAULTS, doneCountdown } from "@milagre/shared/done";
 import type { AgentRun } from "@milagre/shared/agent-runs";
 import type { AgentModels, AgentSession, ChatMessage, ModelProvider, QuestionRequest } from "@milagre/shared/model";
@@ -46,6 +46,8 @@ export type BoardItem = {
   doneAt: number | null;
   /** False while the task Chat's pull requests haven't been read yet, so `pullRequest` and `column` are guesses. */
   pullRequestKnown: boolean;
+  /** Its open PR and the computer it is on, to merge or open from the Orchestrator's thread. */
+  mergeTarget: (BoardMergeTarget & { hostId: string }) | null;
 };
 
 const NEEDS_YOU = new Set<ChatMark>(["question", "waiting", "interrupted", "failed"]);
@@ -56,7 +58,7 @@ function doneItemCountdown(column: BoardColumn, chat: AgentSession, retentionHou
 
 const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot ? null : pendingAsk(run));
 
-type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "doneAt" | "pullRequestKnown">;
+type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "doneAt" | "pullRequestKnown" | "mergeTarget">;
 
 /** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
 function beforeChat(task: OrchestratorTask, base: Base, now: number): BoardItem | null {
@@ -79,8 +81,9 @@ export function boardItem(
   retentionHours: number = DONE_DEFAULTS.retentionHours,
   pullRequestMark: BoardPullRequestMark | null = null,
   pullRequestKnown = true,
+  mergeTarget: BoardItem["mergeTarget"] = null,
 ): BoardItem {
-  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, doneAt: null, pullRequestKnown };
+  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, doneAt: null, pullRequestKnown, mergeTarget };
   const early = beforeChat(task, base, now);
   if (early) return early;
   if (!chat && task.remoteComputerId)

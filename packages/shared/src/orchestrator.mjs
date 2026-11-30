@@ -1,3 +1,4 @@
+import { normalizeReplyCards, normalizeReplySources } from "./orchestrator-cards.mjs";
 import { doneDueAt } from "./done.mjs";
 import { limitHeadline } from "./usage-limit.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
@@ -314,6 +315,8 @@ export function normalizeOrchestratorMessage(raw) {
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,
     taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
+    cards: normalizeReplyCards(raw.cards),
+    sources: normalizeReplySources(raw.sources),
   };
 }
 

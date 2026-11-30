@@ -256,6 +256,10 @@
       "types": "./src/orchestrator-thread.d.mts",
       "default": "./src/orchestrator-thread.mjs"
     },
+    "./orchestrator-cards": {
+      "types": "./src/orchestrator-cards.d.mts",
+      "default": "./src/orchestrator-cards.mjs"
+    },
     "./done": {
       "types": "./src/done.d.mts",
       "default": "./src/done.mjs"

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { chatPullRequests, ownsWorktree } from "@milagre/shared/chats";
 import { pullRequestState, type OrchestratorTask } from "@milagre/shared/orchestrator";
-import { boardPullRequestMark } from "@milagre/shared/pr-blockers";
+import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget } from "@milagre/shared/pr-blockers";
 import { allComputers, useComputerViews } from "./all-computers";
 import { retentionOf, useDoneRetention } from "./done-retention";
 import { taskHost } from "./orchestrator-actions";
@@ -38,6 +38,8 @@ function useNow(every: number) {
 
 /** The Orchestrator's tasks joined to their Chats, runs and PRs, as board cards. `homeHostId` is the computer the
  * Orchestrator runs on, which may not be the open Chat's. */
+const mergeTargetOn = (hostId: string | null | undefined, target: BoardMergeTarget | null) => (hostId && target ? { ...target, hostId } : null);
+
 export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHostId: string | null) {
   const session = useSession();
   const snapshot = useListSnapshot();
@@ -102,6 +104,7 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
           entry.at ? retentionOf(doneHours, entry.at) : undefined,
           boardPullRequestMark(prs),
           !entry.prRefs.length || Boolean(found),
+          mergeTargetOn(entry.at, boardMergeTarget(prs, entry.prPath ?? undefined)),
         );
       }),
     [joined, status, now, doneHours],

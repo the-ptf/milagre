@@ -106,6 +106,20 @@ export function boardPullRequestMark(prs: PullRequest[]): BoardPullRequestMark |
   return { icon: "open", tone: "green", label: `${name} open` };
 }
 
+/** A task's PR as the Orchestrator's rows act on it: its first in row order, and whether it can merge now. */
+export type BoardMergeTarget = { cwd: string; number: number; url: string; ready: boolean };
+
+/** Open, not a draft, GitHub says it can merge, and nothing blocking it. */
+export function pullRequestReady(pr: PullRequest): boolean {
+  return pr.state === "OPEN" && !pr.isDraft && pr.readyToMerge && !pullRequestBlockers(pr).length;
+}
+
+export function boardMergeTarget(prs: PullRequest[], cwd: string | undefined): BoardMergeTarget | null {
+  const pr = rowPullRequests(prs)[0];
+  if (!pr || !cwd || pr.state !== "OPEN") return null;
+  return { cwd, number: pr.number, url: pr.url, ready: pullRequestReady(pr) };
+}
+
 /** Blocked PRs first, then other open PRs, then merged ones, then closed ones; retain creation order within each group. */
 export function rowPullRequests(prs: PullRequest[]): PullRequest[] {
   const rank = (pr: PullRequest) => (pr.state === "CLOSED" ? 3 : pr.state === "MERGED" ? 2 : pullRequestBlockers(pr).length ? 0 : 1);

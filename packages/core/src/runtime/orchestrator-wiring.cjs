@@ -287,7 +287,7 @@ function registerOrchestrator(
       orchestrator.observe(chatId, event);
       taskTools.observe(chatId, event);
     },
-    tools: (chatId) => taskTools.definitions(chatId),
+    tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };

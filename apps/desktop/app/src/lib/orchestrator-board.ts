@@ -18,7 +18,7 @@ import {
 } from "@milagre/shared/orchestrator";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { startCountdown } from "@milagre/shared/orchestrator-thread";
-import { boardPullRequestMark, type BoardPullRequestMark } from "@milagre/shared/pr-blockers";
+import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget, type BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { pendingAsk, subchatState, type PendingAsk, type SubchatKind } from "@milagre/shared/subchat-states";
 import type { AgentSession, PullRequestSnapshot, QuestionRequest } from "../model";
 
@@ -39,6 +39,8 @@ export type TaskCard = {
   pullRequestMark: BoardPullRequestMark | null;
   /** False while the Chat's pull requests haven't been read yet: `pullRequest` then guesses "open". */
   pullRequestKnown: boolean;
+  /** Its open PR, to merge or open from the Orchestrator's thread. */
+  mergeTarget: BoardMergeTarget | null;
   detail: string;
   ask: TaskAsk | null;
   inSidebar: boolean;
@@ -76,6 +78,7 @@ function pending(task: OrchestratorTask, kind: TaskCardKind, column: BoardColumn
     pullRequest: null,
     pullRequestMark: null,
     pullRequestKnown: true,
+    mergeTarget: null,
     detail,
     ask: null,
     inSidebar: false,
@@ -89,7 +92,7 @@ function taskPullRequest(
   session: AgentSession | undefined,
   states: SessionStates,
   snapshots: Snapshots,
-): { pullRequest: BoardPullRequest; pullRequestMark: BoardPullRequestMark | null; pullRequestKnown: boolean } {
+): { pullRequest: BoardPullRequest; pullRequestMark: BoardPullRequestMark | null; pullRequestKnown: boolean; mergeTarget: BoardMergeTarget | null } {
   const refs = session?.summary?.pullRequests ?? [];
   const scope = taskScope(task);
   const path = session && scope ? states[scope]?.worktrees?.[String(session.worktree_id)]?.path : undefined;
@@ -100,6 +103,7 @@ function taskPullRequest(
     pullRequest: prs.length ? pullRequestState(prs.map((pr) => pr.state)) : refs.length ? "open" : null,
     pullRequestMark: boardPullRequestMark(prs),
     pullRequestKnown: !refs.length || Boolean(path && snapshot),
+    mergeTarget: boardMergeTarget(prs, path),
   };
 }
 
@@ -139,7 +143,7 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
   const blocked = taskBlockedText(session, Boolean(run));
   const needsYou = (state.kind === "needs-you" && !autopilot) || state.kind === "failed" || state.kind === "stopped" || Boolean(limit) || Boolean(blocked);
   const active = Boolean(run) || chatActivity(session, undefined).activity === "background";
-  const { pullRequest, pullRequestMark, pullRequestKnown } = taskPullRequest(task, session, states, snapshots);
+  const { pullRequest, pullRequestMark, pullRequestKnown, mergeTarget } = taskPullRequest(task, session, states, snapshots);
   const column = boardColumn({
     outcome: task.outcome,
     active,
@@ -160,6 +164,7 @@ function taskCard(task: OrchestratorTask, states: SessionStates, runs: AgentRuns
     pullRequest,
     pullRequestMark,
     pullRequestKnown,
+    mergeTarget,
     detail: autopilot
       ? `Answering for you in ${Math.max(1, Math.ceil(((autopilot.until ?? now) - now) / 1000))} s unless you answer first: ${autopilot.summary}`
       : (blocked ?? limit ?? (!needsYou && (column === "needs" || column === "review") ? taskOutcomeDetail(task.outcome, pullRequest) : null) ?? state.detail),

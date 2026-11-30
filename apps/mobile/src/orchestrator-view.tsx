@@ -24,6 +24,7 @@ import { OrchestratorCallDivider } from "./orchestrator-call-divider";
 import { OrchestratorCallPill } from "./orchestrator-call-pill";
 import { OrchestratorPrompt } from "./orchestrator-prompt";
 import { replyDraft, ReplySwipe, type ReplyDraft } from "./orchestrator-reply";
+import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine, useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
@@ -235,6 +236,7 @@ function Conversation({
     const onReply = entry.id.startsWith("sending-") ? undefined : () => setReply(replyDraft(entry, settings.name));
     const quoted = entry.replyTo ? roles.get(entry.replyTo.id) : undefined;
     const swipe = (node: ReactNode) => (onReply ? <ReplySwipe onReply={onReply}>{node}</ReplySwipe> : node);
+    const mentioned = entry.role === "bot" ? (entry.taskIds ?? []).flatMap((id) => byTask.get(id) ?? []) : [];
     return (
       <View style={[{ gap: space.sm }, turn]} onLayout={(event) => positions.current.set(entry.id, event.nativeEvent.layout.y)}>
         {highlight === entry.id ? <Highlight /> : null}
@@ -269,9 +271,10 @@ function Conversation({
         {entry.role === "bot" && item && (!entry.brief || item.task.state === "started") ? (
           <TaskRow item={item} client={home.client} projects={projects} onOpen={() => openTask(item.task.id)} />
         ) : null}
-        {entry.role === "bot" && entry.taskIds?.length ? (
-          <TaskRows items={entry.taskIds.flatMap((id) => byTask.get(id) ?? [])} client={home.client} projects={projects} onOpen={openTask} />
-        ) : null}
+        {entry.role === "bot" && mentioned.length ? <TaskRows items={mentioned} client={home.client} projects={projects} onOpen={openTask} /> : null}
+        {mentioned.length > 1 ? <BulkActions items={mentioned} start={(id) => store.act("orchestrator:task:start", [id])} /> : null}
+        {entry.role === "bot" && entry.cards?.length ? <ReplyCards cards={entry.cards} /> : null}
+        {entry.role === "bot" && entry.sources?.length ? <SourceChips sources={entry.sources} /> : null}
       </View>
     );
   };

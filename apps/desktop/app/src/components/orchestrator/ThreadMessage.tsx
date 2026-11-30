@@ -13,6 +13,7 @@ import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { BUBBLE, BriefCard } from "./BriefCard";
+import { BulkActions, PullRequestAction, ReplyCards, SourceChips } from "./ReplyCards";
 import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
@@ -136,16 +137,23 @@ function TaskRowBody({ card, env }: { card: TaskCard; env: CardEnv }) {
 const NO_CARDS: readonly TaskCard[] = [];
 const ROW = "flex h-12 w-full items-center gap-2.5 px-4 text-left";
 
-/** One task's row, a button that opens its Chat once it has one. */
+/** One task's row, which opens its Chat once it has one, with its PR's action beside it. */
 function TaskRowLine({ card, env, onOpen }: { card: TaskCard; env: CardEnv; onOpen: (key: string) => void }) {
   const key = card.kind === "chat" ? card.key : null;
-  return key ? (
-    <button type="button" onClick={() => onOpen(key)} className={`${ROW} transition-colors hover:bg-hover active:bg-hover-2`}>
+  const row = key ? (
+    <button type="button" onClick={() => onOpen(key)} className={`${ROW} min-w-0 flex-1 transition-colors hover:bg-hover active:bg-hover-2`}>
       <TaskRowBody card={card} env={env} />
     </button>
   ) : (
-    <div className={ROW}>
+    <div className={`${ROW} min-w-0 flex-1`}>
       <TaskRowBody card={card} env={env} />
+    </div>
+  );
+  if (!card.mergeTarget) return row;
+  return (
+    <div className="flex items-center pr-3">
+      {row}
+      <PullRequestAction card={card} />
     </div>
   );
 }
@@ -333,6 +341,9 @@ export function ThreadMessage({
       )}
       {card && (message.kind !== "brief" || card.task.state === "started") && <TaskRows cards={[card]} env={env} onOpen={onOpen} />}
       {listed.length > 0 && <TaskRows cards={listed} env={env} onOpen={onOpen} />}
+      {listed.length > 1 && <BulkActions cards={listed} />}
+      {message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
+      {message.sources?.length ? <SourceChips sources={message.sources} /> : null}
     </div>
   );
 }
