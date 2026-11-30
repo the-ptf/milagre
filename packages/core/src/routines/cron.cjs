@@ -64,7 +64,7 @@ function parseCron(expr) {
   if (parts.length !== FIELDS.length) {
     throw invalid(`expected 5 fields, got ${expr.trim() === "" ? 0 : parts.length}`);
   }
-  const cron = {};
+  const cron = { dayOfMonthStartsWithStar: parts[2].startsWith("*"), dayOfWeekStartsWithStar: parts[4].startsWith("*") };
   FIELDS.forEach((field, index) => {
     cron[field.name] = parseField(parts[index], field);
   });
@@ -127,9 +127,7 @@ function dayMatches(cron, wall) {
   if (!cron.month.has(wall.month)) return false;
   const dom = cron.dayOfMonth.has(wall.dayOfMonth);
   const dow = cron.dayOfWeek.has(wall.dayOfWeek);
-  const domRestricted = cron.dayOfMonth.size < 31;
-  const dowRestricted = cron.dayOfWeek.size < 7;
-  return domRestricted && dowRestricted ? dom || dow : dom && dow;
+  return cron.dayOfMonthStartsWithStar || cron.dayOfWeekStartsWithStar ? dom && dow : dom || dow;
 }
 
 function firstInstant(read, wallUtc) {
