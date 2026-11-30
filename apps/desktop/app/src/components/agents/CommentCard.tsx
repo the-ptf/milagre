@@ -39,6 +39,7 @@ export function CommentCard({
   const value = sent ? reply : pin.text;
   const ready = !busy && (!!value.trim() || (!sent && !!pin.images?.length));
   const canReply = !sent || !!comments.onReply;
+  const keeps = !sent && !comments.onSendPin;
   const submit = async () => {
     if (!ready) return;
     if (!sent) return comments.onSendPin ? comments.onSendPin(pin.key) : comments.onSend?.();
@@ -113,7 +114,8 @@ export function CommentCard({
               if (event.nativeEvent.isComposing) return;
               if (event.key === "Enter" && !event.shiftKey) {
                 event.preventDefault();
-                void submit();
+                if (keeps && !(event.metaKey || event.ctrlKey)) onClose();
+                else void submit();
               } else if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();

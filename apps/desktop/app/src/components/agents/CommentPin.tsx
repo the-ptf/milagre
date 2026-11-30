@@ -9,6 +9,8 @@ import { COMMENT_MENU, CommentCard, type CardControls } from "./CommentCard";
 import { imageFilesOf, useCommentImages } from "./CommentImages";
 
 const MIN_AREA = 8;
+/** An open comment's width on screen (Tailwind w-72). */
+export const BUBBLE_WIDTH = 288;
 
 const PIN = 20;
 const PIN_RADIUS = `0 ${PIN / 2}px ${PIN / 2}px ${PIN / 2}px`;
@@ -162,14 +164,22 @@ export function CommentPin({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, sent, comments]);
   const [shift, setShift] = useState(0);
+  const [resized, setResized] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const onResize = () => setResized((count) => count + 1);
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, [open]);
   useLayoutEffect(() => {
     const card = root.current?.querySelector("[data-slot=artifact-comment-bubble]");
     if (!open || !card) return setShift(0);
-    const edge = (root.current?.closest("[data-slot=artifact-dock]") ?? document.body).getBoundingClientRect();
-    const over = card.getBoundingClientRect().right - shift * scale - (edge.right - 12);
+    const dock = root.current?.closest("[data-slot=artifact-dock]");
+    const edge = dock ? dock.getBoundingClientRect().right - 12 : window.innerWidth - 8;
+    const over = card.getBoundingClientRect().right - shift * scale - edge;
     setShift(over > 0 ? -over / scale : 0);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- measured when it opens or resizes, not as it moves.
-  }, [open, bubble?.width, scale]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- measured when it opens, resizes or its parent moves it, not as the shift itself lands.
+  }, [open, bubble?.width, scale, offsetX, resized]);
   const [fill, ink] = pin.resolved !== undefined ? ["bg-green-ink", "text-on-green"] : sent ? ["bg-ink", "text-on-ink"] : ["bg-accent-ink", "text-on-accent"];
   return (
     <>

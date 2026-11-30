@@ -4,7 +4,7 @@ import type { ArtifactRef } from "../../model";
 import { THEME_EVENT } from "../../lib/theme-sheet";
 import { ArtifactFrame, pageFiles, tellPage, type DesignPin, type PageState, type PinControls } from "./ArtifactCanvas";
 import { saveArtifactDownload } from "./artifact-download";
-import { CommentPin, commentCursor } from "./CommentPin";
+import { BUBBLE_WIDTH, CommentPin, commentCursor } from "./CommentPin";
 import { CommentRail, RAIL_GAP, RAIL_ROOM, RAIL_WIDTH, SelectionPill, type RailPin } from "./PageComments";
 
 type Selection = Extract<ArtifactPageMessage, { t: "select" }>;
@@ -19,7 +19,7 @@ export type PageHandle = {
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 3;
 const clamp = (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
-const BUBBLE = 304;
+const BUBBLE = BUBBLE_WIDTH + 16;
 
 function usePinColors() {
   const read = () => {
