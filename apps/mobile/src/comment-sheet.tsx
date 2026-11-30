@@ -253,7 +253,7 @@ function ReplyRow({
       <View
         style={{
           flexDirection: "row",
-          alignItems: "flex-end",
+          alignItems: "center",
           gap: space.md,
           ...(divided ? { paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line } : {}),
         }}
