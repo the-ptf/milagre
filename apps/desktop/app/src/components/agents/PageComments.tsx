@@ -16,7 +16,7 @@ export type RailPin = DesignPin & { sent: boolean; number: number };
  * Lays the cards out down the rail: each wants to sit level with its highlight or pin; the open one gets its spot and
  * the others are pushed above and below it so none overlap.
  */
-export function railTops(cards: { key: string; want: number; height: number }[], open: string | null): Map<string, number> {
+function railTops(cards: { key: string; want: number; height: number }[], open: string | null): Map<string, number> {
   const sorted = cards.toSorted((a, b) => a.want - b.want);
   const tops = sorted.map((card) => card.want);
   const pivot = Math.max(

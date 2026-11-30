@@ -103,7 +103,7 @@ export function CommentLayer({
   );
 }
 
-export function CommentArea({ pin, open }: { pin: Pick<DesignPin, "x" | "y" | "w" | "h">; open: boolean }) {
+function CommentArea({ pin, open }: { pin: Pick<DesignPin, "x" | "y" | "w" | "h">; open: boolean }) {
   if (!pin.w || !pin.h) return null;
   return (
     <div
