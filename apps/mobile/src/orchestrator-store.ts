@@ -47,10 +47,12 @@ export type SendOptions = {
   permissionMode?: "ask" | "auto" | "full";
   images?: { id: string; name: string; dataUrl: string }[];
   replyTo?: ReplyTarget;
+  /** The voice call it was said in. */
+  call?: string;
 };
 
-function outgoing(id: number, text: string, images: number, replyTo: ReplyTarget | null): OrchestratorMessage {
-  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null, replyTo };
+function outgoing(id: number, text: string, images: number, replyTo: ReplyTarget | null, call: string | null = null): OrchestratorMessage {
+  return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null, replyTo, call };
 }
 
 /** `seed` is what another connection to the same computer last read, shown until this one reads its own. */
@@ -204,7 +206,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
     },
     async send(prompt: string, { replyTo, ...options }: SendOptions = {}) {
       const quoted = replyTo ? { id: replyTo.id, text: replyTo.text.slice(0, 200) } : null;
-      const entry: Sent = { task: null, message: outgoing(++sends, prompt, options.images?.length ?? 0, quoted), after: Infinity };
+      const entry: Sent = { task: null, message: outgoing(++sends, prompt, options.images?.length ?? 0, quoted, options.call ?? null), after: Infinity };
       sent = [...sent, entry];
       emit();
       writes++;

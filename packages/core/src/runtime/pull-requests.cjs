@@ -102,6 +102,10 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
       chatsFor: (url) => byUrl.get(url) ?? [],
     });
   });
+  commands.handle("pull-requests:by-url", async (_event, urls) => {
+    await environmentReady;
+    return pullRequestList.byUrls?.(urls) ?? [];
+  });
   commands.handle("pull-requests:checks", async (_event, request = {}) => {
     await environmentReady;
     return pullRequestList.checksOf({ repo: request?.repo, number: request?.number });

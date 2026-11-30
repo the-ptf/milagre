@@ -392,6 +392,17 @@ test("codexModel runs one turn of gpt-6-luna in a throwaway read-only thread", a
   assert.equal(rpc.closed, true);
 });
 
+test("codexModel hands each streamed piece of the answer to onText as it grows", async () => {
+  const seen = [];
+  const text = await codexModel({ getCommand: async () => "/bin/codex", createRpc: () => fakeRpc(REPLY) })({
+    system: "",
+    prompt: "",
+    onText: (written) => seen.push(written),
+  });
+  assert.equal(text, REPLY);
+  assert.deepEqual(seen, [REPLY.slice(0, 10), REPLY]);
+});
+
 test("codexModel gives the one-shot thread no shell, no web search and none of the user's MCP servers", async () => {
   const rpc = fakeRpc(REPLY);
   const request = rpc.request;
@@ -500,4 +511,83 @@ test("antigravityModel reports a signed-out agent, a missing install and an abor
   await assert.rejects(pending);
   assert.deepEqual(leftovers(), before);
   await assert.rejects(fakeAntigravity("crash")({ system: "s", prompt: "p" }));
+});
+
+test("codexModel.prepare opens the thread ahead, and the next call with that system prompt only starts the turn", async () => {
+  const rpcs = [];
+  const call = codexModel({
+    getCommand: async () => "/bin/codex",
+    createRpc: () => {
+      rpcs.push(fakeRpc(REPLY));
+      return rpcs.at(-1);
+    },
+  });
+  call.prepare("SYSTEM");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(
+    rpcs[0].requests.map((request) => request.method),
+    ["initialize", "config/read", "thread/start"],
+  );
+  assert.equal(await call({ system: "SYSTEM", prompt: "PROMPT" }), REPLY);
+  assert.equal(rpcs.length, 1);
+  assert.equal(rpcs[0].requests.at(-1).method, "turn/start");
+  assert.equal(rpcs[0].closed, true);
+
+  call.prepare("SYSTEM");
+  assert.equal(await call({ system: "OTHER", prompt: "PROMPT" }), REPLY);
+  assert.equal(rpcs.length, 3);
+  call.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(rpcs[1].closed, true);
+});
+
+test("claudeModel.prepare claims a prewarmed process, and falls back to a fresh query when the claim is refused", async () => {
+  const queries = [];
+  const spares = [];
+  const answer = (result) =>
+    (async function* () {
+      yield { type: "result", ...result };
+    })();
+  let refuse = false;
+  const loadSdk = async () => ({
+    query: (request) => {
+      queries.push(request);
+      return answer({ subtype: "success", result: REPLY });
+    },
+    prewarm: async ({ options }) => {
+      const spare = {
+        options,
+        claims: [],
+        closed: false,
+        claim: (params) => {
+          spare.claims.push(params);
+          return answer(refuse ? { subtype: "error_during_execution", is_error: true, result: "not_claimed: died" } : { subtype: "success", result: REPLY });
+        },
+        close: () => {
+          spare.closed = true;
+        },
+      };
+      spares.push(spare);
+      return spare;
+    },
+  });
+  const call = claudeModel({ getCommand: async () => "/bin/claude", loadSdk, model: "claude-haiku-5-5" });
+  call.prepare("SYSTEM");
+  assert.equal(await call({ system: "SYSTEM", prompt: "PROMPT" }), REPLY);
+  assert.equal(queries.length, 0);
+  assert.equal(spares[0].options.systemPrompt, "SYSTEM");
+  assert.equal(spares[0].claims[0].prompt, "PROMPT");
+  assert.equal(spares[0].claims[0].options.model, "claude-haiku-5-5");
+
+  refuse = true;
+  call.prepare("SYSTEM");
+  assert.equal(await call({ system: "SYSTEM", prompt: "PROMPT" }), REPLY);
+  assert.equal(queries.length, 1);
+
+  call.prepare("SYSTEM");
+  await call({ system: "OTHER", prompt: "PROMPT" });
+  assert.equal(spares[2].claims.length, 0);
+  call.release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(spares[2].closed, true);
 });

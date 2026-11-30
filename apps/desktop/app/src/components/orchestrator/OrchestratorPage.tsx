@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
+import { callTerms } from "@milagre/shared/dictation";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
 import { followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
 import { preferenceStorage as localStorage } from "../../lib/preference-storage.ts";
@@ -18,6 +19,8 @@ import { OrchestratorBoard } from "./OrchestratorBoard";
 import { OrchestratorComposer } from "./OrchestratorComposer";
 import { OrchestratorSidePanel } from "./OrchestratorSidePanel";
 import { OrchestratorThread } from "./OrchestratorThread";
+import { useVoiceCall } from "./useVoiceCall";
+import { VoiceCallPill } from "./VoiceCallPill";
 
 const SIDE_PANEL_KEY = "milagre.orchestrator.sidePanel";
 const SUGGESTIONS = ["What's running?", "Review today's PRs", "Pause everything tonight"];
@@ -55,6 +58,18 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
   const [reply, setReply] = useState<OrchestratorMessage | null>(null);
   const [replyFocus, setReplyFocus] = useState(0);
   const waitingIds = queue.shown.map((card) => card.task.id).join(",");
+  const voices = useMemo(
+    () => ({ ...settings.callVoices, speed: settings.callSpeed, language: settings.callLanguage }),
+    [settings.callVoices, settings.callSpeed, settings.callLanguage],
+  );
+  const terms = useMemo(
+    () => callTerms({ name: settings.name, projects: names.projects.map((project) => project.name), tasks: orchestrator.tasks.map((task) => task.title) }),
+    [settings.name, names.projects, orchestrator.tasks],
+  );
+  const call = useVoiceCall(messages, (text, id) => sendOrchestratorTask(text, [], undefined, id), voices, terms);
+  useEffect(() => {
+    if (call.error) undoHistory.notify(call.error.text);
+  }, [call.error]);
 
   if (!settings.enabled)
     return (
@@ -85,6 +100,7 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
       hidden={hiddenFor === waitingIds}
       onHide={() => setHiddenFor(waitingIds)}
       onOpen={onOpenTask}
+      onTalk={() => void call.start()}
     />
   );
   return (
@@ -101,13 +117,18 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
         <OrchestratorBoard cards={cards} env={env} hiddenTask={null} onOpen={onOpenTask} />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="relative flex min-w-0 flex-1 flex-col">
+            <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
+              <VoiceCallPill call={call} name={settings.name} color={settings.mascotColor} />
+            </div>
             {messages.length === 0 ? (
               <EmptyThread color={settings.mascotColor}>{composer(true)}</EmptyThread>
             ) : (
               <>
                 <OrchestratorThread
                   messages={messages}
+                  activeCall={call.callId}
+                  name={settings.name}
                   cards={cards}
                   env={env}
                   color={settings.mascotColor}

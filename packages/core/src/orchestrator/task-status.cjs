@@ -48,14 +48,15 @@ function chatState(session, run, busy) {
 /** Each task's status for the router: this computer's from its Chats, another computer's by asking it (3 s at most). */
 function createTaskStatuses({ store, ports }) {
   const local = (task, pullRequests) => (task.projectPath && task.sessionId !== null ? (ports.taskStatus?.(task, pullRequests) ?? null) : null);
-  /** The owner's pull requests by URL, from the Pull requests page's cached list; none when GitHub doesn't answer in time. */
-  async function pullRequestsByUrl() {
-    const items = ports.pullRequests ? await ports.withTimeout(ports.pullRequests(), 4000).catch(() => []) : [];
+  /** The tasks' pull requests by URL, read from GitHub (cached a minute); none when it doesn't answer in time. */
+  async function pullRequestsByUrl(tasks) {
+    const urls = tasks.flatMap((task) => ports.taskPullRequests?.(task) ?? []);
+    const items = ports.pullRequests && urls.length ? await ports.withTimeout(ports.pullRequests(urls), 6000).catch(() => []) : [];
     return new Map((items ?? []).map((item) => [item.url, item]));
   }
   async function forTasks(tasks) {
     const statuses = new Map();
-    const pullRequests = await pullRequestsByUrl();
+    const pullRequests = await pullRequestsByUrl(tasks.filter((task) => !task.remoteTaskId));
     const away = new Map();
     for (const task of tasks) {
       if (task.remoteTaskId && task.remoteComputerId) away.set(task.remoteComputerId, [...(away.get(task.remoteComputerId) ?? []), task]);
@@ -71,7 +72,12 @@ function createTaskStatuses({ store, ports }) {
   }
   return {
     forTasks,
-    here: () => Object.fromEntries(store.read().tasks.flatMap((task) => (task.remoteTaskId ? [] : [[task.id, local(task)]]))),
+    /** This computer's own tasks for another computer's router, with where their PRs stand. */
+    async here() {
+      const mine = store.read().tasks.filter((task) => !task.remoteTaskId);
+      const pullRequests = await pullRequestsByUrl(mine);
+      return Object.fromEntries(mine.map((task) => [task.id, local(task, pullRequests)]));
+    },
   };
 }
 

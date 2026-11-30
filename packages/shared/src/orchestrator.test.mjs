@@ -319,6 +319,9 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     pending: false,
     brief: null,
     replyTo: null,
+    call: null,
+    answers: null,
+    replyDraft: null,
   });
   const [briefed, half] = normalizeOrchestratorMessages([
     {

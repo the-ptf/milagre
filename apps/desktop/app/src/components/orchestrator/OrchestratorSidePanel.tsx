@@ -1,7 +1,7 @@
 import { ComputerIcon } from "@hugeicons/core-free-icons";
 import { taskDoneAt } from "@milagre/shared/orchestrator";
 import { orchestratorStats } from "@milagre/shared/orchestrator-thread";
-import type { TaskCard } from "../../lib/orchestrator-board";
+import { listed, type TaskCard } from "../../lib/orchestrator-board";
 import { usePanelWidth } from "../agents/panel-width";
 import { Icon } from "../primitives/Icon";
 import { ResizeHandle } from "../primitives/ResizeHandle";
@@ -61,7 +61,7 @@ export function OrchestratorSidePanel({
 }) {
   const panel = usePanelWidth("orchestratorSide");
   const stats = orchestratorStats(
-    cards.map((card) => ({
+    cards.filter(listed).map((card) => ({
       createdAt: card.task.createdAt,
       doneAt: taskDoneAt(card.session, Boolean(card.run)),
       column: card.column,

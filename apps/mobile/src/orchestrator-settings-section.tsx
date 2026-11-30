@@ -1,4 +1,5 @@
 import { Text, View } from "react-native";
+import { OrchestratorVoiceSection } from "./orchestrator-voice-section";
 import { router } from "expo-router";
 import {
   TASK_OUTCOMES,
@@ -52,29 +53,36 @@ export function OrchestratorSettingsPage() {
         models={session.models}
         save={save}
         completion={
-          <Group title="Completion" inset={0}>
-            <MenuRow
-              title="Required outcome"
-              subtitle={TASK_OUTCOME_DESCRIPTION}
-              value={TASK_OUTCOMES.find((option) => option.value === settings.outcome)?.label ?? "PR created"}
-              sections={[{ items: TASK_OUTCOMES.map((option) => ({ id: option.value, title: option.label, checked: option.value === settings.outcome })) }]}
-              onSelect={(value) => save({ outcome: normalizeTaskOutcome(value) })}
-            />
-            <MenuRow
-              title="Permission mode"
-              subtitle={TASK_PERMISSION_DESCRIPTION}
-              value={TASK_PERMISSION_MODES.find((option) => option.value === settings.permissionMode)?.label ?? "Same as new Chats"}
-              sections={[
-                {
-                  items: TASK_PERMISSION_MODES.map((option) => ({ id: option.value, title: option.label, checked: option.value === settings.permissionMode })),
-                },
-              ]}
-              onSelect={(value) => {
-                const option = TASK_PERMISSION_MODES.find((entry) => entry.value === value);
-                if (option) save({ permissionMode: option.value });
-              }}
-            />
-          </Group>
+          <>
+            <OrchestratorVoiceSection settings={settings} client={client} save={save} />
+            <Group title="Completion" inset={0}>
+              <MenuRow
+                title="Required outcome"
+                subtitle={TASK_OUTCOME_DESCRIPTION}
+                value={TASK_OUTCOMES.find((option) => option.value === settings.outcome)?.label ?? "PR created"}
+                sections={[{ items: TASK_OUTCOMES.map((option) => ({ id: option.value, title: option.label, checked: option.value === settings.outcome })) }]}
+                onSelect={(value) => save({ outcome: normalizeTaskOutcome(value) })}
+              />
+              <MenuRow
+                title="Permission mode"
+                subtitle={TASK_PERMISSION_DESCRIPTION}
+                value={TASK_PERMISSION_MODES.find((option) => option.value === settings.permissionMode)?.label ?? "Same as new Chats"}
+                sections={[
+                  {
+                    items: TASK_PERMISSION_MODES.map((option) => ({
+                      id: option.value,
+                      title: option.label,
+                      checked: option.value === settings.permissionMode,
+                    })),
+                  },
+                ]}
+                onSelect={(value) => {
+                  const option = TASK_PERMISSION_MODES.find((entry) => entry.value === value);
+                  if (option) save({ permissionMode: option.value });
+                }}
+              />
+            </Group>
+          </>
         }
         computers={computers?.length ? <ComputersPreferences settings={settings} computers={computers} save={save} /> : null}
       />

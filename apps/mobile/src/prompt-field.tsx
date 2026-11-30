@@ -158,6 +158,11 @@ const openSkills = (scale: number) =>
         .withInitialValues({ opacity: 0, transform: [{ translateY: 6 }] })
         .reduceMotion(ReduceMotion.System);
 
+const FIELD_BOX = { minHeight: 44, paddingHorizontal: 12, paddingVertical: 6 } as const;
+/** In the round composer the field sits in a 40 pt row with its text centred. */
+const PILL_FIELD_BOX = { minHeight: 40, paddingHorizontal: space.sm, paddingVertical: space.md, textAlignVertical: "center" } as const;
+const fieldBox = (pill: boolean) => (pill ? PILL_FIELD_BOX : FIELD_BOX);
+
 /** Native attributed text keeps skill colors in the editable input, including wrapped/scrolled lines. */
 export function PromptField({
   client,
@@ -622,10 +627,8 @@ export function PromptField({
           style={{
             fontSize: inputSize,
             lineHeight: Math.round(inputSize * 1.375),
-            minHeight: 44,
             maxHeight: 140,
-            paddingHorizontal: 12,
-            paddingVertical: 6,
+            ...fieldBox(Boolean(pill)),
           }}
         >
           <Text style={{ fontSize: inputSize, color: colors.ink }}>

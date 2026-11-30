@@ -1,4 +1,5 @@
 const { secretReaches } = require("@milagre/shared/secrets");
+const { createVoice, toWire } = require("../orchestrator/voice.cjs");
 const { originId } = require("@milagre/shared/project-origin");
 const os = require("node:os");
 const path = require("node:path");
@@ -50,10 +51,23 @@ function routerModels({ agentCli, clientVersion }) {
     const status = await agentCli(provider);
     return status?.problem ? null : status;
   };
-  return (router, outputSchema = ROUTE_SCHEMA) => {
+  const make = (router, outputSchema) => {
     if (router.provider === "claude") return claudeModel({ getCommand: getCommand("claude"), model: router.model, thinking: { type: "disabled" } });
     if (router.provider === "codex") return codexModel({ getCommand: getCommand("codex"), clientVersion, outputSchema, model: router.model });
     return null;
+  };
+  // One model per router and schema, so a process prepared ahead of a call is the one that call finds.
+  const made = new Map();
+  return (router, outputSchema = ROUTE_SCHEMA) => {
+    if (!made.has(outputSchema)) made.set(outputSchema, new Map());
+    const models = made.get(outputSchema);
+    const key = `${router.provider}:${router.model ?? ""}`;
+    if (!models.has(key)) {
+      for (const model of models.values()) model?.release?.();
+      models.clear();
+      models.set(key, make(router, outputSchema));
+    }
+    return models.get(key);
   };
 }
 
@@ -96,6 +110,12 @@ function registerOrchestrator(
   setTimeout(() => void memorySync.pushNow().catch(() => {}), 15_000).unref();
   const routerCall = routerModels({ agentCli, clientVersion: version });
   const withTimeout = (promise, ms) => Promise.race([promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timed out")), ms).unref?.())]);
+  const voice = createVoice({ dataDir, onChange: (state) => emit("voice:model", state) });
+  commands.handle("voice:status", () => voice.status());
+  commands.handle("voice:prepare", () => voice.prepare());
+  commands.handle("voice:synthesize", async (_event, text, options) => toWire(await voice.synthesize(text, options ?? {})));
+  commands.handle("voice:cancel", () => voice.cancel());
+  commands.handle("orchestrator:call:warm", (_event, options) => orchestrator.warmCall(options ?? {}));
   const images = createTaskImages({ dir: path.join(dataDir, "orchestrator-images") });
   const messageImages = createTaskImages({ dir: path.join(dataDir, "orchestrator-message-images") });
   const orchestrator = createOrchestrator({
@@ -112,7 +132,11 @@ function registerOrchestrator(
           pullRequests,
         );
       },
-      pullRequests: async () => (await commands.get("pull-requests:list")({}, { state: "all" }))?.items ?? [],
+      taskPullRequests: (task) =>
+        (states.states.get(task.projectPath)?.sessions?.[task.sessionId]?.summary?.pullRequests ?? []).filter(
+          (ref) => typeof ref === "string" && ref.includes("/pull/"),
+        ),
+      pullRequests: async (urls) => (await commands.get("pull-requests:by-url")({}, urls)) ?? [],
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
       accountUsage: async () => {
@@ -145,6 +169,7 @@ function registerOrchestrator(
         await markTaskChat(updateProject, projectPath, sessionId, { column: column === "done" ? undefined : column });
       },
       routerCall: (router) => routerCall(router),
+      speakAhead: (lines, voices) => voice.ahead(lines, voices),
       memoryCall: (router) => routerCall(router, MEMORY_SCHEMA),
       learnCall: (router) => routerCall(router, LEARN_SCHEMA),
       remote,

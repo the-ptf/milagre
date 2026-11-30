@@ -51,6 +51,8 @@ import type { Result } from "@milagre/shared/result";
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import type { ComputerResources } from "@milagre/shared/computer-resources";
 import type { StatePatch } from "@milagre/shared/state-patch";
+type OrchestratorSendOptions = { permissionMode?: PermissionMode; images?: { id: string; name: string; dataUrl: string }[]; replyTo?: string; call?: string };
+
 export type FloatingDragOverlay = {
   targets: Array<{ edge: "left" | "right" | "bottom"; x: number; y: number; width: number; height: number; active: boolean }>;
 };
@@ -493,10 +495,15 @@ export type MilagreBridge = {
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
   saveOrchestratorSettings: (patch: Partial<OrchestratorSettings>) => Promise<OrchestratorSettings>;
-  sendToOrchestrator: (
-    prompt: string,
-    options?: { permissionMode?: PermissionMode; images?: { id: string; name: string; dataUrl: string }[]; replyTo?: string },
-  ) => Promise<OrchestratorTask>;
+  sendToOrchestrator: (prompt: string, options?: OrchestratorSendOptions) => Promise<OrchestratorTask>;
+  /** The Orchestrator's voice, Kokoro in the host: its model's download state. */
+  voiceStatus: () => Promise<{ ready: boolean; size: number; received: number | null }>;
+  /** Downloads and loads the voice once; later calls return at once. */
+  prepareVoice: () => Promise<void>;
+  /** One line of speech as base64 16-bit PCM, mono, at `sampleRate`. */
+  speakLine: (text: string, options?: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number }) => Promise<{ audio: string; sampleRate: number }>;
+  cancelSpeech: () => Promise<void>;
+  warmOrchestratorCall: (options: { voices: { en?: string; pt?: string; language?: "en" | "pt"; speed?: number } }) => Promise<void>;
   pickOrchestratorProject: (taskId: string, projectPath: string) => Promise<OrchestratorTask | null>;
   showOrchestratorTaskInSidebar: (taskId: string, shown: boolean) => Promise<OrchestratorTask | null>;
   undoOrchestratorTask: (taskId: string) => Promise<null>;
@@ -1063,6 +1070,16 @@ declare global {
         onModel: (callback: (state: DictationModelState) => void) => () => void;
         /** The system's microphone privacy settings, where a refused microphone is allowed again. */
         openSettings: () => Promise<void>;
+      };
+      /** Turn-taking for a call on this computer: Silero VAD and Smart Turn. */
+      voice: {
+        /** Silero VAD and Smart Turn, downloaded beside the voice. */
+        prepareTurns: () => Promise<void>;
+        /** The chance each 512-sample, 16 kHz frame is speech; the detector remembers the stream until `resetSpeech`. */
+        speech: (frames: Float32Array[]) => Promise<number[]>;
+        resetSpeech: () => Promise<void>;
+        /** The chance the speaker finished their turn, from its 16 kHz audio. */
+        finished: (audio: Float32Array) => Promise<number>;
       };
     };
   }

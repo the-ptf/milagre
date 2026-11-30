@@ -1,4 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from "react";
+import type { AvatarState, AvatarStateDefinition } from "open-bot-avatar";
 import { mountAvatar, type MountedAvatar } from "open-bot-avatar/dom";
 import { ORCHESTRATOR_MASCOT } from "@milagre/shared/orchestrator";
 import { useMotionScale } from "../../lib/ease";
@@ -12,6 +13,7 @@ export function Mascot({
   size,
   color,
   mood = "idle",
+  state,
   look = null,
   followPointer = false,
   still = false,
@@ -23,6 +25,8 @@ export function Mascot({
   size: number;
   color: string;
   mood?: MascotMood;
+  /** Overrides `mood` with a state of its own, such as a call's (see @milagre/shared/call-mascot). */
+  state?: AvatarState | AvatarStateDefinition;
   look?: Look;
   followPointer?: boolean;
   still?: boolean;
@@ -36,7 +40,17 @@ export function Mascot({
   const lookKey = look ? `${Math.round(look.x * 20)},${Math.round(look.y * 20)}` : "";
   useEffect(() => {
     if (!host.current) return;
-    avatar.current = mountAvatar(host.current, { definition: ORCHESTRATOR_MASCOT, color, mood, lookAt: look, followPointer, label, reducedMotion, still });
+    avatar.current = mountAvatar(host.current, {
+      definition: ORCHESTRATOR_MASCOT,
+      color,
+      mood,
+      ...(state ? { state } : {}),
+      lookAt: look,
+      followPointer,
+      label,
+      reducedMotion,
+      still,
+    });
     return () => {
       avatar.current?.destroy();
       avatar.current = null;
@@ -46,6 +60,9 @@ export function Mascot({
   useEffect(() => {
     avatar.current?.update({ color, mood, followPointer, reducedMotion, label });
   }, [color, mood, followPointer, reducedMotion, label]);
+  useEffect(() => {
+    if (state) avatar.current?.update({ state });
+  }, [state]);
   useEffect(() => {
     avatar.current?.update({ lookAt: look });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- a gaze that moves less than a twentieth isn't worth a redraw

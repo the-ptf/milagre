@@ -131,6 +131,7 @@ export function OrchestratorComposer({
   onClearReply,
   onHide,
   onOpen,
+  onTalk,
 }: {
   name: string;
   color: string;
@@ -144,6 +145,7 @@ export function OrchestratorComposer({
   onClearReply: () => void;
   onHide: () => void;
   onOpen: (key: string) => void;
+  onTalk?: () => void;
 }) {
   const [sent, setSent] = useState(0);
   const card = hidden ? null : queue.card;
@@ -166,7 +168,7 @@ export function OrchestratorComposer({
   return (
     <QuickPromptBox<OrchestratorTask | null>
       shape="pill"
-      voice={{ label: `Talk to ${name}`, color }}
+      voice={{ label: `Talk to ${name}`, color, onTalk }}
       size={size}
       submit={submit}
       maxImages={ORCHESTRATOR_MAX_IMAGES}

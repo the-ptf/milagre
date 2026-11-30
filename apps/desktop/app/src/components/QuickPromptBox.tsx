@@ -56,7 +56,7 @@ export function QuickPromptBox<Result>({
   /** "pill": one line that grows as you type, with attach and dictate beside the field. */
   shape?: "box" | "pill";
   /** On a pill, the button that stands in for send while the field is empty: talk instead of type, in this colour. */
-  voice?: { label: string; color: string };
+  voice?: { label: string; color: string; onTalk?: () => void };
   ref?: Ref<HTMLDivElement>;
 }) {
   const [text, setText] = useState("");
@@ -203,7 +203,7 @@ export function QuickPromptBox<Result>({
                   <button
                     type="button"
                     aria-label={voice.label}
-                    onClick={pill.start}
+                    onClick={voice.onTalk ?? pill.start}
                     className={`${PILL_BUTTON} transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
                     style={{ background: voice.color, color: inkOnMascot(voice.color) }}
                   >

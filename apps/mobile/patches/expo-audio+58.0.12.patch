@@ -1,0 +1,495 @@
+diff --git a/node_modules/expo-audio/build/AudioStream.types.d.ts b/node_modules/expo-audio/build/AudioStream.types.d.ts
+index 02f19fb..f18fe10 100644
+--- a/node_modules/expo-audio/build/AudioStream.types.d.ts
++++ b/node_modules/expo-audio/build/AudioStream.types.d.ts
+@@ -18,6 +18,14 @@ export type AudioStreamOptions = {
+      * @default 'float32'
+      */
+     encoding?: AudioStreamEncoding;
++    /**
++     * Configures the session for a voice call: play-and-record through the loudspeaker, with echo-cancelled
++     * input where the device supports it (iOS 18.2+). The stream also restarts itself after route changes
++     * and interruptions.
++     * @default false
++     * @platform ios
++     */
++    voiceCall?: boolean;
+     /**
+      * Called each time a new PCM buffer is captured from the microphone.
+      */
+@@ -41,6 +49,8 @@ export type AudioStreamBuffer = {
+ };
+ export type AudioStreamStatus = {
+     isStreaming: boolean;
++    /** Why the stream stopped delivering audio, when it was not stopped by `stop()`. */
++    error?: string;
+ };
+ export type AudioStreamEvents = {
+     audioStreamBuffer(buffer: AudioStreamBuffer): void;
+@@ -94,6 +104,7 @@ export declare class AudioStream extends SharedObject<AudioStreamEvents> {
+         sampleRate: number;
+         channels: number;
+         encoding: string;
++        voiceCall?: boolean;
+     });
+     id: string;
+     /** Actual sample rate being delivered, in Hz. Available after `start()`. */
+@@ -101,6 +112,11 @@ export declare class AudioStream extends SharedObject<AudioStreamEvents> {
+     /** Actual number of channels being delivered. Available after `start()`. */
+     readonly channels: number;
+     readonly isStreaming: boolean;
++    /**
++     * Whether iOS is cancelling the loudspeaker's echo from the microphone input.
++     * @platform ios
++     */
++    readonly echoCancelled?: boolean;
+     /**
+      * Begins capturing audio from the microphone.
+      * Requires microphone permission — call `requestRecordingPermissionsAsync()` first.
+diff --git a/node_modules/expo-audio/ios/AudioModule.swift b/node_modules/expo-audio/ios/AudioModule.swift
+index 6d26c72..d9bcd00 100644
+--- a/node_modules/expo-audio/ios/AudioModule.swift
++++ b/node_modules/expo-audio/ios/AudioModule.swift
+@@ -13,6 +13,7 @@ public class AudioModule: Module {
+   private var recordingSettings = [String: Any]()
+   private var shouldPlayInBackground = false
+   private var interruptionMode: InterruptionMode = .mixWithOthers
++  private var liveStreams = Set<String>()
+   private var interruptedPlayers = Set<String>()
+   private var playerVolumes = [String: Float]()
+   private var allowsRecording = false
+@@ -557,7 +558,11 @@ public class AudioModule: Module {
+ 
+     Class(AudioStream.self) {
+       Constructor { (options: AudioStreamOptions) -> AudioStream in
+-        return AudioStream(options: options)
++        let stream = AudioStream(options: options)
++        stream.onStop = { [weak self] streamId in
++          self?.forgetLiveStream(streamId)
++        }
++        return stream
+       }
+ 
+       Property("id") { (stream: AudioStream) in
+@@ -576,12 +581,30 @@ public class AudioModule: Module {
+         stream.isStreaming
+       }
+ 
++      Property("echoCancelled") { (_: AudioStream) -> Bool in
++        if #available(iOS 18.2, *) {
++          return AVAudioSession.sharedInstance().isEchoCancelledInputEnabled
++        }
++        return false
++      }
++
+       AsyncFunction("start") { (stream: AudioStream) in
+         try checkPermissions()
+         let deactivateSessionOnFailure = sessionQueue.sync {
+           !sessionIsActive && audioSessionActivityKeepers.isEmpty
+         }
+-        try stream.start(deactivateSessionOnFailure: deactivateSessionOnFailure)
++        let streamId = stream.id
++        sessionQueue.async { [weak self] in
++          self?.liveStreams.insert(streamId)
++        }
++        do {
++          try stream.start(deactivateSessionOnFailure: deactivateSessionOnFailure)
++        } catch {
++          sessionQueue.async { [weak self] in
++            self?.liveStreams.remove(streamId)
++          }
++          throw error
++        }
+         self.recordSessionActive(true)
+       }
+ 
+@@ -997,6 +1020,9 @@ public class AudioModule: Module {
+     if registry.allPlayables.contains(where: { $0.isPlaying }) {
+       return true
+     }
++    if !liveStreams.isEmpty {
++      return true
++    }
+     #if os(iOS)
+     return registry.allRecorders.values.contains { $0.isRecording }
+     #else
+@@ -1004,6 +1030,13 @@ public class AudioModule: Module {
+     #endif
+   }
+ 
++  private func forgetLiveStream(_ streamId: String) {
++    sessionQueue.async { [weak self] in
++      self?.liveStreams.remove(streamId)
++    }
++    deactivateSession()
++  }
++
+   private func recordSessionActive(_ isActive: Bool) {
+     sessionQueue.async { [weak self] in
+       self?.sessionIsActive = isActive
+diff --git a/node_modules/expo-audio/ios/AudioRecords.swift b/node_modules/expo-audio/ios/AudioRecords.swift
+index 7b8b421..d825dce 100644
+--- a/node_modules/expo-audio/ios/AudioRecords.swift
++++ b/node_modules/expo-audio/ios/AudioRecords.swift
+@@ -120,6 +120,7 @@ struct AudioStreamOptions: Record {
+   @Field var sampleRate: Double = 48000
+   @Field var channels: Int = 1
+   @Field var encoding: AudioStreamEncoding = .float32
++  @Field var voiceCall: Bool = false
+ }
+ 
+ enum AudioStreamFileFormat: String, Enumerable {
+diff --git a/node_modules/expo-audio/ios/AudioStream.swift b/node_modules/expo-audio/ios/AudioStream.swift
+index b6face9..5b2c979 100644
+--- a/node_modules/expo-audio/ios/AudioStream.swift
++++ b/node_modules/expo-audio/ios/AudioStream.swift
+@@ -10,14 +10,23 @@ class AudioStream: SharedObject {
+   private let requestedSampleRate: Double
+   private let requestedChannels: Int
+   private let encoding: AudioStreamEncoding
++  private let voiceCall: Bool
+ 
+   private var audioEngine: AVAudioEngine?
+-  private var converter: AVAudioConverter?
++  private var targetFormat: AVAudioFormat?
+ 
+   private(set) var sampleRate: Double = 0
+   private(set) var channels: Int = 0
+   private(set) var isStreaming: Bool = false
++  private var isActive = false
++  private var isInterrupted = false
+   private var startTimestamp: AVAudioTime?
++  private var observers: [NSObjectProtocol] = []
++
++  var onStop: ((String) -> Void)?
++
++  private let controlQueue = DispatchQueue(label: "expo.audio.stream.control")
++  private let controlQueueKey = DispatchSpecificKey<Bool>()
+ 
+   private var fileWriter: AudioStreamFileWriter?
+   private let fileWriterQueue = DispatchQueue(label: "expo.audio.filewrite", qos: .default)
+@@ -27,11 +36,26 @@ class AudioStream: SharedObject {
+     self.requestedSampleRate = options.sampleRate
+     self.requestedChannels = options.channels
+     self.encoding = options.encoding
++    self.voiceCall = options.voiceCall
+     super.init()
++    controlQueue.setSpecific(key: controlQueueKey, value: true)
++  }
++
++  private func onControlQueue<T>(_ work: () throws -> T) rethrows -> T {
++    if DispatchQueue.getSpecific(key: controlQueueKey) == true {
++      return try work()
++    }
++    return try controlQueue.sync(execute: work)
+   }
+ 
+   func start(deactivateSessionOnFailure: Bool = true) throws {
+-    guard !isStreaming else { return }
++    try onControlQueue {
++      try startOnControlQueue(deactivateSessionOnFailure: deactivateSessionOnFailure)
++    }
++  }
++
++  private func startOnControlQueue(deactivateSessionOnFailure: Bool) throws {
++    guard !isActive else { return }
+ 
+     let session = AVAudioSession.sharedInstance()
+     defer {
+@@ -39,7 +63,7 @@ class AudioStream: SharedObject {
+         try? session.setActive(false)
+       }
+     }
+-    try session.setCategory(.record, mode: .measurement)
++    try configureSession(session)
+     try session.setPreferredSampleRate(requestedSampleRate)
+     try session.setActive(true)
+ 
+@@ -64,13 +88,128 @@ class AudioStream: SharedObject {
+       )
+     }
+ 
+-    self.converter = try AudioStream.makeConverter(from: hardwareFormat, to: targetFormat)
++    let converter = try AudioStream.makeConverter(from: hardwareFormat, to: targetFormat)
+ 
+     sampleRate = targetSampleRate
+     channels = Int(targetChannels)
+ 
+-    let bufferSize = AVAudioFrameCount(targetSampleRate * 0.1)
++    installTap(on: inputNode, format: hardwareFormat, targetFormat: targetFormat, converter: converter)
++
++    self.audioEngine = engine
++    self.targetFormat = targetFormat
++    try startEngine(engine)
++    isActive = true
++    isStreaming = true
++    if voiceCall {
++      observeCallChanges(engine: engine, session: session)
++    }
++    emitStatus()
++  }
++
++  private func configureSession(_ session: AVAudioSession) throws {
++    #if os(iOS)
++    if voiceCall {
++#if compiler(>=6.2) // Xcode 26
++      try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothHFP, .allowBluetoothA2DP])
++#else
++      try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetooth, .allowBluetoothA2DP])
++#endif
++      if #available(iOS 18.2, *), session.isEchoCancelledInputAvailable {
++        try? session.setPrefersEchoCancelledInput(true)
++      }
++      return
++    }
++    if #available(iOS 18.2, *), session.prefersEchoCancelledInput {
++      try? session.setPrefersEchoCancelledInput(false)
++    }
++    #endif
++    try session.setCategory(.record, mode: .measurement)
++  }
++
++  // AVAudioEngine stops on every input or output change (a player starting, a route change) and on an
++  // interruption (a call, Siri, an alarm), and never starts again on its own.
++  private func observeCallChanges(engine: AVAudioEngine, session: AVAudioSession) {
++    let center = NotificationCenter.default
++    observers = [
++      center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: nil) { [weak self] _ in
++        self?.controlQueue.async { [weak self] in
++          self?.restartTap(reactivateSession: false)
++        }
++      },
++      center.addObserver(forName: AVAudioSession.interruptionNotification, object: session, queue: nil) { [weak self] notification in
++        guard let rawType = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
++          let type = AVAudioSession.InterruptionType(rawValue: rawType) else {
++          return
++        }
++        self?.controlQueue.async { [weak self] in
++          self?.handleInterruption(type)
++        }
++      }
++    ]
++  }
++
++  private func handleInterruption(_ type: AVAudioSession.InterruptionType) {
++    guard isActive else { return }
++    switch type {
++    case .began:
++      isInterrupted = true
++      isStreaming = false
++      emitStatus(error: "interrupted")
++    case .ended:
++      isInterrupted = false
++      restartTap(reactivateSession: true)
++    @unknown default:
++      break
++    }
++  }
++
++  private func restartTap(reactivateSession: Bool) {
++    guard isActive, !isInterrupted, let engine = audioEngine, let targetFormat else { return }
++    let inputNode = engine.inputNode
++    inputNode.removeTap(onBus: 0)
++    engine.stop()
++    if reactivateSession {
++      do {
++        try AVAudioSession.sharedInstance().setActive(true)
++      } catch {
++        return failRestart("The audio session could not be reactivated: \(error.localizedDescription)")
++      }
++    }
++    let hardwareFormat = inputNode.outputFormat(forBus: 0)
++    guard hardwareFormat.sampleRate > 0, hardwareFormat.channelCount > 0 else {
++      return failRestart("The microphone has no input format after an audio change")
++    }
++    let converter: AVAudioConverter?
++    do {
++      converter = try AudioStream.makeConverter(from: hardwareFormat, to: targetFormat)
++    } catch {
++      return failRestart(error.localizedDescription)
++    }
++    installTap(on: inputNode, format: hardwareFormat, targetFormat: targetFormat, converter: converter)
++    do {
++      try engine.start()
++    } catch {
++      inputNode.removeTap(onBus: 0)
++      return failRestart("The microphone could not restart: \(error.localizedDescription)")
++    }
++    if !isStreaming {
++      isStreaming = true
++      emitStatus()
++    }
++  }
++
++  private func failRestart(_ message: String) {
++    isStreaming = false
++    emitStatus(error: message)
++  }
+ 
++  private func installTap(
++    on inputNode: AVAudioInputNode,
++    format hardwareFormat: AVAudioFormat,
++    targetFormat: AVAudioFormat,
++    converter: AVAudioConverter?
++  ) {
++    let bufferSize = AVAudioFrameCount(targetFormat.sampleRate * 0.1)
+     inputNode.installTap(onBus: 0, bufferSize: bufferSize, format: hardwareFormat) {
+       [weak self] (buffer, when) in
+       guard let self else { return }
+@@ -79,21 +218,16 @@ class AudioStream: SharedObject {
+         self.startTimestamp = when
+       }
+ 
+-      if let converter = self.converter {
++      if let converter {
+         self.convertAndEmit(inputBuffer: buffer, converter: converter, targetFormat: targetFormat, when: when)
+       } else {
+         self.emitBuffer(buffer: buffer, when: when)
+       }
+     }
+-
+-    self.audioEngine = engine
+-    try startEngine(engine)
+-    isStreaming = true
+-    emitStatus()
+   }
+ 
+   // Starting the engine happens after the tap is installed. If it fails, undo the setup here: a later
+-  // stop() cannot, because it returns early while isStreaming is still false.
++  // stop() cannot, because it returns early while isActive is still false.
+   private func startEngine(_ engine: AVAudioEngine) throws {
+     do {
+       try engine.start()
+@@ -101,31 +235,42 @@ class AudioStream: SharedObject {
+       engine.inputNode.removeTap(onBus: 0)
+       engine.stop()
+       audioEngine = nil
+-      converter = nil
++      targetFormat = nil
+       throw error
+     }
+   }
+ 
+   func stop() {
+-    guard isStreaming else { return }
+-    audioEngine?.inputNode.removeTap(onBus: 0)
+-    audioEngine?.stop()
+-    audioEngine = nil
+-    converter = nil
+-    isStreaming = false
+-    startTimestamp = nil
+-    emitStatus()
+-
+-    // Auto-finalize any in-progress file recording.
+-    // removeTap above ensures no more data is dispatched to fileWriterQueue;
+-    // syncing on the queue drains any appends already in flight before closing the writer.
+-    fileWriterQueue.sync {
+-      _ = try? self.fileWriter?.finish()
+-      self.fileWriter = nil
+-      self.fileWriterError = nil
++    onControlQueue {
++      guard isActive else { return }
++      observers.forEach { NotificationCenter.default.removeObserver($0) }
++      observers = []
++      audioEngine?.inputNode.removeTap(onBus: 0)
++      audioEngine?.stop()
++      audioEngine = nil
++      targetFormat = nil
++      isActive = false
++      isInterrupted = false
++      isStreaming = false
++      startTimestamp = nil
++      emitStatus()
++
++      // Auto-finalize any in-progress file recording.
++      // removeTap above ensures no more data is dispatched to fileWriterQueue;
++      // syncing on the queue drains any appends already in flight before closing the writer.
++      fileWriterQueue.sync {
++        _ = try? self.fileWriter?.finish()
++        self.fileWriter = nil
++        self.fileWriterError = nil
++      }
++      onStop?(id)
+     }
+   }
+ 
++  override func sharedObjectWillRelease() {
++    stop()
++  }
++
+   func startFileRecording(url: URL, format: AudioStreamFileFormat) throws -> String {
+     guard fileWriter == nil else {
+       throw AudioStreamFileException(
+@@ -228,10 +373,12 @@ class AudioStream: SharedObject {
+     }
+   }
+ 
+-  private func emitStatus() {
+-    emit(event: AUDIO_STREAM_STATUS, payload: [
+-      "isStreaming": isStreaming
+-    ])
++  private func emitStatus(error: String? = nil) {
++    var payload: [String: Any] = ["isStreaming": isStreaming]
++    if let error {
++      payload["error"] = error
++    }
++    emit(event: AUDIO_STREAM_STATUS, payload: payload)
+   }
+ 
+   private func emitBuffer(buffer: AVAudioPCMBuffer, when: AVAudioTime) {
+diff --git a/node_modules/expo-audio/src/AudioStream.types.ts b/node_modules/expo-audio/src/AudioStream.types.ts
+index 1b72c2b..c343919 100644
+--- a/node_modules/expo-audio/src/AudioStream.types.ts
++++ b/node_modules/expo-audio/src/AudioStream.types.ts
+@@ -24,6 +24,15 @@ export type AudioStreamOptions = {
+    */
+   encoding?: AudioStreamEncoding;
+ 
++  /**
++   * Configures the session for a voice call: play-and-record through the loudspeaker, with echo-cancelled
++   * input where the device supports it (iOS 18.2+). The stream also restarts itself after route changes
++   * and interruptions.
++   * @default false
++   * @platform ios
++   */
++  voiceCall?: boolean;
++
+   /**
+    * Called each time a new PCM buffer is captured from the microphone.
+    */
+@@ -52,6 +61,8 @@ export type AudioStreamBuffer = {
+ 
+ export type AudioStreamStatus = {
+   isStreaming: boolean;
++  /** Why the stream stopped delivering audio, when it was not stopped by `stop()`. */
++  error?: string;
+ };
+ 
+ export type AudioStreamEvents = {
+@@ -106,7 +117,12 @@ export type AudioStreamFileRecordingResult = {
+  */
+ export declare class AudioStream extends SharedObject<AudioStreamEvents> {
+   /** @hidden */
+-  constructor(options: { sampleRate: number; channels: number; encoding: string });
++  constructor(options: {
++    sampleRate: number;
++    channels: number;
++    encoding: string;
++    voiceCall?: boolean;
++  });
+ 
+   id: string;
+ 
+@@ -118,6 +134,12 @@ export declare class AudioStream extends SharedObject<AudioStreamEvents> {
+ 
+   readonly isStreaming: boolean;
+ 
++  /**
++   * Whether iOS is cancelling the loudspeaker's echo from the microphone input.
++   * @platform ios
++   */
++  readonly echoCancelled?: boolean;
++
+   /**
+    * Begins capturing audio from the microphone.
+    * Requires microphone permission — call `requestRecordingPermissionsAsync()` first.

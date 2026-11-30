@@ -181,8 +181,11 @@ export function boardCards(
   return tasks.toSorted((a, b) => b.createdAt - a.createdAt).map((task) => taskCard(task, states, runs, now, snapshots, retentionHours));
 }
 
+/** A message the router is still reading is not a task yet: lists leave it out until it starts or asks something. */
+export const listed = (card: TaskCard) => card.task.state !== "routing";
+
 export function cardsIn(cards: readonly TaskCard[], column: BoardColumn, projectPath: string | null = null): TaskCard[] {
-  return cards.filter((card) => card.column === column && (projectPath === null || card.task.projectPath === projectPath));
+  return cards.filter((card) => listed(card) && card.column === column && (projectPath === null || card.task.projectPath === projectPath));
 }
 
 export function boardCounts(cards: readonly TaskCard[]): { running: number; needs: number } {

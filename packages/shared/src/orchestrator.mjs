@@ -1,6 +1,7 @@
 import { doneDueAt } from "./done.mjs";
 import { limitHeadline } from "./usage-limit.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
+import { normalizeCallLanguage, normalizeCallSpeed, normalizeCallVoices } from "./orchestrator-voice.mjs";
 
 export const ORCHESTRATOR_MASCOT = Object.freeze({
   version: 1,
@@ -115,6 +116,9 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   outcome: "pull-request",
   permissionMode: "chat",
   mascotColor: "#3e9afd",
+  callVoices: Object.freeze({ en: "af_heart", pt: "pf_dora" }),
+  callSpeed: 1,
+  callLanguage: "en",
   name: "Orchestrator",
   boardHidden: true,
   startDelaySeconds: 10,
@@ -194,6 +198,9 @@ export function normalizeOrchestratorSettings(raw) {
     ),
     mascotColor:
       typeof value.mascotColor === "string" && /^#[0-9a-f]{6}$/i.test(value.mascotColor) ? value.mascotColor.toLowerCase() : ORCHESTRATOR_DEFAULTS.mascotColor,
+    callVoices: normalizeCallVoices(value.callVoices),
+    callSpeed: normalizeCallSpeed(value.callSpeed),
+    callLanguage: normalizeCallLanguage(value.callLanguage),
     name: oneLine(value.name, 40) ?? ORCHESTRATOR_DEFAULTS.name,
     boardHidden: value.boardHidden !== false,
     learnFromChat: value.learnFromChat !== false,
@@ -299,6 +306,9 @@ export function normalizeOrchestratorMessage(raw) {
     pending: raw.pending === true,
     brief: normalizeBrief(raw.brief),
     replyTo: isObject(raw.replyTo) && typeof raw.replyTo.id === "string" ? { id: raw.replyTo.id, text: oneLine(raw.replyTo.text, 200) ?? "" } : null,
+    call: typeof raw.call === "string" && raw.call ? raw.call.slice(0, 64) : null,
+    answers: typeof raw.answers === "string" && raw.answers ? raw.answers.slice(0, 64) : null,
+    replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
   };
 }
 
