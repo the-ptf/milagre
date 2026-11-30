@@ -282,7 +282,7 @@ function createFlowRunner({ store, chats, actions = {}, now = Date.now, onChange
     };
     let started;
     try {
-      ({ started } = await chats.send(chatId, { body, prompt, context, settings: settingsFor(routine, step) }));
+      ({ started } = await chats.send(chatId, { body, prompt, context, settings: settingsFor(routine, step), pinned: true }));
       turn.sent = true;
     } catch (error) {
       if (turns.get(chatId) === turn) turns.delete(chatId);

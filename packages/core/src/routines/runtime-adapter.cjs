@@ -272,7 +272,7 @@ function routineChats({
     exists: (chatId) => cachedState(projectOfKey(chatId)) === undefined || Boolean(session(chatId)),
     archived: (chatId) => session(chatId)?.archived === true,
     busy: (chatId) => busy(chatId),
-    async send(chatId, { body, prompt, context, settings: claimed }) {
+    async send(chatId, { body, prompt, context, settings: claimed, pinned = false }) {
       if (isClosing()) throw new Error("Milagre is closing.");
       const projectPath = projectOfKey(chatId);
       const sessionId = sessionIdFromKey(chatId);
@@ -285,7 +285,7 @@ function routineChats({
         const target = state?.sessions?.[sessionId];
         if (!target) throw new Error("That Chat is no longer in its Project.");
         if (busy(chatId)) throw busyError();
-        const latest = chats.turnSettings(chatId);
+        const latest = pinned && claimed?.provider ? claimed : chats.turnSettings(chatId);
         const settings = latest ?? {
           provider: target.provider ?? claimed?.provider ?? "claude",
           model: lastUserModel(state, sessionId) || claimed?.model,
@@ -293,7 +293,7 @@ function routineChats({
         };
         sending = await chats.send({
           ...settings,
-          permissionMode: knownMode(target.permissionMode) ?? latest?.permissionMode ?? claimed?.permissionMode ?? "auto",
+          permissionMode: knownMode(pinned ? claimed?.permissionMode : target.permissionMode) ?? latest?.permissionMode ?? claimed?.permissionMode ?? "auto",
           body,
           prompt,
           context,
