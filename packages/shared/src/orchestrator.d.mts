@@ -127,6 +127,8 @@ export interface OrchestratorMessage {
   replyDraft?: string | null;
   /** While a message waits, what the Orchestrator is doing about it in a few words ("Searching the web for…"). */
   status?: string | null;
+  /** On a reply about several tasks, the tasks it covers in its order: the thread lists each with its status and PR. */
+  taskIds?: string[];
   /** On Orchestrator replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
 }

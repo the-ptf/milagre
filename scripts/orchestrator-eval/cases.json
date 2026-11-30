@@ -376,6 +376,25 @@
       "expect": {
         "intent": "assist"
       }
+    },
+    {
+      "id": "narrow-project",
+      "message": "In the PRs I have right now, which ones can we merge? I'm speaking about milagre.",
+      "expect": {
+        "intent": "chat",
+        "absentTasks": ["6f1c2a9e-1b7d-4a8e-9c1f-2d3e4f5a6b7c", "c47e9b31-2d8f-4f6a-b1e3-9a8b7c6d5e4f", "e9b2d4f6-8a1c-4e3b-9d5f-1a2b3c4d5e6f"],
+        "absent": ["Dark mode", "Pix QR", "Rest timer"]
+      }
+    },
+    {
+      "id": "narrow-project-pt",
+      "message": "o que precisa de mim no rd-bankline?",
+      "expect": {
+        "intent": "chat",
+        "mentions": ["Dark mode"],
+        "absentTasks": ["a83d1f02-5c4e-47b9-8e21-7f6a5b4c3d2e"],
+        "absent": ["Notifications"]
+      }
     }
   ],
   "learnNotes": [

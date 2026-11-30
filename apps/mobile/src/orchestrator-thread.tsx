@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { PlayIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
@@ -204,7 +204,20 @@ export function StartedGroup({
 }
 
 /** A task the Orchestrator talked about, as one row with its live state from the board. */
-export function TaskRow({ item, client, projects, onOpen }: { item: BoardItem; client: Client | null; projects: Projects; onOpen: () => void }) {
+export function TaskRow({
+  item,
+  client,
+  projects,
+  onOpen,
+  inList = false,
+}: {
+  item: BoardItem;
+  client: Client | null;
+  projects: Projects;
+  onOpen: () => void;
+  /** A row of TaskRows' card, which draws the surface itself. */
+  inList?: boolean;
+}) {
   const { colors } = useTheme();
   const { task } = item;
   const project = projectName(task.projectPath, projects);
@@ -217,15 +230,15 @@ export function TaskRow({ item, client, projects, onOpen }: { item: BoardItem; c
       style={({ pressed }) => [
         {
           alignSelf: "flex-start",
-          width: "84%",
+          width: inList ? "100%" : "84%",
           minHeight: 56,
           flexDirection: "row",
           alignItems: "center",
           gap: space.md,
           paddingHorizontal: space.lg,
           paddingVertical: space.md,
-          backgroundColor: colors.surface,
-          borderRadius: BUBBLE_RADIUS,
+          backgroundColor: inList ? "transparent" : colors.surface,
+          borderRadius: inList ? 0 : BUBBLE_RADIUS,
           borderCurve: "continuous",
         },
         pressStyle({ pressed, kind: "row" }),
@@ -245,6 +258,39 @@ export function TaskRow({ item, client, projects, onOpen }: { item: BoardItem; c
       </View>
       <TaskMark item={item} />
     </Pressable>
+  );
+}
+
+/** The tasks a reply is about, as rows in one card: title, Project and where each stands, its PR included. */
+export function TaskRows({
+  items,
+  client,
+  projects,
+  onOpen,
+}: {
+  items: readonly BoardItem[];
+  client: Client | null;
+  projects: Projects;
+  onOpen: (taskId: string) => void;
+}) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={{
+        alignSelf: "flex-start",
+        width: "84%",
+        overflow: "hidden",
+        backgroundColor: colors.surface,
+        borderRadius: BUBBLE_RADIUS,
+        borderCurve: "continuous",
+      }}
+    >
+      {items.map((item, index) => (
+        <View key={item.task.id} style={index ? { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.line } : undefined}>
+          <TaskRow item={item} client={client} projects={projects} onOpen={() => onOpen(item.task.id)} inList />
+        </View>
+      ))}
+    </View>
   );
 }
 

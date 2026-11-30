@@ -169,7 +169,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     dropRouted({ store, ports }, taskId, messageId, target?.id ?? null);
     if (!target) {
       drafting?.rest(route.reply);
-      reply({ role: "bot", text: route.reply });
+      reply({ role: "bot", text: route.reply, taskIds: route.tasks ?? [] });
     } else if (target.state !== "started") await actions.replyToTask(target, text, null, true, messageId);
     else
       await messageTask(target.id, text).then(

@@ -32,3 +32,14 @@ test("every case names known tasks and Projects", () => {
     if (entry.expect.task) assert.ok(tasks.has(entry.expect.task), entry.id);
   }
 });
+
+test("a task the reply lists counts as named, and a task from another Project fails a narrowed question", () => {
+  const titles = new Map([
+    ["a", "Dark mode switch"],
+    ["b", "Notifications ignore the icon"],
+  ]);
+  assert.deepEqual(grade({ intent: "chat", mentions: ["Dark mode"] }, { intent: "chat", reply: "One needs you.", tasks: ["a"] }, titles), []);
+  assert.deepEqual(grade({ intent: "chat", absentTasks: ["a"] }, { intent: "chat", reply: "Two need you.", tasks: ["a", "b"] }, titles), [
+    "lists task Dark mode switch",
+  ]);
+});

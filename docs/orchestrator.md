@@ -22,7 +22,10 @@ the host reschedules waiting tasks after a restart. Started, failed and cancelle
 
 The router also sees what each task's Chat is doing (waiting on an approval or a question, blocked, working, finished
 its turn, done; `task-status.cjs`), asking each paired computer for its own tasks with `orchestrator:statuses`, so "what
-needs me?" gets a real answer. A message that continues one of the listed tasks (`intent: "followup"`) goes into that
+needs me?" gets a real answer. A chat reply about several tasks lists their ids in `tasks`, kept on the message as
+`taskIds`: the reply sums them up in a sentence or two, and the thread shows each task under it as a row with its
+Project and where it stands (needs you, running, checks failing, ready to merge), which opens its Chat. A message that
+names a Project only gets that Project's tasks. A message that continues one of the listed tasks (`intent: "followup"`) goes into that
 task's Chat through `orchestrator:task:message`, forwarded to the computer it runs on, instead of starting another task.
 Replies never send the owner to other apps or links, even ones in the owner memory.
 

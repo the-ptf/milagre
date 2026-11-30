@@ -313,6 +313,7 @@ export function normalizeOrchestratorMessage(raw) {
     answers: typeof raw.answers === "string" && raw.answers ? raw.answers.slice(0, 64) : null,
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,
+    taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
   };
 }
 

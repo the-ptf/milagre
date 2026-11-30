@@ -26,7 +26,7 @@ import { OrchestratorPrompt } from "./orchestrator-prompt";
 import { replyDraft, ReplySwipe, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
-import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TimeLine, useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
+import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine, useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
 import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { sentId } from "./orchestrator-waiting-sheet";
@@ -268,6 +268,9 @@ function Conversation({
           : null}
         {entry.role === "bot" && item && (!entry.brief || item.task.state === "started") ? (
           <TaskRow item={item} client={home.client} projects={projects} onOpen={() => openTask(item.task.id)} />
+        ) : null}
+        {entry.role === "bot" && entry.taskIds?.length ? (
+          <TaskRows items={entry.taskIds.flatMap((id) => byTask.get(id) ?? [])} client={home.client} projects={projects} onOpen={openTask} />
         ) : null}
       </View>
     );

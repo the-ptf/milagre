@@ -46,9 +46,10 @@ unit-tested in `run.test.cjs` without model calls.
 
 2026-11-30, `claude-haiku-4-5`, 36 cases × 3 runs, after the assistant Chat (`assist`) and five cases for it:
 
-| Round | Passed  | What changed                                                                                                                      |
-| ----- | ------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| 1     | 102/108 | "What's missing for passkey on milagre?" answered from the task list; tightened, then a photo of an error went to `assist` too    |
-| 2     | 105/108 | Code and feature questions are `assist`; a bug report or a message with photos never is. `new-lanuq-pt` also fails on main (chat) |
+| Round | Passed  | What changed                                                                                                                                                                           |
+| ----- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 102/108 | "What's missing for passkey on milagre?" answered from the task list; tightened, then a photo of an error went to `assist` too                                                         |
+| 2     | 105/108 | Code and feature questions are `assist`; a bug report or a message with photos never is. `new-lanuq-pt` also fails on main (chat)                                                      |
+| 3     | 110/114 | Replies list their tasks in `tasks` (rows under the reply); a message naming one Project gets only its tasks (`narrow-project`, `narrow-project-pt`). `photo-only` flips once in three |
 
 The ambiguous "fix the login bug" may get a clarifying chat reply instead of a task: both pass.

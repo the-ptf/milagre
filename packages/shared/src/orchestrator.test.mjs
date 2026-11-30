@@ -323,6 +323,7 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     answers: null,
     replyDraft: null,
     status: null,
+    taskIds: [],
   });
   const [briefed, half] = normalizeOrchestratorMessages([
     {
