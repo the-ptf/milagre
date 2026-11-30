@@ -176,7 +176,7 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
   return {
@@ -191,6 +191,11 @@ function hostSettingsBridge(invoke, listen) {
     readOrchestratorComputers: () => invoke("orchestrator:computers"),
     saveOrchestratorSettings: (patch) => invoke("orchestrator:settings:save", patch),
     sendToOrchestrator: (prompt, options) => invoke("orchestrator:send", prompt, options),
+    voiceStatus: () => invoke("voice:status"),
+    prepareVoice: () => invoke("voice:prepare"),
+    speakLine: (text, options) => invoke("voice:synthesize", text, options),
+    cancelSpeech: () => invoke("voice:cancel"),
+    warmOrchestratorCall: (options) => invoke("orchestrator:call:warm", options),
     pickOrchestratorProject: (taskId, projectPath) => invoke("orchestrator:task:project", taskId, projectPath),
     showOrchestratorTaskInSidebar: (taskId, shown) => invoke("orchestrator:task:sidebar", taskId, shown),
     undoOrchestratorTask: (taskId) => invoke("orchestrator:task:undo", taskId),
@@ -829,6 +834,12 @@ const bridge = {
     transcribe: (request) => ipcRenderer.invoke("app:dictation-transcribe", request),
     onModel: (callback) => listenHere("app:dictation-model", callback),
     openSettings: () => ipcRenderer.invoke("app:dictation-open-settings"),
+  },
+  voice: {
+    prepareTurns: () => ipcRenderer.invoke("app:voice-turns-prepare"),
+    speech: (frames) => ipcRenderer.invoke("app:voice-speech", frames),
+    resetSpeech: () => ipcRenderer.invoke("app:voice-speech-reset"),
+    finished: (audio) => ipcRenderer.invoke("app:voice-finished", audio),
   },
 };
 const controls = process.argv.find((argument) => argument.startsWith("--milagre-window-controls="))?.split("=")[1];

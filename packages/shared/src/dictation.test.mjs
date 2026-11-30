@@ -2,6 +2,7 @@ import path from "node:path";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  callTerms,
   DICTATION_LANGUAGES,
   SPEECH_MODELS,
   appleLocale,
@@ -339,4 +340,11 @@ test("a late fix-up never replaces a newer completed take", async () => {
     ).get(),
     "Second.",
   );
+});
+
+test("a call hints the Orchestrator's name, the Project names and the newest task titles first", () => {
+  const terms = callTerms({ name: "bochecha", projects: ["milagre-ade", "rd-events"], tasks: ["Old task", "Newest task"] });
+  assert.deepEqual(terms.slice(0, 5), ["bochecha", "milagre-ade", "rd-events", "Newest task", "Old task"]);
+  assert.ok(terms.includes("Milagre"));
+  assert.equal(new Set(terms).size, terms.length);
 });

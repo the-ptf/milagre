@@ -33,6 +33,12 @@ export interface OrchestratorSettings {
   outcome: TaskOutcome;
   permissionMode: TaskPermissionMode;
   mascotColor: string;
+  /** The voice a call speaks each language in, ids from CALL_VOICES. */
+  callVoices: { en: string; pt: string };
+  /** How fast a call's voice talks, from CALL_SPEEDS; 1 is the natural pace. */
+  callSpeed: number;
+  /** The one language a call is held in. */
+  callLanguage: "en" | "pt";
   name: string;
   boardHidden: boolean;
   /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
@@ -113,6 +119,12 @@ export interface OrchestratorMessage {
   brief: OrchestratorBrief | null;
   /** The message this one replies to (swiped on the phone, Reply on desktop), with its first 200 characters. */
   replyTo: { id: string; text: string } | null;
+  /** The voice call it was said in: the thread folds a call's messages into one row. */
+  call?: string | null;
+  /** While a call's message waits, the finished sentences of the reply being written. */
+  replyDraft?: string | null;
+  /** On Orchestrator replies, the id of the message this one answers, so a call speaks the answer to what was said. */
+  answers?: string | null;
 }
 
 export interface OrchestratorMemoryNote {

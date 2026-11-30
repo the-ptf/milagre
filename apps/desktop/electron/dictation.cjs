@@ -233,4 +233,14 @@ function createDictation({
   };
 }
 
-module.exports = { createDictation };
+/** The renderer's dictation and speech-model controls, over these channels. */
+function registerDictation(ipcMain, dictation) {
+  ipcMain.handle("app:dictation-status", () => dictation.status());
+  ipcMain.handle("app:dictation-download", (_event, id) => dictation.download(id));
+  ipcMain.handle("app:dictation-cancel", (_event, id) => dictation.cancel(id));
+  ipcMain.handle("app:dictation-remove", (_event, id) => dictation.remove(id));
+  ipcMain.handle("app:dictation-prepare", (_event, id) => dictation.prepare(id));
+  ipcMain.handle("app:dictation-transcribe", (_event, request) => dictation.transcribe(request ?? {}));
+}
+
+module.exports = { createDictation, registerDictation };

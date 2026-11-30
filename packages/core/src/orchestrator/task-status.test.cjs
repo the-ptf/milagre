@@ -36,7 +36,7 @@ test("another computer's tasks get the status it reports, or say it's unknown", 
     santo: "needs you: blocked, no remote",
     mbp: "runs on mbp, status unknown",
   });
-  assert.deepEqual(statuses.here(), { here: "working" });
+  assert.deepEqual(await statuses.here(), { here: "working" });
 });
 
 test("a task's status says where each of its PRs stands", async () => {
@@ -63,7 +63,8 @@ test("a task's status says where each of its PRs stands", async () => {
     store: { read: () => ({ tasks: [] }) },
     ports: {
       taskStatus: (_task, known) => chatStatus(session(3), null, false, known),
-      pullRequests: async () => [...pullRequests.values()],
+      taskPullRequests: () => ["https://github.com/o/r/pull/3"],
+      pullRequests: async (urls) => urls.map((url) => pullRequests.get(url)),
       withTimeout: (promise) => promise,
     },
   });

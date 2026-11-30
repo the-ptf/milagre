@@ -136,14 +136,14 @@ test("a started task's column follows its Chat: running, waiting on the user, a 
   assert.deepEqual(boardCounts(cards), { running: 1, needs: 2 });
 });
 
-test("the sidebar counts a task as running only while it routes or its turn runs; a failed one needs the user", () => {
+test("the sidebar counts a task as running only while its turn runs, not while its message is read; a failed one needs the user", () => {
   const cards = boardCards(
     [task("t1", { state: "routing", projectPath: null, sessionId: null }), task("t2"), task("t3")],
     { "/p/app": { sessions: { 2: { id: 2 }, 3: { id: 3, summary: { lastOutcome: "failed" } } } } },
     { "/p/app#2": run() } as unknown as AgentRuns,
     NOW,
   );
-  assert.deepEqual(boardCounts(cards), { running: 2, needs: 1 });
+  assert.deepEqual(boardCounts(cards), { running: 1, needs: 1 });
   assert.equal(cards.find((card) => card.task.id === "t3")?.state, "failed");
 });
 

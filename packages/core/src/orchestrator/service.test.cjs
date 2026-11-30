@@ -502,6 +502,7 @@ test("a question for the Orchestrator gets its reply in the conversation and sta
   ]);
   assert.equal(store.task(task.id), null);
   assert.equal(store.read().messages[0].taskId, null);
+  assert.equal(store.read().messages[1].answers, store.read().messages[0].id, "a call speaks the reply that answers what was said");
   assert.equal(calls.emptyChats.length, 0);
 });
 
@@ -642,4 +643,70 @@ test("a follow-up the router sends to a task that hasn't started joins its promp
   await until(() => store.read().messages.at(-1)?.text?.startsWith("Added that to"));
   assert.match(store.task(first.id).prompt, /use 2 spaces$/);
   assert.equal(store.read().messages.filter((message) => message.text === "use 2 spaces").length, 1, "the owner's message shows once");
+});
+
+test("a task whose start fails says so in the conversation", async (t) => {
+  const { orchestrator, store } = setup(t, {
+    reply: { project: "/p/happiergym", role: "build", title: "Fix the rest timer", reason: "Mentions the gym app", confidence: 0.9 },
+    extraPorts: {
+      emptyChat: async () => {
+        throw new Error("disk full");
+      },
+    },
+  });
+  const task = await orchestrator.send("the rest timer skips when locked");
+  await until(() => store.read().messages.some((message) => message.kind === "failed"));
+  assert.equal(store.task(task.id).state, "failed");
+  assert.match(store.read().messages.find((message) => message.kind === "failed").text, /disk full/);
+});
+
+test("warming a call reads Projects and the routed tasks' statuses ahead, and starts the router's model", async (t) => {
+  let projectReads = 0;
+  const statusReads = [];
+  const prepared = [];
+  let readsAtRoute = null;
+  const ahead = [];
+  const call = async () => {
+    readsAtRoute = { projects: projectReads, statuses: statusReads.length };
+    return JSON.stringify({ intent: "chat", reply: "Two need you." });
+  };
+  call.prepare = (system) => prepared.push(system);
+  const { orchestrator, store } = setup(t, {
+    extraPorts: {
+      routerCall: () => call,
+      projects: async () => {
+        projectReads += 1;
+        return PROJECTS;
+      },
+      taskStatus: (task) => (statusReads.push(task.id), "working"),
+      speakAhead: (lines, voices) => ahead.push({ lines, voices }),
+    },
+  });
+  const tasks = Array.from({ length: 25 }, (_, index) => ({
+    id: `t${index}`,
+    prompt: `Task ${index}`,
+    title: `Task ${index}`,
+    state: "started",
+    projectPath: "/p/milagre",
+    sessionId: index,
+  }));
+  store.update((current) => ({ ...current, tasks }));
+  orchestrator.warmCall({ voices: { en: "af_heart", pt: "pf_dora", speed: 1.1, language: "en", extra: "x".repeat(500) } });
+  assert.equal(prepared.length, 1);
+  assert.match(prepared[0], /Orchestrator in Milagre/);
+  await until(() => statusReads.length === 20);
+  assert.deepEqual(
+    statusReads,
+    tasks.slice(-20).map((task) => task.id),
+  );
+
+  const task = await orchestrator.send("what needs me?", { call: "call-1" });
+  await settled(orchestrator, task.id);
+  assert.deepEqual(readsAtRoute, { projects: 1, statuses: 20 }, "the route used what warming read");
+  assert.ok(store.read().messages.some((message) => message.text === "Two need you."));
+  assert.deepEqual(
+    ahead,
+    [{ lines: ["Two need you."], voices: { en: "af_heart", pt: "pf_dora", speed: 1.1, language: "en" } }],
+    "the host starts the reply's voice",
+  );
 });

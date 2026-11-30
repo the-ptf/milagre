@@ -209,45 +209,106 @@ async function* withImages(prompt, images) {
   yield { type: "user", message: { role: "user", content: [...content, { type: "text", text: prompt }] }, parent_tool_use_id: null, session_id: "" };
 }
 
-function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), model = CLAUDE_MODEL, thinking = null }) {
-  const call = async ({ system, prompt, images = [], signal }) => {
+/** The final text of one Claude query, passing each streamed draft to `onText`. */
+async function claudeAnswer(run, onText) {
+  let written = "";
+  for await (const message of run) {
+    if (onText && message.type === "stream_event" && message.event?.type === "content_block_delta" && message.event.delta?.type === "text_delta") {
+      written += message.event.delta.text ?? "";
+      onText(written);
+      continue;
+    }
+    if (message.type !== "result") continue;
+    if (message.subtype === "success" && !message.is_error) return String(message.result ?? "");
+    const detail = (message.errors?.length ? message.errors.join("\n") : message.result) || "Claude couldn't answer.";
+    throw Object.assign(new Error(detail), { notClaimed: String(detail).startsWith("not_claimed") });
+  }
+  throw new Error("Claude ended without an answer.");
+}
+
+const SPARE_MS = 60_000;
+
+function claudeModel({ getCommand, loadSdk = () => import("@anthropic-ai/claude-agent-sdk"), model = CLAUDE_MODEL, thinking = null, spareMs = SPARE_MS }) {
+  const resolveCommand = async () => {
     const resolved = await getCommand();
-    const command = typeof resolved === "string" ? resolved : resolved?.command;
-    const env = typeof resolved === "object" ? resolved?.env : undefined;
+    return { command: typeof resolved === "string" ? resolved : resolved?.command, env: typeof resolved === "object" ? resolved?.env : undefined };
+  };
+  const options = (system, { command, env }) => ({
+    model,
+    systemPrompt: system,
+    tools: [],
+    maxTurns: 1,
+    settingSources: [],
+    persistSession: false,
+    pathToClaudeCodeExecutable: command,
+    env: agentEnvironment(env),
+    includePartialMessages: true,
+    ...(thinking ? { thinking } : {}),
+  });
+  /** A Claude process started ahead of the next call with this system prompt; it goes away unused after `spareMs`. */
+  let spare = null;
+  const drop = () => {
+    if (!spare) return;
+    clearTimeout(spare.timer);
+    void spare.process.then((process) => process?.close()).catch(() => {});
+    spare = null;
+  };
+  const take = (system) => {
+    if (spare?.system !== system) return null;
+    const taken = spare.process;
+    clearTimeout(spare.timer);
+    spare = null;
+    return taken;
+  };
+  const call = async ({ system, prompt, images = [], signal, onText }) => {
+    const resolved = await resolveCommand();
     signal?.throwIfAborted();
-    if (!command) throw new Error("The Claude CLI isn't installed.");
-    const { query } = await loadSdk();
-    const abortController = new AbortController();
-    const abort = () => abortController.abort();
-    if (signal?.aborted) abort();
-    else signal?.addEventListener("abort", abort, { once: true });
+    if (!resolved.command) throw new Error("The Claude CLI isn't installed.");
+    const content = () => (images.length ? withImages(prompt, images) : prompt);
+    const parked = await take(system)?.catch(() => null);
+    let run = null;
+    const abort = () => run?.close();
+    signal?.addEventListener("abort", abort, { once: true });
     try {
-      const run = query({
-        prompt: images.length ? withImages(prompt, images) : prompt,
-        options: {
-          model,
-          systemPrompt: system,
-          tools: [],
-          maxTurns: 1,
-          settingSources: [],
-          persistSession: false,
-          cwd: os.tmpdir(),
-          pathToClaudeCodeExecutable: command,
-          env: agentEnvironment(env),
-          abortController,
-          ...(thinking ? { thinking } : {}),
-        },
-      });
-      for await (const message of run) {
-        if (message.type !== "result") continue;
-        if (message.subtype === "success" && !message.is_error) return String(message.result ?? "");
-        throw new Error((message.errors?.length ? message.errors.join("\n") : message.result) || "Claude couldn't answer.");
+      if (parked) {
+        run = parked.claim({ prompt: content(), options: { cwd: os.tmpdir(), model } });
+        try {
+          return await claudeAnswer(run, onText);
+        } catch (error) {
+          if (!error?.notClaimed) throw error;
+        }
       }
-      throw new Error("Claude ended without an answer.");
+      signal?.throwIfAborted();
+      const { query } = await loadSdk();
+      const abortController = new AbortController();
+      run = { close: () => abortController.abort() };
+      if (signal?.aborted) abortController.abort();
+      return await claudeAnswer(
+        query({
+          prompt: content(),
+          options: { ...options(system, resolved), cwd: os.tmpdir(), abortController, ...(onText ? {} : { includePartialMessages: false }) },
+        }),
+        onText,
+      );
     } finally {
       signal?.removeEventListener("abort", abort);
     }
   };
+  /** Starts the process for the next call with this system prompt now, so its start-up is off that call's time. */
+  call.prepare = (system) => {
+    if (spare?.system === system) return;
+    drop();
+    const process = (async () => {
+      const resolved = await resolveCommand();
+      const { prewarm } = await loadSdk();
+      return resolved.command && prewarm ? prewarm({ options: options(system, resolved) }) : null;
+    })();
+    process.catch(() => {});
+    const timer = setTimeout(drop, spareMs);
+    timer.unref?.();
+    spare = { system, process, timer };
+  };
+  call.release = drop;
   call.seesImages = true;
   return call;
 }
@@ -271,6 +332,60 @@ const kiroModel = (options) => acpModel({ outputSchema: OUTPUT_SCHEMA, config: k
 /** One Grok 4.6 turn at low effort on Grok Build (`grok agent stdio` over ACP), the same way. */
 const grokModel = (options) => acpModel({ outputSchema: OUTPUT_SCHEMA, config: grokAcp, model: grokModelId(GROK_TEXT_MODEL), effort: "low", ...options });
 
+/** A Codex app-server with its ephemeral thread started, ready for one turn; `listen` sets who hears its events. */
+async function openCodex({ getCommand, createRpc, clientVersion, model, system, signal }) {
+  const resolved = await getCommand();
+  const command = typeof resolved === "string" ? resolved : resolved?.command;
+  const env = typeof resolved === "object" ? resolved?.env : undefined;
+  signal?.throwIfAborted();
+  if (!command) throw new Error("Codex isn't installed.");
+  const rpc = createRpc({ command, cwd: os.tmpdir(), ...(env ? { env } : {}) });
+  let listener = null;
+  let exited = null;
+  rpc.on("notification", (event) => listener?.notification(event));
+  rpc.on("exit", ({ detail } = {}) => {
+    exited = new Error(detail || "Codex stopped.");
+    listener?.exit(exited);
+  });
+  rpc.on("request", ({ id }) => {
+    try {
+      rpc.respondError(id, "Milagre doesn't answer requests in this call.");
+    } catch {}
+  });
+  const abort = () => void rpc.close();
+  signal?.addEventListener("abort", abort, { once: true });
+  try {
+    rpc.start();
+    // thread/start refuses it and every title, commit message and Run name from Codex fails.
+    await rpc.request("initialize", { clientInfo: { name: "milagre", title: "Milagre", version: clientVersion }, capabilities: { experimentalApi: true } });
+    rpc.notify("initialized");
+    const inherited = (await rpc.request("config/read", { cwd: os.tmpdir() })).config;
+    const { thread } = await rpc.request("thread/start", {
+      model,
+      cwd: os.tmpdir(),
+      approvalPolicy: "never",
+      sandbox: "read-only",
+      baseInstructions: system,
+      ephemeral: true,
+      environments: [],
+      config: advisorCodexConfig(inherited, null),
+    });
+    return {
+      rpc,
+      threadId: thread?.id,
+      listen(next) {
+        listener = next;
+        if (exited) next.exit(exited);
+      },
+    };
+  } catch (error) {
+    await rpc.close();
+    throw error;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+  }
+}
+
 function codexModel({
   getCommand,
   createRpc = (options) => new CodexRpc(options),
@@ -278,31 +393,44 @@ function codexModel({
   outputSchema = OUTPUT_SCHEMA,
   model = CODEX_MODEL,
   effort = CODEX_EFFORT,
+  spareMs = SPARE_MS,
 }) {
-  return async ({ system, prompt, signal }) => {
-    const resolved = await getCommand();
-    const command = typeof resolved === "string" ? resolved : resolved?.command;
-    const env = typeof resolved === "object" ? resolved?.env : undefined;
+  const open = (system, signal) => openCodex({ getCommand, createRpc, clientVersion, model, system, signal });
+  /** A thread opened ahead of the next call with this system prompt; it closes unused after `spareMs`. */
+  let spare = null;
+  const drop = () => {
+    if (!spare) return;
+    clearTimeout(spare.timer);
+    void spare.opened.then(({ rpc }) => rpc.close()).catch(() => {});
+    spare = null;
+  };
+  const call = async ({ system, prompt, signal, onText }) => {
     signal?.throwIfAborted();
-    if (!command) throw new Error("Codex isn't installed.");
-    const rpc = createRpc({ command, cwd: os.tmpdir(), ...(env ? { env } : {}) });
+    let opening = null;
+    if (spare?.system === system) {
+      clearTimeout(spare.timer);
+      opening = spare.opened.catch(() => null);
+      spare = null;
+    }
+    const opened = (await opening) ?? (await open(system, signal));
+    const { rpc } = opened;
     let streamed = "";
     let final = null;
     const finished = new Promise((resolve, reject) => {
-      rpc.on("notification", ({ method, params = {} }) => {
-        if (method === "item/agentMessage/delta" && params.delta) streamed += params.delta;
-        if (method === "item/completed" && params.item?.type === "agentMessage" && typeof params.item.text === "string") final = params.item.text;
-        if (method !== "turn/completed") return;
-        const status = params.turn?.status;
-        if (status === "failed") reject(new Error(params.turn?.error?.message || "Codex couldn't answer."));
-        else if (status === "interrupted") reject(new Error("Codex stopped."));
-        else resolve();
-      });
-      rpc.on("exit", ({ detail } = {}) => reject(new Error(detail || "Codex stopped.")));
-      rpc.on("request", ({ id }) => {
-        try {
-          rpc.respondError(id, "Milagre doesn't answer requests in this call.");
-        } catch {}
+      opened.listen({
+        notification({ method, params = {} }) {
+          if (method === "item/agentMessage/delta" && params.delta) {
+            streamed += params.delta;
+            onText?.(streamed);
+          }
+          if (method === "item/completed" && params.item?.type === "agentMessage" && typeof params.item.text === "string") final = params.item.text;
+          if (method !== "turn/completed") return;
+          const status = params.turn?.status;
+          if (status === "failed") reject(new Error(params.turn?.error?.message || "Codex couldn't answer."));
+          else if (status === "interrupted") reject(new Error("Codex stopped."));
+          else resolve();
+        },
+        exit: reject,
       });
     });
     finished.catch(() => {});
@@ -311,23 +439,8 @@ function codexModel({
     if (signal?.aborted) abort();
     else signal?.addEventListener("abort", abort, { once: true });
     try {
-      rpc.start();
-      // thread/start refuses it and every title, commit message and Run name from Codex fails.
-      await rpc.request("initialize", { clientInfo: { name: "milagre", title: "Milagre", version: clientVersion }, capabilities: { experimentalApi: true } });
-      rpc.notify("initialized");
-      const inherited = (await rpc.request("config/read", { cwd: os.tmpdir() })).config;
-      const { thread } = await rpc.request("thread/start", {
-        model,
-        cwd: os.tmpdir(),
-        approvalPolicy: "never",
-        sandbox: "read-only",
-        baseInstructions: system,
-        ephemeral: true,
-        environments: [],
-        config: advisorCodexConfig(inherited, null),
-      });
       await rpc.request("turn/start", {
-        threadId: thread?.id,
+        threadId: opened.threadId,
         input: [{ type: "text", text: prompt, text_elements: [] }],
         outputSchema,
         effort,
@@ -340,6 +453,18 @@ function codexModel({
       await rpc.close();
     }
   };
+  /** Opens the thread for the next call with this system prompt now, so Codex's start-up is off that call's time. */
+  call.prepare = (system) => {
+    if (spare?.system === system) return;
+    drop();
+    const opened = open(system);
+    opened.catch(() => {});
+    const timer = setTimeout(drop, spareMs);
+    timer.unref?.();
+    spare = { system, opened, timer };
+  };
+  call.release = drop;
+  return call;
 }
 
 module.exports = {

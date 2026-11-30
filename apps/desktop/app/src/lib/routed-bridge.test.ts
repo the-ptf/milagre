@@ -65,6 +65,9 @@ const ALLOWED: Record<string, string[]> = {
     "forgetOrchestratorMemory",
   ],
   "lib/orchestrator-names.ts": ["readOrchestratorProjects", "listAccounts", "onAccountsChanged"],
+  // A call with the Orchestrator is this Mac's too: its microphone, speech detection, Whisper and voice.
+  "components/orchestrator/useVoiceCall.ts": ["voiceStatus", "prepareVoice", "cancelSpeech", "warmOrchestratorCall", "dictation", "voice"],
+  "lib/call-voice.ts": ["speakLine"],
   "components/settings/OrchestratorSettings.tsx": ["readOrchestratorComputers"],
   "components/settings/OrchestratorProjectsSettings.tsx": ["readOrchestratorProjects"],
   "app/useAppShortcuts.ts": ["onAppShortcut"],

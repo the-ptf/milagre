@@ -275,7 +275,34 @@ function createPullRequestList({ exec = defaultExec, env = process.env, now = Da
     return fresh;
   }
 
-  return { list, checksOf };
+  const byUrl = new Map();
+  const PR_URL = /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/pull\/(\d+)/;
+
+  /**
+   * The PRs at these URLs, read in one GraphQL query and kept a minute: what the Orchestrator asks about its own tasks,
+   * far cheaper than listing every merged PR of every repository.
+   */
+  async function byUrls(urls) {
+    const at = now();
+    const wanted = [...new Set((Array.isArray(urls) ? urls : []).filter((url) => typeof url === "string"))]
+      .map((url) => ({ url, match: PR_URL.exec(url) }))
+      .filter(({ match }) => match && NAME.test(match[1]) && NAME.test(match[2]))
+      .slice(0, 60);
+    const stale = wanted.filter(({ url }) => !(byUrl.get(url)?.until > at));
+    if (stale.length) {
+      const fields = stale.map(
+        ({ match }, index) => `p${index}:repository(owner:"${match[1]}",name:"${match[2]}"){pullRequest(number:${Number(match[3])}){${ROW}}}`,
+      );
+      const result = await graphql(`query{${fields.join(" ")}}`, {}).catch((error) => ({ data: partialData(error) ?? {} }));
+      stale.forEach(({ url }, index) => {
+        const node = result?.data?.[`p${index}`]?.pullRequest;
+        byUrl.set(url, { item: node ? toItem(node, null) : null, until: at + LIST_TTL_MS });
+      });
+    }
+    return wanted.map(({ url }) => byUrl.get(url)?.item).filter(Boolean);
+  }
+
+  return { list, checksOf, byUrls };
 }
 
 /** The `pull_requests_list` agent tool. A connection scoped to some Projects sees only their PRs. */

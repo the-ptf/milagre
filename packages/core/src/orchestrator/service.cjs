@@ -122,6 +122,15 @@ function taskActions({ store, ports, chatKeyOf, dropChat, forget }) {
   };
 }
 
+/** A call's voice as an app sent it, kept to the fields the host speaks with. */
+function callOptions(options) {
+  const voices = options?.voices;
+  if (!voices || typeof voices !== "object") return {};
+  const name = (value) => (typeof value === "string" && value.length <= 40 ? value : undefined);
+  const language = voices.language === "pt" || voices.language === "en" ? voices.language : undefined;
+  return { voices: { en: name(voices.en), pt: name(voices.pt), speed: Number(voices.speed) || 1, language } };
+}
+
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
   const hints = new Map();
   const starting = new Set();
@@ -324,7 +333,8 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       if (target && !images.length && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
         return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
       const taskId = addTask(words, taskPermissionMode(settings().permissionMode, options?.permissionMode), images, settings().outcome, words);
-      const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo });
+      const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
+      const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo, call });
       if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
       void learning.after(routeAndStart(taskId, message?.id ?? null), message);
       return store.task(taskId);
@@ -371,6 +381,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       return messageTask(taskId, text.trim().slice(0, 20000));
     },
     statuses: () => taskStatuses.here(),
+    warmCall: (options) => flow.warmCall(callOptions(options)),
     capacity: () => placement.capacity(),
     startHere: (request) => placement.startHere(request),
     isStarting: (taskId) => starting.has(taskId),

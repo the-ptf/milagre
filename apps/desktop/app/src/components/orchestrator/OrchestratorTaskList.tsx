@@ -1,4 +1,4 @@
-import type { TaskCard } from "../../lib/orchestrator-board";
+import { listed, type TaskCard } from "../../lib/orchestrator-board";
 import { modelName } from "../../lib/orchestrator-names";
 import { SectionLabel } from "../primitives/SectionLabel";
 import { COLUMNS } from "./OrchestratorBoard";
@@ -19,7 +19,7 @@ export function TaskListSections({
   onBoard: (card: TaskCard) => void;
 }) {
   return COLUMNS.map(({ id, name }) => {
-    const list = cards.filter((card) => card.column === id);
+    const list = cards.filter((card) => listed(card) && card.column === id);
     if (!list.length) return null;
     return (
       <section key={id} aria-label={name}>

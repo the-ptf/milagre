@@ -5,7 +5,8 @@ export function threadTimeLabel(at: number, now?: number, locale?: string): stri
 export type ThreadRow =
   | { type: "time"; key: string; label: string }
   | { type: "message"; key: string; message: OrchestratorMessage }
-  | { type: "started"; key: string; messages: OrchestratorMessage[] };
+  | { type: "started"; key: string; messages: OrchestratorMessage[] }
+  | { type: "call"; key: string; call: string; messages: OrchestratorMessage[] };
 export function threadRows(messages: readonly OrchestratorMessage[], now?: number, locale?: string): ThreadRow[];
 export function startCountdown(task: Pick<OrchestratorTask, "state" | "startAt"> | null | undefined, now?: number): number | null;
 export function pendingMessage(messages: readonly OrchestratorMessage[]): OrchestratorMessage | null;

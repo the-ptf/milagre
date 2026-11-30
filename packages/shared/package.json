@@ -3,6 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "files": [
+    "src/orchestrator-voice.mjs",
+    "src/orchestrator-voice.d.mts",
     "src/after-paint.ts",
     "src/chat-window-cache.ts",
     "src/display-clock.ts",
@@ -550,7 +552,13 @@
       "types": "./src/dictation.d.mts",
       "default": "./src/dictation.mjs"
     },
+    "./orchestrator-voice": {
+      "types": "./src/orchestrator-voice.d.mts",
+      "default": "./src/orchestrator-voice.mjs"
+    },
     "./voice-dictation": "./src/voice-dictation.ts",
+    "./voice-turns": "./src/voice-turns.ts",
+    "./call-mascot": "./src/call-mascot.ts",
     "./project-origin": {
       "types": "./src/project-origin.d.mts",
       "default": "./src/project-origin.mjs"
@@ -592,6 +600,7 @@
   },
   "dependencies": {
     "@openuidev/lang-core": "^1.2.0",
+    "open-bot-avatar": "0.5.2",
     "pele": "1.13.0",
     "refractor": "^5.0.0",
     "tweetnacl": "1.0.3",

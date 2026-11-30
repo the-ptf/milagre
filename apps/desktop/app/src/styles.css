@@ -879,6 +879,34 @@ a {
   outline-offset: -2px;
 }
 
+/* The call pill drops in with a little spring when the call connects and shrinks away on hang-up. */
+.voice-call-in {
+  animation: voice-call-in 240ms ease-out both;
+}
+.voice-call-out {
+  animation: voice-call-out 220ms ease-in both;
+  pointer-events: none;
+}
+@keyframes voice-call-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@keyframes voice-call-out {
+  to {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.9);
+    filter: blur(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-call-in,
+  .voice-call-out {
+    animation-duration: 1ms;
+  }
+}
+
 @keyframes fade-up {
   from {
     opacity: 0;

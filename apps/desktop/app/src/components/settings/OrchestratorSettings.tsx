@@ -32,6 +32,7 @@ import { MODEL_SEPARATOR as SEP, modelOptions, splitModel } from "./orchestrator
 import { OrchestratorMemoryRow, OrchestratorMemorySettings } from "./OrchestratorMemorySettings";
 import { OrchestratorProjectsSettings } from "./OrchestratorProjectsSettings";
 import { OrchestratorRolesSettings } from "./OrchestratorRolesSettings";
+import { OrchestratorVoiceSettings } from "./OrchestratorVoiceSettings";
 
 const PREFERENCE_TITLES: Record<ComputerPreference, string> = { prefer: "Prefer", normal: "Normal", less: "Less often", manual: "Manual only", never: "Never" };
 const VETO_TITLES: Record<number, string> = { 0: "None", 30: "30 seconds", 120: "2 minutes", 600: "10 minutes" };
@@ -229,6 +230,7 @@ function OrchestratorForm({
             </span>
           </Row>
         </Group>
+        <OrchestratorVoiceSettings settings={settings} save={save} />
         <Group title="Routing">
           <Row label="Router model" description="Sends your prompt, your kept notes and the Project hints to this model's provider, on your account">
             <Select

@@ -140,6 +140,8 @@ function generate() {
     "reveal.cjs",
     "browser-remote-sessions.cjs",
     "browser-session-import.cjs",
+    "dictation.cjs",
+    "voice-turns.cjs",
   ])
     nativeVisit(ts.createSourceFile(name, fs.readFileSync(path.join(root, "apps/desktop/electron", name), "utf8"), ts.ScriptTarget.Latest, true));
   return { commands, native: [...new Set(native)].sort(), $defs: defs };

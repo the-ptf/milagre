@@ -125,13 +125,13 @@ export function shownPullRequestMark(item: BoardItem): BoardPullRequestMark | nu
 
 export function boardCounts(items: readonly BoardItem[]): Record<BoardColumn, number> {
   const counts: Record<BoardColumn, number> = { running: 0, needs: 0, review: 0, done: 0 };
-  for (const item of items) counts[item.column]++;
+  for (const item of items) if (item.task.state !== "routing") counts[item.column]++;
   return counts;
 }
 
 /** Newest first, so a task sent a moment ago lands on top of its column. */
 export function columnItems(items: readonly BoardItem[], column: BoardColumn): BoardItem[] {
-  return items.filter((item) => item.column === column).sort((a, b) => b.task.createdAt - a.task.createdAt);
+  return items.filter((item) => item.task.state !== "routing" && item.column === column).sort((a, b) => b.task.createdAt - a.task.createdAt);
 }
 
 export function modelName(provider: ModelProvider | null, model: string | null, reported?: AgentModels | null): string {

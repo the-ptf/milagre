@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { router } from "expo-router";
@@ -19,6 +19,9 @@ import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
 import type { OrchestratorImage } from "./orchestrator-images";
 import { SentPhotos } from "./orchestrator-photos";
+import { useConversationCall } from "./orchestrator-call";
+import { OrchestratorCallDivider } from "./orchestrator-call-divider";
+import { OrchestratorCallPill } from "./orchestrator-call-pill";
 import { OrchestratorPrompt } from "./orchestrator-prompt";
 import { replyDraft, ReplySwipe, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
@@ -94,6 +97,24 @@ function Suggestions({ disabled, onPick }: { disabled: boolean; onPick: (suggest
   );
 }
 
+/** Scrolls the conversation to a message (a quoted reply) and highlights it for a moment. */
+function useJumpTo(scroll: RefObject<ScrollViewInstance | null>, headerHeight: number, reduced: boolean) {
+  const positions = useRef(new Map<string, number>());
+  const [highlight, setHighlight] = useState<string | null>(null);
+  useEffect(() => {
+    if (!highlight) return;
+    const timer = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
+    return () => clearTimeout(timer);
+  }, [highlight]);
+  const goTo = (id: string) => {
+    const y = positions.current.get(id);
+    if (y === undefined) return;
+    scroll.current?.scrollTo({ y: Math.max(0, y - (Platform.OS === "ios" ? headerHeight : 0) - space.xl), animated: !reduced });
+    setHighlight(id);
+  };
+  return { positions, highlight, goTo };
+}
+
 function Conversation({
   snapshot,
   store,
@@ -127,8 +148,7 @@ function Conversation({
   const [focus, setFocus] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [reply, setReply] = useState<ReplyDraft | null>(null);
-  const [highlight, setHighlight] = useState<string | null>(null);
-  const positions = useRef(new Map<string, number>());
+  const { positions, highlight, goTo } = useJumpTo(scroll, headerHeight, reduced);
   const cheers = useCheers(items, messages.at(-1)?.id ?? null);
   const asked = useAskedAbout();
   const [askedTurn, setAskedTurn] = useState(asked.turn);
@@ -147,7 +167,10 @@ function Conversation({
   const current = collapsed ? undefined : needs[index];
   const pending = pendingMessage(messages);
   const routing = items.find((item) => item.kind === "deciding");
-  const workingSince = pending?.at ?? routing?.task.createdAt ?? null;
+  const projectNames = useMemo(() => projects.map((project) => project.name ?? ""), [projects]);
+  const taskTitles = useMemo(() => tasks.map((task) => task.title), [tasks]);
+  const call = useConversationCall(home.client, messages, store, settings, { projects: projectNames, tasks: taskTitles });
+  const workingSince = pending?.call ? null : (pending?.at ?? routing?.task.createdAt ?? null);
   const empty = messages.length === 0 && workingSince === null;
   const dockPadding = Math.max(insets.bottom, space.lg);
   const lift = dockPadding - space.md;
@@ -155,24 +178,12 @@ function Conversation({
   const roles = useMemo(() => new Map(messages.map((entry) => [entry.id, entry.role])), [messages]);
   const centered = column ? ({ width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const) : null;
 
-  useEffect(() => {
-    if (!highlight) return;
-    const timer = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
-    return () => clearTimeout(timer);
-  }, [highlight]);
-
   const toEnd = useCallback((animated: boolean) => scroll.current?.scrollToEnd({ animated }), []);
   const act = useCallback(
     (method: string, args: unknown[]) =>
       void store.act(method, args).catch((failure: Error) => setSendError(failure.message || "That didn't work. Try again.")),
     [store],
   );
-  const goTo = (id: string) => {
-    const y = positions.current.get(id);
-    if (y === undefined) return;
-    scroll.current?.scrollTo({ y: Math.max(0, y - (Platform.OS === "ios" ? headerHeight : 0) - space.xl), animated: !reduced });
-    setHighlight(id);
-  };
   const send = (prompt: string, images: OrchestratorImage[]) => {
     setSendError("");
     following.current = true;
@@ -294,6 +305,8 @@ function Conversation({
             <TimeLine key={row.key} label={row.label} />
           ) : row.type === "started" ? (
             <StartedGroup key={row.key} messages={row.messages} tasks={tasks} client={home.client} projects={projects} hostName={hostName} />
+          ) : row.type === "call" ? (
+            <OrchestratorCallDivider key={row.key} messages={row.messages} name={settings.name} live={row.call === call.callId} />
           ) : (
             <Fragment key={row.key}>
               {message(row.message, before)}
@@ -303,6 +316,7 @@ function Conversation({
         )}
         {workingSince !== null ? <WorkingLine color={color} since={workingSince} /> : null}
       </KeyboardChatScrollView>
+      <OrchestratorCallPill call={call} name={settings.name} color={color} top={(Platform.OS === "ios" ? headerHeight : 0) + space.sm} />
       <KeyboardStickyView pointerEvents="box-none" offset={{ closed: 0, opened: lift }} style={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
         {!atEnd ? (
           <View pointerEvents="box-none" style={{ position: "absolute", left: 0, right: 0, bottom: dockHeight, height: 56, alignItems: "center" }}>
@@ -314,7 +328,7 @@ function Conversation({
           style={[{ paddingHorizontal: space.md, paddingBottom: dockPadding, gap: space.md }, centered]}
         >
           {empty ? <Suggestions disabled={sending} onPick={(suggestion) => void send(suggestion, [])} /> : null}
-          {sendError ? <ErrorNotice message={sendError} /> : null}
+          {sendError || call.error ? <ErrorNotice message={sendError || call.error?.text || ""} /> : null}
           {home.client ? (
             <OrchestratorPrompt
               client={home.client}
@@ -324,6 +338,7 @@ function Conversation({
               reply={reply}
               onClearReply={() => setReply(null)}
               onSend={send}
+              onTalk={() => void call.start()}
               top={
                 current ? (
                   <QuestionCard

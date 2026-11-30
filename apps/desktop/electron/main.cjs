@@ -42,7 +42,8 @@ const { ensureDaemon } = require("@milagre/daemon/bootstrap");
 const { loadLoginEnvironment } = require("@milagre/core/agents/environment");
 const { detectEditors, openInEditor, requireWorktreeRoot } = require("@milagre/core/editors");
 const { copyImage, saveImage } = require("./generated-images.cjs");
-const { createDictation } = require("./dictation.cjs");
+const { createDictation, registerDictation } = require("./dictation.cjs");
+const { registerTurnDetection } = require("./voice-turns.cjs");
 const { handleReveal } = require("./reveal.cjs");
 const { applyWindowBackground, OPAQUE_BACKGROUND } = require("./window-background.cjs");
 const { guardNavigation } = require("./links.cjs");
@@ -363,12 +364,8 @@ async function startDesktop() {
       for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.webContents.send("app:dictation-model", state);
     },
   });
-  ipcMain.handle("app:dictation-status", () => dictation.status());
-  ipcMain.handle("app:dictation-download", (_event, id) => dictation.download(id));
-  ipcMain.handle("app:dictation-cancel", (_event, id) => dictation.cancel(id));
-  ipcMain.handle("app:dictation-remove", (_event, id) => dictation.remove(id));
-  ipcMain.handle("app:dictation-prepare", (_event, id) => dictation.prepare(id));
-  ipcMain.handle("app:dictation-transcribe", (_event, request) => dictation.transcribe(request ?? {}));
+  registerDictation(ipcMain, dictation);
+  registerTurnDetection(ipcMain, { dataDir: app.getPath("userData") });
   ipcMain.handle("app:dictation-open-settings", () =>
     shell.openExternal(
       process.platform === "win32" ? "ms-settings:privacy-microphone" : "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone",

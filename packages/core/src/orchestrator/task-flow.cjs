@@ -1,4 +1,8 @@
-const { routeTask } = require("./router.cjs");
+const { speechSentences } = require("@milagre/shared/orchestrator-voice");
+const { prepareRoute, routeTask } = require("./router.cjs");
+
+const ROUTED_TASKS = 20;
+const WARM_MS = 20_000;
 
 function conversationLines(messages) {
   return messages
@@ -30,10 +34,39 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
 
   function settle(messageId) {
     if (messageId && store.read().messages.some((message) => message.id === messageId && message.pending))
-      store.updateMessage(messageId, () => ({ pending: false }));
+      store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
   }
 
-  function announce(task) {
+  /** On a call, the reply's finished sentences as the router writes them, so the voice can start before it is done. */
+  function draftReply(messageId) {
+    let kept = "";
+    const draft = ({ text, closed }) => {
+      const done = closed ? text.trimEnd() : (/^[\s\S]*[.!?…](?=\s)/.exec(text)?.[0] ?? "");
+      if (done.length <= kept.length) return;
+      const added = done.startsWith(kept) ? done.slice(kept.length) : done;
+      kept = done;
+      store.updateMessage(messageId, (message) => (message.pending ? { replyDraft: done } : {}));
+      speakAhead(added);
+    };
+    /** The reply's sentences its draft didn't have, which the call speaks once the reply lands. */
+    draft.rest = (reply) => {
+      const said = new Set(speechSentences(kept));
+      speakAhead(
+        speechSentences(reply ?? "")
+          .filter((sentence) => !said.has(sentence))
+          .join(" "),
+      );
+    };
+    return draft;
+  }
+
+  /** The voice the call speaks in, from the app that warmed it, so the host can make its lines ahead. */
+  let callVoices = null;
+  function speakAhead(text) {
+    if (callVoices && text.trim()) ports.speakAhead?.(speechSentences(text), callVoices);
+  }
+
+  function announce(task, answers = null) {
     if (!task) return task;
     if (task.state === "started")
       say({
@@ -42,7 +75,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         taskId: task.id,
         text: `Started ${task.title} with ${task.provider ?? "an agent"}${task.model ? ` (${task.model})` : ""}`,
       });
-    if (task.state === "failed") say({ role: "event", kind: "failed", taskId: task.id, text: task.error ?? "Couldn't start this task" });
+    if (task.state === "failed") say({ role: "event", kind: "failed", taskId: task.id, text: task.error ?? "Couldn't start this task", answers });
     return task;
   }
 
@@ -81,22 +114,46 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     return store.task(taskId);
   }
 
+  /** What a call's next message is routed with, read while the developer is still talking: Projects and task statuses. */
+  let warm = null;
+  function warmCall(options = {}) {
+    if (options.voices) callVoices = options.voices;
+    if (warm && now() - warm.at < 3000) return;
+    const config = settings();
+    prepareRoute(ports.routerCall?.(config.router), config.name);
+    const recent = store.read().tasks.slice(-ROUTED_TASKS);
+    warm = { at: now(), ids: recent.map((task) => task.id).join(), projects: projectList(), known: statuses ? statuses(recent) : Promise.resolve(new Map()) };
+    warm.projects.catch(() => {});
+    warm.known.catch(() => {});
+  }
+  /** The Projects and the statuses of the tasks the router sees, from warmCall when it read the same tasks moments ago. */
+  function routingContext(others) {
+    const recent = others.slice(-ROUTED_TASKS);
+    const ready = warm && now() - warm.at < WARM_MS && warm.ids === recent.map((task) => task.id).join() ? warm : null;
+    warm = null;
+    return Promise.all([ready?.projects ?? projectList(), ready?.known ?? (statuses ? statuses(recent) : new Map())]);
+  }
+
   async function routeAndStart(taskId, messageId = null) {
     const task = store.task(taskId);
     if (!task) return null;
+    const reply = (message) => say({ ...message, answers: messageId });
     starting.add(taskId);
     try {
       const config = settings();
-      const projects = await projectList();
+      const others = store.read().tasks.filter((entry) => entry.id !== taskId);
+      const [projects, known] = await routingContext(others);
       const notes = store
         .read()
         .memory.notes.filter((note) => note.enabled)
         .map((note) => (note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text));
       const history = store.read().messages.filter((message) => message.id !== messageId);
-      const others = store.read().tasks.filter((entry) => entry.id !== taskId);
-      const known = statuses ? await statuses(others) : new Map();
+      const said = store.read().messages.find((message) => message.id === messageId);
+      const drafting = said?.call && messageId ? draftReply(messageId) : null;
       const route = await routeTask({
-        prompt: replyPrompt(store.read().messages.find((message) => message.id === messageId)?.replyTo, task.request ?? task.prompt),
+        prompt: replyPrompt(said?.replyTo, task.request ?? task.prompt),
+        spoken: said?.call ? config.callLanguage : null,
+        onReply: drafting,
         projects,
         roles: config.roles,
         notes,
@@ -116,13 +173,15 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
           messages: current.messages.map((message) => (message.id === messageId ? { ...message, taskId: target?.id ?? null } : message)),
         }));
         ports.images.drop(taskId);
-        if (!target) say({ role: "bot", text: route.reply });
-        else if (target.state !== "started") await actions.replyToTask(target, task.request ?? task.prompt, null, true);
+        if (!target) {
+          drafting?.rest(route.reply);
+          reply({ role: "bot", text: route.reply });
+        } else if (target.state !== "started") await actions.replyToTask(target, task.request ?? task.prompt, null, true, messageId);
         else
           await messageTask(target.id, task.request ?? task.prompt).then(
-            () => say({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
+            () => reply({ role: "bot", taskId: target.id, text: route.reply ?? `Sent to ${target.title}.` }),
             (error) =>
-              say({
+              reply({
                 role: "bot",
                 taskId: target.id,
                 text: `I couldn't pass that to ${target.title} (${error?.message ?? error}). Open its Chat to reply there.`,
@@ -139,11 +198,13 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       };
       if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));
-        say({ role: "bot", kind: brief ? "brief" : "needs-project", taskId, text: route.reply ?? "Which Project is this for?", brief });
+        drafting?.rest(route.reply ?? "Which Project is this for?");
+        reply({ role: "bot", kind: brief ? "brief" : "needs-project", taskId, text: route.reply ?? "Which Project is this for?", brief });
         return store.task(taskId);
       }
       store.updateTask(taskId, () => ({ ...base, projectPath: route.projectPath ?? projects[0].path }));
-      say({ role: "bot", kind: brief ? "brief" : "text", taskId, text: route.reply ?? `On it: ${route.title}.`, brief });
+      drafting?.rest(route.reply ?? `On it: ${route.title}.`);
+      reply({ role: "bot", kind: brief ? "brief" : "text", taskId, text: route.reply ?? `On it: ${route.title}.`, brief });
       if (route.question) {
         store.updateTask(taskId, () => ({ state: "needs-answer", question: route.question }));
         return store.task(taskId);
@@ -153,7 +214,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     } catch (error) {
       settle(messageId);
       store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) }));
-      return announce(store.task(taskId));
+      return announce(store.task(taskId), messageId);
     } finally {
       starting.delete(taskId);
     }
@@ -162,7 +223,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   for (const task of store.read().tasks) if (task.state === "waiting") schedule(task.id, task.startAt ?? now());
 
   const actions = {
-    async answer(taskId, answer, replyTo = null, said = false) {
+    async answer(taskId, answer, replyTo = null, said = false, answers = null, reply = null) {
       const task = store.task(taskId);
       const label = typeof answer === "string" ? answer.trim().slice(0, 2000) : "";
       if (!task || task.state !== "needs-answer" || !task.question) return task;
@@ -173,21 +234,27 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         question: null,
         state: "routing",
       }));
+      if (answers) say({ role: "bot", taskId, text: reply ?? `Got it. Starting ${task.title}.`, answers });
       return waitOrStart(taskId, true);
     },
     /** A reply to a task's own message goes to that task: it answers its question, joins its prompt while it waits, or reaches its Chat. */
-    async replyToTask(task, text, replyTo, said = false) {
-      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said);
+    async replyToTask(task, text, replyTo, said = false, answers = null, reply = null) {
+      if (task.state === "needs-answer") return actions.answer(task.id, text, replyTo, said, answers, reply);
       if (!said) say({ role: "user", taskId: task.id, text, replyTo });
       if (task.state === "waiting") {
         store.updateTask(task.id, (current) => ({ prompt: `${current.prompt}\n\n${text}` }));
-        say({ role: "bot", taskId: task.id, text: `Added that to ${task.title} before it starts.` });
+        say({ role: "bot", taskId: task.id, text: reply ?? `Added that to ${task.title} before it starts.`, answers });
         return store.task(task.id);
       }
       await messageTask(task.id, text).then(
-        () => say({ role: "bot", taskId: task.id, text: `Sent to ${task.title}.` }),
+        () => say({ role: "bot", taskId: task.id, text: reply ?? `Sent to ${task.title}.`, answers }),
         (error) =>
-          say({ role: "bot", taskId: task.id, text: `I couldn't pass that to ${task.title} (${error?.message ?? error}). Open its Chat to reply there.` }),
+          say({
+            role: "bot",
+            taskId: task.id,
+            text: `I couldn't pass that to ${task.title} (${error?.message ?? error}). Open its Chat to reply there.`,
+            answers,
+          }),
       );
       return store.task(task.id);
     },
@@ -203,7 +270,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       return null;
     },
   };
-  return { say, announce, routeAndStart, actions };
+  return { say, announce, routeAndStart, warmCall, actions };
 }
 
 module.exports = { createTaskFlow, taskLines, conversationLines };

@@ -32,10 +32,18 @@ export function threadRows(messages, now = Date.now(), locale = undefined) {
   let last = null;
   for (const message of messages) {
     if (isStart(message) && briefed.has(message.taskId)) continue;
+    const before = rows.at(-1);
+    const call = message.call ?? (before?.type === "call" && message.role !== "user" ? before.call : null);
+    if (call && before?.type === "call" && before.call === call) {
+      before.messages.push(message);
+      last = message.at;
+      continue;
+    }
     if (last === null || message.at - last >= GAP_MS) rows.push({ type: "time", key: `time-${message.id}`, label: threadTimeLabel(message.at, now, locale) });
     last = message.at;
     const previous = rows.at(-1);
-    if (isStart(message) && previous?.type === "started") previous.messages.push(message);
+    if (call) rows.push({ type: "call", key: `call-${message.id}`, call, messages: [message] });
+    else if (isStart(message) && previous?.type === "started") previous.messages.push(message);
     else if (isStart(message) && previous?.type === "message" && isStart(previous.message))
       rows[rows.length - 1] = { type: "started", key: `started-${previous.message.id}`, messages: [previous.message, message] };
     else rows.push({ type: "message", key: message.id, message });

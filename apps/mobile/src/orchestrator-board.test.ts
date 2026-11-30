@@ -85,16 +85,16 @@ test("a started task follows its Chat: running, needing you, in review, then don
   assert.equal(boardItem(task(), { chat: chat({ orchestrator: { taskId: "t1", hidden: false } }) }, null, 0).inSidebar, true);
 });
 
-test("columns count every card and list the newest first", () => {
+test("columns count every card but a message still being read, and list the newest first", () => {
   const items = [
     boardItem(task({ id: "a", createdAt: 1 }), { chat: chat(), run: run() }, null, 0),
     boardItem(task({ id: "b", createdAt: 3, state: "routing" }), undefined, null, 0),
     boardItem(task({ id: "c", createdAt: 2, state: "failed" }), undefined, null, 0),
   ];
-  assert.deepEqual(boardCounts(items), { running: 2, needs: 1, review: 0, done: 0 });
+  assert.deepEqual(boardCounts(items), { running: 1, needs: 1, review: 0, done: 0 });
   assert.deepEqual(
     columnItems(items, "running").map((item) => item.task.id),
-    ["b", "a"],
+    ["a"],
   );
 });
 

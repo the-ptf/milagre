@@ -1,0 +1,350 @@
+import { speechSentences } from "./orchestrator-voice.mjs";
+
+export { speechSentences };
+/** Silero's 32 ms frames at 16 kHz. */
+export const FRAME = 512;
+const FRAME_MS = 32;
+
+/**
+ * Turn-taking thresholds, after ricky0123/vad and LiveKit Agents: speech starts above 0.5 and holds until it drops under
+ * 0.35; a burst shorter than `minSpeechFrames` is a misfire (a cough, a "hmm"); the end of a turn is checked with Smart
+ * Turn after ~220 ms of quiet and forced after 3 s. While the bot talks, echo
+ * cancellation clips your voice into short spikes, so an interruption counts speech frames in a sliding window.
+ */
+export const TURN = {
+  start: 0.5,
+  hold: 0.35,
+  firstFrames: 3,
+  minSpeechFrames: 10,
+  pauseFrames: 7,
+  maxSilenceMs: 3000,
+  prePadFrames: 10,
+  interrupt: { start: 0.5, window: 10, frames: 4, loudWindow: 8, loudFrames: 5, louder: 4, floor: 0.012 },
+} as const;
+
+/** `voiced` counts the turn's speech frames so far: equal counts at a pause and at the turn's end mean nothing was said in between. */
+export type TurnEvent =
+  | { type: "start" }
+  | { type: "pause"; audio: Float32Array; voiced: number }
+  | { type: "timeout"; audio: Float32Array; voiced: number }
+  | { type: "misfire" };
+
+const join = (frames: readonly Float32Array[]) => {
+  const audio = new Float32Array(frames.length * FRAME);
+  frames.forEach((frame, index) => audio.set(frame, index * FRAME));
+  return audio;
+};
+
+/** A turn longer than this ends on its own: a TV or music near the microphone would otherwise grow it forever. */
+const MAX_TURN_FRAMES = Math.round(30_000 / FRAME_MS);
+/** Smart Turn reads only the last 8 s of a turn, so a pause check sends no more than that. */
+const PAUSE_FRAMES = Math.round(8_000 / FRAME_MS);
+/** How often, in frames, the room's usual loudness is measured again while the bot talks. */
+const USUAL_EVERY = 8;
+
+/** The last `size` values pushed, with how many are true, without copying an array per frame. */
+function window<T>(size: number) {
+  const values: T[] = [];
+  return {
+    values,
+    push(value: T) {
+      values.push(value);
+      if (values.length > size) values.shift();
+    },
+    count: (match: (value: T) => boolean) => values.reduce((total, value) => (match(value) ? total + 1 : total), 0),
+    clear: () => values.splice(0),
+  };
+}
+
+/** The value at fraction `at` of `values` sorted, without sorting them in place. */
+const percentile = (values: readonly number[], at: number) => [...values].sort((a, b) => a - b)[Math.floor(values.length * at)] ?? 0;
+
+const rms = (frame: Float32Array) => {
+  let sum = 0;
+  for (const value of frame) sum += value * value;
+  return Math.sqrt(sum / frame.length);
+};
+
+/**
+ * Follows one speaker frame by frame and says when they start, pause, give up the turn or only made a noise.
+ * `maxSilenceMs` ends a turn after that much quiet; a phone without Smart Turn ends turns on silence alone.
+ * `interruptFloor` is how loud a frame must be for loudness alone to interrupt the assistant; `Infinity` leaves it to
+ * the speech chance, for a caller that already discounted the assistant's own echo from it.
+ */
+export function createTurnTracker({ maxSilenceMs = TURN.maxSilenceMs, interruptFloor }: { maxSilenceMs?: number; interruptFloor?: number } = {}) {
+  const { window: recentSize, frames: recentNeeded, loudWindow, loudFrames, louder } = TURN.interrupt;
+  let strict = false;
+  const before = window<Float32Array>(TURN.prePadFrames + 1);
+  let turn: Float32Array[] = [];
+  let positives = 0;
+  const recent = window<boolean>(recentSize);
+  const loud = window<boolean>(loudWindow);
+  const quiet = window<number>(91);
+  let usual = 0;
+  let sinceUsual = 0;
+  let speaking = false;
+  let speechFrames = 0;
+  let silence = 0;
+  let turns = 0;
+
+  const reset = () => {
+    before.clear();
+    turn = [];
+    positives = 0;
+    recent.clear();
+    loud.clear();
+    speaking = false;
+    speechFrames = 0;
+    silence = 0;
+  };
+
+  const ended = () => {
+    const audio = join(turn);
+    const voiced = speechFrames;
+    reset();
+    return { type: "timeout", audio, voiced } as const;
+  };
+
+  function heardOverBot(frame: Float32Array, chance: number) {
+    const floor = interruptFloor ?? TURN.interrupt.floor;
+    const power = rms(frame);
+    if ((sinceUsual += 1) >= USUAL_EVERY || quiet.values.length < 15) {
+      sinceUsual = 0;
+      usual = percentile(quiet.values, 0.5);
+    }
+    loud.push(quiet.values.length >= 15 && power > Math.max(floor, usual * louder));
+    quiet.push(power);
+    recent.push(chance > TURN.interrupt.start);
+    positives = recent.count(Boolean);
+    return positives >= recentNeeded || loud.count(Boolean) >= loudFrames;
+  }
+
+  function feed(frame: Float32Array, chance: number): TurnEvent | null {
+    if (!speaking) {
+      before.push(frame);
+      if (strict ? !heardOverBot(frame, chance) : (positives = chance > TURN.start ? positives + 1 : 0) < TURN.firstFrames) return null;
+      speaking = true;
+      turns += 1;
+      turn = [...before.values];
+      speechFrames = positives;
+      silence = 0;
+      return { type: "start" };
+    }
+    turn.push(frame);
+    if (turn.length >= MAX_TURN_FRAMES) return ended();
+    if (chance > TURN.hold) {
+      speechFrames += 1;
+      silence = 0;
+      return null;
+    }
+    silence += 1;
+    if (silence * FRAME_MS >= maxSilenceMs) return ended();
+    if (silence % TURN.pauseFrames !== 0) return null;
+    if (speechFrames < TURN.minSpeechFrames) {
+      reset();
+      return { type: "misfire" };
+    }
+    return { type: "pause", audio: join(turn.slice(-PAUSE_FRAMES)), voiced: speechFrames };
+  }
+
+  return {
+    feed,
+    reset,
+    /** Ends the turn now (Smart Turn heard the speaker finish) and hands over all of it, not just a pause's last 8 s. */
+    finish: () => (speaking ? ended() : { type: "timeout", audio: new Float32Array(0), voiced: 0 }),
+    /** All of the turn so far, to start writing it down at a pause before the turn has ended. */
+    heard: () => join(turn),
+    /** Interrupting the bot takes more than starting a turn: its own voice can leak into the microphone. */
+    setStrict: (value: boolean) => {
+      if (value && !strict) {
+        quiet.clear();
+        usual = 0;
+      }
+      strict = value;
+    },
+    get speaking() {
+      return speaking;
+    },
+    /** Which turn is under way, so an answer about an earlier one (Smart Turn's) can be told apart. */
+    get turn() {
+      return turns;
+    },
+    /** Whether the speaker is quiet right now, in the middle of a turn. */
+    get pausing() {
+      return speaking && silence > 0;
+    },
+  };
+}
+
+/**
+ * A transcript started at a pause, kept for the end of that turn when nothing was said in between, so writing the turn
+ * down overlaps the silence that ends it.
+ */
+export function earlyTranscript() {
+  let early: { turn: number; voiced: number; text: Promise<string> } | null = null;
+  return {
+    start(turn: number, voiced: number, transcribe: () => Promise<string>) {
+      if (early?.turn === turn && early.voiced === voiced) return;
+      early = { turn, voiced, text: transcribe() };
+      early.text.catch(() => {});
+    },
+    take(turn: number, voiced: number) {
+      const text = early?.turn === turn && early.voiced === voiced ? early.text : null;
+      early = null;
+      return text;
+    },
+  };
+}
+
+const FILLER = /^(?:h+m+|u+h+|u+m+|a+h+|e+h+|o+h+|m+|hum+|é+|ã+|ahn|aham|uhum)$/i;
+const ECHOES = /^(?:thank you|thanks for watching|obrigad[oa]|legendas? pela comunidade.*|tchau|bye|you)$/i;
+
+/** Whether a transcript is only filler ("hmm", "uh", "é…") or a phrase Whisper invents from noise, so the turn is dropped. */
+export function onlyFiller(text: string): boolean {
+  const plain = text
+    .toLowerCase()
+    .replace(/[^\p{L}\s']/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!plain) return true;
+  if (ECHOES.test(plain)) return true;
+  return plain.split(" ").every((word) => FILLER.test(word));
+}
+
+const words = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}\s']/gu, " ")
+    .split(/\s+/)
+    .filter(Boolean);
+
+/**
+ * Whether what the microphone heard while the assistant talked is its own voice coming back through the speaker: most
+ * of the heard words are words it just said, or the start of one when Whisper cuts it off. Without echo cancellation (a simulator, an older phone) that would
+ * interrupt it and send its own reply back as a question.
+ */
+export function heardOwnVoice(heard: string, said: string): boolean {
+  const spoken = words(said);
+  const caught = words(heard);
+  if (!caught.length || !spoken.length) return false;
+  const known = new Set(spoken);
+  const echoed = (word: string) => known.has(word) || (word.length >= 2 && spoken.some((one) => one.startsWith(word)));
+  return caught.filter(echoed).length / caught.length >= 0.6;
+}
+
+const ECHO = { floor: 0.015, margin: 1.6, initialGain: 0.4, quietReference: 0.004, minReference: 0.01, samples: 200, settled: 30 } as const;
+
+/**
+ * Tells the user's voice from the assistant's own voice leaking back from the speaker, by comparing the microphone
+ * with what is playing: it learns how much of the playing line reaches the microphone (the loudest 10% of that
+ * ratio) and counts a frame as the user only when it is well above that. `reference` is the playing audio's RMS.
+ */
+export function createEchoGate() {
+  const ratios = window<number>(ECHO.samples);
+  let learned = 0;
+  let added = 0;
+  return (power: number, reference: number) => {
+    const gain = ratios.values.length < ECHO.settled ? Math.max(ECHO.initialGain, learned) : learned;
+    const expected = reference < ECHO.quietReference ? 0 : reference * gain;
+    const voice = power > Math.max(ECHO.floor, expected * ECHO.margin);
+    if (voice || reference < ECHO.minReference) return voice;
+    ratios.push(power / reference);
+    if ((added += 1) % USUAL_EVERY === 0 || ratios.values.length < ECHO.settled) learned = percentile(ratios.values, 0.9);
+    return voice;
+  };
+}
+
+/** 16-bit PCM for Whisper. */
+export function pcm16(audio: Float32Array): ArrayBuffer {
+  const out = new Int16Array(audio.length);
+  for (let index = 0; index < audio.length; index += 1) out[index] = Math.max(-32768, Math.min(32767, Math.round((audio[index] ?? 0) * 32767)));
+  return out.buffer;
+}
+
+/** How tall the waveform draws a frame's loudness, 0–1: a square-root curve, so speech fills the bars and room noise stays flat. */
+export function waveLevel(power: number) {
+  return Math.min(1, Math.max(0, (Math.sqrt(power) - 0.03) * 9));
+}
+
+/**
+ * Speech or not from loudness alone, for a phone that can't run Silero live: how far a frame stands above the room's
+ * quiet (the 20th percentile of the last few seconds). Returns a Silero-like chance so the same turn tracker works.
+ */
+export function createLoudnessSpeech() {
+  const recent = window<number>(151);
+  let floor = 0;
+  let frames = 0;
+  return (frame: Float32Array) => {
+    const power = rms(frame);
+    recent.push(power);
+    if ((frames += 1) % USUAL_EVERY === 1 || recent.values.length < 30) floor = percentile(recent.values, 0.2);
+    const above = power / Math.max(floor, 0.002);
+    return { chance: power < 0.003 ? 0 : above > 3.5 ? 0.9 : above > 2.2 ? 0.45 : 0.1, power };
+  };
+}
+
+type Ref<T> = { current: T };
+type ReplySpeaker = { add: (text: string) => void; finish: () => void };
+type CallMessage = { id: string; role: string; text: string; kind?: string | null; call?: string | null; replyDraft?: string | null; answers?: string | null };
+
+/** What a call waits on after the user spoke: the messages there already were, and how much of the reply it has said. */
+export type CallWaiting = { after: Set<string>; spoken: string };
+
+/** The parts of a live call the reply and thinking helpers read and move on. */
+export type CallRefs = {
+  live: Ref<string>;
+  waiting: Ref<CallWaiting | null>;
+  callRef: Ref<string>;
+  spokenText: Ref<string>;
+  playback: Ref<unknown>;
+};
+
+/**
+ * Speaks the answer to the last thing said in this call as it is written: the finished sentences of its draft, then
+ * the rest of the reply that answers that message (or the event saying it failed). It keeps going while the user has
+ * paused the reply to talk, so a noise that resumes it still hears the whole answer.
+ */
+export function speakReply(messages: readonly CallMessage[], refs: CallRefs, speaker: () => ReplySpeaker) {
+  const { waiting, live, callRef, spokenText } = refs;
+  let wait = waiting.current;
+  if (!wait || live.current === "off" || live.current === "setup") return;
+  const { after } = wait;
+  const said = messages.findLast((message) => message.role === "user" && message.call === callRef.current && !after.has(message.id));
+  if (!said) return;
+  const draft = said.replyDraft ?? "";
+  if (draft.length > wait.spoken.length && draft.startsWith(wait.spoken)) {
+    speaker().add(draft.slice(wait.spoken.length));
+    spokenText.current = draft;
+    wait = { ...wait, spoken: draft };
+    waiting.current = wait;
+  }
+  const reply = messages.find((message) => message.answers === said.id && (message.role === "bot" || message.kind === "failed") && message.text.trim());
+  if (!reply) return;
+  waiting.current = null;
+  const rest = unsaid(reply.text, wait.spoken);
+  const current = speaker();
+  if (rest.trim()) current.add(rest);
+  spokenText.current = reply.text;
+  current.finish();
+}
+
+/** The part of a final reply not yet spoken from its draft: the tail when it grew, else the sentences the draft lacked. */
+export function unsaid(reply: string, spoken: string) {
+  if (!spoken) return reply;
+  if (reply.startsWith(spoken)) return reply.slice(spoken.length);
+  const said = new Set(speechSentences(spoken));
+  return speechSentences(reply)
+    .filter((sentence) => !said.has(sentence))
+    .join(" ");
+}
+
+/** While the call thinks: after `giveUpMs` with no answer it stops waiting and listens again. Returns the cleanup. */
+export function replyTimeout(refs: CallRefs, options: { listen: () => void; giveUpMs: number }) {
+  const { waiting, live } = refs;
+  const giveUp = setTimeout(() => {
+    if (live.current !== "thinking") return;
+    waiting.current = null;
+    options.listen();
+  }, options.giveUpMs);
+  return () => clearTimeout(giveUp);
+}

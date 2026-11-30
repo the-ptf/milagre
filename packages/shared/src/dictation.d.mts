@@ -58,3 +58,4 @@ export function lastDictationStore(
   read: () => string | null,
   write: (text: string) => void,
 ): { get(): string; save(text: string, correction?: Promise<string>): void };
+export function callTerms(input?: { name?: string; projects?: readonly string[]; tasks?: readonly string[] }): string[];

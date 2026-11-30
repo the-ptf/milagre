@@ -5,6 +5,7 @@ import type { TaskCard } from "../../lib/orchestrator-board";
 import { useMotionScale } from "../../lib/ease";
 import { ScrollArea } from "../primitives/ScrollArea";
 import type { CardEnv } from "./TaskCards";
+import { CallGroup } from "./CallGroup";
 import { StartedGroup, ThreadMessage } from "./ThreadMessage";
 import { CheerGroup, WorkingLine, type Cheer } from "./WorkingLine";
 
@@ -39,7 +40,11 @@ export function OrchestratorThread({
   color,
   onOpen,
   onReply,
+  activeCall = null,
+  name = "the Orchestrator",
 }: {
+  activeCall?: string | null;
+  name?: string;
   messages: readonly OrchestratorMessage[];
   cards: readonly TaskCard[];
   env: CardEnv;
@@ -56,7 +61,8 @@ export function OrchestratorThread({
   const last = messages.at(-1) ?? null;
   const cheers = useCheers(cards, last?.id ?? null);
   const placing = cards.find((card) => card.task.state === "routing");
-  const since = pendingMessage(messages)?.at ?? placing?.task.createdAt ?? null;
+  const pending = pendingMessage(messages);
+  const since = pending?.call ? null : (pending?.at ?? placing?.task.createdAt ?? null);
   const [flashed, setFlashed] = useState<string | null>(null);
   const byId = new Map(messages.map((message) => [message.id, message]));
   const jump = useCallback(
@@ -103,6 +109,7 @@ export function OrchestratorThread({
               </p>
             );
           if (row.type === "started") return <StartedGroup key={row.key} messages={row.messages} cards={byTask} env={env} />;
+          if (row.type === "call") return row.call === activeCall ? null : <CallGroup key={row.key} messages={row.messages} name={name} />;
           const { message } = row;
           const before = rows[index - 1];
           return [

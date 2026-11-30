@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { SvgXml } from "react-native-svg";
-import { renderAvatarSvg, type AvatarDefinition, type AvatarMotion } from "open-bot-avatar";
+import { renderAvatarSvg, type AvatarDefinition, type AvatarMotion, type AvatarState, type AvatarStateDefinition } from "open-bot-avatar";
 import { MASCOT_COLORS, ORCHESTRATOR_MASCOT } from "@milagre/shared/orchestrator";
 import { useReducedMotion } from "./motion";
 import { radius } from "./design-tokens";
@@ -12,24 +12,38 @@ export type MascotGaze = { x: number; y: number } | null;
 
 const DEFINITION = ORCHESTRATOR_MASCOT as unknown as AvatarDefinition;
 const FRAME_MS = 100;
+/** A call's mascot turns in depth, which steps visibly at the idle rate. */
+const STATE_FRAME_MS = 40;
 const BLEND_SECONDS = 0.4;
 
-function useClock(running: boolean) {
+type Shown = MascotMood | AvatarState | AvatarStateDefinition;
+
+function blendFrom(shown: Shown) {
+  return typeof shown === "string" && (shown === "idle" || shown === "thinking" || shown === "happy")
+    ? shown
+    : { state: shown as AvatarState | AvatarStateDefinition };
+}
+
+function useClock(running: boolean, frameMs: number) {
   const [time, setTime] = useState(0);
   useEffect(() => {
     if (!running) return;
     const start = Date.now();
-    const timer = setInterval(() => setTime((Date.now() - start) / 1000), FRAME_MS);
+    const timer = setInterval(() => setTime((Date.now() - start) / 1000), frameMs);
     return () => clearInterval(timer);
-  }, [running]);
+  }, [running, frameMs]);
   return time;
 }
 
-/** Pebble, the Orchestrator's mascot, drawn as a static SVG; `live` steps its idle motion and blinking a few times a second. */
+/**
+ * Pebble, the Orchestrator's mascot, drawn as a static SVG; `live` steps its idle motion and blinking a few times a second.
+ * `state` overrides `mood` with a state of its own, such as a call's (see @milagre/shared/call-mascot).
+ */
 export function Mascot({
   size,
   color = MASCOT_COLORS[0],
   mood = "idle",
+  state,
   gaze = null,
   live = false,
   label,
@@ -37,6 +51,7 @@ export function Mascot({
   size: number;
   color?: string;
   mood?: MascotMood;
+  state?: AvatarState | AvatarStateDefinition;
   gaze?: MascotGaze;
   live?: boolean;
   label?: string;
@@ -44,9 +59,11 @@ export function Mascot({
   const reduced = useReducedMotion();
   const { colors, scheme } = useTheme();
   const backed = scheme === "light" && color?.toLowerCase() === MASCOT_COLORS[0];
-  const time = useClock(live && !reduced);
-  const [shift, setShift] = useState<{ mood: MascotMood; at: number; from: MascotMood }>({ mood, at: -BLEND_SECONDS, from: mood });
-  if (shift.mood !== mood) setShift({ mood, at: time, from: shift.mood });
+  const time = useClock(live && !reduced, state ? STATE_FRAME_MS : FRAME_MS);
+  const shown: Shown = state ?? mood;
+  const key = typeof shown === "string" ? shown : shown.id;
+  const [shift, setShift] = useState<{ key: string; at: number; from: Shown; current: Shown }>({ key, at: -BLEND_SECONDS, from: shown, current: shown });
+  if (shift.key !== key) setShift({ key, at: time, from: shift.current, current: shown });
   const blend = reduced ? 1 : Math.min(1, (time - shift.at) / BLEND_SECONDS);
   const from = shift.from;
   const gx = gaze ? Math.round(gaze.x * 20) / 20 : null;
@@ -56,13 +73,13 @@ export function Mascot({
       renderAvatarSvg(DEFINITION, {
         color,
         size,
-        motion: mood,
+        ...(state ? { state, stateAge: time - shift.at } : { motion: mood }),
         time,
         reducedMotion: reduced,
         ...(gx !== null && gy !== null ? { gaze: { x: gx, y: gy } } : {}),
-        ...(blend < 1 ? { motionBlend: { from, t: blend } } : {}),
+        ...(blend < 1 ? { motionBlend: { from: blendFrom(from), t: blend } } : {}),
       }).replace(/<title>[^<]*<\/title>/, ""),
-    [color, size, mood, time, reduced, gx, gy, blend, from],
+    [color, size, mood, state, shift.at, time, reduced, gx, gy, blend, from],
   );
   return (
     <View

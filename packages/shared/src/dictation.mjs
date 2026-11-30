@@ -755,3 +755,14 @@ export function lastDictationStore(read, write) {
     },
   };
 }
+
+/**
+ * What a call with the Orchestrator tells Whisper to expect: its name, the Project names and the titles of recent
+ * tasks, so "Milagre" or "rd-events" isn't heard as something close.
+ */
+export function callTerms({ name = "", projects = [], tasks = [] } = {}) {
+  const terms = [name, ...projects, ...Array.from({ length: Math.min(30, tasks.length) }, (_, index) => tasks[tasks.length - 1 - index]), ...APP_TERMS].map(
+    (term) => String(term ?? "").trim(),
+  );
+  return [...new Set(terms.filter(Boolean))].slice(0, MAX_TERMS);
+}

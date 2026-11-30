@@ -32,6 +32,7 @@ export function OrchestratorPrompt({
   reply,
   onClearReply,
   onSend,
+  onTalk,
 }: {
   client: Client;
   placeholder: string;
@@ -41,6 +42,8 @@ export function OrchestratorPrompt({
   reply?: ReplyDraft | null;
   onClearReply?: () => void;
   onSend: (prompt: string, images: OrchestratorImage[]) => Promise<boolean>;
+  /** Starts a voice call; without it the talk button dictates. */
+  onTalk?: () => void;
 }) {
   const { colors } = useTheme();
   const [text, setText] = useState("");
@@ -100,7 +103,7 @@ export function OrchestratorPrompt({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Talk to ${bot.name}`}
-                  onPress={dictate}
+                  onPress={onTalk ?? dictate}
                   style={({ pressed }) => [ROUND, { backgroundColor: bot.color || colors.accent }, pressStyle({ pressed })]}
                 >
                   <Icon icon={AudioWave01Icon} color={inkOnMascot(bot.color || colors.accent)} size={18} />
