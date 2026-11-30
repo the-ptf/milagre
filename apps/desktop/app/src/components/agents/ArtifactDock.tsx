@@ -13,20 +13,11 @@ import {
   PaintBoardIcon,
   Share08Icon,
 } from "@hugeicons/core-free-icons";
-import {
-  ARTIFACT_SEND,
-  artifactTab,
-  libraryProject,
-  type ArtifactComment,
-  type DesignLibraryPage,
-  type HtmlArtifact,
-  type PageShareScope,
-} from "@milagre/shared/artifact";
+import { artifactTab, libraryProject, type ArtifactComment, type DesignLibraryPage, type HtmlArtifact, type PageShareScope } from "@milagre/shared/artifact";
 import { PARADISE_NAME } from "@milagre/shared/prompt-parts";
-import { isModalOpen } from "../../lib/modal";
 import type { ArtifactRef, ImageAttachment } from "../../model";
 import Tooltip from "../primitives/Tooltip";
-import { Button, IconButton } from "../primitives/Button";
+import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { MenuRow, Popover } from "../primitives/Popover";
 import { Select } from "../primitives/Select";
@@ -73,39 +64,6 @@ type DockProps = {
   onClose: () => void;
   staged?: { beside: boolean };
 };
-
-function useSendShortcut(onSend: DockProps["onSend"], active: DockFeedback) {
-  const sendFromDock = useEffectEvent(() => void active.send());
-  const waiting = useEffectEvent(() => active.count > 0);
-  useEffect(() => {
-    if (!onSend) return;
-    const dockOf = (element: Element | null) => element?.closest("[data-slot=artifact-dock]")?.getAttribute("aria-label");
-    const ownDock = (element: Element | null) => dockOf(element) === ARTIFACT_DOCK_LABEL;
-    const drafting = (element: Element | null) =>
-      element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement
-        ? !!element.value.trim()
-        : element instanceof HTMLElement && element.isContentEditable && !!element.textContent?.trim();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey) || event.defaultPrevented || event.isComposing) return;
-      if (isModalOpen()) return;
-      const focused = document.activeElement;
-      if (!ownDock(focused) && (!waiting() || dockOf(focused) || drafting(focused))) return;
-      event.preventDefault();
-      sendFromDock();
-    };
-    const onMessage = (event: MessageEvent) => {
-      if (event.data !== ARTIFACT_SEND || !event.source || isModalOpen()) return;
-      const frame = [...document.querySelectorAll("iframe")].find((element) => element.contentWindow === event.source);
-      if (frame && ownDock(frame)) sendFromDock();
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("message", onMessage);
-    return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("message", onMessage);
-    };
-  }, [onSend]);
-}
 
 /** Expanded by its button, or a Workspace tab in front that isn't shown beside the Chat. */
 const fillsWorkspace = (expanded: boolean, staged: { beside: boolean } | undefined) => expanded || (!!staged && !staged.beside);
@@ -165,7 +123,6 @@ export function ArtifactDock(props: DockProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
   useCommentKey(!!onSend, active.toggleComment);
-  useSendShortcut(onSend, active);
   const shareDesign = useCallback((design: ArtifactRef) => setSharing({ kind: "design", designId: design.id }), []);
   const shareSelection = useCallback((designIds: string[]) => setSharing({ kind: "selection", designIds }), []);
   const canShare = sharingAvailable && !libraryPage;
@@ -412,21 +369,6 @@ function DockHeader({
           onOpenLibrary={onOpenLibrary}
         />
       </div>
-      {feedback.count > 0 && (
-        <Tooltip label={feedback.error || "Send to the agent"}>
-          <Button
-            variant={feedback.error ? "danger" : "primary"}
-            size={24}
-            data-slot="artifact-send"
-            disabled={feedback.sending}
-            onClick={() => void feedback.send()}
-            className="mr-1"
-          >
-            {feedback.error ? "Retry send" : "Send"}
-            <span className={`rounded-full px-1.5 text-11 tabular-nums ${feedback.error ? "bg-on-red/20" : "bg-on-ink/20"}`}>{feedback.count}</span>
-          </Button>
-        </Tooltip>
-      )}
       {onShare && (
         <Tooltip label={hasCanvas && htmlRef ? "Share the designs and the page" : "Share"}>
           <IconButton label="Share" icon={Share08Icon} size={24} data-slot="artifact-share" onClick={() => onShare({ kind: "workspace" })} />

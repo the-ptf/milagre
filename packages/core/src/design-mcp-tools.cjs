@@ -37,7 +37,7 @@ function createDesignToolGroup({ artifacts }) {
               await active(capability);
               return JSON.stringify(comments.filter((comment) => (!ids || ids.has(comment.design.id)) && (args.all || !comment.resolved)));
             }
-            if (tool.name === "artifact_resolve_comment") {
+            if (tool.name === "artifact_resolve_comment" || tool.name === "artifact_reply_comment") {
               const comments = await artifacts.comments({ chatId, format: "design" });
               const comment = comments.find((item) => item.id === args.id && (!ids || ids.has(item.design.id)));
               if (!comment) throw Error("This comment is outside the connection's scope or is unavailable.");

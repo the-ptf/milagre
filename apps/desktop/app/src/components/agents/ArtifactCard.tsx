@@ -31,6 +31,7 @@ import { libraryDockPage, libraryPageId, useDesignLibrary } from "./design-libra
 import { useDesignWorkActive, useDesignWorkStarted, useLiveDesignFeed } from "./design-live";
 import { ArtifactDock } from "./ArtifactDock";
 import type { DockPage } from "./dock-feedback";
+import { placeOf, threadOf } from "./comment-model";
 
 function useShown() {
   const [element, setElement] = useState<HTMLElement | null>(null);
@@ -53,6 +54,7 @@ type ArtifactsValue = {
   openComment: (key: string) => void;
   resolutions: Map<string, string>;
   anchors: Map<string, string>;
+  deleted: Set<string>;
 };
 const Artifacts = createContext<ArtifactsValue>({
   enabled: false,
@@ -63,6 +65,7 @@ const Artifacts = createContext<ArtifactsValue>({
   openComment: () => {},
   resolutions: new Map(),
   anchors: new Map(),
+  deleted: new Set(),
 });
 
 export function useReplyChatId(): string | null {
@@ -262,13 +265,15 @@ export function DesignFeedbackCard({
   messageId: number | string;
   images?: ImageAttachment[];
 }) {
-  const { chatId, openComment, enabled, latest } = useContext(Artifacts);
+  const { chatId, openComment, enabled, latest, deleted } = useContext(Artifacts);
   const choice = feedback.choice && latest.has(feedback.choice.id) ? feedback.choice : null;
-  const comments = feedback.comments.filter((comment) => latest.has(comment.design.id));
+  const comments = feedback.comments.filter((comment) => latest.has(comment.design.id) && !(comment.id && deleted.has(comment.id)));
+  if (enabled && !choice && !comments.length && feedback.comments.every((comment) => comment.id && deleted.has(comment.id)))
+    return <p className="text-12 text-ink-3">Comment deleted</p>;
   if (!enabled || (!choice && !comments.length)) return <FeedbackText feedback={feedback} />;
   const remaining = {
     choice: feedback.choice && !choice ? feedback.choice : null,
-    comments: feedback.comments.filter((comment) => !comments.includes(comment)),
+    comments: feedback.comments.filter((comment) => !comments.includes(comment) && !(comment.id && deleted.has(comment.id))),
   };
   return (
     <div className="flex w-full max-w-md flex-col gap-2">
@@ -354,7 +359,7 @@ function FeedbackComment({ comment, number, images, onOpen }: { comment: DesignC
         {resolved !== undefined && (
           <span data-slot="design-feedback-resolved" className="mt-0.5 flex items-start gap-1 text-12 text-green-ink">
             <Icon icon={CheckmarkCircle02Icon} size={12} className="mt-0.5 shrink-0" />
-            <span>{resolved}</span>
+            <span>{resolved || "Resolved"}</span>
           </span>
         )}
         <span className="block truncate text-11 text-ink-3">
@@ -505,13 +510,16 @@ export function ArtifactsProvider({
     [steps, userMessages],
   );
   const { resolutions, comments: hostComments, reread } = useHostComments(chatId, moved);
+  const hostById = useMemo(() => new Map(hostComments.map((comment) => [comment.id, comment] as const)), [hostComments]);
   const anchors = useMemo(() => new Map(hostComments.flatMap((comment) => (comment.anchor ? [[comment.id, comment.anchor] as const] : []))), [hostComments]);
+  const deleted = useMemo(() => new Set(hostComments.flatMap((comment) => (comment.deletedAt ? [comment.id] : []))), [hostComments]);
   const sent = useMemo<DesignPin[]>(
     () =>
       userMessages.flatMap((message) =>
         (parseDesignFeedback(message.body)?.comments ?? []).flatMap((comment, index) => {
           if (comment.x === undefined || comment.y === undefined) return [];
-          const resolved = comment.id ? resolutions.get(comment.id) : undefined;
+          const host = comment.id ? hostById.get(comment.id) : undefined;
+          if (host?.deletedAt) return [];
           return [
             {
               key: `${message.id}:${index}`,
@@ -519,14 +527,14 @@ export function ArtifactsProvider({
               x: comment.x,
               y: comment.y,
               text: comment.text,
-              ...(comment.nodeId ? { nodeId: comment.nodeId } : {}),
+              ...placeOf(comment),
               ...(comment.id ? { commentId: comment.id } : {}),
-              ...(resolved === undefined ? {} : { resolved }),
+              ...(host ? threadOf(host) : {}),
             },
           ];
         }),
       ),
-    [userMessages, resolutions],
+    [userMessages, hostById],
   );
   const [openedIn, setOpenedIn] = useState<Opened | null>(null);
   const designRefs = [...latest.values()].filter((ref) => ref.format === "design");
@@ -580,6 +588,7 @@ export function ArtifactsProvider({
       },
       resolutions,
       anchors,
+      deleted,
       openAll: (refs, page) =>
         setOpenedIn((current) => ({
           chatId,
@@ -591,7 +600,7 @@ export function ArtifactsProvider({
           },
         })),
     }),
-    [chatId, latest, sent, resolutions, anchors],
+    [chatId, latest, sent, resolutions, anchors, deleted],
   );
   const togglePanel = () => {
     if (document.querySelector("[data-slot=design-editor]")) return;

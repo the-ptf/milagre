@@ -190,6 +190,7 @@ const OWN_CHAT_TOOLS = [
   "artifact_show",
   "html_render",
   "artifact_resolve_comment",
+  "artifact_reply_comment",
   "browser_open",
   "browser_close",
   "browser_resolve_comment",

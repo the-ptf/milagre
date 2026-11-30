@@ -15,7 +15,8 @@ import { UsageLimitCard } from "../agents/UsageLimitCard";
 import { isAccountSwitch, isLimitReset, limitResetText, usageLimitOf } from "@milagre/shared/usage-limit";
 import { isPullRequestAction } from "@milagre/shared/pr-action";
 import { issueCard } from "@milagre/shared/issue-start";
-import { parseDesignFeedback } from "@milagre/shared/artifact";
+import { parseCommentReply, parseDesignFeedback } from "@milagre/shared/artifact";
+import { CommentReplyCard } from "../agents/CommentReplyCard";
 import type { LimitResume, ImageAttachment } from "../../model";
 import { reportMarker } from "@milagre/shared/subchat-states";
 import { memo, useCallback, useMemo, useState, type ComponentProps, type ReactNode } from "react";
@@ -432,12 +433,16 @@ function userCards(message: AppChatMessage, isUser: boolean, linked: Linked) {
   const advisor = typeof message.context === "object" && message.context?.kind === "advisor-result" ? message.context : null;
   const prAction = isUser && isPullRequestAction(message.context) ? message.context : null;
   const issue = isUser ? issueCard(message.context) : null;
-  const feedback = isUser && !linked && !advisor && !prAction && !issue ? parseDesignFeedback(message.body) : null;
-  const pageFeedback = isUser && !linked && !advisor && !prAction && !issue && !feedback ? parsePageComments(message.body) : null;
-  const answered = isUser && !linked && !advisor && !feedback && !pageFeedback && message.answered?.length ? message.answered : null;
-  const bubble = isUser && !linked && !advisor && !feedback && !pageFeedback && !answered && !prAction && !issue;
-  const card = Boolean(feedback || pageFeedback || answered || prAction || issue);
-  return { advisor, prAction, issue, feedback, pageFeedback, answered, bubble, card };
+  const typed = isUser && !linked && !advisor;
+  const plain = typed && !prAction && !issue;
+  const feedback = plain ? parseDesignFeedback(message.body) : null;
+  const pageFeedback = plain && !feedback ? parsePageComments(message.body) : null;
+  const reply = plain && !feedback && !pageFeedback ? parseCommentReply(message.body) : null;
+  const commentCard = !!(feedback || pageFeedback || reply);
+  const answered = typed && !commentCard && message.answered?.length ? message.answered : null;
+  const bubble = plain && !commentCard && !answered;
+  const card = Boolean(feedback || pageFeedback || reply || answered || prAction || issue);
+  return { advisor, prAction, issue, feedback, pageFeedback, reply, answered, bubble, card };
 }
 
 type UserCards = ReturnType<typeof userCards>;
@@ -540,7 +545,7 @@ function MessageBody({
   onFork?: () => void;
   onSettle?: (snoozeUntil?: number) => void;
 }) {
-  const { advisor, prAction, issue, feedback, pageFeedback, answered } = cards;
+  const { advisor, prAction, issue, feedback, pageFeedback, reply, answered } = cards;
   const recommendation = !isUser && !streaming ? parseRecommendation(message.body) : null;
   const steps = message.steps ?? [];
   if (advisor) return <AdvisorResultCard context={advisor} body={message.body} />;
@@ -548,6 +553,7 @@ function MessageBody({
   if (issue) return <IssueCard issue={issue} />;
   if (feedback) return <DesignFeedbackCard feedback={feedback} messageId={message.id} images={message.images} />;
   if (pageFeedback) return <PageCommentsCard comments={pageFeedback} images={message.images} />;
+  if (reply) return <CommentReplyCard reply={reply} />;
   if (answered) return <AnswerCard answered={answered} />;
   if (isUser)
     return message.body.trim() && !onlyImageMentions(message.body, message.images?.length ?? 0) ? (

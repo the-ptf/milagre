@@ -110,7 +110,7 @@ export function CanvasBody({
   const canvas = useRef<CanvasHandle>(null);
   const selection = useCanvasSelection(designs);
   const [view, setView] = useState<CanvasView | null>(null);
-  const { toggleComment, choice, setChoice } = feedback;
+  const { toggleComment, choose } = feedback;
   const commenting = feedback.commenting && canComment;
   const label = commentLabel(feedback, "canvas");
   const [hand, setHand] = useState(false);
@@ -130,8 +130,8 @@ export function CanvasBody({
           comments={feedback.controls}
           choice={{
             sent: chosen,
-            pending: choice,
-            onChoose: canComment ? (design) => setChoice((current) => (current?.id === design.id && current.version === design.version ? null : design)) : null,
+            pending: null,
+            onChoose: canComment ? (design) => void choose(design) : null,
           }}
           onView={setView}
           hand={hand && !commenting}

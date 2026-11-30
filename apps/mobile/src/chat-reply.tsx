@@ -35,7 +35,8 @@ import { ToolRow } from "./tool-row";
 import { InlineActivityList, useInlineSteps } from "./inline-activity";
 import { ArtifactCards, DesignFeedbackCard } from "./artifact";
 import { AdvisorResultCard } from "./advisor-result-card";
-import { parseDesignFeedback } from "@milagre/shared/artifact";
+import { parseCommentReply, parseDesignFeedback } from "@milagre/shared/artifact";
+import { CommentReplyCard } from "./comment-reply-card";
 import { parsePageComments } from "@milagre/shared/page-comments";
 import { PageCommentsCard } from "./page-comments-card";
 import { AnswerCard } from "./answer-card";
@@ -423,15 +424,14 @@ export const ChatReply = memo(function ChatReply({
   const reply = replyActivity(text, allSteps);
   const heartbeats = reply.heartbeats;
   const waitingIds = waitingStepIds(run?.approvals);
-  const feedback = message?.role === "user" ? parseDesignFeedback(text) : null;
-  const pageComments = message?.role === "user" && !feedback ? parsePageComments(text) : null;
+  const { feedback, commentReply, pageComments } = userCards(message, text);
   const prAction = message?.role === "user" && isPullRequestAction(message.context) ? message.context : null;
   const issue = message?.role === "user" ? issueCard(message.context) : null;
   const thought = !run || run.questions.length ? unspokenThought(text, allSteps) : "";
   const limit = !run && message?.role === "assistant" ? usageLimitOf(message) : null;
   const advisor = typeof message?.context === "object" && message.context?.kind === "advisor-result" ? message.context : null;
   const linked = linkedContext(message);
-  const editThis = editAction(onEdit, message, run, [feedback, pageComments]);
+  const editThis = editAction(onEdit, message, run, [feedback, commentReply, pageComments]);
   if (typeof message?.context === "object" && message.context?.kind === "chat-fork") {
     const context = message.context;
     return <TranscriptDivider icon={GitForkIcon} label={`Forked from ${context.title}`} onPress={() => onOpenChat?.(context.from)} />;
@@ -498,6 +498,8 @@ export const ChatReply = memo(function ChatReply({
             moved={designsMoved}
             renderImages={(numbers) => <Photos message={message} media={media} only={numbers} />}
           />
+        ) : commentReply ? (
+          <CommentReplyCard reply={commentReply} chatId={chatId} />
         ) : pageComments ? (
           <PageCommentsCard comments={pageComments} chatId={chatId} moved={designsMoved} />
         ) : message.answered?.length ? (
@@ -629,6 +631,13 @@ function selectableReplyText({ key, onShowActions, ...markdown }: ComponentProps
 
 /** A Chat's reply row: the reply, or the one-line Pebble note autopilot leaves when it answers for the owner. */
 // The user's own typed message, shown as a bubble (not a design feedback or page comments card), once its turn is saved.
+function userCards(message: ChatMessage | undefined, text: string) {
+  if (message?.role !== "user") return { feedback: null, commentReply: null, pageComments: null };
+  const feedback = parseDesignFeedback(text);
+  const commentReply = feedback ? null : parseCommentReply(text);
+  return { feedback, commentReply, pageComments: feedback || commentReply ? null : parsePageComments(text) };
+}
+
 function editAction(onEdit: ChatReplyProps["onEdit"], message: ChatMessage | undefined, run: AgentRun | undefined, cards: unknown[]) {
   return onEdit && message && !run && canEditMessage(message) && !cards.some(Boolean) ? () => onEdit(message.id) : undefined;
 }

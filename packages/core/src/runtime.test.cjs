@@ -51,7 +51,8 @@ test("runtime startup and tool schemas defer the Design implementation until a D
     const runtime = createRuntime({ ...options, environmentReady: Promise.resolve() });
     try {
       assert.ok(!require.cache[design], "creating the host is cold");
-      const { createChatArtifacts, artifactToolDefinitions, htmlArtifactToolDefinitions, artifactCommentToolDefinitions } = require("./chat-artifacts.cjs");
+      const { createChatArtifacts, artifactToolDefinitions, htmlArtifactToolDefinitions } = require("./chat-artifacts.cjs");
+      const { artifactCommentToolDefinitions } = require("./artifact-comments.cjs");
       const { designKitToolDefinitions } = require("./design-kits.cjs");
       const opened = await runtime.invoke("project:current");
       const chatId = `${options.cwd}#${Object.values(opened.state.sessions)[0].id}`;
