@@ -52,6 +52,7 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
   "orchestrator-settings": [
     "app/(settings)/orchestrator-settings.tsx",
     "orchestrator-settings-section.tsx",
+    "orchestrator-voice-section.tsx",
     "orchestrator-section.tsx",
     "orchestrator-roles-section.tsx",
     "orchestrator-projects-section.tsx",
@@ -75,6 +76,7 @@ const NOT_INDEXED: Record<string, string> = {
   "voice: Dictation language": "opens the Dictation language page",
   "voice: Speech model": "opens the Speech model page",
   "orchestrator-settings: Memory": "opens the Orchestrator memory page",
+  "orchestrator-settings: Play a sample": "a button beside Voice, which search finds",
   // The page's only switch carries the page's own name.
   "simlock: Simlock devices": "the page's own name",
   "computer-use: Computer use": "the page's own name",

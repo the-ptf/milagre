@@ -104,7 +104,7 @@ export function OrchestratorCallPill({ call, name, color, top }: { call: ReturnT
           onPress={call.end}
           style={({ pressed }) => [ROUND, { backgroundColor: colors.red }, pressStyle({ pressed })]}
         >
-          <Icon icon={CallDisabled02Icon} color={colors.onRed} size={17} />
+          <Icon icon={CallDisabled02Icon} color={colors.onRed} size={18} />
         </Pressable>
       </Animated.View>
     </View>

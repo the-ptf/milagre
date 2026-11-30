@@ -106,4 +106,4 @@ function registerTurnDetection(ipcMain, options) {
   return turns;
 }
 
-module.exports = { createTurnDetection, registerTurnDetection };
+module.exports = { registerTurnDetection };

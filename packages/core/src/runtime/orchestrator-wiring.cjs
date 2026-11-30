@@ -95,7 +95,7 @@ function taskAccountsFor({ states, accounts, routing, agentCli }) {
 }
 
 function registerOrchestrator(
-  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown },
+  { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests },
   { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
 ) {
   let memorySync = null;
@@ -123,20 +123,15 @@ function registerOrchestrator(
     ports: {
       images,
       messageImages,
-      taskStatus: (task, pullRequests) => {
+      taskStatus: (task, prs) => {
         const key = chatKey(task.projectPath, task.sessionId);
-        return chatStatus(
-          states.states.get(task.projectPath)?.sessions?.[task.sessionId],
-          chats.runs?.[key],
-          chats.busyChats?.().has(key) ?? false,
-          pullRequests,
-        );
+        return chatStatus(states.states.get(task.projectPath)?.sessions?.[task.sessionId], chats.runs?.[key], chats.busyChats?.().has(key) ?? false, prs);
       },
       taskPullRequests: (task) =>
         (states.states.get(task.projectPath)?.sessions?.[task.sessionId]?.summary?.pullRequests ?? []).filter(
           (ref) => typeof ref === "string" && ref.includes("/pull/"),
         ),
-      pullRequests: async (urls) => (await commands.get("pull-requests:by-url")({}, urls)) ?? [],
+      pullRequests: async (urls) => (await pullRequests?.byUrls(urls)) ?? [],
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
       accountUsage: async () => {

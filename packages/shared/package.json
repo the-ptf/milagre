@@ -600,6 +600,7 @@
   },
   "dependencies": {
     "@openuidev/lang-core": "^1.2.0",
+    "open-bot-avatar": "0.5.2",
     "pele": "1.13.0",
     "refractor": "^5.0.0",
     "tweetnacl": "1.0.3",

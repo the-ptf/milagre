@@ -712,6 +712,8 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   { page: "experimental", title: "When no Project fits", group: "Orchestrator", keywords: "ask best guess" },
   { page: "experimental", title: "Use other computers", group: "Orchestrator", keywords: "load balancing computers prefer" },
   { page: "experimental", title: "Autopilot", group: "Orchestrator", keywords: "answer approvals questions" },
+  { page: "experimental", title: "Voice calls", group: "Orchestrator", keywords: "call talk voice language kokoro speak" },
+  { page: "experimental", title: "Speed", group: "Orchestrator", keywords: "voice call talking speed" },
   { page: "experimental", title: "Answer threads for me", group: "Orchestrator", keywords: "autopilot approvals" },
   { page: "experimental", title: "Time to veto", group: "Orchestrator", keywords: "autopilot wait" },
   { page: "experimental", title: "What it knows about you", group: "Orchestrator", keywords: "memory notes import" },
