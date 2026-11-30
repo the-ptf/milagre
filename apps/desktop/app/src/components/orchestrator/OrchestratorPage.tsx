@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callTerms } from "@milagre/shared/dictation";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
-import { followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
+import { assistantChatKey, followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
 import { preferenceStorage as localStorage } from "../../lib/preference-storage.ts";
 import { undoHistory } from "../../lib/undo-history";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
@@ -112,6 +112,9 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
         onView={setView}
         side={board || pane ? null : side}
         onSide={toggleSide}
+        onAssistant={() =>
+          void assistantChatKey().then(onOpenTask, (error: Error) => undoHistory.notify(`Couldn't open ${settings.name}'s Chat: ${error.message}`))
+        }
       />
       {board ? (
         <OrchestratorBoard cards={cards} env={env} hiddenTask={null} onOpen={onOpenTask} />
@@ -190,6 +193,7 @@ function OrchestratorHeader({
   onView,
   side,
   onSide,
+  onAssistant,
 }: {
   name: string;
   projects: number;
@@ -197,6 +201,7 @@ function OrchestratorHeader({
   onView: (view: View) => void;
   side: boolean | null;
   onSide: () => void;
+  onAssistant: () => void;
 }) {
   const { bar, inset } = useControlsClearance<HTMLDivElement>(true);
   return (
@@ -222,6 +227,7 @@ function OrchestratorHeader({
           onChange={onView}
         />
       )}
+      <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />
       {side !== null && (
         <IconButton
           size={32}

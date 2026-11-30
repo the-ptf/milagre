@@ -43,6 +43,18 @@ function replyEnd(message) {
   return body.trim();
 }
 
+/**
+ * The answer to the message sent with `clientMessageId`: the end of the last reply after it, past its tool steps; ""
+ * when it has none yet, null when that message isn't in the Chat yet.
+ */
+function replyAfter(state, sessionId, clientMessageId) {
+  const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
+  const start = messages.findIndex((message) => message.role === "user" && message.clientMessageId === clientMessageId);
+  if (start === -1) return null;
+  const last = messages.slice(start + 1).findLast((message) => message.role === "assistant" && !isNote(message) && message.body?.trim());
+  return last ? replyEnd(last) : "";
+}
+
 function delegationReply(state, sessionId, delegationId) {
   const messages = (state.messages ?? state).filter((message) => message.session_id === sessionId);
   const start = messages.findIndex((message) => message.context?.kind === "delegation" && message.context.delegationId === delegationId);
@@ -341,4 +353,4 @@ const { inputSchema, runTool } = require("./command-dispatcher.cjs");
 /** MCP content for a tool result: its text, then any images, which Claude and Codex both read. */
 const mcpContent = ({ text, images = [] }) => [{ type: "text", text }, ...images.map((image) => ({ type: "image", data: image.base64, mimeType: image.mime }))];
 
-module.exports = { chatLabel, createLinkedReads, delegationReply, inputSchema, linkedToolDefinitions, mcpContent, runTool };
+module.exports = { chatLabel, createLinkedReads, delegationReply, inputSchema, linkedToolDefinitions, mcpContent, replyAfter, runTool };

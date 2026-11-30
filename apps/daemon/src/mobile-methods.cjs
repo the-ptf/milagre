@@ -89,6 +89,7 @@ const METHODS = new Set([
   "voice:synthesize",
   "voice:cancel",
   "orchestrator:call:warm",
+  "orchestrator:assistant:open",
   "orchestrator:task:project",
   "orchestrator:task:sidebar",
   "orchestrator:task:undo",

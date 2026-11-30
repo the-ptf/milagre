@@ -12,6 +12,7 @@ const {
   BOARD_COLUMNS,
 } = require("@milagre/shared/orchestrator");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
+const { createAssistant } = require("./assistant.cjs");
 const { conversationLines, createTaskFlow } = require("./task-flow.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
@@ -248,6 +249,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   }
 
   const taskStatuses = createTaskStatuses({ store, ports });
+  const assistant = createAssistant({ store, settings, ports, now });
   const placement = createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start: (taskId, route) => start(taskId, route) });
   const flow = createTaskFlow({
     store,
@@ -259,6 +261,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     start,
     placeElsewhere: (taskId, route) => placement.placeElsewhere(taskId, route),
     messageTask,
+    assistant,
     statuses: (tasks) => taskStatuses.forTasks(tasks),
   });
   const { say, announce, routeAndStart } = flow;
@@ -385,7 +388,8 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     capacity: () => placement.capacity(),
     startHere: (request) => placement.startHere(request),
     isStarting: (taskId) => starting.has(taskId),
-    observe: (chatKey, event) => limitWatch.observe(chatKey, event),
+    observe: (chatKey, event) => [limitWatch, assistant].forEach((watcher) => watcher.observe(chatKey, event)),
+    openAssistant: () => assistant.open(),
     taskForChat(projectPath, sessionId) {
       return store.read().tasks.find((task) => task.projectPath === projectPath && task.sessionId === sessionId) ?? null;
     },

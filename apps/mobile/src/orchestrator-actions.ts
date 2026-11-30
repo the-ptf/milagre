@@ -4,6 +4,7 @@ import type { AccountsSnapshot } from "@milagre/shared/model";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import { allComputers } from "./all-computers";
 import type { HostView } from "./all-computers-store";
+import type { Client } from "./client";
 import type { Session } from "./session";
 
 /** The phone's view of the computer a task's Chat runs on: the Orchestrator's home, or a paired one the home sent it to, by name. */
@@ -25,6 +26,19 @@ export async function openTaskChat(task: OrchestratorTask, session: Session, hom
   }
   if (fromSheet) router.back();
   router.push({ pathname: "/chat", params: { projectPath, hostId, id: String(sessionId), back: "1" } });
+}
+
+/** Opens the Orchestrator's own Chat on its home computer, made on first use. */
+export async function openAssistantChat(home: { client: Client | null; hostId: string | null }, session: Session) {
+  if (!home.client || !session.client) return;
+  const chat = await home.client.call<{ projectPath: string; sessionId: number }>("orchestrator:assistant:open", []);
+  const hostId = home.hostId ?? session.client.url;
+  if (hostId !== session.client.url) {
+    const host = allComputers.hostFor(hostId);
+    if (!host || !(await session.openNotificationTarget(host, chat.projectPath, chat.sessionId)))
+      throw new Error("Couldn't reach the Orchestrator's computer.");
+  }
+  router.push({ pathname: "/chat", params: { projectPath: chat.projectPath, hostId, id: String(chat.sessionId), back: "1" } });
 }
 
 export function taskChatKey(task: OrchestratorTask) {
