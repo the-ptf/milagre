@@ -126,6 +126,7 @@ async function main() {
         photos: entry.photos ?? 0,
         images: (entry.images ?? []).map((file) => ({ dataUrl: `data:image/png;base64,${fs.readFileSync(path.join(__dirname, file)).toString("base64")}` })),
         name: "Bochecha",
+        services: corpus.services ?? [],
       });
       const failures = route.by === "model" ? grade(entry.expect, route) : ["the model didn't answer (keyword fallback)"];
       results.push({ id: entry.id, run, ms: Date.now() - started, failures, route });

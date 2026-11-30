@@ -54,3 +54,14 @@ test("a reply is whole once its closing quote arrives, before the fields after i
   ]);
   assert.deepEqual((await draftsFor("followup")).at(-1), { text: "Sent to Dark mode.", closed: false });
 });
+
+test("a question that needs a look elsewhere routes to the assistant Chat with a one-line lead", async () => {
+  const route = await routeTask({
+    prompt: "anything from Ana in Slack today?",
+    projects: [{ path: "/p", name: "p" }],
+    roles: [{ id: "build", enabled: true }],
+    call: async () => JSON.stringify({ intent: "assist", reply: "Checking Slack.", task: null, project: null }),
+  });
+  assert.equal(route.intent, "assist");
+  assert.equal(route.reply, "Checking Slack.");
+});

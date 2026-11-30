@@ -24,6 +24,8 @@ export interface OrchestratorSettings {
   useOtherComputers: boolean;
   computerPreferences: Record<string, ComputerPreference>;
   router: { provider: OrchestratorProvider; model: string };
+  /** The model of the Orchestrator's own Chat, which answers what needs connectors, the web or files. */
+  assistant: { provider: OrchestratorProvider; model: string };
   whenUnsure: "ask" | "guess";
   account: "least-used" | "project";
   roles: OrchestratorRole[];
@@ -123,6 +125,8 @@ export interface OrchestratorMessage {
   call?: string | null;
   /** While a call's message waits, the finished sentences of the reply being written. */
   replyDraft?: string | null;
+  /** While a message waits, what the Orchestrator is doing about it in a few words ("Searching the web for…"). */
+  status?: string | null;
   /** On Orchestrator replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
 }
@@ -171,7 +175,19 @@ export interface OrchestratorSnapshot {
   tasks: OrchestratorTask[];
   memory: OrchestratorMemory;
   messages: OrchestratorMessage[];
+  /** The Orchestrator's own Chat, once it has one; absent from older computers. */
+  assistant?: OrchestratorAssistant | null;
 }
+
+export interface OrchestratorAssistant {
+  projectPath: string;
+  sessionId: number;
+}
+
+export function normalizeOrchestratorAssistant(raw: unknown): OrchestratorAssistant | null;
+
+/** The task id the Orchestrator's own Chat carries in `session.orchestrator`: it belongs to no task. */
+export const ASSISTANT_TASK_ID: "orchestrator-assistant";
 
 export const ORCHESTRATOR_MASCOT: {
   readonly version: 1;
@@ -278,7 +294,7 @@ export function pickComputer<T extends { id: string; online: boolean; local: boo
 
 declare module "./model.ts" {
   interface AgentSession {
-    /** An Orchestrator task: off the sidebar while `hidden`, on the account it picked per provider. */
+    /** An Orchestrator task: off the sidebar while `hidden`, on the account it picked per provider. The Orchestrator's own Chat carries ASSISTANT_TASK_ID. */
     orchestrator?: {
       taskId: string;
       hidden: boolean;

@@ -3,7 +3,6 @@ import { Pressable, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { PlayIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
-import { WORKING_STEPS } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import { mix, readableOn } from "@milagre/shared/themes";
 import type { Client } from "./client";
@@ -30,7 +29,6 @@ const LOOK: MascotGaze[] = [
   { x: 0, y: -0.7 },
 ];
 const GAZE_MS = 700;
-const STEP_MS = 1400;
 
 export function useTicker(every: number, running = true) {
   const [now, setNow] = useState(() => Date.now());
@@ -260,28 +258,26 @@ function Elapsed({ since }: { since: number }) {
   );
 }
 
-/** Pebble looking around while the Orchestrator reads a message, over the steps it goes through. */
-export function WorkingLine({ color, since }: { color: string; since: number }) {
+/** Pebble looking around while the Orchestrator reads a message, with what it is doing. */
+export function WorkingLine({ color, since, status }: { color: string; since: number; status: string }) {
   const { colors, motionScale } = useTheme();
   const reduced = useReducedMotion();
   const gazeAt = useTicker(GAZE_MS, !reduced);
-  const stepAt = useTicker(STEP_MS);
   const gaze = reduced ? null : LOOK[Math.floor(gazeAt / GAZE_MS) % LOOK.length];
-  const step = WORKING_STEPS[Math.floor(Math.max(0, stepAt - since) / STEP_MS) % WORKING_STEPS.length] ?? WORKING_STEPS[0];
   const style = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote } as const;
   return (
     <View
       accessibilityLiveRegion="polite"
-      accessibilityLabel={step}
+      accessibilityLabel={status}
       style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.md, paddingHorizontal: space.xxs }}
     >
       <Mascot size={26} color={color} mood="thinking" gaze={gaze} live />
-      <Animated.View key={step} entering={reduced ? undefined : FadeInDown.duration(Math.round(duration.slow * motionScale))}>
+      <Animated.View key={status} entering={reduced ? undefined : FadeInDown.duration(Math.round(duration.slow * motionScale))}>
         {reduced ? (
-          <Text style={style}>{step}</Text>
+          <Text style={style}>{status}</Text>
         ) : (
-          <ShimmerText settledChildren={step} style={style}>
-            {step}
+          <ShimmerText settledChildren={status} style={style}>
+            {status}
           </ShimmerText>
         )}
       </Animated.View>

@@ -40,6 +40,29 @@ Without a router model, or when it times out, the message still becomes a task t
 words as the prompt, no brief and no wait. Agents read the conversation with `orchestrator_conversation` and answer the
 Orchestrator's question with `orchestrator_answer`.
 
+## The assistant Chat
+
+The router is one model turn with no tools, which keeps quick answers fast. A question it can't answer from the task
+list, the conversation or the owner memory (the owner's calendar, Slack or Linear, the web, a file) is `intent: "assist"`:
+the router's reply is one line saying what it will look at ("Checking your calendar."), spoken at once on a call, and the
+message goes to the Orchestrator's own Chat (`orchestrator/assistant.cjs`). That is one hidden Chat in the No project home,
+made on the first such question and kept in `orchestrator.json` as `assistant`; `session.orchestrator.taskId` is
+`ASSISTANT_TASK_ID`, so it stays off Chat lists and out of task sweeps, babysitting and autopilot, which all start from a
+task. It runs on Settings › Orchestrator › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
+through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
+with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
+(`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. The owner's message stays `pending`
+until then, with a `status` the working line shows instead of a generic line: the router's line ("Checking the
+passkey code in milagre-ade…"), then the Chat's latest step in a few words (`stepStatus`: "Searching the web for…",
+"Using Slack…", "Reading auth.ts…"), then "Writing the answer…". The Chat's prompt lists the Projects on this computer, so
+questions about their code (how something works, what's missing) are answered from it; the router sends those questions
+there instead of replying from the task list.
+
+The Chat runs in the task permission mode (Completion › Permission mode), so a Connector tool that changes something
+runs without asking in Auto or Full. In Ask mode an approval or a question in it posts "I need your OK…" as the reply,
+once per message; the answer still lands in the conversation after the owner answers in the Chat. Open the Orchestrator's
+Chat (the header button on desktop, the ⋯ menu on the phone; `orchestrator:assistant:open`) shows its transcript.
+
 ## Task Chats are hidden Chats, not Subchats
 
 A Subchat's parent must be in its own Project, and the Orchestrator spans every Project, so a task Chat is a normal Chat

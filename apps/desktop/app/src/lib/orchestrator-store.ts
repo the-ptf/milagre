@@ -9,12 +9,19 @@ import {
   type BoardColumn,
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
+import { chatKey } from "@milagre/shared/agent-runs";
 import { DELETE_UNDO_MS, deleteUndoWindow, undoDelete } from "@milagre/shared/archive";
 import { taskForChat } from "./orchestrator-board";
 import { getSettings } from "./settings";
 import { undoHistory } from "./undo-history";
 
-const EMPTY: OrchestratorSnapshot = { settings: { ...ORCHESTRATOR_DEFAULTS }, tasks: [], memory: normalizeOrchestratorMemory(null), messages: [] };
+const EMPTY: OrchestratorSnapshot = {
+  settings: { ...ORCHESTRATOR_DEFAULTS },
+  tasks: [],
+  memory: normalizeOrchestratorMemory(null),
+  messages: [],
+  assistant: null,
+};
 
 let snapshot = EMPTY;
 let received = EMPTY;
@@ -160,6 +167,12 @@ export async function deleteTask(taskId: string) {
   if (!undone) await window.milagre.deleteOrchestratorTask(taskId).catch((error: Error) => undoHistory.notify(`Couldn't delete the task: ${error.message}`));
   deleting.delete(taskId);
   apply(received);
+}
+
+/** The Orchestrator's own Chat, made on first use, as a Chat key to open. */
+export async function assistantChatKey() {
+  const chat = await window.milagre.openOrchestratorAssistant();
+  return chatKey(chat.projectPath, chat.sessionId);
 }
 
 export async function showTaskInSidebar(taskId: string, shown: boolean) {

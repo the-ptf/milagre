@@ -212,6 +212,7 @@ const PATHS = Object.freeze({
   "orchestrator:memory:save": denied,
   "orchestrator:memory:forget": denied,
   "orchestrator:call:warm": denied,
+  "orchestrator:assistant:open": denied,
   "voice:status": none,
   "voice:prepare": denied,
   "voice:synthesize": denied,

@@ -126,15 +126,21 @@ function NameRow({ name, onSave }: { name: string; onSave: (name: string) => voi
   );
 }
 
-function routerSections(settings: OrchestratorSettings, models: AgentModels | null): MenuSection[] {
+function modelSections(choice: OrchestratorSettings["router"], models: AgentModels | null): MenuSection[] {
   return (["claude", "codex"] as const).map((provider) => ({
     title: provider === "claude" ? "Claude" : "Codex",
     items: modelsFor(provider, models).map((model) => ({
       id: `${provider}:${model.id}`,
       title: model.name,
-      checked: settings.router.provider === provider && settings.router.model === model.id,
+      checked: choice.provider === provider && choice.model === model.id,
     })),
   }));
+}
+
+/** The provider and model of a picked `provider:model` row, or null for one this menu doesn't offer. */
+function pickedModel(id: string): OrchestratorSettings["router"] | null {
+  const [provider, ...rest] = id.split(":");
+  return provider === "claude" || provider === "codex" ? { provider, model: rest.join(":") } : null;
 }
 
 export function OrchestratorSection({
@@ -177,10 +183,20 @@ export function OrchestratorSection({
             title="Router model"
             subtitle="Sends your prompt, your kept notes and the Project hints to this model's provider, on your account"
             value={modelName(settings.router.provider, settings.router.model, models)}
-            sections={routerSections(settings, models)}
+            sections={modelSections(settings.router, models)}
             onSelect={(id) => {
-              const [provider, ...rest] = id.split(":");
-              if (provider === "claude" || provider === "codex") save({ router: { provider, model: rest.join(":") } });
+              const router = pickedModel(id);
+              if (router) save({ router });
+            }}
+          />
+          <MenuRow
+            title="Assistant model"
+            subtitle="Answers what needs your Connectors, the web or files, in the Orchestrator's own Chat"
+            value={modelName(settings.assistant.provider, settings.assistant.model, models)}
+            sections={modelSections(settings.assistant, models)}
+            onSelect={(id) => {
+              const assistant = pickedModel(id);
+              if (assistant) save({ assistant });
             }}
           />
           <MenuRow

@@ -242,6 +242,16 @@ function OrchestratorForm({
               onChange={(value) => save({ router: splitModel(value) })}
             />
           </Row>
+          <Row label="Assistant model" description="Answers what needs your Connectors, the web or files, in the Orchestrator's own Chat">
+            <Select
+              label="Assistant model"
+              width={280}
+              searchable
+              value={`${settings.assistant.provider}${SEP}${settings.assistant.model}`}
+              options={modelOptions(models, settings.assistant)}
+              onChange={(value) => save({ assistant: splitModel(value) })}
+            />
+          </Row>
           <Row
             label="When no Project fits"
             description={settings.whenUnsure === "ask" ? "The task waits in Needs you until you pick" : "Runs in the closest match; you can re-route it"}

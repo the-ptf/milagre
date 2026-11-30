@@ -1588,7 +1588,7 @@ function createRuntime(options) {
     dataOwner.release();
   });
   const { taskAccounts, autopilot: orchestratorAutopilot } = registerOrchestrator(
-    { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests },
+    { commands, dataDir, emit, chats, states, accounts, routing, agentCli, version, doneSettings, shutdown, pullRequests, linkedMessages },
     { projectRegistry, projectName, updateProject, defaultProjectBase, stopChat, archiveChat, respondPermission, answerQuestion, remote, git, routines },
   );
   autopilot = orchestratorAutopilot;

@@ -1,0 +1,137 @@
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const test = require("node:test");
+const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
+const { createOrchestratorStore } = require("./store.cjs");
+const { createAssistant, plainAnswer } = require("./assistant.cjs");
+
+const HOME = "/home/chats";
+
+function setup(t, { answer = "You have two meetings today.", sendError = null } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-assistant-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const store = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+  const calls = { emptyChats: [], sent: [] };
+  const replies = new Map();
+  const ports = {
+    chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
+    chatsHome: async () => HOME,
+    projectWorktree: async () => "main",
+    chatExists: async ({ sessionId }) => sessionId === 7,
+    emptyChat: async (projectPath, worktreeId, options) => {
+      calls.emptyChats.push({ projectPath, worktreeId, options });
+      return 7;
+    },
+    send: async (request) => {
+      if (sendError) throw new Error(sendError);
+      calls.sent.push(request);
+      replies.set(request.clientMessageId, "");
+    },
+    replyAfter: async (_chat, messageId) => (replies.has(messageId) ? answer : null),
+  };
+  const assistant = createAssistant({ store, settings: () => store.read().settings, ports, now: () => 1000 });
+  const said = store.addMessage({ role: "user", text: "what's on my calendar today?", pending: true });
+  return { store, assistant, calls, said, replies };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test("a question opens one hidden Chat in the No project home and its answer becomes the reply", async (t) => {
+  const { store, assistant, calls, said } = setup(t);
+  await assistant.ask({
+    messageId: said.id,
+    text: said.text,
+    permissionMode: "auto",
+    spoken: "en",
+    conversation: ["developer: hi"],
+    projects: [{ name: "milagre-ade", path: "/code/milagre-ade" }],
+  });
+  assert.deepEqual(calls.emptyChats, [
+    { projectPath: HOME, worktreeId: "main", options: { title: "Orchestrator", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } } },
+  ]);
+  assert.deepEqual(store.read().assistant, { projectPath: HOME, sessionId: 7 });
+  const [sent] = calls.sent;
+  assert.equal(sent.provider, "claude");
+  assert.equal(sent.model, "claude-sonnet-5-5");
+  assert.equal(sent.permissionMode, "auto");
+  assert.equal(sent.body, said.text);
+  assert.equal(sent.clientMessageId, said.id);
+  assert.match(sent.prompt, /voice call/);
+  assert.match(sent.prompt, /developer: hi/);
+  assert.match(sent.prompt, /- milagre-ade: \/code\/milagre-ade/);
+  assert.equal(store.read().messages.find((message) => message.id === said.id).pending, true, "the message waits for the answer");
+
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  const reply = store.read().messages.find((message) => message.answers === said.id);
+  assert.equal(reply.text, "You have two meetings today.");
+  assert.equal(store.read().messages.find((message) => message.id === said.id).pending, false);
+
+  const next = store.addMessage({ role: "user", text: "and tomorrow?", pending: true });
+  await assistant.ask({ messageId: next.id, text: next.text, permissionMode: "auto" });
+  assert.equal(calls.emptyChats.length, 1, "the same Chat answers every question");
+});
+
+test("a turn that isn't the question's, a failed turn and a send that fails each end the wait the right way", async (t) => {
+  const { store, assistant, said, replies } = setup(t, { answer: "" });
+  await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "ask" });
+  replies.delete(said.id);
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  assert.equal(
+    store.read().messages.some((message) => message.answers === said.id),
+    false,
+    "the owner's own turn in that Chat doesn't answer it",
+  );
+  replies.set(said.id, "");
+  assistant.observe(`${HOME}#7`, { type: "turn-failed", message: "Not logged in" });
+  await settled();
+  assert.match(store.read().messages.find((message) => message.answers === said.id).text, /Not logged in/);
+
+  const other = setup(t, { sendError: "Claude isn't installed" });
+  await other.assistant.ask({ messageId: other.said.id, text: other.said.text, permissionMode: "auto" });
+  assert.match(other.store.read().messages.find((message) => message.answers === other.said.id).text, /Claude isn't installed/);
+});
+
+test("an approval in the hidden Chat tells the owner once, and the answer still arrives after it", async (t) => {
+  const { store, assistant, said } = setup(t);
+  const spoken = [];
+  await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "ask", rest: (text) => spoken.push(text) });
+  assistant.observe(`${HOME}#7`, { type: "permission-request", requestId: "r1", tool: "slack_send_message" });
+  assistant.observe(`${HOME}#7`, { type: "permission-request", requestId: "r2", tool: "slack_send_message" });
+  const notes = store.read().messages.filter((message) => message.answers === said.id);
+  assert.equal(notes.length, 1);
+  assert.match(notes[0].text, /your OK to use slack_send_message/);
+  assert.deepEqual(spoken, [notes[0].text]);
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  assert.equal(store.read().messages.findLast((message) => message.answers === said.id).text, "You have two meetings today.");
+  assert.equal(spoken.length, 1, "a call already heard the note, so the late answer isn't read over it");
+});
+
+test("the answer the conversation shows keeps a link's words and drops bare addresses", () => {
+  assert.equal(
+    plainAnswer("It's 27°C in São Paulo. [The Weather Channel](https://weather.com/pt-PT/br/sao-paulo)\n\nSee https://avisos.inmet.gov.br/ for alerts."),
+    "It's 27°C in São Paulo. The Weather Channel\n\nSee for alerts.",
+  );
+  assert.equal(plainAnswer("Two meetings (www.example.com) today."), "Two meetings today.");
+});
+
+test("while the hidden Chat works, the waiting message says what it is doing", async (t) => {
+  const { store, assistant, said } = setup(t);
+  await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "auto" });
+  const status = () => store.read().messages.find((message) => message.id === said.id).status;
+  assistant.observe(`${HOME}#7`, { type: "text-delta", text: "Let me" });
+  assert.equal(status(), null, "text before any step isn't the answer yet");
+  assistant.observe(`${HOME}#7`, { type: "step-started", step: { kind: "search", title: "Searched the web for `calendar api`" } });
+  assert.equal(status(), "Searching the web for calendar api…");
+  assistant.observe(`${HOME}#7`, { type: "step-started", step: { kind: "other", title: "Used `list_events` from google_calendar" } });
+  assert.equal(status(), "Using Google calendar…");
+  assistant.observe(`${HOME}#7`, { type: "text-delta", text: "You have" });
+  assert.equal(status(), "Writing the answer…");
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  assert.equal(status(), null, "the status goes with the wait");
+});
