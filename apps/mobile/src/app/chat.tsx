@@ -4,7 +4,7 @@ import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
 import { chrome, lineHeight, type } from "../design-tokens";
 import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
 import { useContextSettings } from "../context-settings";
-import { COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
+import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
 import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "@hugeicons/core-free-icons";
 import { outbox, outboxAttachments, hasQueuedChat } from "../outbox";
 import { LINK_CHAT_WORKTREES_TEXT, isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
@@ -934,7 +934,7 @@ function ChatPane({
   const branchDisabled = targetDisabled || (newWorktree && !branches?.items.length);
   const branchName = newWorktree ? base || "Choose branch" : worktree?.name || "Choose branch";
   const unavailable = session.cliStatus?.[actualProvider]?.state !== undefined && session.cliStatus[actualProvider].state !== "ready";
-  const supportsCompact = Boolean(chat) && providerCapabilities(chat?.provider ?? "claude").compact;
+  const supportsCompact = canCompact(chat);
   const quietContext = supportsCompact && contextSettings.autoCompact;
   const compactState = compactButtonState(compactButtonDisplay, contextUsage, supportsCompact, contextSettings.buttonThreshold, quietContext);
   const compactQueued = chat?.queued?.find((item) => compactionContext(item));

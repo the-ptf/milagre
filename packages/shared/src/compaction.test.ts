@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ChatMessage } from "./model.ts";
-import { COMPACT_COMMAND, compactionLabel, compactionMessage, compactionText, isCompaction } from "./compaction.mjs";
+import { canCompact, COMPACT_COMMAND, compactionLabel, compactionMessage, compactionText, isCompaction } from "./compaction.mjs";
 
 test("a compaction message is the /compact command with a preparing divider that knows the gauge", () => {
   assert.deepEqual(compactionMessage({ used: 897_000, size: 1_000_000 }), {
@@ -39,4 +39,13 @@ test("isCompaction tells the divider from other messages", () => {
   assert.equal(isCompaction(message(null)), false);
   assert.equal(isCompaction(message({ kind: "handoff", from: { provider: "claude" }, to: { provider: "codex" }, status: "done" })), false);
   assert.equal(isCompaction(undefined), false);
+});
+
+test("Compact runs where the provider compacts, or where the Chat's own agent offers /compact", () => {
+  assert.equal(canCompact({}), true, "a Chat with no provider is Claude");
+  assert.equal(canCompact({ provider: "codex" }), true);
+  assert.equal(canCompact({ provider: "kiro" }), false);
+  assert.equal(canCompact({ provider: "kiro", nativeCompact: "kiro" }), true);
+  assert.equal(canCompact({ provider: "grok", nativeCompact: "kiro" }), false, "an offer from the Chat's previous agent doesn't count");
+  assert.equal(canCompact(null), false);
 });

@@ -209,6 +209,30 @@ function compactedUsage(used, size, run, session) {
   return { used, size, ...(cost ? { cost } : {}) };
 }
 
+function nativeSession(session, event) {
+  switch (event.type) {
+    case "session-started":
+      return session.native_session_id === event.nativeId ? session : { ...session, native_session_id: event.nativeId };
+    case "session-reset": {
+      if (!session.native_session_id) return session;
+      const { native_session_id: _forgotten, ...rest } = session;
+      return rest;
+    }
+    default: {
+      const nativeCompact = event.compact ? (session.provider ?? "claude") : undefined;
+      if (session.nativeCompact === nativeCompact) return session;
+      const { nativeCompact: _previous, ...rest } = session;
+      return nativeCompact ? { ...rest, nativeCompact } : rest;
+    }
+  }
+}
+
+function withNativeSession(state, sessionId, session, event, suggestionChanged) {
+  const next = nativeSession(session, event);
+  if (next === session) return { state, changed: event.type === "session-reset" && suggestionChanged };
+  return { state: { ...state, sessions: { ...state.sessions, [sessionId]: next } }, changed: true };
+}
+
 export function applyAgentEvent(state, runs, projectPath, chatId, event) {
   const sessionId = sessionIdFromKey(chatId);
   let session = state.sessions[sessionId];
@@ -279,15 +303,10 @@ export function applyAgentEvent(state, runs, projectPath, chatId, event) {
       const { plan: _previous, ...rest } = session;
       return { state: { ...state, sessions: { ...state.sessions, [sessionId]: plan ? { ...rest, plan } : rest } }, runs, changed: true };
     }
-    case "session-started": {
-      if (session.native_session_id === event.nativeId) return { state, runs, changed: false };
-      return { state: { ...state, sessions: { ...state.sessions, [sessionId]: { ...session, native_session_id: event.nativeId } } }, runs, changed: true };
-    }
-    case "session-reset": {
-      if (!session.native_session_id) return { state, runs, changed: suggestionChanged };
-      const { native_session_id: _forgotten, ...rest } = session;
-      return { state: { ...state, sessions: { ...state.sessions, [sessionId]: rest } }, runs, changed: true };
-    }
+    case "session-started":
+    case "session-reset":
+    case "native-commands":
+      return { ...withNativeSession(state, sessionId, session, event, suggestionChanged), runs };
     case "message-sent":
     case "step-started": {
       if (event.type === "step-started" && event.step.id.startsWith("compact-") && pendingCompaction(state, sessionId)) return { state, runs, changed: false };
