@@ -72,7 +72,7 @@ For a local build without an Apple certificate, use `npm run package:mac:local`.
 
 ## README images
 
-The README hero is a frame from the landing recordings in `apps/site/public/demo/` (`scripts/site-demo/record.cjs`): the desktop and iPhone takes at the same moment, framed like the site's hero, with the Browser and Computers stills below. After re-recording the site, take matching frames with `ffmpeg -ss <seconds> -i desktop.mp4 -frames:v 1`, compose them, put them on the orphan `screenshots` branch under `readme/` and link the README to that commit's SHA, as described in [AGENTS.md](../AGENTS.md).
+The README hero is a frame from the landing recordings in `apps/site/public/demo/` (`scripts/site-demo/record.cjs`): the desktop and iPhone takes at the same moment, framed like the site's hero, with the Browser and Computers stills below. After re-recording the site, take matching frames with `ffmpeg -ss <seconds> -i desktop.mp4 -frames:v 1`, compose them, upload them with `scripts/pr-screenshot.sh <pr-number>` and link the README to the pinned URLs it prints, as described in [.claude/rules/pr-screenshots.md](../.claude/rules/pr-screenshots.md).
 
 `node scripts/capture-readme.cjs /tmp/milagre-readme` still captures the desktop renderer with mock Chats and a read-only mobile fixture, for a light-theme or New chat shot.
 
