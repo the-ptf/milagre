@@ -22,7 +22,7 @@ For scripted regression checks (`npm test -- --only <name>`), use [test-milagre-
 - Never use the development checkout (or any real Project) as the Project. `launch` makes a throwaway Git repository.
 - iOS simulators boot only through `simslim` and must pass `simslim verify` (`~/.claude/rules/simulators.md`). `phone-sim` does both. Never `xcrun simctl boot`, Simulator.app or argent `boot-device` for an iOS simulator that is not booted yet.
 - Pairing tokens never enter the transcript: `phone-pair` builds the link from the private connection file, and `stop` redacts tokens from copied logs.
-- Evidence from this skill is test evidence. PR images still follow AGENTS.md (real providers, orphan `screenshots` branch, never in the PR's commits).
+- Evidence from this skill is test evidence. PR images still follow AGENTS.md (real providers, uploaded with `scripts/pr-screenshot.sh`, never in the PR's commits).
 
 ## Launch
 

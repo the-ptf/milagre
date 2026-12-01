@@ -29,7 +29,7 @@ test("every image the repository tracks sits in an asset folder, so the allowlis
   );
 });
 
-test("a screenshot anywhere outside the asset folders fails and points to the screenshots branch", () => {
+test("a screenshot anywhere outside the asset folders fails and points to scripts/pr-screenshot.sh", () => {
   const result = checkImages(
     changes("A\tdocs/sidebar.png", "M\tapps/desktop/app/src/shot.JPG", "A\tapps/mobile/assets/new-icon.png", "D\told.png", "A\tnotes.md"),
   );
@@ -37,7 +37,7 @@ test("a screenshot anywhere outside the asset folders fails and points to the sc
   assert.match(result.message, /docs\/sidebar\.png/);
   assert.match(result.message, /apps\/desktop\/app\/src\/shot\.JPG/);
   assert.doesNotMatch(result.message, /new-icon|old\.png/);
-  assert.match(result.message, /`screenshots` branch/);
+  assert.match(result.message, /scripts\/pr-screenshot\.sh/);
   assert.equal(checkImages(changes("A\tapps/site/public/demo/new.webp", "D\tdocs/a.png", "M\tREADME.md")).ok, true);
   assert.equal(checkImages(changes("R090\tapps/site/public/a.gif\tdocs/a.gif")).ok, false, "moving an asset out of its folder counts");
 });
