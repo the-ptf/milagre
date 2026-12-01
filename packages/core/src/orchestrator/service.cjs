@@ -182,7 +182,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     const analysis = taskBeforeStart.analysis;
     if (analysis) await resolveAnalysis(analysis, ports.models, route.projectPath, true);
     const wanted = analysis ? { id: "research", name: "Analysis", ...analysis, effort: null, instructions: null } : roleById(config.roles, route.role);
-    if (!wanted) throw new Error("No role has a model. Pick one in Settings › Church › Orchestrator.");
+    if (!wanted) throw new Error("No role has a model. Pick one in Settings › Church › Angelo.");
     const images = imagesOf(store.task(taskId));
     const roomy = analysis
       ? { role: wanted, account: await accounts.chooseAccount(wanted.provider, route.projectPath), reason: "You chose this analysis model" }
@@ -341,7 +341,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       const task = store.task(taskId);
       if (!task || task.state === "started") return task;
       const projects = await projectList();
-      if (!projects.some((project) => project.path === projectPath)) throw new Error("That Project isn't one the Orchestrator can use.");
+      if (!projects.some((project) => project.path === projectPath)) throw new Error("That Project isn't one Angelo can use.");
       learn("project");
       const name = projects.find((project) => project.path === projectPath)?.name ?? projectPath;
       say({ role: "user", kind: "answer", taskId, text: name });

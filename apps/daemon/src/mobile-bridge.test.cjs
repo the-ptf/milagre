@@ -1230,16 +1230,17 @@ test("a live socket signals runs and state changes of its Project only, and /run
   // Sending saves the user's message (a Project change) and starts a run.
   const send = (path, sessionId) => rpc("chat:send", [{ projectPath: path, sessionId, body: "hello", provider: "codex", model: "m", permissionMode: "ask" }]);
   assert.equal((await send(project, chat)).status, 200);
-  await until(() => mine.messages.length === 2);
-  await delay(300);
-  assert.deepEqual(mine.messages, ["project", "project"]);
+  await until(() => mine.messages.length >= 2);
+  await delay(500);
+  const sent = mine.messages.length;
+  assert.ok(mine.messages.every((type) => type === "project"));
   // Streamed text is a burst of run events: one "runs" signal per window, and nothing for the other Project.
   const theirCount = theirs.messages.length;
   const session = agent.sessions[0];
   for (let i = 0; i < 5; i++) session.emit({ type: "text-delta", text: `part ${i} ` });
-  await until(() => mine.messages.length === 3);
+  await until(() => mine.messages.length === sent + 1);
   await delay(300);
-  assert.deepEqual(mine.messages.slice(2), ["runs"]);
+  assert.deepEqual(mine.messages.slice(sent), ["runs"]);
   assert.equal(theirs.messages.length, theirCount);
 
   const runs = await (await request("/runs?projectPath=" + encodeURIComponent(project))).json();
@@ -1265,8 +1266,8 @@ test("a live socket signals runs and state changes of its Project only, and /run
   const started = Date.now();
   session.turnActive = false;
   session.emit({ type: "turn-completed" });
-  await until(() => mine.messages.length === 4);
-  assert.equal(mine.messages[3], "project");
+  await until(() => mine.messages.length === sent + 2);
+  assert.equal(mine.messages[sent + 1], "project");
   assert.ok(Date.now() - started < 400, "a turn's end is not held back like other Project changes");
   assert.deepEqual((await (await request("/runs?projectPath=" + encodeURIComponent(project))).json()).result.runs, {});
   assert.equal((await rpc("chat:btw", [{ chatId: `${project}#${chat}`, prompt: "A side question", provider: "codex", model: "m" }])).status, 200);

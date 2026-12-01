@@ -156,7 +156,7 @@ type Line = { audio: string; sampleRate: number };
 
 /** Everything a call needs before it listens: the microphone, Whisper, Silero and the computer's voice. */
 async function prepareCall(client: Client, language: Language, silero: PhoneSilero | null) {
-  if (!(await askForMicrophone()).granted) throw new Error("Allow the microphone to talk to the Orchestrator.");
+  if (!(await askForMicrophone()).granted) throw new Error("Allow the microphone to talk to Angelo.");
   const transcriber = getTranscriber();
   if (!transcriber) throw new Error("Speech recognition isn't available on this phone.");
   const whisper = CALL_LANGUAGES.find((entry) => entry.value === language)?.whisper ?? "en";

@@ -72,7 +72,7 @@ export function formatFileMention(path) {
     : `@${path}`;
 }
 
-export const ORCHESTRATOR_MENTION = "@Orchestrator";
+export const ORCHESTRATOR_MENTION = "@Angelo";
 export const BROWSER_MENTION = "@Browser";
 export const PARADISE_MENTION = "@paradise";
 export const PARADISE_NAME = "Paradise";
@@ -86,7 +86,7 @@ const namesMention = (prompt, name) => new RegExp(`(^|\\s)@${name}(?=$|\\s|[.,!?
 
 /** Whether the prompt's prose calls the Orchestrator with `@Orchestrator` (any case), outside code and quotes. */
 export function mentionsOrchestrator(prompt) {
-  return namesMention(prompt, "orchestrator");
+  return namesMention(prompt, "angelo") || namesMention(prompt, "orchestrator");
 }
 
 /** Whether the prompt's prose asks for Milagre's Browser panel with `@Browser` (any case), outside code and quotes. */
@@ -192,7 +192,7 @@ function fileTokens(prompt, files) {
       if (files(match[2])) tokens.push({ path: match[2], start, end: match.index + match[0].length });
       continue;
     }
-    if (/^(chat:[1-9]\d*|orchestrator|browser)[.,!?;:)\]}]*$/i.test(match[3]) || match[3].startsWith("computer:") || PARADISE_FILE_NAME.test(match[3]))
+    if (/^(chat:[1-9]\d*|angelo|orchestrator|browser)[.,!?;:)\]}]*$/i.test(match[3]) || match[3].startsWith("computer:") || PARADISE_FILE_NAME.test(match[3]))
       continue;
     let path = match[3];
     if (!files(path)) path = path.replace(TRAILING_PUNCTUATION, "");

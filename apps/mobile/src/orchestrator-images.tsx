@@ -36,7 +36,7 @@ export function useOrchestratorImages() {
         const next = [...draft.items, ...photos];
         if (next.length > ORCHESTRATOR_MAX_IMAGES) return { ...draft, error: `Attach at most ${ORCHESTRATOR_MAX_IMAGES} photos.` };
         if (next.reduce((total, item) => total + item.image.dataUrl.length, 0) > SEND_CHARS) return { ...draft, error: TOO_BIG };
-        return { items: next, error: photos.length < added.length ? "Only photos can go to the Orchestrator." : "" };
+        return { items: next, error: photos.length < added.length ? "Only photos can go to Angelo." : "" };
       });
     } catch (failure) {
       setDraft((draft) => ({ ...draft, error: (failure as Error).message }));

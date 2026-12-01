@@ -98,7 +98,7 @@ export function BoardSection({ settings, save }: { settings: OrchestratorSetting
     <Group title="Board" inset={0}>
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
         <Toggle
-          title="Keep Orchestrator Subchats out of the sidebar"
+          title="Keep Angelo Subchats out of the sidebar"
           selected={settings.hideTaskChats}
           onPress={() => save({ hideTaskChats: !settings.hideTaskChats })}
         />
@@ -110,7 +110,7 @@ export function BoardSection({ settings, save }: { settings: OrchestratorSetting
       </View>
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
         <Toggle title="Show the board" selected={!settings.boardHidden} onPress={() => save({ boardHidden: !settings.boardHidden })} />
-        <Text style={styles.caption}>{"Adds Board to the Orchestrator's ⋯ menu."}</Text>
+        <Text style={styles.caption}>{"Adds Board to Angelo's ⋯ menu."}</Text>
       </View>
       <MenuRow
         title="Wait before starting"

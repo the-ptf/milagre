@@ -22,7 +22,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow }
       if (options?.analysis !== undefined) throw new Error("Choose a direct provider or an analysis selection, not both.");
       return runDirectMessage({ direct, prompt, images, options, ports, store, say });
     }
-    if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
+    if (!settings().enabled) throw new Error("Turn Angelo on in Settings › Church first.");
     const words = prompt.trim() || "Look at the attached images.";
     const requested = parseAnalysis(words, options?.analysis);
     const analysis = requested ? await resolveAnalysis(requested.selection, ports.models) : null;

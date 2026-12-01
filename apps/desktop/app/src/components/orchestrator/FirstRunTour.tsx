@@ -256,7 +256,7 @@ export function FirstRunTour({ memory, settings, project }: { memory: Orchestrat
           style={{ animation: "fade-up var(--duration-slow) var(--ease-enter) backwards" }}
         >
           <Mascot size={96} color={color} mood="happy" followPointer />
-          <h1 className="text-26 font-semibold text-ink">{name === "Orchestrator" ? "Hi, I'm your Orchestrator." : `Hi, I'm ${name}, your Orchestrator.`}</h1>
+          <h1 className="text-26 font-semibold text-ink">{`Hi, I'm ${name}.`}</h1>
           <p className="max-w-[440px] text-15 text-ink-2">One box for every Project. Here is how it works.</p>
         </div>
       ) : (

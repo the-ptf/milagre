@@ -42,7 +42,7 @@ export function OrchestratorThread({
   onReply,
   onAtEndChange,
   activeCall = null,
-  name = "the Orchestrator",
+  name = "Angelo",
 }: {
   onAtEndChange?: (atEnd: boolean) => void;
   activeCall?: string | null;

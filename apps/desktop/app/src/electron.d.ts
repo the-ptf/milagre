@@ -496,7 +496,7 @@ export type MilagreBridge = {
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
   saveOrchestratorSettings: (patch: Partial<OrchestratorSettings>) => Promise<OrchestratorSettings>;
   sendToOrchestrator: (prompt: string, options?: OrchestratorSendOptions) => Promise<import("@milagre/shared/orchestrator").OrchestratorSendResult>;
-  /** The Orchestrator's voice, Kokoro in the host: its model's download state. */
+  /** Angelo's voice, Kokoro in the host: its model's download state. */
   voiceStatus: () => Promise<{ ready: boolean; size: number; received: number | null }>;
   /** Downloads and loads the voice once; later calls return at once. */
   prepareVoice: () => Promise<void>;
@@ -516,7 +516,7 @@ export type MilagreBridge = {
   startOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   cancelOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
-  /** The photos the owner sent with one Orchestrator message; empty once it has left the conversation. */
+  /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
   readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;

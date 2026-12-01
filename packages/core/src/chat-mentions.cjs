@@ -6,7 +6,7 @@ const { isLinkScopeKey } = require("@milagre/shared/chat-scopes");
 
 const ORCHESTRATOR_NOTE = [
   "<orchestrator_mention>",
-  "The user called the Orchestrator with @Orchestrator. Hand what they asked it to do to the milagre orchestrator_send tool as one self-contained prompt, with whatever it needs from this Chat (paths, decisions, links), then say in one line where it went. Don't do that work yourself here.",
+  "The user called Angelo with @Angelo. Hand what they asked it to do to the milagre orchestrator_send tool as one self-contained prompt, with whatever it needs from this Chat (paths, decisions, links), then say in one line where it went. Don't do that work yourself here.",
   "</orchestrator_mention>",
 ].join("\n");
 

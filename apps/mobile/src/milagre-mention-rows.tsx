@@ -20,12 +20,7 @@ export function MilagreMentionRows({
   return (
     <>
       {orchestrator && fits("orchestrator") && (
-        <ListRow
-          leading={<MentionIcon kind="orchestrator" />}
-          title="Orchestrator"
-          subtitle="Hand this to the Orchestrator"
-          onPress={() => onPick(ORCHESTRATOR_MENTION)}
-        />
+        <ListRow leading={<MentionIcon kind="orchestrator" />} title="Angelo" subtitle="Hand this to Angelo" onPress={() => onPick(ORCHESTRATOR_MENTION)} />
       )}
       {matchesParadiseMention(query) && (
         <ListRow leading={<MentionIcon kind="paradise" />} title={PARADISE_NAME} subtitle={PARADISE_MENTION} onPress={() => onPick(PARADISE_MENTION)} />

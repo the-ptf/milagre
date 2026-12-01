@@ -69,7 +69,7 @@ export function PullRequestRowView({
     `${row.repo} #${row.number}${author ? ` by ${author}` : ""}`,
     row.offline ? `${computer}, offline` : "",
     checks && checksLabel ? `Checks ${checks.word}, ${checksLabel}` : "",
-    review ? (review.reviewing ? "Orchestrator reviewing" : "") : badge.label,
+    review ? (review.reviewing ? "Angelo reviewing" : "") : badge.label,
     findings?.open ? findingsLabel(findings.open) : "",
     chat ? `Chat ${chat.title}` : "",
     when ? `Updated ${when === "now" ? "just now" : `${when} ago`}` : "",
@@ -139,16 +139,16 @@ export function ReviewButton({ color, reviewing, onPress }: { color: string; rev
   } as const;
   if (reviewing)
     return (
-      <View accessible accessibilityLabel="Orchestrator reviewing" style={[shape, { paddingHorizontal: space.md, backgroundColor: colors.field }]}>
+      <View accessible accessibilityLabel="Angelo reviewing" style={[shape, { paddingHorizontal: space.md, backgroundColor: colors.field }]}>
         <ActivityIndicator size="small" color={colors.ink3} />
-        <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>Orchestrator reviewing</Text>
+        <Text style={{ color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>Angelo reviewing</Text>
       </View>
     );
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel="Review for me"
-      accessibilityHint="Sends this pull request to the Orchestrator to review"
+      accessibilityHint="Sends this pull request to Angelo to review"
       hitSlop={{ top: 8, bottom: 8 }}
       onPress={onPress}
       style={({ pressed }) => [

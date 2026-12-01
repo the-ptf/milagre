@@ -36,7 +36,7 @@ export function quoteKeys(quotes: readonly string[]): { key: string; text: strin
 export function splitQuotes(body: string): { quotes: string[]; text: string };
 
 export function formatChatMention(id: number): string;
-export const ORCHESTRATOR_MENTION: "@Orchestrator";
+export const ORCHESTRATOR_MENTION: "@Angelo";
 export function mentionsOrchestrator(prompt: string): boolean;
 export const BROWSER_MENTION: "@Browser";
 export function mentionsBrowser(prompt: string): boolean;
