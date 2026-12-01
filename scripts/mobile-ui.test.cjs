@@ -768,6 +768,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/message-search-view" && !(id in modules)) return require("@milagre/shared/message-search-view");
       // The local-model speed line under the composer renders nothing without a Pi turn.
       if (base === "pi-stats" && !(id in modules)) return { PiStats: () => null };
+      // The signed-out provider notice above the composer reads the session's CLI status; its copy is tested in providers.test.mjs.
+      if (base === "provider-setup-notice" && !(id in modules)) return { ProviderSetupNotice: () => null };
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
