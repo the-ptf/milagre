@@ -4,7 +4,8 @@ import {
   cheerLabel,
   leadStatus,
   newlyDone,
-  orchestratorStats,
+  sectionOpen,
+  parseSections,
   pendingMessage,
   startCountdown,
   stepStatus,
@@ -41,24 +42,18 @@ test("the working line follows the newest message still being read", () => {
   assert.equal(pendingMessage([message("a", 1)]), null);
 });
 
-test("stats count today's starts and finishes over 7 days and split the week across computers", () => {
-  const stats = orchestratorStats(
-    [
-      { createdAt: NOW - MIN, doneAt: null, column: "running", computer: null },
-      { createdAt: NOW - 2 * MIN, doneAt: NOW - MIN, column: "done", computer: "Santo" },
-      { createdAt: NOW - DAY, doneAt: null, column: "review", computer: "Santo" },
-      { createdAt: NOW - 9 * DAY, doneAt: null, column: "needs", computer: "mbp" },
-    ],
-    NOW,
-  );
-  assert.deepEqual(stats.started, { today: 2, series: [0, 0, 0, 0, 0, 1, 2] });
-  assert.deepEqual(stats.done, { today: 1, series: [0, 0, 0, 0, 0, 0, 1] });
-  assert.equal(stats.review, 1);
-  assert.equal(stats.needs, 1);
-  assert.deepEqual(stats.computers, [
-    { name: "Santo", count: 2, share: 67 },
-    { name: null, count: 1, share: 33 },
-  ]);
+test("every task section starts open except Done, then follows the device's saved choice", () => {
+  assert.equal(sectionOpen({}, "running"), true);
+  assert.equal(sectionOpen({}, "done"), false);
+  assert.equal(sectionOpen({ done: true, running: false }, "done"), true);
+  assert.equal(sectionOpen({ done: true, running: false }, "running"), false);
+});
+
+test("saved sections keep only true or false and survive damaged storage", () => {
+  assert.deepEqual(parseSections('{"done":true,"review":"yes","needs":false}'), { done: true, needs: false });
+  assert.deepEqual(parseSections("not json"), {});
+  assert.deepEqual(parseSections("[1]"), {});
+  assert.deepEqual(parseSections(null), {});
 });
 
 test("only a move into Done seen on settled data cheers, so opening the page never replays old ones", () => {

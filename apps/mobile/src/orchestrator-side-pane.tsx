@@ -36,13 +36,13 @@ export function toggleSide() {
   void saveOrchestratorSide(shown);
 }
 
-/** Beside the conversation on an iPad, as on desktop: today's numbers, where the work ran, and every task by state. */
-export function OrchestratorSidePane({ width, items, projects, here }: { width: number; items: readonly BoardItem[]; projects: Projects; here: string }) {
+/** Beside the conversation on an iPad, as on desktop: every task by state, in sections that fold. */
+export function OrchestratorSidePane({ width, items, projects }: { width: number; items: readonly BoardItem[]; projects: Projects }) {
   const now = useTicker(30_000);
   return (
     <DetailPane width={width}>
       <ScrollView contentContainerStyle={{ paddingBottom: space.xl }}>
-        <TasksOverview items={items} projects={projects} now={now} here={here} onOpen={openListedTask} />
+        <TasksOverview items={items} projects={projects} now={now} onOpen={openListedTask} />
       </ScrollView>
     </DetailPane>
   );
