@@ -50,6 +50,8 @@ function system(name) {
     'For "chat": "reply" answers it in one to three short sentences using only the task list, conversation and earlier answers given; never invent tasks or facts. Each task line ends with what its Chat is doing: asked what needs them, include every task whose status starts with "needs you", asking or blocked alike, and what each one needs (a blocked task needs them to unblock it, so it always counts), then the open PRs that need fixing, then those ready to review; leave out tasks whose PRs merged and "done" ones, saying only how many finished. "tasks" lists, in that order, the ids (exactly as listed before their titles) of every task the reply is about: the app shows each one under the reply with its status and PR, so when it is about more than two tasks, "reply" is one or two short sentences that sum them up without repeating their titles ("Four PRs are ready to merge and one has failing checks."), never a list. When the message names a Project, answer and list only that Project\'s tasks. Set project null, prompt null, summary null, question null, assumptions [].',
     'A question whose answer is not in the task list, conversation, earlier answers or notes is "assist", never a "chat" reply that guesses, sends the developer to look somewhere or asks them for more context: your own assistant Chat looks it up in their connected services (calendar, mail, Slack, Linear, docs), the web, or the code and files of their Projects, then answers. Questions about a Project\'s code or a feature (how something works, what is missing or left to do, whether something is supported) are "assist". "reply" is then one short sentence saying what you will look at ("Checking the passkey code in milagre-ade."), never a guessed answer. A request to change code, a bug report and a message with photos are never "assist": they are "task". Set project null, prompt null, summary null, question null, assumptions [].',
     'Never "followup" a task whose status is "done": a new request about the same thing is a new "task".',
+    'A task under "Cancelled before it started" no longer exists, so it can never be "followup". A message after a cancellation that changes, widens, narrows or restates that work ("be more generic", "only for the phone", "do it on another computer") asks for it again with the change: "task", whose title, summary and prompt are the cancelled work as changed by the message, in the Project of the cancelled task unless the message moves the work to another one; work that changes you, the Orchestrator, is always in the Project whose hints describe Milagre, even when it should then work for every Project. When the message changes the work but leaves unclear whether to start it again, it is still "task", with a "question" whose options are to start it with the change or to leave it cancelled. It is "chat" only when it lets the cancellation stand ("never mind", "ok") or asks something unrelated.',
+    'A "chat" or "assist" reply starts nothing, so it never promises work ("I\'ll add…", "I\'ll expand…", "Got it, doing that"): a message that needs work done is "task" or "followup". "create the task", "do it", "go ahead" and the like ask for the work just discussed in the conversation: "task", built from it, unless it continues a listed open task.',
     'For "followup" (the message continues, corrects or answers one of the listed tasks, or says to continue it): "task" is that task\'s id, exactly as listed before its title, and "reply" one short sentence saying you passed it on. Set project null, prompt null, summary null, question null, assumptions []. Otherwise "task" is null.',
     'Check "followup" first: a message that answers a listed task\'s question (status "needs you: asking …"), even one that sounds like a preference, is "followup" for that task (when a task asks "Should it follow the phone\'s setting?", "use system, light and dark" answers it). Otherwise, a message that only states a preference, rule or fact for the future ("from now on…", "always…", "remember that…", "X uses Y") asks for no work now: it is "chat", and "reply" says in one short sentence that you will keep it in mind; it is a "task" only when it also asks for a change now ("…and switch it over").',
     'For "task": "project" is the exact path of one listed Project or null when none fits (prefer null over a weak guess), "role" one listed role id,',
@@ -69,7 +71,20 @@ function system(name) {
   ].join(" ");
 }
 
-function describe({ prompt, projects, roles, notes, conversation = [], earlier = [], tasks = [], photos = 0, seen = false, spoken = null, services = [] }) {
+function describe({
+  prompt,
+  projects,
+  roles,
+  notes,
+  conversation = [],
+  earlier = [],
+  tasks = [],
+  cancelled = [],
+  photos = 0,
+  seen = false,
+  spoken = null,
+  services = [],
+}) {
   const lines = ["Projects:"];
   for (const project of projects) lines.push(`- ${project.path} | ${project.name}${project.hints ? ` | ${project.hints.replace(/\s+/g, " ")}` : ""}`);
   lines.push("", "Roles:");
@@ -82,6 +97,10 @@ function describe({ prompt, projects, roles, notes, conversation = [], earlier =
   if (tasks.length) {
     lines.push("", "Tasks you started, newest last (id | title | what its Chat is doing | Project | provider):");
     for (const task of tasks.slice(-20)) lines.push(`- ${task}`);
+  }
+  if (cancelled.length) {
+    lines.push("", "Cancelled before it started by the developer, newest last (title | what they asked | what you briefed):");
+    for (const task of cancelled) lines.push(`- ${task}`);
   }
   if (earlier.length) {
     lines.push("", "Earlier in your conversation, what the developer asked that is most like this message and what you answered (dated):");
@@ -272,6 +291,7 @@ async function routeTask({
   conversation = [],
   earlier = [],
   tasks = [],
+  cancelled = [],
   photos = 0,
   spoken = null,
   onReply = null,
@@ -309,6 +329,7 @@ async function routeTask({
         conversation,
         earlier,
         tasks: shown,
+        cancelled,
         photos: Math.max(photos, images.length),
         seen,
         spoken,

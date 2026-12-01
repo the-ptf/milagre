@@ -35,19 +35,27 @@ function overlap(query, text) {
 }
 
 const spoken = (message) => message.role !== "event" && message.text;
+const cancellation = (message) => message.role === "event" && message.kind === "cancelled";
+const inThread = (message) => spoken(message) || cancellation(message);
 const flat = (text, limit = LINE_CHARACTERS) => text.replace(/\s+/g, " ").slice(0, limit);
 const day = (at) => new Date(at).toISOString().slice(0, 10);
 
+const cancelledTitle = (message) => message.text.replace(/^Cancelled /, "");
+
 function lineOf(message) {
+  if (cancellation(message)) return `(the developer cancelled the task "${flat(cancelledTitle(message), 120)}" before it started)`;
   const photos = message.images ? ` [attached ${message.images === 1 ? "1 photo" : `${message.images} photos`}]` : "";
   return `${message.role === "user" ? "developer" : "you"}: ${flat(message.text)}${photos}`;
 }
 
-/** The newest messages that fit the character budget, oldest first: the conversation as the router reads it. */
+/**
+ * The newest messages that fit the character budget, oldest first: the conversation as the router reads it. A
+ * cancellation stays in it, since the task it cancelled is gone from the task list and what comes next often revises it.
+ */
 function recentMessages(messages) {
   const kept = [];
   let used = 0;
-  for (const message of messages.filter(spoken).toReversed()) {
+  for (const message of messages.filter(inThread).toReversed()) {
     const size = Math.min(message.text.length, LINE_CHARACTERS);
     if (kept.length >= RECENT_MESSAGES || (kept.length && used + size > RECENT_CHARACTERS)) break;
     kept.push(message);
@@ -57,6 +65,30 @@ function recentMessages(messages) {
 }
 
 const conversationLines = (messages) => recentMessages(messages).map(lineOf);
+
+const CANCELLED_TASKS = 3;
+
+/**
+ * The tasks the developer cancelled before they started, among the recent messages, newest last: what each was asked
+ * as and briefed as, so a message that revises one ("be more generic") starts it again with the change.
+ */
+function cancelledLines(messages) {
+  const recent = new Set(recentMessages(messages).map((message) => message.id));
+  return messages
+    .filter((message) => cancellation(message) && recent.has(message.id) && message.taskId)
+    .slice(-CANCELLED_TASKS)
+    .map((event) => {
+      const asked = messages.find((message) => message.role === "user" && message.taskId === event.taskId && message.text);
+      const brief = messages.find((message) => message.role === "bot" && message.taskId === event.taskId && message.brief)?.brief;
+      return [
+        flat(cancelledTitle(event), 120),
+        asked ? `asked: ${flat(asked.text, 400)}` : null,
+        brief?.summary ? `briefed: ${flat(brief.summary, 400)}` : null,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+    });
+}
 
 /**
  * Exchanges older than the recent window that the new message asks about again: the developer's message most like it,
@@ -128,4 +160,4 @@ function recall({ messages, notes }, query, limit = 8) {
   return found.map((entry) => entry.line);
 }
 
-module.exports = { conversationLines, earlierLines, notesFor, recall, wordsOf };
+module.exports = { cancelledLines, conversationLines, earlierLines, notesFor, recall, wordsOf };

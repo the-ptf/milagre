@@ -488,8 +488,10 @@ test("a task the Orchestrator asked about waits for the answer, which joins its 
   assert.deepEqual(messagesOf(store).at(-1), { role: "user", kind: "answer", text: "Only Light and Dark", pending: false });
 });
 
-test("cancelling a waiting task drops it and says so in the conversation", async (t) => {
-  const { orchestrator, store, calls } = setup(t, { reply: BRIEFED });
+test("cancelling a waiting task drops it, says so, and the router still reads it when the next message revises it", async (t) => {
+  const prompts = [];
+  const routerCall = () => async (request) => (prompts.push(request.prompt), JSON.stringify(BRIEFED));
+  const { orchestrator, store, calls } = setup(t, { reply: BRIEFED, extraPorts: { routerCall } });
   const task = await orchestrator.send("dark mode on bankline settings");
   await until(() => store.task(task.id)?.state === "waiting");
   await orchestrator.cancel(task.id);
@@ -497,6 +499,14 @@ test("cancelling a waiting task drops it and says so in the conversation", async
   assert.deepEqual(messagesOf(store).at(-1), { role: "event", kind: "cancelled", text: "Cancelled Dark mode switch in Settings", pending: false });
   await orchestrator.startNow(task.id);
   assert.equal(calls.sent.length, 0);
+
+  await orchestrator.send("only for the iPad though");
+  await until(() => prompts.length === 2);
+  assert.match(prompts[1], /\(the developer cancelled the task "Dark mode switch in Settings" before it started\)\n<\/conversation>/);
+  assert.match(
+    prompts[1],
+    /Cancelled before it started[^\n]*\n- Dark mode switch in Settings \| asked: dark mode on bankline settings \| briefed: Add a theme option to Settings\./,
+  );
 });
 
 test("without a router model a task still starts at once and the conversation says what happened", async (t) => {
