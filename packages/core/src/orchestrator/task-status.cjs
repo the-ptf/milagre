@@ -25,12 +25,13 @@ function pullRequestDetail(ref, pullRequests) {
 
 /** What a task Chat is doing, in words the router model can answer "what needs me?" with, and where its PRs stand. */
 function chatStatus(session, run, busy, pullRequests = new Map()) {
-  const status = chatState(session, run, busy);
   const refs = (session?.summary?.pullRequests ?? []).filter((ref) => typeof ref === "string" && ref.includes("/pull/"));
+  const merged = refs.length > 0 && refs.every((ref) => pullRequests.get(ref)?.state === "MERGED");
+  const status = chatState(session, run, busy, merged);
   return status && refs.length ? `${status}; ${refs.map((ref) => pullRequestDetail(ref, pullRequests)).join("; ")}` : status;
 }
 
-function chatState(session, run, busy) {
+function chatState(session, run, busy, merged = false) {
   if (!session) return null;
   if (session.archived) return "archived";
   const answered = run?.answered ?? {};
@@ -41,7 +42,7 @@ function chatState(session, run, busy) {
   const blocked = session.orchestrator?.blocked?.reason;
   if (blocked) return `needs you: blocked, ${clip(blocked)}`;
   if (run || busy) return "working";
-  if (session.done_at) return "done";
+  if (session.done_at || merged) return "done";
   return "finished its turn, waiting for you to review it or reply";
 }
 
