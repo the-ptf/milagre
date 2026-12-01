@@ -40,7 +40,7 @@ function SectionHeader({ title, count, open, onToggle }: { title: string; count:
       ]}
     >
       <View style={{ transform: [{ rotate: open ? "0deg" : "-90deg" }] }}>
-        <Icon icon={ArrowDown01Icon} tone="ink3" size={14} />
+        <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
       </View>
       <Text style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>{title}</Text>
       <Text style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontVariant: ["tabular-nums"] }}>{count}</Text>
@@ -96,7 +96,7 @@ function Row({ item, projects, now, onPress }: { item: BoardItem; projects: Proj
                 backgroundColor: colors.field,
               }}
             >
-              <Icon icon={LaptopIcon} tone="ink2" size={11} />
+              <Icon icon={LaptopIcon} tone="ink2" size={12} />
               <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: type.caption2, lineHeight: lineHeight.caption2 }}>
                 {task.computer}
               </Text>

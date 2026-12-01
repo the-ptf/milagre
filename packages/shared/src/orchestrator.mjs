@@ -12,6 +12,19 @@ export const ORCHESTRATOR_MASCOT = Object.freeze({
   eyes: Object.freeze({ x: 50, y: 50, spacing: 18, scale: 1.25 }),
 });
 export const MASCOT_COLORS = Object.freeze(["#ffffff", "#3e9afd", "#3cbb72", "#f68f3c", "#ad46ff", "#ee5c61"]);
+/** The shapes the mascot can take: Pebble, then open-bot-avatar's built-in examples, drawn by @milagre/shared/mascot-avatars. */
+export const MASCOT_AVATARS = Object.freeze(
+  [
+    { id: "pebble", name: "Pebble" },
+    { id: "controller", name: "Controller" },
+    { id: "barbell", name: "Barbell" },
+    { id: "mug", name: "Mug" },
+    { id: "lightbulb", name: "Lightbulb" },
+    { id: "chat", name: "Chat" },
+    { id: "sprout", name: "Sprout" },
+    { id: "watering-can", name: "Watering Can" },
+  ].map((avatar) => Object.freeze(avatar)),
+);
 
 /** The colour of an icon drawn on the mascot's colour: near-black on a light mascot (white, say), white on the rest. */
 export function inkOnMascot(color) {
@@ -118,6 +131,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   outcome: "pull-request",
   permissionMode: "chat",
   mascotColor: "#3e9afd",
+  mascotAvatar: "pebble",
   callVoices: Object.freeze({ en: "af_heart", pt: "pf_dora" }),
   callSpeed: 1,
   callLanguage: "en",
@@ -207,6 +221,11 @@ export function normalizeOrchestratorSettings(raw) {
     ),
     mascotColor:
       typeof value.mascotColor === "string" && /^#[0-9a-f]{6}$/i.test(value.mascotColor) ? value.mascotColor.toLowerCase() : ORCHESTRATOR_DEFAULTS.mascotColor,
+    mascotAvatar: oneOf(
+      value.mascotAvatar,
+      MASCOT_AVATARS.map((avatar) => avatar.id),
+      ORCHESTRATOR_DEFAULTS.mascotAvatar,
+    ),
     callVoices: normalizeCallVoices(value.callVoices),
     callSpeed: normalizeCallSpeed(value.callSpeed),
     callLanguage: normalizeCallLanguage(value.callLanguage),

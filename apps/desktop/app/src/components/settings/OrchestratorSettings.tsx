@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, ComputerIcon, ShieldAlertIcon } from "@hugeicons/core-free-icons";
 import {
   COMPUTER_PREFERENCES,
+  MASCOT_AVATARS,
   MASCOT_COLORS,
   START_DELAY_SECONDS,
   VETO_SECONDS,
@@ -203,7 +204,26 @@ function OrchestratorForm({
           <Row label="Name" description="What the sidebar row and the page call it, up to 40 characters">
             <NameField key={settings.name} name={settings.name} onSave={(name) => save({ name })} />
           </Row>
-          <Row label="Color" description="The color of Pebble, the mascot">
+          <Row label="Avatar" description="The mascot's shape, from Open Bot Avatar">
+            <div role="radiogroup" aria-label="Mascot avatar" className="flex flex-wrap justify-end gap-1.5">
+              {MASCOT_AVATARS.map((avatar) => (
+                <button
+                  key={avatar.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={settings.mascotAvatar === avatar.id}
+                  aria-label={avatar.name}
+                  title={avatar.name}
+                  data-mascot-avatar={avatar.id}
+                  onClick={() => save({ mascotAvatar: avatar.id })}
+                  className={`grid size-9 place-items-center rounded-control transition-[box-shadow,background-color] duration-fast hover:bg-hover ${settings.mascotAvatar === avatar.id ? "ring-2 ring-ink ring-offset-1 ring-offset-surface" : ""}`}
+                >
+                  <Mascot size={28} color={settings.mascotColor} avatar={avatar.id} still />
+                </button>
+              ))}
+            </div>
+          </Row>
+          <Row label="Color" description="The mascot's color">
             <div role="radiogroup" aria-label="Mascot color" className="flex gap-2.5">
               {MASCOT_COLORS.map((color) => (
                 <button

@@ -36,6 +36,8 @@ export interface OrchestratorSettings {
   outcome: TaskOutcome;
   permissionMode: TaskPermissionMode;
   mascotColor: string;
+  /** The mascot's shape, an id from MASCOT_AVATARS. */
+  mascotAvatar: string;
   /** The voice a call speaks each language in, ids from CALL_VOICES. */
   callVoices: { en: string; pt: string };
   /** How fast a call's voice talks, from CALL_SPEEDS; 1 is the natural pace. */
@@ -232,6 +234,7 @@ export const ORCHESTRATOR_MASCOT: {
   readonly eyes: { readonly x: number; readonly y: number; readonly spacing: number; readonly scale: number };
 };
 export const MASCOT_COLORS: readonly string[];
+export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
 export const AUTOPILOT_MODES: readonly AutopilotMode[];

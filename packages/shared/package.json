@@ -563,6 +563,7 @@
     "./voice-dictation": "./src/voice-dictation.ts",
     "./voice-turns": "./src/voice-turns.ts",
     "./call-mascot": "./src/call-mascot.ts",
+    "./mascot-avatars": "./src/mascot-avatars.ts",
     "./project-origin": {
       "types": "./src/project-origin.d.mts",
       "default": "./src/project-origin.mjs"

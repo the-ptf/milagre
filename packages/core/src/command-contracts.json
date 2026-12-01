@@ -5865,6 +5865,10 @@
         "mascotColor": {
           "type": "string"
         },
+        "mascotAvatar": {
+          "type": "string",
+          "description": "The mascot's shape, an id from MASCOT_AVATARS."
+        },
         "callVoices": {
           "$ref": "#/$defs/T45",
           "description": "The voice a call speaks each language in, ids from CALL_VOICES."

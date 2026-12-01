@@ -342,6 +342,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   },
   { page: "orchestrator-settings", title: "Name", group: "Name", keywords: "rename orchestrator" },
   { page: "orchestrator-settings", title: "Mascot color", group: "Mascot", keywords: "pebble avatar" },
+  { page: "orchestrator-settings", title: "Mascot avatar", group: "Mascot", keywords: "pebble shape open bot avatar" },
   { page: "orchestrator-settings", title: "Language", group: "Voice calls", keywords: "call talk voice speak" },
   { page: "orchestrator-settings", title: "Voice", group: "Voice calls", keywords: "call talk kokoro speak" },
   { page: "orchestrator-settings", title: "Speed", group: "Voice calls", keywords: "call talking speed" },

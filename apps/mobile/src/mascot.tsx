@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { SvgXml } from "react-native-svg";
-import { renderAvatarSvg, type AvatarDefinition, type AvatarMotion, type AvatarState, type AvatarStateDefinition } from "open-bot-avatar";
-import { MASCOT_COLORS, ORCHESTRATOR_MASCOT } from "@milagre/shared/orchestrator";
+import { renderAvatarSvg, type AvatarMotion, type AvatarState, type AvatarStateDefinition } from "open-bot-avatar";
+import { mascotDefinition } from "@milagre/shared/mascot-avatars";
+import { MASCOT_COLORS } from "@milagre/shared/orchestrator";
+import { useMascotAvatar } from "./mascot-avatar";
 import { useReducedMotion } from "./motion";
 import { radius } from "./design-tokens";
 import { useTheme } from "./theme";
@@ -10,7 +12,6 @@ import { useTheme } from "./theme";
 export type MascotMood = AvatarMotion;
 export type MascotGaze = { x: number; y: number } | null;
 
-const DEFINITION = ORCHESTRATOR_MASCOT as unknown as AvatarDefinition;
 const FRAME_MS = 100;
 /** A call's mascot turns in depth, which steps visibly at the idle rate. */
 const STATE_FRAME_MS = 40;
@@ -36,12 +37,13 @@ function useClock(running: boolean, frameMs: number) {
 }
 
 /**
- * Pebble, the Orchestrator's mascot, drawn as a static SVG; `live` steps its idle motion and blinking a few times a second.
+ * The Orchestrator's mascot (Pebble unless the owner picked another avatar), drawn as a static SVG; `live` steps its idle motion and blinking a few times a second.
  * `state` overrides `mood` with a state of its own, such as a call's (see @milagre/shared/call-mascot).
  */
 export function Mascot({
   size,
   color = MASCOT_COLORS[0],
+  avatar,
   mood = "idle",
   state,
   gaze = null,
@@ -51,6 +53,8 @@ export function Mascot({
 }: {
   size: number;
   color?: string;
+  /** An id from MASCOT_AVATARS; the home Orchestrator's pick when left out. */
+  avatar?: string;
   mood?: MascotMood;
   state?: AvatarState | AvatarStateDefinition;
   gaze?: MascotGaze;
@@ -60,6 +64,8 @@ export function Mascot({
   label?: string;
 }) {
   const reduced = useReducedMotion();
+  const picked = useMascotAvatar();
+  const definition = mascotDefinition(avatar ?? picked);
   const { colors, scheme } = useTheme();
   const backed = scheme === (onInk ? "dark" : "light") && color?.toLowerCase() === MASCOT_COLORS[0];
   const time = useClock(live && !reduced, state ? STATE_FRAME_MS : FRAME_MS);
@@ -73,7 +79,7 @@ export function Mascot({
   const gy = gaze ? Math.round(gaze.y * 20) / 20 : null;
   const xml = useMemo(
     () =>
-      renderAvatarSvg(DEFINITION, {
+      renderAvatarSvg(definition, {
         color,
         size,
         ...(state ? { state, stateAge: time - shift.at } : { motion: mood }),
@@ -82,7 +88,7 @@ export function Mascot({
         ...(gx !== null && gy !== null ? { gaze: { x: gx, y: gy } } : {}),
         ...(blend < 1 ? { motionBlend: { from: blendFrom(from), t: blend } } : {}),
       }).replace(/<title>[^<]*<\/title>/, ""),
-    [color, size, mood, state, shift.at, time, reduced, gx, gy, blend, from],
+    [definition, color, size, mood, state, shift.at, time, reduced, gx, gy, blend, from],
   );
   return (
     <View
