@@ -30,7 +30,7 @@ for file in "$@"; do
 done
 
 REPO=$(gh repo view --json nameWithOwner -q .nameWithOwner)
-INDEX=$(mktemp -t pr-assets-index)
+INDEX=$(mktemp "${TMPDIR:-/tmp}/pr-assets-index.XXXXXX")
 trap 'rm -f "$INDEX"' EXIT
 
 upload() {
