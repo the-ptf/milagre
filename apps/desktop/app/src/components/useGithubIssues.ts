@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
+import { githubIssuesAvailability } from "@milagre/shared/github-issue";
 import { bridgeForKey } from "../lib/computer-bridge";
 
 const KNOWN_MS = 5 * 60_000;
-const HIDDEN = new Set(["no-github", "issues-off"]);
 const known = new Map<string, { at: number; available: boolean }>();
 
 /**
@@ -21,11 +21,11 @@ export function useGithubIssueProject(projectKey: string | undefined, enabled: b
     Promise.resolve()
       .then(() => bridgeForKey(projectKey).listGithubIssues(projectKey))
       .then(
-        (result) => !!result && !("error" in result && HIDDEN.has(result.code)),
-        () => false,
+        (result) => githubIssuesAvailability(result),
+        () => githubIssuesAvailability(null, true),
       )
-      .then((available) => {
-        known.set(projectKey, { at: Date.now(), available });
+      .then(({ available, remember }) => {
+        if (remember) known.set(projectKey, { at: Date.now(), available });
         if (live) setState({ key: projectKey, available });
       });
     return () => {
