@@ -131,7 +131,7 @@ import { useTheme } from "../theme";
 import { TopToast } from "../primitives/toast";
 import { useOpenActivity } from "../panel-page";
 import { useHistoryToast } from "../undo-history";
-import { leaveToList, markChatDone, settleActions, SettleFlight } from "../settle-flight";
+import { leaveArchived, leaveToList, markChatDone, settleActions, SettleFlight } from "../settle-flight";
 import { archiveFromPhone, showArchiveNotice } from "../archive";
 import { randomUUID } from "expo-crypto";
 import { runChatAction } from "../chat-actions";
@@ -1543,7 +1543,7 @@ function ChatPane({
     else if (id === "archive" && chat?.archived) void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]));
     else if (id === "archive" && chat) void archive(chat);
   }
-  const leaveChat = () => (secondary ? closeBeside() : leaveToList(split.dockable, () => panels.show("left")));
+  const leaveChat = () => (secondary ? closeBeside() : leaveToList(split.dockable, () => panels.show("left"), !!params.back));
   const markDone = (finished: NonNullable<typeof chat>) => markChatDone({ client, projectPath: project.path, chat: finished, action, leave: leaveChat });
   const settle = settleActions({ chat, messages, busy: { run, pending, offline } }, { client, projectPath: project.path, action, leave: leaveChat });
   async function archive(target: NonNullable<typeof chat>) {
@@ -1553,8 +1553,7 @@ function ChatPane({
     const leave = () => {
       left = true;
       if (secondary) closeBeside();
-      else if (split.dockable) router.replace("/projects");
-      else panels.show("left");
+      else leaveArchived(!!params.back, split.dockable, () => panels.show("left"));
     };
     const refresh = () => Promise.all([session.refresh(), session.previewProject(project.path)]);
     setError("");

@@ -9,6 +9,16 @@ import { ScrollArea } from "./primitives/ScrollArea";
 
 export type UnsavedScope = { scope: string; name: string; failure: PersistenceFailure; offline: boolean };
 
+export function unsavedScopesOf(
+  states: Record<string, { persistence?: PersistenceFailure | null }>,
+  name: (scope: string) => string,
+  offline: (scope: string) => boolean,
+): UnsavedScope[] {
+  return Object.entries(states).flatMap(([scope, saved]) =>
+    saved.persistence ? [{ scope, name: name(scope), failure: saved.persistence, offline: offline(scope) }] : [],
+  );
+}
+
 export function SaveFailure({ scope, name, failure, offline }: UnsavedScope) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");

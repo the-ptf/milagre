@@ -677,9 +677,17 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           SettleFlight: ({ children }) => children,
           SettledCount: ({ count }) => String(count),
           useSettleFlight: () => null,
-          leaveToList(dockable, showList) {
-            modules["expo-router"]?.router?.setParams?.({ id: undefined, worktreeId: undefined, draft: undefined, prefill: undefined });
+          leaveToList(dockable, showList, back = false) {
+            const router = modules["expo-router"]?.router;
+            if (back && router?.canGoBack?.()) return router.back();
+            router?.setParams?.({ id: undefined, worktreeId: undefined, draft: undefined, prefill: undefined });
             if (!dockable) showList();
+          },
+          leaveArchived(back, dockable, showList) {
+            const router = modules["expo-router"]?.router;
+            if (back && router?.canGoBack?.()) router.back();
+            else if (dockable) router?.replace?.("/projects");
+            else showList();
           },
         };
       // Which reply can be settled, and the Done and Snooze patches it sends: plain logic.
@@ -4122,6 +4130,7 @@ function chatHost({
     back() {
       router.backs = (router.backs ?? 0) + 1;
     },
+    canGoBack: () => true,
   };
   const beside = [];
   // React Native's frame timer: callbacks wait here until a test flushes them.
@@ -12774,6 +12783,23 @@ test("deleting the open Chat from the sidebar stays in place through the deletio
   await passUndo(t);
   assert.deepEqual(nav.routes, []);
   assert.equal(archiveStore.archiveActivity().chats.has("/p#5"), false);
+});
+
+test("a Chat opened from the Orchestrator goes back there when it is deleted, not to the Chat list", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const project = archiveProject();
+  const screen = chatHost({ alert: pressDanger([]), call: (method, args) => project.call(method, args) });
+  screen.session.snapshot = project.snapshot;
+  screen.session.client.snapshot = async () => project.snapshot;
+  screen.params.id = "5";
+  screen.params.back = "1";
+  delete screen.params.worktreeId;
+  chatMenuEntry(screen.render(), "Delete").props.onPress();
+  await settleAll();
+  await passUndo(t);
+  assert.equal(screen.router.backs, 1, "returns to the screen that opened the Chat");
+  assert.deepEqual(screen.panels.shown, [], "the Chat list stays closed");
+  assert.equal(screen.router.replaced, undefined);
 });
 
 test("the Chat screen opens its sidebar once on archive without replacing the screen", async (t) => {

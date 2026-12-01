@@ -30,10 +30,18 @@ const PULSE_MS = 1400;
 const enter = Easing.bezier(...easing.enter);
 const slide = Easing.bezier(...easing.slide);
 
-/** Leaving a settled Chat: its route clears, and a phone shows the Chat list it went to. */
-export function leaveToList(dockable: boolean, showList: () => void) {
+/** Leaving a settled Chat: one opened from another screen, such as the Orchestrator, goes back there; otherwise its route clears, and a phone shows the Chat list it went to. */
+export function leaveToList(dockable: boolean, showList: () => void, back = false) {
+  if (back && router.canGoBack()) return router.back();
   router.setParams({ id: undefined, worktreeId: undefined, draft: undefined, prefill: undefined });
   if (!dockable) showList();
+}
+
+/** Leaving an archived Chat: back to the screen that opened it, else the Chat list. */
+export function leaveArchived(back: boolean, dockable: boolean, showList: () => void) {
+  if (back && router.canGoBack()) router.back();
+  else if (dockable) router.replace("/projects");
+  else showList();
 }
 
 const FlightContext = createContext<Fly | null>(null);
