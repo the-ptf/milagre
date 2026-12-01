@@ -22,7 +22,7 @@ export function useChatPaneFrame(view: string, runPaneOpen: boolean): Frame {
   if (view !== "orchestrator")
     return { className: "min-w-0 flex-1 rounded-window border border-line bg-surface [&_.chat-column]:pt-4", style: flat, handle: null, ...list };
   return {
-    className: `relative mt-[var(--root-chrome-height)] mr-3 mb-3 shrink-0 ${SIDE_CARD} [&_.chat-column]:pt-4`,
+    className: `relative mt-[var(--root-chrome-height)] mr-3 mb-3 shrink-0 ${SIDE_CARD} [&_.chat-column]:pt-4 [&_.chat-top-blur]:hidden`,
     style: { ...flat, width: panel.width },
     handle: (
       <ResizeHandle
