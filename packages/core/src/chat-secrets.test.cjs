@@ -270,3 +270,26 @@ test("a cancelled request whose save fails writes no one-off file, even when thi
   assert.match(await result, /cancelled/);
   assert.deepEqual(fs.readdirSync(directory), []);
 });
+
+test("two named requests at once from one Chat show only one question", async (t) => {
+  const { secrets, events } = fixture(t, {
+    saveAs: {
+      offer: async (_chatId, name) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { name, project: true, replaces: false };
+      },
+      save: async () => {},
+    },
+  });
+  const tool = secrets.definitions("chat")[0];
+  const first = tool.run({ title: "Token", description: "Deploys.", name: "TOKEN_ONE" });
+  const second = tool.run({ title: "Token", description: "Deploys.", name: "TOKEN_TWO" });
+  let rejection = null;
+  second.catch((error) => {
+    rejection = error;
+  });
+  first.catch(() => {});
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.equal(events.filter((entry) => entry.event.type === "question-request").length, 1);
+  assert.match(rejection?.message ?? "", /already has a pending secret request/);
+});
