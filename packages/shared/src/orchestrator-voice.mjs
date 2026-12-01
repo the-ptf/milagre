@@ -81,7 +81,7 @@ export function callLength(messages) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-const FIRST_CLAUSE = /^[\s\S]{20,}?[,;:—–](?=\s)/;
+const FIRST_CLAUSE = /^[\s\S]{20,}?(?:[,;:](?=\s)|[—–](?=\S)|\s[—–](?=\s))/;
 const SPOKEN_MAX = 600;
 const SPOKEN_KEPT = 350;
 const REST_IN_CHAT = { en: "The rest is in the chat.", pt: "O resto está na conversa." };

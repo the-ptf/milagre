@@ -199,6 +199,8 @@ test("a draft speaks its first clause before the first sentence ends, then whole
   assert.equal(speakableDraft("Você tem duas reuniões amanhã cedo, uma às dez"), "Você tem duas reuniões amanhã cedo,");
   assert.equal(speakableDraft("Yes, two of them"), "", "a clause under 20 characters waits for more");
   assert.equal(speakableDraft("Two are running. One, the PR"), "Two are running.");
+  assert.equal(speakableDraft("No PRs are ready to merge right now—all open ones fail"), "No PRs are ready to merge right now—");
+  assert.equal(speakableDraft("No PRs are ready to merge right now — all of them"), "No PRs are ready to merge right now —");
   assert.equal(speakableDraft("Two are running  ", true), "Two are running");
 });
 
