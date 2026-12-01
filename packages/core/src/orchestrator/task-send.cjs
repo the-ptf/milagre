@@ -1,12 +1,27 @@
+const { parseDirectRun } = require("@milagre/shared/direct-run");
 const { taskPermissionMode } = require("@milagre/shared/orchestrator");
 const { parseAnalysis, resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages, keepMessageImages } = require("./images.cjs");
+
+async function runDirectMessage({ direct, prompt, images, options, ports, store, say }) {
+  if (direct.context) throw new Error("Include the work after a colon, or send this from the Chat whose work you want to continue.");
+  const chat = await ports.runDirect({ ...direct, images, permissionMode: options?.permissionMode });
+  const message = say({ role: "user", text: prompt.trim(), images: images.length });
+  if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
+  say({ role: "bot", text: `Started a Chat with ${chat.provider} (${chat.model}). Find it in the sidebar.` });
+  return chat;
+}
 
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow }) {
   const { say, routeAndStart } = flow;
   return async function send(prompt, options = {}) {
     const images = checkedImages(options?.images);
     if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
+    const direct = parseDirectRun(prompt);
+    if (direct) {
+      if (options?.analysis !== undefined) throw new Error("Choose a direct provider or an analysis selection, not both.");
+      return runDirectMessage({ direct, prompt, images, options, ports, store, say });
+    }
     if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
     const words = prompt.trim() || "Look at the attached images.";
     const requested = parseAnalysis(words, options?.analysis);

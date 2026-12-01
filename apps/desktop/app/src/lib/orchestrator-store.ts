@@ -90,6 +90,10 @@ export async function sendOrchestratorTask(prompt: string, images: { id: string;
     ...(replyTo ? { replyTo } : {}),
     ...(call ? { call } : {}),
   });
+  if (!("id" in task)) {
+    requestTaskOpen(chatKey(task.projectPath, task.sessionId));
+    return task;
+  }
   sentHere.add(task.id);
   withTask(task);
   return task;

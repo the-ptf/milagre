@@ -159,6 +159,26 @@ test("a reply sends the quoted message's id and shows the quote on the sent mess
   );
 });
 
+test("a direct run returns its Chat without inventing an optimistic task", async () => {
+  const direct = { kind: "direct", projectPath: "/app", sessionId: 7, provider: "codex", model: "chosen", fastMode: false, ultracode: false };
+  const mac = host(snapshot({ enabled: true }));
+  const store = createOrchestratorStore(
+    {
+      ...mac.client,
+      call: async <T>(method: string, args: unknown[]): Promise<T> => (method === "orchestrator:send" ? (direct as T) : mac.client.call<T>(method, args)),
+    },
+    appState,
+  );
+  await store.refresh();
+  assert.deepEqual(await store.send("run on Codex: Review"), direct);
+  assert.deepEqual(store.get().snapshot?.tasks, []);
+  await store.refresh();
+  assert.equal(
+    store.get().snapshot?.messages.some((message) => message.pending),
+    false,
+  );
+});
+
 test("analysis selection reaches the computer with a phone's request and permission mode", async () => {
   const mac = host(snapshot({ enabled: true }));
   const store = createOrchestratorStore(mac.client, appState);

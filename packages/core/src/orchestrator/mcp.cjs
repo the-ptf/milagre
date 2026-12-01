@@ -1,7 +1,12 @@
+const { isDirectRun } = require("@milagre/shared/direct-run");
 const { z } = require("zod");
 
-function orchestratorMcpMethods({ send, read, saveSettings, answer }) {
+function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect }) {
   return {
+    directRun: (request, assertActive) => {
+      assertActive();
+      return runDirect({ ...request, permissionMode: "ask" });
+    },
     async orchestratorConversation({ limit = 30 } = {}) {
       const { settings, messages } = await read();
       return settings.enabled ? messages.slice(-limit) : [];
@@ -12,7 +17,11 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer }) {
     },
     orchestratorSend: ({ prompt, replyTo, analysis }, assertActive) => {
       assertActive();
-      return send(prompt, { ...(replyTo ? { replyTo } : {}), ...(analysis ? { analysis } : {}) });
+      return send(prompt, {
+        ...(replyTo ? { replyTo } : {}),
+        ...(analysis ? { analysis } : {}),
+        ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
+      });
     },
     orchestratorOutcome: ({ outcome }, assertActive) => {
       assertActive();
@@ -27,6 +36,21 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer }) {
 
 function orchestratorTools({ read, act, host, assertActive }) {
   return [
+    act(
+      "chat_run",
+      "Run work directly on the provider the user requested, without the Orchestrator or a task. Starts a visible Chat in a new Worktree. Use for coding, analysis or commands the user wants that provider to perform. Supports Claude, Codex, Antigravity, Kiro, Grok and Pi. Use agent:models to find exact model ids and supported options. The Project account and Ask permissions apply; never substitutes another provider or model.",
+      "create",
+      {
+        projectPath: z.string().min(1),
+        prompt: z.string().min(1).max(20000),
+        provider: z.enum(["claude", "codex", "antigravity", "kiro", "grok", "pi"]),
+        model: z.string().min(1).optional(),
+        effort: z.string().min(1).optional(),
+        fastMode: z.boolean().optional(),
+        ultracode: z.boolean().optional(),
+      },
+      (args) => host.directRun(args, assertActive),
+    ),
     act(
       "orchestrator_outcome",
       "Set the required outcome for new Orchestrator tasks: pull-request (PR created), merged (PR merged), or reply (agent finished). Existing tasks keep their recorded outcome. Merging still requires the owner's approval.",

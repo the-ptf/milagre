@@ -596,6 +596,10 @@
     "./branch-policy": {
       "types": "./src/branch-policy.d.mts",
       "default": "./src/branch-policy.mjs"
+    },
+    "./direct-run": {
+      "types": "./src/direct-run.d.mts",
+      "default": "./src/direct-run.mjs"
     }
   },
   "scripts": {

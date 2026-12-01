@@ -1,3 +1,4 @@
+import { isDirectRun } from "@milagre/shared/direct-run";
 import { useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorMessage, type OrchestratorTask } from "@milagre/shared/orchestrator";
@@ -151,11 +152,11 @@ export function OrchestratorComposer({
   const card = hidden ? null : queue.card;
   const typed = !reply && (card?.kind === "answer" || card?.kind === "pick-project") ? card : null;
   const submit = async (text: string, images: { id: string; name: string; dataUrl: string }[]): Promise<OrchestratorTask | null> => {
-    if (typed?.kind === "answer") {
+    if (!isDirectRun(text) && typed?.kind === "answer") {
       await queue.send(() => answerTask(typed.task.id, text));
       return null;
     }
-    if (typed) {
+    if (!isDirectRun(text) && typed) {
       const project = env.projects.find((entry) => entry.name.toLowerCase() === text.toLowerCase());
       if (!project) throw new Error("Pick one of the Projects above, or type its exact name.");
       await queue.send(() => pickTaskProject(typed.task.id, project.path));
@@ -163,7 +164,7 @@ export function OrchestratorComposer({
     }
     const task = await sendOrchestratorTask(text, images, reply?.id);
     if (reply) onClearReply();
-    return task;
+    return "id" in task ? task : null;
   };
   return (
     <QuickPromptBox<OrchestratorTask | null>

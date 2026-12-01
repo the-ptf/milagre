@@ -96,7 +96,7 @@ export default function PullRequestsScreen() {
     try {
       const task = await store.send(reviewPrompt(row, { report: !!report }));
       if (Platform.OS === "ios") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      if (task?.id) setToast({ id: task.id });
+      if (task && "id" in task) setToast({ id: task.id });
     } catch (failure) {
       setError(failure instanceof Error && failure.message ? failure.message : "Couldn't send this to the Orchestrator.");
     } finally {

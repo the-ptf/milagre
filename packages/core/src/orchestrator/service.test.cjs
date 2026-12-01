@@ -711,3 +711,31 @@ test("a reply about several tasks keeps them, in its order, for the thread to li
   assert.equal(reply.text, "Two PRs are ready to merge.");
   assert.deepEqual(reply.taskIds, ["c", "a"]);
 });
+
+test("an explicit provider request bypasses routing, learning, roles and task creation even while the Orchestrator is off", async (t) => {
+  const chat = { kind: "direct", projectPath: "/p/rdfood", sessionId: 9, provider: "codex", model: "chosen" };
+  const requests = [];
+  const { orchestrator, store } = setup(t, {
+    enabled: false,
+    extraPorts: {
+      routerCall: () => assert.fail("router must not run"),
+      learnCall: () => assert.fail("learning must not run"),
+      runDirect: async (request) => {
+        requests.push(request);
+        return chat;
+      },
+    },
+  });
+  const result = await orchestrator.send("run on Codex model=chosen project=rdfood: Analyze the schema", { permissionMode: "ask" });
+  assert.deepEqual(result, chat);
+  assert.deepEqual(requests, [{ provider: "codex", model: "chosen", project: "rdfood", prompt: "Analyze the schema", permissionMode: "ask", images: [] }]);
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(store.read().messages.length, 2);
+  assert.equal(
+    store.read().messages.some((message) => message.pending),
+    false,
+  );
+  await assert.rejects(orchestrator.send("run on Codex invalid=true: Analyze"), /Use model=/);
+  await assert.rejects(orchestrator.send("run on Codex: Analyze", { analysis: { provider: "claude" } }), /not both/);
+  assert.equal(store.read().tasks.length, 0);
+});
