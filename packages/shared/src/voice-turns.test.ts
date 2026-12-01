@@ -32,6 +32,16 @@ test("onlyFiller drops hums and keeps real words", () => {
   assert.equal(onlyFiller("what is running"), false);
 });
 
+test("onlyFiller drops a sound Whisper writes down instead of words, and keeps words around one", () => {
+  assert.equal(onlyFiller("*clears throat*"), true);
+  assert.equal(onlyFiller("[coughs]"), true);
+  assert.equal(onlyFiller(" (laughs) "), true);
+  assert.equal(onlyFiller("[BLANK_AUDIO]"), true);
+  assert.equal(onlyFiller("♪ ♪"), true);
+  assert.equal(onlyFiller("*sighs* hmm"), true);
+  assert.equal(onlyFiller("*clears throat* what is running"), false);
+});
+
 test("createEchoGate ignores the speaker's leak and hears a louder voice over it", () => {
   const voice = createEchoGate();
   for (let index = 0; index < 60; index += 1) assert.equal(voice(0.005 + (index % 5) * 0.002, 0.15), false);

@@ -198,10 +198,15 @@ export function earlyTranscript() {
 
 const FILLER = /^(?:h+m+|u+h+|u+m+|a+h+|e+h+|o+h+|m+|hum+|é+|ã+|ahn|aham|uhum)$/i;
 const ECHOES = /^(?:thank you|thanks for watching|obrigad[oa]|legendas? pela comunidade.*|tchau|bye|you)$/i;
+const SOUNDS = /\*[^*]*\*|\[[^\]]*\]|\([^)]*\)|[♪♫]/g;
 
-/** Whether a transcript is only filler ("hmm", "uh", "é…") or a phrase Whisper invents from noise, so the turn is dropped. */
+/**
+ * Whether a transcript is only filler ("hmm", "uh", "é…"), a sound Whisper writes down instead of words ("*clears
+ * throat*", "[coughs]", "(laughs)", "[BLANK_AUDIO]") or a phrase it invents from noise, so the turn is dropped.
+ */
 export function onlyFiller(text: string): boolean {
   const plain = text
+    .replace(SOUNDS, " ")
     .toLowerCase()
     .replace(/[^\p{L}\s']/gu, " ")
     .replace(/\s+/g, " ")

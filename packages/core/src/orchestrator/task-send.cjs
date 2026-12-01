@@ -14,6 +14,22 @@ async function runDirectMessage({ direct, prompt, images, options, ports, store,
 
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow }) {
   const { say, routeAndStart } = flow;
+  const callTurns = new Map();
+  /**
+   * A call's messages are routed one after another, each once the one before is decided: speech cut at a pause then
+   * sees the task or reply its first half made, so it can join that task instead of starting another.
+   */
+  function routeTurn(call, taskId, messageId) {
+    if (!call) return routeAndStart(taskId, messageId);
+    const before = callTurns.get(call) ?? Promise.resolve();
+    let decided = () => {};
+    const turn = new Promise((resolve) => {
+      decided = resolve;
+    });
+    callTurns.set(call, turn);
+    void turn.then(() => callTurns.get(call) === turn && callTurns.delete(call));
+    return before.then(() => routeAndStart(taskId, messageId, decided)).finally(decided);
+  }
   /**
    * A Run of an Angelo Routine: its prompt always becomes a task (never a chat reply, a lookup or a follow-up), routed
    * and briefed like the owner's own message, and the thread names the Routine that sent it.
@@ -57,7 +73,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow }
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
     const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo, call });
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
-    void learning.after(routeAndStart(taskId, message?.id ?? null), message);
+    void learning.after(routeTurn(call, taskId, message?.id ?? null), message);
     return store.task(taskId);
   }
   return { send, sendFromRoutine };
