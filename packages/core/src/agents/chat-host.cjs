@@ -1,4 +1,4 @@
-const { withoutDraft, sentMessage } = require("./chat-session-state.cjs");
+const { withoutDraft, sentMessage, withoutQueued, withNativeSessions } = require("./chat-session-state.cjs");
 const { forkChat, freshChatBrief } = require("./chat-fork.cjs");
 const { assertEditSend } = require("./message-edit.cjs");
 const { randomUUID } = require("node:crypto");
@@ -99,18 +99,6 @@ const turnOptions = ({ permissionMode, effort, ultracode, fastMode, replies, tld
   replies,
   tldrEnabled,
 });
-
-function withoutQueued(session, id) {
-  const { queued = [], queueHeld: _held, ...rest } = session;
-  const left = queued.filter((item) => item.id !== id);
-  if (!left.length) return rest;
-  return { ...rest, queued: left, ...(session.queueHeld ? { queueHeld: true } : {}) };
-}
-
-function withNativeSessions(session, current, parked) {
-  const { native_session_id: _current, native_sessions: _parked, ...rest } = session;
-  return { ...rest, ...(current ? { native_session_id: current } : {}), ...(Object.keys(parked).length ? { native_sessions: parked } : {}) };
-}
 
 const hasMessages = (state, session) => (session.summary?.count ?? 0) > 0 || state.messages.some((message) => message.session_id === session.id);
 
@@ -227,6 +215,15 @@ class ChatHost {
 
   activeTurn(chatId) {
     return this.startingTurns.get(chatId) ?? (this.runs[chatId] && this.turns.get(chatId));
+  }
+
+  liftBabysitGuard(chatId) {
+    for (const turns of [this.startingTurns, this.turns]) {
+      const turn = turns.get(chatId);
+      if (!turn?.guard || turn.guard.level === ESCALATION_LEVEL) continue;
+      const { guard: _guard, ...rest } = turn;
+      turns.set(chatId, rest);
+    }
   }
 
   isWakeTurn(chatId) {
