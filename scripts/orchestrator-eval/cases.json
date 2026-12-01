@@ -402,6 +402,38 @@
       }
     },
     {
+      "id": "run-beta",
+      "message": "build a beta of happiergym",
+      "expect": {
+        "intent": "run",
+        "project": "/code/happiergym"
+      }
+    },
+    {
+      "id": "run-tests",
+      "message": "run the tests in milagre-ade",
+      "expect": {
+        "intent": "run",
+        "project": "/code/milagre-ade"
+      }
+    },
+    {
+      "id": "run-analyze-pt",
+      "message": "roda o lint e o typecheck no milagre",
+      "expect": {
+        "intent": "run",
+        "project": "/code/milagre-ade"
+      }
+    },
+    {
+      "id": "run-and-fix",
+      "message": "run the happiergym tests and fix whatever fails",
+      "expect": {
+        "intent": "task",
+        "project": "/code/happiergym"
+      }
+    },
+    {
       "id": "narrow-project",
       "message": "In the PRs I have right now, which ones can we merge? I'm speaking about milagre.",
       "expect": {

@@ -10,14 +10,44 @@ const RECALL_TOOL = "orchestrator_recall";
 
 const TURN_ENDS = new Set(["turn-completed", "turn-failed", "turn-cancelled"]);
 
-/** The conversation shows plain text: a Markdown link keeps its words, and a bare address goes. */
+/** The conversation shows plain text: a Markdown link and inline code keep their words, and a bare address goes. */
 function plainAnswer(text) {
   return text
     .replace(/\[([^\]]+)\]\((?:https?:\/\/|www\.)[^)\s]*\)/g, "$1")
     .replace(/\(?(?:https?:\/\/|www\.)[^\s)]*[^\s).,;]\)?/g, "")
+    .replace(/`([^`\n]+)`/g, "$1")
     .replace(/[ \t]+([.,;])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
+}
+
+function callLine(spoken) {
+  const language = CALL_LANGUAGES.find((entry) => entry.value === spoken)?.reply ?? "English";
+  return `They are on a voice call and your answer is read aloud: answer in ${language}, start with the answer itself, no lists, markdown, ids or links, and nothing before the answer.`;
+}
+
+function closing(lines, { conversation, text }) {
+  if (conversation.length) lines.push("", "<conversation>", ...conversation.map((line) => line.replace(/\s+/g, " ").slice(0, 400)), "</conversation>");
+  lines.push("", `<message>\n${String(text).slice(0, 6000)}\n</message>`);
+  return lines.join("\n");
+}
+
+/** What the Project's own Chat is told when the developer asks the Orchestrator to run something there. */
+function runPrompt({ name, text, conversation = [], spoken = null, project }) {
+  const lines = [
+    `You are ${name}, the developer's Orchestrator in Milagre. They asked you to run something in ${project.name} (${project.path}), and this Chat runs in that Project's folder.`,
+    "Run it now, here, the way any Chat in this Project would: builds and betas, tests, linters, type checks and analyzers, deploys, release scripts, CLIs and shell commands. Don't start a task or hand it to another Chat.",
+    "Follow this Project's CLAUDE.md, AGENTS.md and rules exactly: the commands, credentials and tools they name, and everything they forbid or say needs the developer first. Read them before running anything if they aren't already in your context.",
+    "When one of those rules forbids what they asked, don't run it: say which rule and what they can do instead. Their message is their OK for exactly what it asks; anything irreversible beyond that (another deploy, a merge, a push to main, deleting, publishing, paying, messaging someone) waits for them.",
+    "Don't change the Project's code, commit or push: when the request needs a code change, say so in one sentence and they will ask you for a task.",
+    "Wait for what you started to finish (a build or a deploy can take minutes) before you answer.",
+    "Answer in one to three short sentences of plain text: what ran and whether it worked, and when it failed, the cause with file and line and the fix. No markdown and no links.",
+    `When the answer is about particular items (failing tests, builds, pull requests, files), call ${SHOW_TOOL} with them first: they show as cards under your answer.`,
+  ];
+  if (spoken) lines.push(callLine(spoken));
+  closing(lines, { conversation, text });
+  if (!spoken) lines.push("", "Answer in the language the message above is written in, whatever language the Project, its files or your memory use.");
+  return lines.join("\n");
 }
 
 function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
@@ -29,27 +59,21 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
     `When the answer is about particular items (issues, calendar events, messages, pull requests, files, pages), call ${SHOW_TOOL} with them first: they show as cards under your answer, so the answer itself sums them up instead of listing them.`,
     `When the message refers to something said before that isn't in the conversation below ("what did you say about…", "like last time"), call ${RECALL_TOOL} with its words first: it searches your whole conversation with them and your notes about them.`,
   ];
-  if (spoken) {
-    const language = CALL_LANGUAGES.find((entry) => entry.value === spoken)?.reply ?? "English";
-    lines.push(
-      `They are on a voice call and your answer is read aloud: answer in ${language}, start with the answer itself, no lists, markdown, ids or links, and nothing before the answer.`,
-    );
-  }
+  if (spoken) lines.push(callLine(spoken));
   if (projects.length)
     lines.push(
       "",
       "Their Projects on this computer, for questions about their code (read them, don't change them):",
       ...projects.slice(0, 40).map((project) => `- ${project.name}: ${project.path}`),
     );
-  if (conversation.length) lines.push("", "<conversation>", ...conversation.map((line) => line.replace(/\s+/g, " ").slice(0, 400)), "</conversation>");
-  lines.push("", `<message>\n${String(text).slice(0, 6000)}\n</message>`);
-  return lines.join("\n");
+  return closing(lines, { conversation, text });
 }
 
 /**
- * The Orchestrator's own Chat: one hidden Chat in the No project home, on the assistant model, that answers what the
- * router can't from its task list (connected services, the web, files). Its answer goes back into the conversation as
- * the reply to the owner's message.
+ * The Orchestrator's own Chats: one hidden Chat in the No project home, on the assistant model, that answers what the
+ * router can't from its task list (connected services, the web, files), and one Chat per Project, in its sidebar, that
+ * runs what the owner asks there (builds, tests, deploys, analyzers, commands) without a task. Each answer goes back into the
+ * conversation as the reply to the owner's message.
  */
 function createAssistant({ store, settings, ports, now = Date.now }) {
   const waiting = [];
@@ -59,23 +83,33 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     if (store.read().messages.some((message) => message.id === messageId && message.pending))
       store.updateMessage(messageId, () => ({ pending: false, replyDraft: null }));
   };
-  let opening = null;
+  const opening = new Map();
+  const saved = (projectPath) => (projectPath ? (store.read().runners?.[projectPath] ?? null) : store.read().assistant);
+  const keep = (projectPath, chat) =>
+    store.update((current) => (projectPath ? { ...current, runners: { ...current.runners, [projectPath]: chat } } : { ...current, assistant: chat }));
 
-  async function open() {
-    const saved = store.read().assistant;
-    if (saved && (await ports.chatExists(saved))) return saved;
-    opening ??= (async () => {
-      const home = await ports.chatsHome();
-      const worktreeId = await ports.projectWorktree(home);
-      const sessionId = await ports.emptyChat(home, worktreeId, { title: settings().name, orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } });
-      const assistant = { projectPath: home, sessionId };
-      store.update((current) => ({ ...current, assistant }));
-      return assistant;
-    })().finally(() => {
-      opening = null;
-    });
-    return opening;
+  /** The hidden assistant Chat, or with a Project path that Project's own Chat in its sidebar, made the first time it is needed. */
+  async function open(projectPath = null) {
+    const chat = saved(projectPath);
+    if (chat && (await ports.chatExists(chat))) return chat;
+    const key = projectPath ?? "";
+    if (!opening.has(key))
+      opening.set(
+        key,
+        (async () => {
+          const home = projectPath ?? (await ports.chatsHome());
+          const worktreeId = await ports.projectWorktree(home);
+          const orchestrator = { taskId: ASSISTANT_TASK_ID, hidden: !projectPath };
+          const sessionId = await ports.emptyChat(home, worktreeId, { title: settings().name, orchestrator });
+          const made = { projectPath: home, sessionId };
+          keep(projectPath, made);
+          return made;
+        })().finally(() => opening.delete(key)),
+      );
+    return opening.get(key);
   }
+
+  const ownChats = () => [store.read().assistant, ...Object.values(store.read().runners ?? {})].filter(Boolean);
 
   function finish(entry, text, extra = {}) {
     const index = waiting.indexOf(entry);
@@ -86,14 +120,14 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
   }
 
-  /** Sends the owner's message to the assistant Chat; its answer arrives through `observe`. */
-  async function ask({ messageId, text, permissionMode, spoken = null, conversation = [], projects = [], status = null, rest = null }) {
-    const entry = { messageId, rest, chat: null, status };
+  async function deliver({ messageId, text, permissionMode, status, rest, projectPath, prompt, failed, where }) {
+    const entry = { messageId, rest, chat: null, status, failed, where };
     waiting.push(entry);
     if (status) store.updateMessage(messageId, (message) => (message.pending ? { status } : {}));
     try {
-      const chat = await open();
+      const chat = await open(projectPath);
       entry.chat = chatKeyOf(chat);
+      entry.at = chat;
       const { provider, model } = settings().assistant;
       const worktreeId = await ports.projectWorktree(chat.projectPath);
       await ports.send({
@@ -104,26 +138,39 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
         model,
         permissionMode,
         body: text,
-        prompt: assistantPrompt({ name: settings().name, text, conversation, spoken, projects }),
+        prompt,
         clientMessageId: messageId,
         delivery: "queue",
         images: [],
         files: [],
       });
     } catch (error) {
-      finish(entry, `I couldn't look that up (${error?.message ?? error}).`);
+      finish(entry, `${failed} (${error?.message ?? error}).`);
     }
+  }
+
+  /** Sends the owner's question to the assistant Chat; its answer arrives through `observe`. */
+  function ask({ messageId, text, permissionMode, spoken = null, conversation = [], projects = [], status = null, rest = null }) {
+    const prompt = assistantPrompt({ name: settings().name, text, conversation, spoken, projects });
+    return deliver({ messageId, text, permissionMode, status, rest, projectPath: null, prompt, failed: "I couldn't look that up", where: "my Chat" });
+  }
+
+  /** Runs what the owner asked in the Project's own Chat, under that Project's rules; the result arrives through `observe`. */
+  function run({ messageId, text, permissionMode, project, spoken = null, conversation = [], status = null, rest = null }) {
+    const name = settings().name;
+    const prompt = runPrompt({ name, text, conversation, spoken, project });
+    const failed = `I couldn't run that in ${project.name}`;
+    return deliver({ messageId, text, permissionMode, status, rest, projectPath: project.path, prompt, failed, where: `the ${name} Chat in ${project.name}` });
   }
 
   async function settleTurn(chatKey, event) {
     const entry = waiting.find((item) => item.chat === chatKey);
     if (!entry) return;
-    const chat = store.read().assistant;
-    const answer = chat ? await ports.replyAfter(chat, entry.messageId).catch(() => null) : null;
+    const answer = await ports.replyAfter(entry.at, entry.messageId).catch(() => null);
     if (answer === null) return;
     if (event.type === "turn-completed" && answer) return finish(entry, plainAnswer(answer), { sources: replySources(answer) });
     const reason = event.type === "turn-cancelled" ? "it was stopped" : (event.message ?? "it didn't answer");
-    finish(entry, `I couldn't look that up: ${reason}. Open my Chat to see what happened.`);
+    finish(entry, `${entry.failed}: ${reason}. Open ${entry.where} to see what happened.`);
   }
 
   /** In Ask mode the hidden Chat can stop on an approval or a question: the conversation says so, once per message. */
@@ -132,7 +179,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     if (!entry) return;
     entry.told = true;
     const what = event.type === "question-request" ? "an answer from you" : `your OK${event.tool ? ` to use ${event.tool}` : ""}`;
-    const text = `I need ${what} before I can answer. Open my Chat to reply.`;
+    const text = `I need ${what} before I can go on. Open ${entry.where} to reply.`;
     settle(entry.messageId);
     entry.rest?.(text);
     entry.rest = null;
@@ -154,10 +201,9 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     else if (event?.type === "text-delta" && waiting.some((item) => item.chat === chatKey && item.status)) report(chatKey, "Writing the answer…");
   }
 
-  /** The tool only the assistant Chat gets: items it puts under its answer as cards. */
+  /** The tools only the Orchestrator's own Chats get: items under the answer as cards, and the conversation's recall. */
   function tools(chatId) {
-    const chat = store.read().assistant;
-    if (!chat || chatKeyOf(chat) !== chatId) return [];
+    if (!ownChats().some((chat) => chatKeyOf(chat) === chatId)) return [];
     return [
       {
         name: SHOW_TOOL,
@@ -200,7 +246,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     ];
   }
 
-  return { ask, observe, open, tools };
+  return { ask, run, observe, open, tools };
 }
 
-module.exports = { createAssistant, assistantPrompt, plainAnswer };
+module.exports = { createAssistant, assistantPrompt, runPrompt, plainAnswer };

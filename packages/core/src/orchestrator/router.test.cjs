@@ -66,6 +66,21 @@ test("a question that needs a look elsewhere routes to the assistant Chat with a
   assert.equal(route.reply, "Checking Slack.");
 });
 
+test("a request to run something in a Project routes to that Project, and with no Project fitting it becomes a task", async () => {
+  const projects = [
+    { path: "/a", name: "milagre-ade" },
+    { path: "/b", name: "happiergym" },
+  ];
+  const route = (answer) =>
+    routeTask({ prompt: "build a beta of happiergym", projects, roles: [{ id: "build", enabled: true }], call: async () => JSON.stringify(answer) });
+  const run = await route({ intent: "run", reply: "Building a beta of happiergym.", project: "/b" });
+  assert.equal(run.intent, "run");
+  assert.equal(run.projectPath, "/b");
+  assert.equal(run.reply, "Building a beta of happiergym.");
+  const unsure = await route({ intent: "run", reply: "Building a beta.", project: null });
+  assert.equal(unsure.intent, "task");
+});
+
 test("a message that names one Project is routed with only that Project's tasks", async () => {
   const projects = [
     { path: "/a", name: "milagre-ade" },

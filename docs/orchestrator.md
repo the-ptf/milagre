@@ -1,7 +1,8 @@
 # Orchestrator
 
 An Experimental bot (Settings › Church › Orchestrator) the owner talks to in one conversation: it answers questions about
-its work and turns requests into task Chats, picking the Project, role, model, account and computer for each. Each
+its work, runs builds, tests, deploys, analyzers and commands in any Project on the spot, and turns requests for code
+changes into task Chats, picking the Project, role, model, account and computer for each. Each
 computer's host owns its own Orchestrator in `orchestrator.json` (settings, tasks, owner memory and the last 150 messages
 of the conversation); the desktop and phone read it with `orchestrator:read` and follow `orchestrator:changed` (the phone
 gets the `orchestrator` signal). The four-column board is off by default; Settings › Church › Orchestrator › Show the
@@ -14,7 +15,8 @@ no router call and no task. All other sends follow the conversation flow below.
 
 Every ordinary send stores the owner's message with `pending` set, and one router model call (`router.cjs`) reads it with the
 conversation's last 10 lines, the open tasks, the Projects' hints and the owner memory. It returns either a reply
-(`intent: "chat"`: what's running, a status check), stored as a bot message with no task, or a task: Project, role,
+(`intent: "chat"`: what's running, a status check), stored as a bot message with no task, a [run](#running-things-in-a-project)
+in a Project, or a task: Project, role,
 title, the reply the owner sees ("On it…") and a brief. The brief expands the message into the prompt the agent gets
 (what to change, how to verify, what done means), with a one-line summary and the assumptions it made; `task.request`
 keeps the owner's own words. When one missing answer would change the work it asks a single question instead of
@@ -90,6 +92,30 @@ The Chat runs in the task permission mode (Completion › Permission mode), so a
 runs without asking in Auto or Full. In Ask mode an approval or a question in it posts "I need your OK…" as the reply,
 once per message; the answer still lands in the conversation after the owner answers in the Chat. Open the Orchestrator's
 Chat (the header button on desktop, the ⋯ menu on the phone; `orchestrator:assistant:open`) shows its transcript.
+
+## Running things in a Project
+
+A request to run something in a Project without changing its code is `intent: "run"`: builds and betas, tests,
+linters, type checks and analyzers, deploys and release scripts, CLIs and shell commands ("build a beta of happiergym",
+"run the tests in milagre-ade", "roda o lint no milagre"). It starts no task: the Orchestrator runs it at once in that
+Project's own Chat (`assistant.run`), one per Project, made in its main Worktree the first time and kept in
+`orchestrator.json` as `runners[projectPath]`. Unlike the assistant Chat it is not hidden: it sits in the Project's
+sidebar under the Orchestrator's name, where the owner reads the full output and answers its approvals on desktop and
+phone. It carries `ASSISTANT_TASK_ID`, so sweeps and autopilot leave it alone, and it gets `orchestrator_show` and
+`orchestrator_recall` too.
+
+Running in the Project's folder is what keeps each Project's safety rules: the provider loads that Project's CLAUDE.md,
+AGENTS.md and settings exactly as for any Chat there, and the prompt (`runPrompt`) tells it to follow them, to refuse
+and say which rule when one forbids the request (milagre-ade forbids starting an EAS build, for instance), and to treat
+the owner's message as their OK for exactly what it asks, so another deploy, a merge or a push to main still waits. It
+doesn't change code, commit or push: a request that also asks for a fix ("run the tests and fix what fails") is a task.
+The Chat runs in the task permission mode (Completion › Permission mode); in Ask mode an approval posts "I need your OK…
+Open the Orchestrator Chat in <Project> to reply." as the reply. The owner's message stays `pending` with the router's line ("Running the tests
+in milagre-ade…") and then the Chat's steps, and the Chat's answer (what ran, whether it worked, the failure's cause)
+becomes the reply.
+
+A run needs a Project on this computer. With no Project that fits, the router's run becomes a task, which asks for the
+Project. Explicit `run on <provider>: …` requests keep the [direct path](providers.md#direct-requests).
 
 ## What a call says
 

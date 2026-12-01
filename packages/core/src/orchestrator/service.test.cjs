@@ -710,6 +710,33 @@ test("a question that needs a look elsewhere goes to the Orchestrator's own Chat
   assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "Two meetings, the first at 10.");
 });
 
+test("a request to run something runs in that Project's own Chat, under its rules, without a task", async (t) => {
+  const call = async () => JSON.stringify({ intent: "run", reply: "Running the tests in rdfood.", project: "/p/rdfood" });
+  const sent = [];
+  const { orchestrator, store, calls } = setup(t, {
+    extraPorts: {
+      routerCall: () => call,
+      chatExists: async () => false,
+      send: async (request) => sent.push(request),
+      replyAfter: async () => "All 212 tests passed.",
+    },
+  });
+  const task = await orchestrator.send("run the tests in rdfood", { permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  assert.equal(store.task(task.id), null, "no task is started");
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(calls.emptyChats[0].projectPath, "/p/rdfood");
+  assert.deepEqual(store.read().runners, { "/p/rdfood": { projectPath: "/p/rdfood", sessionId: 7 } });
+  assert.equal(sent[0].projectPath, "/p/rdfood");
+  assert.equal(sent[0].permissionMode, "auto");
+  assert.match(sent[0].prompt, /CLAUDE\.md, AGENTS\.md/);
+  const said = store.read().messages.find((message) => message.role === "user");
+  assert.equal(said.status, "Running the tests in rdfood…");
+  orchestrator.observe("/p/rdfood#7", { type: "turn-completed" });
+  await until(() => store.read().messages.some((message) => message.answers === said.id));
+  assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "All 212 tests passed.");
+});
+
 test("a reply about several tasks keeps them, in its order, for the thread to list", async (t) => {
   const tasks = ["a", "b", "c"].map((id) => ({ id, prompt: `Task ${id}`, title: `Task ${id}`, state: "started", projectPath: "/p/milagre", sessionId: 1 }));
   const call = async () => JSON.stringify({ intent: "chat", reply: "Two PRs are ready to merge.", tasks: ["c", "a", "missing"] });

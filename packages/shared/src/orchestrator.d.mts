@@ -198,6 +198,8 @@ export interface OrchestratorSnapshot {
   messages: OrchestratorMessage[];
   /** The Orchestrator's own Chat, once it has one; absent from older computers. */
   assistant?: OrchestratorAssistant | null;
+  /** The hidden Chat the Orchestrator runs commands in, one per Project, by Project path; absent from older computers. */
+  runners?: Record<string, OrchestratorAssistant>;
 }
 
 export interface OrchestratorAssistant {
@@ -206,6 +208,8 @@ export interface OrchestratorAssistant {
 }
 
 export function normalizeOrchestratorAssistant(raw: unknown): OrchestratorAssistant | null;
+
+export function normalizeOrchestratorRunners(raw: unknown): Record<string, OrchestratorAssistant>;
 
 /** The task id the Orchestrator's own Chat carries in `session.orchestrator`: it belongs to no task. */
 export const ASSISTANT_TASK_ID: "orchestrator-assistant";
