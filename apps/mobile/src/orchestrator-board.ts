@@ -10,7 +10,7 @@ import {
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import { chatActivity } from "@milagre/shared/chat-activity";
-import { startCountdown } from "@milagre/shared/orchestrator-thread";
+import { startLabel } from "@milagre/shared/orchestrator-thread";
 import type { BoardMergeTarget, BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { DONE_DEFAULTS, doneCountdown } from "@milagre/shared/done";
 import type { AgentRun } from "@milagre/shared/agent-runs";
@@ -61,7 +61,7 @@ type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSide
 /** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
 function beforeChat(task: OrchestratorTask, base: Base, now: number): BoardItem | null {
   if (task.state === "routing") return { ...base, column: "running", kind: "deciding", mark: null, detail: "Deciding where this goes…" };
-  if (task.state === "waiting") return { ...base, column: "running", kind: "waiting", mark: null, detail: `Starts in ${startCountdown(task, now) ?? 1} s` };
+  if (task.state === "waiting") return { ...base, column: "running", kind: "waiting", mark: null, detail: startLabel(task, now, "Starts in") ?? "" };
   if (task.state === "needs-answer")
     return { ...base, column: "needs", kind: "needs-answer", mark: null, detail: task.question?.text ?? "Waiting for your answer." };
   if (task.state === "needs-project")

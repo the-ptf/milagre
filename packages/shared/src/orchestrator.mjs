@@ -39,7 +39,7 @@ export function inkOnMascot(color) {
 export const AUTOPILOT_MODES = Object.freeze(["answer", "ask", "off"]);
 export const COMPUTER_PREFERENCES = Object.freeze(["prefer", "normal", "less", "manual", "never"]);
 export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
-export const START_DELAY_SECONDS = Object.freeze([0, 10, 30, 120]);
+export const START_DELAY_MAX_SECONDS = 600;
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
@@ -134,6 +134,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   callLanguage: "en",
   name: "Angelo",
   boardHidden: true,
+  autoStart: true,
   startDelaySeconds: 10,
   learnFromChat: true,
   tourDone: false,
@@ -143,6 +144,7 @@ const isObject = (value) => typeof value === "object" && value !== null && !Arra
 const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 const oneLine = (value, max) => (typeof value === "string" ? text(value.replace(/[\r\n]+/g, " "), max) : null);
 const oneOf = (value, options, fallback) => (options.includes(value) ? value : fallback);
+const wholeSeconds = (value, max, fallback) => (Number.isFinite(value) ? Math.min(max, Math.max(0, Math.round(value))) : fallback);
 const LEGACY_NAME = "Orchestrator";
 const savedName = (value) => {
   const name = oneLine(value, 40);
@@ -229,7 +231,8 @@ export function normalizeOrchestratorSettings(raw) {
     name: savedName(value.name),
     boardHidden: value.boardHidden !== false,
     learnFromChat: value.learnFromChat !== false,
-    startDelaySeconds: oneOf(value.startDelaySeconds, START_DELAY_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
+    autoStart: value.autoStart !== false,
+    startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
     tourDone: value.tourDone === true,
   };
 }

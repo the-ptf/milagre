@@ -529,6 +529,31 @@ test("a model that names the intent under another key still gets a question answ
   assert.equal(route.reply, "Fix login is running.");
 });
 
+test("a briefed task waits the custom number of seconds the owner set", async (t) => {
+  const { orchestrator, store } = setup(t, { reply: BRIEFED });
+  orchestrator.saveSettings({ startDelaySeconds: 45 });
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "waiting");
+  assert.equal(store.task(task.id).startAt, 1000 + 45_000);
+});
+
+test("with auto-start off a briefed task waits for Start now, through a restart", async (t) => {
+  const { orchestrator, store, calls, ports, dir } = setup(t, { reply: BRIEFED });
+  orchestrator.saveSettings({ autoStart: false });
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "waiting");
+  assert.equal(store.task(task.id).startAt, null);
+  const reloaded = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+  assert.equal(reloaded.read().settings.autoStart, false);
+  const restarted = createOrchestrator({ store: reloaded, ports, now: () => 1000 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.sent.length, 0, "nothing starts on its own after the restart");
+  assert.equal(reloaded.task(task.id).state, "waiting");
+  await restarted.startNow(task.id);
+  assert.equal(reloaded.task(task.id).state, "started");
+  assert.equal(calls.sent[0].body, BRIEFED.prompt);
+});
+
 test("a message that continues a task goes to that task's Chat instead of starting another", async (t) => {
   let reply = { ...BRIEFED, question: null };
   const { orchestrator, store, calls, ports } = setup(t, { reply: null });

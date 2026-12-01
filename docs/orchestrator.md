@@ -21,9 +21,11 @@ title, the reply the owner sees ("On it…") and a brief. The brief expands the 
 (what to change, how to verify, what done means), with a one-line summary and the assumptions it made; `task.request`
 keeps the owner's own words. When one missing answer would change the work it asks a single question instead of
 starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
-task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting; 10 s by default) in
-`waiting`, so the owner can read the brief and Start now (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`);
-the host reschedules waiting tasks after a restart. Started, failed and cancelled tasks leave an event message.
+task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting: any whole
+number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now
+(`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`); the host reschedules waiting tasks after a restart.
+With `autoStart` off (Start tasks on their own) the task waits with `startAt: null` and no timer until the owner starts or
+cancels it, restarts included. Started, failed and cancelled tasks leave an event message.
 
 The router reads the conversation the way a long Chat would, within a budget (`recall.cjs`): the newest messages up to
 8,000 characters (at most 40, each cut at 800), not a fixed count. When the message asks again something that has left

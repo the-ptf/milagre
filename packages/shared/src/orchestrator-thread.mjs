@@ -128,6 +128,13 @@ export function startCountdown(task, now = Date.now()) {
   return Math.max(1, Math.ceil((task.startAt - now) / 1000));
 }
 
+/** What a waiting task's countdown reads: the seconds left, or that it waits for Start now when it won't start on its own. */
+export function startLabel(task, now = Date.now(), verb = "Starting in") {
+  if (task?.state !== "waiting") return null;
+  const left = startCountdown(task, now);
+  return left === null ? "Waiting for you" : `${verb} ${left} s`;
+}
+
 /** The message the Orchestrator is still reading, if any: the working line shows under it. */
 export function pendingMessage(messages) {
   for (let index = messages.length - 1; index >= 0; index -= 1) if (messages[index].role === "user" && messages[index].pending) return messages[index];

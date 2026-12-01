@@ -48,7 +48,9 @@ export interface OrchestratorSettings {
   boardHidden: boolean;
   /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
   learnFromChat: boolean;
-  /** Seconds a briefed task waits, with Start now and Cancel, before it starts. */
+  /** Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now. */
+  autoStart: boolean;
+  /** Whole seconds, 0 to 600, a briefed task waits with Start now and Cancel before it starts on its own. */
   startDelaySeconds: number;
   tourDone: boolean;
 }
@@ -248,7 +250,7 @@ export function taskOutcomePrompt(outcome: TaskOutcome): string;
 export function taskOutcomeDetail(outcome: TaskOutcome, pullRequest: BoardPullRequest): string | null;
 export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[]): BoardPullRequest;
 export const BOARD_COLUMNS: readonly BoardColumn[];
-export const START_DELAY_SECONDS: readonly number[];
+export const START_DELAY_MAX_SECONDS: number;
 export const TASK_STATES: readonly OrchestratorTaskState[];
 export const MESSAGE_KINDS: readonly OrchestratorMessageKind[];
 export const MEMORY_GROUPS: readonly MemoryGroup[];

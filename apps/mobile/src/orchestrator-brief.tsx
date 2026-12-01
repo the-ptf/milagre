@@ -3,7 +3,7 @@ import { Pressable, Text, View } from "react-native";
 import { File01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import type { AgentModels } from "@milagre/shared/model";
 import type { OrchestratorBrief, OrchestratorTask } from "@milagre/shared/orchestrator";
-import { startCountdown } from "@milagre/shared/orchestrator-thread";
+import { startLabel } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import type { Client } from "./client";
 import { lineHeight, radius, space, type } from "./design-tokens";
@@ -27,7 +27,6 @@ function where(task: OrchestratorTask, projects: Projects, models: AgentModels |
 function Countdown({ task, act }: { task: OrchestratorTask; act: Act }) {
   const { colors } = useTheme();
   const now = useTicker(1000);
-  const left = startCountdown(task, now);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingTop: space.md, flexWrap: "wrap" }}>
       <PillButton title="Start now" size="small" onPress={() => act("orchestrator:task:start", [task.id])} />
@@ -36,7 +35,7 @@ function Countdown({ task, act }: { task: OrchestratorTask; act: Act }) {
         accessibilityLiveRegion="polite"
         style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontVariant: ["tabular-nums"] }}
       >
-        {left === null ? "Starting…" : `Starting in ${left} s`}
+        {startLabel(task, now)}
       </Text>
     </View>
   );

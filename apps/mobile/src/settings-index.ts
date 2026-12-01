@@ -363,7 +363,13 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   { page: "orchestrator-settings", title: "Account", group: "Routing", keywords: "least used today project's account limit" },
   { page: "orchestrator-settings", title: "Use other computers", group: "Computers", keywords: "load balancing room cpu memory" },
   { page: "orchestrator-settings", title: "Required outcome", group: "Starting tasks", keywords: "done pull request PR created merged agent finished" },
-  { page: "orchestrator-settings", title: "Wait before starting", group: "Starting tasks", keywords: "start delay countdown brief start now cancel" },
+  {
+    page: "orchestrator-settings",
+    title: "Start tasks on their own",
+    group: "Starting tasks",
+    keywords: "auto start automatic manual confirm start now countdown",
+  },
+  { page: "orchestrator-settings", title: "Wait before starting", group: "Starting tasks", keywords: "start delay countdown brief start now cancel seconds" },
   { page: "orchestrator-settings", title: "Permission mode", group: "Starting tasks", keywords: "task approval ask auto full permissions default" },
   { page: "orchestrator-settings", title: "Answer threads for me", group: "Autopilot", keywords: "autopilot ask me first off approvals questions" },
   {
