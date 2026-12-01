@@ -10,6 +10,8 @@ import { columnItems, projectName, relativeAge, type BoardItem } from "./orchest
 import { TaskMark, type Projects } from "./orchestrator-cards";
 import { askAbout } from "./orchestrator-question-card";
 import { useTicker } from "./orchestrator-thread";
+import type { OrchestratorStore } from "./orchestrator-store";
+import { TaskSwipeRow } from "./orchestrator-task-swipe";
 import { ProjectIcon } from "./project-icon";
 import { useTheme } from "./theme";
 import { CircleButton, SheetHeader, pressStyle, useSheetBottomInset } from "./ui";
@@ -48,31 +50,25 @@ function SectionHeader({ title, count, open, onToggle }: { title: string; count:
   );
 }
 
-function Row({ item, projects, now, onPress }: { item: BoardItem; projects: Projects; now: number; onPress: () => void }) {
+function Row({ item, projects, now, store, onPress }: { item: BoardItem; projects: Projects; now: number; store?: OrchestratorStore; onPress: () => void }) {
   const { colors } = useTheme();
   const { client } = useOrchestratorClient();
   const { task } = item;
   const project = projectName(task.projectPath, projects);
   const sub = task.projectPath ? project : item.detail;
   const time = { color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontVariant: ["tabular-nums"] } as const;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`${task.title}. ${item.detail}${item.column === "needs" ? ". Answer" : ""}`}
-      onPress={onPress}
-      style={({ pressed }) => [
-        {
-          flexDirection: "row",
-          alignItems: "center",
-          gap: space.lg,
-          minHeight: 60,
-          paddingHorizontal: space.xs,
-          borderBottomWidth: 1,
-          borderBottomColor: colors.line,
-        },
-        pressStyle({ pressed, kind: "row" }),
-      ]}
-    >
+  const label = `${task.title}. ${item.detail}${item.column === "needs" ? ". Answer" : ""}`;
+  const row = {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: space.lg,
+    minHeight: 60,
+    paddingHorizontal: space.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  } as const;
+  const body = (
+    <>
       <View style={{ width: 16, alignItems: "center" }}>
         <TaskMark item={item} />
       </View>
@@ -114,20 +110,33 @@ function Row({ item, projects, now, onPress }: { item: BoardItem; projects: Proj
       ) : (
         <Text style={time}>{relativeAge(task.createdAt, now)}</Text>
       )}
+    </>
+  );
+  if (store)
+    return (
+      <TaskSwipeRow item={item} store={store} label={label} onOpen={onPress}>
+        <View style={row}>{body}</View>
+      </TaskSwipeRow>
+    );
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress} style={({ pressed }) => [row, pressStyle({ pressed, kind: "row" })]}>
+      {body}
     </Pressable>
   );
 }
 
-/** Every task by state in sections that fold: the phone's Tasks sheet and the iPad's side panel. */
+/** Every task by state in sections that fold: the phone's Tasks sheet and the iPad's side panel. With `store`, rows swipe and hold to delete. */
 export function TasksOverview({
   items,
   projects,
   now,
+  store,
   onOpen,
 }: {
   items: readonly BoardItem[];
   projects: Projects;
   now: number;
+  store?: OrchestratorStore;
   onOpen: (item: BoardItem) => void;
 }) {
   const { colors } = useTheme();
@@ -143,7 +152,7 @@ export function TasksOverview({
         return (
           <View key={column}>
             <SectionHeader title={title} count={rows.length} open={open} onToggle={() => sections.toggle(column)} />
-            {open ? shown.map((item) => <Row key={item.task.id} item={item} projects={projects} now={now} onPress={() => onOpen(item)} />) : null}
+            {open ? shown.map((item) => <Row key={item.task.id} item={item} projects={projects} now={now} store={store} onPress={() => onOpen(item)} />) : null}
             {open && shown.length < rows.length ? (
               <Pressable
                 accessibilityRole="button"
@@ -176,7 +185,7 @@ export function OrchestratorTasksSheet() {
   const home = useOrchestratorClient();
   const bottom = useSheetBottomInset();
   const now = useTicker(30_000);
-  const { snapshot } = useOrchestrator(home.client);
+  const { snapshot, store } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const projects = routableProjects(listed, home.recent);
   const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
@@ -187,6 +196,7 @@ export function OrchestratorTasksSheet() {
         items={items}
         projects={projects}
         now={now}
+        store={store ?? undefined}
         onOpen={(item) => {
           router.back();
           openListedTask(item);
