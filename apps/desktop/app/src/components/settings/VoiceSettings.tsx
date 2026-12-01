@@ -1,5 +1,6 @@
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { useShortcutLabel } from "../../lib/keybindings";
+import { isMac } from "../../lib/shortcut-hints";
 import { updateSettings, useSettings } from "../../lib/settings";
 import { DICTATION_FIX_MODELS, DICTATION_LANGUAGES, speechModelFor } from "@milagre/shared/dictation";
 import { Select } from "../primitives/Select";
@@ -25,7 +26,12 @@ export function VoiceSettings({ onOpenKeybindings }: { onOpenKeybindings?: () =>
               onChange={(dictationEnabled) => updateSettings({ dictationEnabled })}
             />
           </Row>
-          <Row label="Shortcut" description="Starts dictation in the composer from anywhere in the Chat. Change the keys in Keybindings.">
+          <Row
+            label="Shortcut"
+            description={`Starts dictation in the composer from anywhere in the Chat. Change the keys in Keybindings.${
+              isMac && dictateKey === "fn" ? " macOS acts on fn too: in System Settings › Keyboard, set Press fn key to Do Nothing." : ""
+            }`}
+          >
             <span className="flex items-center gap-2">
               <kbd data-dictation-shortcut className="rounded-control border border-line-strong bg-surface px-2 py-1 font-sans text-13 font-semibold text-ink">
                 {dictateKey ?? "None"}

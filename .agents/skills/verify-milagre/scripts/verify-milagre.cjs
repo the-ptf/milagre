@@ -216,6 +216,7 @@ const KEYS = {
   ArrowUp: { key: "ArrowUp", code: "ArrowUp", windowsVirtualKeyCode: 38 },
   ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", windowsVirtualKeyCode: 37 },
   ArrowRight: { key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 },
+  Fn: { key: "Fn", code: "Fn" },
 };
 
 // --- Host (daemon) -----------------------------------------------------------------------------------------------

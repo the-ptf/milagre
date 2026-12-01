@@ -43,12 +43,12 @@ export function KeybindingsSection() {
   async function addKey(command: KeybindingCommandId, typed: string) {
     const shortcut = parseKey(typed);
     if (!store || !shortcut) {
-      Alert.alert("That isn't a key", "Type it as cmd+shift+k, alt+left or f5.");
+      Alert.alert("That isn't a key", "Type it as cmd+shift+k, alt+left, f5 or fn.");
       return;
     }
     const key = typed.trim().toLowerCase();
     if (!hasCommandModifier(key)) {
-      Alert.alert(`${label(key)} would run while you type`, "Add cmd, ctrl or alt.");
+      Alert.alert(`${label(key)} would run while you type`, "Add cmd, ctrl or alt, or use fn or an F key alone.");
       return;
     }
     const mine = own(rules, command);
@@ -89,9 +89,11 @@ export function KeybindingsSection() {
       ],
       onSelect: (id) => {
         if (id === "add") {
-          void promptText(`A key for ${command.title}`, { message: "Type it as cmd+shift+k, alt+left or f5.", action: "Add", plain: true }).then((typed) =>
-            typed === null ? undefined : addKey(command.id, typed),
-          );
+          void promptText(`A key for ${command.title}`, {
+            message: "Type it as cmd+shift+k, alt+left, f5 or fn. An iPad keyboard can't use fn alone.",
+            action: "Add",
+            plain: true,
+          }).then((typed) => (typed === null ? undefined : addKey(command.id, typed)));
         } else if (id === "reset") {
           void store
             .setCommand(
