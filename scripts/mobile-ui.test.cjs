@@ -7768,7 +7768,7 @@ test("context size and the direct compact button are independent, follow the thr
   screen.session.error = "Disconnected";
   assert.equal(compact(screen.render()).props.disabled, true);
   screen.session.error = "";
-  chat.provider = "codex";
+  chat.provider = "kiro";
   assert.ok(!compact(screen.render()));
 });
 
@@ -7799,7 +7799,7 @@ test("mobile compaction can be queued and cancelled during a turn, and quiet mod
   const quiet = screen.render();
   assert.ok(!button(quiet, "Compact context"));
   assert.ok(!find(quiet, (node) => node.type === "ContextRing"));
-  chat.provider = "codex";
+  chat.provider = "kiro";
   assert.ok(
     find(screen.render(), (node) => node.type === "ContextRing"),
     "unsupported providers keep their usage display",
