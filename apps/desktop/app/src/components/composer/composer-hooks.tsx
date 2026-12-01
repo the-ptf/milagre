@@ -8,6 +8,7 @@ import { useChatsGroup, useProjectGroups } from "../../lib/project-copies";
 import { isModalOpen } from "../../lib/modal";
 import type { ChatComposerProps } from "./chat-composer-props";
 import { useSendLaunch } from "./use-send-launch";
+import { useDockHeight } from "../../lib/use-dock-height";
 
 const NO_CHECKPOINTS: CheckpointApi = {
   list: async () => [],
@@ -55,20 +56,7 @@ export function useComposerLayout(isNewChat: boolean, root: RefObject<HTMLDivEle
       window.removeEventListener("resize", update);
     };
   }, [isNewChat]);
-  const dockRef = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const dock = dockRef.current;
-    const host = root.current;
-    if (isNewChat || !dock || !host) return;
-    const update = () => host.style.setProperty("--composer-dock", `${Math.ceil(dock.getBoundingClientRect().height)}px`);
-    update();
-    const observer = new ResizeObserver(update);
-    observer.observe(dock);
-    return () => {
-      observer.disconnect();
-      host.style.removeProperty("--composer-dock");
-    };
-  }, [isNewChat]);
+  const dockRef = useDockHeight(root, !isNewChat);
   return { topBandRef, dockRef, captureLaunch: useSendLaunch(root, isNewChat) };
 }
 
