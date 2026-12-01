@@ -150,6 +150,7 @@ test("the answer the conversation shows keeps a link's words and drops bare addr
     "It's 27°C in São Paulo. The Weather Channel\n\nSee for alerts.",
   );
   assert.equal(plainAnswer("Two meetings (www.example.com) today."), "Two meetings today.");
+  assert.equal(plainAnswer("O `git log --oneline` rodou."), "O git log --oneline rodou.");
 });
 
 test("while the hidden Chat works, the waiting message says what it is doing", async (t) => {

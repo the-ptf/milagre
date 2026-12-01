@@ -10,11 +10,12 @@ const RECALL_TOOL = "orchestrator_recall";
 
 const TURN_ENDS = new Set(["turn-completed", "turn-failed", "turn-cancelled"]);
 
-/** The conversation shows plain text: a Markdown link keeps its words, and a bare address goes. */
+/** The conversation shows plain text: a Markdown link and inline code keep their words, and a bare address goes. */
 function plainAnswer(text) {
   return text
     .replace(/\[([^\]]+)\]\((?:https?:\/\/|www\.)[^)\s]*\)/g, "$1")
     .replace(/\(?(?:https?:\/\/|www\.)[^\s)]*[^\s).,;]\)?/g, "")
+    .replace(/`([^`\n]+)`/g, "$1")
     .replace(/[ \t]+([.,;])/g, "$1")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
@@ -40,11 +41,13 @@ function runPrompt({ name, text, conversation = [], spoken = null, project }) {
     "When one of those rules forbids what they asked, don't run it: say which rule and what they can do instead. Their message is their OK for exactly what it asks; anything irreversible beyond that (another deploy, a merge, a push to main, deleting, publishing, paying, messaging someone) waits for them.",
     "Don't change the Project's code, commit or push: when the request needs a code change, say so in one sentence and they will ask you for a task.",
     "Wait for what you started to finish (a build or a deploy can take minutes) before you answer.",
-    "Answer in one to three short sentences of plain text in the language of their message: what ran and whether it worked, and when it failed, the cause with file and line and the fix. No markdown and no links.",
+    "Answer in one to three short sentences of plain text: what ran and whether it worked, and when it failed, the cause with file and line and the fix. No markdown and no links.",
     `When the answer is about particular items (failing tests, builds, pull requests, files), call ${SHOW_TOOL} with them first: they show as cards under your answer.`,
   ];
   if (spoken) lines.push(callLine(spoken));
-  return closing(lines, { conversation, text });
+  closing(lines, { conversation, text });
+  if (!spoken) lines.push("", "Answer in the language the message above is written in, whatever language the Project, its files or your memory use.");
+  return lines.join("\n");
 }
 
 function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
