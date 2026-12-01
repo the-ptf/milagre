@@ -3,7 +3,6 @@ import {
   boardColumn,
   placedColumn,
   taskBlockedText,
-  taskDoneAt,
   taskLimitText,
   taskOutcomeDetail,
   type BoardColumn,
@@ -43,7 +42,6 @@ export type BoardItem = {
   inSidebar: boolean;
   countdown: string | null;
   ask: PendingAsk<QuestionRequest> | null;
-  doneAt: number | null;
   /** False while the task Chat's pull requests haven't been read yet, so `pullRequest` and `column` are guesses. */
   pullRequestKnown: boolean;
   /** Its open PR and the computer it is on, to merge or open from the Orchestrator's thread. */
@@ -58,7 +56,7 @@ function doneItemCountdown(column: BoardColumn, chat: AgentSession, retentionHou
 
 const askUnless = (run: AgentRun | undefined, autopilot: unknown) => (autopilot ? null : pendingAsk(run));
 
-type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "doneAt" | "pullRequestKnown" | "mergeTarget">;
+type Base = Pick<BoardItem, "task" | "pullRequest" | "pullRequestMark" | "inSidebar" | "countdown" | "ask" | "pullRequestKnown" | "mergeTarget">;
 
 /** A task with no Chat to follow yet: still routing, counting down, asking, unplaced, failed, or starting. */
 function beforeChat(task: OrchestratorTask, base: Base, now: number): BoardItem | null {
@@ -83,7 +81,7 @@ export function boardItem(
   pullRequestKnown = true,
   mergeTarget: BoardItem["mergeTarget"] = null,
 ): BoardItem {
-  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, doneAt: null, pullRequestKnown, mergeTarget };
+  const base: Base = { task, pullRequest, pullRequestMark, inSidebar: false, countdown: null, ask: null, pullRequestKnown, mergeTarget };
   const early = beforeChat(task, base, now);
   if (early) return early;
   if (!chat && task.remoteComputerId)
@@ -109,7 +107,6 @@ export function boardItem(
   return {
     ...base,
     inSidebar: chat.chat.orchestrator?.hidden === false,
-    doneAt: taskDoneAt(chat.chat, Boolean(chat.run)),
     countdown: doneItemCountdown(column, chat.chat, retentionHours, now),
     column,
     kind: "chat",

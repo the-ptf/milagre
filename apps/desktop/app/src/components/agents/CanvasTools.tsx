@@ -48,9 +48,13 @@ export function CanvasToolButton({
 
 export type CanvasTool = "pointer" | "hand" | "comment";
 
-/** The canvas's tools: Pointer views and tries designs, Hand drags the canvas from anywhere; `comment` adds Comment. */
+/**
+ * The canvas's tools: Pointer views and tries designs, Hand drags the canvas from anywhere; `comment` adds Comment.
+ * Choosing Hand again, by click or key, goes back to Pointer.
+ */
 export function CanvasTools({ tool, onTool, comment }: { tool: CanvasTool; onTool: (tool: CanvasTool) => void; comment?: ReactNode }) {
-  useCanvasKeys(true, { [POINTER_KEY]: () => onTool("pointer"), [HAND_KEY]: () => onTool("hand") });
+  const toggleHand = () => onTool(tool === "hand" ? "pointer" : "hand");
+  useCanvasKeys(true, { [POINTER_KEY]: () => onTool("pointer"), [HAND_KEY]: toggleHand });
   return (
     <div role="group" aria-label="Paradise tools" className="flex items-center gap-0.5">
       <CanvasToolButton
@@ -63,11 +67,12 @@ export function CanvasTools({ tool, onTool, comment }: { tool: CanvasTool; onToo
       />
       <CanvasToolButton
         label="Move around"
+        tip={tool === "hand" ? "Stop moving around" : "Move around"}
         keyHint={HAND_KEY}
         icon={HandIcon}
         pressed={tool === "hand"}
         slot="artifact-mode-hand"
-        onClick={() => onTool("hand")}
+        onClick={toggleHand}
       />
       {comment}
     </div>

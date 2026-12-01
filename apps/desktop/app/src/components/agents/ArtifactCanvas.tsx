@@ -440,7 +440,7 @@ export const ArtifactCanvas = forwardRef<
       ref={viewport}
       data-slot="artifact-canvas"
       tabIndex={-1}
-      className={`relative min-h-0 flex-1 touch-none overflow-clip bg-canvas outline-none ${pan.dragging ? "cursor-grabbing" : "cursor-grab"}`}
+      className={`relative isolate min-h-0 flex-1 touch-none overflow-clip bg-canvas outline-none ${pan.dragging ? "cursor-grabbing" : "cursor-grab"}`}
       style={{
         backgroundImage: "radial-gradient(var(--color-line) 1px, transparent 1px)",
         backgroundSize: `${dotStep(view.scale)}px ${dotStep(view.scale)}px`,
