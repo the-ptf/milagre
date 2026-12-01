@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { ArrowDown01Icon, ShieldUserIcon } from "@hugeicons/core-free-icons";
-import { MASCOT_COLORS, VETO_SECONDS, type AutopilotMode, type OrchestratorSettings } from "@milagre/shared/orchestrator";
+import { MASCOT_AVATARS, MASCOT_COLORS, VETO_SECONDS, type AutopilotMode, type OrchestratorSettings } from "@milagre/shared/orchestrator";
 import type { AgentModels } from "@milagre/shared/model";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
@@ -61,6 +61,40 @@ export function MenuRow({
             <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
           </View>
         </PullDown>
+      </View>
+    </Findable>
+  );
+}
+
+function AvatarPicker({ avatar, color, onPick }: { avatar: string; color: string; onPick: (avatar: string) => void }) {
+  const { colors } = useTheme();
+  return (
+    <Findable title="Mascot avatar">
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Mascot avatar"
+        style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingVertical: space.lg }}
+      >
+        {MASCOT_AVATARS.map((option) => (
+          <Pressable
+            key={option.id}
+            accessibilityRole="radio"
+            accessibilityLabel={option.name}
+            accessibilityState={{ checked: option.id === avatar }}
+            onPress={() => onPick(option.id)}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: radius.control,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 2,
+              borderColor: option.id === avatar ? colors.ink : "transparent",
+            }}
+          >
+            <Mascot size={32} color={color} avatar={option.id} />
+          </Pressable>
+        ))}
       </View>
     </Findable>
   );
@@ -177,6 +211,7 @@ export function OrchestratorSection({
         </Group>
         <Group title="Mascot" inset={0}>
           <Swatches color={settings.mascotColor} onPick={(mascotColor) => save({ mascotColor })} />
+          <AvatarPicker avatar={settings.mascotAvatar} color={settings.mascotColor} onPick={(mascotAvatar) => save({ mascotAvatar })} />
         </Group>
         <Group title="Routing" inset={0}>
           <MenuRow
