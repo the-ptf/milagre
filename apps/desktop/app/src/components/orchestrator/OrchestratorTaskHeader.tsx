@@ -92,7 +92,7 @@ function TaskMenu({
         onClick={toggle}
       />
       {open && (
-        <Popover anchor={anchor} width={rerouting ? 260 : 220} label={rerouting ? "Re-route" : "Task actions"} onClose={() => setOpen(false)}>
+        <Popover anchor={anchor} width={240} label={rerouting ? "Re-route" : "Task actions"} onClose={() => setOpen(false)}>
           {rerouting ? (
             <>
               <MenuRow icon={ArrowLeft01Icon} title="Re-route" onClick={() => setRerouting(false)} />
