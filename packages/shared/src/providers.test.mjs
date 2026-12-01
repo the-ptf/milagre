@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { installableProviders, pickerProviders, startingProvider } from "./providers.mjs";
+import { installableProviders, pickerProviders, providerSetup, startingProvider } from "./providers.mjs";
 
 const ready = { state: "ready" };
 const missing = { state: "missing", message: "m" };
@@ -52,4 +52,40 @@ test("a missing Pi is offered to install instead of shown as a tab", () => {
   assert.deepEqual(installableProviders({ codex: ready, pi: missing }), ["pi"]);
   assert.deepEqual(installableProviders({ codex: ready, pi: ready }), []);
   assert.deepEqual(installableProviders(null), []);
+});
+
+test("a signed-out provider that Milagre can sign in points to Accounts", () => {
+  const status = {
+    claude: { state: "logged-out", message: "Claude Code isn't logged in. Run `claude auth login` in a terminal, then send your message again." },
+  };
+  assert.deepEqual(providerSetup("claude", status), {
+    state: "logged-out",
+    title: "Claude isn't signed in",
+    detail: "Sign in to a Claude account to use Claude models in this Project.",
+    accounts: true,
+  });
+  assert.equal(providerSetup("codex", { codex: { state: "logged-out" } })?.accounts, true);
+  assert.equal(providerSetup("antigravity", { antigravity: { state: "logged-out" } })?.accounts, true);
+});
+
+test("a signed-out provider that signs in from a terminal keeps the host's instructions", () => {
+  const status = { kiro: { state: "logged-out", message: "Kiro CLI isn't logged in. Run `kiro-cli login` in a terminal, then send your message again." } };
+  assert.deepEqual(providerSetup("kiro", status), {
+    state: "logged-out",
+    title: "Kiro isn't signed in",
+    detail: "Kiro CLI isn't logged in. Run `kiro-cli login` in a terminal.",
+    accounts: false,
+  });
+  assert.equal(providerSetup("grok", { grok: { state: "logged-out" } })?.detail, "Sign in to Grok Build to use Grok models.");
+  assert.equal(providerSetup("pi", { pi: { state: "logged-out" } })?.accounts, false);
+});
+
+test("a missing CLI says it isn't installed", () => {
+  assert.deepEqual(providerSetup("grok", { grok: missing }), { state: "missing", title: "Grok Build isn't installed", detail: "m", accounts: false });
+});
+
+test("no setup notice while the status loads or for a provider that can run", () => {
+  assert.equal(providerSetup("claude", null), null);
+  assert.equal(providerSetup("claude", { claude: ready }), null);
+  assert.equal(providerSetup("codex", { codex: { state: "outdated", message: "old" } }), null);
 });
