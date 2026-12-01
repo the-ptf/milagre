@@ -68,7 +68,7 @@ function createLimitWatch({ store, accounts, settings, taskFor, isStarting, rest
       }
       accounts.record(event.limit.provider, task.accountId, event.limit.resetsAt);
       store.updateTask(task.id, () => ({ limit: { provider: event.limit.provider, resetsAt: event.limit.resetsAt ?? null } }));
-      if (worked.has(task.id) || isStarting(task.id)) return;
+      if (task.analysis || worked.has(task.id) || isStarting(task.id)) return;
       void (async () => {
         const roomy = await accounts.roleWithRoom(roleById(settings().roles, task.role) ?? { provider: event.limit.provider }, task.projectPath);
         if (roomy.account.limited) return;

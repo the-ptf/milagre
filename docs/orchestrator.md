@@ -124,6 +124,32 @@ The role sets provider, model and effort. The account is the least used one unde
 instead of the Project's account, and the limit-resume check compares against it too. Every task gets its own Worktree; when
 making one fails it runs in the Project folder.
 
+## Choosing an analysis agent
+
+An explicit analysis request selects its own provider and model in the same message, on desktop, phone or a call:
+
+- `/analyze codex/gpt-6.2-astra: review authentication in milagre`
+- "Use Codex 6.2 Astra to analyze authentication in milagre."
+- "Analyze authentication in milagre with Codex 6.2 Astra."
+
+The model must be offered by that provider on the receiving computer. A provider alone (`/analyze codex: ...`) selects
+its reported recommended model once. Spoken names match the reported name or id without punctuation; ambiguous or
+unavailable names fail before a task is created. The syntax applies only to the current request. Ordinary messages
+keep the existing routing behavior. Agents use `orchestrator_send` with `analysis: { provider, model? }`; the same
+options are available on `orchestrator:send` through the shared dispatcher and CLI. This selects an agent provider,
+not a particular MCP tool or skill.
+
+The router still finds the Project, but cannot turn an explicit analysis into an assistant lookup, a follow-up or a
+coding task. The analysis runs in its own task Chat with findings-only instructions and the Agent finished outcome,
+without changing the owner's default outcome or roles. These instructions are not a permission sandbox: the task
+keeps the owner's configured permission mode. A later request for implementation should start a new task. Replies
+within the analysis keep its findings-only instructions. A reply carrying a new analysis choice starts a new task.
+
+The selection is stored on the task, separate from the router's role. Project selection, rerouting, restarts and
+handoff to another computer preserve it. Models are checked again on the destination before creating a Chat.
+Computers that don't advertise `analysisSelection` cannot receive these requests; they stay on a compatible computer.
+A usage limit leaves the analysis failed or limited for the owner to resolve, without falling back to another model.
+
 ## Computers
 
 With Use other computers on and Drive other computers on (Settings › Phone & sharing), the host asks each paired computer
