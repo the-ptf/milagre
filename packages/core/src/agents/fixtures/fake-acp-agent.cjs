@@ -29,6 +29,7 @@ let promptWaiter = null;
 let waiting = null;
 let nextServerId = 0;
 let commandPid = null;
+let reportsCompaction = false;
 let sessionCwd = null;
 let sessionMcp = null;
 
@@ -94,6 +95,19 @@ async function runPrompt(id, sessionId) {
     case "thinking":
       update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Pondering" } });
       update(sessionId, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: " more" } });
+      text(sessionId, "Done");
+      return end();
+    case "compaction":
+      update(sessionId, { sessionUpdate: "usage_update", used: 182_400, size: 200_000 });
+      if (reportsCompaction) update(sessionId, { sessionUpdate: "compaction_update", compactionId: "cmp_001", status: "in_progress" });
+      update(sessionId, { sessionUpdate: "usage_update", used: 31_200, size: 200_000 });
+      if (reportsCompaction)
+        update(sessionId, {
+          sessionUpdate: "compaction_update",
+          compactionId: "cmp_001",
+          status: "completed",
+          summary: [{ type: "text", text: "## Retained context" }],
+        });
       text(sessionId, "Done");
       return end();
     case "command":
@@ -304,6 +318,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     (scenario === "reject-extra-mcp" && params.mcpServers?.some((server) => server.name !== "milagre"));
   switch (method) {
     case "initialize":
+      reportsCompaction = Boolean(params.clientCapabilities?.session?.compaction);
       return send({
         id,
         result: {

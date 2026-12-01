@@ -9,6 +9,7 @@ const path = require("node:path");
 const { CodexRpc } = require("./codex-rpc.cjs");
 const { toCodexConfig } = require("../mcp/definitions.cjs");
 const { CODEX_FAST_TIER } = require("./models.cjs");
+const { COMPACT_COMMAND } = require("@milagre/shared/compaction");
 const { advisorPolicy, advisorCodexConfig } = require("./advisor-policy.cjs");
 const {
   sessionInstructions,
@@ -219,7 +220,7 @@ class CodexSession {
       this,
       turnGuards(request.guard, () => void this.interrupt()),
     );
-    Object.assign(this.state, { turnId: null, lastItemId: null, hasText: false, asyncMessages: new Set() });
+    Object.assign(this.state, { turnId: null, lastItemId: null, hasText: false, asyncMessages: new Set(), compactRequested: false });
     let markReady;
     this.turnReady = new Promise((resolve) => {
       markReady = resolve;
@@ -257,8 +258,8 @@ class CodexSession {
       }
       const turnPolicy = this.analysisOnly ? policy : this.policyFor(this.permissions.mode);
       this.turnPolicy = this.analysisOnly ? null : turnPolicy;
-      const turn = await this.requestTurn(turnInput(prompt, files), turnPolicy);
-      this.state.turnId ??= turn?.id ?? null;
+      if (prompt.trim() === COMPACT_COMMAND) await this.requestCompaction();
+      else this.state.turnId ??= (await this.requestTurn(turnInput(prompt, files), turnPolicy))?.id ?? null;
       if (this.cancelRequested) void this.interrupt();
       return { turnId: this.state.turnId, steered: false };
     } catch (error) {
@@ -290,6 +291,13 @@ class CodexSession {
     } catch (error) {
       throw Object.assign(new Error(`Codex couldn't rewind the thread: ${error.message}`), { rewindFailed: true });
     }
+  }
+
+  // Milagre's Compact arrives as /compact. Codex compacts through thread/compact/start, which runs its own turn and
+  // reports it like an automatic compaction: a contextCompaction item, then the thread's new token usage.
+  async requestCompaction() {
+    this.state.compactRequested = true;
+    await this.rpc.request("thread/compact/start", { threadId: this.state.threadId }, { timeoutMs: 90_000 });
   }
 
   async requestTurn(input, policy) {

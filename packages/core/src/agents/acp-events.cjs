@@ -250,7 +250,12 @@ function mapAcpUpdate(update, state) {
       return tasks ? [{ type: "tasks-updated", tasks }] : [];
     }
     case "usage_update":
-      return typeof update.used === "number" && update.size > 0 ? [{ type: "context-usage", used: update.used, size: update.size }] : [];
+      if (typeof update.used !== "number") return [];
+      if (state.compaction) state.compaction.after = update.used;
+      else state.contextUsed = update.used;
+      return update.size > 0 ? [{ type: "context-usage", used: update.used, size: update.size }] : [];
+    case "compaction_update":
+      return compactionEvents(update, state);
     case "current_mode_update":
       if (typeof update.currentModeId === "string") state.mode = update.currentModeId;
       return [];
@@ -268,6 +273,34 @@ function mapAcpUpdate(update, state) {
     default:
       return [];
   }
+}
+
+// ACP's session compaction (agentclientprotocol.com/rfds/session-compaction) carries no token counts: the gauge's
+// usage_update before it is the size compacted, and the one sent while it runs is the size left.
+function compactionEvents(update, state) {
+  const id = typeof update.compactionId === "string" ? update.compactionId : null;
+  if (!id) return [];
+  state.compactions ??= new Map();
+  const previous = state.compactions.get(id);
+  if (previous && previous !== "in_progress") return [];
+  state.compactions.set(id, update.status);
+  if (update.status === "in_progress") {
+    if (previous) return [];
+    state.compaction = { before: state.contextUsed };
+    return [{ type: "context-compacting" }];
+  }
+  const { before = state.contextUsed, after } = state.compaction ?? {};
+  state.compaction = null;
+  if (update.status !== "completed") return [];
+  if (typeof after === "number") state.contextUsed = after;
+  return [
+    {
+      type: "context-compacted",
+      trigger: "auto",
+      ...(typeof before === "number" ? { before } : {}),
+      ...(typeof after === "number" ? { after } : {}),
+    },
+  ];
 }
 
 function readConfigOptions(options, state) {

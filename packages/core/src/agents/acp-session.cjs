@@ -336,7 +336,7 @@ class AcpSession {
       "initialize",
       {
         protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } },
         clientInfo: { name: "milagre", title: "Milagre", version: this.clientVersion },
       },
       { timeoutMs: INITIALIZE_TIMEOUT_MS },

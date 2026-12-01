@@ -96,7 +96,7 @@ test("introduces Milagre and its instructions on the first prompt of each proces
   await ended(events, 2);
   const init = (await sent(session, "initialize"))[0];
   assert.deepEqual(init.clientInfo, { name: "milagre", title: "Milagre", version: "test" });
-  assert.deepEqual(init.clientCapabilities, { fs: { readTextFile: false, writeTextFile: false }, terminal: false });
+  assert.deepEqual(init.clientCapabilities, { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } });
   const prompts = await sent(session, "session/prompt");
   assert.deepEqual(prompts[0].prompt, [
     {
@@ -106,6 +106,36 @@ test("introduces Milagre and its instructions on the first prompt of each proces
     { type: "text", text: "Hi" },
   ]);
   assert.deepEqual(prompts[1].prompt, [{ type: "text", text: "Again" }]);
+});
+
+test("an agent's own compaction shows its progress and the tokens around it", async (t) => {
+  const { session, events } = antigravity(t, { scenario: "compaction" });
+  const { turnId } = await session.startTurn(TURN);
+  await ended(events);
+  assert.deepEqual(events.slice(2), [
+    { type: "context-usage", used: 182_400, size: 200_000 },
+    { type: "context-compacting" },
+    { type: "context-usage", used: 31_200, size: 200_000 },
+    { type: "context-compacted", trigger: "auto", before: 182_400, after: 31_200 },
+    { type: "text-delta", messageId: turnId, text: "Done" },
+    { type: "turn-completed" },
+  ]);
+});
+
+test("ACP compaction updates: replays are ignored, a failed one frees nothing, and one without usage has no tokens", () => {
+  const { mapAcpUpdate } = require("./acp-events.cjs");
+  const state = {};
+  const compaction = (compactionId, status) => mapAcpUpdate({ sessionUpdate: "compaction_update", compactionId, status }, state);
+  assert.deepEqual(compaction("a", "in_progress"), [{ type: "context-compacting" }]);
+  assert.deepEqual(compaction("a", "in_progress"), []);
+  assert.deepEqual(compaction("a", "completed"), [{ type: "context-compacted", trigger: "auto" }]);
+  assert.deepEqual(compaction("a", "completed"), []);
+  assert.deepEqual(compaction("a", "in_progress"), [], "a late start can't reopen it");
+  mapAcpUpdate({ sessionUpdate: "usage_update", used: 90_000, size: 100_000 }, state);
+  assert.deepEqual(compaction("b", "in_progress"), [{ type: "context-compacting" }]);
+  assert.deepEqual(compaction("b", "failed"), []);
+  assert.deepEqual(compaction("c", "completed"), [{ type: "context-compacted", trigger: "auto", before: 90_000 }]);
+  assert.deepEqual(mapAcpUpdate({ sessionUpdate: "compaction_update", status: "completed" }, state), []);
 });
 
 test("sends images as image blocks and interleaves [Image #N] tokens in reading order", async (t) => {
