@@ -8,7 +8,8 @@ import { preferenceStorage as localStorage } from "../../lib/preference-storage.
 import { undoHistory } from "../../lib/undo-history";
 import { useDockHeight } from "../../lib/use-dock-height";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
-import { useControlsClearance } from "../../lib/window-chrome";
+import { useControlsClearance, useWindowChrome } from "../../lib/window-chrome";
+import { CORNER_PITCH } from "../agents/PanelToggles";
 import { IconButton } from "../primitives/Button";
 import { chipClass } from "../primitives/Chip";
 import { EmptyState } from "../primitives/EmptyState";
@@ -48,7 +49,7 @@ function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) =
   return boxFocus;
 }
 
-export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | null; onOpen: (key: string) => void }) {
+export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: string | null; corner: number; onOpen: (key: string) => void }) {
   const { orchestrator, cards, env, names } = useOrchestratorBoard();
   const { settings, messages } = orchestrator;
   const boxFocus = useOpenRequests(cards, onOpenTask);
@@ -116,6 +117,7 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
         onView={setView}
         side={board || pane ? null : side}
         onSide={toggleSide}
+        corner={pane ? corner : null}
         onAssistant={() =>
           void assistantChatKey().then(onOpenTask, (error: Error) => undoHistory.notify(`Couldn't open ${settings.name}'s Chat: ${error.message}`))
         }
@@ -203,6 +205,7 @@ function OrchestratorHeader({
   onView,
   side,
   onSide,
+  corner,
   onAssistant,
 }: {
   name: string;
@@ -211,9 +214,12 @@ function OrchestratorHeader({
   onView: (view: View) => void;
   side: boolean | null;
   onSide: () => void;
+  corner: number | null;
   onAssistant: () => void;
 }) {
   const { bar, inset } = useControlsClearance<HTMLDivElement>(true);
+  const chrome = useWindowChrome();
+  const assistant = <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />;
   return (
     <div
       ref={bar}
@@ -237,7 +243,17 @@ function OrchestratorHeader({
           onChange={onView}
         />
       )}
-      <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />
+      {corner === null ? (
+        assistant
+      ) : (
+        <div
+          data-orchestrator-corner
+          className="no-drag fixed top-[var(--window-chrome-top)] z-[60]"
+          style={{ right: 12 + chrome.rightInset + corner * CORNER_PITCH }}
+        >
+          {assistant}
+        </div>
+      )}
       {side !== null && (
         <IconButton
           size={32}

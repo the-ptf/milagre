@@ -2576,7 +2576,7 @@ function App() {
                       onCloseRunChat={closeRunPane}
                     />
                   )}
-                  {view === "orchestrator" && <OrchestratorPage pane={runPaneOpen ? runPane : null} onOpen={openRunChat} />}
+                  {view === "orchestrator" && <OrchestratorPage pane={runPaneOpen ? runPane : null} corner={cornerButtons} onOpen={openRunChat} />}
                 </div>
                 <div
                   data-chat-pane
