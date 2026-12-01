@@ -76,6 +76,24 @@ test("LAN routes keep private and loopback addresses only, and a damaged file re
   );
 });
 
+test("a damaged computers.json is kept as computers.json.bad before the next pairing replaces it", async (t) => {
+  const { file, open } = await store(t);
+  await fs.writeFile(file, '[{"id":"c1","hostId":"' + HOST + '","relay":"wss://r"');
+  const computers = open();
+  assert.deepEqual(await computers.load(), []);
+  await computers.add({ id: "c2", hostId: HOST, name: "lab", relay: "wss://relay.milagre.cloud" });
+  assert.equal(await fs.readFile(`${file}.bad`, "utf8"), '[{"id":"c1","hostId":"' + HOST + '","relay":"wss://r"');
+});
+
+test("a computers.json that can't be read is never written over", async (t) => {
+  const { file, open } = await store(t);
+  await fs.mkdir(file);
+  const computers = open();
+  assert.deepEqual(await computers.load(), []);
+  await assert.rejects(computers.add({ id: "c2", hostId: HOST, name: "lab", relay: "wss://relay.milagre.cloud" }), /can't be read/);
+  assert.equal((await fs.stat(file)).isDirectory(), true);
+});
+
 test("a peer:routes answer gives LAN routes only when it names the Mac pinned at pairing", () => {
   const answer = { hostId: HOST, key: KEY, lan: ["ws://192.168.1.20:8798", "ws://1.2.3.4:8798"] };
   assert.deepEqual(lanRoutesFrom(answer, { hostId: HOST, hostKey: KEY }), ["ws://192.168.1.20:8798"]);
