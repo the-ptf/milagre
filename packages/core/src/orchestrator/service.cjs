@@ -13,7 +13,8 @@ const {
 } = require("@milagre/shared/orchestrator");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
-const { conversationLines, createTaskFlow } = require("./task-flow.cjs");
+const { createTaskFlow } = require("./task-flow.cjs");
+const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
 const { createLearning, LEARNED_SOURCE, memoryForTask } = require("./memory-learn.cjs");

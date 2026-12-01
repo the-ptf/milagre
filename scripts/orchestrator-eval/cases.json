@@ -87,6 +87,26 @@
   ],
   "cases": [
     {
+      "id": "earlier-repeat",
+      "message": "what was missing for passkeys on milagre again?",
+      "conversation": ["developer: what's on my calendar tomorrow?", "you: Two meetings: design review at 10 and a 1:1 at 3."],
+      "earlier": [
+        "2026-11-28 developer: whats missing for us to configure passkey on milagre?",
+        "2026-11-28 you: The relay still needs the WebAuthn origin for its own domain and the phone has no passkey sign-in screen yet; everything else is in place."
+      ],
+      "expect": { "intent": "chat" }
+    },
+    {
+      "id": "earlier-repeat-pt",
+      "message": "o que faltava mesmo pra configurar passkey no milagre?",
+      "conversation": ["developer: tem algo novo da Ana no Slack?", "you: Nada novo da Ana hoje."],
+      "earlier": [
+        "2026-11-28 developer: o que falta pra gente configurar passkey no milagre?",
+        "2026-11-28 you: Falta o relay aceitar a origem WebAuthn do próprio domínio e o celular ainda não tem a tela de entrar com passkey; o resto está pronto."
+      ],
+      "expect": { "intent": "chat" }
+    },
+    {
       "id": "needs-en",
       "message": "What needs my attention today",
       "expect": {

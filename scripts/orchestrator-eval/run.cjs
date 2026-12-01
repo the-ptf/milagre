@@ -124,6 +124,7 @@ async function main() {
         notes: corpus.notes,
         call,
         conversation: entry.conversation ?? [],
+        earlier: entry.earlier ?? [],
         tasks,
         photos: entry.photos ?? 0,
         images: (entry.images ?? []).map((file) => ({ dataUrl: `data:image/png;base64,${fs.readFileSync(path.join(__dirname, file)).toString("base64")}` })),

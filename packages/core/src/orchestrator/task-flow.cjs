@@ -1,19 +1,10 @@
 const { speechSentences } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
+const { conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
-
-function conversationLines(messages) {
-  return messages
-    .filter((message) => message.role !== "event" && message.text)
-    .slice(-10)
-    .map(
-      (message) =>
-        `${message.role === "user" ? "developer" : "you"}: ${message.text}${message.images ? ` [attached ${message.images === 1 ? "1 photo" : `${message.images} photos`}]` : ""}`,
-    );
-}
 
 function taskLines(tasks, projects, statuses = new Map()) {
   const names = new Map(projects.map((project) => [project.path, project.name]));
@@ -193,10 +184,10 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       const config = settings();
       const others = store.read().tasks.filter((entry) => entry.id !== taskId);
       const [projects, known, services] = await routingContext(others);
-      const notes = store
-        .read()
-        .memory.notes.filter((note) => note.enabled)
-        .map((note) => (note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text));
+      const asked = task.request ?? task.prompt;
+      const notes = notesFor(store.read().memory.notes, asked, (note) =>
+        note.project ? `[${projects.find((project) => project.path === note.project)?.name ?? note.project}] ${note.text}` : note.text,
+      );
       const history = store.read().messages.filter((message) => message.id !== messageId);
       const said = store.read().messages.find((message) => message.id === messageId);
       const drafting = said?.call && messageId ? draftReply(messageId) : null;
@@ -209,6 +200,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         notes,
         call: ports.routerCall(config.router),
         conversation: conversationLines(history),
+        earlier: earlierLines(history, asked),
         tasks: taskLines(others, projects, known),
         photos: task.images ?? 0,
         images: task.images ? (ports.images.load(taskId) ?? []) : [],

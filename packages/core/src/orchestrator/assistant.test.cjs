@@ -136,12 +136,14 @@ test("while the hidden Chat works, the waiting message says what it is doing", a
   assert.equal(status(), null, "the status goes with the wait");
 });
 
-test("only the assistant Chat gets the show tool, and what it shows lands under the answer with the answer's sources", async (t) => {
+test("only the assistant Chat gets the show and recall tools, recall searches the conversation, and what it shows lands under the answer with the answer's sources", async (t) => {
   const { store, assistant, said, replies } = setup(t, { answer: "Two issues are open. [Linear](https://linear.app/x/issue/ENG-1)" });
   await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "auto" });
   assert.deepEqual(assistant.tools(`${HOME}#8`), []);
-  const [tool] = assistant.tools(`${HOME}#7`);
+  const [tool, recallTool] = assistant.tools(`${HOME}#7`);
   assert.equal(tool.name, "orchestrator_show");
+  assert.match(await recallTool.run({ query: "calendar today" }), /developer: what's on my calendar today\?/);
+  assert.match(await recallTool.run({ query: "kubernetes" }), /Nothing in the conversation/);
   assert.match(
     await tool.run({
       items: [

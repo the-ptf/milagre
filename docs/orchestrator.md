@@ -20,6 +20,14 @@ task then waits `startDelaySeconds` (Settings › Church › Orchestrator › Wa
 `waiting`, so the owner can read the brief and Start now (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`);
 the host reschedules waiting tasks after a restart. Started, failed and cancelled tasks leave an event message.
 
+The router reads the conversation the way a long Chat would, within a budget (`recall.cjs`): the newest messages up to
+8,000 characters (at most 40, each cut at 800), not a fixed count. When the message asks again something that has left
+that window, the developer's closest earlier message and what was answered come back as `<earlier>`, dated, so the router
+answers from it, updated by the task list, instead of looking it up again. Memory notes work like OpenBot's: the owner's
+own notes, then learned ones, then imported ones, newest first, fill a 4,000-character budget the router always reads;
+the rest stay searchable, joining the prompt only when the message shares their words. The assistant Chat searches the
+whole kept conversation (150 messages) and every note with `orchestrator_recall`.
+
 The router also sees what each task's Chat is doing (waiting on an approval or a question, blocked, working, finished
 its turn, done; `task-status.cjs`), asking each paired computer for its own tasks with `orchestrator:statuses`, so "what
 needs me?" gets a real answer. A chat reply about several tasks lists their ids in `tasks`, kept on the message as

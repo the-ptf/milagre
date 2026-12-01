@@ -89,3 +89,20 @@ test("a message that names one Project is routed with only that Project's tasks"
   assert.match(prompt, /t2 \| Notifications/);
   assert.doesNotMatch(prompt, /Dark mode/);
 });
+
+test("what was asked and answered before reaches the router as earlier answers, with the whole recent conversation", async () => {
+  let prompt = "";
+  await routeTask({
+    prompt: "which passkey providers do we support again?",
+    projects: [{ path: "/a", name: "milagre-ade" }],
+    roles: [{ id: "build", enabled: true }],
+    conversation: Array.from({ length: 14 }, (_, index) => `developer: line ${index}`),
+    earlier: ["2026-11-01 developer: which passkey providers do we support?", "2026-11-01 you: Apple and Google."],
+    call: async (request) => {
+      prompt = request.prompt;
+      return JSON.stringify({ intent: "chat", reply: "Apple and Google, as before.", tasks: [] });
+    },
+  });
+  assert.match(prompt, /<earlier>\n2026-11-01 developer: which passkey providers do we support\?\n2026-11-01 you: Apple and Google\.\n<\/earlier>/);
+  assert.match(prompt, /developer: line 0\n/);
+});

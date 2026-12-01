@@ -3,8 +3,10 @@ const { CALL_LANGUAGES } = require("@milagre/shared/orchestrator-voice");
 const { stepStatus } = require("@milagre/shared/orchestrator-thread");
 const { CARD_KINDS, normalizeReplyCards, replySources } = require("@milagre/shared/orchestrator-cards");
 const { z } = require("zod");
+const { recall } = require("./recall.cjs");
 
 const SHOW_TOOL = "orchestrator_show";
+const RECALL_TOOL = "orchestrator_recall";
 
 const TURN_ENDS = new Set(["turn-completed", "turn-failed", "turn-cancelled"]);
 
@@ -25,6 +27,7 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
     "Don't change code or start coding work: when the question needs that, say so in one sentence and they will ask you for a task.",
     "Answer in one to three short sentences of plain text in the language of their message: no markdown and no links (name a source in words when it matters).",
     `When the answer is about particular items (issues, calendar events, messages, pull requests, files, pages), call ${SHOW_TOOL} with them first: they show as cards under your answer, so the answer itself sums them up instead of listing them.`,
+    `When the message refers to something said before that isn't in the conversation below ("what did you say about…", "like last time"), call ${RECALL_TOOL} with its words first: it searches your whole conversation with them and your notes about them.`,
   ];
   if (spoken) {
     const language = CALL_LANGUAGES.find((entry) => entry.value === spoken)?.reply ?? "English";
@@ -180,6 +183,18 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
           if (!entry) return "Nothing is waiting for an answer right now, so there is nowhere to show them.";
           entry.cards = normalizeReplyCards([...(entry.cards ?? []), ...items]);
           return "They show under your answer. Keep the answer short and don't list them again.";
+        },
+      },
+      {
+        name: RECALL_TOOL,
+        description:
+          "Search your whole conversation with the developer (older than what your prompt shows) and your notes about them for words, newest best match first, each line dated.",
+        input: { query: z.string().min(1).max(256) },
+        readOnly: true,
+        run: async ({ query }) => {
+          const { messages, memory } = store.read();
+          const found = recall({ messages, notes: memory.notes }, query);
+          return found.length ? found.join("\n") : "Nothing in the conversation or your notes matches that.";
         },
       },
     ];
