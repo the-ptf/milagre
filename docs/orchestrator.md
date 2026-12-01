@@ -128,6 +128,11 @@ while the app is still waiting for it. The apps read the same `replyDraft` and s
 made. An answer over 600 characters is said as its first sentences up to about 350, then "The rest is in the chat"
 (`spokenAnswer`); the thread keeps all of it.
 
+The thread folds a call into one "Call with Angelo" line and hides it while the call is live, so a task started on the
+call would leave nothing on screen until hang-up. `threadRows` also gives each task message of the call (its brief,
+Started, failed, cancelled) a row of its own after the call's line: the task card with its countdown and Start now shows
+the moment the router places it, on desktop and phone, while the call's transcript still holds every line.
+
 ## Task Chats are hidden Chats, not Subchats
 
 A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
