@@ -122,7 +122,7 @@ export default function Layout() {
                             <Stack.Screen name="routines" options={{ title: "Routines" }} />
                             <Stack.Screen name="pull-requests" options={{ title: "Pull requests" }} />
                             <Stack.Screen name="design-library" options={{ title: "Designs" }} />
-                            <Stack.Screen name="orchestrator" options={{ title: "Orchestrator" }} />
+                            <Stack.Screen name="orchestrator" options={{ title: "Angelo" }} />
                             <Stack.Screen name="orchestrator-profile" options={{ title: "" }} />
                             <Stack.Screen name="orchestrator-board" options={{ title: "Board" }} />
                             <Stack.Screen name="orchestrator-tasks" options={{ ...sheet, sheetAllowedDetents: [0.86, 1], sheetInitialDetentIndex: 0 }} />

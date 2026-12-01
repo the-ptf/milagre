@@ -49,7 +49,7 @@ test("a question opens one hidden Chat in the No project home and its answer bec
     projects: [{ name: "milagre-ade", path: "/code/milagre-ade" }],
   });
   assert.deepEqual(calls.emptyChats, [
-    { projectPath: HOME, worktreeId: "main", options: { title: "Orchestrator", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } } },
+    { projectPath: HOME, worktreeId: "main", options: { title: "Angelo", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } } },
   ]);
   assert.deepEqual(store.read().assistant, { projectPath: HOME, sessionId: 7 });
   const [sent] = calls.sent;
@@ -116,7 +116,7 @@ test("a run opens one Chat per Project, in its sidebar, which gets the Orchestra
   const project = { name: "happiergym", path: "/code/happiergym" };
   await assistant.run({ messageId: said.id, text: "build a beta of happiergym", permissionMode: "auto", project });
   assert.deepEqual(calls.emptyChats, [
-    { projectPath: project.path, worktreeId: "main", options: { title: "Orchestrator", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: false } } },
+    { projectPath: project.path, worktreeId: "main", options: { title: "Angelo", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: false } } },
   ]);
   assert.deepEqual(store.read().runners, { [project.path]: { projectPath: project.path, sessionId: 7 } });
   assert.equal(store.read().assistant, null, "the assistant Chat isn't made for a run");
@@ -140,7 +140,7 @@ test("a run opens one Chat per Project, in its sidebar, which gets the Orchestra
   await settled();
   assert.match(
     store.read().messages.find((message) => message.answers === next.id).text,
-    /couldn't run that in happiergym: xcodebuild exited 65\. Open the Orchestrator Chat in happiergym/,
+    /couldn't run that in happiergym: xcodebuild exited 65\. Open the Angelo Chat in happiergym/,
   );
 });
 

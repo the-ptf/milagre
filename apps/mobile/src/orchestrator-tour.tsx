@@ -344,7 +344,7 @@ export function OrchestratorTour({ snapshot, store }: { snapshot: OrchestratorSn
           {big ? (
             <Animated.View entering={FadeInDown.delay(250)} style={{ gap: space.sm }}>
               <Text style={{ color: colors.ink, fontSize: type.title1, lineHeight: lineHeight.title1, fontWeight: "600", textAlign: "center" }}>
-                {name === "Orchestrator" ? "Hi, I'm your Orchestrator." : `Hi, I'm ${name}, your Orchestrator.`}
+                {`Hi, I'm ${name}.`}
               </Text>
               <Text style={{ color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline, textAlign: "center" }}>
                 One box for every Project. Here is how it works.

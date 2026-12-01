@@ -34,8 +34,8 @@ export const SETTINGS_PAGES = {
   secrets: { title: "Secrets", needs: "computer" },
   worktrees: { title: "Worktrees", needs: "computer" },
   "babysit-prs": { title: "Babysit PRs", needs: "computer" },
-  "orchestrator-settings": { title: "Orchestrator", needs: "computer" },
-  "orchestrator-memory": { title: "Orchestrator memory", needs: "computer" },
+  "orchestrator-settings": { title: "Angelo", needs: "computer" },
+  "orchestrator-memory": { title: "Angelo memory", needs: "computer" },
   "phone-sharing": { title: "Phone & sharing", needs: "computer" },
   simlock: { title: "Simlock devices", needs: "computer" },
   "this-mac": { title: "This computer", needs: "computer" },
@@ -272,7 +272,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     title: "Babysit new PRs",
     group: "Babysit PRs",
     description:
-      "Off by default. When a Chat opens a PR, Milagre adds a Heartbeat to that Chat and watches the PR until it's done. Orchestrator task Chats still on the board are always babysat.",
+      "Off by default. When a Chat opens a PR, Milagre adds a Heartbeat to that Chat and watches the PR until it's done. Angelo task Chats still on the board are always babysat.",
     keywords: "pull request heartbeat wake the agent for review comments failed checks merge conflicts branch behind",
   },
   {
@@ -337,8 +337,8 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
 
   {
     page: "orchestrator-settings",
-    title: "Turn on the Orchestrator",
-    keywords: "router one box route prompt project model account subchat board church",
+    title: "Turn on Angelo",
+    keywords: "orchestrator router one box route prompt project model account subchat board church",
   },
   { page: "orchestrator-settings", title: "Name", group: "Name", keywords: "rename orchestrator" },
   { page: "orchestrator-settings", title: "Mascot color", group: "Mascot", keywords: "pebble avatar" },
@@ -355,7 +355,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     page: "orchestrator-settings",
     title: "Assistant model",
     group: "Routing",
-    description: "Answers what needs your Connectors, the web or files, in the Orchestrator's own Chat",
+    description: "Answers what needs your Connectors, the web or files, in Angelo's own Chat",
     keywords: "connectors tools web own chat",
   },
   { page: "orchestrator-settings", title: "When no Project fits", group: "Routing", keywords: "ask me best guess" },
@@ -374,7 +374,7 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
   { page: "orchestrator-memory", title: "Learn from the conversation", group: "Memory", keywords: "remember preferences decisions learn" },
   { page: "orchestrator-memory", title: "Read again", group: "Memory", keywords: "import notes claude code codex antigravity kiro" },
   { page: "orchestrator-memory", title: "Forget everything", group: "Memory", keywords: "memory notes reset" },
-  { page: "orchestrator-settings", title: "Keep Orchestrator Subchats out of the sidebar", group: "Board", keywords: "hide task chats" },
+  { page: "orchestrator-settings", title: "Keep Angelo Subchats out of the sidebar", group: "Board", keywords: "hide task chats" },
   { page: "orchestrator-settings", title: "Notify me when a task needs me", group: "Board", keywords: "push alerts" },
   { page: "orchestrator-settings", title: "Show the board", group: "Board", keywords: "collapse hide running needs you in review done" },
 

@@ -98,7 +98,7 @@ export default function PullRequestsScreen() {
       if (Platform.OS === "ios") void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       if (task && "id" in task) setToast({ id: task.id });
     } catch (failure) {
-      setError(failure instanceof Error && failure.message ? failure.message : "Couldn't send this to the Orchestrator.");
+      setError(failure instanceof Error && failure.message ? failure.message : "Couldn't send this to Angelo.");
     } finally {
       setSending((current) => {
         const next = new Set(current);
@@ -191,7 +191,7 @@ export default function PullRequestsScreen() {
         {toast ? (
           <StartedToast
             key={toast.id}
-            text="Sent to the Orchestrator"
+            text="Sent to Angelo"
             color={color}
             bottom={bottomInset + space.md}
             onHide={hideToast}

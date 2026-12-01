@@ -121,7 +121,7 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   callVoices: Object.freeze({ en: "af_heart", pt: "pf_dora" }),
   callSpeed: 1,
   callLanguage: "en",
-  name: "Orchestrator",
+  name: "Angelo",
   boardHidden: true,
   startDelaySeconds: 10,
   learnFromChat: true,
@@ -132,6 +132,11 @@ const isObject = (value) => typeof value === "object" && value !== null && !Arra
 const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 const oneLine = (value, max) => (typeof value === "string" ? text(value.replace(/[\r\n]+/g, " "), max) : null);
 const oneOf = (value, options, fallback) => (options.includes(value) ? value : fallback);
+const LEGACY_NAME = "Orchestrator";
+const savedName = (value) => {
+  const name = oneLine(value, 40);
+  return name && name !== LEGACY_NAME ? name : ORCHESTRATOR_DEFAULTS.name;
+};
 
 function normalizeRole(raw, fallback) {
   const base = fallback ?? { id: "", name: "", description: "", provider: null, model: null, effort: null, instructions: null };
@@ -205,7 +210,7 @@ export function normalizeOrchestratorSettings(raw) {
     callVoices: normalizeCallVoices(value.callVoices),
     callSpeed: normalizeCallSpeed(value.callSpeed),
     callLanguage: normalizeCallLanguage(value.callLanguage),
-    name: oneLine(value.name, 40) ?? ORCHESTRATOR_DEFAULTS.name,
+    name: savedName(value.name),
     boardHidden: value.boardHidden !== false,
     learnFromChat: value.learnFromChat !== false,
     startDelaySeconds: oneOf(value.startDelaySeconds, START_DELAY_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
@@ -619,7 +624,7 @@ export function isOrchestratorAnswer(message) {
 }
 
 /** Back-to-back autopilot answers show as one line: the first carries every summary, the rest are hidden. */
-const ANSWER_NOTE = /^The Orchestrator answered for you: ([\s\S]*?)\.?$/;
+const ANSWER_NOTE = /^(?:The Orchestrator|Angelo) answered for you: ([\s\S]*?)\.?$/;
 
 function answerSummary(message) {
   if (isOrchestratorAnswer(message)) return message.context.summary;

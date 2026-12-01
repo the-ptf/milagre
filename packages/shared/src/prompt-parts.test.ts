@@ -253,7 +253,10 @@ test("a quote chip keeps its passage and source, and an empty passage makes none
   );
 });
 
-test("@Orchestrator is a call to the Orchestrator, never a file chip", () => {
+test("@Angelo, or the old @Orchestrator, is a call to Angelo, never a file chip", () => {
+  assert.equal(mentionsOrchestrator("@Angelo fix the timer"), true);
+  assert.equal(mentionsOrchestrator("me@angelo.dev"), false);
+  assert.ok(!promptParts("@Angelo go", { skills: [], files: () => true }).some((part) => "path" in part && part.path === "Angelo"));
   assert.equal(mentionsOrchestrator("@Orchestrator fix the timer"), true);
   assert.equal(mentionsOrchestrator("hey @orchestrator, take this"), true);
   assert.equal(mentionsOrchestrator("email@orchestrator.dev"), false);

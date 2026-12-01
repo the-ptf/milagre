@@ -163,7 +163,7 @@ export function OrchestratorSection({
   return (
     <View style={{ gap: space.section }}>
       <View style={[styles.card, { gap: space.xs }]}>
-        <Toggle title="Turn on the Orchestrator" selected={on} onPress={() => save({ enabled: !on })} />
+        <Toggle title="Turn on Angelo" selected={on} onPress={() => save({ enabled: !on })} />
         <Text style={styles.caption}>
           One box for every Project. It picks the Project, the role, the model and the account, then runs the work as a Subchat. Turning it off keeps your
           tasks.
@@ -191,7 +191,7 @@ export function OrchestratorSection({
           />
           <MenuRow
             title="Assistant model"
-            subtitle="Answers what needs your Connectors, the web or files, in the Orchestrator's own Chat"
+            subtitle="Answers what needs your Connectors, the web or files, in Angelo's own Chat"
             value={modelName(settings.assistant.provider, settings.assistant.model, models)}
             sections={modelSections(settings.assistant, models)}
             onSelect={(id) => {

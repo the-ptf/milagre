@@ -32,7 +32,7 @@ function RenameMenu({ x, y, onRename, onClose }: { x: number; y: number; onRenam
     <div
       ref={menu}
       role="menu"
-      aria-label="Orchestrator"
+      aria-label="Angelo"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();

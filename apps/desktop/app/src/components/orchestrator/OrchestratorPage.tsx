@@ -84,8 +84,8 @@ export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: s
   if (!settings.enabled)
     return (
       <div className="flex flex-1 items-center justify-center">
-        <EmptyState size="page" title="The Orchestrator is off.">
-          Turn it on in Settings › Church › Orchestrator. Your tasks stay where they were.
+        <EmptyState size="page" title="Angelo is off.">
+          Turn it on in Settings › Church › Angelo. Your tasks stay where they were.
         </EmptyState>
       </div>
     );

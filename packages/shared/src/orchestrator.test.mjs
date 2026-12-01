@@ -55,12 +55,13 @@ test("settings start off with the picked defaults and keep only known values", (
 });
 
 test("the Orchestrator name is trimmed to one line of at most 40 characters and falls back when empty", () => {
-  assert.equal(normalizeOrchestratorSettings(null).name, "Orchestrator");
+  assert.equal(normalizeOrchestratorSettings(null).name, "Angelo");
   assert.equal(normalizeOrchestratorSettings({ name: "  Jarvis  " }).name, "Jarvis");
   assert.equal(normalizeOrchestratorSettings({ name: "a\nb" }).name, "a b");
   assert.equal(normalizeOrchestratorSettings({ name: "x".repeat(60) }).name, "x".repeat(40));
-  assert.equal(normalizeOrchestratorSettings({ name: "   " }).name, "Orchestrator");
-  assert.equal(normalizeOrchestratorSettings({ name: 5 }).name, "Orchestrator");
+  assert.equal(normalizeOrchestratorSettings({ name: "   " }).name, "Angelo");
+  assert.equal(normalizeOrchestratorSettings({ name: 5 }).name, "Angelo");
+  assert.equal(normalizeOrchestratorSettings({ name: "Orchestrator" }).name, "Angelo", "the old default name moves to the new one");
 });
 
 test("a role without a model is inactive, and roles always keep one with a model", () => {
@@ -253,7 +254,7 @@ test("answers saved before the Pebble line, as plain notes, fold in too", () => 
   const plain = (id, body) => ({ message: { id, role: "assistant", body, context: null } });
   const entries = foldOrchestratorAnswers([
     plain(1, "The Orchestrator answered for you: allowed `ls`."),
-    plain(2, "The Orchestrator answered for you: picked Monthly."),
+    plain(2, "Angelo answered for you: picked Monthly."),
     plain(3, "Here is what I changed."),
   ]);
   assert.deepEqual(entries[0].message.context, { kind: "orchestrator-answer", summary: "allowed `ls`", summaries: ["allowed `ls`", "picked Monthly"] });

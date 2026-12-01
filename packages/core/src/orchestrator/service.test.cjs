@@ -647,7 +647,7 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
   store.update((current) => ({ ...current, tasks }));
   orchestrator.warmCall({ voices: { en: "af_heart", pt: "pf_dora", speed: 1.1, language: "en", extra: "x".repeat(500) } });
   assert.equal(prepared.length, 1);
-  assert.match(prepared[0], /Orchestrator in Milagre/);
+  assert.match(prepared[0], /assistant in Milagre/);
   await until(() => statusReads.length === 20);
   assert.deepEqual(
     statusReads,

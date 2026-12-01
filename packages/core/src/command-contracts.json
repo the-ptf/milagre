@@ -5833,7 +5833,7 @@
         },
         "assistant": {
           "$ref": "#/$defs/T41",
-          "description": "The model of the Orchestrator's own Chat, which answers what needs connectors, the web or files."
+          "description": "The model of Angelo's own Chat, which answers what needs connectors, the web or files."
         },
         "whenUnsure": {
           "enum": ["ask", "guess"]

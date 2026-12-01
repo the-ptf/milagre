@@ -156,7 +156,7 @@ function actionCommands(ctx: AppCommandContext): Command[] {
       ? [
           {
             id: "orchestrator",
-            label: "Orchestrator",
+            label: "Angelo",
             group: "Actions",
             icon: "orchestrator" as const,
             keywords: "board tasks route mascot box",
