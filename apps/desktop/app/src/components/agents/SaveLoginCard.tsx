@@ -101,6 +101,7 @@ function Card({ chatKey, tabId, offer, rect }: { chatKey: string; tabId: string;
       role="dialog"
       aria-label={SAVE_LOGIN.title(host, offer.update)}
       data-save-login
+      data-popover-host
       style={{ top: rect.top, right: rect.right, width: CARD_WIDTH }}
       className="fixed z-[60] flex flex-col gap-3 rounded-card bg-surface p-4 shadow-raised"
     >
