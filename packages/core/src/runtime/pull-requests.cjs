@@ -68,9 +68,9 @@ function registerPullRequests({ commands, options, states, emit, environmentRead
     await environmentReady;
     const hit = openPullRequests.get(projectPath);
     if (hit && Date.now() - hit.at < OPEN_PULL_REQUESTS_MS) return hit.read;
-    const read = (options.listOpenPullRequests ?? listOpenPullRequests)(projectPath).catch(() => {
+    const read = (options.listOpenPullRequests ?? listOpenPullRequests)(projectPath).catch((error) => {
       if (openPullRequests.get(projectPath)?.read === read) openPullRequests.delete(projectPath);
-      return [];
+      throw error;
     });
     openPullRequests.set(projectPath, { at: Date.now(), read });
     return read;
