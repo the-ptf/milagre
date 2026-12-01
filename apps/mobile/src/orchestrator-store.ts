@@ -7,6 +7,7 @@ import type {
   OrchestratorSendResult,
   OrchestratorTask,
 } from "@milagre/shared/orchestrator";
+import { keepEqualSnapshot } from "./keep-equal.ts";
 import type { LiveOptions, LiveSignal } from "./live.ts";
 
 export type OrchestratorState = {
@@ -50,6 +51,9 @@ const confirmedSnapshot = (value: OrchestratorSnapshot): OrchestratorSnapshot =>
   messages: Array.isArray(value.messages) ? value.messages : [],
 });
 
+const sameState = (a: OrchestratorState, b: OrchestratorState) =>
+  a.snapshot === b.snapshot && a.error === b.error && a.unavailable === b.unavailable && a.noConversation === b.noConversation && a.loading === b.loading;
+
 type ReplyTarget = { id: string; text: string };
 export type SendOptions = Omit<OrchestratorSendOptions, "replyTo"> & { replyTo?: ReplyTarget };
 
@@ -77,7 +81,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
 
   const emit = (next: Partial<OrchestratorState> = {}) => {
     state = { ...state, ...next };
-    shown = confirmed
+    const showing = confirmed
       ? {
           ...state,
           snapshot: withPatches(
@@ -88,6 +92,8 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
           ),
         }
       : state;
+    if (sameState(shown, showing)) return;
+    shown = showing;
     for (const listener of listeners) listener();
   };
 
@@ -123,7 +129,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
         emit({ snapshot: null, unavailable: true, loading: false, error: "" });
         return;
       }
-      confirmed = confirmedSnapshot(value);
+      confirmed = keepEqualSnapshot(confirmed, confirmedSnapshot(value));
       sent = sent.filter((entry) => entry.after >= ticket);
       emit({ unavailable: false, noConversation: !Array.isArray(value.messages), loading: false, error: "" });
       if (value.settings.enabled) openLive();

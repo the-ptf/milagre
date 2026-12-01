@@ -190,3 +190,25 @@ test("analysis selection reaches the computer with a phone's request and permiss
     ["orchestrator:send", ["review authentication", { analysis, permissionMode: "ask" }]],
   );
 });
+
+test("a read that changed nothing leaves the shown thread as it was, and a changed one keeps its untouched messages", async () => {
+  const message = (id: string, text: string) =>
+    ({ id, role: "bot", kind: "text", text, at: 1, taskId: null, images: 0, pending: false, brief: null, replyTo: null }) as const;
+  const mac = host({ ...snapshot({ enabled: true }), messages: [message("a", "Hi"), message("b", "There")] });
+  const store = createOrchestratorStore(mac.client, appState);
+  let notified = 0;
+  store.subscribe(() => notified++);
+  await store.refresh();
+  const first = store.get();
+  mac.set({ ...snapshot({ enabled: true }), messages: [message("a", "Hi"), message("b", "There")] });
+  await store.refresh();
+  assert.equal(store.get(), first);
+  assert.equal(notified, 1);
+  mac.set({ ...snapshot({ enabled: true }), messages: [message("a", "Hi"), message("b", "There, again")] });
+  await store.refresh();
+  const messages = store.get().snapshot?.messages ?? [];
+  assert.equal(messages[0], first.snapshot?.messages[0]);
+  assert.notEqual(messages[1], first.snapshot?.messages[1]);
+  assert.equal(store.get().snapshot?.settings, first.snapshot?.settings);
+  assert.equal(notified, 2);
+});
