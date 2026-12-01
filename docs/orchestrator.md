@@ -130,11 +130,12 @@ An explicit analysis request selects its own provider and model in the same mess
 
 - `/analyze codex/gpt-6.2-astra: review authentication in milagre`
 - "Use Codex 6.2 Astra to analyze authentication in milagre."
-- "Analyze authentication in milagre with Codex 6.2 Astra."
+- "Can you analyze authentication in milagre using Codex six point two Astra, please?"
 
 The model must be offered by that provider on the receiving computer. A provider alone (`/analyze codex: ...`) selects
-its reported recommended model once. Spoken names match the reported name or id without punctuation; ambiguous or
-unavailable names fail before a task is created. The syntax applies only to the current request. Ordinary messages
+its reported recommended model once. Spoken names match the reported name or id without punctuation, including version numbers such as "six point two".
+"Can you", "could you", "would you" and "please" are accepted around the request, and "using" works like "with".
+Ambiguous or unavailable names fail before a task is created. The syntax applies only to the current request. Ordinary messages
 keep the existing routing behavior. Agents use `orchestrator_send` with `analysis: { provider, model? }`; the same
 options are available on `orchestrator:send` through the shared dispatcher and CLI. This selects an agent provider,
 not a particular MCP tool or skill.

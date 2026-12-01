@@ -174,3 +174,21 @@ test("ordinary analysis wording still uses the router instead of being treated a
     assert.equal(calls.sent[0].model, "claude-opus-5-5");
   }
 });
+
+test("voice requests keep their model through polite wording and spoken version numbers", async (t) => {
+  for (const prompt of [
+    "Can you analyze authentication in happiergym using Codex six point two Astra please",
+    "Could you please use Codex six point two Astra to analyze happiergym authentication",
+    "Please analyze happiergym authentication with Codex 6 point 2 Astra, please.",
+    "Would you analyze happiergym authentication with Codex six dot two Astra?",
+  ]) {
+    const { orchestrator, store, calls } = setup(t, { extraPorts: { models } });
+    const task = await orchestrator.send(prompt, { call: "voice-call" });
+    await settled(orchestrator, task.id);
+    assert.deepEqual(store.task(task.id).analysis, analysis, prompt);
+    assert.equal(calls.sent[0].model, analysis.model);
+    const message = store.read().messages.find((entry) => entry.role === "user");
+    assert.equal(message.text, prompt);
+    assert.equal(message.call, "voice-call");
+  }
+});

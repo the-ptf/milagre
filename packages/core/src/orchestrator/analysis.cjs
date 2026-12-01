@@ -10,9 +10,10 @@ function checkedAnalysis(value) {
 
 function parseAnalysis(text, selection) {
   const command = text.match(/^\/analy[sz]e\s+([^:]+):\s*([\s\S]+)$/i);
-  const spoken = text.match(/^analy[sz]e with\s+((?:claude|codex|antigravity|kiro|grok|pi)\b[^:,]*)[:,]\s*([\s\S]+)$/i);
-  const suffix = text.match(/^analy[sz]e\s+([\s\S]+?)\s+with\s+((?:claude|codex|antigravity|kiro|grok|pi)\s+[^\n]+?)[.!]?$/i);
-  const use = text.match(/^use\s+((?:claude|codex|antigravity|kiro|grok|pi)\b.*?)\s+to analy[sz]e\s+([\s\S]+)$/i);
+  const speech = text.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i, "").replace(/[, ]+please[.!?]*$/i, "");
+  const spoken = speech.match(/^analy[sz]e with\s+((?:claude|codex|antigravity|kiro|grok|pi)\b[^:,]*)[:,]\s*([\s\S]+)$/i);
+  const suffix = speech.match(/^analy[sz]e\s+([\s\S]+?)\s+(?:with|using)\s+((?:claude|codex|antigravity|kiro|grok|pi)\s+[^\n]+?)[.!?]?$/i);
+  const use = speech.match(/^use\s+((?:claude|codex|antigravity|kiro|grok|pi)\b.*?)\s+to analy[sz]e\s+([\s\S]+)$/i);
   const match = command ?? spoken ?? use;
   const choice = match?.[1] ?? suffix?.[2];
   if (/^\/analy[sz]e\b/i.test(text) && !command)
@@ -26,10 +27,14 @@ function parseAnalysis(text, selection) {
   return { prompt, selection: parsed };
 }
 
+const DIGITS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"];
+
 const modelWords = (text) =>
   text
     .toLowerCase()
     .replace(/^(?:gpt|claude)[- ]?/, "")
+    .replace(/\b(zero|one|two|three|four|five|six|seven|eight|nine)\b/g, (digit) => String(DIGITS.indexOf(digit)))
+    .replace(/\b(?:point|dot)\b/g, ".")
     .replace(/[^a-z0-9]/g, "");
 
 async function resolveAnalysis(selection, models, projectPath, exactOnly = false) {
