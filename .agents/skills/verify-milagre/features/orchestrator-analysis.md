@@ -1,4 +1,4 @@
-# Orchestrator analysis
+# Angelo analysis
 
 An analysis request can name its provider and model in the same message. Desktop and phone send it to the same host parser; the task keeps that choice and asks for findings without a PR.
 
@@ -10,8 +10,8 @@ An analysis request can name its provider and model in the same message. Desktop
 
 ## How to get to it (user POV)
 
-- Settings > Church > Orchestrator > Turn on the Orchestrator, then the Orchestrator row in the sidebar.
-- The phone's Orchestrator conversation uses the same syntax.
+- Settings > Church > Angelo > Turn on Angelo, then the Angelo row in the sidebar.
+- The phone's Angelo conversation uses the same syntax.
 
 ## Driving it with verify-milagre
 
@@ -19,8 +19,8 @@ Preconditions:
 
 - The baseline isolated desktop copy and a signed-in provider. The example below requires `gpt-6.2-astra` in `agent:models`.
 
-- **Enable.** `node $V click '[data-update-settings]'`, wait for `[data-settings-search]`, click it and type `Orchestrator`. Click `[data-settings-result][data-index="0"]`, then `[data-orchestrator-settings-row]`. Click `Turn on the Orchestrator` with `--role checkbox`, then `Close Settings`.
-- **Open.** Click `[data-orchestrator-row]`. On first use, click `Skip tour`, then `Not now` on the memory import question. Wait for `textarea[aria-label="Message Orchestrator"]`.
+- **Enable.** `node $V click '[data-update-settings]'`, wait for `[data-settings-search]`, click it and type `Angelo`. Click `[data-settings-result][data-index="0"]`, then `[data-orchestrator-settings-row]`. Click `Turn on Angelo` with `--role checkbox`, then `Close Settings`.
+- **Open.** Click `[data-orchestrator-row]`. On first use, click `Skip tour`, then `Not now` on the memory import question. Wait for `textarea[aria-label="Message Angelo"]`.
 - **Send.** Click that textarea and type `/analyze codex/gpt-6.2-astra: Analyze the phrase "authentication requires proof of identity" for verify-project. Reply in one sentence. Do not use tools.` Take `shot analysis-before-send`, then `press Enter`.
 - **Observe.** Wait until the conversation contains `Analyzing with codex`. Take `shot analysis-after-send`. `host orchestrator:read '[]'` must show the task's `analysis` and actual provider/model both as `codex` / `gpt-6.2-astra`, `outcome: "reply"` and `state: "started"`.
 - **Confirm.** Read the task's session id from that snapshot, then `host chat:messages '["$PROJECT",<sessionId>]'`. The real provider's assistant message must answer the question.

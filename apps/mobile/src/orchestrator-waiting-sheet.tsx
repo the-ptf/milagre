@@ -232,7 +232,7 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
     })();
   };
   const projects = routableProjects(listed, home.recent);
-  const title = !item ? (snapshot?.settings.name ?? "Orchestrator") : shown.length === 1 ? "Needs you" : `${shown.length} waiting`;
+  const title = !item ? (snapshot?.settings.name ?? "Angelo") : shown.length === 1 ? "Needs you" : `${shown.length} waiting`;
   return (
     <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: bottom }}>
       <SheetHeader title={title} leading={<CircleButton label="Close" icon={Cancel01Icon} onPress={() => router.back()} />} />

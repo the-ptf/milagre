@@ -282,7 +282,7 @@ function registerOrchestrator(
       respondPermission,
       answerQuestion,
       note: (chatId, summary) =>
-        void chats.addNote(chatId, { body: `The Orchestrator answered for you: ${summary}.`, context: { kind: "orchestrator-answer", summary } }),
+        void chats.addNote(chatId, { body: `Angelo answered for you: ${summary}.`, context: { kind: "orchestrator-answer", summary } }),
       questionCall: (router) => routerCall(router, QUESTION_SCHEMA),
       flowCall: (router) => routerCall(router, FLOW_SCHEMA),
       runPrompt: (routine) => routines?.runPrompt(routine),

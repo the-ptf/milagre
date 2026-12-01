@@ -2,7 +2,7 @@ import { BROWSER_MENTION, PARADISE_MENTION, ORCHESTRATOR_MENTION, PARADISE_NAME,
 import { orchestratorEnabled } from "./orchestrator-store";
 
 const ROWS = [
-  { key: "orchestrator", name: "Orchestrator", desc: "Hand this to the Orchestrator", mention: ORCHESTRATOR_MENTION, shown: orchestratorEnabled },
+  { key: "orchestrator", name: "Angelo", desc: "Hand this to Angelo", mention: ORCHESTRATOR_MENTION, shown: orchestratorEnabled },
   { key: "paradise", name: PARADISE_NAME, desc: PARADISE_MENTION, mention: PARADISE_MENTION, shown: () => true },
   { key: "browser", name: "Browser", desc: "Use Milagre's Browser panel", mention: BROWSER_MENTION, shown: () => true },
 ];

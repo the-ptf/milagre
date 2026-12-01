@@ -197,7 +197,7 @@ export const SECRETS_COPY = Object.freeze({
   askEachUse: { label: "Ask before each use", help: "You allow or deny each command, on desktop or phone." },
   unattended: {
     label: "Allow unattended runs",
-    help: "Routines, Heartbeats, babysitting and Orchestrator tasks can use it with nobody watching. They read issues, PRs and web pages, so allow only what they need.",
+    help: "Routines, Heartbeats, babysitting and Angelo tasks can use it with nobody watching. They read issues, PRs and web pages, so allow only what they need.",
   },
   log: "Recent uses",
   noUses: "Not used in the last 30 days.",

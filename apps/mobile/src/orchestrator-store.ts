@@ -134,7 +134,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
         emit({ snapshot: null, unavailable: true, loading: false, error: "" });
         return;
       }
-      emit({ loading: false, error: message(failure, "Could not read the Orchestrator.") });
+      emit({ loading: false, error: message(failure, "Could not read Angelo.") });
     }
   }
 

@@ -44,8 +44,7 @@ export async function openAssistantChat(home: { client: Client | null; hostId: s
   const hostId = home.hostId ?? session.client.url;
   if (hostId !== session.client.url) {
     const host = allComputers.hostFor(hostId);
-    if (!host || !(await session.openNotificationTarget(host, chat.projectPath, chat.sessionId)))
-      throw new Error("Couldn't reach the Orchestrator's computer.");
+    if (!host || !(await session.openNotificationTarget(host, chat.projectPath, chat.sessionId))) throw new Error("Couldn't reach Angelo's computer.");
   }
   router.push({ pathname: "/chat", params: { projectPath: chat.projectPath, hostId, id: String(chat.sessionId), back: "1" } });
 }
