@@ -139,6 +139,7 @@ function registerOrchestrator(
       runDirect,
       images,
       messageImages,
+      models: (projectPath) => commands.get("agent:models")({}, projectPath),
       taskStatus: (task, prs) => {
         const key = chatKey(task.projectPath, task.sessionId);
         return chatStatus(states.states.get(task.projectPath)?.sessions?.[task.sessionId], chats.runs?.[key], chats.busyChats?.().has(key) ?? false, prs);

@@ -135,13 +135,13 @@ async function browserChecks() {
       await evaluate(`document.querySelectorAll('[role="radiogroup"][aria-label="Speech model"] [role="radio"]').length`),
       SPEECH_MODELS.desktop.length,
     );
-    assert.equal(await evaluate(checked("Speech model")), "Best, any language");
-    await evaluate(`${card("Speech model", "Best for English")}.click()`);
+    assert.equal(await evaluate(checked("Speech model")), "Whisper Large v3 Turbo");
+    await evaluate(`${card("Speech model", "Whisper Medium.en")}.click()`);
     assert.equal((await saved()).dictationModel, "medium-en", "the picked speech model is saved");
     await waitFor(`document.querySelector('[aria-label="Dictation language"]')?.disabled === true`);
-    await evaluate(`${card("Speech model", "Fastest, English and European languages")}.click()`);
+    await evaluate(`${card("Speech model", "Parakeet TDT 0.6B v3")}.click()`);
     assert.equal((await saved()).dictationModel, "parakeet-v3", "Parakeet can be picked like any Whisper model");
-    await evaluate(`${card("Speech model", "Best, any language")}.click()`);
+    await evaluate(`${card("Speech model", "Whisper Large v3 Turbo")}.click()`);
     assert.equal((await saved()).dictationModel, "large-v3-turbo");
     await waitFor(`document.querySelector('[aria-label="Dictation language"]')?.disabled === false`);
     assert.equal(await evaluate(checked("When dictation finishes")), "Paste text", "dictation defaults to review before sending");

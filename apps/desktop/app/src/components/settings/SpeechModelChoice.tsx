@@ -23,9 +23,9 @@ function Dots({ label, value }: { label: string; value: number }) {
 }
 
 function detail(model: SpeechModel, state: DictationModelState | undefined, selected: boolean) {
-  if (state?.received != null) return `${model.name} · ${megabytes(state.received)} of ${megabytes(model.size)} MB`;
-  if (state?.ready) return `${model.name} · ${megabytes(model.size)} MB · Downloaded`;
-  return `${model.name} · ${megabytes(model.size)} MB${selected ? " · Downloads on your next take" : ""}`;
+  if (state?.received != null) return `${model.purpose} · ${megabytes(state.received)} of ${megabytes(model.size)} MB`;
+  if (state?.ready) return `${model.purpose} · ${megabytes(model.size)} MB · Downloaded`;
+  return `${model.purpose} · ${megabytes(model.size)} MB${selected ? " · Downloads on your next take" : ""}`;
 }
 
 function MoreMenu({ model }: { model: SpeechModel }) {
@@ -40,7 +40,7 @@ function MoreMenu({ model }: { model: SpeechModel }) {
     <span ref={root} className="relative flex">
       <button
         type="button"
-        aria-label={`More for ${model.purpose}`}
+        aria-label={`More for ${model.name}`}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
         onKeyDown={(event) => event.key === "Escape" && setOpen(false)}
@@ -95,14 +95,14 @@ export function SpeechModelChoice({ value, onChange }: { value: string; onChange
               type="button"
               role="radio"
               aria-checked={selected}
-              aria-label={model.purpose}
+              aria-label={model.name}
               aria-description={detail(model, state, selected)}
               onClick={() => pick(model)}
               className="flex min-w-0 flex-1 items-center gap-3 self-stretch text-left"
             >
               <span className="flex w-4 shrink-0 text-accent-ink">{selected && <HugeiconsIcon icon={Tick02Icon} size={16} strokeWidth={2.2} />}</span>
               <span className="grid min-w-0 flex-1 gap-0.5">
-                <span className={`text-13 text-ink ${selected ? "font-semibold" : "font-medium"}`}>{model.purpose}</span>
+                <span className={`text-13 text-ink ${selected ? "font-semibold" : "font-medium"}`}>{model.name}</span>
                 <span className="truncate text-12 text-ink-3 tabular-nums">{detail(model, state, selected)}</span>
               </span>
               <span className="flex w-44 shrink-0 items-center gap-3 text-11 text-ink-3">
@@ -114,7 +114,7 @@ export function SpeechModelChoice({ value, onChange }: { value: string; onChange
               {downloading ? (
                 <button
                   type="button"
-                  aria-label={`Cancel the ${model.purpose} download`}
+                  aria-label={`Cancel the ${model.name} download`}
                   onClick={() => void dictationModels.cancel(model.id)}
                   className="flex size-7 items-center justify-center rounded-full text-ink"
                 >

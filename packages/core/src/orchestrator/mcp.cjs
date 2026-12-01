@@ -15,9 +15,13 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect })
       assertActive();
       return answer(taskId, text);
     },
-    orchestratorSend: ({ prompt, replyTo }, assertActive) => {
+    orchestratorSend: ({ prompt, replyTo, analysis }, assertActive) => {
       assertActive();
-      return send(prompt, { ...(replyTo ? { replyTo } : {}), ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}) });
+      return send(prompt, {
+        ...(replyTo ? { replyTo } : {}),
+        ...(analysis ? { analysis } : {}),
+        ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
+      });
     },
     orchestratorOutcome: ({ outcome }, assertActive) => {
       assertActive();
@@ -75,10 +79,13 @@ function orchestratorTools({ read, act, host, assertActive }) {
     ),
     act(
       "orchestrator_send",
-      "Hand a request to the Orchestrator: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. Use it when work belongs to another Project or the right one is unclear. Fails while the Orchestrator is off in Settings › Church.",
+      "Hand a request to the Orchestrator: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. Use it when work belongs to another Project or the right one is unclear. For analysis only, pass analysis to choose the provider and model for this request; it reports findings without code changes or a PR. Fails while the Orchestrator is off in Settings › Church.",
       "create",
       {
         prompt: z.string().min(1).max(20000),
+        analysis: z
+          .object({ provider: z.enum(["claude", "codex", "antigravity", "kiro", "grok", "pi"]), model: z.string().min(1).max(120).optional() })
+          .optional(),
         replyTo: z.string().optional().describe("Id of a message in orchestrator_conversation this replies to; a reply to a task's message goes to that task"),
       },
       (args) => host.orchestratorSend(args, assertActive),

@@ -61,7 +61,21 @@ export interface OrchestratorAnswer {
   undone?: boolean;
 }
 
+export interface OrchestratorAnalysis {
+  provider: OrchestratorProvider;
+  model: string;
+}
+
+export interface OrchestratorSendOptions {
+  analysis?: { provider: OrchestratorProvider; model?: string };
+  permissionMode?: "ask" | "auto" | "full";
+  images?: { id: string; name: string; dataUrl: string }[];
+  replyTo?: string;
+  call?: string;
+}
+
 export interface OrchestratorTask {
+  analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
   outcome: TaskOutcome;

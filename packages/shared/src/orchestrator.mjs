@@ -220,6 +220,10 @@ export function normalizeOrchestratorTask(raw) {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    analysis:
+      isObject(raw.analysis) && PROVIDER_IDS.has(raw.analysis.provider) && text(raw.analysis.model, 120)
+        ? { provider: raw.analysis.provider, model: raw.analysis.model }
+        : null,
     question: normalizeTaskQuestion(raw.question),
     startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),

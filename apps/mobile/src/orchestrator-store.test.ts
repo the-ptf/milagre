@@ -178,3 +178,15 @@ test("a direct run returns its Chat without inventing an optimistic task", async
     false,
   );
 });
+
+test("analysis selection reaches the computer with a phone's request and permission mode", async () => {
+  const mac = host(snapshot({ enabled: true }));
+  const store = createOrchestratorStore(mac.client, appState);
+  await store.refresh();
+  const analysis = { provider: "codex" as const, model: "gpt-6.2-astra" };
+  await store.send("review authentication", { analysis, permissionMode: "ask" });
+  assert.deepEqual(
+    mac.calls.find(([method]) => method === "orchestrator:send"),
+    ["orchestrator:send", ["review authentication", { analysis, permissionMode: "ask" }]],
+  );
+});

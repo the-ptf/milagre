@@ -37,7 +37,7 @@ export function StartedToast({
           Started in <span className="font-semibold">{latest.current.projectName(task.projectPath)}</span>
         </>
       ),
-      mark: <Mascot size={20} color={latest.current.color} mood="happy" />,
+      mark: <Mascot size={20} color={latest.current.color} mood="happy" onInk />,
       actions: [{ label: "Undo", onClick: () => void undoTask(task.id) }, ...(key ? [{ label: "Open", onClick: () => latest.current.onOpen(key) }] : [])],
       ms: 5000,
     });

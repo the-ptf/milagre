@@ -51,7 +51,10 @@ test("a task's status says where each of its PRs stands", async () => {
   );
   const session = (...numbers) => ({ orchestrator: {}, summary: { pullRequests: numbers.map((n) => `https://github.com/o/r/pull/${n}`) } });
   const waiting = "finished its turn, waiting for you to review it or reply";
-  assert.equal(chatStatus(session(1), null, false, pullRequests), `${waiting}; PR #1 merged`);
+  assert.equal(chatStatus(session(1), null, false, pullRequests), "done; PR #1 merged");
+  assert.equal(chatStatus(session(1), {}, false, pullRequests), "working; PR #1 merged");
+  assert.equal(chatStatus(session(1, 3), null, false, pullRequests), `${waiting}; PR #1 merged; PR #3 open, checks pass, approved`);
+  assert.equal(chatStatus(session(1, 4), null, false, pullRequests), `${waiting}; PR #1 merged; PR #4 closed without merging`);
   assert.equal(
     chatStatus(session(2, 3), null, false, pullRequests),
     `${waiting}; PR #2 open, checks failing, has merge conflicts; PR #3 open, checks pass, approved`,

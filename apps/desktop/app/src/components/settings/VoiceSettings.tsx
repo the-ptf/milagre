@@ -77,7 +77,7 @@ export function VoiceSettings({ onOpenKeybindings }: { onOpenKeybindings?: () =>
             label="Language"
             description={
               englishOnly
-                ? `${speechModel.purpose} only understands English. Pick an any-language model above to dictate in others.`
+                ? `${speechModel.name} only understands English. Pick an any-language model above to dictate in others.`
                 : "Automatic detection is experimental and supports different languages in the same recording. Pick one language if detection guesses wrong."
             }
           >

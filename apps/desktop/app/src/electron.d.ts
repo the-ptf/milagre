@@ -13,6 +13,7 @@ import type {
   OrchestratorMemoryNote,
   OrchestratorProject,
   OrchestratorSettings,
+  OrchestratorSendOptions,
   OrchestratorSnapshot,
   OrchestratorTask,
   BoardColumn,
@@ -51,7 +52,6 @@ import type { Result } from "@milagre/shared/result";
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import type { ComputerResources } from "@milagre/shared/computer-resources";
 import type { StatePatch } from "@milagre/shared/state-patch";
-type OrchestratorSendOptions = { permissionMode?: PermissionMode; images?: { id: string; name: string; dataUrl: string }[]; replyTo?: string; call?: string };
 
 export type FloatingDragOverlay = {
   targets: Array<{ edge: "left" | "right" | "bottom"; x: number; y: number; width: number; height: number; active: boolean }>;

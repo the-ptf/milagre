@@ -31,7 +31,7 @@ export function StartedToast({
     <BottomToast
       bottom={bottom ?? Math.max(insets.bottom + space.lg, space.xxl)}
       text={text}
-      mark={<Mascot size={24} color={color} mood="happy" />}
+      mark={<Mascot size={24} color={color} mood="happy" onInk />}
       actions={[
         { label: "Undo", onPress: onUndo },
         { label: "Open", onPress: onOpen },
