@@ -11,6 +11,7 @@ Antigravity, Kiro and Grok run over the Agent Client Protocol: JSON-RPC over std
 - Stop sends `session/cancel`. A session that doesn't confirm within a few seconds is killed (with the process group below it) and replaced on the next turn.
 - ACP can't steer a running turn. A message sent while the agent works becomes the next turn; Stop drops it, as it drops a steered message on Claude and Codex.
 - Before the first Chat, a short-lived empty session discovers the model list, without prompting, authenticating or attaching tools. Concurrent lookups share one per Account; Account changes invalidate it; failures retry on the next read. A static catalog stands in for a missing or signed-out agent.
+- Compaction: Milagre advertises `clientCapabilities.session.compaction`, and an agent's `compaction_update` draws the same divider as Claude's (Compacting context, then the tokens before and after). ACP carries no token counts, so the `usage_update` before the compaction is the size compacted and the one sent while it runs is the size left. ACP has no request to start a compaction and none of the three documents `/compact` over ACP, so the Compact button stays Claude, Codex and Pi only.
 - Model ids carry a provider prefix (`antigravity:`, `kiro:`, `grok:`), so a Claude or GPT model run through these agents never resolves to the same model on its own provider through a saved default.
 
 ## Antigravity

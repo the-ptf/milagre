@@ -1092,7 +1092,7 @@ export interface ChatSendRequest {
   linearIssue?: { key: string; workspace?: string; note?: string };
   /** The first message of a Chat started from a GitHub issue. The host reads it with its own `gh` and writes the body, prompt and context itself. */
   githubIssue?: { repo: string; number: number; note?: string };
-  /** Compact the Chat's context now (Claude only). Milagre writes the body, prompt and context itself, ignoring the ones sent. */
+  /** Compact the Chat's context now (Claude, Codex and Pi). Milagre writes the body, prompt and context itself, ignoring the ones sent. */
   compact?: boolean;
   /** Where the user typed it, when not in the Chat's own computer's window. The agent is told (packages/core/src/sent-from.cjs). */
   sentFrom?: SentFrom;

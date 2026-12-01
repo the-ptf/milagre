@@ -139,6 +139,39 @@ test("streams a reply and keeps one thread across turns", async (t) => {
   assert.equal(session.nativeId, "thread-1");
 });
 
+test("Compact runs Codex's own thread compaction and reports the tokens it freed", async (t) => {
+  const { session, events, requests } = codex(t);
+  await session.startTurn(TURN);
+  await ended(events);
+  events.length = 0;
+  await session.startTurn({ ...TURN, prompt: "/compact" });
+  await ended(events);
+  assert.deepEqual(
+    requests
+      .filter((request) => request.method === "turn/start" || request.method === "thread/compact/start")
+      .map((request) => [request.method, request.params.threadId]),
+    [
+      ["turn/start", "thread-1"],
+      ["thread/compact/start", "thread-1"],
+    ],
+  );
+  assert.deepEqual(events, [
+    { type: "turn-started", turnId: "turn-compact" },
+    { type: "context-compacting" },
+    { type: "context-usage", used: 36_110, size: 258_400 },
+    { type: "context-compacted", trigger: "manual", after: 36_110 },
+    { type: "turn-completed" },
+  ]);
+
+  const failed = codex(t, { scenario: "compact-fail" });
+  await failed.session.startTurn({ ...TURN, prompt: "/compact" });
+  await ended(failed.events);
+  assert.deepEqual(failed.events.slice(-2), [
+    { type: "context-compacting" },
+    { type: "turn-failed", message: "Error running remote compact task: stream disconnected" },
+  ]);
+});
+
 test("starts threads and turns with Milagre's identity, instructions and policy", async (t) => {
   const { session, events } = codex(t);
   await session.startTurn({ ...TURN, permissionMode: "full" });

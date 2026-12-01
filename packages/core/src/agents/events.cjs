@@ -488,7 +488,10 @@ function mapCodexNotification(method, params, state) {
   if (method === "thread/tokenUsage/updated") {
     const used = params.tokenUsage?.last?.totalTokens;
     const size = params.tokenUsage?.modelContextWindow;
-    return typeof used === "number" && size > 0 ? [{ type: "context-usage", used, size }] : [];
+    if (typeof used !== "number") return [];
+    if (state.compactionTokens) state.compactionTokens.after = used;
+    else state.contextUsed = used;
+    return size > 0 ? [{ type: "context-usage", used, size }] : [];
   }
   if ((method === "item/started" || method === "item/completed") && params.item) {
     if (state.turnId && params.turnId && params.turnId !== state.turnId) return [];
@@ -499,7 +502,21 @@ function mapCodexNotification(method, params, state) {
       const previous = state.compactions.get(id);
       if (previous === "done" || previous === status) return [];
       state.compactions.set(id, status);
-      return status === "preparing" ? [{ type: "context-compacting" }] : [{ type: "context-compacted", trigger: "auto" }];
+      if (status === "preparing") {
+        state.compactionTokens = { before: state.contextUsed };
+        return [{ type: "context-compacting" }];
+      }
+      const { before = state.contextUsed, after } = state.compactionTokens ?? {};
+      state.compactionTokens = null;
+      if (typeof after === "number") state.contextUsed = after;
+      return [
+        {
+          type: "context-compacted",
+          trigger: state.compactRequested ? "manual" : "auto",
+          ...(typeof before === "number" ? { before } : {}),
+          ...(typeof after === "number" ? { after } : {}),
+        },
+      ];
     }
     // (including the question fallback Codex supplies), even though new threads expose the synchronous card tool.
     if (params.item.type === "agentMessage" && params.item.delivery === "async") {

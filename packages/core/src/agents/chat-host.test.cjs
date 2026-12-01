@@ -954,7 +954,7 @@ test("Compact now is refused on unsupported and archived chats", async (t) => {
   const sessionId = await chatWithReply(host, session, saved);
   const { compactionMessage } = require("@milagre/shared/compaction");
   for (const [patch, error] of [
-    [{ provider: "codex" }, /can.t be compacted from here/],
+    [{ provider: "kiro" }, /can.t be compacted from here/],
     [{ provider: "antigravity" }, /can.t be compacted from here/],
     [{ provider: "claude", archived: true }, /Unarchive/],
   ]) {
