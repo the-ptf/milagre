@@ -457,7 +457,7 @@ test("a message sent with a new mode mid-turn starts a Codex turn with that mode
   assert.deepEqual(events.filter(isTerminal), [{ type: "turn-completed" }]);
 });
 
-const PUSH_DENIED = "Babysit level Fix, don't push doesn't allow pushing to GitHub. Change it in Settings › Experimental › Babysit PRs.";
+const PUSH_DENIED = "Babysit level Fix, don't push doesn't allow pushing to GitHub. Change it in Settings › Worktrees › Babysit PRs.";
 
 test("guarded turn denies push and allows ls in full mode", async (t) => {
   const { session, events } = codex(t, { scenario: "guarded" });

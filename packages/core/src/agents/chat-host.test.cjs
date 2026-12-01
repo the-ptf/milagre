@@ -1650,6 +1650,26 @@ for (const provider of ["claude", "codex", "pi", "antigravity", "kiro", "grok"])
   });
 }
 
+test("once a person answers in a Babysit Run, the turn is theirs: its guard is gone and their message steers in", async (t) => {
+  const { host, manager, session } = harness();
+  t.after(() => manager.closeAll());
+  const run = await host.send(message(ALPHA, "PR #4 changed", { context: babysitContext }));
+  await run.started;
+  const { sessionId } = run;
+  const chatId = `${ALPHA}#${sessionId}`;
+  await host.receive(chatId, { type: "session-started", nativeId: "native-1" });
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  assert.deepEqual(host.activeTurn(chatId).guard, { level: 1, resolveThreads: false });
+
+  host.liftBabysitGuard(chatId);
+  assert.equal(host.activeTurn(chatId).guard, undefined);
+  const user = await host.send(message(ALPHA, "Merge it", { sessionId }));
+  assert.equal(user.queued, undefined);
+  await waitUntil(() => session(ALPHA).turns.length === 2);
+  assert.equal(session(ALPHA).turns[1].prompt, "Merge it");
+  assert.equal(session(ALPHA).turns[1].guard, undefined);
+});
+
 test("a user message sent while Babysit starts waits for its report", async (t) => {
   const preparing = Promise.withResolvers();
   const release = Promise.withResolvers();

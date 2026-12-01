@@ -897,6 +897,34 @@ test("chat:reload stops a running turn and puts its line after the reply so far"
   );
 });
 
+test("a person's answer lifts a babysit Run's guard before the agent reads it; dismissing keeps it", async (t) => {
+  const { project, make } = await fixture(t);
+  const agents = reloadAgents();
+  const runtime = make({ titleModels: {}, agentCli: async () => ({ command: "/fake" }), createSession: agents.createSession });
+  const opened = await runtime.openProject(project);
+  const chat = Object.values(opened.state.sessions)[0];
+  const chatId = `${project}#${chat.id}`;
+  agents.running();
+  await runtime.invoke("chat:send", [{ projectPath: project, sessionId: chat.id, body: "PR #4 is green", provider: "claude", model: "claude-opus-5-5" }]);
+  for (let i = 0; i < 200 && !agents.sessions[0]?.turnActive; i++) await new Promise((r) => setTimeout(r, 10));
+  const session = agents.sessions[0];
+  const guards = [];
+  session.answerQuestion = () => {
+    guards.push(session.guard);
+    return true;
+  };
+  const question = (requestId) =>
+    session.options.emit({ type: "question-request", requestId, questions: [{ id: "0", question: "Merge PR #4?", options: [{ label: "Merge" }] }] });
+
+  session.guard = { level: 3, resolveThreads: false };
+  question("q1");
+  assert.equal(await runtime.invoke("agent:answer-question", [{ chatId, requestId: "q1", answers: null }]), true);
+  question("q2");
+  assert.equal(await runtime.invoke("agent:answer-question", [{ chatId, requestId: "q2", answers: { 0: ["Merge"] }, summary: "Merge" }]), true);
+  assert.deepEqual(guards, [{ level: 3, resolveThreads: false }, null]);
+  assert.equal(session.guard, null);
+});
+
 test("answers reach the agent before their message is saved, and its next reply still lands below them", async (t) => {
   const { project, events, make } = await fixture(t);
   const agents = reloadAgents();

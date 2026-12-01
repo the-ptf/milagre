@@ -1484,10 +1484,10 @@ test("Report only denies push and reply in Full, and the next user turn allows b
     hookSpecificOutput: {
       hookEventName: "PreToolUse",
       permissionDecision: "deny",
-      permissionDecisionReason: "Babysit level Report only doesn't allow pushing to GitHub. Change it in Settings › Experimental › Babysit PRs.",
+      permissionDecisionReason: "Babysit level Report only doesn't allow pushing to GitHub. Change it in Settings › Worktrees › Babysit PRs.",
     },
   });
-  assert.equal((await bash("gh pr merge 4", "t2")).hookSpecificOutput.permissionDecisionReason, "Babysitting never merges.");
+  assert.match((await bash("gh pr merge 4", "t2")).hookSpecificOutput.permissionDecisionReason, /^A babysit Run never merges on its own\./);
   assert.deepEqual(await bash("npm test", "t3"), {});
   // A message steered into the Run keeps its guard.
   await session.startTurn({ ...TURN, prompt: "also run lint", permissionMode: "full" });
@@ -1509,7 +1509,7 @@ test("a guarded command that reaches canUseTool is denied there too", async (t) 
   const result = await calls.options.canUseTool("Bash", { command: "git push" }, { requestId: "r1", toolUseID: "u1" });
   assert.deepEqual(result, {
     behavior: "deny",
-    message: "Babysit level Report only doesn't allow pushing to GitHub. Change it in Settings › Experimental › Babysit PRs.",
+    message: "Babysit level Report only doesn't allow pushing to GitHub. Change it in Settings › Worktrees › Babysit PRs.",
   });
   assert.equal(
     events.some((event) => event.type === "permission-request"),

@@ -337,7 +337,7 @@ test("Full answers permission requests without a card", async (t) => {
 });
 
 test("guarded turn denies push", async (t) => {
-  const reason = "Babysit level Fix, don't push doesn't allow pushing to GitHub. Change it in Settings › Experimental › Babysit PRs.";
+  const reason = "Babysit level Fix, don't push doesn't allow pushing to GitHub. Change it in Settings › Worktrees › Babysit PRs.";
   // In Ask the rest still waits for the user.
   const ask = antigravity(t, { scenario: "guarded" });
   await ask.session.startTurn({ ...TURN, permissionMode: "ask", guard: { level: 2, resolveThreads: false } });

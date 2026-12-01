@@ -1,7 +1,8 @@
 const path = require("node:path");
 const { BABYSIT_LEVELS } = require("@milagre/shared/babysit");
 
-const NEVER_MERGES = "Babysitting never merges.";
+const NEVER_MERGES =
+  "A babysit Run never merges on its own. If the PR is ready, ask the user whether to merge with your question tool: once they answer, this turn can merge.";
 const NEVER_CLOSES = "Babysitting never closes or reopens the PR.";
 const UNREADABLE_GRAPHQL = "Babysitting can't check a GraphQL request read from a file, so it's blocked.";
 const UNREADABLE_BODY = "Babysitting can't check a request body read from a file, so it's blocked.";
@@ -390,7 +391,7 @@ function babysitDenial(command, guard) {
   const refused = ORDER.find((action) => actions.has(action) && !ACTIONS[action].allowed(guard));
   if (!refused) return null;
   const title = (BABYSIT_LEVELS.find((entry) => entry.level === guard.level) ?? BABYSIT_LEVELS[0]).title;
-  return `Babysit level ${title} doesn't allow ${ACTIONS[refused].text}. Change it in Settings › Experimental › Babysit PRs.`;
+  return `Babysit level ${title} doesn't allow ${ACTIONS[refused].text}. Change it in Settings › Worktrees › Babysit PRs.`;
 }
 
 module.exports = { babysitDenial, commandsOf };
