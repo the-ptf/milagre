@@ -1,4 +1,11 @@
-import type { OrchestratorMemoryNote, OrchestratorMessage, OrchestratorSettings, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
+import type {
+  OrchestratorSendOptions,
+  OrchestratorMemoryNote,
+  OrchestratorMessage,
+  OrchestratorSettings,
+  OrchestratorSnapshot,
+  OrchestratorTask,
+} from "@milagre/shared/orchestrator";
 import type { LiveOptions, LiveSignal } from "./live.ts";
 
 export type OrchestratorState = {
@@ -43,13 +50,7 @@ const confirmedSnapshot = (value: OrchestratorSnapshot): OrchestratorSnapshot =>
 });
 
 type ReplyTarget = { id: string; text: string };
-export type SendOptions = {
-  permissionMode?: "ask" | "auto" | "full";
-  images?: { id: string; name: string; dataUrl: string }[];
-  replyTo?: ReplyTarget;
-  /** The voice call it was said in. */
-  call?: string;
-};
+export type SendOptions = Omit<OrchestratorSendOptions, "replyTo"> & { replyTo?: ReplyTarget };
 
 function outgoing(id: number, text: string, images: number, replyTo: ReplyTarget | null, call: string | null = null): OrchestratorMessage {
   return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null, replyTo, call };

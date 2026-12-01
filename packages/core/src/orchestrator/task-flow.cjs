@@ -183,9 +183,9 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       );
       const history = store.read().messages.filter((message) => message.id !== messageId);
       const said = store.read().messages.find((message) => message.id === messageId);
-      const drafting = said?.call && messageId ? draftReply(messageId) : null;
-      const route = await routeTask({
-        prompt: replyPrompt(said?.replyTo, task.request ?? task.prompt),
+      const drafting = !task.analysis && said?.call && messageId ? draftReply(messageId) : null;
+      const routed = await routeTask({
+        prompt: replyPrompt(said?.replyTo, task.analysis ? task.prompt : (task.request ?? task.prompt)),
         spoken: said?.call ? config.callLanguage : null,
         onReply: drafting,
         projects,
@@ -200,6 +200,17 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         name: config.name,
         services,
       });
+      const route = task.analysis
+        ? {
+            ...routed,
+            intent: "task",
+            role: "research",
+            title: task.title,
+            brief: null,
+            question: null,
+            reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
+          }
+        : routed;
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects })) return null;
       settle(messageId);
       const brief = route.brief;

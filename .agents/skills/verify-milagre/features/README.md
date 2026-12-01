@@ -41,6 +41,7 @@ Each feature file starts with an H1 and one paragraph on the user-visible behavi
 - [Command palette](./command-palette.md): search Chats and open one.
 - [Terminal panel](./terminal.md): open a Terminal in the Chat's Worktree and run a command.
 - [Changes panel](./changes-panel.md): uncommitted files and their diff.
+- [Orchestrator analysis](./orchestrator-analysis.md): choose a provider and model in one request and confirm the real task Chat.
 - [Settings](./settings.md): Appearance mode, settings search, close.
 - [First launch onboarding](./onboarding.md): Dawn intro, agent check, Project step, first Chat.
 - [Phone pairing and shared Chats](./phone.md): pair the phone app with the run's host, open a Chat, send from the phone.

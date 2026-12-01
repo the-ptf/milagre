@@ -1,0 +1,35 @@
+const { taskPermissionMode } = require("@milagre/shared/orchestrator");
+const { parseAnalysis, resolveAnalysis } = require("./analysis.cjs");
+const { checkedImages, keepMessageImages } = require("./images.cjs");
+
+function createTaskSend({ store, settings, ports, addTask, now, learning, flow }) {
+  const { say, routeAndStart } = flow;
+  return async function send(prompt, options = {}) {
+    const images = checkedImages(options?.images);
+    if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
+    if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
+    const words = prompt.trim() || "Look at the attached images.";
+    const requested = parseAnalysis(words, options?.analysis);
+    const analysis = requested ? await resolveAnalysis(requested.selection, ports.models) : null;
+    const quoted = typeof options?.replyTo === "string" ? store.read().messages.find((message) => message.id === options.replyTo) : null;
+    const replyTo = quoted ? { id: quoted.id, text: quoted.text.slice(0, 200) } : null;
+    const target = quoted?.taskId ? store.task(quoted.taskId) : null;
+    if (!analysis && target && !images.length && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
+      return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
+    const taskId = addTask(
+      requested?.prompt ?? words,
+      taskPermissionMode(settings().permissionMode, options?.permissionMode),
+      images,
+      analysis ? "reply" : settings().outcome,
+      words,
+      analysis,
+    );
+    const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
+    const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo, call });
+    if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
+    void learning.after(routeAndStart(taskId, message?.id ?? null), message);
+    return store.task(taskId);
+  };
+}
+
+module.exports = { createTaskSend };
