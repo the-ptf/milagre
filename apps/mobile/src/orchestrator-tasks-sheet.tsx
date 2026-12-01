@@ -87,7 +87,14 @@ function Row({ item, projects, now, onPress }: { item: BoardItem; projects: Proj
           </Text>
           {task.computer ? (
             <View
-              style={{ flexDirection: "row", alignItems: "center", gap: space.xxs, paddingHorizontal: space.xs, borderRadius: radius.chip, backgroundColor: colors.field }}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: space.xxs,
+                paddingHorizontal: space.xs,
+                borderRadius: radius.chip,
+                backgroundColor: colors.field,
+              }}
             >
               <Icon icon={LaptopIcon} tone="ink2" size={11} />
               <Text numberOfLines={1} style={{ color: colors.ink2, fontSize: type.caption2, lineHeight: lineHeight.caption2 }}>
@@ -136,9 +143,7 @@ export function TasksOverview({
         return (
           <View key={column}>
             <SectionHeader title={title} count={rows.length} open={open} onToggle={() => sections.toggle(column)} />
-            {open
-              ? shown.map((item) => <Row key={item.task.id} item={item} projects={projects} now={now} onPress={() => onOpen(item)} />)
-              : null}
+            {open ? shown.map((item) => <Row key={item.task.id} item={item} projects={projects} now={now} onPress={() => onOpen(item)} />) : null}
             {open && shown.length < rows.length ? (
               <Pressable
                 accessibilityRole="button"

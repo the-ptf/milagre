@@ -78,11 +78,7 @@ export function TaskListSections({
             <span className="font-normal tabular-nums">{list.length}</span>
           </button>
         </h3>
-        <div
-          id={bodyId}
-          inert={!open}
-          className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
-        >
+        <div id={bodyId} inert={!open} className={`grid transition-[grid-template-rows] duration-200 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
           <div className="min-h-0 overflow-hidden">
             {shown.map((card) => (
               <TaskRow
