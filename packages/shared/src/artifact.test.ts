@@ -29,6 +29,9 @@ import {
   designFeedbackText,
   newCommentId,
   parseDesignFeedback,
+  commentReplyMessage,
+  parseCommentReply,
+  REPLIED_STEP,
   resolutionNotes,
   type DesignLibraryEntry,
 } from "./artifact.ts";
@@ -256,18 +259,19 @@ test("a page comment names the text near it, and reads back with it", () => {
   assert.equal(nearText("x".repeat(70) + " tail of a long heading"), `${"x".repeat(70)} tail of\u2026`);
 });
 
-test("sent comments are numbered within the message that carried them", () => {
+test("sent comments are numbered in the order they were sent, on each design, without deleted ones", () => {
   const numbers = sentNumbers([
-    { id: "a", createdAt: 1 },
-    { id: "b", createdAt: 1 },
-    { id: "c", createdAt: 2 },
+    { id: "a", design: { id: "home" } },
+    { id: "b", design: { id: "home" }, deletedAt: 3 },
+    { id: "c", design: { id: "page" } },
+    { id: "d", design: { id: "home" } },
   ]);
   assert.deepEqual(
     [...numbers],
     [
       ["a", 1],
-      ["b", 2],
       ["c", 1],
+      ["d", 2],
     ],
   );
 });
@@ -293,6 +297,24 @@ test("a download resolves only this page's attachment and treats the suggested n
   }
 });
 
+test("the phone's shell passes a highlight's text on from the page to the app", () => {
+  const frame = { contentWindow: {} };
+  const posted: string[] = [];
+  let listener: ((event: { source: unknown; data: unknown }) => void) | undefined;
+  const window = {
+    ReactNativeWebView: { postMessage: (data: string) => posted.push(data) },
+    addEventListener: (_type: string, handler: typeof listener) => (listener = handler),
+  };
+  new Function("window", "document", "addEventListener", "navigator", ARTIFACT_SHELL_SCRIPT)(window, { querySelector: () => frame }, window.addEventListener, {
+    userActivation: { isActive: false },
+  });
+  listener?.({
+    source: frame.contentWindow,
+    data: { milagre: ARTIFACT_PAGE, t: "press", x: 0.1, y: 0.2, sx: 4, sy: 8, a: "p:1@0,0", near: "x", q: "plan picker" },
+  });
+  assert.equal(JSON.parse(posted[0]!).q, "plan picker");
+});
+
 test("only the page helper's own messages, by shape, reach the viewer", () => {
   assert.deepEqual(readPageMessage({ t: "press", x: 1.4, y: 0.5, a: "p:1@0,0", near: 'a "b"', sx: 10, sy: 20 }), {
     t: "press",
@@ -305,6 +327,10 @@ test("only the page helper's own messages, by shape, reach the viewer", () => {
   });
   assert.deepEqual(readPageMessage({ t: "anchor", k: "k1", sx: 1, sy: 2 }), { t: "anchor", k: "k1", sx: 1, sy: 2, shown: true });
   assert.deepEqual(readPageMessage({ t: "zoom", dy: -3, cx: 1, cy: 2 }), { t: "zoom", dy: -3, cx: 1, cy: 2 });
+  assert.equal(readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 })?.t, "press");
+  assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 }) as { q?: string }).q?.length, 400);
+  assert.deepEqual(readPageMessage({ t: "select", q: "", a: "p:1@0,0", near: "x" }), { t: "select", q: "", x: 0, y: 0, a: "", near: "", sx: 0, sy: 0, sb: 0 });
+  assert.deepEqual(readPageMessage({ t: "anchors", list: [{ k: "a", sy: 4 }, { k: 3, sy: 1 }, null] }), { t: "anchors", list: [{ k: "a", sy: 4 }] });
   for (const bad of [
     null,
     "milagre:artifact-escape",
@@ -329,6 +355,45 @@ test("the phone's designs canvas runs only its own script; layer designs run non
   // Group names go in as text, never markup.
   assert.doesNotMatch(DESIGNS_CANVAS_SCRIPT, /\.innerHTML=(?!DRAW)/);
   assert.match(designsCanvasShell("red;}body{x:y"), /background:#f2f2f2/, "only a plain color reaches the style");
+});
+
+test("a marked area and highlighted text ride with the comment and read back", () => {
+  const home = { id: "home", version: 2, title: "Home" };
+  const page = { id: "explainer", title: "How it works", version: 3, format: "html" as const };
+  const message = designFeedbackMessage({
+    comments: [
+      { design: home, id: "0a1b2c3d", x: 0.5, y: 0.25, w: 0.304, h: 0.1, nodeId: "reps", text: "Step by 1" },
+      { design: page, id: "1a2b3c4d", x: 0.4, y: 0.6, quote: 'People who "log" early\n  come back', near: "What moved", text: "Is this causal?" },
+    ],
+  });
+  assert.match(message, /On the design "Home" \(home, version 2\), 50% across and 25% down, 30% wide and 10% tall, layer "reps": Step by 1/);
+  assert.match(
+    message,
+    /On the artifact "How it works" \(explainer\), 40% across and 60% down, on the text "People who log early come back", near "What moved": Is this causal\?/,
+  );
+  assert.deepEqual(
+    parseDesignFeedback(message)?.comments.map(({ w, h, quote }) => ({ w, h, quote })),
+    [
+      { w: 0.3, h: 0.1, quote: undefined },
+      { w: undefined, h: undefined, quote: "People who log early come back" },
+    ],
+  );
+});
+
+test("a reply on a comment names it and what it said, and reads back; other messages don't", () => {
+  const home = { id: "home", version: 2, title: "Home" };
+  const message = commentReplyMessage({ id: "0a1b2c3d", design: home, text: 'Make the "Log" button bigger' }, "  And darker, please.\nThanks ");
+  assert.match(
+    message,
+    /^A reply on comment 0a1b2c3d on the design "Home" \(home, version 2\), which said "Make the Log button bigger": And darker, please\.\nThanks\n\n/,
+  );
+  assert.match(message, /artifact_reply_comment/);
+  assert.deepEqual(parseCommentReply(message), { id: "0a1b2c3d", design: home, said: "Make the Log button bigger", text: "And darker, please.\nThanks" });
+  const page = { id: "explainer", title: "How it works", version: 3, format: "html" as const };
+  assert.deepEqual(parseCommentReply(commentReplyMessage({ id: "1a2b3c4d", design: page, text: "Why?" }, "Still unclear"))?.design, { ...page, version: 1 });
+  assert.equal(parseCommentReply("A reply on comment 0a1b2c3d on the design: hi"), null);
+  assert.equal(parseDesignFeedback(message), null);
+  assert.equal(designActivity([{ title: REPLIED_STEP, status: "done" }], [message]), 2);
 });
 
 test("resolutions are read again only when a comment resolves or feedback is sent", () => {

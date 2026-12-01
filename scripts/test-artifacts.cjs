@@ -266,11 +266,25 @@ window.milagre = {
       return { id };
     },
     addComments: async ({ comments }) => {
-      const added = comments.map((comment) => ({ ...comment, createdAt: 1 }));
+      const added = comments.map((comment) => ({ ...comment, createdAt: Date.now() - 120_000 }));
       window.kept = [...(window.kept ?? []), ...added];
       return added;
     },
     comments: async () => window.kept ?? [],
+    replyComment: async ({ id, text }) => {
+      window.kept = window.kept.map((comment) => (comment.id === id ? { ...comment, resolved: undefined, replies: [...(comment.replies ?? []), { from: "user", text, at: 3 }] } : comment));
+      return window.kept.find((comment) => comment.id === id);
+    },
+    updateComment: async ({ id, text, resolved }) => {
+      window.kept = window.kept.map((comment) =>
+        comment.id !== id ? comment : { ...comment, ...(text ? { text } : {}), resolved: resolved === undefined ? comment.resolved : resolved ? { note: "", at: 4, by: "user" } : undefined },
+      );
+      return window.kept.find((comment) => comment.id === id);
+    },
+    deleteComment: async ({ id }) => {
+      window.kept = window.kept.map((comment) => (comment.id === id ? { ...comment, text: "", replies: undefined, deletedAt: 5 } : comment));
+      return { id };
+    },
     // Like the host's Project library: its own copy of a design, on a named page, with who saved each version.
     library: async ({ chatId }) => {
       window.libraryCalls.push(["list", chatId]);
@@ -346,7 +360,7 @@ function Fixture() {
   window.appendFeedback = (feedback) => setSaid((current) => [...current, { text: designFeedbackMessage(feedback) }]);
   const [resolvedReply, setResolvedReply] = useState(false);
   // The agent resolves the comment, then replies: the Chat moving on is what reads the comments again.
-  window.agentResolves = (note) => { window.kept = window.kept.map((comment) => ({ ...comment, resolved: { note, at: 2 } })); setResolvedReply(true); };
+  window.agentResolves = (note) => { window.kept = window.kept.map((comment) => ({ ...comment, resolved: { note, at: 2 }, replies: [...(comment.replies ?? []), { from: "agent", text: note, at: 2 }] })); setResolvedReply(true); };
   const onSendDesignMessage = async (text, images = []) => { window.sent.push(text); window.sentImages = [...(window.sentImages ?? []), images]; setSaid((current) => [...current, { text, images }]); return true; };
   const messages = [
     { id: 1, session_id: 1, context: null, role: "user", body: "design a login screen" },
@@ -1002,14 +1016,15 @@ async function browserChecks() {
     await waitFor(`/v2 of 3/.test(${frame("login")}.textContent)`);
     await screenshot("earlier-version");
 
-    // Choosing marks the design but sends nothing until Send.
+    // Choosing a design tells the agent at once.
     await evaluate(`${frame("home")}.querySelector("[aria-label='Choose Home, version 1']").click()`);
-    await waitFor(`!!${frame("home")}.querySelector("[data-slot=artifact-choice-pending]")`);
-    assert.deepEqual(await evaluate("window.sent"), [], "choosing alone sends nothing");
-    assert.match(await evaluate(`${dock}.querySelector("[data-slot=artifact-send]").textContent`), /Send\s*1/);
+    await waitFor("window.sent.length === 1");
+    assert.match(await evaluate("window.sent[0]"), /^I chose the design "Home" \(home, version 1\)\. Continue from this one\.$/);
+    await waitFor(`!!${frame("home")}.querySelector("[data-slot=artifact-chosen], [aria-label=Chosen]")`);
+    assert.equal(await evaluate(`!!${dock}.querySelector("[data-slot=artifact-send]")`), false, "no Send button waits in the header");
 
     // In comment mode a click on a design drops a numbered pin with its bubble open, Figma-like; the comment is written
-    // there, and Enter keeps it for Send.
+    // in its reply row, and Enter sends it.
     // C turns comment mode on and off, as the button does, but not while typing.
     const commentButton = `${dock}.querySelector("[aria-label='Comment on a design'], [aria-label='Stop commenting']")`;
     const pressC = () => {
@@ -1060,12 +1075,12 @@ async function browserChecks() {
       `the pin's point is on the click: ${JSON.stringify(bubble)}`,
     );
     assert.ok(
-      Math.abs(bubble.bubble[0] - point.x) < 1.5 && Math.abs(bubble.bubble[1] - point.y) < 1.5 && bubble.bubble[2] === 256,
+      Math.abs(bubble.bubble[0] - point.x) < 1.5 && Math.abs(bubble.bubble[1] - point.y) < 1.5 && bubble.bubble[2] === 288,
       "the bubble opens from the pin's point",
     );
     // The pin became the bubble: its surface grows to the bubble's size, its number hidden meanwhile.
     await waitFor(
-      `(() => { const s = ${frame("login")}.querySelector("[data-slot=artifact-comment-surface]").getBoundingClientRect(); return Math.round(s.width) === 256; })()`,
+      `(() => { const s = ${frame("login")}.querySelector("[data-slot=artifact-comment-surface]").getBoundingClientRect(); return Math.round(s.width) === 288; })()`,
     );
     assert.equal(await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-pin]").inert`), true, "the pin's number steps aside for the bubble");
     await evaluate(`(() => {
@@ -1112,47 +1127,31 @@ async function browserChecks() {
     await waitFor(`${frame("login")}.querySelectorAll("[data-slot=artifact-comment-images] img").length === 1`);
     assert.equal(await evaluate(`${commentBox}.value`), "Make the button bigger", "the image doesn't land in the text");
     await screenshot("comment-image");
+    assert.equal(await evaluate("(window.kept ?? []).length"), 0, "nothing is recorded before it is sent");
     await evaluate(`${commentBox}.focus()`);
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
-    await waitFor(`!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]") && !!${dock}`);
-    assert.match(await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-pin]").getAttribute("aria-label")`), /Comment 1: Make the button bigger/);
-    assert.match(await evaluate(`${dock}.querySelector("[data-slot=artifact-send]").textContent`), /Send\s*2/);
-    await screenshot("pending-feedback");
-
-    // Closing the Designs keeps what waits for Send: they open again with the pin, on the version it was left on, and
-    // the choice.
-    await evaluate(`${dock}.querySelector("[aria-label='Close the Artifact panel']").click()`);
-    await waitFor(`!${dock}`);
-    await evaluate(`${thumb("home")}.click()`);
-    await waitFor(`!!${frame("login")}?.querySelector("[data-slot=artifact-pin]") && !!${frame("home")}?.querySelector("[data-slot=artifact-choice-pending]")`);
-    assert.match(await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-pin]").getAttribute("aria-label")`), /Comment 1: Make the button bigger/);
-    assert.match(await evaluate(`${frame("login")}.textContent`), /v2 of 3/, "the pin's version shows again");
-    assert.match(await evaluate(`${dock}.querySelector("[data-slot=artifact-send]").textContent`), /Send\s*2/);
-    await screenshot("pending-kept-after-close");
-
-    // Send carries the choice and the comments in one message.
-    assert.equal(await evaluate("(window.kept ?? []).length"), 0, "nothing is recorded before it is sent");
-    await evaluate(`${dock}.querySelector("[data-slot=artifact-send]").click()`);
-    await waitFor("window.sent.length === 1");
+    await waitFor("window.sent.length === 2");
     // The comment goes with the id the app named it by, and is recorded under it once the message went.
-    const commentId = /\(comment ([a-f0-9]{8})\)/.exec(await evaluate("window.sent[0]"))?.[1];
+    const commentId = /\(comment ([a-f0-9]{8})\)/.exec(await evaluate("window.sent[1]"))?.[1];
     await waitFor(`window.kept?.[0]?.id === "${commentId}"`);
     assert.match(
-      await evaluate("window.sent[0]"),
-      /^I chose the design "Home" \(home, version 1\)\. Continue from this one\.\n\nA comment on the designs:\n\n1\. \(comment [a-f0-9]{8}\) On the design "Login screen, warmer" \(login, version 2\), 50% across and 2\d% down(?:, layer "[^"]+")?: Make the button bigger \[Image #1\]\n\n.*artifact_resolve_comment/s,
+      await evaluate("window.sent[1]"),
+      /^A comment on the designs:\n\n1\. \(comment [a-f0-9]{8}\) On the design "Login screen, warmer" \(login, version 2\), 50% across and 2\d% down(?:, layer "[^"]+")?: Make the button bigger \[Image #1\]\n\n.*artifact_resolve_comment/s,
     );
-    assert.equal(await evaluate("window.sentImages[0].length"), 1, "the comment's image goes with the message");
-    assert.match(await evaluate("window.sent[0]"), /Read the latest design with design_read, then revise its layers with design_apply and expectedVersion/);
-    assert.doesNotMatch(await evaluate("window.sent[0]"), /artifact_show|artifact_read/);
-    await waitFor(`!!${frame("home")}.querySelector("[data-slot=artifact-chosen]") && !${dock}.querySelector("[data-slot=artifact-send]")`);
-    assert.equal(await evaluate(`${dock}.querySelectorAll("[data-slot=artifact-pin]").length`), 0, "nothing is left waiting to send");
+    assert.equal(await evaluate("window.sentImages[1].length"), 1, "the comment's image goes with the message");
+    assert.match(await evaluate("window.sent[1]"), /Read the latest design with design_read, then revise its layers with design_apply and expectedVersion/);
+    assert.doesNotMatch(await evaluate("window.sent[1]"), /artifact_show|artifact_read/);
+    await waitFor(
+      `!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]") && ${dock}.querySelectorAll("[data-slot=artifact-pin]").length === 0`,
+    );
     // A sent comment stays where it was left, to read back.
     await waitFor(`${frame("login")}.querySelectorAll("[data-slot=artifact-sent-pin]").length === 1`);
-    // In the chat the feedback is a card, not the text the agent reads: the choice, and the comment beside its spot.
-    const card = 'document.querySelector("[data-slot=design-feedback]")';
+    // In the chat the feedback is a card, not the text the agent reads: the choice, and then the comment beside its spot.
+    const feedbackCards = '[...document.querySelectorAll("[data-slot=design-feedback]")]';
+    const card = `${feedbackCards}.at(-1)`;
     await waitFor(`!!${card}?.querySelector("[data-slot=design-feedback-comment] iframe")`);
     await waitFor(`${card}.querySelectorAll("[data-slot=design-feedback-images] img").length === 1`);
-    assert.match(await evaluate(`${card}.querySelector("[data-slot=design-feedback-choice]").textContent`), /Chose Home/);
+    assert.match(await evaluate(`${feedbackCards}.at(-2).querySelector("[data-slot=design-feedback-choice]").textContent`), /Chose Home/);
     assert.match(
       await evaluate(`${card}.querySelector("[data-slot=design-feedback-comment]").textContent`),
       /Make the button bigger.*Login screen, warmer · v2/,
@@ -1164,19 +1163,37 @@ async function browserChecks() {
     );
     await evaluate(`${card}.scrollIntoView()`);
     await screenshot("feedback-card");
-    // The card's comment opens the canvas on it, its bubble open; the choice is only a record.
-    assert.equal(await evaluate(`${card}.querySelector("[data-slot=design-feedback-choice]").matches("button, a, [role=button]")`), false);
+    // The card's comment opens the canvas on it: only its text, its actions, and a reply row.
     await evaluate(`${dock}.querySelector("[aria-label='Close the Artifact panel']").click()`);
     await waitFor(`!${dock}`);
     await evaluate(`${card}.querySelector("[data-slot=design-feedback-comment]").click()`);
-    await waitFor(`!!${dock} && /Make the button bigger/.test(${frame("login")}?.querySelector("[data-slot=artifact-comment-bubble]")?.textContent ?? "")`);
-    assert.match(await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]").textContent`), /Sent to the agent/);
-    assert.equal(await evaluate(`!!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble] textarea")`), false, "a sent comment can't change");
+    const openBubble = `${frame("login")}?.querySelector("[data-slot=artifact-comment-bubble]")`;
+    await waitFor(`!!${dock} && /Make the button bigger/.test(${openBubble}?.textContent ?? "")`);
+    assert.doesNotMatch(await evaluate(`${openBubble}.textContent`), /Sent to the agent/, "no status line, only the comment");
+    assert.equal(await evaluate(`${openBubble}.querySelector("[data-slot=artifact-comment-reply] textarea").placeholder`), "Reply");
+    assert.equal(await evaluate(`${openBubble}.querySelector("[data-slot=artifact-comment-send]").disabled`), true, "Send waits for a reply");
     await screenshot("sent-comment");
+    // A reply goes to the agent at once, names the comment, and joins its thread.
+    await evaluate(`(() => {
+      const box = ${openBubble}.querySelector("[data-slot=artifact-comment-reply] textarea");
+      box.focus();
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "And a bit warmer");
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    await waitFor("window.sent.length === 3");
+    assert.match(
+      await evaluate("window.sent[2]"),
+      new RegExp(
+        `^A reply on comment ${commentId} on the design "Login screen, warmer" \\(login, version 2\\), which said "Make the button bigger": And a bit warmer`,
+      ),
+    );
+    await waitFor(`/And a bit warmer/.test(${openBubble}.querySelector("[data-slot=artifact-comment-replies]")?.textContent ?? "")`);
+    await waitFor('/And a bit warmer/.test(document.querySelector("[data-slot=comment-reply]")?.textContent ?? "")');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     await waitFor(`!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]") && !!${dock}`);
 
-    // Resolution clears the canvas; history still shows the note and can reveal just that comment.
+    // Resolution clears the canvas; history still shows the note, as the agent's reply under the comment.
     await evaluate('window.agentResolves("Sign in button is 48px tall now")');
     await waitFor(`!${frame("login")}.querySelector("[data-slot=artifact-sent-pin]")`);
     assert.match(await evaluate(`${card}.querySelector("[data-slot=design-feedback-resolved]").textContent`), /Sign in button is 48px tall now/);
@@ -1219,87 +1236,50 @@ async function browserChecks() {
       fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, "comment-mid-morph.png"), (await window.webContents.capturePage()).toPNG());
       await evaluate(`document.getElementById("slow-morph").remove()`);
     }
-    await waitFor(`/48px tall/.test(${frame("login")}.querySelector("[data-slot=artifact-comment-resolved]")?.textContent ?? "")`);
+    await waitFor(`/48px tall/.test(${openBubble}?.querySelector("[data-slot=artifact-comment-replies] [data-from=agent]")?.textContent ?? "")`);
     await screenshot("resolved-comment");
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
-    await waitFor(`!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]") && !!${dock}`);
-    assert.equal(
-      await evaluate(`${frame("login")}.querySelectorAll("[data-slot=artifact-sent-pin]").length`),
-      0,
-      "closing history hides the resolved pin again",
+    // The user reopens it from its check, then deletes the thread from its menu.
+    await evaluate(`${openBubble}.querySelector("[data-slot=artifact-comment-resolve]").click()`);
+    await waitFor("window.kept[0].resolved === undefined");
+    await waitFor(`${openBubble}?.querySelector("[data-slot=artifact-comment-resolve]")?.getAttribute("aria-label") === "Resolve"`);
+    await evaluate(`${openBubble}.querySelector("[aria-label='More']").click()`);
+    await waitFor('!!document.querySelector("[data-slot=artifact-comment-delete]")');
+    await screenshot("comment-menu");
+    await evaluate('document.querySelector("[data-slot=artifact-comment-delete]").click()');
+    await waitFor(
+      `!!window.kept[0].deletedAt && !${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]") && !${frame("login")}.querySelector("[data-slot=artifact-sent-pin]")`,
     );
 
-    // ⌘Enter (Control+Enter off the Mac) in a bubble sends the comment right away, without the Send button. A canvas
-    // filling the workspace steps back beside the chat to show the reply coming.
-    await evaluate(`${dock}.querySelector("[aria-label='Fill the window with the artifact']").click()`);
-    await waitFor(`${dock}.dataset.full === "true"`);
+    // A drag in comment mode marks an area; its comment names it.
     await evaluate(`${dock}.querySelector("[aria-label='Comment on a design']").click()`);
     await waitFor(`!!${frame("login")}.querySelector("[data-slot=artifact-comment-layer]")`);
-    const second = await evaluate(
-      `(() => { const r = ${frame("login")}.querySelector("[data-slot=artifact-comment-layer]").getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + (r.height * 3) / 4) }; })()`,
+    const area = await evaluate(
+      `(() => { const r = ${frame("login")}.querySelector("[data-slot=artifact-comment-layer]").getBoundingClientRect(); return { x: Math.round(r.left + r.width / 4), y: Math.round(r.top + r.height / 2), w: Math.round(r.width / 4), h: Math.round(r.height / 5) }; })()`,
     );
-    window.webContents.sendInputEvent({
-      type: "mouseDown",
-      x: second.x,
-      y: second.y,
-      button: "left",
-      clickCount: 1,
-    });
-    window.webContents.sendInputEvent({
-      type: "mouseUp",
-      x: second.x,
-      y: second.y,
-      button: "left",
-      clickCount: 1,
-    });
-    await waitFor(`!!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble] textarea") && document.activeElement?.tagName === "TEXTAREA"`);
-    await evaluate(`(() => {
-      const box = document.activeElement;
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "Round the corners");
-      box.dispatchEvent(new Event("input", { bubbles: true }));
-    })()`);
-    window.webContents.sendInputEvent({
-      type: "keyDown",
-      keyCode: "Enter",
-      modifiers: [process.platform === "darwin" ? "meta" : "control"],
-    });
-    await waitFor("window.sent.length === 2");
-    assert.match(await evaluate("window.sent[1]"), /Round the corners/);
-    await waitFor(`!${dock}.querySelector("[data-slot=artifact-send]") && ${frame("login")}.querySelectorAll("[data-slot=artifact-sent-pin]").length === 1`);
-    await waitFor(`!${dock}.dataset.full`);
-    await screenshot("sent-with-shortcut");
-    // ⌘Enter anywhere in the Designs sends what waits there, not only from a comment box: keep a comment with Enter
-    // (its box closes and the focus leaves it), then press ⌘Enter on the canvas.
-    await evaluate(`${dock}.querySelector("[aria-label='Comment on a design']")?.click()`);
-    await waitFor(`!!${frame("login")}.querySelector("[data-slot=artifact-comment-layer]")`);
-    const third = await evaluate(
-      `(() => { const r = ${frame("login")}.querySelector("[data-slot=artifact-comment-layer]").getBoundingClientRect(); return { x: Math.round(r.left + r.width / 4), y: Math.round(r.top + r.height / 4) }; })()`,
-    );
-    for (const type of ["mouseDown", "mouseUp"])
+    window.webContents.sendInputEvent({ type: "mouseDown", x: area.x, y: area.y, button: "left", clickCount: 1 });
+    for (let step = 1; step <= 4; step++)
       window.webContents.sendInputEvent({
-        type,
-        x: third.x,
-        y: third.y,
+        type: "mouseMove",
+        x: area.x + (area.w * step) / 4,
+        y: area.y + (area.h * step) / 4,
         button: "left",
-        clickCount: 1,
+        modifiers: ["leftButtonDown"],
       });
-    await waitFor(`document.activeElement?.tagName === "TEXTAREA"`);
+    await waitFor(`!!${frame("login")}.querySelector("[data-slot=artifact-comment-area]")`);
+    window.webContents.sendInputEvent({ type: "mouseUp", x: area.x + area.w, y: area.y + area.h, button: "left", clickCount: 1 });
+    await waitFor(`document.activeElement?.tagName === "TEXTAREA" && !!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]")`);
     await evaluate(`(() => {
       const box = document.activeElement;
-      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "Tighter spacing");
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(box, "Tighter spacing in this block");
       box.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
-    await waitFor(`!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]") && !!${dock}.querySelector("[data-slot=artifact-send]")`);
-    assert.notEqual(await evaluate("document.activeElement?.tagName"), "TEXTAREA");
-    window.webContents.sendInputEvent({
-      type: "keyDown",
-      keyCode: "Enter",
-      modifiers: [process.platform === "darwin" ? "meta" : "control"],
-    });
-    await waitFor("window.sent.length === 3");
-    assert.match(await evaluate("window.sent[2]"), /Tighter spacing/);
-    await waitFor(`!${dock}.querySelector("[data-slot=artifact-send]")`);
+    await screenshot("comment-area");
+    await evaluate(`${frame("login")}.querySelector("[data-slot=artifact-comment-send]").click()`);
+    await waitFor("window.sent.length === 4");
+    assert.match(await evaluate("window.sent[3]"), /25% across and 50% down, 25% wide and 20% tall: Tighter spacing in this block/);
+    await waitFor(
+      `!${frame("login")}.querySelector("[data-slot=artifact-comment-bubble]") && !!${frame("login")}.querySelector("[data-slot=artifact-comment-area]")`,
+    );
 
     // The corner button shows while the Chat has designs, and closes and reopens the canvas.
     const toggle = 'document.querySelector("[data-panel-toggle=artifacts]")';
@@ -1538,16 +1518,17 @@ async function browserChecks() {
       await input.sendCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await waitFor("!!window.savedReport");
     assert.deepEqual(await evaluate("window.savedReport"), { suggestedName: "Monthly report.xlsx", bytes: [80, 75, 0, 255] });
-    // In comment mode a click on the page pins a comment there; its bubble opens in the dock, at the pin.
+    // In comment mode a click on the page pins a comment there; the panel is wide, so it opens in the rail beside the
+    // page, level with the pin.
     await evaluate(`${dock}.querySelector('button[aria-label="Comment on the page"]').click()`);
     await waitFor(`${dock}.querySelector('button[aria-label="Stop commenting"]')?.getAttribute("aria-pressed") === "true"`);
-    // Leave room for the 264px bubble so this checks anchoring rather than its right-edge clamp.
     const heading = await evaluate(
       `(() => { const r = ${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect(); return { x: Math.round(r.left + 40), y: Math.round(r.top + 40) }; })()`,
     );
-    // The page's helper may still be starting: click until the bubble opens.
+    const railBox = `${dock}.querySelector("[data-slot=artifact-rail-card] [data-slot=artifact-comment-reply] textarea")`;
+    // The page's helper may still be starting: click until the card opens.
     // sendInputEvent stops at the page's frame; input through the DevTools protocol is hit-tested into it, as a real click.
-    for (let attempt = 0; attempt < 20 && !(await evaluate(`!!${dock}.querySelector("[data-slot=artifact-comment-bubble] textarea")`)); attempt++) {
+    for (let attempt = 0; attempt < 20 && !(await evaluate(`!!${railBox}`)); attempt++) {
       for (const type of ["mousePressed", "mouseReleased"])
         await input.sendCommand("Input.dispatchMouseEvent", {
           type,
@@ -1558,27 +1539,18 @@ async function browserChecks() {
         });
       await delay(250);
     }
-    await waitFor(`!!${dock}.querySelector("[data-slot=artifact-comment-bubble] textarea")`);
-    const pinAt = await evaluate(
-      `(() => { const r = ${dock}.querySelector("[data-slot=artifact-comment-bubble]").getBoundingClientRect(); return { x: r.left, y: r.top }; })()`,
-    );
-    assert.ok(Math.abs(pinAt.x - heading.x) < 2 && Math.abs(pinAt.y - heading.y) < 2, `the bubble opens at the click: ${JSON.stringify({ pinAt, heading })}`);
+    const railCard = `${dock}.querySelector("[data-slot=artifact-rail-card]")`;
+    await waitFor(`!!${railBox} && Math.abs(${railCard}.getBoundingClientRect().top - ${heading.y - 8}) < 4`).catch(() => {});
+    const cardAt = await evaluate(`${railCard}.getBoundingClientRect().top`);
+    assert.ok(Math.abs(cardAt - (heading.y - 8)) < 4, `the card sits level with the pin: ${JSON.stringify({ cardAt, heading })}`);
     await evaluate(`(() => {
-      const input = ${dock}.querySelector("[data-slot=artifact-comment-bubble] textarea");
+      const input = ${railBox};
       input.focus();
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Explain the next step");
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
     await screenshot("artifact-comment-designs-off");
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
-    await waitFor(
-      `!${dock}.querySelector("[data-slot=artifact-comment-bubble]") && /Send\\s*1/.test(${dock}.querySelector('[data-slot="artifact-send"]')?.textContent ?? "")`,
-    );
-    await screenshot("artifact-pending-designs-off");
-    await evaluate(`${dock}.querySelector('[aria-label="Show the Chat beside the artifact"]').click()`);
-    await waitFor(`${dock}.dataset.full !== "true"`);
-
-    await evaluate(`${dock}.querySelector('[data-slot="artifact-send"]').click()`);
     await waitFor('window.sent.at(-1).includes("Explain the next step")');
     const htmlComment = await evaluate("window.sent.at(-1)");
     assert.match(htmlComment, /On the artifact "Explanation" \(legacy\), \d+% across and \d+% down, near "How this works 1": Explain the next step/);
@@ -1586,6 +1558,38 @@ async function browserChecks() {
     assert.doesNotMatch(htmlComment, /version|design_read|design_apply|I chose/);
     await waitFor('window.kept.at(-1).design.format === "html"');
     assert.match(await evaluate("window.kept.at(-1).anchor"), /^h1:1@/, "the host keeps where on the page it was left");
+    await waitFor(`/Explain the next step/.test(${dock}.querySelector("[data-slot=artifact-rail-card]")?.textContent ?? "")`);
+    await screenshot("artifact-rail-designs-off");
+
+    // Out of comment mode, text selected on the page offers Highlight and Comment; Comment highlights it and opens a
+    // card for it, and the agent reads the highlighted text.
+    await evaluate(`${dock}.querySelector('button[aria-label="Stop commenting"]').click()`);
+    await waitFor(`!!${dock}.querySelector('button[aria-label="Comment on the page"]')`);
+    const words = { from: { x: heading.x - 30, y: heading.y }, to: { x: heading.x + 90, y: heading.y } };
+    const pill = `${dock}.querySelector("[data-slot=artifact-selection-pill]")`;
+    for (let attempt = 0; attempt < 10 && !(await evaluate(`!!${pill}`)); attempt++) {
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...words.from, button: "left", clickCount: 1 });
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", ...words.to, button: "left", buttons: 1 });
+      await input.sendCommand("Input.dispatchMouseEvent", { type: "mouseReleased", ...words.to, button: "left", clickCount: 1 });
+      await delay(250);
+    }
+    await waitFor(`!!${pill}`);
+    await screenshot("artifact-selection-pill");
+    await evaluate(`[...${pill}.querySelectorAll("button")].find((button) => /Comment/.test(button.textContent)).click()`);
+    await waitFor(`!${pill} && document.activeElement?.closest("[data-slot=artifact-rail-card]")`);
+    await evaluate(`(() => {
+      const input = document.activeElement;
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Say what this means");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    await screenshot("artifact-highlight-comment");
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    await waitFor('window.sent.at(-1).includes("Say what this means")');
+    assert.match(await evaluate("window.sent.at(-1)"), /on the text "How this", near "How this works 1": Say what this means/);
+    await waitFor('typeof window.kept.at(-1).quote === "string" && window.kept.at(-1).quote.length > 0');
+    await evaluate(`${dock}.querySelector('[aria-label="Show the Chat beside the artifact"]').click()`);
+    await waitFor(`${dock}.dataset.full !== "true"`);
+
     // An open Share dialog follows the Chat: when the agent saves, it reads the link again.
     await evaluate(`${shareButton}.click()`);
     await waitFor(`${shareStatus}.startsWith("Live")`);
@@ -1640,7 +1644,7 @@ async function browserChecks() {
       await waitFor(`!!${frame("login")}.querySelector("[data-slot=artifact-comment-layer]")`);
     }
     console.log(
-      "PASS: one Artifact button and panel, its title a menu that switches between the canvas and the page in place; live Share links pause, resume, update and stop, per workspace, design and page; a shown design is a card outside the activity with a sandboxed preview at its own screen size that can't make requests; Open docks a canvas of every design at the top right beside the chat (beside the git changes panel, away while the diff replaces the chat, filling the workspace when expanded or narrow), where frames follow revisions and step back through versions, zoom and fit work, wheel over a design pans until the design is clicked, the middle button, the Hand tool and Space drag the canvas from anywhere, choosing and Figma-like pinned comments (with pasted images) wait for Send and reach the agent in one message, and Escape closes it",
+      "PASS: one Artifact button and panel, its title a menu that switches between the canvas and the page in place; live Share links pause, resume, update and stop, per workspace, design and page; a shown design is a card outside the activity with a sandboxed preview at its own screen size that can't make requests; Open docks a canvas of every design at the top right beside the chat (beside the git changes panel, away while the diff replaces the chat, filling the workspace when expanded or narrow), where frames follow revisions and step back through versions, zoom and fit work, wheel over a design pans until the design is clicked, the middle button, the Hand tool and Space drag the canvas from anywhere, choosing reaches the agent at once, and Figma-like pinned comments and areas (with pasted images), replies, highlights on the page, resolving and deleting go from each comment's own reply row and actions, and Escape closes it",
     );
     if (!keepOpen) app.exit(0);
   } catch (error) {

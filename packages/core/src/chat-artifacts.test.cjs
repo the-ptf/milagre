@@ -6,7 +6,8 @@ const os = require("node:os");
 const path = require("node:path");
 const { z } = require("zod");
 const { createExampleDesign } = require("@milagre/shared/design");
-const { createChatArtifacts, artifactToolDefinitions, htmlArtifactToolDefinitions, artifactCommentToolDefinitions } = require("./chat-artifacts.cjs");
+const { createChatArtifacts, artifactToolDefinitions, htmlArtifactToolDefinitions } = require("./chat-artifacts.cjs");
+const { artifactCommentToolDefinitions } = require("./artifact-comments.cjs");
 
 const CHAT = "/repo#3";
 // design_show and design_apply answer with the summary JSON on line 1, then notes and warnings.
@@ -200,6 +201,79 @@ test("the agent resolves the user's comments with a note, and lists the open one
     ["home"],
   );
   await assert.rejects(api.comments({ chatId: "/other#1" }), /existing Chat/);
+});
+
+test("a comment keeps its marked area and highlighted text, and its thread grows with both sides' replies", async (t) => {
+  const { api, tools } = await fixture(t);
+  await tools.design_show.run({ id: "home", title: "Home", document: designDocument() });
+  const design = { id: "home", version: 1, title: "Home" };
+  const [area, quoted, odd] = await api.addComments({
+    chatId: CHAT,
+    comments: [
+      { design, id: "0a1b2c3d", x: 0.8, y: 0.5, w: 0.5, h: 0.2, text: "This block" },
+      { design, id: "1a2b3c4d", x: 0.1, y: 0.1, quote: "  Make room\n  for it ", text: "Shorter" },
+      { design, id: "2a3b4c5d", x: 0.1, y: 0.1, w: 0, h: 2, text: "No area" },
+    ],
+  });
+  assert.deepEqual([area.w, area.h], [0.2, 0.2], "an area stays on the screen: 0.8 + 0.5 is cut to 1");
+  assert.equal(quoted.quote, "Make room for it");
+  assert.deepEqual([odd.w, odd.h], [undefined, undefined]);
+  const tools2 = Object.fromEntries(artifactCommentToolDefinitions(CHAT, api).map((tool) => [tool.name, tool]));
+  await tools2.artifact_reply_comment.run({ id: area.id, text: "Which block?" });
+  await api.replyComment({ chatId: CHAT, id: area.id, text: "The hero" }, { from: "user" });
+  await tools2.artifact_resolve_comment.run({ id: area.id, note: "Tightened the hero" });
+  let [saved] = await api.comments({ chatId: CHAT });
+  assert.deepEqual(
+    saved.replies.map(({ from, text }) => [from, text]),
+    [
+      ["agent", "Which block?"],
+      ["user", "The hero"],
+      ["agent", "Tightened the hero"],
+    ],
+  );
+  assert.equal(saved.resolved.note, "Tightened the hero");
+  await api.replyComment({ chatId: CHAT, id: area.id, text: "Still too tall" }, { from: "user" });
+  [saved] = await api.comments({ chatId: CHAT });
+  assert.equal(saved.resolved, undefined, "the user's reply reopens it");
+  await assert.rejects(api.replyComment({ chatId: CHAT, id: area.id, text: "  " }, { from: "user" }), /needs its text/);
+});
+
+test("the user edits, resolves, reopens and deletes their own comments", async (t) => {
+  const { api, tools } = await fixture(t);
+  await tools.design_show.run({ id: "home", title: "Home", document: designDocument() });
+  const design = { id: "home", version: 1, title: "Home" };
+  await api.addComments({
+    chatId: CHAT,
+    comments: [
+      { design, id: "0a1b2c3d", text: "Bigger" },
+      { design, id: "1a2b3c4d", text: "Darker" },
+    ],
+  });
+  const edited = await api.updateComment({ chatId: CHAT, id: "0a1b2c3d", text: " Much bigger " });
+  assert.equal(edited.text, "Much bigger");
+  assert.ok(edited.editedAt);
+  await assert.rejects(api.updateComment({ chatId: CHAT, id: "0a1b2c3d", text: "" }), /needs its text/);
+  const resolved = await api.updateComment({ chatId: CHAT, id: "0a1b2c3d", resolved: true });
+  assert.deepEqual([resolved.resolved.by, resolved.resolved.note], ["user", ""]);
+  assert.equal((await api.updateComment({ chatId: CHAT, id: "0a1b2c3d", resolved: false })).resolved, undefined);
+  assert.deepEqual(await api.deleteComment({ chatId: CHAT, id: "1a2b3c4d" }), { id: "1a2b3c4d" });
+  const listed = await api.comments({ chatId: CHAT });
+  assert.deepEqual(
+    listed.map((comment) => [comment.id, !!comment.deletedAt, comment.text]),
+    [
+      ["0a1b2c3d", false, "Much bigger"],
+      ["1a2b3c4d", true, ""],
+    ],
+    "a deleted comment stays as a tombstone without its words",
+  );
+  const tools2 = Object.fromEntries(artifactCommentToolDefinitions(CHAT, api).map((tool) => [tool.name, tool]));
+  assert.deepEqual(
+    JSON.parse(await tools2.artifact_comments.run({ all: true })).map((comment) => comment.id),
+    ["0a1b2c3d"],
+    "the agent never sees it",
+  );
+  await assert.rejects(api.deleteComment({ chatId: CHAT, id: "1a2b3c4d" }), /No comment 1a2b3c4d/);
+  await assert.rejects(api.updateComment({ chatId: CHAT, id: "1a2b3c4d", text: "Back" }), /No comment 1a2b3c4d/);
 });
 
 test("comments the app names are kept by that id, once", async (t) => {

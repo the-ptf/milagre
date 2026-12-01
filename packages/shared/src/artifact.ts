@@ -138,6 +138,11 @@ export interface ArtifactApi {
   /** Records comments the user is sending; returns them with their ids. */
   addComments(request: { chatId: string; comments: DesignComment[] }): Promise<ArtifactComment[]>;
   comments(request: { chatId: string }): Promise<ArtifactComment[]>;
+  /** The user's reply on a comment; it reopens a resolved one. */
+  replyComment(request: { chatId: string; id: string; text: string }): Promise<ArtifactComment>;
+  /** Edits a comment's text, or resolves or reopens it, as the user. */
+  updateComment(request: { chatId: string; id: string; text?: string; resolved?: boolean }): Promise<ArtifactComment>;
+  deleteComment(request: { chatId: string; id: string }): Promise<{ id: string }>;
   /** The design library of the Chat's Project, or of the Project at `projectPath`: its pages and the latest version of each design on them. */
   library(request: DesignScope): Promise<DesignLibrary>;
   /** Every Chat of the Project (a Named Link's own Chats for a Link) that has designs, archived ones last. */
@@ -248,8 +253,13 @@ export type DesignComment = {
   design: ArtifactRef;
   x?: number;
   y?: number;
+  /** An area the user marked: its width and height, fractions like x and y, from x and y down and to the right. */
+  w?: number;
+  h?: number;
   nodeId?: string;
   near?: string;
+  /** On an Artifact page: the text the user highlighted, one line. */
+  quote?: string;
   anchor?: string;
   /** On an Artifact page split into tabs: the tab it was pinned on. */
   tab?: { id: string; title: string };
@@ -269,18 +279,26 @@ export function onArtifactTab(pin: { tab?: { id: string } }, page: { tabs?: Arti
   return (pin.tab?.id ?? page.tabs?.[0]?.id ?? "") === tab.id;
 }
 
+/** Highlighted text as a comment's message carries it: one line, no double quotes, at most 200 characters. */
+export function quoteText(text: string | undefined | null): string {
+  const line = (text ?? "").replace(/["\s]+/g, " ").trim();
+  return line.length > 200 ? `${line.slice(0, 200).replace(/\s+\S*$/, "")}\u2026` : line;
+}
+
 /** The text near a pin as a comment carries it: one line, no double quotes (the message quotes it), at most 80 characters. */
 export function nearText(text: string | undefined | null): string {
   const line = (text ?? "").replace(/["\s]+/g, " ").trim();
   return line.length > 80 ? `${line.slice(0, 80).replace(/\s+\S*$/, "")}\u2026` : line;
 }
 
-export function sentNumbers(comments: { id: string; createdAt: number }[]): Map<string, number> {
+/** Sent comments numbered in the order they were sent, on each design or page; deleted ones give up their number. */
+export function sentNumbers(comments: { id: string; design: { id: string }; deletedAt?: number }[]): Map<string, number> {
   const numbers = new Map<string, number>();
-  const batches = new Map<number, number>();
+  const counts = new Map<string, number>();
   for (const comment of comments) {
-    const next = (batches.get(comment.createdAt) ?? 0) + 1;
-    batches.set(comment.createdAt, next);
+    if (comment.deletedAt) continue;
+    const next = (counts.get(comment.design.id) ?? 0) + 1;
+    counts.set(comment.design.id, next);
     numbers.set(comment.id, next);
   }
   return numbers;
@@ -292,7 +310,19 @@ export function sentNumbers(comments: { id: string; createdAt: number }[]): Map<
  */
 export const newCommentId = () => Array.from({ length: 8 }, () => Math.floor(Math.random() * 16).toString(16)).join("");
 
-export type ArtifactComment = DesignComment & { id: string; createdAt: number; resolved?: { note: string; at: number } };
+/** A reply under a comment: the user's, from its reply row, or the agent's, from artifact_reply_comment or its resolve note. */
+export type CommentReply = { from: "user" | "agent"; text: string; at: number };
+
+export type ArtifactComment = DesignComment & {
+  id: string;
+  createdAt: number;
+  editedAt?: number;
+  /** Deleted by the user: an empty tombstone, kept so a viewer showing it from the Chat's messages drops it. */
+  deletedAt?: number;
+  replies?: CommentReply[];
+  /** Set by the agent with its note, or by the user (`by: "user"`, empty note) from the comment's check. */
+  resolved?: { note: string; at: number; by?: "user" };
+};
 
 const designName = (design: ArtifactRef) =>
   design.format === "html" ? `the artifact "${design.title}" (${design.id})` : `the design "${design.title}" (${design.id}, version ${design.version})`;
@@ -309,11 +339,14 @@ export function designFeedbackMessage({ choice, comments }: { choice?: ArtifactR
   if (comments.length) {
     const lines = comments.map((comment, index) => {
       const at = comment.x === undefined || comment.y === undefined ? "" : `, ${Math.round(comment.x * 100)}% across and ${Math.round(comment.y * 100)}% down`;
+      const area =
+        at && comment.w && comment.h ? `, ${Math.max(1, Math.round(comment.w * 100))}% wide and ${Math.max(1, Math.round(comment.h * 100))}% tall` : "";
+      const quote = comment.design.format === "html" && quoteText(comment.quote) ? `, on the text "${quoteText(comment.quote)}"` : "";
       const layer = comment.nodeId ? `, layer "${comment.nodeId}"` : "";
       const tab = comment.design.format === "html" && comment.tab ? `, on the tab ${comment.tab.id} ("${nearText(comment.tab.title)}")` : "";
       const near = comment.design.format === "html" && nearText(comment.near) ? `, near "${nearText(comment.near)}"` : "";
       const said = [comment.text.trim(), ...(comment.images ?? []).map(formatImageMention)].filter(Boolean).join(" ");
-      return `${index + 1}. ${comment.id ? `(comment ${comment.id}) ` : ""}On ${designName(comment.design)}${at}${layer}${tab}${near}: ${said}`;
+      return `${index + 1}. ${comment.id ? `(comment ${comment.id}) ` : ""}On ${designName(comment.design)}${at}${area}${layer}${tab}${quote}${near}: ${said}`;
     });
     const htmlOnly = comments.every((comment) => comment.design.format === "html");
     const mixed = !htmlOnly && comments.some((comment) => comment.design.format === "html");
@@ -355,9 +388,10 @@ const FEEDBACK_ENDINGS = new Set([
   ),
 ]);
 const COMMENT =
-  /^(\d+)\. (?:\(comment ([a-f0-9]{8})\) )?On the design "(.*)" \(([a-z0-9-]+), version (\d+)\)(?:, (\d+)% across and (\d+)% down)?(?:, layer "([a-zA-Z][a-zA-Z0-9_.-]{0,95})")?: (.*)$/;
+  /^(\d+)\. (?:\(comment ([a-f0-9]{8})\) )?On the design "(.*)" \(([a-z0-9-]+), version (\d+)\)(?:, (\d+)% across and (\d+)% down)?(?:, (\d+)% wide and (\d+)% tall)?(?:, layer "([a-zA-Z][a-zA-Z0-9_.-]{0,95})")?: (.*)$/;
 const ARTIFACT_COMMENT =
-  /^(\d+)\. (?:\(comment ([a-f0-9]{8})\) )?On the artifact "(.*)" \(([a-z0-9-]+)\)(?:, (\d+)% across and (\d+)% down)?(?:, on the tab ([a-z0-9-]+) \("([^"]*)"\))?(?:, near "([^"]*)")?: (.*)$/;
+  /^(\d+)\. (?:\(comment ([a-f0-9]{8})\) )?On the artifact "(.*)" \(([a-z0-9-]+)\)(?:, (\d+)% across and (\d+)% down)?(?:, (\d+)% wide and (\d+)% tall)?(?:, on the tab ([a-z0-9-]+) \("([^"]*)"\))?(?:, on the text "([^"]*)")?(?:, near "([^"]*)")?: (.*)$/;
+const areaOf = (w: string | undefined, h: string | undefined) => (w === undefined || h === undefined ? {} : { w: Number(w) / 100, h: Number(h) / 100 });
 
 function withImages(said: string): { text: string; images?: number[] } {
   const [, text = said, tokens] = /^(.*?)((?:\s*\[Image #\d+\])+)$/.exec(said) ?? [];
@@ -385,29 +419,52 @@ export function parseDesignFeedback(body: string): { choice: ArtifactRef | null;
   for (const line of (list ?? "").split("\n")) {
     const artifact = ARTIFACT_COMMENT.exec(line);
     if (artifact) {
-      const [, , commentId, title, id, x, y, tabId, tabTitle, near, said] = artifact;
+      const [, , commentId, title, id, x, y, w, h, tabId, tabTitle, quote, near, said] = artifact;
       comments.push({
         design: { id: id!, title: title!, version: 1, format: "html" },
         ...withImages(said!),
         ...(commentId ? { id: commentId } : {}),
-        ...(x === undefined || y === undefined ? {} : { x: Number(x) / 100, y: Number(y) / 100 }),
+        ...(x === undefined || y === undefined ? {} : { x: Number(x) / 100, y: Number(y) / 100, ...areaOf(w, h) }),
         ...(tabId ? { tab: { id: tabId, title: tabTitle! } } : {}),
+        ...(quote ? { quote } : {}),
         ...(near ? { near } : {}),
       });
       continue;
     }
     const match = COMMENT.exec(line);
     if (!match) return null;
-    const [, , commentId, title, id, version, x, y, nodeId, said] = match;
+    const [, , commentId, title, id, version, x, y, w, h, nodeId, said] = match;
     comments.push({
       design: { id: id!, version: Number(version), title: title! },
-      ...(x === undefined || y === undefined ? {} : { x: Number(x) / 100, y: Number(y) / 100 }),
+      ...(x === undefined || y === undefined ? {} : { x: Number(x) / 100, y: Number(y) / 100, ...areaOf(w, h) }),
       ...withImages(said!),
       ...(commentId ? { id: commentId } : {}),
       ...(nodeId ? { nodeId } : {}),
     });
   }
   return { choice, comments };
+}
+
+const REPLY_SUFFIX = " Answer under the comment with artifact_reply_comment, or resolve it with artifact_resolve_comment once you have addressed it.";
+const REPLY =
+  /^A reply on comment ([a-f0-9]{8}) on (?:the design "(.*?)" \(([a-z0-9-]+), version (\d+)\)|the artifact "(.*?)" \(([a-z0-9-]+)\)), which said "([^"]*)": ([\s\S]+)$/;
+
+/** The message that sends the user's reply on one of their comments to the agent; parseCommentReply reads it back. */
+export function commentReplyMessage(comment: Pick<ArtifactComment, "id" | "design" | "text">, reply: string): string {
+  const revise = comment.design.format === "html" ? REVISE_ARTIFACT : REVISE;
+  return `A reply on comment ${comment.id} on ${designName(comment.design)}, which said "${nearText(comment.text)}": ${reply.trim()}\n\n${revise}${REPLY_SUFFIX}`;
+}
+
+export function parseCommentReply(body: string): { id: string; design: ArtifactRef; said: string; text: string } | null {
+  const footer = [REVISE, REVISE_ARTIFACT].map((revise) => `\n\n${revise}${REPLY_SUFFIX}`).find((ending) => body.endsWith(ending));
+  if (!footer) return null;
+  const match = REPLY.exec(body.slice(0, -footer.length));
+  if (!match) return null;
+  const [, id, designTitle, designId, version, pageTitle, pageId, said, text] = match;
+  const design: ArtifactRef = designId
+    ? { id: designId, version: Number(version), title: designTitle! }
+    : { id: pageId!, version: 1, title: pageTitle!, format: "html" };
+  return { id: id!, design, said: said!, text: text!.trim() };
 }
 
 export function chosenDesign(bodies: string[]): { id: string; version: number } | null {
@@ -421,7 +478,6 @@ export function chosenDesign(bodies: string[]): { id: string; version: number } 
 export {
   ARTIFACT_CSP,
   ARTIFACT_ESCAPE,
-  ARTIFACT_SEND,
   artifactCsp,
   ARTIFACT_ESCAPE_SCRIPT,
   ARTIFACT_PAGE,
@@ -436,23 +492,44 @@ export {
 } from "./artifact-document.mjs";
 
 export const RESOLVED_STEP = "Resolved a design comment";
+export const REPLIED_STEP = "Replied to a design comment";
 
 export function resolutionNotes(comments: ArtifactComment[]): Map<string, string> {
   return new Map(comments.flatMap((comment) => (comment.resolved ? [[comment.id, comment.resolved.note] as const] : [])));
 }
 
 export function designActivity(steps: { title: string; status?: string }[], userBodies: string[]): number {
-  return steps.filter((step) => step.title === RESOLVED_STEP && step.status === "done").length + userBodies.filter((body) => parseDesignFeedback(body)).length;
+  return (
+    steps.filter((step) => (step.title === RESOLVED_STEP || step.title === REPLIED_STEP) && step.status === "done").length +
+    userBodies.filter((body) => parseDesignFeedback(body) || parseCommentReply(body)).length
+  );
 }
 
-export type PagePin = { k: string; x: number; y: number; a?: string; n: number | string; fill: string; ink: string; label: string; hide?: boolean };
+/** A pin the page helper draws; one with `q` is drawn as that text highlighted instead (`on` for the open one). */
+export type PagePin = {
+  k: string;
+  x: number;
+  y: number;
+  a?: string;
+  q?: string;
+  on?: boolean;
+  n: number | string;
+  fill: string;
+  ink: string;
+  label: string;
+  hide?: boolean;
+};
 
 /** What an Artifact page's helper tells its viewer (ARTIFACT_PAGE_SCRIPT); screen points are in the page's pixels. */
 export type ArtifactPageMessage =
   | { t: "ready" }
   | { t: "download"; href: string; name: string }
   | { t: "size"; sw: number; cw: number }
-  | { t: "press"; x: number; y: number; a: string; near: string; sx: number; sy: number }
+  | { t: "press"; x: number; y: number; a: string; near: string; q?: string; sx: number; sy: number }
+  /** Text the user selected on the page (desktop), with its top centre on screen; an empty `q` when the selection went. */
+  | { t: "select"; q: string; x: number; y: number; a: string; near: string; sx: number; sy: number; sb: number }
+  /** Where every shown pin and highlight sits on screen, for comments laid out beside the page. */
+  | { t: "anchors"; list: { k: string; sy: number }[] }
   | { t: "pin"; k: string; sx: number; sy: number }
   | { t: "anchor"; k: string; sx: number; sy: number; shown: boolean }
   | { t: "zoom"; dy: number; cx: number; cy: number }
@@ -475,6 +552,15 @@ export function artifactDownload(
  * A message from an Artifact page's helper, by its shape, or null. The page runs the agent's code too, so anything
  * else it posts (or a message that only looks like the helper's) gets no further than this.
  */
+function anchorList(list: unknown[]): { k: string; sy: number }[] {
+  return list.slice(0, 500).flatMap((item) => {
+    const entry = item as { k?: unknown; sy?: unknown } | null;
+    return entry && typeof entry.k === "string" && entry.k.length <= 64 && typeof entry.sy === "number" && Number.isFinite(entry.sy)
+      ? [{ k: entry.k, sy: entry.sy }]
+      : [];
+  });
+}
+
 export function readPageMessage(data: unknown): ArtifactPageMessage | null {
   if (!data || typeof data !== "object") return null;
   const value = data as Record<string, unknown>;
@@ -503,8 +589,17 @@ export function readPageMessage(data: unknown): ArtifactPageMessage | null {
         sx = number("sx"),
         sy = number("sy");
       if (x === null || y === null || sx === null || sy === null) return null;
-      return { t: "press", x, y, a: text("a") ?? "", near: nearText(text("near")), sx, sy };
+      const q = text("q", 400);
+      return { t: "press", x, y, a: text("a") ?? "", near: nearText(text("near")), ...(q ? { q } : {}), sx, sy };
     }
+    case "select": {
+      const q = text("q", 400);
+      if (!q) return { t: "select", q: "", x: 0, y: 0, a: "", near: "", sx: 0, sy: 0, sb: 0 };
+      const at = readPageMessage({ ...value, t: "press" });
+      return at?.t === "press" ? { t: "select", q, x: at.x, y: at.y, a: at.a, near: at.near, sx: at.sx, sy: at.sy, sb: number("sb") ?? at.sy } : null;
+    }
+    case "anchors":
+      return Array.isArray(value.list) ? { t: "anchors", list: anchorList(value.list) } : null;
     case "pin":
     case "anchor": {
       const k = text("k", 64),

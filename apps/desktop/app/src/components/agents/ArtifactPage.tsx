@@ -4,7 +4,11 @@ import type { ArtifactRef } from "../../model";
 import { THEME_EVENT } from "../../lib/theme-sheet";
 import { ArtifactFrame, pageFiles, tellPage, type DesignPin, type PageState, type PinControls } from "./ArtifactCanvas";
 import { saveArtifactDownload } from "./artifact-download";
-import { CommentPin, commentCursor } from "./CommentPin";
+import { BUBBLE_WIDTH, CommentPin, commentCursor } from "./CommentPin";
+import { CommentRail, RAIL_GAP, RAIL_ROOM, RAIL_WIDTH, SelectionPill, type RailPin } from "./PageComments";
+
+type Selection = Extract<ArtifactPageMessage, { t: "select" }>;
+const PILL_HALF = 120;
 
 export type PageHandle = {
   zoomBy: (factor: number) => void;
@@ -15,7 +19,7 @@ export type PageHandle = {
 const MIN_SCALE = 0.25;
 const MAX_SCALE = 3;
 const clamp = (value: number) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
-const BUBBLE = 264;
+const BUBBLE = BUBBLE_WIDTH + 16;
 
 function usePinColors() {
   const read = () => {
@@ -47,7 +51,9 @@ function usePinColors() {
  * fits, as a browser's zoom does.
  *
  * Comments are pinned on the page itself (its helper draws them, so they scroll with it): in comment mode a click
- * pins one, written in a bubble here at the pin's point, which follows the page as it scrolls.
+ * pins one and a drag across text highlights it; out of it, selecting text offers Highlight and Comment. A wide panel
+ * lays the comments out in a rail beside the page, each level with its pin or highlight; a narrow one opens the open
+ * comment in a bubble at its point, which follows the page as it scrolls.
  *
  * A page the agent split into tabs shows one tab's page at a time, the one the dock's title menu chose (`tabId`); a
  * comment is pinned on its tab, and opening one from the chat turns to that tab.
@@ -84,7 +90,11 @@ export const ArtifactPage = forwardRef<
   const [wide, setWide] = useState<number | null>(null);
   const tab = artifactTab(page, tabId);
   useEffect(() => setWide(null), [page.version, tab.id]);
-  const fit = wide && room.width ? clamp(Math.min(1, room.width / wide)) : 1;
+  const hasComments =
+    comments.pins.some((pin) => pin.design.id === page.id) || comments.sent.some((pin) => comments.showResolved || pin.resolved === undefined);
+  const rail = room.width >= RAIL_ROOM && (commenting || hasComments);
+  const pageWidth = room.width - (rail ? RAIL_WIDTH + RAIL_GAP : 0);
+  const fit = wide && pageWidth ? clamp(Math.min(1, pageWidth / wide)) : 1;
   useEffect(() => {
     if (following.current) setScale(fit);
   }, [fit]);
@@ -111,8 +121,25 @@ export const ArtifactPage = forwardRef<
   }));
 
   const [anchor, setAnchor] = useState<{ key: string; sx: number; sy: number; shown: boolean } | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [wants, setWants] = useState<Map<string, number>>(() => new Map());
+  const pageRef: ArtifactRef = { id: page.id, title: page.title, version: page.version, format: "html" };
+  const onTabPlace = page.tabs ? { tab: { id: tab.id, title: tab.title } } : {};
+  const fromSelection = (comment: boolean) => {
+    if (!selection) return;
+    const place = { anchor: selection.a || undefined, near: selection.near || undefined, quote: selection.q, ...onTabPlace };
+    tellPage(frame.current, { t: "unselect" });
+    setSelection(null);
+    if (!comment) return comments.onHighlight?.(pageRef, selection.x, selection.y, place);
+    const key = comments.onPin(pageRef, selection.x, selection.y, place);
+    if (key) setAnchor({ key, sx: selection.sx, sy: selection.sy, shown: true });
+  };
+  const fromSelectionRef = useRef(fromSelection);
+  fromSelectionRef.current = fromSelection;
   const commentsRef = useRef(comments);
   commentsRef.current = comments;
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
   const onPage = useCallback(
     (message: ArtifactPageMessage) => {
       const controls = commentsRef.current;
@@ -131,13 +158,21 @@ export const ArtifactPage = forwardRef<
           setScale((current) => (Math.abs(current - fitRef.current) > 0.01 ? fitRef.current : current));
           return;
         case "key":
-          onToggleComment();
+          if (selectionRef.current) fromSelectionRef.current(true);
+          else onToggleComment();
+          return;
+        case "select":
+          setSelection(message.q ? message : null);
+          return;
+        case "anchors":
+          setWants(new Map(message.list.map((item) => [item.k, item.sy] as const)));
           return;
         case "press": {
           const ref: ArtifactRef = { id: page.id, title: page.title, version: page.version, format: "html" };
-          const key = controls.onPin(ref, message.x, message.y, undefined, {
+          const key = controls.onPin(ref, message.x, message.y, {
             anchor: message.a || undefined,
             near: message.near || undefined,
+            ...(message.q ? { quote: message.q } : {}),
             ...(page.tabs ? { tab: { id: tab.id, title: tab.title } } : {}),
           });
           if (key) setAnchor({ key, sx: message.sx, sy: message.sy, shown: true });
@@ -185,11 +220,12 @@ export const ArtifactPage = forwardRef<
           x: pin.x,
           y: pin.y,
           ...(pin.anchor ? { a: pin.anchor } : {}),
+          ...(pin.quote ? { q: pin.quote, on: pin.key === open } : {}),
           n: number,
           fill: resolved ? colors.greenInk : colors.ink,
           ink: resolved ? colors.onGreen : colors.surface,
           label: `Sent comment ${number}${resolved ? ", resolved" : ""}: ${pin.text}`,
-          hide: pin.key === open,
+          hide: !rail && !pin.quote && pin.key === open,
         };
       }),
       ...waitingHere.map((pin) => {
@@ -199,15 +235,16 @@ export const ArtifactPage = forwardRef<
           x: pin.x,
           y: pin.y,
           ...(pin.anchor ? { a: pin.anchor } : {}),
+          ...(pin.quote ? { q: pin.quote, on: pin.key === open } : {}),
           n: number,
           fill: colors.accentInk,
           ink: colors.onAccent,
           label: `Comment ${number}${pin.text.trim() ? `: ${pin.text.trim()}` : ""}`,
-          hide: pin.key === open,
+          hide: !rail && !pin.quote && pin.key === open,
         };
       }),
     ],
-    [sentHere, comments.pins, waitingHere, numbers, colors, open],
+    [sentHere, comments.pins, waitingHere, numbers, colors, open, rail],
   );
   const cursor = useMemo(() => commentCursor(colors.accent), [colors.accent]);
   const state: PageState = {
@@ -215,6 +252,7 @@ export const ArtifactPage = forwardRef<
     scale,
     pins,
     watch: open,
+    rail,
     ...(reveal ? { reveal } : {}),
   };
 
@@ -226,12 +264,19 @@ export const ArtifactPage = forwardRef<
   }, [sentHere, comments.pins, waitingHere, numbers, open]);
   const at = openPin && anchor?.key === openPin.key && anchor.shown ? anchor : null;
 
+  const railPins = useMemo<RailPin[]>(
+    () => [
+      ...sentHere.map((pin) => ({ ...pin, sent: true, number: numbers.get(pin.key) ?? 1 })),
+      ...waitingHere.map((pin) => ({ ...pin, sent: false, number: comments.pins.indexOf(pin) + 1 })),
+    ],
+    [sentHere, waitingHere, comments.pins, numbers],
+  );
   const tabs = page.tabs && page.tabs.length > 1 ? page.tabs : null;
   return (
     <div ref={box} data-slot="artifact-page" className="relative min-h-0 flex-1 overflow-hidden bg-paper">
       <div
         className="absolute top-0 left-0 origin-top-left"
-        style={room.width ? { width: room.width / scale, height: room.height / scale, transform: `scale(${scale})` } : { width: "100%", height: "100%" }}
+        style={room.width ? { width: pageWidth / scale, height: room.height / scale, transform: `scale(${scale})` } : { width: "100%", height: "100%" }}
       >
         <ArtifactFrame
           html={tab.html}
@@ -243,7 +288,17 @@ export const ArtifactPage = forwardRef<
           files={pageFiles(chatId, page)}
         />
       </div>
-      {openPin && at && (
+      {selection && !commenting && (
+        <SelectionPill
+          left={Math.min(Math.max(selection.sx * scale, PILL_HALF), pageWidth - PILL_HALF)}
+          top={selection.sy * scale}
+          below={selection.sy * scale < 48 ? selection.sb * scale : undefined}
+          onHighlight={() => fromSelection(false)}
+          onComment={() => fromSelection(true)}
+        />
+      )}
+      {rail && <CommentRail pins={railPins} wants={wants} scale={scale} comments={comments} />}
+      {!rail && openPin && at && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden">
           <div className="absolute" style={{ left: Math.max(0, Math.min(at.sx * scale, room.width - BUBBLE)), top: at.sy * scale }}>
             <CommentPin pin={{ ...openPin, x: 0, y: 0 }} number={openPin.number} open scale={1} comments={comments} sent={openPin.sent} />

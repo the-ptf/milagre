@@ -16,6 +16,7 @@ const { createLiveDesigns } = require("./design-kit-live.cjs");
 const { MAX_TABS, checkTabs } = require("./artifact-tabs.cjs");
 const { designFeedback, interactiveFeedback, inspectLayerDesign, INTERACTIVE_GUIDE, DESIGN_MODE_INPUT } = require("./design-feedback.cjs");
 const { BUNDLED_SKILLS_DIRECTORY } = require("./bundled-skills.cjs");
+const { createCommentStore, artifactCommentToolDefinitions, COMMENTS } = require("./artifact-comments.cjs");
 const DESIGN_SKILL = path.join(BUNDLED_SKILLS_DIRECTORY, "design", "SKILL.md");
 
 const MAX_VERSIONS = 50;
@@ -29,11 +30,6 @@ const megabytes = (bytes) => `${Math.ceil(bytes / (1024 * 1024))} MB`;
 const size = (value, fallback, minimum = 240) => (Number.isInteger(value) && value >= minimum && value <= 3840 ? value : fallback);
 const ID = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const DESIGN_REF = /^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$/;
-const COMMENTS = "comments";
-const PAGE_ANCHOR =
-  /^(?:#[A-Za-z][\w-]{0,63}|[A-Za-z][A-Za-z0-9-]{0,40}:\d{1,5})(?:\/[A-Za-z][A-Za-z0-9-]{0,40}:\d{1,5}){0,40}@(?:0|1|0?\.\d{1,4}),(?:0|1|0?\.\d{1,4})$/;
-const MAX_COMMENTS = 2000;
-const COMMENT_ID = /^[a-f0-9]{8}$/;
 const LAYER_ID = /^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$/;
 const FORMAT_MISMATCH = "Artifacts and Designs use separate formats. Create a new id instead of changing formats.";
 
@@ -103,6 +99,7 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
   }
   const designFolder = (folder, id) => path.join(folder, checkId(id));
   const liveDesigns = createLiveDesigns({ readKit, kitOwner, implementation: designImplementation });
+  const commentStore = createCommentStore({ chat, serial, load, formatOf, checkFormat });
   const htmlFile = (folder, id, version) => path.join(designFolder(folder, id), `v${version}.html`);
   const documentFile = (folder, id, version) => path.join(designFolder(folder, id), `v${version}.design.json`);
   const tabsFile = (folder, id, version) => path.join(designFolder(folder, id), `v${version}.tabs.json`);
@@ -583,94 +580,15 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
             .filter((name) => name !== "meta.json")
             .map((name) => fs.rm(path.join(designFolder(folder, existing.id), name), { force: true, recursive: true })),
         );
-        const comments = await readComments(folder);
-        const kept = comments.filter((comment) => comment.design?.id !== existing.id);
-        if (kept.length !== comments.length) await writeComments(folder, kept);
+        await commentStore.forgetDesign(folder, existing.id);
         return { id: existing.id };
       }),
-    addComments: (request) =>
-      serial(async () => {
-        const folder = await chat(request?.chatId);
-        const incoming = Array.isArray(request?.comments) ? request.comments : [];
-        if (!incoming.length || incoming.length > 50) throw Error("Send between 1 and 50 comments at once.");
-        const added = incoming.map((comment) => {
-          const design = comment?.design;
-          if (!design || typeof design.id !== "string" || !ID.test(design.id) || !Number.isInteger(design.version)) throw Error("A comment names its design.");
-          const text = typeof comment.text === "string" ? comment.text.trim().slice(0, 4000) : "";
-          if (!text) throw Error("A comment needs its text.");
-          if (comment.nodeId !== undefined && (typeof comment.nodeId !== "string" || !LAYER_ID.test(comment.nodeId)))
-            throw Error("A comment's layer id must use letters, numbers, dots, underscores or dashes and start with a letter.");
-          const near =
-            typeof comment.near === "string"
-              ? comment.near
-                  .replace(/["\s]+/g, " ")
-                  .trim()
-                  .slice(0, 120)
-              : "";
-          const anchor = typeof comment.anchor === "string" && PAGE_ANCHOR.test(comment.anchor) ? comment.anchor : "";
-          const tab =
-            typeof comment.tab?.id === "string" && ID.test(comment.tab.id)
-              ? {
-                  id: comment.tab.id,
-                  title:
-                    String(comment.tab.title ?? comment.tab.id)
-                      .trim()
-                      .slice(0, 60) || comment.tab.id,
-                }
-              : null;
-          const at = (value) => (typeof value === "number" && value >= 0 && value <= 1 ? value : undefined);
-          return {
-            id: typeof comment.id === "string" && COMMENT_ID.test(comment.id) ? comment.id : randomUUID().replace(/-/g, "").slice(0, 8),
-            design: { id: design.id, version: design.version, title: String(design.title ?? design.id).slice(0, 120) },
-            ...(comment.nodeId === undefined ? {} : { nodeId: comment.nodeId }),
-            ...(at(comment.x) === undefined || at(comment.y) === undefined ? {} : { x: at(comment.x), y: at(comment.y) }),
-            ...(near ? { near } : {}),
-            ...(anchor ? { anchor } : {}),
-            ...(tab ? { tab } : {}),
-            text,
-            createdAt: Date.now(),
-          };
-        });
-        for (const comment of added) await commentDesign(folder, comment, { retained: true });
-        const kept = await readComments(folder);
-        const seen = new Set(kept.map((comment) => comment.id));
-        const fresh = added.filter((comment) => {
-          if (seen.has(comment.id)) return false;
-          seen.add(comment.id);
-          return true;
-        });
-        await writeComments(folder, [...kept, ...fresh].slice(-MAX_COMMENTS));
-        return added;
-      }),
-    comments: (request) =>
-      serial(async () => {
-        const folder = await chat(request?.chatId);
-        checkFormat(request.format);
-        const comments = await readComments(folder);
-        const visible = await Promise.all(
-          comments.map((comment) =>
-            commentDesign(folder, comment, { format: request.format }).then(
-              () => true,
-              () => false,
-            ),
-          ),
-        );
-        return comments.filter((_comment, index) => visible[index]);
-      }),
-    resolveComment: (request, { assertActive } = {}) =>
-      serial(async () => {
-        await assertActive?.();
-        const folder = await chat(request?.chatId);
-        const note = typeof request?.note === "string" ? request.note.trim().slice(0, 2000) : "";
-        if (!note) throw Error("Say how the comment was resolved.");
-        const all = await readComments(folder);
-        const comment = all.find((item) => item.id === request?.id);
-        if (!comment) throw Error(`No comment ${request?.id} in this Chat. List them with artifact_comments.`);
-        await commentDesign(folder, comment, { format: request.format });
-        comment.resolved = { note, at: Date.now() };
-        await writeComments(folder, all, assertActive);
-        return comment;
-      }),
+    addComments: commentStore.addComments,
+    comments: commentStore.comments,
+    resolveComment: commentStore.resolveComment,
+    replyComment: commentStore.replyComment,
+    updateComment: commentStore.updateComment,
+    deleteComment: commentStore.deleteComment,
     removeChat: (chatId) =>
       serial(async () => {
         if (typeof chatId !== "string" || !chatId || chatId.length > 8192) return;
@@ -689,38 +607,6 @@ function createChatArtifacts({ directory, validateChat, readKit, kitOwner, onCha
     };
   }
   return api;
-  async function commentDesign(folder, comment, { retained = false, format } = {}) {
-    const artifact = await load(folder, comment.design.id);
-    if (!artifact) throw Error("This comment's design is no longer available.");
-    checkFormat(format);
-    if (format && formatOf(artifact.versions.at(-1)) !== format) throw Error(FORMAT_MISMATCH);
-    if (!Number.isSafeInteger(comment.design.version) || comment.design.version < 1 || comment.design.version > artifact.versions.at(-1).version)
-      throw Error("This comment's design version is not available.");
-    if (formatOf(artifact.versions.at(-1)) === "html") return;
-    const version = artifact.versions.find((item) => item.version === comment.design.version);
-    if (!version && (retained || comment.design.version >= artifact.versions[0].version)) throw Error("This comment's design version is no longer kept.");
-  }
-  async function readComments(folder) {
-    try {
-      const saved = JSON.parse(await fs.readFile(path.join(folder, COMMENTS), "utf8"));
-      return Array.isArray(saved) ? saved : [];
-    } catch (error) {
-      if (error.code === "ENOENT") return [];
-      throw error;
-    }
-  }
-  async function writeComments(folder, comments, assertActive) {
-    await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-    const file = path.join(folder, COMMENTS);
-    const temporary = `${file}.${randomUUID()}.tmp`;
-    try {
-      await fs.writeFile(temporary, JSON.stringify(comments), { mode: 0o600 });
-      await assertActive?.();
-      await fs.rename(temporary, file);
-    } finally {
-      await fs.rm(temporary, { force: true });
-    }
-  }
 }
 
 const editsInput = z
@@ -920,26 +806,6 @@ function artifactToolDefinitions(
   }));
 }
 
-function artifactCommentToolDefinitions(chatId, api, authorization) {
-  return [
-    {
-      name: "artifact_comments",
-      description:
-        "List the comments the user left on this Chat's designs and HTML artifacts, the open ones unless you ask for all. Each has an id, its original design version, optional nodeId identifying its layer, where on it the user pinned it (x and y as fractions of the design's screen) and its text. Comments remain available after their old preview is pruned. Read the latest design before editing the named layer; the pin coordinates describe the original version, not the current layout.",
-      input: { all: z.boolean().optional() },
-      readOnly: true,
-      run: async ({ all }) => JSON.stringify((await api.comments({ chatId })).filter((comment) => all || !comment.resolved)),
-    },
-    {
-      name: "artifact_resolve_comment",
-      description:
-        "Mark one of the user's comments on a design or HTML artifact resolved once you have addressed it (usually after showing a revised version), with a short note on what you changed. The pin disappears from the canvas; the comment and your note remain in Chat history. The comment's id is in the user's message, or from artifact_comments.",
-      input: { id: z.string().regex(COMMENT_ID), note: z.string().min(1).max(2000) },
-      readOnly: false,
-      run: async (args) => JSON.stringify(await api.resolveComment({ chatId, ...args }, authorization)),
-    },
-  ];
-}
 function htmlArtifactToolDefinitions(chatId, api, authorization, { roots = async () => [] } = {}) {
   return [
     {
@@ -1015,4 +881,4 @@ function htmlArtifactToolDefinitions(chatId, api, authorization, { roots = async
     },
   ];
 }
-module.exports = { createChatArtifacts, artifactToolDefinitions, htmlArtifactToolDefinitions, artifactCommentToolDefinitions };
+module.exports = { createChatArtifacts, artifactToolDefinitions, htmlArtifactToolDefinitions };

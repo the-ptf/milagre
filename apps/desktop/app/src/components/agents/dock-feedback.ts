@@ -1,38 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { designFeedbackMessage, newCommentId, sentNumbers, type ArtifactComment, type DesignComment, type HtmlArtifact } from "@milagre/shared/artifact";
+import {
+  commentReplyMessage,
+  designFeedbackMessage,
+  newCommentId,
+  sentNumbers,
+  type ArtifactComment,
+  type DesignComment,
+  type HtmlArtifact,
+} from "@milagre/shared/artifact";
 import type { ArtifactRef, ImageAttachment } from "../../model";
 import { bridgeForKey } from "../../lib/computer-bridge";
-import type { DesignPin, PinControls } from "./ArtifactCanvas";
+import { htmlSentPins, placeOf, type DesignPin, type PinControls, type PinPlace } from "./comment-model";
 
 /** The two bodies of the Artifact panel: the canvas of every design, and the Chat's HTML page. */
 export type DockPage = "canvas" | "page" | `library:${string}`;
 
 const isWritten = (pin: DesignPin) => !!pin.text.trim() || !!pin.images?.length;
 const IMAGE_ONLY = "See the attached image.";
+const HIGHLIGHT = "Look at this part.";
 
-const unsent = new Map<string, { pins: DesignPin[]; choice: ArtifactRef | null }>();
-
-function htmlSentPins(comments: ArtifactComment[], page: { id: string; version: number; title: string } | null): DesignPin[] {
-  if (!page) return [];
-  return comments.flatMap((comment) =>
-    comment.design.id === page.id && comment.design.version === page.version && comment.x !== undefined && comment.y !== undefined
-      ? [
-          {
-            key: `sent:${comment.id}`,
-            commentId: comment.id,
-            design: { id: comment.design.id, title: comment.design.title, version: comment.design.version, format: "html" as const },
-            x: comment.x,
-            y: comment.y,
-            text: comment.text,
-            ...(comment.anchor ? { anchor: comment.anchor } : {}),
-            ...(comment.near ? { near: comment.near } : {}),
-            ...(comment.tab ? { tab: comment.tab } : {}),
-            ...(comment.resolved ? { resolved: comment.resolved.note } : {}),
-          },
-        ]
-      : [],
-  );
-}
+const unsent = new Map<string, DesignPin[]>();
 
 type FeedbackOptions = {
   page: DockPage;
@@ -53,8 +40,8 @@ type FeedbackOptions = {
 export type DockFeedback = ReturnType<typeof useDockFeedback>;
 
 /**
- * What waits for Send on one body of the Artifact panel: its pins, the chosen design (the canvas only), comment mode
- * and the open pin. Each body keeps its own, and what waits outlives the panel closing, by Chat and body.
+ * One body of the Artifact panel's comments: the drafts not sent yet, comment mode and the open pin. Each comment goes
+ * to the agent from its own reply row, a reply on a sent one too; drafts outlive the panel closing, by Chat and body.
  */
 export function useDockFeedback({
   page,
@@ -73,12 +60,12 @@ export function useDockFeedback({
 }: FeedbackOptions) {
   const unsentKey = page === "canvas" ? chatId : `${chatId}#artifacts`;
   const [kept] = useState(() => unsent.get(unsentKey));
-  const [pins, setPins] = useState<DesignPin[]>(() => kept?.pins.filter(isWritten) ?? []);
-  const [choice, setChoice] = useState<ArtifactRef | null>(kept?.choice ?? null);
+  const [pins, setPins] = useState<DesignPin[]>(() => kept?.filter(isWritten) ?? []);
   const [commenting, setCommenting] = useState(false);
   const [showResolved, setShowResolved] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const shownSent = useMemo(() => (page === "page" ? htmlSentPins(hostComments, html) : sent), [page, hostComments, html, sent]);
   const pinFor = useCallback(
     (key: string | null | undefined) => {
       if (!key || page !== "page") return key ?? null;
@@ -100,84 +87,100 @@ export function useDockFeedback({
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- asked again by the nonce, not by the sent list changing.
   }, [openComment, openNonce]);
   useEffect(() => {
-    if (pins.length || choice) unsent.set(unsentKey, { pins, choice });
+    if (pins.length) unsent.set(unsentKey, pins);
     else unsent.delete(unsentKey);
-  }, [unsentKey, pins, choice]);
+  }, [unsentKey, pins]);
   useEffect(() => {
     if (!kept || page !== "canvas") return;
-    for (const item of [...(kept.choice ? [kept.choice] : []), ...kept.pins.filter(isWritten).map((pin) => pin.design)]) {
+    for (const item of kept.filter(isWritten).map((pin) => pin.design)) {
       const newest = designs.find((design) => design.id === item.id)?.version;
       if (newest !== undefined && item.version < newest && versions[item.id] == null) onVersion(item.id, item.version);
     }
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, as the panel opens with the kept feedback.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- once, as the panel opens with the kept drafts.
   }, []);
   const designIds = designs.map((design) => design.id).join("|");
   useEffect(() => {
     if (page !== "canvas") return;
     const ids = new Set(designIds.split("|"));
     setPins((current) => (current.every((pin) => ids.has(pin.design.id)) ? current : current.filter((pin) => ids.has(pin.design.id))));
-    setChoice((current) => (current && !ids.has(current.id) ? null : current));
   }, [page, designIds]);
   const toggleComment = useCallback(() => setCommenting((value) => !value), []);
-  const written = pins.filter(isWritten);
-  const count = written.length + (choice ? 1 : 0);
-  const send = async () => {
-    if (!onSend || sending || !count) return;
-    setSending(true);
+  const host = () => bridgeForKey(chatId).artifacts;
+  const commentOf = (key: string) => shownSent.find((pin) => pin.key === key);
+  const failed = (what: string) => setError(`The ${what} didn't send. Try again.`);
+  const sendPin = async (key: string) => {
+    const pin = pins.find((item) => item.key === key);
+    if (!onSend || sending || !pin || !isWritten(pin)) return;
+    setSending(key);
     setError("");
     try {
-      const images: ImageAttachment[] = [];
-      const comments: DesignComment[] = written.map(({ key, design, x, y, text, nodeId, anchor, near, tab }) => ({
-        id: key,
-        design,
-        x,
-        y,
-        text: text.trim() || IMAGE_ONLY,
-        ...(nodeId ? { nodeId } : {}),
-        ...(anchor ? { anchor } : {}),
-        ...(near ? { near } : {}),
-        ...(tab ? { tab } : {}),
-      }));
-      const numbered = comments.map((comment, index) => {
-        const own = (written[index]!.images ?? []).map((image) => images.push(image));
-        return own.length ? { ...comment, images: own } : comment;
-      });
-      if (await onSend(designFeedbackMessage({ choice, comments: numbered }), images)) {
-        if (comments.length)
-          void bridgeForKey(chatId)
-            .artifacts.addComments?.({ chatId, comments })
-            .then(onCommentsAdded, () => {});
-        setPins([]);
-        setOpenPin(null);
-        setChoice(null);
-        setCommenting(false);
-        onSent();
-      } else setError("The feedback didn't send. Try again.");
+      const comment: DesignComment = { id: key, design: pin.design, x: pin.x, y: pin.y, text: pin.text.trim() || IMAGE_ONLY, ...placeOf(pin) };
+      const images = pin.images ?? [];
+      const numbered = images.length ? { ...comment, images: images.map((_image, index) => index + 1) } : comment;
+      if (!(await onSend(designFeedbackMessage({ comments: [numbered] }), images))) return failed("comment");
+      void host()
+        .addComments?.({ chatId, comments: [comment] })
+        .then(onCommentsAdded, () => {});
+      setPins((current) => current.filter((item) => item.key !== key));
+      setOpenPin((current) => (current === key ? (page === "page" ? `sent:${key}` : null) : current));
     } finally {
-      setSending(false);
+      setSending(null);
+    }
+  };
+  const reply = async (key: string, text: string) => {
+    const pin = commentOf(key);
+    if (!onSend || !pin?.commentId || !text.trim()) return false;
+    setError("");
+    if (!(await onSend(commentReplyMessage({ id: pin.commentId, design: pin.design, text: pin.text }, text)))) {
+      failed("reply");
+      return false;
+    }
+    void host()
+      .replyComment?.({ chatId, id: pin.commentId, text })
+      .then(onCommentsAdded, () => {});
+    return true;
+  };
+  const change = (key: string, request: { text?: string; resolved?: boolean } | "delete") => {
+    const id = commentOf(key)?.commentId;
+    if (!id) return;
+    const done = request === "delete" ? host().deleteComment?.({ chatId, id }) : host().updateComment?.({ chatId, id, ...request });
+    void done?.then(onCommentsAdded, () => setError("That change didn't save. Try again."));
+  };
+  const highlight = async (design: ArtifactRef, x: number, y: number, place: PinPlace) => {
+    if (!onSend || sending) return;
+    const key = newCommentId();
+    const comment: DesignComment = { id: key, design, x, y, text: HIGHLIGHT, ...placeOf(place) };
+    setSending(key);
+    setError("");
+    try {
+      if (!(await onSend(designFeedbackMessage({ comments: [comment] })))) return failed("highlight");
+      void host()
+        .addComments?.({ chatId, comments: [comment] })
+        .then(onCommentsAdded, () => {});
+    } finally {
+      setSending(null);
+    }
+  };
+  const choose = async (design: ArtifactRef) => {
+    if (!onSend || sending) return;
+    setSending(design.id);
+    setError("");
+    try {
+      if (await onSend(designFeedbackMessage({ choice: design, comments: [] }))) onSent();
+      else failed("choice");
+    } finally {
+      setSending(null);
     }
   };
   const controls: PinControls = {
     showResolved,
     pins,
-    sent: page === "page" ? htmlSentPins(hostComments, html) : sent,
+    sent: shownSent,
     open: openPin,
-    onPin: (design, x, y, nodeId, onPage) => {
+    sending,
+    onPin: (design, x, y, place) => {
       const key = newCommentId();
-      setPins((current) => [
-        ...current.filter((pin) => pin.key !== openPin || isWritten(pin)),
-        {
-          key,
-          design,
-          x,
-          y,
-          text: "",
-          ...(nodeId ? { nodeId } : {}),
-          ...(onPage?.anchor ? { anchor: onPage.anchor } : {}),
-          ...(onPage?.near ? { near: onPage.near } : {}),
-          ...(onPage?.tab ? { tab: onPage.tab } : {}),
-        },
-      ]);
+      setPins((current) => [...current.filter((pin) => pin.key !== openPin || isWritten(pin)), { key, design, x, y, text: "", ...placeOf(place ?? {}) }]);
       setOpenPin(key);
       return key;
     },
@@ -188,7 +191,18 @@ export function useDockFeedback({
       setPins((current) => current.filter((pin) => pin.key !== key));
       setOpenPin((current) => (current === key ? null : current));
     },
-    onSend: () => void send(),
+    onSendPin: (key) => void sendPin(key),
+    onReply: reply,
+    onResolve: (key, resolved) => {
+      change(key, { resolved });
+      if (resolved) setOpenPin((current) => (current === key ? null : current));
+    },
+    onEdit: (key, text) => change(key, { text }),
+    onDelete: (key) => {
+      change(key, "delete");
+      setOpenPin((current) => (current === key ? null : current));
+    },
+    onHighlight: (design, x, y, place) => void highlight(design, x, y, place),
   };
   const numbers = useMemo(() => {
     const byId = sentNumbers(hostComments);
@@ -198,12 +212,9 @@ export function useDockFeedback({
     controls,
     numbers,
     reveal,
-    count,
-    send,
     sending,
     error,
-    choice,
-    setChoice,
+    choose,
     commenting,
     setCommenting,
     toggleComment,

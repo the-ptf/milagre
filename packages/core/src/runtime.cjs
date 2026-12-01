@@ -158,7 +158,7 @@ function createRuntime(options) {
   const commands = require("./command-dispatcher.cjs").createRuntimeCommands();
   const handlers = commands;
   const { simulatorToolDefinitions } = require("./chat-simulators.cjs");
-  const { artifactToolDefinitions, htmlArtifactToolDefinitions, artifactCommentToolDefinitions } = require("./chat-artifacts.cjs");
+  const { artifactToolDefinitions, htmlArtifactToolDefinitions } = require("./chat-artifacts.cjs");
   const { pageCommentToolDefinitions } = require("./chat-page-comments.cjs");
   const existingChat = (action) => async (chatId) => {
     const scope = projectOfKey(chatId),
@@ -1239,9 +1239,9 @@ function createRuntime(options) {
       ),
       ...(existsSync(path.join(__dirname, "design-mcp-tools.cjs"))
         ? []
-        : artifactToolDefinitions(chatId, artifacts).filter((tool) => !["artifact_comments", "artifact_resolve_comment"].includes(tool.name))),
+        : artifactToolDefinitions(chatId, artifacts).filter((tool) => !require("./artifact-comments.cjs").COMMENT_TOOLS.includes(tool.name))),
       ...designToolDefinitions(chatId),
-      ...localMcp.agentTools(chatId).filter((tool) => !["artifact_comments", "artifact_resolve_comment"].includes(tool.name)),
+      ...localMcp.agentTools(chatId).filter((tool) => !require("./artifact-comments.cjs").COMMENT_TOOLS.includes(tool.name)),
       ...htmlArtifactToolDefinitions(chatId, artifacts, undefined, {
         roots: () =>
           chatWorktrees(chatId).then(
@@ -1250,7 +1250,7 @@ function createRuntime(options) {
           ),
       }),
       ...require("./html-render.cjs").htmlRenderToolDefinitions(chatId, artifacts),
-      ...artifactCommentToolDefinitions(chatId, artifacts),
+      ...require("./artifact-comments.cjs").artifactCommentToolDefinitions(chatId, artifacts),
       ...require("./advisor-tools.cjs").advisorToolDefinitions(chatId, advisors),
       ...require("./link-worktree-tools.cjs").linkWorktreeToolDefinitions(chatId, createLinkWorktree),
       ...routines.definitions(chatId, (projectPath) => localMcp.reachProject(chatId, projectPath)),

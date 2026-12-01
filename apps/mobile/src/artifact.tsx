@@ -5,7 +5,7 @@ import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
-import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CommentAdd01Icon, File01Icon, PaintBoardIcon, Sent02Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CommentAdd01Icon, File01Icon, PaintBoardIcon } from "@hugeicons/core-free-icons";
 import {
   artifactShell,
   artifactTab,
@@ -23,7 +23,6 @@ import {
 } from "@milagre/shared/artifact";
 import type { ArtifactRef } from "@milagre/shared/model";
 import type { ArtifactStep } from "@milagre/shared/reply-parts";
-import { postDesignMessage, sendDesignMessageNow } from "./design-outbox";
 import { usePanelTabs, type DesignsTab } from "./panel-tabs";
 import { File, Paths } from "expo-file-system";
 import { useSession } from "./session";
@@ -41,9 +40,11 @@ import { useDesignLibrary } from "./design-library";
 import { artifactPageActions } from "./artifact-page-actions";
 import { readArtifactEvent, rememberPage, rememberedTab } from "./artifact-pages";
 import { pageWithFiles, usePageFiles } from "./artifact-files";
-import { CommentBox } from "./viewer-chrome";
+import { CommentSheet } from "./comment-sheet";
+import { useCommentThreads } from "./comment-threads";
 import { CommentNumber } from "./feedback-comment-number";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
+import { pageFileName } from "./page-file-name";
 
 let feedbackRequestId = 0;
 
@@ -68,7 +69,11 @@ export function DesignFeedbackCard({
     feature.enabled === true,
   );
   const choice = feedback.choice && format(feedback.choice) ? feedback.choice : null;
-  const comments = feedback.comments.filter((comment) => format(comment.design));
+  const [hostComments, setHostComments] = useState<{ resolutions: Map<string, string>; deleted: Set<string> }>(() => ({
+    resolutions: new Map(),
+    deleted: new Set(),
+  }));
+  const comments = feedback.comments.filter((comment) => format(comment.design) && !(comment.id && hostComments.deleted.has(comment.id)));
   const plain = designFeedbackText({
     choice: feedback.choice && !choice ? feedback.choice : null,
     comments: feedback.comments.filter((comment) => !format(comment.design)),
@@ -76,19 +81,28 @@ export function DesignFeedbackCard({
   const feedbackLabel = [...(choice ? [choice] : []), ...comments.map((comment) => comment.design)].some((ref) => format(ref) === "html")
     ? "Feedback on the artifact"
     : "Feedback on the designs";
-  const [resolutions, setResolutions] = useState<Map<string, string>>(() => new Map());
-  const ids = comments.some((comment) => comment.id);
+  const { resolutions } = hostComments;
+  const ids = feedback.comments.some((comment) => comment.id && format(comment.design));
   useEffect(() => {
     if (!client || !chatId || !ids) return;
     let live = true;
     client
       .call<ArtifactComment[]>("artifact:comments", [{ chatId }])
-      .then((comments) => live && setResolutions(resolutionNotes(comments)))
+      .then(
+        (all) =>
+          live && setHostComments({ resolutions: resolutionNotes(all), deleted: new Set(all.flatMap((comment) => (comment.deletedAt ? [comment.id] : []))) }),
+      )
       .catch(() => {});
     return () => {
       live = false;
     };
   }, [client, chatId, ids, moved]);
+  if (!choice && !comments.length && feedback.comments.some((comment) => comment.id && hostComments.deleted.has(comment.id)))
+    return plain ? (
+      <Text selectable style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
+        {plain}
+      </Text>
+    ) : null;
   if (!choice && !comments.length)
     return (
       <Text selectable style={{ color: colors.ink, fontSize: type.subheadline, lineHeight: lineHeight.subheadline }}>
@@ -375,7 +389,7 @@ function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: Artifac
 }
 
 type Note = DesignComment & { key: string };
-type Composer = { key: string; kind: "new" | "edit" | "read"; at: { x: number; y: number } | null };
+type Composer = { key: string; kind: "new" | "edit" | "read" };
 
 const unsent = new Map<string, Note[]>();
 
@@ -426,7 +440,9 @@ export function ArtifactSheet({
     });
     return () => watch.remove();
   }, []);
-  const [sent, setSent] = useState<ArtifactComment[]>([]);
+  const [stored, setSent] = useState<ArtifactComment[]>([]);
+  const threads = useCommentThreads(source, hostId, chatId, [stored, setSent]);
+  const { sent } = threads;
   useEffect(() => {
     if (!source || !id) return;
     let live = true;
@@ -511,6 +527,7 @@ export function ArtifactSheet({
               x: comment.x,
               y: comment.y,
               ...(comment.anchor ? { a: comment.anchor } : {}),
+              ...(comment.quote ? { q: comment.quote, on: composer?.key === `sent:${comment.id}` } : {}),
               n: numbers.get(comment.id) ?? 1,
               fill: comment.resolved ? colors.greenInk : colors.ink2,
               ink: comment.resolved ? colors.onGreen : colors.page,
@@ -527,6 +544,7 @@ export function ArtifactSheet({
               x: note.x,
               y: note.y,
               ...(note.anchor ? { a: note.anchor } : {}),
+              ...(note.quote ? { q: note.quote, on: composer?.key === note.key } : {}),
               n: index + 1,
               fill: colors.accentInk,
               ink: colors.onAccent,
@@ -534,7 +552,7 @@ export function ArtifactSheet({
             },
           ],
     );
-    return [...done, ...waiting].map((pin) => (pin.k === composer?.key ? { ...pin, hide: true } : pin));
+    return [...done, ...waiting];
   }, [
     artifact,
     tab,
@@ -550,18 +568,17 @@ export function ArtifactSheet({
     colors.accentInk,
     colors.onAccent,
   ]);
-  // A pin just opened scrolls near the top once the page has it, out of the keyboard's way; the page then says where it
   const revealing = useRef<string | null>(null);
   const pinsKey = JSON.stringify(pins);
-  const watch = composer?.key ?? null;
+  const opened = composer?.key ?? null;
   useEffect(() => {
     if (!ready.current) return;
-    command({ t: "pins", pins: JSON.parse(pinsKey), watch });
+    command({ t: "pins", pins: JSON.parse(pinsKey) });
     if (revealing.current) {
       command({ t: "reveal", k: revealing.current });
       revealing.current = null;
     }
-  }, [pinsKey, watch, command, epoch]);
+  }, [pinsKey, opened, command, epoch]);
   // Comments may arrive after the page. A new request also works in an already-mounted iPad dock.
   useEffect(() => {
     if (!ready.current || !artifact || !tab || !pendingComment.current) return;
@@ -571,7 +588,7 @@ export function ArtifactSheet({
     if (comment.x === undefined || comment.y === undefined) return;
     const key = `sent:${comment.id}`;
     revealing.current = key;
-    setComposer({ key, kind: "read", at: null });
+    setComposer({ key, kind: "read" });
   }, [artifact, tab, sent, epoch, commentId, requestId]);
 
   const onMessage = useCallback(
@@ -603,11 +620,12 @@ export function ArtifactSheet({
               text: "",
               ...(message.a ? { anchor: message.a } : {}),
               ...(message.near ? { near: message.near } : {}),
+              ...(message.q ? { quote: message.q } : {}),
               ...(artifact.tabs ? { tab: { id: tab.id, title: tab.title } } : {}),
             },
           ]);
           revealing.current = key;
-          setComposer({ key, kind: "new", at: null });
+          setComposer({ key, kind: "new" });
           return;
         }
         case "pin": {
@@ -616,47 +634,28 @@ export function ArtifactSheet({
           const comment = message.k.startsWith("sent:") ? sent.find((item) => `sent:${item.id}` === message.k) : undefined;
           if (!note && !comment) return;
           revealing.current = message.k;
-          setComposer({ key: message.k, kind: note ? "edit" : "read", at: null });
+          setComposer({ key: message.k, kind: note ? "edit" : "read" });
           return;
         }
-        case "anchor":
-          setComposer((current) => (current && current.key === message.k ? { ...current, at: { x: message.sx, y: message.sy } } : current));
-          return;
       }
     },
     [artifact, tab, composer, notes, sent, files.uris],
   );
 
-  const closeComposer = (remove = false) => {
+  const closeComposer = () => {
     if (!composer) return;
     const { key } = composer;
-    setNotes((current) => current.filter((note) => note.key !== key || (!remove && note.text.trim())));
+    setNotes((current) => current.filter((note) => note.key !== key || note.text.trim()));
     setComposer(null);
   };
-  const written = notes.filter((note) => note.text.trim());
-  const send = () => {
-    if (!hostId || !chatId || !written.length || !source) return;
-    const comments: DesignComment[] = written.map(({ key: _key, ...note }) => ({ ...note, text: note.text.trim(), id: newCommentId() }));
-    if (feedbackKey) unsent.delete(feedbackKey);
-    postDesignMessage(`${hostId}|${chatId}`, {
-      kind: "artifacts",
-      text: designFeedbackMessage({ comments }),
-      onSent: () => {
-        source
-          .call("artifact:add-comments", [{ chatId, comments }])
-          .then(() => source.call<ArtifactComment[]>("artifact:comments", [{ chatId }]))
-          .then((all) => Array.isArray(all) && setSent(all))
-          .catch(() => {});
-      },
-    });
-    if (!onClose) {
-      close();
-      return;
-    }
-    sendDesignMessageNow(`${hostId}|${chatId}`);
-    setComposer(null);
-    setCommenting(false);
-    setNotes([]);
+  const sendNote = (key: string, text: string) => {
+    const note = notes.find((item) => item.key === key);
+    if (!note || !text.trim()) return;
+    const { key: _key, ...rest } = note;
+    const comment: DesignComment = { ...rest, text: text.trim(), id: newCommentId() };
+    threads.post([comment], { kind: "artifacts", text: designFeedbackMessage({ comments: [comment] }) });
+    setNotes((current) => current.filter((item) => item.key !== key));
+    setComposer({ key: `sent:${comment.id}`, kind: "read" });
   };
   const pages = artifactPageMenu({
     hostId,
@@ -674,7 +673,6 @@ export function ArtifactSheet({
 
   const openNote = composer && composer.kind !== "read" ? notes.find((note) => note.key === composer.key) : undefined;
   const openSent = composer?.kind === "read" ? sent.find((comment) => `sent:${comment.id}` === composer.key) : undefined;
-  const [room, setRoom] = useState({ width: 0, height: 0 });
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, height: 52, gap: 8 }}>
@@ -695,9 +693,6 @@ export function ArtifactSheet({
               }}
             />
           )}
-          {source && written.length > 0 && (
-            <CircleButton label={`Send ${written.length} to the agent`} icon={Sent02Icon} filled badge={written.length} onPress={send} />
-          )}
           {artifactPageActions({
             source,
             hostId,
@@ -712,7 +707,7 @@ export function ArtifactSheet({
           })}
         </View>
       </View>
-      <View style={{ flex: 1, backgroundColor: colors.paper }} onLayout={(event) => setRoom(event.nativeEvent.layout)}>
+      <View style={{ flex: 1, backgroundColor: colors.paper }}>
         {!source ? (
           <Text style={[styles.muted, { padding: space.xl }]}>Reconnect to your computer to open this page.</Text>
         ) : state.error ? (
@@ -744,18 +739,20 @@ export function ArtifactSheet({
         {composer && (
           <>
             <Pressable accessibilityRole="button" accessibilityLabel="Close the comment" style={StyleSheet.absoluteFill} onPress={() => closeComposer()} />
-            {composer.at && (openNote || openSent) && (
-              <CommentBox
-                at={composer.at}
-                kind={composer.kind}
-                note={openNote}
-                sentComment={openSent}
-                number={openNote ? notes.indexOf(openNote) + 1 : openSent ? (numbers.get(openSent.id) ?? 1) : 1}
-                onChange={(text) => setNotes((current) => current.map((note) => (note.key === composer.key ? { ...note, text } : note)))}
-                onCancel={() => closeComposer(true)}
-                onDone={() => closeComposer()}
-                onSend={send}
-                room={room}
+            {(openNote || openSent) && (
+              <CommentSheet
+                key={composer.key}
+                comment={openSent}
+                draft={openNote}
+                onDraft={(text) => setNotes((current) => current.map((note) => (note.key === composer.key ? { ...note, text } : note)))}
+                onSend={(text) => (openSent ? threads.reply(openSent, text, "artifacts") : sendNote(composer.key, text))}
+                onResolve={(resolved) => openSent && threads.resolve(openSent, resolved)}
+                onEdit={(text) => openSent && threads.edit(openSent, text)}
+                onDelete={() => {
+                  if (openSent) threads.remove(openSent);
+                  setComposer(null);
+                }}
+                onClose={() => closeComposer()}
               />
             )}
           </>
@@ -788,9 +785,7 @@ function ArtifactWebView({
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const prepared = useMemo(() => {
     const page = artifactShell(html, { diagrams: PELE_SCRIPT, ...(files ? { assets: "file:" } : {}) });
-    let hash = 5381;
-    for (let index = 0; index < html.length; index++) hash = (hash * 33) ^ html.charCodeAt(index);
-    const file = new File(Paths.cache, `artifact-${id}-${(hash >>> 0).toString(36)}.html`);
+    const file = new File(Paths.cache, pageFileName("artifact", id, page));
     try {
       file.writeSync(page);
       return { file, uri: file.uri };

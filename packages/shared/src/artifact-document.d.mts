@@ -9,7 +9,6 @@ export const ARTIFACT_PAGE: "milagre:artifact-page";
 export const ARTIFACT_PAGE_SCRIPT: string;
 export const ARTIFACT_SHELL_SCRIPT: string;
 export const ARTIFACT_ESCAPE: "milagre:artifact-escape";
-export const ARTIFACT_SEND: "milagre:artifact-send";
 export const ARTIFACT_ESCAPE_SCRIPT: string;
 export function artifactShell(html: string, options?: { diagrams?: string; assets?: string }): string;
 export const DESIGNS_CANVAS_SCRIPT: string;
