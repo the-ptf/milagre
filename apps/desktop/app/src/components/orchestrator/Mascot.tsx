@@ -17,6 +17,7 @@ export function Mascot({
   look = null,
   followPointer = false,
   still = false,
+  onInk = false,
   label = "",
   className = "",
   style,
@@ -30,6 +31,8 @@ export function Mascot({
   look?: Look;
   followPointer?: boolean;
   still?: boolean;
+  /** Sits on an ink card (a toast), which is light in dark mode: the white mascot's disc shows there instead. */
+  onInk?: boolean;
   label?: string;
   className?: string;
   style?: CSSProperties;
@@ -75,7 +78,13 @@ export function Mascot({
       className={`relative inline-block shrink-0 ${className}`}
       style={{ width: size, height: size, ...style }}
     >
-      {WHITE.test(color.trim()) && <span aria-hidden data-mascot-disc className="absolute inset-[6%] rounded-full bg-field shadow-hairline dark:hidden" />}
+      {WHITE.test(color.trim()) && (
+        <span
+          aria-hidden
+          data-mascot-disc
+          className={`absolute inset-[6%] rounded-full ${onInk ? "hidden bg-on-ink dark:block" : "bg-field shadow-hairline dark:hidden"}`}
+        />
+      )}
       <span ref={host} className="absolute inset-0" />
     </span>
   );
