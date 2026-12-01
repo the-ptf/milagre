@@ -1,7 +1,6 @@
 import { isDirectRun } from "@milagre/shared/direct-run";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
-import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { Platform, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
 import { router } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -9,26 +8,24 @@ import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboar
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { pendingMessage, threadRows, workingStatus } from "@milagre/shared/orchestrator-thread";
-import { duration, lineHeight, space, type } from "./design-tokens";
+import { lineHeight, space, type } from "./design-tokens";
 import { useDetailPaneWidth } from "./detail-pane";
 import { readPermission } from "./hosts-native";
 import { Mascot } from "./mascot";
 import { useReducedMotion } from "./motion";
-import { BriefCard } from "./orchestrator-brief";
 import { CheersAfter, useCheers } from "./orchestrator-cheers";
 import { columnItems, type BoardItem } from "./orchestrator-board";
 import { OrchestratorHeader } from "./orchestrator-header";
 import type { OrchestratorImage } from "./orchestrator-images";
-import { SentPhotos } from "./orchestrator-photos";
 import { useConversationCall } from "./orchestrator-call";
-import { OrchestratorCallDivider } from "./orchestrator-call-divider";
 import { OrchestratorCallPill } from "./orchestrator-call-pill";
 import { OrchestratorPrompt } from "./orchestrator-prompt";
-import { replyDraft, ReplySwipe, type ReplyDraft } from "./orchestrator-reply";
-import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
+import { replyDraft, type ReplyDraft } from "./orchestrator-reply";
 import { answerTyped, QuestionCard, takesTypedAnswer, useAskedAbout } from "./orchestrator-question-card";
 import type { OrchestratorStore } from "./orchestrator-store";
-import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine, useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
+import { useTicker, useUserBubbleFill, WorkingLine } from "./orchestrator-thread";
+import { ThreadRowView, type ThreadContext } from "./orchestrator-thread-rows";
+import { entryOf, THREAD_PAGE, threadEntries, windowAt, windowStart, type WindowFirst } from "./orchestrator-thread-window";
 import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { sentId } from "./orchestrator-waiting-sheet";
@@ -45,6 +42,8 @@ const SUGGESTIONS = ["What's running?", "What needs me?", "Review today's PRs"];
 const HIGHLIGHT_MS = 1200;
 const NO_TASKS: OrchestratorTask[] = [];
 const COLUMN_WIDTH = 680;
+const KEEP_VISIBLE_POSITION = { minIndexForVisible: 0 };
+const EARLIER_WITHIN = 400;
 
 const openTask = (id: string) => router.push({ pathname: "/orchestrator-task", params: { id } });
 
@@ -63,27 +62,6 @@ function EmptyThread({ color }: { color: string }) {
   );
 }
 
-/** A quoted message the thread scrolled to: a tint that fades out over it. */
-function Highlight() {
-  const { colors, motionScale } = useTheme();
-  const reduced = useReducedMotion();
-  const fade = Math.round(duration.slow * motionScale);
-  return (
-    <Animated.View
-      pointerEvents="none"
-      entering={reduced ? undefined : FadeIn.duration(fade)}
-      exiting={reduced ? undefined : FadeOut.duration(fade)}
-      style={[StyleSheet.absoluteFill, { margin: -space.xs, borderRadius: bubbleRadius, borderCurve: "continuous", backgroundColor: colors.accentTint }]}
-    />
-  );
-}
-
-/** The thread's rows, each message with the one before it, which decides the gap between turns. */
-function rowsWithPrevious(messages: readonly OrchestratorMessage[], now: number) {
-  const previousOf = new Map(messages.map((entry, at) => [entry.id, messages[at - 1]]));
-  return threadRows(messages, now).map((row) => ({ row, before: row.type === "message" ? previousOf.get(row.message.id) : undefined }));
-}
-
 function Suggestions({ disabled, onPick }: { disabled: boolean; onPick: (suggestion: string) => void }) {
   return (
     <ScrollView
@@ -100,22 +78,42 @@ function Suggestions({ disabled, onPick }: { disabled: boolean; onPick: (suggest
   );
 }
 
-/** Scrolls the conversation to a message (a quoted reply) and highlights it for a moment. */
-function useJumpTo(scroll: RefObject<ScrollViewInstance | null>, headerHeight: number, reduced: boolean) {
+/**
+ * Scrolls the conversation to a message (a quoted reply) and highlights it for a moment. A message above the mounted
+ * rows mounts them first (`reveal`) and is scrolled to once it is laid out.
+ */
+function useJumpTo(scroll: RefObject<ScrollViewInstance | null>, headerHeight: number, reduced: boolean, reveal: (messageId: string) => boolean) {
   const positions = useRef(new Map<string, number>());
+  const waiting = useRef<string | null>(null);
   const [highlight, setHighlight] = useState<string | null>(null);
   useEffect(() => {
     if (!highlight) return;
     const timer = setTimeout(() => setHighlight(null), HIGHLIGHT_MS);
     return () => clearTimeout(timer);
   }, [highlight]);
-  const goTo = (id: string) => {
+  const scrollTo = useCallback(
+    (id: string, y: number) => {
+      scroll.current?.scrollTo({ y: Math.max(0, y - (Platform.OS === "ios" ? headerHeight : 0) - space.xl), animated: !reduced });
+      setHighlight(id);
+    },
+    [scroll, headerHeight, reduced],
+  );
+  const latest = useRef({ scrollTo, reveal });
+  useLayoutEffect(() => {
+    latest.current = { scrollTo, reveal };
+  });
+  const goTo = useCallback((id: string) => {
     const y = positions.current.get(id);
-    if (y === undefined) return;
-    scroll.current?.scrollTo({ y: Math.max(0, y - (Platform.OS === "ios" ? headerHeight : 0) - space.xl), animated: !reduced });
-    setHighlight(id);
-  };
-  return { positions, highlight, goTo };
+    if (y !== undefined) return latest.current.scrollTo(id, y);
+    if (latest.current.reveal(id)) waiting.current = id;
+  }, []);
+  const place = useCallback((id: string, y: number) => {
+    positions.current.set(id, y);
+    if (waiting.current !== id) return;
+    waiting.current = null;
+    requestAnimationFrame(() => latest.current.scrollTo(id, positions.current.get(id) ?? y));
+  }, []);
+  return { highlight, goTo, place };
 }
 
 function Conversation({
@@ -136,13 +134,14 @@ function Conversation({
   const headerHeight = useHeaderHeight();
   const reduced = useReducedMotion();
   const listed = useOrchestratorProjects(home.client);
-  const projects = routableProjects(listed, home.recent);
+  const projects = useMemo(() => routableProjects(listed, home.recent), [listed, home.recent]);
   const { settings, messages, tasks } = snapshot;
   const now = useTicker(60_000);
   const fill = useUserBubbleFill(settings.mascotColor);
   const color = settings.mascotColor;
   const scroll = useRef<ScrollViewInstance>(null);
   const following = useRef(true);
+  const viewport = useRef(0);
   const [atEnd, setAtEnd] = useState(true);
   const [dockHeight, setDockHeight] = useState(0);
   const [sending, setSending] = useState(false);
@@ -151,7 +150,24 @@ function Conversation({
   const [focus, setFocus] = useState<string | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const [reply, setReply] = useState<ReplyDraft | null>(null);
-  const { positions, highlight, goTo } = useJumpTo(scroll, headerHeight, reduced);
+  const [first, setFirst] = useState<WindowFirst | null>(null);
+  const byTask = useMemo(() => new Map(items.map((item) => [item.task.id, item])), [items]);
+  const rows = useMemo(() => threadRows(messages, now), [messages, now]);
+  const entries = useMemo(() => threadEntries(rows, messages, tasks, byTask), [rows, messages, tasks, byTask]);
+  const from = windowStart(entries, first);
+  if (!first && entries.length) setFirst(windowAt(entries, from));
+  const mounted = useMemo(() => entries.slice(from), [entries, from]);
+  const earlier = (to: number) => {
+    const next = Math.max(0, to);
+    if (next < from) setFirst(windowAt(entries, next));
+  };
+  const reveal = (messageId: string) => {
+    const at = entryOf(entries, messageId);
+    if (at < 0 || at >= from) return false;
+    earlier(at - 1);
+    return true;
+  };
+  const { highlight, goTo, place } = useJumpTo(scroll, headerHeight, reduced, reveal);
   const cheers = useCheers(items, messages.at(-1)?.id ?? null);
   const asked = useAskedAbout();
   const [askedTurn, setAskedTurn] = useState(asked.turn);
@@ -160,8 +176,6 @@ function Conversation({
     setFocus(asked.id);
     setCollapsed(false);
   }
-  const byTask = useMemo(() => new Map(items.map((item) => [item.task.id, item])), [items]);
-  const rows = useMemo(() => rowsWithPrevious(messages, now), [messages, now]);
   const needs = columnItems(items, "needs").filter((item) => !sent.has(sentId(item)));
   const index = Math.max(
     0,
@@ -178,7 +192,6 @@ function Conversation({
   const dockPadding = Math.max(insets.bottom, space.lg);
   const lift = dockPadding - space.md;
   const hostName = home.hostName;
-  const roles = useMemo(() => new Map(messages.map((entry) => [entry.id, entry.role])), [messages]);
   const centered = column ? ({ width: "100%", maxWidth: COLUMN_WIDTH, alignSelf: "center" } as const) : null;
 
   const toEnd = useCallback((animated: boolean) => scroll.current?.scrollToEnd({ animated }), []);
@@ -186,6 +199,28 @@ function Conversation({
     (method: string, args: unknown[]) =>
       void store.act(method, args).catch((failure: Error) => setSendError(failure.message || "That didn't work. Try again.")),
     [store],
+  );
+  const startTask = useCallback((taskId: string) => store.act("orchestrator:task:start", [taskId]), [store]);
+  const replyTo = useCallback((message: OrchestratorMessage) => setReply(replyDraft(message, settings.name)), [settings.name]);
+  const context = useMemo<ThreadContext>(
+    () => ({
+      client: home.client,
+      projects,
+      hostName,
+      name: settings.name,
+      color,
+      fill,
+      models: session.models,
+      callId: call.callId,
+      cheers,
+      act,
+      startTask,
+      openTask,
+      reply: replyTo,
+      goTo,
+      place,
+    }),
+    [home.client, projects, hostName, settings.name, color, fill, session.models, call.callId, cheers, act, startTask, replyTo, goTo, place],
   );
   const send = (prompt: string, images: OrchestratorImage[]) => {
     setSendError("");
@@ -224,62 +259,6 @@ function Conversation({
       .finally(() => setSending(false));
   };
 
-  const message = (entry: OrchestratorMessage, previous: OrchestratorMessage | undefined) => {
-    const turn = previous && previous.role !== entry.role ? { marginTop: space.lg } : null;
-    const task = entry.taskId ? tasks.find((known) => known.id === entry.taskId) : undefined;
-    const item = entry.taskId ? byTask.get(entry.taskId) : undefined;
-    if (entry.role === "event")
-      return (
-        <View style={turn}>
-          <EventLine message={entry} task={task} client={home.client} projects={projects} hostName={hostName} />
-        </View>
-      );
-    const onReply = entry.id.startsWith("sending-") ? undefined : () => setReply(replyDraft(entry, settings.name));
-    const quoted = entry.replyTo ? roles.get(entry.replyTo.id) : undefined;
-    const swipe = (node: ReactNode) => (onReply ? <ReplySwipe onReply={onReply}>{node}</ReplySwipe> : node);
-    const mentioned = entry.role === "bot" ? (entry.taskIds ?? []).flatMap((id) => byTask.get(id) ?? []) : [];
-    return (
-      <View style={[{ gap: space.sm }, turn]} onLayout={(event) => positions.current.set(entry.id, event.nativeEvent.layout.y)}>
-        {highlight === entry.id ? <Highlight /> : null}
-        {entry.role === "user" && entry.images ? <SentPhotos message={entry} client={home.client} /> : null}
-        {entry.text
-          ? swipe(
-              <Bubble
-                message={entry}
-                fill={fill}
-                name={settings.name}
-                quoteBar={quoted === "bot" ? color : undefined}
-                onQuote={entry.replyTo && quoted ? () => goTo(entry.replyTo!.id) : undefined}
-                onReply={onReply}
-              />,
-            )
-          : null}
-        {entry.role === "bot" && entry.brief
-          ? swipe(
-              <BriefCard
-                brief={entry.brief}
-                task={task}
-                client={home.client}
-                projects={projects}
-                models={session.models}
-                hostName={hostName}
-                act={act}
-                onOpen={item ? () => openTask(item.task.id) : undefined}
-                onReply={entry.text ? undefined : onReply}
-              />,
-            )
-          : null}
-        {entry.role === "bot" && item && (!entry.brief || item.task.state === "started") ? (
-          <TaskRow item={item} client={home.client} projects={projects} onOpen={() => openTask(item.task.id)} />
-        ) : null}
-        {entry.role === "bot" && mentioned.length ? <TaskRows items={mentioned} client={home.client} projects={projects} onOpen={openTask} /> : null}
-        {mentioned.length > 1 ? <BulkActions items={mentioned} start={(id) => store.act("orchestrator:task:start", [id])} /> : null}
-        {entry.role === "bot" && entry.cards?.length ? <ReplyCards cards={entry.cards} /> : null}
-        {entry.role === "bot" && entry.sources?.length ? <SourceChips sources={entry.sources} /> : null}
-      </View>
-    );
-  };
-
   return (
     <View style={{ flex: 1 }}>
       <KeyboardChatScrollView
@@ -289,12 +268,21 @@ function Conversation({
         contentInsetAdjustmentBehavior="never"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"
+        maintainVisibleContentPosition={KEEP_VISIBLE_POSITION}
+        scrollEventThrottle={32}
+        onScroll={({ nativeEvent }) => {
+          if (from > 0 && nativeEvent.contentOffset.y <= EARLIER_WITHIN) earlier(from - THREAD_PAGE);
+        }}
         onEndVisible={(visible) => {
           following.current = visible;
           setAtEnd(visible);
         }}
-        onContentSizeChange={() => {
+        onLayout={(event) => {
+          viewport.current = event.nativeEvent.layout.height;
+        }}
+        onContentSizeChange={(_, height) => {
           if (following.current) toEnd(false);
+          if (from > 0 && viewport.current > 0 && height <= viewport.current + EARLIER_WITHIN) earlier(from - THREAD_PAGE);
         }}
         contentContainerStyle={{
           flexGrow: 1,
@@ -308,20 +296,9 @@ function Conversation({
       >
         {empty ? <EmptyThread color={color} /> : null}
         <CheersAfter cheers={cheers} after={null} color={color} />
-        {rows.map(({ row, before }) =>
-          row.type === "time" ? (
-            <TimeLine key={row.key} label={row.label} />
-          ) : row.type === "started" ? (
-            <StartedGroup key={row.key} messages={row.messages} tasks={tasks} client={home.client} projects={projects} hostName={hostName} />
-          ) : row.type === "call" ? (
-            <OrchestratorCallDivider key={row.key} messages={row.messages} name={settings.name} live={row.call === call.callId} />
-          ) : (
-            <Fragment key={row.key}>
-              {message(row.message, before)}
-              <CheersAfter cheers={cheers} after={row.message.id} color={color} />
-            </Fragment>
-          ),
-        )}
+        {mounted.map((entry) => (
+          <ThreadRowView key={entry.row.key} entry={entry} highlighted={entry.row.type === "message" && highlight === entry.row.message.id} context={context} />
+        ))}
         {workingSince !== null ? <WorkingLine color={color} since={workingSince} status={workingStatus(pending, Boolean(routing))} /> : null}
       </KeyboardChatScrollView>
       <OrchestratorCallPill call={call} name={settings.name} color={color} top={(Platform.OS === "ios" ? headerHeight : 0) + space.sm} />

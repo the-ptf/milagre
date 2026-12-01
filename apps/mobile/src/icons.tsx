@@ -164,10 +164,10 @@ const NO_SCREEN = () => () => {};
 const PULSE_LOW = 0.45;
 
 /**
- * display-clock's useScreenActive, for a ring that may also draw outside any screen (the side panels and the iPad's
+ * display-clock's useScreenActive, for an animation that may also draw outside any screen (the side panels and the iPad's
  * sidebar sit beside the Stack), where useIsFocused throws: there only the app's state counts.
  */
-function useRingActive() {
+export function useAnimationActive() {
   const navigation = use(screenNavigationContext());
   const subscribeFocus = useCallback(
     (listener: () => void) => {
@@ -188,7 +188,7 @@ function useRingActive() {
 export function SpinnerRing({ size = 16, stroke = 2, tone = "ink3", color }: { size?: number; stroke?: number; tone?: Tone; color?: string }) {
   const { colors } = useTheme();
   const reduced = useReducedMotion();
-  const active = useRingActive();
+  const active = useAnimationActive();
   const kind = reduced ? "pulse" : "spin";
   const [stopped, setStopped] = useState(0);
   useEffect(() => {

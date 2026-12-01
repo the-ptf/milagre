@@ -7,6 +7,7 @@ import { retentionOf, useDoneRetention } from "./done-retention";
 import { taskHost } from "./orchestrator-actions";
 import type { ProjectCopy } from "./all-computers-store";
 import { boardItem, boardCounts, type BoardItem, type TaskChat } from "./orchestrator-board";
+import { keepEqualEntries } from "./keep-equal";
 import { useListSnapshot, useSession } from "./session";
 import { useComputerChatPullRequests, type ComputerPullRequestTargets } from "./use-chat-pull-requests";
 
@@ -91,7 +92,7 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
   const status = useComputerChatPullRequests(targets);
   const hosts = [...new Set(joined.flatMap((entry) => (entry.chat?.chat.done_at && entry.at ? [entry.at] : [])))].sort();
   const doneHours = useDoneRetention(hosts, (at) => (at === sessionHost ? session.client : allComputers.clientFor(at)), hosts.length > 0);
-  const items = useMemo<BoardItem[]>(
+  const fresh = useMemo<BoardItem[]>(
     () =>
       joined.map((entry) => {
         const found = entry.prPath && entry.at ? status[entry.at]?.[entry.prPath] : undefined;
@@ -109,6 +110,9 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
       }),
     [joined, status, now, doneHours],
   );
+  const [kept, setKept] = useState({ from: fresh, items: fresh });
+  if (kept.from !== fresh) setKept({ from: fresh, items: keepEqualEntries(kept.items, fresh, (item) => item.task.id) });
+  const items = kept.from === fresh ? kept.items : fresh;
   const counts = useMemo(() => boardCounts(items), [items]);
   return { items, counts };
 }

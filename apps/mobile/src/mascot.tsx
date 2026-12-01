@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { renderAvatarSvg, type AvatarMotion, type AvatarState, type AvatarStateDefinition } from "open-bot-avatar";
 import { mascotDefinition } from "@milagre/shared/mascot-avatars";
 import { MASCOT_COLORS } from "@milagre/shared/orchestrator";
+import { useAnimationActive } from "./icons";
 import { useMascotAvatar } from "./mascot-avatar";
 import { useReducedMotion } from "./motion";
 import { radius } from "./design-tokens";
@@ -27,9 +28,13 @@ function blendFrom(shown: Shown) {
 
 function useClock(running: boolean, frameMs: number) {
   const [time, setTime] = useState(0);
+  const shown = useRef(0);
+  useLayoutEffect(() => {
+    shown.current = time;
+  });
   useEffect(() => {
     if (!running) return;
-    const start = Date.now();
+    const start = Date.now() - shown.current * 1000;
     const timer = setInterval(() => setTime((Date.now() - start) / 1000), frameMs);
     return () => clearInterval(timer);
   }, [running, frameMs]);
@@ -68,7 +73,8 @@ export function Mascot({
   const definition = mascotDefinition(avatar ?? picked);
   const { colors, scheme } = useTheme();
   const backed = scheme === (onInk ? "dark" : "light") && color?.toLowerCase() === MASCOT_COLORS[0];
-  const time = useClock(live && !reduced, state ? STATE_FRAME_MS : FRAME_MS);
+  const onScreen = useAnimationActive();
+  const time = useClock(live && !reduced && onScreen, state ? STATE_FRAME_MS : FRAME_MS);
   const shown: Shown = state ?? mood;
   const key = typeof shown === "string" ? shown : shown.id;
   const [shift, setShift] = useState<{ key: string; at: number; from: Shown; current: Shown }>({ key, at: -BLEND_SECONDS, from: shown, current: shown });
