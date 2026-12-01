@@ -148,3 +148,26 @@ test("the working line says what the Orchestrator is doing, from the router's li
   assert.equal(stepStatus({ kind: "other", title: "Updated the to-do list" }), "Working on it…");
   assert.ok(stepStatus({ kind: "search", title: `Searched the web for ${"x".repeat(200)}` }).length <= 80);
 });
+
+test("a task started on a call gets its own row, so it shows while the call's row is hidden", () => {
+  const at = NOW - 60_000;
+  const messages = [
+    { id: "u1", role: "user", kind: "text", text: "how is the build?", at, call: "c1" },
+    { id: "b1", role: "bot", kind: "text", text: "Green.", at: at + 1 },
+    { id: "u2", role: "user", kind: "text", text: "fix the login bug", at: at + 2, call: "c1", taskId: "a" },
+    { id: "b2", role: "bot", kind: "brief", text: "On it.", at: at + 3, taskId: "a", brief: { summary: "Login" } },
+    { id: "u3", role: "user", kind: "text", text: "thanks", at: at + 4, call: "c1" },
+    { id: "b3", role: "bot", kind: "text", text: "Sure.", at: at + 5 },
+    { id: "f1", role: "event", kind: "failed", text: "Failed", at: at + 6, taskId: "b" },
+    { id: "u4", role: "user", kind: "text", text: "typed", at: at + 7 },
+  ];
+  const rows = threadRows(messages, NOW).filter((row) => row.type !== "time");
+  assert.deepEqual(
+    rows.map((row) => row.key),
+    ["call-u1", "b2", "f1", "u4"],
+  );
+  assert.deepEqual(
+    rows[0].messages.map((message) => message.id),
+    ["u1", "b1", "u2", "b2", "u3", "b3", "f1"],
+  );
+});

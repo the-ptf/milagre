@@ -91,29 +91,33 @@ export function threadTimeLabel(at, now = Date.now(), locale = undefined) {
 }
 
 const isStart = (message) => message.role === "event" && message.kind === "started";
+const aboutTask = (message) => message.role !== "user" && Boolean(message.taskId);
 
 /**
  * The conversation as rows: a time line before the first message and after any 15 minute gap, then each message. A task
  * shows its start once: the "Started" line is dropped when its brief already says so, and starts in a row fold into one
- * `started` row.
+ * `started` row. A call is one row; the tasks it starts also get their own rows after it, so a live call, whose row is
+ * hidden, still shows each task the moment Angelo makes it.
  */
 export function threadRows(messages, now = Date.now(), locale = undefined) {
   const briefed = new Set(messages.flatMap((message) => (message.role === "bot" && message.brief && message.taskId ? [message.taskId] : [])));
   const rows = [];
   let last = null;
+  let open = null;
   for (const message of messages) {
     if (isStart(message) && briefed.has(message.taskId)) continue;
-    const before = rows.at(-1);
-    const call = message.call ?? (before?.type === "call" && message.role !== "user" ? before.call : null);
-    if (call && before?.type === "call" && before.call === call) {
-      before.messages.push(message);
+    const call = message.call ?? (open && message.role !== "user" ? open.call : null);
+    const joins = call !== null && open?.call === call;
+    if (joins) {
+      open.messages.push(message);
       last = message.at;
-      continue;
+      if (!aboutTask(message)) continue;
     }
     if (last === null || message.at - last >= GAP_MS) rows.push({ type: "time", key: `time-${message.id}`, label: threadTimeLabel(message.at, now, locale) });
     last = message.at;
     const previous = rows.at(-1);
-    if (call) rows.push({ type: "call", key: `call-${message.id}`, call, messages: [message] });
+    if (!call) open = null;
+    if (call && !joins) rows.push((open = { type: "call", key: `call-${message.id}`, call, messages: [message] }));
     else if (isStart(message) && previous?.type === "started") previous.messages.push(message);
     else if (isStart(message) && previous?.type === "message" && isStart(previous.message))
       rows[rows.length - 1] = { type: "started", key: `started-${previous.message.id}`, messages: [previous.message, message] };
