@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { Platform, ScrollView, Text, View } from "react-native";
 import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
+  AiChat02Icon,
   BubbleChatIcon,
   Folder01Icon,
   GitBranchIcon,
@@ -37,6 +38,8 @@ import { useActivityClock } from "./chat-row-store";
 import { modelsFor } from "./turn-options";
 import { routineIcon } from "./routine-rows";
 import { RunList } from "./run-list";
+import { useOrchestrator } from "./use-orchestrator";
+import { taskChatKey } from "./orchestrator-actions";
 import { FlowRoutineScreen } from "./flow-routine";
 import { DetailPane } from "./detail-pane";
 import type { IconData } from "./icons";
@@ -49,8 +52,8 @@ export type RoutinePane = { width: number; onClose: () => void; onEdit: () => vo
 
 function routineProjects(routine: RoutineWithRuns | undefined) {
   if (!routine) return [];
-  const own = routine.target.kind === "chat" ? projectOfKey(routine.target.chatId) : routine.target.projectPath;
-  return [own, ...(routine.runs ?? []).flatMap((run) => (run.chatId ? [projectOfKey(run.chatId)] : []))];
+  const own = routine.target.kind === "chat" ? [projectOfKey(routine.target.chatId)] : routine.target.kind === "new-chat" ? [routine.target.projectPath] : [];
+  return [...own, ...(routine.runs ?? []).flatMap((run) => (run.chatId ? [projectOfKey(run.chatId)] : []))];
 }
 
 function leave(left: { current: boolean }) {
@@ -129,6 +132,7 @@ export function RoutineDetail({ id: picked, pane }: { id?: string; pane?: Routin
   const { client } = session;
   const routines = useRoutines(client);
   const routine = routines.routines.find((item) => item.id === id);
+  const orchestratorTasks = useOrchestrator(routine?.target.kind === "orchestrator" ? client : null).snapshot?.tasks;
   const runs = routine?.runs ?? [];
   const [error, setError] = useState("");
   const [starting, setStarting] = useState(false);
@@ -194,6 +198,10 @@ export function RoutineDetail({ id: picked, pane }: { id?: string; pane?: Routin
   };
   const openChat = (key: string) =>
     router.push({ pathname: "/chat", params: { projectPath: projectOfKey(key), hostId: client.url, id: String(sessionIdFromKey(key)), back: "1" } });
+  const taskOf = (taskId: string) => {
+    const task = orchestratorTasks?.find((entry) => entry.id === taskId);
+    return task ? { title: task.title, chatKey: task.remoteComputerId ? null : taskChatKey(task) } : undefined;
+  };
   const chatTitle = (chatId: string) => targets?.projects.flatMap((project) => project.chats).find((chat) => chat.chatId === chatId)?.title;
   const modelName = (provider: RoutineWithRuns["provider"], modelId: string) =>
     provider ? modelsFor(provider, session.models).find((item) => item.id === modelId)?.name : undefined;
@@ -202,7 +210,7 @@ export function RoutineDetail({ id: picked, pane }: { id?: string; pane?: Routin
     width,
     close,
     actions,
-    routineBody({ routine, routines, styles, error, now, states, unreadChats, filter, setFilter, flip, openChat, chatTitle, modelName }),
+    routineBody({ routine, routines, styles, error, now, states, unreadChats, filter, setFilter, flip, openChat, chatTitle, modelName, taskOf }),
   );
 }
 
@@ -220,6 +228,7 @@ function routineBody({
   openChat,
   chatTitle,
   modelName,
+  taskOf,
 }: {
   routine: RoutineWithRuns;
   routines: Routines;
@@ -234,6 +243,7 @@ function routineBody({
   openChat: (key: string) => void;
   chatTitle: (chatId: string) => string | undefined;
   modelName: (provider: RoutineWithRuns["provider"], modelId: string) => string | undefined;
+  taskOf: (taskId: string) => { title: string; chatKey: string | null } | undefined;
 }) {
   const runs = routine.runs ?? [];
   const canOpen = (key: string) => canOpenRunChat(states, key);
@@ -267,10 +277,18 @@ function routineBody({
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginHorizontal: -16 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 16 }}>
         <SettingChip icon={routineIcon(routine)} text={triggerChipText(routine.trigger, deviceZone())} />
         <SettingChip
-          icon={target.kind === "chat" ? BubbleChatIcon : target.workspace === "worktree" ? GitBranchIcon : Folder01Icon}
+          icon={
+            target.kind === "chat"
+              ? BubbleChatIcon
+              : target.kind === "orchestrator"
+                ? AiChat02Icon
+                : target.workspace === "worktree"
+                  ? GitBranchIcon
+                  : Folder01Icon
+          }
           text={routineWhereText(target, chatTitle)}
         />
-        <SettingChip icon={SparklesIcon} text={model} />
+        {target.kind === "orchestrator" ? null : <SettingChip icon={SparklesIcon} text={model} />}
         {routineRetries(routine) ? <SettingChip icon={Refresh01Icon} text={fallbackText(routine, modelName)} /> : null}
         <SettingChip icon={SecurityCheckIcon} text={mode} />
       </ScrollView>
@@ -290,6 +308,7 @@ function routineBody({
             unreadChats={unreadChats}
             canOpen={canOpen}
             onOpenChat={openChat}
+            taskOf={routine.target.kind === "orchestrator" ? taskOf : undefined}
           />
         </>
       ) : (

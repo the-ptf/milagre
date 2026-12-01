@@ -310,6 +310,11 @@ export function ThreadMessage({
   if (message.role === "user")
     return (
       <div data-thread-message={message.id} className={`flex flex-col gap-1.5 ${gap}`} style={style}>
+        {message.routine && (
+          <span data-thread-routine className="self-end text-12 text-ink-3">
+            Routine · {message.routine.name}
+          </span>
+        )}
         <SentPhotos message={message} />
         {(message.text || quote) && (
           <Replyable end onReply={() => onReply(message)}>

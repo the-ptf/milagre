@@ -410,7 +410,10 @@ export type RoutineTrigger =
   | { kind: "linear"; workspace: string; event: "assigned" | "label-added" | "state" | "comment"; team?: string; label?: string; state?: string }
   | { kind: "webhook"; hookId: string; signed: boolean };
 
-export type RoutineTarget = { kind: "chat"; chatId: string } | { kind: "new-chat"; projectPath: string; workspace: "worktree" | "project" };
+export type RoutineTarget =
+  | { kind: "chat"; chatId: string }
+  | { kind: "new-chat"; projectPath: string; workspace: "worktree" | "project" }
+  | { kind: "orchestrator" };
 
 export interface LinearIssueSnapshot {
   id: string;
@@ -585,11 +588,7 @@ export interface FlowRun {
  * capacity, a rate or usage limit, the agent exiting unexpectedly). A Routine without one retries on another installed
  * provider's recommended model.
  */
-export interface RoutineFallback {
-  provider: ModelProvider;
-  model: string;
-  effort?: EffortLevel;
-}
+export type RoutineFallback = { provider: ModelProvider; model: string; effort?: EffortLevel };
 
 export interface RoutineRunAttempt {
   chatId?: string;
@@ -645,6 +644,7 @@ export interface RoutineRun {
   status: RoutineRunStatus;
   chatId?: string;
   worktreeId?: string;
+  taskId?: string;
   event?: RoutineEvent;
   summary?: string;
   title?: string;

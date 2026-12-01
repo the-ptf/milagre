@@ -141,8 +141,10 @@ function checkTarget(value) {
     case "new-chat":
       if (value.workspace !== "worktree" && value.workspace !== "project") throw new Error("target workspace must be worktree or project");
       return { kind: "new-chat", projectPath: checkText(value.projectPath, "projectPath"), workspace: value.workspace };
+    case "orchestrator":
+      return { kind: "orchestrator" };
     default:
-      throw new Error("target kind must be chat or new-chat");
+      throw new Error("target kind must be chat, new-chat or orchestrator");
   }
 }
 
@@ -186,10 +188,7 @@ function markCompleted(state, routine, at) {
 function finish(state, routine, run, status, extra, at, countsToFailures = true) {
   run.status = status;
   run.endedAt = at;
-  if (extra.summary !== undefined) run.summary = extra.summary;
-  if (extra.title !== undefined) run.title = extra.title;
-  if (extra.error !== undefined) run.error = extra.error;
-  if (extra.chatId !== undefined) run.chatId = extra.chatId;
+  for (const key of ["summary", "title", "error", "chatId", "taskId"]) if (extra[key] !== undefined) run[key] = extra[key];
   routine.updatedAt = at;
   if (run.flow?.dryRun) return;
   routine.lastRunAt = run.startedAt;
@@ -200,7 +199,7 @@ function finish(state, routine, run, status, extra, at, countsToFailures = true)
   if (routine.completedAt) return;
   if (routine.maxRuns !== undefined && routine.runCount >= routine.maxRuns) markCompleted(state, routine, at);
   else if (routine.failedStreak >= MAX_FAILED_IN_A_ROW) {
-    if (routine.target.kind === "new-chat") {
+    if (routine.target.kind !== "chat") {
       if (routine.enabled) {
         routine.enabled = false;
         routine.pausedReason = `${MAX_FAILED_IN_A_ROW} failed runs in a row${run.error ? `: ${run.error}` : ""}`;
@@ -260,7 +259,7 @@ function validTarget(target) {
   if (!isObject(target)) return false;
   if (target.kind === "chat") return text(target.chatId);
   if (target.kind === "new-chat") return text(target.projectPath);
-  return false;
+  return target.kind === "orchestrator";
 }
 
 function validRoutine(routine) {
@@ -1004,12 +1003,12 @@ function createRoutineStore({
     });
   }
 
-  function finishRun(runId, { status, summary, error, chatId, title }) {
+  function finishRun(runId, { status, summary, error, chatId, title, taskId }) {
     if (!FINISH_STATUSES.has(status)) throw new Error(`Invalid run status: ${JSON.stringify(status)}`);
     return transact((state, tx) => {
       const found = findRun(state, runId);
       if (!found || found.run.status !== "running") return null;
-      finish(state, found.routine, found.run, status, { summary, error, chatId, title }, now());
+      finish(state, found.routine, found.run, status, { summary, error, chatId, title, taskId }, now());
       tx.changed = true;
       return copy(found.routine);
     });

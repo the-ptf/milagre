@@ -327,6 +327,7 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     taskIds: [],
     cards: [],
     sources: [],
+    routine: null,
   });
   const [briefed, half] = normalizeOrchestratorMessages([
     {
@@ -369,4 +370,16 @@ test("a task keeps the owner's own words, its question and when it starts", () =
 test("an icon on the mascot's colour stays visible on white and on every darker colour", () => {
   assert.equal(inkOnMascot("#ffffff"), "#111418");
   for (const color of MASCOT_COLORS.filter((value) => value !== "#ffffff")) assert.equal(inkOnMascot(color), "#ffffff");
+});
+
+test("a message and a task keep the Orchestrator Routine that sent them, and drop one missing its id or name", () => {
+  const [sent, nameless] = normalizeOrchestratorMessages([
+    { id: "r", role: "user", text: "triage", routine: { routineId: "r1", name: "Morning triage", runId: "run1" } },
+    { id: "s", role: "user", text: "triage", routine: { routineId: "r1" } },
+  ]);
+  assert.deepEqual(sent.routine, { routineId: "r1", name: "Morning triage" });
+  assert.equal(nameless.routine, null);
+  const task = normalizeOrchestratorTask({ id: "t", prompt: "triage", routine: { routineId: "r1", name: "Morning triage", runId: "run1" } });
+  assert.deepEqual(task.routine, { routineId: "r1", name: "Morning triage", runId: "run1" });
+  assert.equal(normalizeOrchestratorTask({ id: "t", prompt: "triage", routine: { routineId: "r1", name: "Morning triage" } }).routine, null);
 });

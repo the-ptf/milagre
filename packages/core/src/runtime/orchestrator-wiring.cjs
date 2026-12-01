@@ -236,6 +236,7 @@ function registerOrchestrator(
       withTimeout,
     },
   });
+  routines?.useOrchestrator?.((prompt, run) => orchestrator.sendFromRoutine(prompt, run));
   commands.handle("orchestrator:read", () => orchestrator.snapshot());
   commands.handle("orchestrator:projects", () => orchestrator.projects());
   commands.handle("orchestrator:computers", () => orchestrator.computers());

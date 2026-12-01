@@ -154,12 +154,13 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
   }
 
-  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null) {
+  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, routine = null) {
     const task = {
       id: randomUUID(),
       prompt,
       request,
       analysis,
+      ...(routine ? { routine } : {}),
       outcome: normalizeTaskOutcome(outcome),
       title: titleFromPrompt(prompt),
       state: "routing",
@@ -334,7 +335,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ...patch }) }));
       return store.read().settings;
     },
-    send: createTaskSend({ store, settings, ports, addTask, now, learning, flow }),
+    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow }),
     ...flow.actions,
     messageImages: (messageId) => ports.messageImages?.load(String(messageId)) ?? [],
     async pickProject(taskId, projectPath) {

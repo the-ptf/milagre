@@ -11,7 +11,8 @@ const { createGit } = require("../git/client.cjs");
 const { createRoutineStore } = require("./store.cjs");
 const { createGitActions } = require("../git-actions.cjs");
 const { readPullRequestState } = require("../pull-request.cjs");
-const { createRoutineScheduler, linearPrompt, schedulePrompt } = require("./scheduler.cjs");
+const { createRoutineScheduler } = require("./scheduler.cjs");
+const { createOrchestratorRuns, runPrompt } = require("./orchestrator-runs.cjs");
 const { babysitReviewFindings } = require("./review-findings.cjs");
 const { createRoutineTools } = require("./tools.cjs");
 const { routineTargets } = require("./targets.cjs");
@@ -19,9 +20,8 @@ const { createLinearPoller } = require("./linear-poller.cjs");
 const { createPullRequestPoller } = require("./pr-poller.cjs");
 const { readPullRequestSnapshot } = require("./pull-request-watch.cjs");
 const { flowAutopilot } = require("./flow-autopilot.cjs");
-const { DEFAULT_SIGNING_HEADER, hookIdOf, newHookSecret, hookUrl, verifySignature, webhookPrompt } = require("./webhook.cjs");
+const { DEFAULT_SIGNING_HEADER, hookIdOf, newHookSecret, hookUrl, verifySignature } = require("./webhook.cjs");
 
-const WEBHOOK_LATER = "Webhook Routines arrive in a later update.";
 const BUSY = "chat was busy";
 const busyError = () => Object.assign(new Error(BUSY), { busy: true });
 const knownMode = (mode) => (PERMISSION_MODES.has(mode) ? mode : undefined);
@@ -100,6 +100,7 @@ function routineChats({
   stopChat = async () => {},
 }) {
   const webhookRuns = new Map();
+  const orchestratorRuns = createOrchestratorRuns();
   const dropDelivery = (deliveryId) => {
     try {
       hooks()?.store.takeDelivery(deliveryId);
@@ -152,16 +153,16 @@ function routineChats({
     }
   }
 
-  function firstMessage(routine, run, at) {
-    const event = run.event;
-    if (event?.kind === "webhook") {
-      const delivery = hooks()?.store.getDelivery(event.deliveryId);
-      if (!delivery) throw new Error("The webhook delivery is no longer on this Mac.");
-      return webhookPrompt(routine.prompt, delivery);
+  const firstMessage = (routine, run, at) =>
+    runPrompt(routine, run, at, run.event?.kind === "webhook" ? hooks()?.store.getDelivery(run.event.deliveryId) : null);
+
+  async function startOrchestratorTask({ routine, run }) {
+    if (isClosing()) throw new Error("Milagre is closing.");
+    try {
+      return await orchestratorRuns.start(routine, run, firstMessage(routine, run, now()));
+    } finally {
+      if (run.event?.kind === "webhook") dropDelivery(run.event.deliveryId);
     }
-    if (routine.trigger.kind === "webhook") throw new Error(WEBHOOK_LATER);
-    if (event?.kind === "linear") return linearPrompt(routine.prompt, event.issue, undefined, routine.trigger.workspace);
-    return schedulePrompt(routine.prompt, at, routine.trigger.timezone);
   }
 
   async function startChat({ routine, run }) {
@@ -319,6 +320,8 @@ function routineChats({
     },
     replyText: (chatId) => routineReply(cachedState(projectOfKey(chatId)), sessionIdFromKey(chatId)),
     startChat: (request) => startChat(request),
+    startOrchestratorTask: (request) => startOrchestratorTask(request),
+    useOrchestrator: (send) => orchestratorRuns.use(send),
     retryChat: (request) => retryChat(request),
     ranOn(chatId) {
       const latest = chats.turnSettings?.(chatId);
@@ -437,7 +440,6 @@ function createRoutines({
   markRunChats = async () => {},
   archiveRunChat = async () => {},
   fallbackFor = async () => null,
-  // by hand, the "waits for you" notification, and the git and gh a pull request step runs.
   linearIssues: getLinearIssues = () => null,
   linearTools: getLinearTools = () => null,
   stopChat = async () => {},
@@ -547,10 +549,7 @@ function createRoutines({
     ...(timers.setTimeout ? { setTimeout: timers.setTimeout } : {}),
     ...(timers.clearTimeout ? { clearTimeout: timers.clearTimeout } : {}),
   });
-  function linearWorkspaces() {
-    const linear = linearNow();
-    return linear?.enabled() ? linear.workspaces().map((item) => item.id) : [];
-  }
+  const linearWorkspaces = () => (linearNow()?.enabled() ? linearNow().workspaces() : []).map((item) => item.id);
   function chatSettings(chatId) {
     const latest = chats.turnSettings(chatId);
     const state = cachedState(projectOfKey(chatId));
@@ -743,6 +742,7 @@ function createRoutines({
       prPoller.stop();
       return settleWithin();
     },
+    useOrchestrator: (send) => routineChatsView.useOrchestrator(send),
     runningCount: () => store.runningCount(),
     list: () => ({ routines: store.list().map((routine) => Object.assign(routine, { runs: store.runs(routine.id) })) }),
     findPullRequest: (repo, number) => store.findPullRequest(repo, number),

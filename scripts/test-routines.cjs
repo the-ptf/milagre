@@ -525,7 +525,7 @@ async function browserChecks() {
     await clickText('[role="listbox"][aria-label="When"] [data-picker-row]', "New comment");
     await waitFor(`!!document.querySelector('[data-routine-comment-note]')`);
     assert.equal(await evaluate(`document.querySelector('[data-routine-comment-note]').textContent.trim()`), "Comments go into the Chat linked to the issue.");
-    assert.equal(await evaluate(`!!document.querySelector('[data-routine-chip-trigger="Where"]')`), false);
+    assert.equal(await evaluate(`document.querySelector('[data-routine-chip-trigger="Where"]').textContent.trim()`), "The issue's Chat");
     await type('[data-routine-form] input[aria-label="Name"]', "Answer comments");
     await type("[data-routine-prompt]", "Reply to the comment");
     await evaluate("window.failList = true; window.createCount = 0");

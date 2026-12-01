@@ -27,7 +27,8 @@ export type RoutineFormState = {
   linear: { workspace: string; event: RoutineLinearEvent; team: string; label: string; state: string };
   webhook: { signed?: boolean; signingHeader: string; signingSecret: string };
   projectPath: string;
-  runIn: "worktree" | "project" | "chat";
+  /** "orchestrator": each Run is a new Orchestrator task, which picks the Project, role and model. */
+  runIn: "worktree" | "project" | "chat" | "orchestrator";
   chatId: string;
   provider: ModelProvider | "";
   model: string;

@@ -20,7 +20,7 @@ import {
   type RoutineFormField,
   type RoutineFormState,
 } from "@milagre/shared/routine-form";
-import { triggerChipText } from "@milagre/shared/routines";
+import { ORCHESTRATOR_WHERE, triggerChipText } from "@milagre/shared/routines";
 import type { RoutineCreate, RoutineLinearOptions, RoutineTargets, RoutineUpdate } from "../../electron";
 import type { SelectOption } from "../primitives/Select";
 import { ProviderLogo } from "../ProviderLogo";
@@ -75,20 +75,65 @@ const LINEAR_WHEN: SelectOption<RoutineFormState["linear"]["event"]>[] = [
   { value: "comment", label: "New comment" },
 ];
 
+type Where = {
+  state: RoutineFormState;
+  flow: boolean;
+  editing: boolean;
+  heartbeat: boolean;
+  orchestrated: boolean;
+  commentTrigger: boolean;
+};
+
+/** Where each Run can land. A comment goes to the issue's Chat or the Orchestrator; an edit can't move a Routine between kinds. */
+function runInChoices({ state, flow, editing, heartbeat, orchestrated, commentTrigger }: Where): SelectOption<RoutineFormState["runIn"]>[] {
+  const orchestrator: SelectOption<RoutineFormState["runIn"]> = {
+    value: "orchestrator",
+    label: "Angelo task",
+    description: flow ? "Not for a flow" : "Angelo picks the Project, role and model",
+    disabled: flow || (editing && !orchestrated),
+  };
+  if (commentTrigger)
+    return [
+      { value: "worktree", label: "The issue's Chat", description: "Comments go into the Chat linked to the issue", disabled: editing && orchestrated },
+      orchestrator,
+    ];
+  const projectRun = editing && (heartbeat || orchestrated);
+  return [
+    { value: "worktree", label: UI_COPY.newWorktree, description: "A new Chat in its own Worktree", disabled: projectRun },
+    { value: "project", label: "Project folder", description: "A new Chat in the Project folder", disabled: projectRun },
+    {
+      value: "chat",
+      label: "An existing Chat",
+      description: flow ? "Not for a flow" : state.trigger === "schedule" ? "A Heartbeat that checks back on one Chat" : "Schedules only",
+      disabled: flow || state.trigger !== "schedule" || (editing && !heartbeat),
+    },
+    orchestrator,
+  ];
+}
+
+function whereLabel({ state, heartbeat, orchestrated, commentTrigger }: Where, chatTitle: string | undefined, projectName: string): string {
+  if (orchestrated) return ORCHESTRATOR_WHERE;
+  if (commentTrigger) return "The issue's Chat";
+  if (heartbeat) return `In ${chatTitle ?? "a Chat"}`;
+  return `New ${state.runIn === "worktree" ? "Worktree" : "Chat"} in ${projectName || "a Project"}`;
+}
+
 export function useRoutineForm({
   initial,
   models,
   capabilities = null,
   defaultProjectPath,
+  defaultRunIn,
 }: {
   initial?: RoutineWithRuns;
   models: ModelOption[];
   capabilities?: ModelCapabilities | null;
   defaultProjectPath?: string;
+  defaultRunIn?: RoutineFormState["runIn"];
 }) {
   const [state, setState] = useState<RoutineFormState>(() => {
     const zone = localZone();
-    if (!initial) return { ...emptyRoutineForm(zone), projectPath: defaultProjectPath ?? "" };
+    if (!initial) return { ...emptyRoutineForm(zone), projectPath: defaultProjectPath ?? "", ...(defaultRunIn ? { runIn: defaultRunIn } : {}) };
     const form = formFromRoutine(initial, zone);
     return form.runIn === "chat" ? { ...form, projectPath: projectOfKey(form.chatId) } : form;
   });
@@ -104,7 +149,9 @@ export function useRoutineForm({
   const [openedAt] = useState(() => Date.now());
   const [flow, setFlowState] = useState(Boolean(initial?.flow));
   const editing = Boolean(initial);
-  const comment = isCommentRoutine(state);
+  const orchestrated = state.runIn === "orchestrator";
+  const commentTrigger = isCommentRoutine(state);
+  const comment = commentTrigger && !orchestrated;
   const heartbeat = state.runIn === "chat" && !comment;
 
   const { byComputer } = useRoutines();
@@ -195,7 +242,7 @@ export function useRoutineForm({
     setDirty(true);
     setErrors({});
     setFlowState(on);
-    if (on && state.runIn === "chat") setState((current) => withRunIn(current, "worktree"));
+    if (on && (state.runIn === "chat" || state.runIn === "orchestrator")) setState((current) => withRunIn(current, "worktree"));
   };
   const placeholders = useMemo(() => placeholdersFor(draftTrigger(state)), [state]);
   const project = targets?.projects.find((entry) => entry.path === state.projectPath);
@@ -220,7 +267,8 @@ export function useRoutineForm({
         const input: RoutineCreate = flow
           ? { ...(result.input as RoutineCreate), prompt: state.prompt.trim(), flow: { steps: [], publish: false } }
           : (result.input as RoutineCreate);
-        const made = await bridgeForKey(input.target.kind === "chat" ? input.target.chatId : input.target.projectPath).createRoutine(input);
+        const key = input.target.kind === "chat" ? input.target.chatId : input.target.kind === "new-chat" ? input.target.projectPath : null;
+        const made = await bridgeForKey(key).createRoutine(input);
         return { kind: "created", routine: made.routine, ...(made.hookUrl ? { hookUrl: made.hookUrl } : {}) };
       }
       return null;
@@ -298,16 +346,7 @@ export function useRoutineForm({
     projectOptions.unshift({ value: state.projectPath, label: state.projectPath.split("/").at(-1) ?? state.projectPath });
   const chatOptions: SelectOption<string>[] = (project?.chats ?? []).map((chat) => ({ value: chat.chatId, label: chat.title || "Untitled Chat" }));
   if (state.chatId && !chatOptions.some((option) => option.value === state.chatId)) chatOptions.unshift({ value: state.chatId, label: "This Chat" });
-  const runInOptions: SelectOption<RoutineFormState["runIn"]>[] = [
-    { value: "worktree", label: UI_COPY.newWorktree, description: "A new Chat in its own Worktree", disabled: editing && heartbeat },
-    { value: "project", label: "Project folder", description: "A new Chat in the Project folder", disabled: editing && heartbeat },
-    {
-      value: "chat",
-      label: "An existing Chat",
-      description: flow ? "Not for a flow" : state.trigger === "schedule" ? "A Heartbeat that checks back on one Chat" : "Schedules only",
-      disabled: flow || state.trigger !== "schedule" || (editing && !heartbeat),
-    },
-  ];
+  const where = { state, flow, editing, heartbeat, orchestrated, commentTrigger };
   const stopOptions: SelectOption<RoutineFormState["stop"]["kind"]>[] = [
     { value: "never", label: "Never", disabled: heartbeat },
     { value: "runs", label: "After a number of Runs" },
@@ -317,7 +356,6 @@ export function useRoutineForm({
   const hours = EVERY_HOURS as readonly number[];
   const projectName = project?.name ?? (state.projectPath ? (state.projectPath.split("/").at(-1) ?? state.projectPath) : "");
   const chatTitle = chatOptions.find((option) => option.value === state.chatId)?.label;
-  const whereText = heartbeat ? `In ${chatTitle ?? "a Chat"}` : `New ${state.runIn === "worktree" ? "Worktree" : "Chat"} in ${projectName || "a Project"}`;
 
   return {
     state,
@@ -341,9 +379,11 @@ export function useRoutineForm({
     openedAt,
     editing,
     comment,
+    commentTrigger,
+    orchestrated,
     heartbeat,
     placeholders,
-    whereText,
+    whereText: whereLabel(where, chatTitle, projectName),
     triggerText: draftTriggerText(state),
     fallback: fallbackApplies(state),
     fallbackValue: state.fallbackModel ? `${state.fallbackProvider}:${state.fallbackModel}` : "",
@@ -365,7 +405,7 @@ export function useRoutineForm({
       mode: modeOptions,
       project: projectOptions,
       chat: chatOptions,
-      runIn: runInOptions,
+      runIn: runInChoices(where),
       stop: stopOptions,
       linearWhen: LINEAR_WHEN,
     },

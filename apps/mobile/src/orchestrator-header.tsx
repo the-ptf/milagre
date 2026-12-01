@@ -16,6 +16,7 @@ const menu = (name: string) =>
     { id: "profile", title: "View Profile", systemImage: "person.crop.circle" },
     { id: "settings", title: "Settings", systemImage: "gearshape" },
     { id: "board", title: "Board", systemImage: "rectangle.split.3x1" },
+    { id: "routines", title: "Routines", systemImage: "clock.arrow.circlepath" },
   ] as const;
 
 function choose(id: string, onAssistant: () => Promise<void>) {
@@ -23,6 +24,7 @@ function choose(id: string, onAssistant: () => Promise<void>) {
   else if (id === "profile") router.push("/orchestrator-profile");
   else if (id === "settings") router.push("/orchestrator-settings");
   else if (id === "board") router.push("/orchestrator-board");
+  else if (id === "routines") router.push({ pathname: "/routines", params: { scope: "orchestrator" } });
 }
 
 function Capsule({ name, color, needs }: { name: string; color: string; needs: number }) {

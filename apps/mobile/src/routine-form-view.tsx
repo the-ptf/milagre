@@ -188,8 +188,8 @@ function formBody(context: FormContext, top: ReactNode, error: string, remove: (
 }
 
 /** The Routine editor: the /routine-form sheet (its id from the route), or the card beside the Routines list on an iPad. */
-export function RoutineForm({ id: picked, pane }: { id?: string; pane?: RoutineFormPane } = {}) {
-  const params = useLocalSearchParams<{ id?: string }>();
+export function RoutineForm({ id: picked, pane, runIn }: { id?: string; pane?: RoutineFormPane; runIn?: RoutineFormState["runIn"] } = {}) {
+  const params = useLocalSearchParams<{ id?: string; runIn?: string }>();
   const styles = useStyles();
   const { colors } = useTheme();
   const bottomInset = useSheetBottomInset();
@@ -200,7 +200,11 @@ export function RoutineForm({ id: picked, pane }: { id?: string; pane?: RoutineF
   const id = (pane ? picked : params.id) || createdId;
   const routine: RoutineWithRuns | undefined = id ? routines.routines.find((item) => item.id === id) : undefined;
   const [now] = useState(() => Date.now());
-  const [form, setForm] = useState<RoutineFormState>(() => emptyRoutineForm(deviceTimezone(), now));
+  const startIn = runIn ?? (!pane && params.runIn === "orchestrator" ? "orchestrator" : undefined);
+  const [form, setForm] = useState<RoutineFormState>(() => {
+    const empty = emptyRoutineForm(deviceTimezone(), now);
+    return startIn ? { ...empty, runIn: startIn } : empty;
+  });
   const [loadedFor, setLoadedFor] = useState("");
   const [hookUrl, setHookUrl] = useState("");
   const [problem, setProblem] = useState<RoutineFormProblem | null>(null);
@@ -253,7 +257,7 @@ export function RoutineForm({ id: picked, pane }: { id?: string; pane?: RoutineF
   const pickKind = (next: Kind) => {
     edited();
     setKind(next);
-    if (next === "flow" && form.runIn === "chat") setForm((current) => withRunIn(current, "worktree", Date.now()));
+    if (next === "flow" && (form.runIn === "chat" || form.runIn === "orchestrator")) setForm((current) => withRunIn(current, "worktree", Date.now()));
   };
   const problemFor = (...fields: RoutineFormField[]) => (problem && fields.includes(problem.field) ? problem.error : "");
   const saved = (savedId: string) => {

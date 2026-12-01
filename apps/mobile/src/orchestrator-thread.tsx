@@ -91,7 +91,7 @@ export function Bubble({
   return (
     <View
       accessible
-      accessibilityLabel={`${mine ? "You" : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}`}
+      accessibilityLabel={`${mine ? (message.routine ? `Routine ${message.routine.name}` : "You") : name}${quote ? `, replying to ${quote.text}` : ""}: ${message.text}`}
       accessibilityActions={actions.length ? actions : undefined}
       onAccessibilityAction={(event) => {
         if (event.nativeEvent.actionName === "reply") onReply?.();
@@ -109,6 +109,11 @@ export function Bubble({
         opacity: message.pending && message.id.startsWith("sending-") ? DISABLED_OPACITY.row : 1,
       }}
     >
+      {message.routine ? (
+        <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
+          Routine · {message.routine.name}
+        </Text>
+      ) : null}
       {quote ? <ReplyQuote text={quote.text} bar={quoteBar ?? colors.ink3} onPress={onQuote} /> : null}
       {message.text ? (
         <Text selectable style={{ color: colors.ink, fontSize: textPx + 1, lineHeight: Math.round((textPx + 1) * 1.375) }}>

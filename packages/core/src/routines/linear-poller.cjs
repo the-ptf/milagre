@@ -1,5 +1,8 @@
 const { POLL_ISSUES, POLL_ISSUES_RESUME, POLL_COMMENTS, ISSUE_HISTORY, isNotFound } = require("../linear/issues.cjs");
 
+/** An Orchestrator Routine starts a task for every comment; a Project Routine only reaches an issue that has a Chat. */
+const toOrchestrator = (routine) => routine.target?.kind === "orchestrator";
+
 const POLL_MS = 60_000;
 const MAX_DELAY_MS = 15 * 60_000;
 const OVERLAP_MS = 5_000;
@@ -325,18 +328,17 @@ function createLinearPoller({
           const targets = routines.filter((routine) => at > routine.createdAt && teamMatches(routine.trigger, comment.issue));
           if (!targets.length) continue;
           const issueKey = comment.issue.identifier;
-          if (!linked.has(issueKey)) {
+          if (!linked.has(issueKey) && targets.some((routine) => !toOrchestrator(routine))) {
             try {
               linked.set(issueKey, Boolean(await linkedIssue({ key: issueKey, workspace })));
             } catch (error) {
               throw new Error(`Couldn't look up the Chat linked to ${issueKey}: ${error?.message ?? error}`, { cause: error });
             }
           }
-          if (!linked.get(issueKey)) continue;
           const issue = issueSnapshot(workspace, comment.issue);
           const author = cap(comment.user?.displayName || comment.user?.name || "", TITLE_MAX);
           const snapshot = { id: String(comment.id), body: cap(comment.body, TEXT_MAX), author, createdAt: at };
-          for (const routine of targets) {
+          for (const routine of targets.filter((target) => toOrchestrator(target) || linked.get(issueKey))) {
             found.push({
               at,
               routineId: routine.id,

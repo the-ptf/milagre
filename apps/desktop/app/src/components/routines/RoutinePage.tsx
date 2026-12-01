@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  AiChat02Icon,
   ArrowLeft02Icon,
   BubbleChatIcon,
   Cancel01Icon,
@@ -43,6 +44,9 @@ import { computerOfRoutine, refreshRoutines, type RoutineWithRuns } from "../../
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { localZone } from "./use-routine-form";
 import { thisComputer } from "../../lib/shortcut-hints";
+import { useOrchestrator } from "../../lib/orchestrator-store";
+import { taskChatKey } from "../../lib/orchestrator-board";
+import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 
 function RoutineStatusPill({ on }: { on: boolean }) {
   return (
@@ -88,6 +92,15 @@ export function RoutinePage({
   const [filter, setFilter] = useState<RunFilter>("all");
   const [listKey, setListKey] = useState(0);
   const back = useRef<HTMLButtonElement>(null);
+  const { tasks } = useOrchestrator();
+  const orchestrated = routine.target.kind === "orchestrator";
+  const taskOf =
+    orchestrated && computerOfRoutine(routine) === LOCAL_COMPUTER
+      ? (taskId: string) => {
+          const task = tasks.find((entry) => entry.id === taskId);
+          return task ? { title: task.title, chatKey: taskChatKey(task) } : undefined;
+        }
+      : undefined;
 
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -169,12 +182,25 @@ export function RoutinePage({
           <Chip icon={routineIcon(routine)} data-routine-chip="trigger">
             {triggerChipText(routine.trigger, localZone())}
           </Chip>
-          <Chip icon={target.kind === "chat" ? BubbleChatIcon : target.workspace === "worktree" ? GitBranchIcon : Folder01Icon} data-routine-chip="where">
+          <Chip
+            icon={
+              target.kind === "chat"
+                ? BubbleChatIcon
+                : target.kind === "orchestrator"
+                  ? AiChat02Icon
+                  : target.workspace === "worktree"
+                    ? GitBranchIcon
+                    : Folder01Icon
+            }
+            data-routine-chip="where"
+          >
             {routineWhereText(target, chatTitle)}
           </Chip>
-          <Chip icon={SparklesIcon} data-routine-chip="model">
-            {model}
-          </Chip>
+          {!orchestrated && (
+            <Chip icon={SparklesIcon} data-routine-chip="model">
+              {model}
+            </Chip>
+          )}
           {routineRetries(routine) && (
             <Chip icon={RefreshIcon} data-routine-chip="fallback">
               {fallbackText(routine, (provider, id) => models.find((entry) => entry.provider === provider && entry.id === id)?.name)}
@@ -232,6 +258,7 @@ export function RoutinePage({
               canOpen={canOpen}
               selectedChat={selectedChat}
               onOpenChat={onOpenChat}
+              taskOf={taskOf}
             />
           ) : (
             <EmptyState data-routine-runs-empty title="No Runs yet">

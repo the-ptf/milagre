@@ -185,6 +185,31 @@ handoff to another computer preserve it. Models are checked again on the destina
 Computers that don't advertise `analysisSelection` cannot receive these requests; they stay on a compatible computer.
 A usage limit leaves the analysis failed or limited for the owner to resolve, without falling back to another model.
 
+## Routines
+
+An Angelo Routine is a Routine whose target is `{ kind: "orchestrator" }` instead of a Project: each Run becomes a
+new task, so Angelo picks the Project, role, model, account and computer the way it does for the owner's own
+messages. It uses the same store, scheduler and Linear poller as Project Routines (docs/routines.md): a schedule, a Linear
+event (assigned, label added, state change, comment) or a webhook starts a Run. The owner makes them in Angelo's
+Routines view on desktop (Chat | Board | Routines) and from its ⋯ menu on the phone; both open the Routines page filtered
+to these Routines, and Settings › Routines lists them with the rest. In the Routine form they are Each Run › Angelo
+task; agents pass `projectWorkspace: "orchestrator"` to `routine_create`.
+
+A Run calls `sendFromRoutine` (`task-send.cjs`), never `send`: the prompt, filled in like a Project Run's first message
+(`routines/orchestrator-runs.cjs`), always becomes a task. When the router answers with a chat, a lookup, a run or a
+follow-up, `routineTask` in `task-flow.cjs` turns it into a task in the Project it named, so a scheduled prompt never ends
+as a reply nobody reads. The message and the task keep `routine` (its id and name; the task also its Run), the thread
+shows "Routine · name" over the message, and the owner's memory doesn't learn from it. The Run finishes Acted with the
+task's id as soon as the task exists; the task's own Chat does the work, and the Run row shows the task's title and opens
+its Chat. A Run fails while Angelo is off, and three failed Runs in a row pause the Routine.
+
+A comment Routine for Angelo starts a task for every new comment the filters match, linked Chat or not; a
+Project comment Routine still only reaches an issue that has a Chat. Angelo chooses the model from its roles,
+so these Routines keep only a permission mode, which the task runs in, and never retry on a fallback model.
+
+The Routines are this computer's: Angelo registers with Routines once it starts (`useOrchestrator`). On the
+phone, the Routines view lists the connected computer's, even when Angelo's home is another computer.
+
 ## Computers
 
 With Use other computers on and Drive other computers on (Settings › Phone & sharing), the host asks each paired computer
