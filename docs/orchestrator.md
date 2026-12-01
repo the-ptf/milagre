@@ -83,6 +83,15 @@ runs without asking in Auto or Full. In Ask mode an approval or a question in it
 once per message; the answer still lands in the conversation after the owner answers in the Chat. Open the Orchestrator's
 Chat (the header button on desktop, the ⋯ menu on the phone; `orchestrator:assistant:open`) shows its transcript.
 
+## What a call says
+
+On a call the host speaks the router's reply as it is written (`draftReply` in `task-flow.cjs`): `speakableDraft` hands
+over its first clause once that is 20 characters long, then whole sentences, and `speakAhead` has Kokoro make each piece
+while the app is still waiting for it. The apps read the same `replyDraft` and speak what it added (`speakReply` in
+`voice-turns.ts`), so both sides must cut it with the shared `speakableDraft`, or the app asks for lines the host never
+made. An answer over 600 characters is said as its first sentences up to about 350, then "The rest is in the chat"
+(`spokenAnswer`); the thread keeps all of it.
+
 ## Task Chats are hidden Chats, not Subchats
 
 A Subchat's parent must be in its own Project, and the Orchestrator spans every Project, so a task Chat is a normal Chat

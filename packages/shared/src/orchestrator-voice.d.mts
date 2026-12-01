@@ -15,3 +15,6 @@ export function spokenLanguage(text: string): CallLanguage;
 export function englishTerm(word: string): boolean;
 export function callLength(messages: readonly { at: number }[]): string;
 export function speechSentences(text: string): string[];
+export function speakableDraft(text: string, closed?: boolean): string;
+export function spokenAnswer(text: string): string;
+export function unsaid(reply: string, spoken: string): string;

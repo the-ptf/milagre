@@ -1,4 +1,4 @@
-const { speechSentences } = require("@milagre/shared/orchestrator-voice");
+const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { conversationLines, earlierLines, notesFor } = require("./recall.cjs");
@@ -43,7 +43,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
   function draftReply(messageId) {
     let kept = "";
     const draft = ({ text, closed }) => {
-      const done = closed ? text.trimEnd() : (/^[\s\S]*[.!?…](?=\s)/.exec(text)?.[0] ?? "");
+      const done = speakableDraft(text, closed);
       if (done.length <= kept.length) return;
       const added = done.startsWith(kept) ? done.slice(kept.length) : done;
       kept = done;
@@ -51,14 +51,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
       speakAhead(added);
     };
     /** The reply's sentences its draft didn't have, which the call speaks once the reply lands. */
-    draft.rest = (reply) => {
-      const said = new Set(speechSentences(kept));
-      speakAhead(
-        speechSentences(reply ?? "")
-          .filter((sentence) => !said.has(sentence))
-          .join(" "),
-      );
-    };
+    draft.rest = (reply) => speakAhead(unsaid(spokenAnswer(reply ?? ""), kept));
     return draft;
   }
 

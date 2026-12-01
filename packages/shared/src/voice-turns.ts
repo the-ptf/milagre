@@ -1,6 +1,6 @@
-import { speechSentences } from "./orchestrator-voice.mjs";
+import { speechSentences, spokenAnswer, unsaid } from "./orchestrator-voice.mjs";
 
-export { speechSentences };
+export { speechSentences, unsaid };
 /** Silero's 32 ms frames at 16 kHz. */
 export const FRAME = 512;
 const FRAME_MS = 32;
@@ -321,21 +321,11 @@ export function speakReply(messages: readonly CallMessage[], refs: CallRefs, spe
   const reply = messages.find((message) => message.answers === said.id && (message.role === "bot" || message.kind === "failed") && message.text.trim());
   if (!reply) return;
   waiting.current = null;
-  const rest = unsaid(reply.text, wait.spoken);
+  const rest = unsaid(spokenAnswer(reply.text), wait.spoken);
   const current = speaker();
   if (rest.trim()) current.add(rest);
   spokenText.current = reply.text;
   current.finish();
-}
-
-/** The part of a final reply not yet spoken from its draft: the tail when it grew, else the sentences the draft lacked. */
-export function unsaid(reply: string, spoken: string) {
-  if (!spoken) return reply;
-  if (reply.startsWith(spoken)) return reply.slice(spoken.length);
-  const said = new Set(speechSentences(spoken));
-  return speechSentences(reply)
-    .filter((sentence) => !said.has(sentence))
-    .join(" ");
 }
 
 /** While the call thinks: after `giveUpMs` with no answer it stops waiting and listens again. Returns the cleanup. */

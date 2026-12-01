@@ -711,6 +711,21 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
   );
 });
 
+test("on a call the host starts the voice on the reply's first clause, then says only the rest", async (t) => {
+  const ahead = [];
+  const reply = "You have two meetings tomorrow, the design review at 10.";
+  const call = async (request) => {
+    request.onText?.(`{"intent":"chat","reply":"${reply.slice(0, 40)}`);
+    request.onText?.(`{"intent":"chat","reply":"${reply}"`);
+    return JSON.stringify({ intent: "chat", reply });
+  };
+  const { orchestrator } = setup(t, { extraPorts: { routerCall: () => call, speakAhead: (lines) => ahead.push(lines) } });
+  orchestrator.warmCall({ voices: { en: "af_heart", pt: "pf_dora", speed: 1, language: "en" } });
+  const task = await orchestrator.send("what's tomorrow?", { call: "call-1" });
+  await settled(orchestrator, task.id);
+  assert.deepEqual(ahead, [["You have two meetings tomorrow,"], ["the design review at 10."]]);
+});
+
 test("a question that needs a look elsewhere goes to the Orchestrator's own Chat, which answers it without a task", async (t) => {
   const prompts = [];
   const call = async (request) => {

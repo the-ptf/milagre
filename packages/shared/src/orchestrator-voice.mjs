@@ -81,6 +81,43 @@ export function callLength(messages) {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
+const FIRST_CLAUSE = /^[\s\S]{20,}?[,;:—–](?=\s)/;
+const SPOKEN_MAX = 600;
+const SPOKEN_KEPT = 350;
+const REST_IN_CHAT = { en: "The rest is in the chat.", pt: "O resto está na conversa." };
+
+/**
+ * What of a reply still being written can be spoken: its finished sentences, or, before the first one ends, its first
+ * clause once that is 20 characters long (`FIRST_CLAUSE`), so the voice starts on a few words instead of a whole sentence.
+ */
+export function speakableDraft(text, closed = false) {
+  if (closed) return text.trimEnd();
+  const sentences = /^[\s\S]*[.!?…](?=\s)/.exec(text)?.[0];
+  if (sentences) return sentences;
+  return FIRST_CLAUSE.exec(text)?.[0] ?? "";
+}
+
+/** A long answer as a call says it: its first sentences, then that the rest is in the chat, which shows all of it. */
+export function spokenAnswer(text) {
+  if (text.length <= SPOKEN_MAX) return text;
+  const kept = [];
+  for (const sentence of speechSentences(text)) {
+    if (kept.length && [...kept, sentence].join(" ").length > SPOKEN_KEPT) break;
+    kept.push(sentence);
+  }
+  return `${kept.join(" ")} ${REST_IN_CHAT[spokenLanguage(text)]}`;
+}
+
+/** The part of a final reply not yet spoken from its draft: the tail when it grew, else the sentences the draft lacked. */
+export function unsaid(reply, spoken) {
+  if (!spoken) return reply;
+  if (reply.startsWith(spoken)) return reply.slice(spoken.length);
+  const said = new Set(speechSentences(spoken));
+  return speechSentences(reply)
+    .filter((sentence) => !said.has(sentence))
+    .join(" ");
+}
+
 /** A reply cut into sentences, spoken one at a time: the host and both apps cut it the same way. */
 export const speechSentences = (text) =>
   text
