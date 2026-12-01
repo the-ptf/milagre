@@ -7,7 +7,7 @@ import { providerName } from "@milagre/shared/providers";
 import { lineHeight, space, type } from "./design-tokens";
 import { modelAndEffort } from "./orchestrator-board";
 import { MenuRow } from "./orchestrator-section";
-import { Group } from "./settings-list";
+import { Group, Row } from "./settings-list";
 import { useTheme } from "./theme";
 import { modelsFor } from "./turn-options";
 import { Field, Toggle, useStyles } from "./ui";
@@ -20,20 +20,32 @@ function RoleRow({ role, models, onChange }: { role: OrchestratorRole; models: A
   const styles = useStyles();
   const { colors } = useTheme();
   const [instructions, setInstructions] = useState(role.instructions ?? "");
+  const [editing, setEditing] = useState(false);
   const active = !!role.model;
   const pickedModel = role.provider ? modelsFor(role.provider, models).find((model) => model.id === role.model) : undefined;
   const efforts = pickedModel?.efforts?.length ? pickedModel.efforts : ["low", "medium", "high"];
   return (
-    <View style={{ gap: space.md, paddingVertical: space.lg }}>
+    <View style={{ gap: space.xs, paddingVertical: space.md }}>
       <View style={{ gap: space.xxs }}>
-        <Text style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600" }}>{role.name}</Text>
+        <Text
+          style={{
+            color: colors.ink,
+            fontSize: type.callout,
+            lineHeight: lineHeight.callout,
+            fontWeight: "600",
+          }}
+        >
+          {role.name}
+        </Text>
         {active ? null : <Text style={styles.caption}>No model set · role inactive</Text>}
       </View>
       <MenuRow
         title={`${role.name} model`}
         value={active ? modelAndEffort(role.provider, role.model, null, models) : "Not set"}
         sections={[
-          { items: [{ id: "none", title: "No model (role off)", checked: !active }] },
+          {
+            items: [{ id: "none", title: "No model (role off)", checked: !active }],
+          },
           ...PROVIDERS.map((provider) => ({
             title: providerName(provider),
             items: modelsFor(provider, models).map((model) => ({
@@ -44,34 +56,56 @@ function RoleRow({ role, models, onChange }: { role: OrchestratorRole; models: A
           })).filter((section) => section.items.length > 0),
         ]}
         onSelect={(id) => {
-          if (id === "none") return onChange({ ...role, provider: null, model: null, effort: null });
+          if (id === "none")
+            return onChange({
+              ...role,
+              provider: null,
+              model: null,
+              effort: null,
+            });
           const [provider, ...rest] = id.split(":");
           if (PROVIDERS.includes(provider as ModelProvider))
-            onChange({ ...role, provider: provider as OrchestratorRole["provider"], model: rest.join(":"), effort: role.effort ?? "high" });
+            onChange({
+              ...role,
+              provider: provider as OrchestratorRole["provider"],
+              model: rest.join(":"),
+              effort: role.effort ?? "high",
+            });
         }}
       />
       {active ? (
         <MenuRow
           title={`${role.name} effort`}
           value={role.effort ? effortCopy(role.effort).name : "Default"}
-          sections={[{ items: efforts.map((effort) => ({ id: effort, title: effortCopy(effort).name, checked: role.effort === effort })) }]}
+          sections={[
+            {
+              items: efforts.map((effort) => ({
+                id: effort,
+                title: effortCopy(effort).name,
+                checked: role.effort === effort,
+              })),
+            },
+          ]}
           onSelect={(effort) => onChange({ ...role, effort })}
         />
       ) : null}
-      <Field
-        label="Instructions"
-        multiline
-        autoCapitalize="sentences"
-        autoCorrect
-        placeholder={`Built in: the ${role.name} agent works in the Project the router picked.`}
-        value={instructions}
-        onChangeText={setInstructions}
-        onBlur={() => {
-          const next = instructions.trim() || null;
-          if (next !== role.instructions) onChange({ ...role, instructions: next });
-        }}
-        style={{ minHeight: 72 }}
-      />
+      <Row title="Instructions" value={role.instructions ? "Your own" : "Built-in"} compact chevron={false} onPress={() => setEditing((value) => !value)} />
+      {editing ? (
+        <Field
+          label="Instructions"
+          multiline
+          autoCapitalize="sentences"
+          autoCorrect
+          placeholder={`Built in: the ${role.name} agent works in the Project the router picked.`}
+          value={instructions}
+          onChangeText={setInstructions}
+          onBlur={() => {
+            const next = instructions.trim() || null;
+            if (next !== role.instructions) onChange({ ...role, instructions: next });
+          }}
+          style={{ minHeight: 72 }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -92,37 +126,46 @@ export function RolesSection({ settings, models, save }: { settings: Orchestrato
   );
 }
 
-export function BoardSection({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
+export function StartDelayRow({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
+  return (
+    <MenuRow
+      title="Wait before starting"
+      subtitle="Time to read the brief, then Start now or Cancel"
+      value={delayLabel(settings.startDelaySeconds)}
+      sections={[
+        {
+          items: START_DELAY_SECONDS.map((seconds) => ({
+            id: String(seconds),
+            title: delayLabel(seconds),
+            checked: settings.startDelaySeconds === seconds,
+          })),
+        },
+      ]}
+      onSelect={(id) => save({ startDelaySeconds: Number(id) })}
+    />
+  );
+}
+
+export function SidebarSection({ settings, save }: { settings: OrchestratorSettings; save: Save }) {
   const styles = useStyles();
   return (
-    <Group title="Board" inset={0}>
-      <View style={{ gap: space.xs, paddingVertical: space.md }}>
-        <Toggle
-          title="Keep Angelo Subchats out of the sidebar"
-          selected={settings.hideTaskChats}
-          onPress={() => save({ hideTaskChats: !settings.hideTaskChats })}
-        />
-        <Text style={styles.caption}>Move any task to the sidebar from its card or its Subchat.</Text>
-      </View>
+    <Group title="Sidebar and notifications" inset={0}>
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
         <Toggle title="Notify me when a task needs me" selected={settings.notify} onPress={() => save({ notify: !settings.notify })} />
         <Text style={styles.caption}>Approvals and questions from any task.</Text>
       </View>
       <View style={{ gap: space.xs, paddingVertical: space.md }}>
+        <Toggle
+          title="Keep task Subchats out of the sidebar"
+          selected={settings.hideTaskChats}
+          onPress={() => save({ hideTaskChats: !settings.hideTaskChats })}
+        />
+        <Text style={styles.caption}>Move one there from its card or its Subchat.</Text>
+      </View>
+      <View style={{ gap: space.xs, paddingVertical: space.md }}>
         <Toggle title="Show the board" selected={!settings.boardHidden} onPress={() => save({ boardHidden: !settings.boardHidden })} />
         <Text style={styles.caption}>{"Adds Board to Angelo's ⋯ menu."}</Text>
       </View>
-      <MenuRow
-        title="Wait before starting"
-        subtitle="Time to read the brief, then Start now or Cancel"
-        value={delayLabel(settings.startDelaySeconds)}
-        sections={[
-          {
-            items: START_DELAY_SECONDS.map((seconds) => ({ id: String(seconds), title: delayLabel(seconds), checked: settings.startDelaySeconds === seconds })),
-          },
-        ]}
-        onSelect={(id) => save({ startDelaySeconds: Number(id) })}
-      />
     </Group>
   );
 }

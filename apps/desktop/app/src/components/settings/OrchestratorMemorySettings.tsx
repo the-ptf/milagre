@@ -19,23 +19,21 @@ function memorySummary(memory: OrchestratorMemory) {
 export function OrchestratorMemoryRow({ onOpen }: { onOpen: () => void }) {
   const { memory } = useOrchestrator();
   return (
-    <Group>
-      <button
-        type="button"
-        data-settings-row
-        data-orchestrator-memory-row
-        onClick={onOpen}
-        className="flex min-h-12 w-full items-center justify-between gap-6 px-4 py-2 text-left transition-colors duration-fast hover:bg-hover"
-      >
-        <span className="grid min-w-0 gap-0.5">
-          <span className="text-13 font-medium text-ink">Memory</span>
-          <span className="text-12 text-ink-3">{memorySummary(memory)}</span>
-        </span>
-        <span className="flex shrink-0 text-ink-3">
-          <Icon icon={ArrowRight01Icon} size={16} />
-        </span>
-      </button>
-    </Group>
+    <button
+      type="button"
+      data-settings-row
+      data-orchestrator-memory-row
+      onClick={onOpen}
+      className="flex min-h-12 w-full items-center justify-between gap-6 px-4 py-2 text-left transition-colors duration-fast hover:bg-hover"
+    >
+      <span className="grid min-w-0 gap-0.5">
+        <span className="text-13 font-medium text-ink">Memory</span>
+        <span className="text-12 text-ink-3">{memorySummary(memory)}</span>
+      </span>
+      <span className="flex shrink-0 text-ink-3">
+        <Icon icon={ArrowRight01Icon} size={16} />
+      </span>
+    </button>
   );
 }
 

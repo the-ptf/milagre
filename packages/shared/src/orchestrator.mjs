@@ -43,19 +43,16 @@ export const START_DELAY_SECONDS = Object.freeze([0, 10, 30, 120]);
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
-  { value: "pull-request", label: "PR created" },
-  { value: "merged", label: "PR merged" },
-  { value: "reply", label: "Agent finished" },
+  { value: "pull-request", label: "PR created", description: "Done once the task opens a verified PR" },
+  { value: "merged", label: "PR merged", description: "Done once its PR is merged" },
+  { value: "reply", label: "Agent finished", description: "Done when the agent replies, for work that needs no PR" },
 ]);
-export const TASK_OUTCOME_DESCRIPTION =
-  "Applies to new tasks. PR created needs a verified PR; PR merged waits for merge. Choose Agent finished for work that needs no PR.";
 export const TASK_PERMISSION_MODES = Object.freeze([
-  { value: "chat", label: "Same as new Chats" },
-  { value: "ask", label: "Ask for approval" },
-  { value: "auto", label: "Auto mode" },
-  { value: "full", label: "Full permissions" },
+  { value: "chat", label: "Same as new Chats", description: "The new-Chat mode of the device you send from" },
+  { value: "ask", label: "Ask for approval", description: "Approve edits and commands as the agent asks" },
+  { value: "auto", label: "Auto mode", description: "Allow changes inside the task's Worktree" },
+  { value: "full", label: "Full permissions", description: "Remove filesystem and network limits" },
 ]);
-export const TASK_PERMISSION_DESCRIPTION = "Applies to new tasks. Same as new Chats uses the default permission mode of the device you send from.";
 export const MEMORY_GROUPS = Object.freeze(["work", "projects", "tools", "other"]);
 
 const PROVIDER_IDS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "pi"]);

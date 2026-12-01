@@ -52,7 +52,7 @@ export function OrchestratorVoiceSettings({ settings, save }: { settings: Orches
   const language = settings.callLanguage;
   return (
     <Group title="Voice calls">
-      <Row label="Language" description="The one language calls are held in: what you speak and what it answers">
+      <Row label="Language" description="What you speak and what it answers">
         <Select<CallLanguage>
           label="Language"
           width={180}
@@ -61,8 +61,8 @@ export function OrchestratorVoiceSettings({ settings, save }: { settings: Orches
           onChange={(callLanguage) => save({ callLanguage })}
         />
       </Row>
-      {row(language, "Voice", "How it sounds. The voice runs on this computer.")}
-      <Row label="Speed" description="How fast it talks on a call">
+      {row(language, "Voice", "Runs on this computer")}
+      <Row label="Speed">
         <Select<string>
           label="Speed"
           width={180}

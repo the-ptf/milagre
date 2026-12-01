@@ -99,7 +99,6 @@ test("every group names a heading that its page also has", () => {
  * has to be in the index (as a title or a group), so a new setting cannot ship unsearchable.
  */
 const NOT_INDEXED: Record<string, string> = {
-  "Show the board": "found through the Orchestrator's Board entry, whose keywords say show the board",
   // Settings › Computer (one page per paired computer; not a section the search opens).
   Name: "Computer page",
   "Same network": "Computer page",

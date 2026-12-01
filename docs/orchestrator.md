@@ -21,7 +21,7 @@ title, the reply the owner sees ("On it…") and a brief. The brief expands the 
 (what to change, how to verify, what done means), with a one-line summary and the assumptions it made; `task.request`
 keeps the owner's own words. When one missing answer would change the work it asks a single question instead of
 starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
-task then waits `startDelaySeconds` (Settings › Church › Angelo › Wait before starting; 10 s by default) in
+task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting; 10 s by default) in
 `waiting`, so the owner can read the brief and Start now (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`);
 the host reschedules waiting tasks after a restart. Started, failed and cancelled tasks leave an event message.
 
@@ -88,7 +88,7 @@ detail, a status and a link, so the answer itself stays a sentence. The links in
 under the reply, while the text keeps only their words (`plainAnswer`). Both are normalized in
 `@milagre/shared/orchestrator-cards`.
 
-The Chat runs in the task permission mode (Completion › Permission mode), so a Connector tool that changes something
+The Chat runs in the task permission mode (Starting tasks › Permission mode), so a Connector tool that changes something
 runs without asking in Auto or Full. In Ask mode an approval or a question in it posts "I need your OK…" as the reply,
 once per message; the answer still lands in the conversation after the owner answers in the Chat. Open Angelo's
 Chat (the header button on desktop, the ⋯ menu on the phone; `orchestrator:assistant:open`) shows its transcript.
@@ -109,7 +109,7 @@ AGENTS.md and settings exactly as for any Chat there, and the prompt (`runPrompt
 and say which rule when one forbids the request (milagre-ade forbids starting an EAS build, for instance), and to treat
 the owner's message as their OK for exactly what it asks, so another deploy, a merge or a push to main still waits. It
 doesn't change code, commit or push: a request that also asks for a fix ("run the tests and fix what fails") is a task.
-The Chat runs in the task permission mode (Completion › Permission mode); in Ask mode an approval posts "I need your OK…
+The Chat runs in the task permission mode (Starting tasks › Permission mode); in Ask mode an approval posts "I need your OK…
 Open the Angelo Chat in <Project> to reply." as the reply. The owner's message stays `pending` with the router's line ("Running the tests
 in milagre-ade…") and then the Chat's steps, and the Chat's answer (what ran, whether it worked, the failure's cause)
 becomes the reply.
@@ -219,13 +219,13 @@ Project with more room, starts it there with `orchestrator:start-here`. The loca
 
 ## Completion
 
-Settings › Church › Angelo › Completion sets the required outcome for new tasks: **PR created** (the default),
+Settings › Church › Angelo › Starting tasks sets the required outcome for new tasks: **PR created** (the default),
 **PR merged**, or **Agent finished** for requests that need no PR. Each task records the selection when sent, before
 routing, so later settings edits, rerouting, account fallback and placement on another computer cannot change its
 requirement. The receiving computer keeps the sender's outcome while using its own autopilot settings. Agents can
 change the default through `orchestrator_outcome`, backed by `orchestrator:settings:save` like both Settings screens.
 
-Completion › Permission mode sets the mode new task Chats run in: Ask, Auto or Full, or **Same as new Chats** (the
+Starting tasks › Permission mode sets the mode new task Chats run in: Ask, Auto or Full, or **Same as new Chats** (the
 default), which takes the sending device's default and Auto when an agent sends. `send` resolves it once, so a task
 placed on another computer keeps the sender's mode. There is no MCP tool for it: an agent must not raise the mode of
 the tasks it starts.

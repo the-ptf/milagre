@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { SectionLabel } from "../primitives/SectionLabel";
 
-export function Group({ title, action, footer, children }: { title?: string; action?: ReactNode; footer?: string; children: ReactNode }) {
+export function Group({ title, action, footer, children }: { title?: string; action?: ReactNode; footer?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-6">
       {(title || action) && (
@@ -15,7 +15,7 @@ export function Group({ title, action, footer, children }: { title?: string; act
         </div>
       )}
       <div className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">{children}</div>
-      {footer && <p className="mt-2 px-1 text-12 text-ink-3">{footer}</p>}
+      {footer && <div className="mt-2 px-1 text-12 text-ink-3">{footer}</div>}
     </section>
   );
 }
@@ -40,9 +40,9 @@ export function Row({
       onPointerLeave={preview?.onLeave}
       onFocus={preview?.onEnter}
       onBlur={preview?.onLeave}
-      className="flex min-h-12 items-center justify-between gap-6 px-4 py-2"
+      className="flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-2"
     >
-      <div className="grid min-w-0 gap-0.5">
+      <div className="grid min-w-0 flex-[1_1_200px] gap-0.5">
         <span className="text-13 font-medium text-ink">{label}</span>
         {description && <span className="text-12 text-ink-3">{description}</span>}
       </div>

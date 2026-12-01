@@ -13,24 +13,21 @@ function RoleRow({ role, models, onChange }: { role: OrchestratorRole; models: M
   const [open, setOpen] = useState(false);
   const [instructions, setInstructions] = useState(role.instructions ?? "");
   return (
-    <div data-orchestrator-role={role.id} className="grid gap-2.5 px-4 py-3">
-      <div className="flex items-center gap-3">
-        <div className="grid min-w-0 flex-1 gap-0.5">
-          <span className="text-15 font-semibold text-ink">{role.name}</span>
-          {!role.model && <span className="text-12 text-ink-3">No model set · role inactive</span>}
-        </div>
+    <div data-orchestrator-role={role.id} className="grid gap-2 py-1.5 pr-2 pl-4">
+      <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="w-24 shrink-0 text-13 font-medium text-ink">{role.name}</span>
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((value) => !value)}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-12 text-ink-3 transition-colors hover:text-ink"
+        >
+          <Icon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={14} />
+          Instructions
+          <span className="text-ink-2">{role.instructions ? "Your own" : "Built-in"}</span>
+        </button>
         <RoleModelPicker role={role} models={models} onChange={onChange} />
       </div>
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-1.5 justify-self-start text-12 text-ink-2 transition-colors hover:text-ink"
-      >
-        <Icon icon={open ? ArrowDown01Icon : ArrowRight01Icon} size={14} />
-        Instructions
-        <span className="text-ink-3">{role.instructions ? "Your own" : "Built-in"}</span>
-      </button>
       {open && (
         <textarea
           aria-label={`Instructions for ${role.name}`}
@@ -40,7 +37,7 @@ function RoleRow({ role, models, onChange }: { role: OrchestratorRole; models: M
           placeholder={`You are the ${role.name} agent. ${role.description}`}
           onChange={(event) => setInstructions(event.target.value)}
           onBlur={() => instructions !== (role.instructions ?? "") && onChange({ instructions: instructions.trim() || null })}
-          className={`${FIELD_AREA} resize-y outline-none`}
+          className={`${FIELD_AREA} mb-1.5 mr-2 resize-y outline-none`}
         />
       )}
     </div>
