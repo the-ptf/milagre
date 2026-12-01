@@ -1,4 +1,4 @@
-import type { ChatMessage, CompactionContext, ContextUsage, ImageAttachment } from "./model.ts";
+import type { ChatMessage, CompactionContext, ContextUsage, ImageAttachment, ModelProvider } from "./model.ts";
 
 export const COMPACT_COMMAND: "/compact";
 export function isCompaction(message: ChatMessage | undefined): message is ChatMessage & { context: CompactionContext };
@@ -14,3 +14,6 @@ export function compactionMessage(usage?: ContextUsage | null): {
 };
 
 export function compactionContext(message: { context?: unknown } | undefined): CompactionContext | null;
+/** Whether Compact now can run on the Chat: its provider compacts natively, or its agent offers its own /compact. */
+/** `nativeCompact` is the provider whose agent offered its own /compact in this Chat, saved by the host. */
+export function canCompact(session: { provider?: ModelProvider; nativeCompact?: ModelProvider } | null | undefined): boolean;

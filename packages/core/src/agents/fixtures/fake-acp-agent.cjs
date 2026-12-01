@@ -89,6 +89,28 @@ function ask(params) {
 }
 const picked = (result) => (result?.outcome?.outcome === "selected" ? result.outcome.optionId : "cancelled");
 
+const prompted = (id, params) => (params.prompt?.[0]?.text === "/compact" ? compactPrompt(id, params.sessionId) : runPrompt(id, params.sessionId));
+
+function offerCommands(sessionId) {
+  if (!scenario.startsWith("native-compact")) return;
+  update(sessionId, {
+    sessionUpdate: "available_commands_update",
+    availableCommands: [
+      { name: "model", description: "Switch the model" },
+      { name: "compact", description: "Summarize the conversation to free up context" },
+    ],
+  });
+}
+
+// The agent's own /compact: it frees context and reports the smaller window, with compaction_update when it reports it.
+function compactPrompt(id, sessionId) {
+  const reported = scenario === "native-compact-reported" && reportsCompaction;
+  if (reported) update(sessionId, { sessionUpdate: "compaction_update", compactionId: "cmp_manual", status: "in_progress" });
+  update(sessionId, { sessionUpdate: "usage_update", used: 12_000, size: 200_000 });
+  if (reported) update(sessionId, { sessionUpdate: "compaction_update", compactionId: "cmp_manual", status: "completed" });
+  return send({ id, result: { stopReason: "end_turn" } });
+}
+
 async function runPrompt(id, sessionId) {
   const end = (stopReason = "end_turn") => send({ id, result: { stopReason } });
   switch (scenario) {
@@ -276,6 +298,7 @@ async function runPrompt(id, sessionId) {
     case "prompt-login":
       return send({ id, error: { code: -32000, message: "Authentication required" } });
     default:
+      if (scenario.startsWith("native-compact")) update(sessionId, { sessionUpdate: "usage_update", used: 150_000, size: 200_000 });
       text(sessionId, "Hel");
       text(sessionId, "lo");
       // Kiro says what the turn cost just before it ends.
@@ -335,7 +358,8 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       sessions += 1;
       sessionCwd = params.cwd;
       sessionMcp = params.mcpServers;
-      return send({ id, result: sessionResult(`sess-${sessions}`) });
+      send({ id, result: sessionResult(`sess-${sessions}`) });
+      return offerCommands(`sess-${sessions}`);
     case "session/resume":
       if (params.sessionId === "missing") return send({ id, error: { code: -32002, message: "Session not found" } });
       if (mcpRefused) return send({ id, error: { code: -32602, message: "bad mcp server" } });
@@ -356,7 +380,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (params.configId === "autopilot") autopilot = params.value;
       return send({ id, result: { configOptions: configOptions() } });
     case "session/prompt":
-      return void runPrompt(id, params.sessionId);
+      return void prompted(id, params);
     case "session/cancel":
       if (scenario === "slow" && promptWaiter) {
         send({ id: promptWaiter.id, result: { stopReason: "cancelled" } });

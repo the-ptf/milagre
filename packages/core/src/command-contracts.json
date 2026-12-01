@@ -9619,7 +9619,7 @@
         },
         "compact": {
           "enum": [false, true],
-          "description": "Compact the Chat's context now (Claude, Codex and Pi). Milagre writes the body, prompt and context itself, ignoring the ones sent."
+          "description": "Compact the Chat's context now (Claude, Codex, Pi, and an ACP agent that offers its own /compact). Milagre writes the body, prompt and context itself, ignoring the ones sent."
         },
         "sentFrom": {
           "enum": ["phone", "tablet", "computer"],
@@ -9889,7 +9889,7 @@
         },
         "compact": {
           "enum": [false, true],
-          "description": "Compact the Chat's context now (Claude, Codex and Pi). Milagre writes the body, prompt and context itself, ignoring the ones sent."
+          "description": "Compact the Chat's context now (Claude, Codex, Pi, and an ACP agent that offers its own /compact). Milagre writes the body, prompt and context itself, ignoring the ones sent."
         },
         "sentFrom": {
           "enum": ["phone", "tablet", "computer"],

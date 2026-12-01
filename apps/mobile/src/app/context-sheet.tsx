@@ -6,7 +6,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { PopoverFrame } from "../popover-frame";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { contextSummary } from "@milagre/shared/usage";
-import { providerCapabilities } from "@milagre/shared/provider-capabilities";
+import { canCompact } from "@milagre/shared/compaction";
 import { useComposer, useSession } from "../session";
 import { PillButton, useStyles } from "../ui";
 import { useTheme } from "../theme";
@@ -31,7 +31,7 @@ export default function ContextSheet() {
   }, [missing]);
   if (missing) return null;
   const { percent, tokens } = contextSummary(usage);
-  const canCompact = Boolean(chat) && providerCapabilities(chat?.provider ?? "claude").compact;
+  const compactable = canCompact(chat);
   const blocked = Boolean(session.error) || Boolean(chat?.archived);
   return (
     <PopoverFrame end onDismiss={() => router.back()}>
@@ -40,7 +40,7 @@ export default function ContextSheet() {
           {tokens}
         </Text>
         <ContextBar percent={percent} settings={settings} />
-        {canCompact && chatId && (
+        {compactable && chatId && (
           <View style={{ gap: 8 }}>
             <PillButton
               tone="orange"

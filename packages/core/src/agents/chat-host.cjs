@@ -27,7 +27,7 @@ const { providerName } = require("@milagre/shared/providers");
 const { accountSwitchText, limitResetText } = require("@milagre/shared/usage-limit");
 const { eligibleLimitTurn, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT } = require("../limit-resume.cjs");
 const { PERMISSION_MODES } = require("./permissions.cjs");
-const { compactionMessage } = require("@milagre/shared/compaction");
+const { canCompact, compactionMessage } = require("@milagre/shared/compaction");
 const { CONTEXT_DEFAULTS, shouldAutoCompact } = require("@milagre/shared/context-settings");
 const { routineRunOf } = require("@milagre/shared/routines");
 const { ESCALATION_LEVEL, owesTurn } = require("../escalation-guard.cjs");
@@ -78,7 +78,7 @@ function revertSwitch(session, from, to) {
 
 function compactionProvider(session) {
   const provider = session.provider ?? "claude";
-  if (!providerCapabilities(provider).compact) throw new Error("This Chat's agent can't be compacted from here.");
+  if (!canCompact(session)) throw new Error("This Chat's agent can't be compacted from here.");
   return provider;
 }
 

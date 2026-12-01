@@ -1,3 +1,4 @@
+import { providerCapabilities } from "./provider-capabilities.mjs";
 import { formatTokens } from "./tokens.mjs";
 
 export const COMPACT_COMMAND = "/compact";
@@ -27,4 +28,10 @@ export function compactionMessage(usage) {
 
 export function compactionContext(message) {
   return message?.context?.kind === "compaction" ? message.context : null;
+}
+
+export function canCompact(session) {
+  if (!session) return false;
+  const provider = session.provider ?? "claude";
+  return providerCapabilities(provider).compact || session.nativeCompact === provider;
 }

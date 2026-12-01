@@ -54,7 +54,15 @@ export function isTurnEnd(event: AgentEvent): boolean;
 export function subagentActive(agent: Pick<Subagent, "status"> | undefined): boolean;
 export function runStatus(run: AgentRun | undefined): "idle" | "working" | "waiting";
 export function applyRunEvent(runs: AgentRuns, chatId: string, event: AgentEvent, model?: string): AgentRuns;
-export function applyAgentEvent<T extends TranscriptState>(state: T, runs: AgentRuns, projectPath: string, chatId: string, event: AgentEvent): AppliedEvent<T>;
+/** An ACP agent's slash commands changed; `compact` says whether its own /compact is one of them (saved as `nativeCompact`). */
+export type NativeCommandsEvent = { type: "native-commands"; compact: boolean };
+export function applyAgentEvent<T extends TranscriptState>(
+  state: T,
+  runs: AgentRuns,
+  projectPath: string,
+  chatId: string,
+  event: AgentEvent | NativeCommandsEvent,
+): AppliedEvent<T>;
 export function splitRunForSteer<T extends TranscriptState>(state: T, runs: AgentRuns, projectPath: string, chatId: string): AppliedEvent<T>;
 export function recordAnswers<T extends TranscriptState>(
   state: T,

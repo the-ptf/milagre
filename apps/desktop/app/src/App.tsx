@@ -89,7 +89,7 @@ import {
 import { attachmentPrompt } from "./lib/media";
 import { BLOCKERS, pullRequestAction, rowPullRequests } from "@milagre/shared/pr-blockers";
 import { pullRequestActionBody, pullRequestActionContext, pullRequestActionPrompt } from "@milagre/shared/pr-action";
-import { COMPACT_COMMAND } from "@milagre/shared/compaction";
+import { canCompact, COMPACT_COMMAND } from "@milagre/shared/compaction";
 import { providerForId, resolveModel } from "./lib/models";
 import { chatMark, chatTitle, isChatListed, orderChats } from "./lib/chat-list";
 import { deleteUndoWindow, worktreeShared, type ArchiveMode, type ArchivePlan } from "@milagre/shared/archive";
@@ -171,7 +171,6 @@ import { TerminalPanel } from "./components/terminal/TerminalPanel";
 import { Onboarding, firstChatStarters } from "./components/Onboarding";
 import { newTerminal, useTerminalSync } from "./lib/terminal-actions";
 import { playNotificationChime } from "./lib/notification-chime";
-import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import type { SidebarRecent } from "./components/sidebar/ChatRow";
 import { openStorage } from "./lib/storage-open";
 
@@ -2634,11 +2633,7 @@ function App() {
                         earlier={earlierMessages}
                         trimHistory={lean && !(pendingHere && pendingCanonicalId !== null) ? chatWindow.trim : undefined}
                         onSend={(delivery, background) => void sendMessage(delivery, background)}
-                        onCompact={
-                          selectedSession && providerCapabilities(selectedSession.provider ?? "claude").compact && !readOnly
-                            ? () => void compactContext()
-                            : undefined
-                        }
+                        onCompact={canCompact(selectedSession) && !readOnly ? () => void compactContext() : undefined}
                         onSendDesignMessage={(text, images = []) => executeSend(text, permissionMode, images, [], true)}
                         onSendPageComments={(text, images) => executeSend(text, permissionMode, images, [], true)}
                         linearActive={linear.active}

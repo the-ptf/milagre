@@ -888,6 +888,26 @@ test("Compact now: the /compact runs on the chat's own provider, its divider rec
   assert.deepEqual(saved.get(ALPHA).sessions[sessionId].contextUsage, { used: 42_000, size: 1_000_000 });
 });
 
+test("Compact now runs on an ACP agent that offered its own /compact", async (t) => {
+  const { host, manager, saved, states, session, created } = harness();
+  t.after(() => manager.closeAll());
+  const sessionId = await chatWithReply(host, session, saved);
+  const kiro = () => created.find((item) => item.provider === "kiro");
+  await states.update(ALPHA, (state) => ({
+    ...state,
+    sessions: { ...state.sessions, [sessionId]: { ...state.sessions[sessionId], provider: "kiro", nativeCompact: "kiro" } },
+  }));
+  const { compactionMessage } = require("@milagre/shared/compaction");
+  await host.send(message(ALPHA, "", { sessionId, ...compactionMessage({ used: 150_000, size: 200_000 }), provider: "kiro", model: "kiro:auto" }));
+  await waitUntil(() => kiro()?.turns.at(-1)?.prompt === "/compact");
+  kiro().emit({ type: "turn-started", turnId: "t2" });
+  kiro().emit({ type: "context-compacted", trigger: "manual", before: 150_000, after: 12_000 });
+  kiro().emit({ type: "turn-completed" });
+  const request = () => saved.get(ALPHA).messages.find((item) => item.context?.kind === "compaction");
+  await waitUntil(() => request()?.context.status === "done");
+  assert.deepEqual(request().context, { kind: "compaction", status: "done", before: 150_000, after: 12_000, size: 200_000 });
+});
+
 test("a /compact changes no files, so it captures no checkpoint", async (t) => {
   const tasks = [];
   const { host, manager, saved, session } = harness({ hooks: { beforeTask: async (request) => void tasks.push(request.body) } });
@@ -956,6 +976,7 @@ test("Compact now is refused on unsupported and archived chats", async (t) => {
   for (const [patch, error] of [
     [{ provider: "kiro" }, /can.t be compacted from here/],
     [{ provider: "antigravity" }, /can.t be compacted from here/],
+    [{ provider: "grok", nativeCompact: "kiro" }, /can.t be compacted from here/],
     [{ provider: "claude", archived: true }, /Unarchive/],
   ]) {
     await states.update(ALPHA, (state) => ({ ...state, sessions: { ...state.sessions, [sessionId]: { ...state.sessions[sessionId], ...patch } } }));

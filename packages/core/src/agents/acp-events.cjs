@@ -256,6 +256,13 @@ function mapAcpUpdate(update, state) {
       return update.size > 0 ? [{ type: "context-usage", used: update.used, size: update.size }] : [];
     case "compaction_update":
       return compactionEvents(update, state);
+    case "available_commands_update": {
+      const commands = Array.isArray(update.availableCommands) ? update.availableCommands : [];
+      const compact = commands.some((command) => String(command?.name ?? "").replace(/^\//, "") === "compact");
+      if (state.nativeCompact === compact) return [];
+      state.nativeCompact = compact;
+      return [{ type: "native-commands", compact }];
+    }
     case "current_mode_update":
       if (typeof update.currentModeId === "string") state.mode = update.currentModeId;
       return [];
@@ -284,6 +291,7 @@ function compactionEvents(update, state) {
   const previous = state.compactions.get(id);
   if (previous && previous !== "in_progress") return [];
   state.compactions.set(id, update.status);
+  state.compactionSeen = true;
   if (update.status === "in_progress") {
     if (previous) return [];
     state.compaction = { before: state.contextUsed };
@@ -296,7 +304,22 @@ function compactionEvents(update, state) {
   return [
     {
       type: "context-compacted",
-      trigger: "auto",
+      trigger: state.compactRequested ? "manual" : "auto",
+      ...(typeof before === "number" ? { before } : {}),
+      ...(typeof after === "number" ? { after } : {}),
+    },
+  ];
+}
+
+// A /compact the agent ran without reporting it: the turn ended normally, so the context it reports now is what's left.
+function unreportedCompaction(state) {
+  if (!state.compactRequested || state.compactionSeen) return [];
+  const before = state.compactBefore;
+  const after = state.contextUsed !== before ? state.contextUsed : undefined;
+  return [
+    {
+      type: "context-compacted",
+      trigger: "manual",
       ...(typeof before === "number" ? { before } : {}),
       ...(typeof after === "number" ? { after } : {}),
     },
@@ -335,6 +358,7 @@ module.exports = {
   isQuestionCall,
   mapAcpUpdate,
   readConfigOptions,
+  unreportedCompaction,
   stopReasonEvent,
   commandOf,
   cwdOf,
