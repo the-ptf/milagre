@@ -441,6 +441,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           terminalRequested: () => null,
           useStripPanel: (openInPanel) => openInPanel,
           useWorkspaceTabSync() {},
+          useTabCount: () => 0,
         };
       if (id === "@milagre/shared/workspace-tabs" && !(id in modules)) return require("../packages/shared/src/workspace-tabs.ts");
       if (id === "@milagre/shared/browser" && !(id in modules)) return require("../packages/shared/src/browser.ts");
@@ -522,6 +523,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "project-icon" && !(id in modules)) return { ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" };
       // The update chip and its card (provider-update-notice.tsx) read the computer's CLI updates; none in these screens.
       if (base === "provider-update-notice" && !(id in modules)) return { ProviderUpdatePill: () => null, ProviderUpdatesProvider: ({ children }) => children };
+      // The Chat header's slots and menus (chat-header-slots.ts) and the page ids they rank (artifact-pages.ts) are plain logic.
+      if ((base === "chat-header-slots" || base === "artifact-pages") && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
       if (base === "split-context" && !(id in modules))
         return { useSplit: () => phoneSplit, useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
@@ -529,9 +532,16 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&
-        ["chat-header", "chat-transcript-rows", "chat-transcript-data", "chat-follow", "chat-composer-dock", "new-chat-tray", "issue-pickers"].includes(
-          relative,
-        ) &&
+        [
+          "chat-header",
+          "chat-phone-header",
+          "chat-transcript-rows",
+          "chat-transcript-data",
+          "chat-follow",
+          "chat-composer-dock",
+          "new-chat-tray",
+          "issue-pickers",
+        ].includes(relative) &&
         !(id in modules)
       ) {
         const fromSrc = { ...modules };
@@ -4718,9 +4728,9 @@ test("a Link Chat's PRs are its Projects' branch PRs, each opened in its own Wor
         [12, "MERGED", "/wt/api", "API", "/api"],
       ]),
     );
-    // The header's PR chip opens the open one, in the web Project's Worktree.
+    // The title's Chat info opens the open PR, in the web Project's Worktree.
     const title = chatScreen(tree).props.options.headerTitle();
-    find(title, (node) => node.type === "HeaderPullRequestChip").props.onPress();
+    find(title, (node) => node.type === "PullDown" && node.props.label.endsWith("Chat info")).props.onSelect("pr");
     assert.equal(JSON.stringify(globalThis.openedPullRequests), JSON.stringify([{ worktreeId: "42", number: "12", chat: key, cwd: "/wt/web" }]));
     const links = find(tree, (node) => node.type === "ChatLinkProvider").props.links;
     assert.equal(links.open("https://github.com/o/api/pull/12/files#diff-123"), true);
@@ -7600,9 +7610,9 @@ test("a PR ready to merge shows Merge #n, which opens the PR sheet, and the shee
     );
     find(tree, (node) => node.type === "PullRequestMerge").props.onOpen();
     assert.equal(JSON.stringify(globalThis.openedPullRequests), JSON.stringify([{ worktreeId: "1", number: "90", chat: key }]));
-    // The header chip and PR shortcut open it in the app too, not on GitHub.
+    // The title's Chat info and the PR shortcut open it in the app too, not on GitHub.
     const title = chatScreen(tree).props.options.headerTitle();
-    find(title, (node) => node.type === "HeaderPullRequestChip").props.onPress();
+    find(title, (node) => node.type === "PullDown" && node.props.label.endsWith("Chat info")).props.onSelect("pr");
     find(tree, (node) => node.type?.name === "HeaderAction" && node.props.label === "Pull request #90").props.onPress();
     assert.equal(globalThis.openedPullRequests.length, 3);
     assert.equal(screen.external?.length ?? 0, 0);
@@ -19833,7 +19843,7 @@ test("a phone Run Chat, hidden or kept, shows a Routine header button that opens
   );
 });
 
-test("the phone Chat header keeps its title on one line with an ellipsis, clear of the toolbar group, as Browser and PR shortcuts appear", () => {
+test("the phone Chat header keeps its title on one line with an ellipsis, filling the room up to the toolbar group, as Browser and PR shortcuts appear", () => {
   const title = "Rotate staging API key before Friday";
   const header = (screenWidth, { routines = [], routine, browserShortcut = null } = {}) => {
     const chat = chatHost({ worktreePath: "/p-fix", routines, screenWidth, browserShortcut });
@@ -19850,17 +19860,17 @@ test("the phone Chat header keeps its title on one line with an ellipsis, clear 
     assert.equal(text.props.numberOfLines, 1);
     assert.equal(text.props.ellipsizeMode, "tail");
     assert.equal(text.props.style.flexShrink, 1, "the text gives way before the frame does");
-    return box.props.style.maxWidth;
+    return box.props.style.width;
   };
   const runChat = { routines: [{ ...routineFixtures()[1], enabled: false }], routine: { routineId: "tr", runId: "r1", hidden: true } };
   const heartbeat = { routines: [heartbeatFor("/p#9")] };
   // Routine actions stay inside the menu and do not take title space.
-  assert.equal(header(402, runChat), 230, "a Run Chat keeps Routine inside ⋯");
-  assert.equal(header(402, heartbeat), 230, "a Heartbeat Chat also keeps its title room");
-  assert.equal(header(402), 230, "a normal Chat keeps its room: only ⋯ on the right");
+  assert.equal(header(402, runChat), 258, "a Run Chat keeps Routine inside ⋯");
+  assert.equal(header(402, heartbeat), 258, "a Heartbeat Chat also keeps its title room");
+  assert.equal(header(402), 258, "a normal Chat keeps its room: only ⋯ on the right");
   // Narrower screens narrow the title; every case ends 12 pt clear of the pill.
-  assert.equal(header(375, runChat), 230);
-  assert.equal(header(375), 230);
+  assert.equal(header(375, runChat), 231);
+  assert.equal(header(375), 231);
   assert.equal(header(340), 196);
   const browserShortcut = { accessibilityLabel: "Browser, 1 page in this Chat", onPress() {} };
   assert.equal(header(402, { browserShortcut }), 214);
@@ -21600,7 +21610,7 @@ test("phone commit diffs preserve their SHA and member scope when reading the pa
   }
 });
 
-test("Chat header promotes only Browser and PR, with working actions and no duplicate overflow entries", () => {
+test("the phone Chat header ranks the PR before Browser, with working actions and no duplicate overflow entries", () => {
   let opened = 0;
   let shortcutOptions;
   const shortcut = { accessibilityLabel: "Browser, 1 page in this Chat", onPress: () => opened++ };
@@ -21625,7 +21635,7 @@ test("Chat header promotes only Browser and PR, with working actions and no dupl
     const buttons = allNodes(group, (node) => node.type?.name === "HeaderAction" && node.props.onPress);
     assert.deepEqual(
       buttons.map((node) => node.props.label),
-      [shortcut.accessibilityLabel, "Pull request #90"],
+      ["Pull request #90", shortcut.accessibilityLabel],
     );
     buttons.find((node) => node.props.label === shortcut.accessibilityLabel).props.onPress();
     buttons.find((node) => node.props.label === "Pull request #90").props.onPress();

@@ -56,7 +56,7 @@ import { Group, IconButton, PullDown, pressStyle, tap, type MenuSection } from "
 import { inScope, LINK_TABS, PHONE_PAGES, PHONE_TERMINALS, scopeKey, scopeWorktree, tabScope, type TabScope } from "./workspace-tabs-kinds";
 import { tabSet, updateTabSet, useTabSet } from "./workspace-tabs-store";
 
-type Where = { hostId: string; projectPath: string; worktreeId: TabScope };
+export type Where = { hostId: string; projectPath: string; worktreeId: TabScope };
 type PanelId = "changes" | "pr";
 /** What the iPad Chat opens in place of a phone sheet: a page in the right panel docked beside it, its docked Terminal, a panel tab. */
 /** `beside`: what of the Chat shows docked beside it (the browser in the panel, the terminal under it), so their tabs in the strip read as shown. */
@@ -679,4 +679,8 @@ export function TabCountAction({ where, onPress }: { where: Where; onPress: () =
       </View>
     </Pressable>
   );
+}
+
+export function useTabCount(where: Where | null) {
+  return useTabSet(where ? phoneWorkspace(where) : null).tabs.length;
 }
