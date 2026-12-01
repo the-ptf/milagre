@@ -21,7 +21,7 @@ import { Field, PullDown, SectionLabel } from "./ui";
 import { Card, DAY_MS, DEFAULT, FormRow, Problem, dateText, inlineField, shows, type FormContext, type Targets } from "./routine-form-parts";
 
 const ENDS_IN = [1, 3, 7, 14, 30];
-const ORCHESTRATOR_RUN = { id: "orchestrator" as const, title: "Orchestrator task", subtitle: "It picks the Project, role and model" };
+const ORCHESTRATOR_RUN = { id: "orchestrator" as const, title: "Angelo task", subtitle: "It picks the Project, role and model" };
 const RUN_IN: { id: RoutineFormState["runIn"]; title: string; subtitle?: string }[] = [
   { id: "worktree", title: "New Worktree" },
   { id: "project", title: "Project folder" },
@@ -221,7 +221,7 @@ export function runSection(context: FormContext) {
     <>
       {isCommentRoutine(form) && form.runIn !== "orchestrator" ? <Text style={styles.caption}>Comments go into the Chat linked to the issue.</Text> : null}
       {form.runIn === "orchestrator" ? (
-        <Text style={styles.caption}>Each Run sends the prompt to the Orchestrator as a new task. It picks the Project, role and model.</Text>
+        <Text style={styles.caption}>Each Run sends the prompt to Angelo as a new task. It picks the Project, role and model.</Text>
       ) : null}
       <Card>
         {whereRows(context)}

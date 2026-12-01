@@ -862,7 +862,7 @@ test("a remote task that can't be re-routed keeps its owner and starts no copy",
 
 const RUN = { routineId: "r1", runId: "run1", name: "Morning triage" };
 
-test("an Orchestrator Routine's Run always starts a task, even when the router would only have replied", async (t) => {
+test("an Angelo Routine's Run always starts a task, even when the router would only have replied", async (t) => {
   const { orchestrator, store, calls } = setup(t, {
     reply: { ...BRIEFED, intent: "chat", reply: "Two tasks are running.", project: "/p/rdfood", prompt: null, summary: null, title: "Triage the inbox" },
   });
@@ -879,8 +879,8 @@ test("an Orchestrator Routine's Run always starts a task, even when the router w
   assert.ok(!store.read().messages.some((message) => message.text === "Two tasks are running."), "a Routine's Run gets no chat reply");
 });
 
-test("an Orchestrator Routine's Run fails while the Orchestrator is off", async (t) => {
+test("an Angelo Routine's Run fails while the Orchestrator is off", async (t) => {
   const { orchestrator, store } = setup(t, { enabled: false });
-  await assert.rejects(orchestrator.sendFromRoutine("triage", RUN), /Turn the Orchestrator on/);
+  await assert.rejects(orchestrator.sendFromRoutine("triage", RUN), /Turn Angelo on/);
   assert.equal(store.read().tasks.length, 0);
 });

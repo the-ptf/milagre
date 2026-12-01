@@ -123,7 +123,7 @@ _Avoid_: consensus mode, auto-chat
 ### Routines
 
 **Routine**:
-A saved prompt plus a **Trigger** plus a target, kept by the **Computer**'s daemon so it fires while no window is open. Off until the Routines switch in Settings › Experimental is on. A target can be the Orchestrator, whose **Runs** each become an Orchestrator task ([orchestrator](docs/orchestrator.md#routines)).
+A saved prompt plus a **Trigger** plus a target, kept by the **Computer**'s daemon so it fires while no window is open. Off until the Routines switch in Settings › Experimental is on. A target can be Angelo, whose **Runs** each become an Angelo task ([orchestrator](docs/orchestrator.md#routines)).
 
 **Heartbeat**:
 A **Routine** whose target is an existing **Chat**: on a schedule, Milagre sends its prompt back into that **Chat** as a new turn. The **Chat**'s agent sets it on its own **Chat** with Milagre's `heartbeat_create`. Every **Heartbeat** ends: after 7 days by default, at most 30, after its maximum **Runs**, when its **Chat** is archived or gone, or after three failed **Runs** in a row.

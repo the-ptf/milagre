@@ -151,7 +151,7 @@ function createRoutineTools({
       {
         name: ROUTINE_LIST,
         description:
-          "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Orchestrator's Routines: id, name, trigger, where Runs go, next run and whether it is enabled.",
+          "List the Routines (Heartbeats and triggers) in this Chat's Project, or in another Project with projectPath, and the Angelo's Routines: id, name, trigger, where Runs go, next run and whether it is enabled.",
         input: { ...elsewhere },
         readOnly: true,
         run: async ({ projectPath }) => {
@@ -163,7 +163,7 @@ function createRoutineTools({
                 routine.id,
                 routine.name,
                 triggerText(routine.trigger),
-                ...(routine.target?.kind === "orchestrator" ? ["Orchestrator task"] : []),
+                ...(routine.target?.kind === "orchestrator" ? ["Angelo task"] : []),
                 nextText(routine),
                 routine.enabled ? "enabled" : "paused",
               ].join(" · "),
@@ -213,7 +213,7 @@ function createRoutineTools({
       {
         name: ROUTINE_CREATE,
         description:
-          'Set a Routine: Milagre starts a fresh Chat in this Project on a schedule or when something happens in Linear. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Orchestrator task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.',
+          'Set a Routine: Milagre starts a fresh Chat in this Project on a schedule or when something happens in Linear. Each Run starts a new Chat (in a new Worktree unless projectWorkspace is "project"), not this one. With projectWorkspace "orchestrator" each Run instead becomes a new Angelo task, which picks the Project, role and model itself. Use heartbeat_create instead to message this Chat. trigger "schedule" needs exactly one of cron or every. trigger "linear" needs linearEvent (assigned, label-added, state or comment), plus label for label-added and state for state; team and workspace are optional. Webhook Routines can only be set up by the person in the New Routine form, because agents cannot create webhooks.',
         input: {
           name: z.string().min(1).max(80).describe("Short name."),
           prompt: z.string().min(1).max(4000).describe("What each Run's Chat should do."),
@@ -229,7 +229,7 @@ function createRoutineTools({
           projectWorkspace: z
             .enum(["worktree", "project", "orchestrator"])
             .optional()
-            .describe("Where a Run works: a new Worktree (default), the Project folder, or a new Orchestrator task that picks the Project."),
+            .describe("Where a Run works: a new Worktree (default), the Project folder, or a new Angelo task that picks the Project."),
           ...fallbackFields(false),
         },
         readOnly: false,
@@ -263,7 +263,7 @@ function createRoutineTools({
           const settings = chatSettings(chatId) ?? {};
           const mode = projectWorkspace ?? "worktree";
           const orchestrated = mode === "orchestrator";
-          if (orchestrated && fallback) throw new Error("The Orchestrator picks each Run's model: leave out the fallback.");
+          if (orchestrated && fallback) throw new Error("Angelo picks each Run's model: leave out the fallback.");
           const target = orchestrated ? { kind: "orchestrator" } : await checkTarget({ kind: "new-chat", projectPath: project, workspace: mode });
           const routine = store.create({
             name,
@@ -275,7 +275,7 @@ function createRoutineTools({
             ...(fallback ? { fallback } : {}),
             createdBy: { kind: "agent", chatId },
           });
-          if (orchestrated) return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, each Run starts an Orchestrator task.`;
+          if (orchestrated) return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, each Run starts an Angelo task.`;
           const where = mode === "project" ? "in the Project folder" : "in a new Worktree";
           return `Routine "${routine.name}" set: ${triggerText(routine.trigger)}, runs ${where} in ${path.basename(project)}${routine.fallback ? `, retries on ${fallbackText(routine)}` : ""}.`;
         },

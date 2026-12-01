@@ -771,7 +771,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
-      // An Orchestrator Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
+      // An Angelo Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
       if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
       // A phone's width: a picked Routine or task opens its page or sheet, never the iPad's card beside the list (detail-pane.tsx).
       if (base === "detail-pane" && !(id in modules)) return { useDetailPaneWidth: () => null, DetailPane: "DetailPane" };
@@ -20211,7 +20211,7 @@ test("a Linear comment Routine on the phone form drops the Project row: comments
   const labels = host.rowLabels(tree);
   assert.ok(!labels.includes("Project"), labels.join(", "));
   const choices = host.pick(tree, "Works in").props.sections[0].items.map((item) => item.title);
-  assert.equal(choices.join(" | "), "The issue's Chat | Orchestrator task", "a comment goes to its issue's Chat or becomes an Orchestrator task");
+  assert.equal(choices.join(" | "), "The issue's Chat | Angelo task", "a comment goes to its issue's Chat or becomes an Angelo task");
   assert.ok(labels.includes("Model") && labels.includes("Stop after"), "the agent's settings stay");
   assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "Comments go into the Chat linked to the issue."));
   find(tree, (node) => node.type === "Field" && node.props.label === "Name").props.onChangeText("Answer comments");
@@ -20224,7 +20224,7 @@ test("a Linear comment Routine on the phone form drops the Project row: comments
   assert.deepEqual(create[1][0].target, { kind: "new-chat", projectPath: "/p", workspace: "worktree" }, "it carries the Project open on the phone");
 });
 
-test("a phone Routine whose Runs are Orchestrator tasks names no Project or model and saves the orchestrator target", async () => {
+test("a phone Routine whose Runs are Angelo tasks names no Project or model and saves the orchestrator target", async () => {
   const host = routineFormHost();
   host.pick(host.render(), "Works in").props.onSelect("orchestrator");
   const tree = host.render();

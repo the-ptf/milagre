@@ -437,7 +437,7 @@ test("only Runs in a Chat of their own retry: a Heartbeat and a comment Routine 
   assert.equal("fallback" in formToInput(heartbeat, NOW).input, false);
 });
 
-test("Runs as Orchestrator tasks: the target names no Project, the model and fallback stay out, and editing keeps it there", () => {
+test("Runs as Angelo tasks: the target names no Project, the model and fallback stay out, and editing keeps it there", () => {
   const form = {
     ...emptyRoutineForm("UTC", NOW),
     name: "Morning triage",
@@ -460,10 +460,10 @@ test("Runs as Orchestrator tasks: the target names no Project, the model and fal
   assert.equal(loaded.runIn, "orchestrator");
   assert.deepEqual(formToUpdate(loaded, routine, NOW).patch.target, { kind: "orchestrator" });
   assert.equal(formToUpdate({ ...loaded, runIn: "worktree", projectPath: "/p" }, routine, NOW).field, "runIn");
-  assert.match(deleteWarning(routine), /Orchestrator tasks it started stay/);
+  assert.match(deleteWarning(routine), /Angelo tasks it started stay/);
 });
 
-test("a comment Routine can run as Orchestrator tasks instead of going into the issue's Chat", () => {
+test("a comment Routine can run as Angelo tasks instead of going into the issue's Chat", () => {
   const form = {
     ...emptyRoutineForm("UTC", NOW),
     name: "Replies",

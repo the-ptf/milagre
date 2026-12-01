@@ -25,7 +25,7 @@ export function promptHint(trigger) {
 
 export function deleteWarning(routine) {
   if (routine?.target?.kind === "chat") return "Its Chats stay.";
-  if (routine?.target?.kind === "orchestrator") return "Its Runs stop. The Orchestrator tasks it started stay.";
+  if (routine?.target?.kind === "orchestrator") return "Its Runs stop. The Angelo tasks it started stay.";
   return "Its Runs stop, and its Run Chats you haven't kept are archived.";
 }
 
@@ -210,7 +210,7 @@ export function isCommentRoutine(state) {
   return state.trigger === "linear" && state.linear?.event === "comment";
 }
 
-/** The Orchestrator picks each task's model from its roles, so an Orchestrator Routine keeps only a permission mode. */
+/** Angelo picks each task's model from its roles, so an Angelo Routine keeps only a permission mode. */
 const modelKeys = (state) => (state.runIn === "orchestrator" ? ["permissionMode"] : ["provider", "model", "permissionMode"]);
 
 function targetOf(state) {
@@ -325,7 +325,7 @@ export function formFromRoutine(routine, timezone, now = Date.now()) {
 export function formToUpdate(state, routine, now = Date.now()) {
   if (state.trigger !== routine.trigger.kind) return fail("trigger", "A Routine's trigger kind can't change");
   if ((state.runIn === "orchestrator") !== (routine.target.kind === "orchestrator"))
-    return fail("runIn", "Where a Routine's Runs land can't change between the Orchestrator and a Project");
+    return fail("runIn", "Where a Routine's Runs land can't change between Angelo and a Project");
   const comment = isCommentRoutine(state) && routine.target.kind === "new-chat";
   if (!comment && (state.runIn === "chat") !== (routine.target.kind === "chat"))
     return fail("runIn", "Where a Routine's Runs land can't change between a Chat and new Chats");

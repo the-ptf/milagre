@@ -15,11 +15,11 @@ async function runDirectMessage({ direct, prompt, images, options, ports, store,
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow }) {
   const { say, routeAndStart } = flow;
   /**
-   * A Run of an Orchestrator Routine: its prompt always becomes a task (never a chat reply, a lookup or a follow-up), routed
+   * A Run of an Angelo Routine: its prompt always becomes a task (never a chat reply, a lookup or a follow-up), routed
    * and briefed like the owner's own message, and the thread names the Routine that sent it.
    */
   async function sendFromRoutine(prompt, { routineId, runId, name, permissionMode }) {
-    if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
+    if (!settings().enabled) throw new Error("Turn Angelo on in Settings › Church first.");
     const words = typeof prompt === "string" ? prompt.trim().slice(0, 20000) : "";
     if (!words) throw new Error("The Routine has no prompt.");
     if (![routineId, runId, name].every((field) => typeof field === "string" && field)) throw new Error("A Routine Run needs its Routine.");

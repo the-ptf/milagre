@@ -2052,7 +2052,7 @@ function orchestrated({ fail = null } = {}) {
   return { ...ctx, tasks };
 }
 
-test("an Orchestrator Routine's due schedule hands its Run to the Orchestrator and finishes acted with the task, starting no Chat", async () => {
+test("an Angelo Routine's due schedule hands its Run to the Orchestrator and finishes acted with the task, starting no Chat", async () => {
   const ctx = orchestrated();
   const routine = createSchedule(ctx, { target: { kind: "orchestrator" } });
   nextSlot(ctx, routine);
@@ -2067,7 +2067,7 @@ test("an Orchestrator Routine's due schedule hands its Run to the Orchestrator a
   assert.equal(ctx.store.get(routine.id).runCount, 1);
 });
 
-test("a Linear comment for an Orchestrator Routine becomes a task, without looking up the issue's Chat", async () => {
+test("a Linear comment for an Angelo Routine becomes a task, without looking up the issue's Chat", async () => {
   const ctx = orchestrated();
   const routine = createComments(ctx, { target: { kind: "orchestrator" } });
   ctx.scheduler.enqueueEvent(routine.id, commentEvent("k9"));
@@ -2079,14 +2079,14 @@ test("a Linear comment for an Orchestrator Routine becomes a task, without looki
 });
 
 test("an Orchestrator that refuses a Run fails it, and three failures in a row pause the Routine", async () => {
-  const ctx = orchestrated({ fail: new Error("Turn the Orchestrator on in Settings › Church first.") });
+  const ctx = orchestrated({ fail: new Error("Turn Angelo on in Settings › Church first.") });
   const routine = createSchedule(ctx, { target: { kind: "orchestrator" } });
   for (let beat = 0; beat < 3; beat += 1) {
     nextSlot(ctx, routine);
     await tickAndSettle(ctx);
   }
   const runs = ctx.store.runs(routine.id);
-  assert.ok(runs.every((run) => run.status === "failed" && run.error.includes("Orchestrator on")));
+  assert.ok(runs.every((run) => run.status === "failed" && run.error.includes("Angelo on")));
   const after = ctx.store.get(routine.id);
   assert.equal(after.enabled, false);
   assert.equal(after.completedAt, undefined);

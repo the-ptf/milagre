@@ -23,7 +23,7 @@ import { useDisplayNow } from "../../lib/display-clock";
 type Filter = "all" | "heartbeats" | "triggers" | "paused";
 const HELP = "Routines run while the computer they are on is awake. Closing the lid on battery pauses them.";
 const ORCHESTRATOR_HELP =
-  "Each Run sends its prompt to the Orchestrator as a new task, on a schedule or when something happens in Linear. Routines run while this computer is awake.";
+  "Each Run sends its prompt to Angelo as a new task, on a schedule or when something happens in Linear. Routines run while this computer is awake.";
 const emptyHelp = (scope?: "orchestrator") => (scope ? ORCHESTRATOR_HELP : HELP);
 const NOT_REMOTE = "Not available on a remote computer";
 
@@ -53,7 +53,7 @@ export function RoutinesPage({
   onCloseRunChat,
   scope,
 }: {
-  /** "orchestrator" lists only the Routines whose Runs become Orchestrator tasks, and new ones start that way. */
+  /** "orchestrator" lists only the Routines whose Runs become Angelo tasks, and new ones start that way. */
   scope?: "orchestrator";
   models: ModelOption[];
   capabilities?: ModelCapabilities | null;

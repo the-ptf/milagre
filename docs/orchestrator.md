@@ -187,12 +187,12 @@ A usage limit leaves the analysis failed or limited for the owner to resolve, wi
 
 ## Routines
 
-An Orchestrator Routine is a Routine whose target is `{ kind: "orchestrator" }` instead of a Project: each Run becomes a
-new task, so the Orchestrator picks the Project, role, model, account and computer the way it does for the owner's own
+An Angelo Routine is a Routine whose target is `{ kind: "orchestrator" }` instead of a Project: each Run becomes a
+new task, so Angelo picks the Project, role, model, account and computer the way it does for the owner's own
 messages. It uses the same store, scheduler and Linear poller as Project Routines (docs/routines.md): a schedule, a Linear
-event (assigned, label added, state change, comment) or a webhook starts a Run. The owner makes them in the Orchestrator's
+event (assigned, label added, state change, comment) or a webhook starts a Run. The owner makes them in Angelo's
 Routines view on desktop (Chat | Board | Routines) and from its ⋯ menu on the phone; both open the Routines page filtered
-to these Routines, and Settings › Routines lists them with the rest. In the Routine form they are Each Run › Orchestrator
+to these Routines, and Settings › Routines lists them with the rest. In the Routine form they are Each Run › Angelo
 task; agents pass `projectWorkspace: "orchestrator"` to `routine_create`.
 
 A Run calls `sendFromRoutine` (`task-send.cjs`), never `send`: the prompt, filled in like a Project Run's first message
@@ -201,14 +201,14 @@ follow-up, `routineTask` in `task-flow.cjs` turns it into a task in the Project 
 as a reply nobody reads. The message and the task keep `routine` (its id and name; the task also its Run), the thread
 shows "Routine · name" over the message, and the owner's memory doesn't learn from it. The Run finishes Acted with the
 task's id as soon as the task exists; the task's own Chat does the work, and the Run row shows the task's title and opens
-its Chat. A Run fails while the Orchestrator is off, and three failed Runs in a row pause the Routine.
+its Chat. A Run fails while Angelo is off, and three failed Runs in a row pause the Routine.
 
-A comment Routine for the Orchestrator starts a task for every new comment the filters match, linked Chat or not; a
-Project comment Routine still only reaches an issue that has a Chat. The Orchestrator chooses the model from its roles,
+A comment Routine for Angelo starts a task for every new comment the filters match, linked Chat or not; a
+Project comment Routine still only reaches an issue that has a Chat. Angelo chooses the model from its roles,
 so these Routines keep only a permission mode, which the task runs in, and never retry on a fallback model.
 
-The Routines are this computer's: the Orchestrator registers with Routines once it starts (`useOrchestrator`). On the
-phone, the Routines view lists the connected computer's, even when the Orchestrator's home is another computer.
+The Routines are this computer's: Angelo registers with Routines once it starts (`useOrchestrator`). On the
+phone, the Routines view lists the connected computer's, even when Angelo's home is another computer.
 
 ## Computers
 

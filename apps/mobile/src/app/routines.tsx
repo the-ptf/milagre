@@ -27,7 +27,7 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "paused", label: "Paused" },
 ];
 export const LID_HELP = "Routines run while your computer is awake. Closing the lid on battery pauses them.";
-const ORCHESTRATOR_HELP = "Each Run sends its prompt to the Orchestrator as a new task, on a schedule or when something happens in Linear.";
+const ORCHESTRATOR_HELP = "Each Run sends its prompt to Angelo as a new task, on a schedule or when something happens in Linear.";
 
 const openRoutine = (routine: RoutineWithRuns) => router.push({ pathname: "/routine", params: { id: routine.id } });
 
@@ -130,7 +130,7 @@ export default function RoutinesScreen() {
 
   return (
     <>
-      {orchestratorOnly ? <Stack.Screen options={{ title: "Orchestrator Routines" }} /> : null}
+      {orchestratorOnly ? <Stack.Screen options={{ title: "Angelo's Routines" }} /> : null}
       <Stack.Toolbar placement="right">
         {Platform.OS === "ios" ? (
           <Stack.Toolbar.Button

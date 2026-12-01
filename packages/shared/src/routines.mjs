@@ -462,7 +462,7 @@ export function triggerChipText(trigger, localZone) {
 
 const lastSegment = (path) => String(path).split(/[\\/]/).findLast(Boolean) ?? String(path);
 
-export const ORCHESTRATOR_WHERE = "New Orchestrator task";
+export const ORCHESTRATOR_WHERE = "New Angelo task";
 
 export const isOrchestratorRoutine = (routine) => routine?.target?.kind === "orchestrator";
 

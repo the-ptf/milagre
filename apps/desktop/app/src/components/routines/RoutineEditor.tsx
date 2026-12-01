@@ -200,7 +200,7 @@ function RunNote({ form }: { form: RoutineFormApi }) {
   if (!form.orchestrated) return null;
   return (
     <p data-routine-orchestrator-note className="mt-3 text-12 text-ink-2">
-      Each Run sends the prompt to the Orchestrator as a new task. It picks the Project, role and model, as it does for your own messages.
+      Each Run sends the prompt to Angelo as a new task. It picks the Project, role and model, as it does for your own messages.
     </p>
   );
 }

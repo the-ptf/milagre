@@ -16,7 +16,7 @@ function runPrompt(routine, run, at, delivery) {
   return schedulePrompt(routine.prompt, at, routine.trigger.timezone);
 }
 
-/** Runs of Orchestrator Routines become Orchestrator tasks. The Orchestrator registers after Routines start, so a Run before then fails. */
+/** Runs of Angelo's Routines become Angelo tasks. The Orchestrator registers after Routines start, so a Run before then fails. */
 function createOrchestratorRuns() {
   let send = null;
   return {
@@ -24,7 +24,7 @@ function createOrchestratorRuns() {
       send = typeof next === "function" ? next : null;
     },
     start(routine, run, body) {
-      if (!send) throw new Error("The Orchestrator isn't ready on this computer yet.");
+      if (!send) throw new Error("Angelo isn't ready on this computer yet.");
       return send(body, { routineId: routine.id, runId: run.id, name: routine.name, permissionMode: routine.permissionMode });
     },
   };

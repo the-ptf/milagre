@@ -88,8 +88,8 @@ type Where = {
 function runInChoices({ state, flow, editing, heartbeat, orchestrated, commentTrigger }: Where): SelectOption<RoutineFormState["runIn"]>[] {
   const orchestrator: SelectOption<RoutineFormState["runIn"]> = {
     value: "orchestrator",
-    label: "Orchestrator task",
-    description: flow ? "Not for a flow" : "The Orchestrator picks the Project, role and model",
+    label: "Angelo task",
+    description: flow ? "Not for a flow" : "Angelo picks the Project, role and model",
     disabled: flow || (editing && !orchestrated),
   };
   if (commentTrigger)
