@@ -67,6 +67,7 @@ export function RunList({
   unreadChats,
   canOpen,
   onOpenChat,
+  taskOf,
 }: {
   runs: RoutineRun[];
   routineName: string;
@@ -74,6 +75,8 @@ export function RunList({
   unreadChats: ReadonlySet<string>;
   canOpen: (chatKey: string) => boolean;
   onOpenChat: (chatKey: string) => void;
+  /** An Orchestrator Routine's Run: the task it started, with its Chat once the task runs. */
+  taskOf?: (taskId: string) => { title: string; chatKey: string | null } | undefined;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -87,7 +90,11 @@ export function RunList({
       return next;
     });
   const time = [styles.footnote, { fontVariant: ["tabular-nums" as const], width: 92, flexShrink: 0 }];
-  const openable = (run: RoutineRun) => (run.chatId && canOpen(run.chatId) ? run.chatId : undefined);
+  const task = (run: RoutineRun) => (run.taskId ? taskOf?.(run.taskId) : undefined);
+  const openable = (run: RoutineRun) => {
+    const key = run.chatId ?? task(run)?.chatKey;
+    return key && canOpen(key) ? key : undefined;
+  };
 
   const row = ({
     key,
@@ -170,7 +177,8 @@ export function RunList({
   const entry = (item: RunEntry) => {
     if (item.kind === "run") {
       const { run } = item;
-      const look = runLook(run, routineName);
+      const started = task(run);
+      const look = runLook(started && !run.title ? { ...run, title: started.title } : run, routineName);
       const chat = openable(run);
       return [
         row({

@@ -996,3 +996,26 @@ test("an issue scan that starts over at its cursor issue still queues changes fr
   assert.equal(ctx.store.linearCursor("a"), START + 110_000);
   ctx.poller.stop();
 });
+
+test("a comment reaches an Orchestrator Routine whether or not its issue has a Chat, and no Chat is looked up for it", async () => {
+  const ctx = setup({ linked: () => false });
+  const orchestrated = ctx.store.create({
+    name: "Answer comments",
+    prompt: "Answer {{comment.body}}",
+    trigger: { kind: "linear", workspace: "a", event: "comment" },
+    target: { kind: "orchestrator" },
+    createdBy: { kind: "user" },
+  });
+  ctx.clock.t = START + 60_000;
+  ctx.linear.data.comments.a = [
+    { id: "c7", body: "Can you add Android?", createdAt: iso(START + 11_000), botActor: null, user: { name: "Ana" }, issue: issue() },
+  ];
+  ctx.poller.start();
+  await ctx.poller.pollNow("a");
+  assert.deepEqual(
+    ctx.enqueued.map(({ routineId, event }) => [routineId, event.key]),
+    [[orchestrated.id, "linear-comment:c7"]],
+  );
+  assert.deepEqual(ctx.linkedCalls, []);
+  ctx.poller.stop();
+});

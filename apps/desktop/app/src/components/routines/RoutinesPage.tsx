@@ -18,9 +18,13 @@ import { computerOfRoutine, groupRoutines, routineMeta, routineStatus, useRoutin
 import { bridgeFor, bridgeForKey } from "../../lib/computer-bridge";
 import { isDimmed, useComputers } from "../../lib/computers";
 import type { ComputerView } from "../../electron.d.ts";
+import { useDisplayNow } from "../../lib/display-clock";
 
 type Filter = "all" | "heartbeats" | "triggers" | "paused";
 const HELP = "Routines run while the computer they are on is awake. Closing the lid on battery pauses them.";
+const ORCHESTRATOR_HELP =
+  "Each Run sends its prompt to the Orchestrator as a new task, on a schedule or when something happens in Linear. Routines run while this computer is awake.";
+const emptyHelp = (scope?: "orchestrator") => (scope ? ORCHESTRATOR_HELP : HELP);
 const NOT_REMOTE = "Not available on a remote computer";
 
 function computerRoutinesProblem(view: ComputerView, error: string | null): string | null {
@@ -47,7 +51,10 @@ export function RoutinesPage({
   onMarkRead,
   onOpenRunChat,
   onCloseRunChat,
+  scope,
 }: {
+  /** "orchestrator" lists only the Routines whose Runs become Orchestrator tasks, and new ones start that way. */
+  scope?: "orchestrator";
   models: ModelOption[];
   capabilities?: ModelCapabilities | null;
   projectPath?: string;
@@ -62,7 +69,7 @@ export function RoutinesPage({
   onOpenRunChat?: (chatKey: string) => void;
   onCloseRunChat?: () => void;
 }) {
-  const { enabled: read, routines, error: loadError, byComputer, refresh } = useRoutines();
+  const { enabled: read, routines, error: loadError, byComputer, refresh } = useRoutines(scope);
   const enabled = read !== null;
   const { thisMac, computers } = useComputers();
   const computerName = (id: string) => (id === LOCAL_COMPUTER ? thisMac : (computers.find((computer) => computer.id === id)?.name ?? "Computer"));
@@ -80,12 +87,7 @@ export function RoutinesPage({
   const [created, setCreated] = useState<{ id: string; url: string } | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
   const [chatTitles, setChatTitles] = useState<Map<string, string>>(new Map());
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 30_000);
-    return () => clearInterval(timer);
-  }, []);
+  const now = useDisplayNow(30_000);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
@@ -198,6 +200,7 @@ export function RoutinesPage({
       models={models}
       capabilities={capabilities}
       defaultProjectPath={projectPath}
+      defaultRunIn={scope}
       onDirtyChange={setDirty}
       error={opening ? loadError : null}
       leaving={
@@ -334,7 +337,7 @@ export function RoutinesPage({
               )}
               {empty && (
                 <EmptyState data-routines-empty icon={TimeScheduleIcon} title="No Routines yet" className="p-0">
-                  {HELP}
+                  {emptyHelp(scope)}
                 </EmptyState>
               )}
               {routines.length > 0 && heartbeats.length === 0 && triggers.length === 0 && (

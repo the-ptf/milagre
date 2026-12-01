@@ -14,7 +14,22 @@ async function runDirectMessage({ direct, prompt, images, options, ports, store,
 
 function createTaskSend({ store, settings, ports, addTask, now, learning, flow }) {
   const { say, routeAndStart } = flow;
-  return async function send(prompt, options = {}) {
+  /**
+   * A Run of an Orchestrator Routine: its prompt always becomes a task (never a chat reply, a lookup or a follow-up), routed
+   * and briefed like the owner's own message, and the thread names the Routine that sent it.
+   */
+  async function sendFromRoutine(prompt, { routineId, runId, name, permissionMode }) {
+    if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
+    const words = typeof prompt === "string" ? prompt.trim().slice(0, 20000) : "";
+    if (!words) throw new Error("The Routine has no prompt.");
+    if (![routineId, runId, name].every((field) => typeof field === "string" && field)) throw new Error("A Routine Run needs its Routine.");
+    const routine = { routineId, runId, name: name.slice(0, 80) };
+    const taskId = addTask(words, taskPermissionMode(settings().permissionMode, permissionMode), [], settings().outcome, words, null, routine);
+    const message = say({ role: "user", text: words, taskId, pending: true, routine: { routineId: routine.routineId, name: routine.name } });
+    void learning.after(routeAndStart(taskId, message?.id ?? null), null);
+    return store.task(taskId);
+  }
+  async function send(prompt, options = {}) {
     const images = checkedImages(options?.images);
     if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
     const direct = parseDirectRun(prompt);
@@ -44,7 +59,8 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow }
     if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
     void learning.after(routeAndStart(taskId, message?.id ?? null), message);
     return store.task(taskId);
-  };
+  }
+  return { send, sendFromRoutine };
 }
 
 module.exports = { createTaskSend };

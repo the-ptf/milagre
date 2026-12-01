@@ -18,6 +18,7 @@ function routineTargets({ projects, openState }) {
     throw new Error(UNLISTED);
   }
   async function atStart(target, { babysit = false } = {}) {
+    if (target?.kind === "orchestrator") return;
     const folder = target?.kind === "new-chat" ? target.projectPath : target?.kind === "chat" ? projectOfKey(String(target.chatId ?? "")) : null;
     if (babysit && isLinkScopeKey(folder)) return linkChat(target.chatId);
     if (typeof folder !== "string" || !path.isAbsolute(folder)) throw new Error(UNLISTED);
@@ -41,6 +42,7 @@ function routineTargets({ projects, openState }) {
     return session;
   }
   async function checkTarget(target, { babysit = false } = {}) {
+    if (target?.kind === "orchestrator") return { kind: "orchestrator" };
     if (target?.kind === "new-chat") return { ...target, projectPath: await listedProject(target.projectPath) };
     if (target?.kind !== "chat") return target;
     if (typeof target.chatId !== "string" || !target.chatId.includes("#")) throw new Error("Choose a Chat.");

@@ -1,6 +1,7 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
+  AiChat02Icon,
   BubbleChatIcon,
   Clock01Icon,
   Copy01Icon,
@@ -183,20 +184,43 @@ function SchedulePanel({ form }: { form: RoutineFormApi }) {
   );
 }
 
+function whereIconOf(form: RoutineFormApi) {
+  if (form.orchestrated) return AiChat02Icon;
+  if (form.heartbeat || form.comment) return BubbleChatIcon;
+  return form.state.runIn === "worktree" ? GitBranchIcon : Folder01Icon;
+}
+
+function RunNote({ form }: { form: RoutineFormApi }) {
+  if (form.comment)
+    return (
+      <p data-routine-comment-note className="mt-3 text-12 text-ink-2">
+        Comments go into the Chat linked to the issue.
+      </p>
+    );
+  if (!form.orchestrated) return null;
+  return (
+    <p data-routine-orchestrator-note className="mt-3 text-12 text-ink-2">
+      Each Run sends the prompt to the Orchestrator as a new task. It picks the Project, role and model, as it does for your own messages.
+    </p>
+  );
+}
+
 function WherePanel({ form }: { form: RoutineFormApi }) {
-  const { state, update, errors, options, heartbeat, targets } = form;
+  const { state, update, errors, options, heartbeat, targets, orchestrated, commentTrigger } = form;
   return (
     <>
-      <Labeled label="Project" error={errors.project}>
-        <Select
-          label="Project"
-          value={state.projectPath}
-          options={options.project.length ? options.project : [{ value: "", label: targets ? "No Projects" : "Loading…", disabled: true }]}
-          onChange={(projectPath) => update({ projectPath, chatId: "" })}
-          triggerClassName="w-full"
-          width={260}
-        />
-      </Labeled>
+      {!orchestrated && !commentTrigger && (
+        <Labeled label="Project" error={errors.project}>
+          <Select
+            label="Project"
+            value={state.projectPath}
+            options={options.project.length ? options.project : [{ value: "", label: targets ? "No Projects" : "Loading…", disabled: true }]}
+            onChange={(projectPath) => update({ projectPath, chatId: "" })}
+            triggerClassName="w-full"
+            width={260}
+          />
+        </Labeled>
+      )}
       <Labeled label="Each Run" error={errors.runIn}>
         <Select<RoutineFormState["runIn"]>
           label="Each Run"
@@ -399,6 +423,7 @@ export function RoutineEditor({
   models,
   capabilities = null,
   defaultProjectPath,
+  defaultRunIn,
   onCancel,
   onSaved,
   onCreated,
@@ -412,6 +437,7 @@ export function RoutineEditor({
   models: ModelOption[];
   capabilities?: ModelCapabilities | null;
   defaultProjectPath?: string;
+  defaultRunIn?: RoutineFormState["runIn"];
   onCancel: () => void;
   onSaved: () => void;
   onCreated: (routine: Routine, hookUrl?: string) => void;
@@ -421,8 +447,8 @@ export function RoutineEditor({
   error?: string | null;
   embedded?: boolean;
 }) {
-  const form = useRoutineForm({ initial, models, capabilities, defaultProjectPath });
-  const { state, update, errors, editing, comment } = form;
+  const form = useRoutineForm({ initial, models, capabilities, defaultProjectPath, defaultRunIn });
+  const { state, update, errors, editing } = form;
   const nameInput = useRef<HTMLInputElement>(null);
   const [confirming, setConfirming] = useState(false);
   const [deleteError, setDeleteError] = useState("");
@@ -466,7 +492,7 @@ export function RoutineEditor({
   const modelIcon = <Icon icon={SparklesIcon} size={14} className="shrink-0" />;
   const fallbackIcon = <HugeiconsIcon icon={RefreshIcon} size={14} className="shrink-0" />;
   const modeIcon = <Icon icon={SecurityCheckIcon} size={14} className="shrink-0" />;
-  const whereIcon = form.heartbeat ? BubbleChatIcon : state.runIn === "worktree" ? GitBranchIcon : Folder01Icon;
+  const whereIcon = whereIconOf(form);
   const triggerIcon = initial ? routineIcon(initial) : state.trigger === "linear" ? Tag01Icon : state.trigger === "webhook" ? WebhookIcon : Clock01Icon;
   const first = firstRunAt(state, now);
 
@@ -571,20 +597,20 @@ export function RoutineEditor({
               {form.triggerText}
             </Chip>
           )}
-          {!comment && (
-            <PopoverChip label="Where" icon={whereIcon} text={form.whereText} invalid={Boolean(errors.project || errors.runIn || errors.chat)} width={300}>
-              <WherePanel form={form} />
-            </PopoverChip>
+          <PopoverChip label="Where" icon={whereIcon} text={form.whereText} invalid={Boolean(errors.project || errors.runIn || errors.chat)} width={300}>
+            <WherePanel form={form} />
+          </PopoverChip>
+          {!form.orchestrated && (
+            <Select
+              label="Model"
+              variant="chip"
+              leading={modelIcon}
+              value={state.model}
+              options={form.options.model}
+              onChange={(model) => update({ model, provider: models.find((entry) => entry.id === model)?.provider ?? "" })}
+              width={260}
+            />
           )}
-          <Select
-            label="Model"
-            variant="chip"
-            leading={modelIcon}
-            value={state.model}
-            options={form.options.model}
-            onChange={(model) => update({ model, provider: models.find((entry) => entry.id === model)?.provider ?? "" })}
-            width={260}
-          />
           {form.fallback && (
             <Select
               label="Fallback"
@@ -625,11 +651,7 @@ export function RoutineEditor({
         {(state.trigger === "linear" || state.trigger === "webhook") && (
           <div className="mt-3">{state.trigger === "linear" ? <LinearRows form={form} /> : <WebhookRows form={form} initial={initial} />}</div>
         )}
-        {comment && (
-          <p data-routine-comment-note className="mt-3 text-12 text-ink-2">
-            Comments go into the Chat linked to the issue.
-          </p>
-        )}
+        <RunNote form={form} />
 
         {form.flow && !editing && (
           <p data-routine-flow-note className="mt-6 text-12 text-ink-2">

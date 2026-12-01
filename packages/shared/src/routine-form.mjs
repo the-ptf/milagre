@@ -24,7 +24,9 @@ export function promptHint(trigger) {
 }
 
 export function deleteWarning(routine) {
-  return routine?.target?.kind === "chat" ? "Its Chats stay." : "Its Runs stop, and its Run Chats you haven't kept are archived.";
+  if (routine?.target?.kind === "chat") return "Its Chats stay.";
+  if (routine?.target?.kind === "orchestrator") return "Its Runs stop. The Orchestrator tasks it started stay.";
+  return "Its Runs stop, and its Run Chats you haven't kept are archived.";
 }
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
@@ -35,7 +37,7 @@ const fail = (field, error) => ({ field, error });
  * Linear comment go into a Chat that runs on its own model.
  */
 export function fallbackApplies(state) {
-  return state.runIn !== "chat" && !isCommentRoutine(state);
+  return state.runIn !== "chat" && state.runIn !== "orchestrator" && !isCommentRoutine(state);
 }
 
 function fallbackOf(state) {
@@ -208,7 +210,11 @@ export function isCommentRoutine(state) {
   return state.trigger === "linear" && state.linear?.event === "comment";
 }
 
+/** The Orchestrator picks each task's model from its roles, so an Orchestrator Routine keeps only a permission mode. */
+const modelKeys = (state) => (state.runIn === "orchestrator" ? ["permissionMode"] : ["provider", "model", "permissionMode"]);
+
 function targetOf(state) {
+  if (state.runIn === "orchestrator") return { target: { kind: "orchestrator" } };
   if (isCommentRoutine(state)) {
     if (!text(state.projectPath)) return fail("project", "Pick a Project");
     return { target: { kind: "new-chat", projectPath: state.projectPath, workspace: "worktree" } };
@@ -240,7 +246,7 @@ function endOf(state, now) {
 }
 
 function common(form, now) {
-  const state = isCommentRoutine(form) ? { ...form, runIn: "worktree" } : form;
+  const state = isCommentRoutine(form) && form.runIn !== "orchestrator" ? { ...form, runIn: "worktree" } : form;
   const name = text(state.name);
   if (!name) return fail("name", "Give the Routine a name");
   if (name.length > NAME_MAX) return fail("name", `A name is at most ${NAME_MAX} characters`);
@@ -270,7 +276,7 @@ export function formToInput(state, now = Date.now()) {
       if (text(state.webhook.signingHeader)) input.signingHeader = text(state.webhook.signingHeader);
     }
   }
-  for (const key of ["provider", "model", "permissionMode"]) if (text(state[key])) input[key] = text(state[key]);
+  for (const key of modelKeys(state)) if (text(state[key])) input[key] = text(state[key]);
   const fallback = fallbackOf(state);
   if (fallback && fallbackApplies(state)) input.fallback = fallback;
   return { input: { ...input, ...made.end } };
@@ -299,6 +305,8 @@ export function formFromRoutine(routine, timezone, now = Date.now()) {
   if (target.kind === "chat") {
     state.runIn = "chat";
     state.chatId = target.chatId;
+  } else if (target.kind === "orchestrator") {
+    state.runIn = "orchestrator";
   } else {
     state.runIn = target.workspace;
     state.projectPath = target.projectPath;
@@ -316,6 +324,8 @@ export function formFromRoutine(routine, timezone, now = Date.now()) {
  */
 export function formToUpdate(state, routine, now = Date.now()) {
   if (state.trigger !== routine.trigger.kind) return fail("trigger", "A Routine's trigger kind can't change");
+  if ((state.runIn === "orchestrator") !== (routine.target.kind === "orchestrator"))
+    return fail("runIn", "Where a Routine's Runs land can't change between the Orchestrator and a Project");
   const comment = isCommentRoutine(state) && routine.target.kind === "new-chat";
   if (!comment && (state.runIn === "chat") !== (routine.target.kind === "chat"))
     return fail("runIn", "Where a Routine's Runs land can't change between a Chat and new Chats");
@@ -330,7 +340,7 @@ export function formToUpdate(state, routine, now = Date.now()) {
     if (secret) patch.signingSecret = secret;
     if (signed) patch.signingHeader = text(state.webhook.signingHeader) || null;
   }
-  for (const key of ["provider", "model", "permissionMode"]) patch[key] = text(state[key]) || null;
+  for (const key of modelKeys(state)) patch[key] = text(state[key]) || null;
   if (fallbackApplies(state)) patch.fallback = fallbackOf(state);
   patch.maxRuns = made.end.maxRuns ?? null;
   patch.expiresAt = made.end.expiresAt ?? null;

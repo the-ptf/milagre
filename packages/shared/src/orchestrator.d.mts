@@ -74,6 +74,12 @@ export interface OrchestratorSendOptions {
   call?: string;
 }
 
+/** The Orchestrator Routine whose Run sent a message or started a task. */
+export interface OrchestratorRoutineRef {
+  routineId: string;
+  name: string;
+}
+
 export interface OrchestratorTask {
   analysis?: OrchestratorAnalysis | null;
   id: string;
@@ -105,6 +111,8 @@ export interface OrchestratorTask {
   answered: OrchestratorAnswer[];
   images: number;
   limit: { provider: OrchestratorProvider; resetsAt: string | null } | null;
+  /** The Orchestrator Routine whose Run started this task. */
+  routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
 
 export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
@@ -150,6 +158,8 @@ export interface OrchestratorMessage {
   sources?: ReplySource[];
   /** On Orchestrator replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
+  /** A message an Orchestrator Routine's Run sent, in place of the owner. */
+  routine?: OrchestratorRoutineRef | null;
 }
 
 export interface OrchestratorMemoryNote {

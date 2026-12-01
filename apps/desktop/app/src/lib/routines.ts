@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import type { Routine, RoutineRun } from "@milagre/shared/model";
 import { PERMISSION_MODE_LABEL } from "@milagre/shared/model-copy";
 import { clock, nextRunWhen, routineEnd as sharedRoutineEnd, triggerText } from "@milagre/shared/routines";
@@ -68,7 +68,9 @@ export function routineMeta(
   const where =
     target.kind === "chat"
       ? `in ${options.chatTitle?.(target.chatId) ?? "a Chat"}`
-      : `new ${target.workspace === "worktree" ? "Worktree" : "Chat"} in ${projectName(target.projectPath)}`;
+      : target.kind === "orchestrator"
+        ? "new Orchestrator task"
+        : `new ${target.workspace === "worktree" ? "Worktree" : "Chat"} in ${projectName(target.projectPath)}`;
   const last = target.kind === "chat" ? routineEnd(routine, options.now) : (routineModel(routine, options.modelName) ?? routineEnd(routine, options.now));
   return [capitalized(triggerText(routine.trigger)), where, last].filter(Boolean).join(" · ");
 }
@@ -213,9 +215,13 @@ export function subscribeRoutines(listener: () => void) {
   };
 }
 
-export function useRoutines(): RoutinesSnapshot & { refresh(computerId?: string): void } {
+const isOrchestrated = (routine: Routine) => routine.target.kind === "orchestrator";
+
+/** Every computer's Routines; with scope "orchestrator", only those whose Runs become Orchestrator tasks. */
+export function useRoutines(scope?: "orchestrator"): RoutinesSnapshot & { refresh(computerId?: string): void } {
   const current = useSyncExternalStore(subscribeRoutines, routinesSnapshot);
-  return { ...current, refresh: refreshRoutines };
+  const routines = useMemo(() => (scope ? current.routines.filter(isOrchestrated) : current.routines), [current.routines, scope]);
+  return { ...current, routines, refresh: refreshRoutines };
 }
 
 export const computerOfRoutine = (routine: Pick<Routine, "id">) => computerOfKey(routine.id);

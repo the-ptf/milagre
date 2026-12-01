@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AiChat02Icon, BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
+import { AiChat02Icon, BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callTerms } from "@milagre/shared/dictation";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
@@ -22,11 +22,15 @@ import { OrchestratorSidePanel } from "./OrchestratorSidePanel";
 import { OrchestratorThread } from "./OrchestratorThread";
 import { useVoiceCall } from "./useVoiceCall";
 import { VoiceCallPill } from "./VoiceCallPill";
+import { RoutinesPage } from "../routines/RoutinesPage";
+import type { ModelOption } from "@milagre/shared/model";
 
 const SIDE_PANEL_KEY = "milagre.orchestrator.sidePanel";
 const SUGGESTIONS = ["What's running?", "Review today's PRs", "Pause everything tonight"];
 
-type View = "chat" | "board";
+type View = "chat" | "board" | "routines";
+const NO_MODELS: ModelOption[] = [];
+const openable = () => true;
 
 function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) => void) {
   const { pendingOpen, boxFocus } = useOrchestratorNav();
@@ -54,6 +58,7 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
   const boxFocus = useOpenRequests(cards, onOpenTask);
   const queue = useAnswerQueue(cardsIn(cards, "needs"));
   const [view, setView] = useState<View>("chat");
+  const [routineId, setRoutineId] = useState<string | null>(null);
   const [side, setSide] = useState(() => localStorage.getItem(SIDE_PANEL_KEY) !== "0");
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [reply, setReply] = useState<OrchestratorMessage | null>(null);
@@ -86,6 +91,7 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
   if (!settings.tourDone) return <FirstRunTour memory={orchestrator.memory} settings={settings} project={names.projects[0]?.name ?? "Your Project"} />;
 
   const board = !settings.boardHidden && view === "board";
+  const routines = view === "routines";
   const toggleSide = () => {
     localStorage.setItem(SIDE_PANEL_KEY, side ? "0" : "1");
     setSide(!side);
@@ -112,15 +118,29 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
       <OrchestratorHeader
         name={settings.name}
         projects={names.projects.length}
-        view={settings.boardHidden ? null : view}
+        view={view}
+        boardShown={!settings.boardHidden}
         onView={setView}
-        side={board || pane ? null : side}
+        side={board || routines || pane ? null : side}
         onSide={toggleSide}
         onAssistant={() =>
           void assistantChatKey().then(onOpenTask, (error: Error) => undoHistory.notify(`Couldn't open ${settings.name}'s Chat: ${error.message}`))
         }
       />
-      {board ? (
+      {routines ? (
+        <div data-orchestrator-routines className="flex min-h-0 flex-1 flex-col">
+          <RoutinesPage
+            scope="orchestrator"
+            models={NO_MODELS}
+            routineId={routineId}
+            canOpen={openable}
+            runChat={pane}
+            onOpenRoutine={setRoutineId}
+            onOpenChat={onOpenTask}
+            onOpenRunChat={onOpenTask}
+          />
+        </div>
+      ) : board ? (
         <OrchestratorBoard cards={cards} env={env} hiddenTask={null} onOpen={onOpenTask} />
       ) : (
         <div className="flex min-h-0 flex-1">
@@ -200,6 +220,7 @@ function OrchestratorHeader({
   name,
   projects,
   view,
+  boardShown,
   onView,
   side,
   onSide,
@@ -207,7 +228,8 @@ function OrchestratorHeader({
 }: {
   name: string;
   projects: number;
-  view: View | null;
+  view: View;
+  boardShown: boolean;
   onView: (view: View) => void;
   side: boolean | null;
   onSide: () => void;
@@ -225,18 +247,17 @@ function OrchestratorHeader({
         {projects} {projects === 1 ? "Project" : "Projects"}
       </span>
       <span className="flex-1" />
-      {view && (
-        <Segmented<View>
-          label="View"
-          className="no-drag z-[60]"
-          value={view}
-          options={[
-            { value: "chat", label: "Chat", icon: BubbleChatIcon },
-            { value: "board", label: "Board", icon: KanbanIcon },
-          ]}
-          onChange={onView}
-        />
-      )}
+      <Segmented<View>
+        label="View"
+        className="no-drag z-[60]"
+        value={!boardShown && view === "board" ? "chat" : view}
+        options={[
+          { value: "chat", label: "Chat", icon: BubbleChatIcon },
+          ...(boardShown ? [{ value: "board" as const, label: "Board", icon: KanbanIcon }] : []),
+          { value: "routines", label: "Routines", icon: TimeScheduleIcon },
+        ]}
+        onChange={onView}
+      />
       <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />
       {side !== null && (
         <IconButton

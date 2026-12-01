@@ -213,6 +213,13 @@ export function normalizeOrchestratorSettings(raw) {
   };
 }
 
+/** The Orchestrator Routine whose Run sent a message or started a task; `runId` only on a task. */
+function routineRef(raw, withRun) {
+  if (!isObject(raw) || !text(raw.routineId, 64) || !text(raw.name, 80)) return null;
+  if (withRun && !text(raw.runId, 64)) return null;
+  return { routineId: raw.routineId, name: raw.name, ...(withRun ? { runId: raw.runId } : {}) };
+}
+
 export function normalizeOrchestratorTask(raw) {
   if (!isObject(raw) || typeof raw.id !== "string" || typeof raw.prompt !== "string") return null;
   const reason = isObject(raw.reason) ? raw.reason : {};
@@ -255,6 +262,7 @@ export function normalizeOrchestratorTask(raw) {
       isObject(raw.limit) && PROVIDER_IDS.has(raw.limit.provider)
         ? { provider: raw.limit.provider, resetsAt: typeof raw.limit.resetsAt === "string" ? raw.limit.resetsAt : null }
         : null,
+    routine: routineRef(raw.routine, true),
   };
 }
 
@@ -321,6 +329,7 @@ export function normalizeOrchestratorMessage(raw) {
     taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
     cards: normalizeReplyCards(raw.cards),
     sources: normalizeReplySources(raw.sources),
+    routine: routineRef(raw.routine, false),
   };
 }
 
