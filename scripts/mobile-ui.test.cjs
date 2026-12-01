@@ -770,7 +770,9 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "pi-stats" && !(id in modules)) return { PiStats: () => null };
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
-      if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null };
+      if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
+      // An Orchestrator Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
+      if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
       // A phone's width: a picked Routine or task opens its page or sheet, never the iPad's card beside the list (detail-pane.tsx).
       if (base === "detail-pane" && !(id in modules)) return { useDetailPaneWidth: () => null, DetailPane: "DetailPane" };
       // The Routine page and its editor re-export routine-detail.tsx and routine-form-view.tsx; they load with the route's fakes, named from src/.
@@ -18960,6 +18962,7 @@ function routinesHost({
     "expo-router": {
       Stack: Object.assign(() => null, { Toolbar: Object.assign(() => null, { Button: "ToolbarButton", View: "ToolbarView" }) }),
       router: { push: (href) => routes.push(href) },
+      useLocalSearchParams: () => ({}),
     },
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, key) => key }),
     "@milagre/shared/agent-runs": require("@milagre/shared/agent-runs"),
@@ -20200,13 +20203,15 @@ test("the phone Heartbeat set card says Ended for a Heartbeat that ran out on it
   );
 });
 
-test("a Linear comment Routine on the phone form drops the Each Run rows: comments go into the issue's linked Chat", async () => {
+test("a Linear comment Routine on the phone form drops the Project row: comments go into the issue's linked Chat", async () => {
   const host = routineFormHost();
   find(host.render(), (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio").props.onPress();
   host.pick(host.render(), "When").props.onSelect("comment");
   const tree = host.render();
   const labels = host.rowLabels(tree);
-  assert.ok(!labels.includes("Project") && !labels.includes("Works in"), labels.join(", "));
+  assert.ok(!labels.includes("Project"), labels.join(", "));
+  const choices = host.pick(tree, "Works in").props.sections[0].items.map((item) => item.title);
+  assert.equal(choices.join(" | "), "The issue's Chat | Orchestrator task", "a comment goes to its issue's Chat or becomes an Orchestrator task");
   assert.ok(labels.includes("Model") && labels.includes("Stop after"), "the agent's settings stay");
   assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "Comments go into the Chat linked to the issue."));
   find(tree, (node) => node.type === "Field" && node.props.label === "Name").props.onChangeText("Answer comments");
@@ -20217,6 +20222,22 @@ test("a Linear comment Routine on the phone form drops the Each Run rows: commen
   assert.ok(create, "a comment Routine saves without the user picking a Project");
   assert.equal(create[1][0].trigger.event, "comment");
   assert.deepEqual(create[1][0].target, { kind: "new-chat", projectPath: "/p", workspace: "worktree" }, "it carries the Project open on the phone");
+});
+
+test("a phone Routine whose Runs are Orchestrator tasks names no Project or model and saves the orchestrator target", async () => {
+  const host = routineFormHost();
+  host.pick(host.render(), "Works in").props.onSelect("orchestrator");
+  const tree = host.render();
+  const labels = host.rowLabels(tree);
+  assert.ok(!labels.includes("Project") && !labels.includes("Model"), labels.join(", "));
+  assert.ok(labels.includes("Works in") && labels.includes("Mode"), labels.join(", "));
+  find(tree, (node) => node.type === "Field" && node.props.label === "Name").props.onChangeText("Morning check");
+  find(host.render(), (node) => node.type === "PlaceholderField").props.onChangeText("Triage the inbox");
+  find(host.render(), (node) => node.type === "PillButton").props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  const create = host.calls.find(([method]) => method === "routines:create");
+  assert.equal(create[1][0].target.kind, "orchestrator");
+  assert.equal(create[1][0].model, undefined);
 });
 
 test("the phone's update chip installs the advertised release on the connected computer and hears its progress", async () => {
