@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AiChat02Icon, BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callTerms } from "@milagre/shared/dictation";
@@ -6,6 +6,7 @@ import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
 import { assistantChatKey, followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
 import { preferenceStorage as localStorage } from "../../lib/preference-storage.ts";
 import { undoHistory } from "../../lib/undo-history";
+import { useDockHeight } from "../../lib/use-dock-height";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
 import { useControlsClearance } from "../../lib/window-chrome";
 import { IconButton } from "../primitives/Button";
@@ -57,6 +58,9 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [reply, setReply] = useState<OrchestratorMessage | null>(null);
   const [replyFocus, setReplyFocus] = useState(0);
+  const [atEnd, setAtEnd] = useState(true);
+  const threadPane = useRef<HTMLDivElement>(null);
+  const dockRef = useDockHeight(threadPane, messages.length > 0);
   const waitingIds = queue.shown.map((card) => card.task.id).join(",");
   const voices = useMemo(
     () => ({ ...settings.callVoices, speed: settings.callSpeed, language: settings.callLanguage }),
@@ -120,7 +124,7 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
         <OrchestratorBoard cards={cards} env={env} hiddenTask={null} onOpen={onOpenTask} />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className="relative flex min-w-0 flex-1 flex-col">
+          <div ref={threadPane} className="relative flex min-w-0 flex-1 flex-col">
             <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
               <VoiceCallPill call={call} name={settings.name} color={settings.mascotColor} />
             </div>
@@ -140,9 +144,15 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
                     setReply(message);
                     setReplyFocus((count) => count + 1);
                   }}
+                  onAtEndChange={setAtEnd}
                 />
-                <div className="shrink-0 px-8 pb-4">
-                  <div className="mx-auto w-full max-w-[680px]">{composer(false)}</div>
+                <div
+                  ref={dockRef}
+                  data-composer-dock
+                  data-at-end={atEnd || undefined}
+                  className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-8 pb-4"
+                >
+                  <div className="pointer-events-auto mx-auto w-full max-w-[680px]">{composer(false)}</div>
                 </div>
               </>
             )}
