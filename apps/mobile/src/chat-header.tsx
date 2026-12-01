@@ -6,7 +6,6 @@ import { ArrowLeft01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "@hugeicons/cor
 import { isChatInfoItem } from "./chat-header-slots";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
-import { useTheme } from "./theme";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
 import { useSplit } from "./split-context";
@@ -116,7 +115,7 @@ export function ChatToolbar({ shape, children }: { shape: string; children: Reac
 
 const NO_SECTIONS: MenuSection[] = [];
 
-export function FamilyTitleMenu({
+function FamilyTitleMenu({
   sessions,
   chatKey,
   members,
@@ -157,20 +156,21 @@ export function FamilyTitleMenu({
 type FamilyProps = Omit<Parameters<typeof FamilyTitleMenu>[0], "label" | "title" | "lead" | "onSelect" | "children">;
 
 /** The Chat's title: it opens the Chat info (on the phone) and the Subchat family, when there is either. */
-export function ChatHeaderTitle({
+export function chatHeaderTitle({
   title,
   family,
   info,
+  colors,
   onInfo,
   onFamily,
 }: {
   title: string;
   family: FamilyProps | null;
   info: MenuSection[];
+  colors: { ink: string };
   onInfo: (id: string) => void;
   onFamily: (id: string) => void;
 }) {
-  const { colors } = useTheme();
   const row = (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" }}>
       <Text

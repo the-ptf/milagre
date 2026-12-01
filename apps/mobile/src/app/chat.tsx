@@ -111,7 +111,7 @@ import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
 import { LoadingLogo } from "../loading-logo";
 import { useOpenProject } from "../use-open-project";
-import { ChatHeaderActions, ChatHeaderPlace, OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection, isPhoneHeader } from "../chat-phone-header";
+import { ChatHeaderPlace, chatHeaderActions, OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection, isPhoneHeader } from "../chat-phone-header";
 import { ErrorNotice, GlassIconButton, PillButton, pressStyle, useStyles } from "../ui";
 import { clearSentDraft } from "../draft-clear";
 import { createKnownFiles, mentionPaths } from "../file-mentions";
@@ -152,7 +152,7 @@ import { openLinearIssue } from "../issue-card";
 import {
   ChatStackOptions,
   ChatToolbar,
-  ChatHeaderTitle,
+  chatHeaderTitle,
   HeaderTitleBox,
   HiddenHeaderOptions,
   SidebarButton,
@@ -1658,9 +1658,9 @@ function ChatPane({
   ) : (
     <>
       <HeaderTitleBox leading={phone} actionCount={slots.shown.length + 1}>
-        <ChatHeaderTitle
-          title={title}
-          family={
+        {chatHeaderTitle({
+          title,
+          family:
             family && chat
               ? {
                   sessions: project.state.sessions,
@@ -1671,12 +1671,12 @@ function ChatPane({
                   now,
                   canOpenBeside: besideParent !== undefined,
                 }
-              : null
-          }
-          info={info}
-          onInfo={headerAction}
-          onFamily={selectFamilyItem}
-        />
+              : null,
+          info,
+          colors,
+          onInfo: headerAction,
+          onFamily: selectFamilyItem,
+        })}
         {phone ? (
           <ChatHeaderPlace project={projectName} computer={computerName} />
         ) : (
@@ -1706,18 +1706,16 @@ function ChatPane({
     else if (id === OPEN_TABS) panels.showTabs();
     else void (openPage(id) || headerAction(id));
   }
-  const headerActions = (
-    <ChatHeaderActions
-      slots={slots}
-      pr={pr}
-      pages={pages}
-      browser={browserShortcut}
-      tabs={shownTabs}
-      tabCount={tabCount}
-      menu={paneMenu}
-      onSelect={selectHeaderItem}
-    />
-  );
+  const headerActions = chatHeaderActions({
+    slots,
+    pr,
+    pages,
+    browser: browserShortcut,
+    tabs: shownTabs,
+    tabCount,
+    menu: paneMenu,
+    onSelect: selectHeaderItem,
+  });
   const more = <ChatToolbar shape={slots.shown.join("|")}>{headerActions}</ChatToolbar>;
   const paneHeader = paired ? (
     <View

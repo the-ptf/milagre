@@ -23,7 +23,8 @@ const SLOT_ICONS: Record<Exclude<Slot, typeof OPEN_TABS>, IconData> = {
   [OPEN_BROWSER]: Globe02Icon,
 };
 
-export function ChatHeaderActions({
+/** The header's action capsule, drawn in the Chat's own render so its buttons and ⋯ menu are part of the Chat tree. */
+export function chatHeaderActions({
   slots,
   pr,
   pages,

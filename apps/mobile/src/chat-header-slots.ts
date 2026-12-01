@@ -1,7 +1,7 @@
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages.ts";
 import type { MenuSection } from "./primitives/menu.ts";
 
-export const PHONE_HEADER_SLOTS = 2;
+const PHONE_HEADER_SLOTS = 2;
 export const OPEN_BROWSER = "open-browser";
 export const OPEN_TABS = "open-tabs";
 
