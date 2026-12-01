@@ -16,9 +16,7 @@ export default function DictationLanguageScreen() {
     <>
       <Stack.Screen options={{ title: "Dictation language" }} />
       <SettingsScroll>
-        {englishOnly ? (
-          <Text style={styles.text}>{model.purpose} only understands English. Pick an any-language speech model to dictate in others.</Text>
-        ) : null}
+        {englishOnly ? <Text style={styles.text}>{model.name} only understands English. Pick an any-language speech model to dictate in others.</Text> : null}
         <Text style={styles.text}>
           Automatic detection is experimental and supports different languages in the same recording. It uses the speech model picked in Settings and
           transcribes on this device.

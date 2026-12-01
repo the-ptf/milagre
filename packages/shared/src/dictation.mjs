@@ -510,7 +510,7 @@ const PARAKEET = {
   id: "parakeet-v3",
   engine: "parakeet",
   purpose: "Fastest, English and European languages",
-  name: "Parakeet v3",
+  name: "Parakeet TDT 0.6B v3",
   english: false,
   accuracy: 2,
   speed: 3,
@@ -527,18 +527,18 @@ const TINY = ["ggml-tiny-q5_1.bin", 32152673, "818710568da3ca15689e31a743197b520
 /** Each platform's models; the first is the default. `accuracy` and `speed` are 1..3, relative on that platform. */
 export const SPEECH_MODELS = {
   desktop: [
-    whisperModel("large-v3-turbo", "Best, any language", "Large v3 Turbo", ...TURBO, { accuracy: 3, speed: 2 }),
-    whisperModel("medium-en", "Best for English", "Medium English", ...MEDIUM_EN, { english: true, accuracy: 3, speed: 2 }),
+    whisperModel("large-v3-turbo", "Best, any language", "Whisper Large v3 Turbo", ...TURBO, { accuracy: 3, speed: 2 }),
+    whisperModel("medium-en", "Best for English", "Whisper Medium.en", ...MEDIUM_EN, { english: true, accuracy: 3, speed: 2 }),
     PARAKEET,
-    whisperModel("small", "Balanced, any language", "Small", ...SMALL, { accuracy: 2, speed: 3 }),
-    whisperModel("base", "Fastest, any language", "Base", ...BASE, { accuracy: 1, speed: 3 }),
+    whisperModel("small", "Balanced, any language", "Whisper Small", ...SMALL, { accuracy: 2, speed: 3 }),
+    whisperModel("base", "Fastest, any language", "Whisper Base", ...BASE, { accuracy: 1, speed: 3 }),
   ],
   phone: [
-    whisperModel("small", "Balanced, any language", "Small", ...SMALL, { accuracy: 2, speed: 2 }),
-    whisperModel("large-v3-turbo", "Most accurate, needs a recent phone", "Large v3 Turbo", ...TURBO, { accuracy: 3, speed: 1 }),
-    whisperModel("small-en", "Balanced, English", "Small English", ...SMALL_EN, { english: true, accuracy: 2, speed: 2 }),
-    whisperModel("base", "Fast, any language", "Base", ...BASE, { accuracy: 1, speed: 3 }),
-    whisperModel("tiny", "Fastest, any language", "Tiny", ...TINY, { accuracy: 1, speed: 3 }),
+    whisperModel("small", "Balanced, any language", "Whisper Small", ...SMALL, { accuracy: 2, speed: 2 }),
+    whisperModel("large-v3-turbo", "Most accurate, needs a recent phone", "Whisper Large v3 Turbo", ...TURBO, { accuracy: 3, speed: 1 }),
+    whisperModel("small-en", "Balanced, English", "Whisper Small.en", ...SMALL_EN, { english: true, accuracy: 2, speed: 2 }),
+    whisperModel("base", "Fast, any language", "Whisper Base", ...BASE, { accuracy: 1, speed: 3 }),
+    whisperModel("tiny", "Fastest, any language", "Whisper Tiny", ...TINY, { accuracy: 1, speed: 3 }),
   ],
 };
 
