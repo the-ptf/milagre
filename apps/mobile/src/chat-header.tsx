@@ -1,8 +1,12 @@
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
-import { Platform, View, useWindowDimensions } from "react-native";
+import { Platform, Text, View, useWindowDimensions } from "react-native";
 import { Stack, router } from "expo-router";
-import { ArrowLeft01Icon, SidebarLeftIcon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons";
+import { isChatInfoItem } from "./chat-header-slots";
+import { lineHeight, type } from "./design-tokens";
+import { Icon } from "./icons";
+import { useTheme } from "./theme";
 import { issueChipLabel, type LinearIssue } from "@milagre/shared/linear";
 import { useSession } from "./session";
 import { useSplit } from "./split-context";
@@ -17,10 +21,10 @@ const HEADER_BUTTON = 44;
 const HEADER_BUTTON_PITCH = 44;
 const HEADER_GAP = 12;
 const HEADER_TITLE_MAX = 230;
-function headerTitleWidth(screenWidth: number, actionCount: number) {
+function headerTitleWidth(screenWidth: number, actionCount: number, max = HEADER_TITLE_MAX) {
   const left = HEADER_EDGE + HEADER_BUTTON + HEADER_GAP;
   const right = HEADER_EDGE + (HEADER_BUTTON + (actionCount - 1) * HEADER_BUTTON_PITCH) + HEADER_GAP;
-  return Math.max(0, Math.min(HEADER_TITLE_MAX, screenWidth - left - right));
+  return Math.max(0, Math.min(max, screenWidth - left - right));
 }
 
 /** The room the iPad's Workspace tabs get in the header: everything between the sidebar button and the actions. */
@@ -39,8 +43,11 @@ function useChatWidth() {
   return chatAreaWidth(window.width, pinned) - (docked ? DOCK_GUTTER + panel + CARD_MARGIN : 0);
 }
 
-export function HeaderTitleBox({ actionCount, children }: { actionCount: number; children: ReactNode }) {
-  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(useChatWidth(), actionCount) }}>{children}</View>;
+/** The header's title; `leading` fills the room between the sidebar button and the actions and starts at its left edge. */
+export function HeaderTitleBox({ actionCount, leading = false, children }: { actionCount: number; leading?: boolean; children: ReactNode }) {
+  const chatWidth = useChatWidth();
+  if (leading) return <View style={{ alignItems: "flex-start", width: headerTitleWidth(chatWidth, actionCount, Infinity) }}>{children}</View>;
+  return <View style={{ alignItems: "center", width: "100%", maxWidth: headerTitleWidth(chatWidth, actionCount) }}>{children}</View>;
 }
 
 /**
@@ -107,6 +114,8 @@ export function ChatToolbar({ shape, children }: { shape: string; children: Reac
   return <Stack.Toolbar placement="right">{items}</Stack.Toolbar>;
 }
 
+const NO_SECTIONS: MenuSection[] = [];
+
 export function FamilyTitleMenu({
   sessions,
   chatKey,
@@ -117,6 +126,7 @@ export function FamilyTitleMenu({
   canOpenBeside,
   label,
   title,
+  lead = NO_SECTIONS,
   onSelect,
   children,
 }: {
@@ -129,15 +139,68 @@ export function FamilyTitleMenu({
   canOpenBeside: boolean;
   label: string;
   title: string;
+  lead?: MenuSection[];
   onSelect: (id: string) => void;
   children: ReactNode;
 }) {
   const runs = useSession().snapshot?.runs.runs;
   const sectionsKey = JSON.stringify(familyMenu({ sessions, key: chatKey, children: members, routines, routinesOn, runs, now, canOpenBeside }));
-  const sections = useMemo(() => JSON.parse(sectionsKey) as MenuSection[], [sectionsKey]);
+  const leadKey = JSON.stringify(lead);
+  const sections = useMemo(() => [...(JSON.parse(leadKey) as MenuSection[]), ...(JSON.parse(sectionsKey) as MenuSection[])], [leadKey, sectionsKey]);
   return (
     <PullDown label={label} title={title} sections={sections} onSelect={onSelect} style={{ maxWidth: "100%" }}>
       {children}
+    </PullDown>
+  );
+}
+
+type FamilyProps = Omit<Parameters<typeof FamilyTitleMenu>[0], "label" | "title" | "lead" | "onSelect" | "children">;
+
+/** The Chat's title: it opens the Chat info (on the phone) and the Subchat family, when there is either. */
+export function ChatHeaderTitle({
+  title,
+  family,
+  info,
+  onInfo,
+  onFamily,
+}: {
+  title: string;
+  family: FamilyProps | null;
+  info: MenuSection[];
+  onInfo: (id: string) => void;
+  onFamily: (id: string) => void;
+}) {
+  const { colors } = useTheme();
+  const row = (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" }}>
+      <Text
+        numberOfLines={1}
+        ellipsizeMode="tail"
+        style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600", flexShrink: 1 }}
+      >
+        {title}
+      </Text>
+      {family && <Icon icon={UnfoldMoreIcon} tone="ink3" size={12} />}
+    </View>
+  );
+  if (family) {
+    const count = family.members.length;
+    return (
+      <FamilyTitleMenu
+        {...family}
+        label={`${title}, ${count} Subchat${count === 1 ? "" : "s"} in this family`}
+        title={title}
+        lead={info}
+        onSelect={(id) => (isChatInfoItem(id) ? onInfo(id) : onFamily(id))}
+      >
+        {row}
+      </FamilyTitleMenu>
+    );
+  }
+  if (!info.length) return row;
+  return (
+    <PullDown label={`${title}, Chat info`} title={title} sections={info} onSelect={onInfo} style={{ maxWidth: "100%" }}>
+      {row}
     </PullDown>
   );
 }
