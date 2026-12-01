@@ -1,3 +1,4 @@
+import type { ReplyCard, ReplySource } from "./orchestrator-cards.mjs";
 export type AutopilotMode = "answer" | "ask" | "off";
 export type ComputerPreference = "prefer" | "normal" | "less" | "manual" | "never";
 export type TaskOutcome = "pull-request" | "merged" | "reply";
@@ -127,6 +128,12 @@ export interface OrchestratorMessage {
   replyDraft?: string | null;
   /** While a message waits, what the Orchestrator is doing about it in a few words ("Searching the web for…"). */
   status?: string | null;
+  /** On a reply about several tasks, the tasks it covers in its order: the thread lists each with its status and PR. */
+  taskIds?: string[];
+  /** Cards the Orchestrator's own Chat attached to its answer (issues, events, messages, links). */
+  cards?: ReplyCard[];
+  /** Where the Orchestrator's own Chat's answer came from, shown as chips. */
+  sources?: ReplySource[];
   /** On Orchestrator replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
 }

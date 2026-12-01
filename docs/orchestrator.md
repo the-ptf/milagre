@@ -20,9 +20,23 @@ task then waits `startDelaySeconds` (Settings › Church › Orchestrator › Wa
 `waiting`, so the owner can read the brief and Start now (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`);
 the host reschedules waiting tasks after a restart. Started, failed and cancelled tasks leave an event message.
 
+The router reads the conversation the way a long Chat would, within a budget (`recall.cjs`): the newest messages up to
+8,000 characters (at most 40, each cut at 800), not a fixed count. When the message asks again something that has left
+that window, the developer's closest earlier message and what was answered come back as `<earlier>`, dated, so the router
+answers from it, updated by the task list, instead of looking it up again. Memory notes work like OpenBot's: the owner's
+own notes, then learned ones, then imported ones, newest first, fill a 4,000-character budget the router always reads;
+the rest stay searchable, joining the prompt only when the message shares their words. The assistant Chat searches the
+whole kept conversation (150 messages) and every note with `orchestrator_recall`.
+
 The router also sees what each task's Chat is doing (waiting on an approval or a question, blocked, working, finished
 its turn, done; `task-status.cjs`), asking each paired computer for its own tasks with `orchestrator:statuses`, so "what
-needs me?" gets a real answer. A message that continues one of the listed tasks (`intent: "followup"`) goes into that
+needs me?" gets a real answer. A chat reply about several tasks lists their ids in `tasks`, kept on the message as
+`taskIds`: the reply sums them up in a sentence or two, and the thread shows each task under it as a row with its
+Project and where it stands (needs you, running, checks failing, ready to merge), which opens its Chat. A row whose
+PR is open carries its action: Merge (squash, `pr:merge` on the task's computer, after a second tap to confirm) when
+`pullRequestReady` says GitHub would merge it now, Open PR otherwise. When two or more rows share one, the list ends with
+Merge all N or Start all N. A message that names a Project only gets that Project's tasks (`namedProject`, filtered on
+the host so a Project named like the app doesn't list everything). A message that continues one of the listed tasks (`intent: "followup"`) goes into that
 task's Chat through `orchestrator:task:message`, forwarded to the computer it runs on, instead of starting another task.
 Replies never send the owner to other apps or links, even ones in the owner memory.
 
@@ -57,6 +71,12 @@ passkey code in milagre-ade…"), then the Chat's latest step in a few words (`s
 "Using Slack…", "Reading auth.ts…"), then "Writing the answer…". The Chat's prompt lists the Projects on this computer, so
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
+
+Only that Chat gets the `orchestrator_show` tool (`assistant.tools`, through the wiring's `tools`). It puts the items an
+answer is about (issues, events, messages, PRs, files, pages) under the reply as `cards`, one row each with a title, a
+detail, a status and a link, so the answer itself stays a sentence. The links in the answer become `sources`, chips
+under the reply, while the text keeps only their words (`plainAnswer`). Both are normalized in
+`@milagre/shared/orchestrator-cards`.
 
 The Chat runs in the task permission mode (Completion › Permission mode), so a Connector tool that changes something
 runs without asking in Auto or Full. In Ask mode an approval or a question in it posts "I need your OK…" as the reply,

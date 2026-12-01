@@ -87,6 +87,26 @@
   ],
   "cases": [
     {
+      "id": "earlier-repeat",
+      "message": "what was missing for passkeys on milagre again?",
+      "conversation": ["developer: what's on my calendar tomorrow?", "you: Two meetings: design review at 10 and a 1:1 at 3."],
+      "earlier": [
+        "2026-11-28 developer: whats missing for us to configure passkey on milagre?",
+        "2026-11-28 you: The relay still needs the WebAuthn origin for its own domain and the phone has no passkey sign-in screen yet; everything else is in place."
+      ],
+      "expect": { "intent": "chat" }
+    },
+    {
+      "id": "earlier-repeat-pt",
+      "message": "o que faltava mesmo pra configurar passkey no milagre?",
+      "conversation": ["developer: tem algo novo da Ana no Slack?", "you: Nada novo da Ana hoje."],
+      "earlier": [
+        "2026-11-28 developer: o que falta pra gente configurar passkey no milagre?",
+        "2026-11-28 you: Falta o relay aceitar a origem WebAuthn do próprio domínio e o celular ainda não tem a tela de entrar com passkey; o resto está pronto."
+      ],
+      "expect": { "intent": "chat" }
+    },
+    {
       "id": "needs-en",
       "message": "What needs my attention today",
       "expect": {
@@ -375,6 +395,25 @@
       "message": "what's on my calendar tomorrow?",
       "expect": {
         "intent": "assist"
+      }
+    },
+    {
+      "id": "narrow-project",
+      "message": "In the PRs I have right now, which ones can we merge? I'm speaking about milagre.",
+      "expect": {
+        "intent": "chat",
+        "absentTasks": ["6f1c2a9e-1b7d-4a8e-9c1f-2d3e4f5a6b7c", "c47e9b31-2d8f-4f6a-b1e3-9a8b7c6d5e4f", "e9b2d4f6-8a1c-4e3b-9d5f-1a2b3c4d5e6f"],
+        "absent": ["Dark mode", "Pix QR", "Rest timer"]
+      }
+    },
+    {
+      "id": "narrow-project-pt",
+      "message": "o que precisa de mim no rd-bankline?",
+      "expect": {
+        "intent": "chat",
+        "mentions": ["Dark mode"],
+        "absentTasks": ["a83d1f02-5c4e-47b9-8e21-7f6a5b4c3d2e"],
+        "absent": ["Notifications"]
       }
     }
   ],

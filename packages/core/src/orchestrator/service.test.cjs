@@ -740,3 +740,15 @@ test("a question that needs a look elsewhere goes to the Orchestrator's own Chat
   await until(() => store.read().messages.some((message) => message.answers === said.id));
   assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "Two meetings, the first at 10.");
 });
+
+test("a reply about several tasks keeps them, in its order, for the thread to list", async (t) => {
+  const tasks = ["a", "b", "c"].map((id) => ({ id, prompt: `Task ${id}`, title: `Task ${id}`, state: "started", projectPath: "/p/milagre", sessionId: 1 }));
+  const call = async () => JSON.stringify({ intent: "chat", reply: "Two PRs are ready to merge.", tasks: ["c", "a", "missing"] });
+  const { orchestrator, store } = setup(t, { extraPorts: { routerCall: () => call } });
+  store.update((current) => ({ ...current, tasks }));
+  const sent = await orchestrator.send("which PRs can we merge?");
+  await settled(orchestrator, sent.id);
+  const reply = store.read().messages.find((message) => message.role === "bot");
+  assert.equal(reply.text, "Two PRs are ready to merge.");
+  assert.deepEqual(reply.taskIds, ["c", "a"]);
+});

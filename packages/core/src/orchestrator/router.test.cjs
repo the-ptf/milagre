@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { partialReply, routeTask } = require("./router.cjs");
+const { namedProject, partialReply, routeTask } = require("./router.cjs");
 
 test("the reply is read out of a JSON answer while it is still being written", () => {
   assert.equal(partialReply('{"intent": "chat", "rep'), "");
@@ -64,4 +64,45 @@ test("a question that needs a look elsewhere routes to the assistant Chat with a
   });
   assert.equal(route.intent, "assist");
   assert.equal(route.reply, "Checking Slack.");
+});
+
+test("a message that names one Project is routed with only that Project's tasks", async () => {
+  const projects = [
+    { path: "/a", name: "milagre-ade" },
+    { path: "/b", name: "rd-bankline" },
+  ];
+  assert.equal(namedProject("which PRs can we merge? I'm speaking about Milagre.", projects)?.name, "milagre-ade");
+  assert.equal(namedProject("o que precisa de mim no rd-bankline?", projects)?.name, "rd-bankline");
+  assert.equal(namedProject("what needs me in rd?", projects), null);
+  assert.equal(namedProject("milagre and rd-bankline", projects), null);
+  let prompt = "";
+  await routeTask({
+    prompt: "what needs me in milagre?",
+    projects,
+    roles: [{ id: "build", enabled: true }],
+    tasks: ["t1 | Dark mode | needs you | rd-bankline | claude", "t2 | Notifications | working | milagre-ade | claude"],
+    call: async (request) => {
+      prompt = request.prompt;
+      return JSON.stringify({ intent: "chat", reply: "One is working.", tasks: ["t2"] });
+    },
+  });
+  assert.match(prompt, /t2 \| Notifications/);
+  assert.doesNotMatch(prompt, /Dark mode/);
+});
+
+test("what was asked and answered before reaches the router as earlier answers, with the whole recent conversation", async () => {
+  let prompt = "";
+  await routeTask({
+    prompt: "which passkey providers do we support again?",
+    projects: [{ path: "/a", name: "milagre-ade" }],
+    roles: [{ id: "build", enabled: true }],
+    conversation: Array.from({ length: 14 }, (_, index) => `developer: line ${index}`),
+    earlier: ["2026-11-01 developer: which passkey providers do we support?", "2026-11-01 you: Apple and Google."],
+    call: async (request) => {
+      prompt = request.prompt;
+      return JSON.stringify({ intent: "chat", reply: "Apple and Google, as before.", tasks: [] });
+    },
+  });
+  assert.match(prompt, /<earlier>\n2026-11-01 developer: which passkey providers do we support\?\n2026-11-01 you: Apple and Google\.\n<\/earlier>/);
+  assert.match(prompt, /developer: line 0\n/);
 });

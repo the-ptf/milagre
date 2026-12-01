@@ -13,7 +13,8 @@ const {
 } = require("@milagre/shared/orchestrator");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
-const { conversationLines, createTaskFlow } = require("./task-flow.cjs");
+const { createTaskFlow } = require("./task-flow.cjs");
+const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
 const { createLearning, LEARNED_SOURCE, memoryForTask } = require("./memory-learn.cjs");
@@ -390,6 +391,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     isStarting: (taskId) => starting.has(taskId),
     observe: (chatKey, event) => [limitWatch, assistant].forEach((watcher) => watcher.observe(chatKey, event)),
     openAssistant: () => assistant.open(),
+    assistantTools: (chatId) => assistant.tools(chatId),
     taskForChat(projectPath, sessionId) {
       return store.read().tasks.find((task) => task.projectPath === projectPath && task.sessionId === sessionId) ?? null;
     },

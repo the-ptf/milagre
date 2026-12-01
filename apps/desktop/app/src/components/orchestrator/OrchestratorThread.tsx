@@ -117,6 +117,7 @@ export function OrchestratorThread({
               key={row.key}
               message={message}
               card={message.taskId ? byTask.get(message.taskId) : undefined}
+              listed={(message.taskIds ?? []).flatMap((id) => byTask.get(id) ?? [])}
               env={env}
               color={color}
               spaced={before?.type === "message" && before.message.role !== message.role}

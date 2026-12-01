@@ -1,6 +1,12 @@
 const { ASSISTANT_TASK_ID } = require("@milagre/shared/orchestrator");
 const { CALL_LANGUAGES } = require("@milagre/shared/orchestrator-voice");
 const { stepStatus } = require("@milagre/shared/orchestrator-thread");
+const { CARD_KINDS, normalizeReplyCards, replySources } = require("@milagre/shared/orchestrator-cards");
+const { z } = require("zod");
+const { recall } = require("./recall.cjs");
+
+const SHOW_TOOL = "orchestrator_show";
+const RECALL_TOOL = "orchestrator_recall";
 
 const TURN_ENDS = new Set(["turn-completed", "turn-failed", "turn-cancelled"]);
 
@@ -20,6 +26,8 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
     "Look it up with your tools: the Connectors in milagre (their calendar, mail, Slack, Linear, docs and other services), the web, and files on this computer.",
     "Don't change code or start coding work: when the question needs that, say so in one sentence and they will ask you for a task.",
     "Answer in one to three short sentences of plain text in the language of their message: no markdown and no links (name a source in words when it matters).",
+    `When the answer is about particular items (issues, calendar events, messages, pull requests, files, pages), call ${SHOW_TOOL} with them first: they show as cards under your answer, so the answer itself sums them up instead of listing them.`,
+    `When the message refers to something said before that isn't in the conversation below ("what did you say about…", "like last time"), call ${RECALL_TOOL} with its words first: it searches your whole conversation with them and your notes about them.`,
   ];
   if (spoken) {
     const language = CALL_LANGUAGES.find((entry) => entry.value === spoken)?.reply ?? "English";
@@ -69,13 +77,13 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     return opening;
   }
 
-  function finish(entry, text) {
+  function finish(entry, text, extra = {}) {
     const index = waiting.indexOf(entry);
     if (index === -1) return;
     waiting.splice(index, 1);
     settle(entry.messageId);
     entry.rest?.(text);
-    say({ role: "bot", text, answers: entry.messageId });
+    say({ role: "bot", text, answers: entry.messageId, cards: entry.cards ?? [], ...extra });
   }
 
   /** Sends the owner's message to the assistant Chat; its answer arrives through `observe`. */
@@ -113,7 +121,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     const chat = store.read().assistant;
     const answer = chat ? await ports.replyAfter(chat, entry.messageId).catch(() => null) : null;
     if (answer === null) return;
-    if (event.type === "turn-completed" && answer) return finish(entry, plainAnswer(answer));
+    if (event.type === "turn-completed" && answer) return finish(entry, plainAnswer(answer), { sources: replySources(answer) });
     const reason = event.type === "turn-cancelled" ? "it was stopped" : (event.message ?? "it didn't answer");
     finish(entry, `I couldn't look that up: ${reason}. Open my Chat to see what happened.`);
   }
@@ -146,7 +154,53 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
     else if (event?.type === "text-delta" && waiting.some((item) => item.chat === chatKey && item.status)) report(chatKey, "Writing the answer…");
   }
 
-  return { ask, observe, open };
+  /** The tool only the assistant Chat gets: items it puts under its answer as cards. */
+  function tools(chatId) {
+    const chat = store.read().assistant;
+    if (!chat || chatKeyOf(chat) !== chatId) return [];
+    return [
+      {
+        name: SHOW_TOOL,
+        description:
+          "Show items under your answer in the Orchestrator's conversation as cards: issues, calendar events, messages, pull requests, files or pages, each with a title, an optional one-line detail and status, and its address when it has one.",
+        input: {
+          items: z
+            .array(
+              z.object({
+                kind: z.enum(CARD_KINDS),
+                title: z.string().min(1).max(140),
+                detail: z.string().max(200).optional(),
+                status: z.string().max(40).optional(),
+                url: z.string().max(2000).optional(),
+              }),
+            )
+            .min(1)
+            .max(12),
+        },
+        readOnly: true,
+        run: async ({ items }) => {
+          const entry = waiting.find((item) => item.chat === chatId);
+          if (!entry) return "Nothing is waiting for an answer right now, so there is nowhere to show them.";
+          entry.cards = normalizeReplyCards([...(entry.cards ?? []), ...items]);
+          return "They show under your answer. Keep the answer short and don't list them again.";
+        },
+      },
+      {
+        name: RECALL_TOOL,
+        description:
+          "Search your whole conversation with the developer (older than what your prompt shows) and your notes about them for words, newest best match first, each line dated.",
+        input: { query: z.string().min(1).max(256) },
+        readOnly: true,
+        run: async ({ query }) => {
+          const { messages, memory } = store.read();
+          const found = recall({ messages, notes: memory.notes }, query);
+          return found.length ? found.join("\n") : "Nothing in the conversation or your notes matches that.";
+        },
+      },
+    ];
+  }
+
+  return { ask, observe, open, tools };
 }
 
 module.exports = { createAssistant, assistantPrompt, plainAnswer };
