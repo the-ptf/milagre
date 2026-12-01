@@ -2131,3 +2131,86 @@ test("a retry whose Worktree left the Project makes a new one, as the Run's firs
   assert.equal(calls.created.length, 1);
   assert.equal(chat.createdWorktree, true);
 });
+
+for (const shared of [true, false]) {
+  test(`a Flow step ${shared ? "reusing the Run Chat" : "in its own Chat"} runs with its own provider, model, effort and permissions`, async (t) => {
+    const { ChatHost } = require("../agents/chat-host.cjs");
+    const { ProjectStates } = require("../project-states.cjs");
+    const project = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "flow-step-settings-")));
+    const requests = [];
+    const states = new ProjectStates({
+      read: async () => ({
+        next_id: 2,
+        projects: { 1: { id: 1, name: "Flow" } },
+        worktrees: { 1: { id: 1, name: "main", path: project } },
+        sessions: {},
+        messages: [],
+        events: [],
+        connections: {},
+        approvals: [],
+        tasks: {},
+        artifacts: {},
+        outputs: [],
+        conflicts: [],
+      }),
+      save: async () => {},
+    });
+    let routines;
+    const host = new ChatHost({
+      states,
+      startTurn: async (request) => {
+        requests.push(request);
+        return { turnId: `t${requests.length}` };
+      },
+      publish: (chatId, event) => routines?.observe(chatId, event),
+      broadcast() {},
+      handoverTools: { writeTranscript: async () => path.join(project, "transcript.md"), brief: async () => "Continue the Flow." },
+    });
+    routines = createRoutines({
+      file: path.join(project, "routines.json"),
+      chats: host,
+      emit() {},
+      cachedState: (scope) => states.states.get(scope),
+      openState: (scope) => states.get(scope),
+      projects: async () => [{ path: project }],
+      worktrees: { projectWorktree: async () => 1 },
+      timers: { setInterval: () => null, clearInterval() {}, setTimeout: () => ({ unref() {} }), clearTimeout() {} },
+    });
+    t.after(async () => {
+      await routines.stop();
+      await states.close();
+      fs.rmSync(project, { recursive: true, force: true });
+    });
+    const first = { provider: "claude", model: "haiku", effort: "low", permissionMode: "full" };
+    const second = { provider: "codex", model: "gpt-6", effort: "high", permissionMode: "ask" };
+    const step = (id, settings, chat) => ({ id, name: id, kind: "agent", prompt: id, chat, output: [], retries: 0, onInvalid: "stop", ...settings });
+    const routine = await routines.create({
+      name: "Per-step models",
+      prompt: "Run",
+      trigger: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
+      target: { kind: "new-chat", projectPath: project, workspace: "project" },
+      flow: { steps: [step("classify", first, "run"), step("implement", second, shared ? "run" : "own")] },
+    });
+    const until = async (check) => {
+      const limit = Date.now() + 2000;
+      while (!check()) {
+        if (Date.now() >= limit) throw new Error("Timed out waiting for a turn");
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    await routines.runNow(routine.id);
+    await until(() => requests.length === 1);
+    await routines.idle();
+    const chatId = requests[0].chatId;
+    await host.receive(chatId, { type: "session-started", nativeId: "claude-native" });
+    await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+    await host.receive(chatId, { type: "turn-completed", turnId: "t1" });
+    await routines.idle();
+    await until(() => requests.length === 2);
+    await host.receive(requests[1].chatId, { type: "turn-started", turnId: "t2" });
+    await host.receive(requests[1].chatId, { type: "turn-completed", turnId: "t2" });
+    await routines.idle();
+    const used = requests.map(({ provider, model, effort, permissionMode }) => ({ provider, model, effort, permissionMode }));
+    assert.deepEqual(used, [first, second]);
+  });
+}
