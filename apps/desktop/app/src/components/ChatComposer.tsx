@@ -23,6 +23,7 @@ import { runStatusLabel } from "@milagre/shared/tool-activity";
 import { LoopbackPortsContext } from "../lib/ports";
 import { ArrowDown01Icon, BubbleChatIcon, GitMergeIcon, GitPullRequestIcon } from "@hugeicons/core-free-icons";
 import { FirstChatStarters } from "./Onboarding";
+import { queuedCompaction } from "./composer/queued-compaction";
 import { FindBar } from "./FindBar";
 import { Notice } from "./Notice";
 import { EMPTY_CHAT_MENTIONS } from "./ChatMentions";
@@ -618,17 +619,13 @@ export function ChatComposer({
                     onStop={onStop}
                     onCompact={onCompact}
                     compactionFeedback={compactionFeedback}
-                    compacting={Boolean(compactionContext(messages.findLast((message) => compactionContext(message)))?.status === "preparing")}
-                    compactQueued={Boolean(queue?.items.some((item) => Boolean(compactionContext(item))))}
-                    onCancelCompact={() => {
-                      const item = queue?.items.find((item) => Boolean(compactionContext(item)));
-                      if (item) queue?.onRemove(item.id);
-                    }}
+                    {...queuedCompaction(messages, queue)}
                     {...editFlow.composer(sendBlocked)}
                     runningProvider={sessionProvider}
                     suggestion={!approval && !asking && (!activity || activity.activity === "idle") ? suggestion : undefined}
                     models={models}
                     cliStatus={cliStatus}
+                    onOpenAccounts={readOnlyHistory ? undefined : onOpenAccounts}
                     onModelPickerOpen={onModelPickerOpen}
                     onUpdateCli={onUpdateCli}
                     updatingCli={updatingCli}

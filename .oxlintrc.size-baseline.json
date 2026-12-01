@@ -257,12 +257,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 583,
+            "max": 579,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 142]
+        "complexity": ["error", 141]
       }
     },
     {
