@@ -1,23 +1,79 @@
 import { useRef, useState } from "react";
-import { ArrowDown01Icon, ArrowLeft01Icon, ArrowUp01Icon, Delete02Icon, PanelLeftOpenIcon, ShuffleIcon, Undo02Icon } from "@hugeicons/core-free-icons";
+import {
+  ArrowDown01Icon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  ArrowUp01Icon,
+  Delete02Icon,
+  MoreHorizontalIcon,
+  PanelLeftOpenIcon,
+  ShuffleIcon,
+  StopCircleIcon,
+  Undo02Icon,
+} from "@hugeicons/core-free-icons";
 import { activeRoles, roleById, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { routeReason, taskChatKey, taskScope, taskSession } from "../../lib/orchestrator-board";
 import { useScopeStates } from "../../lib/sidebar-scopes";
 import { useOrchestratorNames } from "../../lib/orchestrator-names";
 import { deleteTask, followTask, rerouteTask, showTaskInSidebar, useOrchestrator } from "../../lib/orchestrator-store";
-import { Button, IconButton } from "../primitives/Button";
+import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
 import { MenuLabel, MenuRow, MenuSeparator, Popover } from "../primitives/Popover";
 import { Mascot } from "./Mascot";
 import { ModelLabel, ProjectLabel } from "./TaskCards";
 
-function Reroute({ task, onClose }: { task: OrchestratorTask; onClose: () => void }) {
+function RerouteRows({ task, onPick }: { task: OrchestratorTask; onPick: (change: { projectPath?: string; role?: string }) => void }) {
   const { settings } = useOrchestrator();
   const { projects } = useOrchestratorNames();
+  return (
+    <>
+      <MenuRow icon={ShuffleIcon} title="Route it again" onClick={() => onPick({})} />
+      <MenuSeparator />
+      <MenuLabel>Project</MenuLabel>
+      {projects.map((project) => (
+        <MenuRow
+          key={project.path}
+          role="menuitemradio"
+          checked={project.path === task.projectPath}
+          title={project.name}
+          onClick={() => onPick({ projectPath: project.path })}
+        />
+      ))}
+      <MenuSeparator />
+      <MenuLabel>Role</MenuLabel>
+      {activeRoles(settings.roles).map((role) => (
+        <MenuRow key={role.id} role="menuitemradio" checked={role.id === task.role} title={role.name} onClick={() => onPick({ role: role.id })} />
+      ))}
+    </>
+  );
+}
+
+function TaskMenu({
+  task,
+  chatKey,
+  running,
+  inSidebar,
+  onClose,
+}: {
+  task: OrchestratorTask;
+  chatKey: string;
+  running: boolean;
+  inSidebar: boolean;
+  onClose: () => void;
+}) {
   const anchor = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const go = (change: { projectPath?: string; role?: string }) => {
+  const [rerouting, setRerouting] = useState(false);
+  const toggle = () => {
+    setRerouting(false);
+    setOpen((value) => !value);
+  };
+  const run = (action: () => void) => () => {
+    setOpen(false);
+    action();
+  };
+  const reroute = (change: { projectPath?: string; role?: string }) => {
     setOpen(false);
     followTask(task.id, taskChatKey(task));
     onClose();
@@ -27,32 +83,53 @@ function Reroute({ task, onClose }: { task: OrchestratorTask; onClose: () => voi
     <>
       <IconButton
         ref={anchor}
-        label="Re-route"
-        icon={ShuffleIcon}
+        label="Task actions"
+        icon={MoreHorizontalIcon}
         side="bottom"
         aria-expanded={open}
         aria-haspopup="menu"
-        onClick={() => setOpen((value) => !value)}
+        data-orchestrator-task-menu
+        onClick={toggle}
       />
       {open && (
-        <Popover anchor={anchor} width={260} label="Re-route" onClose={() => setOpen(false)}>
-          <MenuRow title="Route it again" onClick={() => go({})} />
-          <MenuSeparator />
-          <MenuLabel>Project</MenuLabel>
-          {projects.map((project) => (
-            <MenuRow
-              key={project.path}
-              role="menuitemradio"
-              checked={project.path === task.projectPath}
-              title={project.name}
-              onClick={() => go({ projectPath: project.path })}
-            />
-          ))}
-          <MenuSeparator />
-          <MenuLabel>Role</MenuLabel>
-          {activeRoles(settings.roles).map((role) => (
-            <MenuRow key={role.id} role="menuitemradio" checked={role.id === task.role} title={role.name} onClick={() => go({ role: role.id })} />
-          ))}
+        <Popover anchor={anchor} width={rerouting ? 260 : 220} label={rerouting ? "Re-route" : "Task actions"} onClose={() => setOpen(false)}>
+          {rerouting ? (
+            <>
+              <MenuRow icon={ArrowLeft01Icon} title="Re-route" onClick={() => setRerouting(false)} />
+              <MenuSeparator />
+              <RerouteRows task={task} onPick={reroute} />
+            </>
+          ) : (
+            <>
+              {running && (
+                <MenuRow icon={StopCircleIcon} title="Stop" data-task-action="stop" onClick={run(() => void bridgeForKey(chatKey).interruptAgent(chatKey))} />
+              )}
+              <MenuRow
+                icon={ShuffleIcon}
+                title="Re-route"
+                data-task-action="reroute"
+                aria-haspopup="menu"
+                trailing={<Icon icon={ArrowRight01Icon} size={14} className="shrink-0 text-ink-3" />}
+                onClick={() => setRerouting(true)}
+              />
+              <MenuRow
+                icon={inSidebar ? Undo02Icon : PanelLeftOpenIcon}
+                title={inSidebar ? "Take it out of the sidebar" : "Move to sidebar"}
+                data-task-action="sidebar"
+                onClick={run(() => void showTaskInSidebar(task.id, !inSidebar))}
+              />
+              <MenuSeparator />
+              <MenuRow
+                icon={Delete02Icon}
+                title="Delete task"
+                data-task-action="delete"
+                onClick={run(() => {
+                  onClose();
+                  void deleteTask(task.id);
+                })}
+              />
+            </>
+          )}
         </Popover>
       )}
     </>
@@ -86,59 +163,39 @@ export function OrchestratorTaskHeader({
         <button
           type="button"
           aria-expanded={why}
+          aria-label={`Routed to ${projectName(task.projectPath)}. Show how it was routed`}
+          data-task-route
           onClick={() => setWhy((value) => !value)}
-          className="flex h-7 min-w-0 shrink items-center gap-1.5 overflow-hidden rounded-full border border-line bg-surface px-2.5 text-12 whitespace-nowrap text-ink-2 transition-colors hover:bg-hover"
+          className="flex h-7 min-w-0 shrink items-center gap-1.5 overflow-hidden rounded-full px-2 text-13 font-medium whitespace-nowrap text-ink transition-colors hover:bg-hover"
         >
-          <Mascot size={16} color={settings.mascotColor} />
-          <span className="text-ink-3">Routed to</span>
-          <span className="flex min-w-12 items-center gap-1.5 text-ink">
-            <ProjectLabel path={task.projectPath} name={projectName(task.projectPath)} />
-          </span>
-          {role && (
-            <>
-              <span className="text-ink-3">·</span>
-              <span className="shrink-0">{role.name}</span>
-            </>
-          )}
-          <span className="text-ink-3">·</span>
-          <span className="flex min-w-16 items-center gap-1.5">
-            <ModelLabel route={task} />
-          </span>
-          <span className="text-ink-3">·</span>
-          <span data-task-account className="min-w-12 truncate">
-            {account}
-          </span>
+          <ProjectLabel path={task.projectPath} name={projectName(task.projectPath)} />
           <span className="shrink-0 text-ink-3">
             <Icon icon={why ? ArrowUp01Icon : ArrowDown01Icon} size={12} />
           </span>
         </button>
         <span className="flex-1" />
-        <IconButton
-          label={inSidebar ? "Take it out of the sidebar" : "Move to sidebar"}
-          icon={inSidebar ? Undo02Icon : PanelLeftOpenIcon}
-          side="bottom"
-          onClick={() => void showTaskInSidebar(task.id, !inSidebar)}
-        />
-        <Reroute task={task} onClose={onClose} />
-        {running && (
-          <Button variant="danger-ghost" size={28} onClick={() => void bridgeForKey(chatKey).interruptAgent(chatKey)}>
-            Stop
-          </Button>
-        )}
-        <IconButton
-          label="Delete task"
-          icon={Delete02Icon}
-          side="bottom"
-          onClick={() => {
-            onClose();
-            void deleteTask(task.id);
-          }}
-        />
+        <TaskMenu task={task} chatKey={chatKey} running={running} inSidebar={inSidebar} onClose={onClose} />
       </div>
       {why && (
-        <p className="px-2.5 text-12 text-ink-3" style={{ animation: "fade-in var(--duration-base) var(--ease-enter)" }}>
-          {routeReason(task, "this computer", account)}
-        </p>
+        <div data-task-route-details className="grid gap-1 px-2.5 pb-0.5" style={{ animation: "fade-in var(--duration-base) var(--ease-enter)" }}>
+          <p className="flex min-w-0 items-center gap-1.5 text-12 whitespace-nowrap text-ink-2">
+            <Mascot size={14} color={settings.mascotColor} />
+            {role && (
+              <>
+                <span className="shrink-0">{role.name}</span>
+                <span className="text-ink-3">·</span>
+              </>
+            )}
+            <span className="flex min-w-16 items-center gap-1.5">
+              <ModelLabel route={task} />
+            </span>
+            <span className="text-ink-3">·</span>
+            <span data-task-account className="min-w-12 truncate">
+              {account}
+            </span>
+          </p>
+          <p className="text-12 text-ink-3">{routeReason(task, "this computer", account)}</p>
+        </div>
       )}
     </header>
   );
