@@ -12,7 +12,7 @@ const PROJECTS = [
   { path: "/p/rdfood", name: "rdfood" },
 ];
 
-function setup(t, { reply = null, enabled = true, remote = undefined, extraPorts = {} } = {}) {
+function setup(t, { reply = null, enabled = true, remote = undefined, extraPorts = {}, now = () => 1000 } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-orchestrator-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const events = [];
@@ -50,7 +50,7 @@ function setup(t, { reply = null, enabled = true, remote = undefined, extraPorts
     wait: async () => {},
     ...extraPorts,
   };
-  const orchestrator = createOrchestrator({ store, ports, now: () => 1000 });
+  const orchestrator = createOrchestrator({ store, ports, now });
   return { orchestrator, store, calls, events, ports, dir };
 }
 
