@@ -429,7 +429,7 @@ export function snapTerms(text, terms) {
 }
 
 export const DICTATION_SHORTCUT_MODES = Object.freeze([
-  { value: "hold", label: "Hold to talk", description: "Talk while you hold the keys. Letting go finishes the take." },
+  { value: "hold", label: "Hold to talk", description: "Talk while you hold the shortcut. Letting go finishes the take." },
   { value: "toggle", label: "Press to start, press to stop", description: "Press once to talk, again to finish. Escape discards the take." },
 ]);
 

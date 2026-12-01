@@ -65,6 +65,19 @@ test("hasCommandModifier refuses keys that fire while typing", () => {
   assert.equal(hasCommandModifier("shift+k"), false);
   assert.equal(hasCommandModifier("alt+k"), true);
   assert.equal(hasCommandModifier("f5"), true);
+  assert.equal(hasCommandModifier("fn"), true);
+});
+
+test("fn alone is a key: recorded, read, matched and labelled", () => {
+  assert.equal(keyFromEvent(press("Fn", { code: "Fn" }), true), "fn");
+  assert.equal(keyFromEvent(press("Unidentified", { code: "Fn" }), true), "fn");
+  assert.deepEqual(parseKey("fn"), { key: "fn", mod: false, meta: false, ctrl: false, alt: false, shift: false });
+  assert.equal(parseKey("globe")?.key, "fn");
+  assert.equal(keyLabelFor("fn", true), "fn");
+  const compiled = compileRules([{ key: "fn", command: "dictation.toggle" }]);
+  assert.equal(commandForEvent(compiled, press("Fn", { code: "Fn" }), {}, true), "dictation.toggle");
+  assert.equal(commandForEvent(compiled, press("Fn", { code: "Fn", metaKey: true }), {}, true), null);
+  assert.equal(commandForEvent(compiled, press("f", { code: "KeyF" }), {}, true), null);
 });
 
 test("parseWhen and evaluateWhen handle not, and, or and parentheses", () => {

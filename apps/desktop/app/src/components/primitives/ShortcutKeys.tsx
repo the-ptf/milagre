@@ -43,7 +43,7 @@ export function ShortcutKeys({
   plain?: boolean;
   compact?: boolean;
 } & ComponentPropsWithRef<"kbd">) {
-  const all = shortcut.match(/Control|Ctrl|Shift|Alt|Meta|Enter|Escape|Esc|Tab|Space|Del|Home|End|PgUp|PgDn|F[0-9]{1,2}|[^\s+]/gi) ?? [];
+  const all = shortcut.match(/Control|Ctrl|Shift|Alt|Meta|Enter|Escape|Esc|Tab|Space|Del|Home|End|PgUp|PgDn|Fn|F[0-9]{1,2}|[^\s+]/gi) ?? [];
   const keys = compact && !isMac ? all.filter((key) => names[key.toLowerCase()] !== "Control") : all;
   const glyph = compact ? 10 : 12;
   return (

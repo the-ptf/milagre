@@ -39,7 +39,7 @@ function hardwareShortcuts(rules: readonly KeybindingRule[]): Shortcut[] {
   return rules.flatMap((rule, index) => {
     const command = keybindingCommand(rule.command);
     const shortcut = parseKey(rule.key);
-    if (!command?.mobile || !shortcut) return [];
+    if (!command?.mobile || !shortcut || shortcut.key === "fn") return [];
     if (rule.when) {
       const tree = parseWhen(rule.when);
       if (!tree || !evaluateWhen(tree, IPAD)) return [];
