@@ -10,7 +10,7 @@ function createTaskTools({ taskOf, mark, now = Date.now }) {
         {
           name: TASK_BLOCKED_TOOL,
           description:
-            "This Chat is an Orchestrator task. Call this before you end your turn when the work can't go on without the owner: an MCP server that needs sign-in, a missing credential or permission, an error only they can fix, or a decision only they can make. The task then shows in Needs you on the board with this reason instead of finished. It clears when the next turn starts.",
+            "This Chat is an Angelo task. Call this before you end your turn when the work can't go on without the owner: an MCP server that needs sign-in, a missing credential or permission, an error only they can fix, or a decision only they can make. The task then shows in Needs you on the board with this reason instead of finished. It clears when the next turn starts.",
           input: {
             reason: z
               .string()

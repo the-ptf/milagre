@@ -40,8 +40,8 @@ export function OrchestratorSettingsPage() {
   const { snapshot, error, unavailable, store } = useOrchestrator(client);
   const projects = useOrchestratorProjects(client);
   const computers = useOrchestratorComputers(client);
-  if (!client) return <Text style={styles.muted}>Connect to a computer to change the Orchestrator.</Text>;
-  if (unavailable) return <Text style={styles.muted}>Update Milagre on your computer to use the Orchestrator.</Text>;
+  if (!client) return <Text style={styles.muted}>Connect to a computer to change Angelo.</Text>;
+  if (unavailable) return <Text style={styles.muted}>Update Milagre on your computer to use Angelo.</Text>;
   if (!snapshot || !store) return error ? <ErrorNotice message={error} /> : null;
   const settings = snapshot.settings;
   const save = (patch: Partial<OrchestratorSettings>) => void store.saveSettings(patch).catch(() => {});

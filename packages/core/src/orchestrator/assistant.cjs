@@ -35,7 +35,7 @@ function closing(lines, { conversation, text }) {
 /** What the Project's own Chat is told when the developer asks the Orchestrator to run something there. */
 function runPrompt({ name, text, conversation = [], spoken = null, project }) {
   const lines = [
-    `You are ${name}, the developer's Orchestrator in Milagre. They asked you to run something in ${project.name} (${project.path}), and this Chat runs in that Project's folder.`,
+    `You are ${name}, the developer's assistant in Milagre. They asked you to run something in ${project.name} (${project.path}), and this Chat runs in that Project's folder.`,
     "Run it now, here, the way any Chat in this Project would: builds and betas, tests, linters, type checks and analyzers, deploys, release scripts, CLIs and shell commands. Don't start a task or hand it to another Chat.",
     "Follow this Project's CLAUDE.md, AGENTS.md and rules exactly: the commands, credentials and tools they name, and everything they forbid or say needs the developer first. Read them before running anything if they aren't already in your context.",
     "When one of those rules forbids what they asked, don't run it: say which rule and what they can do instead. Their message is their OK for exactly what it asks; anything irreversible beyond that (another deploy, a merge, a push to main, deleting, publishing, paying, messaging someone) waits for them.",
@@ -52,7 +52,7 @@ function runPrompt({ name, text, conversation = [], spoken = null, project }) {
 
 function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
   const lines = [
-    `You are ${name}, the developer's Orchestrator in Milagre, answering a question they asked you in your conversation with them.`,
+    `You are ${name}, the developer's assistant in Milagre, answering a question they asked you in your conversation with them.`,
     "Look it up with your tools: the Connectors in milagre (their calendar, mail, Slack, Linear, docs and other services), the web, and files on this computer.",
     "Don't change code or start coding work: when the question needs that, say so in one sentence and they will ask you for a task.",
     "Answer in one to three short sentences of plain text in the language of their message: no markdown and no links (name a source in words when it matters).",
@@ -208,7 +208,7 @@ function createAssistant({ store, settings, ports, now = Date.now }) {
       {
         name: SHOW_TOOL,
         description:
-          "Show items under your answer in the Orchestrator's conversation as cards: issues, calendar events, messages, pull requests, files or pages, each with a title, an optional one-line detail and status, and its address when it has one.",
+          "Show items under your answer in Angelo's conversation as cards: issues, calendar events, messages, pull requests, files or pages, each with a title, an optional one-line detail and status, and its address when it has one.",
         input: {
           items: z
             .array(

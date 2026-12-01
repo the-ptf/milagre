@@ -28,7 +28,7 @@ function Summary({ text, lines }: { text: string; lines?: number }) {
 /** What autopilot answered in a task Chat, after the Pebble: one line, or a count that opens the list when it answered several in a row. */
 export function OrchestratorAnswerLine({ summaries }: { summaries: readonly string[] }) {
   const { colors } = useTheme();
-  const name = useOrchestrator(useOrchestratorClient().client).snapshot?.settings.name ?? "Orchestrator";
+  const name = useOrchestrator(useOrchestratorClient().client).snapshot?.settings.name ?? "Angelo";
   const [open, setOpen] = useState(false);
   const row = { flexDirection: "row", alignItems: "center", gap: space.sm, paddingVertical: space.xs } as const;
   if (summaries.length < 2)

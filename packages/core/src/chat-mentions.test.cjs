@@ -66,8 +66,9 @@ test("code, unknown references and Named Link scopes add no context or unnecessa
   assert.equal(await chatMentionsContext({ chatId: "/p#1", prompt: "@chat:999" }, read), "");
 });
 
-test("@Orchestrator asks the Chat's agent to hand the request to the Orchestrator, but not inside code", async () => {
+test("@Angelo asks the Chat's agent to hand the request to Angelo, but not inside code", async () => {
   const read = async () => state;
+  assert.match(await chatMentionsContext({ chatId: "/my/project#1", prompt: "@Angelo fix the rest timer" }, read), /<orchestrator_mention>/);
   const called = await chatMentionsContext({ chatId: "/my/project#1", prompt: "@Orchestrator fix the rest timer in my gym app" }, read);
   assert.match(called, /<orchestrator_mention>[\s\S]*orchestrator_send/);
   assert.equal(await chatMentionsContext({ chatId: "/my/project#1", prompt: "see `@orchestrator` in the docs" }, read), "");

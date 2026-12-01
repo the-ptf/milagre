@@ -57,7 +57,7 @@ export function OrchestratorRow({ onOpen }: { onOpen: () => void }) {
       className="flex min-h-12 w-full items-center justify-between gap-6 px-4 py-2 text-left transition-colors duration-fast hover:bg-hover"
     >
       <span className="grid min-w-0 gap-0.5">
-        <span className="text-13 font-medium text-ink">Orchestrator</span>
+        <span className="text-13 font-medium text-ink">Angelo</span>
         <span className="text-12 text-ink-3">{ORCHESTRATOR_DESCRIPTION}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1 text-13 text-ink-2">
@@ -134,7 +134,7 @@ function NameField({ name, onSave }: { name: string; onSave: (name: string) => v
   return (
     <Input
       size={32}
-      aria-label="Orchestrator name"
+      aria-label="Angelo name"
       value={draft}
       maxLength={40}
       onChange={(event) => setDraft(event.target.value)}
@@ -171,13 +171,13 @@ function OrchestratorForm({
       </InlineError>
       <Group>
         <Row
-          label="Turn on the Orchestrator"
-          description={`Pins the Orchestrator row atop the sidebar${shortcut ? ` and turns on ${shortcut}` : ""}. Turning it off keeps your tasks.`}
+          label="Turn on Angelo"
+          description={`Pins the Angelo row atop the sidebar${shortcut ? ` and turns on ${shortcut}` : ""}. Turning it off keeps your tasks.`}
         >
-          <SettingCheckbox label="Turn on the Orchestrator" checked={settings.enabled} onChange={(enabled) => save({ enabled })} />
+          <SettingCheckbox label="Turn on Angelo" checked={settings.enabled} onChange={(enabled) => save({ enabled })} />
         </Row>
       </Group>
-      {!settings.enabled && <p className="px-1 pt-3 text-12 text-ink-3">Turn the Orchestrator on to change the settings below.</p>}
+      {!settings.enabled && <p className="px-1 pt-3 text-12 text-ink-3">Turn Angelo on to change the settings below.</p>}
       <div data-orchestrator-options inert={!settings.enabled} className={`transition-opacity duration-base ${settings.enabled ? "" : "opacity-40"}`}>
         <Group title="Completion">
           <Row label="Required outcome" description={TASK_OUTCOME_DESCRIPTION}>
@@ -242,7 +242,7 @@ function OrchestratorForm({
               onChange={(value) => save({ router: splitModel(value) })}
             />
           </Row>
-          <Row label="Assistant model" description="Answers what needs your Connectors, the web or files, in the Orchestrator's own Chat">
+          <Row label="Assistant model" description="Answers what needs your Connectors, the web or files, in Angelo's own Chat">
             <Select
               label="Assistant model"
               width={280}
@@ -327,7 +327,7 @@ function OrchestratorForm({
         <OrchestratorProjectsSettings settings={settings} save={save} />
         <OrchestratorRolesSettings settings={settings} models={models} save={save} />
         <Group title="Board">
-          <Row label="Show the board" description="Adds a Chat and Board switch to the Orchestrator page">
+          <Row label="Show the board" description="Adds a Chat and Board switch to Angelo's page">
             <SettingCheckbox label="Show the board" checked={!settings.boardHidden} onChange={(shown) => save({ boardHidden: !shown })} />
           </Row>
           <Row label="Wait before starting" description="After a brief, how long a task waits for Start now or Cancel before it starts on its own">
@@ -339,9 +339,9 @@ function OrchestratorForm({
               onChange={(value) => save({ startDelaySeconds: Number(value) })}
             />
           </Row>
-          <Row label="Keep Orchestrator task Chats out of the sidebar" description="Move any task to the sidebar from its card or its Chat">
+          <Row label="Keep Angelo task Chats out of the sidebar" description="Move any task to the sidebar from its card or its Chat">
             <SettingCheckbox
-              label="Keep Orchestrator task Chats out of the sidebar"
+              label="Keep Angelo task Chats out of the sidebar"
               checked={settings.hideTaskChats}
               onChange={(hideTaskChats) => save({ hideTaskChats })}
             />
@@ -381,13 +381,13 @@ export function OrchestratorSettingsPage({ models, onBack, onOpenKeybindings }: 
   if (page === "memory")
     return (
       <div data-orchestrator-memory-page>
-        <PageTitle trail={["Orchestrator", "Memory"]} back="Back to Orchestrator" onBack={() => setPage("main")} />
+        <PageTitle trail={["Angelo", "Memory"]} back="Back to Angelo" onBack={() => setPage("main")} />
         <OrchestratorMemorySettings />
       </div>
     );
   return (
     <div data-orchestrator-settings-page>
-      <PageTitle trail={["Church", "Orchestrator"]} back="Back to Church" onBack={onBack} />
+      <PageTitle trail={["Church", "Angelo"]} back="Back to Church" onBack={onBack} />
       <div className="mt-4 flex items-center gap-4">
         <Mascot size={48} color={settings.mascotColor} followPointer />
         <p className="flex-1 text-13 text-ink-2">

@@ -381,14 +381,14 @@ export function OrchestratorView() {
   const paneWidth = useDetailPaneWidth();
   const sideShown = useOrchestratorSideShown();
   const listed = useOrchestratorProjects(home.client);
-  if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use its Orchestrator.</EmptyState>;
+  if (!home.client) return <EmptyState title="Connect to a computer">Open a computer from the list to use Angelo.</EmptyState>;
   const settings = snapshot?.settings;
   const needs = items.filter((item) => item.column === "needs").length;
   const touring = !!settings?.enabled && !settings.tourDone;
   return (
     <View style={styles.screen}>
       <OrchestratorHeader
-        name={settings?.name ?? "Orchestrator"}
+        name={settings?.name ?? "Angelo"}
         color={settings?.mascotColor ?? ""}
         needs={settings?.enabled ? needs : 0}
         board={!!settings && !settings.boardHidden}
@@ -397,13 +397,13 @@ export function OrchestratorView() {
         onAssistant={() => openAssistantChat(home, session)}
       />
       {unavailable ? (
-        <EmptyState title="Update Milagre on your computer">{"This computer's Milagre doesn't have the Orchestrator yet."}</EmptyState>
+        <EmptyState title="Update Milagre on your computer">{"This computer's Milagre doesn't have Angelo yet."}</EmptyState>
       ) : !settings || !snapshot || !store ? (
         loading ? null : (
-          <EmptyState title="Couldn't read the Orchestrator">{error || "Open it again, or check the computer's connection."}</EmptyState>
+          <EmptyState title="Couldn't read Angelo">{error || "Open it again, or check the computer's connection."}</EmptyState>
         )
       ) : !settings.enabled ? (
-        <EmptyState title="The Orchestrator is off" action={{ title: "Turn it on", onPress: () => void store.saveSettings({ enabled: true }).catch(() => {}) }}>
+        <EmptyState title="Angelo is off" action={{ title: "Turn it on", onPress: () => void store.saveSettings({ enabled: true }).catch(() => {}) }}>
           One conversation for every Project. It picks the Project, the role, the model and the account, then runs the work as a task Chat.
         </EmptyState>
       ) : noConversation ? (

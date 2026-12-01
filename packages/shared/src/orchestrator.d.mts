@@ -25,7 +25,7 @@ export interface OrchestratorSettings {
   useOtherComputers: boolean;
   computerPreferences: Record<string, ComputerPreference>;
   router: { provider: OrchestratorProvider; model: string };
-  /** The model of the Orchestrator's own Chat, which answers what needs connectors, the web or files. */
+  /** The model of Angelo's own Chat, which answers what needs connectors, the web or files. */
   assistant: { provider: OrchestratorProvider; model: string };
   whenUnsure: "ask" | "guess";
   account: "least-used" | "project";
@@ -92,9 +92,9 @@ export interface OrchestratorTask {
   effort: string | null;
   accountId: string | null;
   reason: { project: string | null; role: string | null; account: string | null; computer: string | null };
-  /** The owner's own words when the Orchestrator expanded them into `prompt`. */
+  /** The owner's own words when Angelo expanded them into `prompt`. */
   request: string | null;
-  /** What the Orchestrator asked before starting, while `state` is "needs-answer". */
+  /** What Angelo asked before starting, while `state` is "needs-answer". */
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */
   startAt: number | null;
@@ -131,7 +131,7 @@ export interface OrchestratorMessage {
   at: number;
   taskId: string | null;
   images: number;
-  /** A sent message the Orchestrator hasn't replied to yet. */
+  /** A sent message Angelo hasn't replied to yet. */
   pending: boolean;
   brief: OrchestratorBrief | null;
   /** The message this one replies to (swiped on the phone, Reply on desktop), with its first 200 characters. */
@@ -140,15 +140,15 @@ export interface OrchestratorMessage {
   call?: string | null;
   /** While a call's message waits, the finished sentences of the reply being written. */
   replyDraft?: string | null;
-  /** While a message waits, what the Orchestrator is doing about it in a few words ("Searching the web for…"). */
+  /** While a message waits, what Angelo is doing about it in a few words ("Searching the web for…"). */
   status?: string | null;
   /** On a reply about several tasks, the tasks it covers in its order: the thread lists each with its status and PR. */
   taskIds?: string[];
-  /** Cards the Orchestrator's own Chat attached to its answer (issues, events, messages, links). */
+  /** Cards Angelo's own Chat attached to its answer (issues, events, messages, links). */
   cards?: ReplyCard[];
-  /** Where the Orchestrator's own Chat's answer came from, shown as chips. */
+  /** Where Angelo's own Chat's answer came from, shown as chips. */
   sources?: ReplySource[];
-  /** On Orchestrator replies, the id of the message this one answers, so a call speaks the answer to what was said. */
+  /** On Angelo replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
 }
 
@@ -196,9 +196,9 @@ export interface OrchestratorSnapshot {
   tasks: OrchestratorTask[];
   memory: OrchestratorMemory;
   messages: OrchestratorMessage[];
-  /** The Orchestrator's own Chat, once it has one; absent from older computers. */
+  /** Angelo's own Chat, once it has one; absent from older computers. */
   assistant?: OrchestratorAssistant | null;
-  /** The hidden Chat the Orchestrator runs commands in, one per Project, by Project path; absent from older computers. */
+  /** The hidden Chat Angelo runs commands in, one per Project, by Project path; absent from older computers. */
   runners?: Record<string, OrchestratorAssistant>;
 }
 
@@ -211,7 +211,7 @@ export function normalizeOrchestratorAssistant(raw: unknown): OrchestratorAssist
 
 export function normalizeOrchestratorRunners(raw: unknown): Record<string, OrchestratorAssistant>;
 
-/** The task id the Orchestrator's own Chat carries in `session.orchestrator`: it belongs to no task. */
+/** The task id Angelo's own Chat carries in `session.orchestrator`: it belongs to no task. */
 export const ASSISTANT_TASK_ID: "orchestrator-assistant";
 
 export const ORCHESTRATOR_MASCOT: {
@@ -319,7 +319,7 @@ export function pickComputer<T extends { id: string; online: boolean; local: boo
 
 declare module "./model.ts" {
   interface AgentSession {
-    /** An Orchestrator task: off the sidebar while `hidden`, on the account it picked per provider. The Orchestrator's own Chat carries ASSISTANT_TASK_ID. */
+    /** An Angelo task: off the sidebar while `hidden`, on the account it picked per provider. Angelo's own Chat carries ASSISTANT_TASK_ID. */
     orchestrator?: {
       taskId: string;
       hidden: boolean;
