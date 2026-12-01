@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, PlayIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
-import { startCountdown } from "@milagre/shared/orchestrator-thread";
+import { startLabel } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import type { ImageAttachment } from "../../model";
 import type { TaskCard } from "../../lib/orchestrator-board";
@@ -58,7 +58,7 @@ function State({ tone = "text-ink-3", children }: { tone?: string; children: Rea
 
 function TaskState({ card, now }: { card: TaskCard; now: number }) {
   const { task } = card;
-  if (task.state === "waiting") return <State>Starting in {startCountdown(task, now) ?? 1} s</State>;
+  if (task.state === "waiting") return <State>{startLabel(task, now)}</State>;
   if (card.kind === "deciding")
     return (
       <State>

@@ -5891,9 +5891,13 @@
           "enum": [false, true],
           "description": "Learn lasting preferences and decisions from what the owner tells it, into its memory."
         },
+        "autoStart": {
+          "enum": [false, true],
+          "description": "Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now."
+        },
         "startDelaySeconds": {
           "type": "number",
-          "description": "Seconds a briefed task waits, with Start now and Cancel, before it starts."
+          "description": "Whole seconds, 0 to 600, a briefed task waits with Start now and Cancel before it starts on its own."
         },
         "tourDone": {
           "enum": [false, true]

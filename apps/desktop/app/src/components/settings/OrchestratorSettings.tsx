@@ -4,7 +4,6 @@ import {
   COMPUTER_PREFERENCES,
   MASCOT_AVATARS,
   MASCOT_COLORS,
-  START_DELAY_SECONDS,
   VETO_SECONDS,
   TASK_OUTCOMES,
   TASK_PERMISSION_MODES,
@@ -22,7 +21,6 @@ import { SettingCheckbox } from "../primitives/Checkbox";
 import { Input } from "../primitives/Field";
 import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
-import { Segmented } from "../primitives/Segmented";
 import { Select } from "../primitives/Select";
 import { ShortcutKeys } from "../primitives/ShortcutKeys";
 import { Mascot } from "../orchestrator/Mascot";
@@ -33,10 +31,10 @@ import { OrchestratorMemoryRow, OrchestratorMemorySettings } from "./Orchestrato
 import { OrchestratorProjectsSettings } from "./OrchestratorProjectsSettings";
 import { OrchestratorRolesSettings } from "./OrchestratorRolesSettings";
 import { OrchestratorVoiceSettings } from "./OrchestratorVoiceSettings";
+import { StartDelayField } from "./StartDelayField";
 
 const PREFERENCE_TITLES: Record<ComputerPreference, string> = { prefer: "Prefer", normal: "Normal", less: "Less often", manual: "Manual only", never: "Never" };
 const VETO_TITLES: Record<number, string> = { 0: "None", 30: "30 seconds", 120: "2 minutes", 600: "10 minutes" };
-const START_DELAY_TITLES: Record<number, string> = { 0: "At once", 10: "10 s", 30: "30 s", 120: "2 min" };
 type Save = (patch: Partial<Settings>) => void;
 
 function useSave() {
@@ -155,15 +153,14 @@ function StartingTasksGroup({ settings, save }: { settings: Settings; save: Save
   const permission = TASK_PERMISSION_MODES.find((option) => option.value === settings.permissionMode);
   return (
     <Group title="Starting tasks" footer="Outcome and permission mode apply to new tasks.">
-      <Row label="Wait before starting" description="Time to read the brief, then Start now or Cancel">
-        <Segmented
-          label="Wait before starting"
-          value={String(settings.startDelaySeconds)}
-          options={START_DELAY_SECONDS.map((seconds) => ({ value: String(seconds), label: START_DELAY_TITLES[seconds] ?? `${seconds} s` }))}
-          onChange={(value) => save({ startDelaySeconds: Number(value) })}
-          dataKey="start-delay"
-        />
+      <Row label="Start tasks on their own" description="Off, every task waits after its brief until you choose Start now or Cancel">
+        <SettingCheckbox label="Start tasks on their own" checked={settings.autoStart} onChange={(autoStart) => save({ autoStart })} />
       </Row>
+      {settings.autoStart && (
+        <Row label="Wait before starting" description="Seconds to read the brief and Start now or Cancel; 0 starts at once">
+          <StartDelayField value={settings.startDelaySeconds} onCommit={(startDelaySeconds) => save({ startDelaySeconds })} />
+        </Row>
+      )}
       <Row label="Required outcome" description={outcome?.description}>
         <Select<Settings["outcome"]>
           label="Required outcome"

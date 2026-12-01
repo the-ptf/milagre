@@ -17,7 +17,7 @@ import {
   type OrchestratorTask,
 } from "@milagre/shared/orchestrator";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
-import { startCountdown } from "@milagre/shared/orchestrator-thread";
+import { startLabel } from "@milagre/shared/orchestrator-thread";
 import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget, type BoardPullRequestMark } from "@milagre/shared/pr-blockers";
 import { pendingAsk, subchatState, type PendingAsk, type SubchatKind } from "@milagre/shared/subchat-states";
 import type { AgentSession, PullRequestSnapshot, QuestionRequest } from "../model";
@@ -119,7 +119,7 @@ function beforeChat(task: OrchestratorTask, now: number): TaskCard | null {
     case "routing":
       return pending(task, "deciding", "running", "Picking the Project, model and account…");
     case "waiting":
-      return pending(task, "deciding", "running", `Starts in ${startCountdown(task, now) ?? 1} s`);
+      return pending(task, "deciding", "running", startLabel(task, now, "Starts in") ?? "");
     case "needs-answer":
       return pending(task, "answer", "needs", task.question?.text ?? "It has a question for you");
     case "needs-project":

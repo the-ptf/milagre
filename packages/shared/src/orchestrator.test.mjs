@@ -49,8 +49,14 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(odd.vetoSeconds, 30);
   assert.equal(odd.mascotColor, "#3e9afd");
   assert.equal(normalizeOrchestratorSettings({ boardHidden: false }).boardHidden, false);
-  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 7 }).startDelaySeconds, 10);
+  assert.equal(settings.autoStart, true);
+  assert.equal(normalizeOrchestratorSettings({ autoStart: false }).autoStart, false);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 7 }).startDelaySeconds, 7);
   assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 0 }).startDelaySeconds, 0);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 4.6 }).startDelaySeconds, 5);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: -3 }).startDelaySeconds, 0);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 9999 }).startDelaySeconds, 600);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: "15" }).startDelaySeconds, 10);
   assert.deepEqual(odd.computerPreferences, { studio: "prefer" });
 });
 

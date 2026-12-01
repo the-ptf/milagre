@@ -56,6 +56,7 @@ test("tasks the host is still routing, can't place or failed to start sit in the
 test("a briefed task counts down in Running and one the Orchestrator asks about waits in Needs you with its question", () => {
   const waiting = boardItem(task({ state: "waiting", startAt: 10_400 }), undefined, null, 1000);
   assert.deepEqual([waiting.column, waiting.kind, waiting.detail], ["running", "waiting", "Starts in 10 s"]);
+  assert.equal(boardItem(task({ state: "waiting", startAt: null }), undefined, null, 1000).detail, "Waiting for you");
   const asking = boardItem(
     task({ state: "needs-answer", question: { text: "Should it follow the phone's setting?", options: [{ label: "Yes", description: "" }] } }),
     undefined,

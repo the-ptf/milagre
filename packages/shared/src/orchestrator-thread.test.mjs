@@ -8,6 +8,7 @@ import {
   parseSections,
   pendingMessage,
   startCountdown,
+  startLabel,
   stepStatus,
   threadRows,
   threadTimeLabel,
@@ -35,6 +36,10 @@ test("a waiting task counts down in whole seconds and never shows zero", () => {
   assert.equal(startCountdown({ state: "waiting", startAt: NOW + 9_200 }, NOW), 10);
   assert.equal(startCountdown({ state: "waiting", startAt: NOW - 500 }, NOW), 1);
   assert.equal(startCountdown({ state: "started", startAt: NOW + 9_000 }, NOW), null);
+  assert.equal(startLabel({ state: "waiting", startAt: NOW + 2_100 }, NOW), "Starting in 3 s");
+  assert.equal(startLabel({ state: "waiting", startAt: NOW + 2_100 }, NOW, "Starts in"), "Starts in 3 s");
+  assert.equal(startLabel({ state: "waiting", startAt: null }, NOW), "Waiting for you");
+  assert.equal(startLabel({ state: "started", startAt: null }, NOW), null);
 });
 
 test("the working line follows the newest message still being read", () => {

@@ -13,6 +13,7 @@ export type ThreadRow =
   | { type: "call"; key: string; call: string; messages: OrchestratorMessage[] };
 export function threadRows(messages: readonly OrchestratorMessage[], now?: number, locale?: string): ThreadRow[];
 export function startCountdown(task: Pick<OrchestratorTask, "state" | "startAt"> | null | undefined, now?: number): number | null;
+export function startLabel(task: Pick<OrchestratorTask, "state" | "startAt"> | null | undefined, now?: number, verb?: string): string | null;
 export function pendingMessage(messages: readonly OrchestratorMessage[]): OrchestratorMessage | null;
 export type SectionState = Readonly<Partial<Record<BoardColumn, boolean>>>;
 export const DONE_PREVIEW: number;

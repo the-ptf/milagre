@@ -105,13 +105,13 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     timers.set(taskId, timer);
   }
 
-  /** Starts a routed task now, or after the owner's wait-before-start window when the Orchestrator briefed it. */
+  /** Starts a routed task now, after the owner's wait-before-start window when the Orchestrator briefed it, or holds it for Start now when auto-start is off. */
   function waitOrStart(taskId, briefed) {
-    const delay = settings().startDelaySeconds;
-    if (!briefed || delay <= 0) return go(taskId);
-    const startAt = now() + delay * 1000;
+    const { autoStart, startDelaySeconds: delay } = settings();
+    if (!briefed || (autoStart && delay <= 0)) return go(taskId);
+    const startAt = autoStart ? now() + delay * 1000 : null;
     store.updateTask(taskId, () => ({ state: "waiting", startAt }));
-    schedule(taskId, startAt);
+    if (startAt !== null) schedule(taskId, startAt);
     return store.task(taskId);
   }
 
@@ -252,7 +252,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     }
   }
 
-  for (const task of store.read().tasks) if (task.state === "waiting") schedule(task.id, task.startAt ?? now());
+  for (const task of store.read().tasks) if (task.state === "waiting" && task.startAt !== null) schedule(task.id, task.startAt);
 
   const actions = {
     async answer(taskId, answer, replyTo = null, said = false, answers = null, reply = null) {
