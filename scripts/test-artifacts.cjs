@@ -876,22 +876,42 @@ async function browserChecks() {
     await waitFor(`${board} !== ${JSON.stringify(panned)}`);
     assert.ok(await evaluate(`!!${frame("login")}.querySelector("[data-slot=artifact-shield]")`), "a middle drag leaves the design as it was");
     assert.equal(await evaluate(`${dock}.querySelector("[data-slot=artifact-mode-view]").textContent`), "", "the tools are icons");
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "H" });
-    window.webContents.sendInputEvent({ type: "char", keyCode: "h" });
-    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "H" });
-    await waitFor(
-      `${dock}.querySelector("[data-slot=artifact-mode-hand]").getAttribute("aria-pressed") === "true" && !!${dock}.querySelector("[data-slot=artifact-pan-shield]")`,
-    );
+    const pressKey = (key) => {
+      window.webContents.sendInputEvent({ type: "keyDown", keyCode: key });
+      window.webContents.sendInputEvent({ type: "char", keyCode: key.toLowerCase() });
+      window.webContents.sendInputEvent({ type: "keyUp", keyCode: key });
+    };
+    const clickTool = async (slot) => {
+      const at = await evaluate(
+        `(() => { const r = ${dock}.querySelector("[data-slot=${slot}]").getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
+      );
+      window.webContents.sendInputEvent({ type: "mouseMove", x: at.x, y: at.y });
+      window.webContents.sendInputEvent({ type: "mouseDown", x: at.x, y: at.y, button: "left", clickCount: 1 });
+      window.webContents.sendInputEvent({ type: "mouseUp", x: at.x, y: at.y, button: "left", clickCount: 1 });
+    };
+    const handOn = `${dock}.querySelector("[data-slot=artifact-mode-hand]").getAttribute("aria-pressed") === "true" && !!${dock}.querySelector("[data-slot=artifact-pan-shield]")`;
+    const pointerOn = `${dock}.querySelector("[data-slot=artifact-mode-view]").getAttribute("aria-pressed") === "true" && !${dock}.querySelector("[data-slot=artifact-pan-shield]")`;
+    pressKey("H");
+    await waitFor(handOn);
     panned = await evaluate(board);
     await dragFrom(await designCentre(), "left");
     await waitFor(`${board} !== ${JSON.stringify(panned)}`);
     assert.ok(await evaluate(`!!${frame("login")}.querySelector("[data-slot=artifact-shield]")`), "the Hand tool drags over a design");
-    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "V" });
-    window.webContents.sendInputEvent({ type: "char", keyCode: "v" });
-    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "V" });
-    await waitFor(
-      `${dock}.querySelector("[data-slot=artifact-mode-view]").getAttribute("aria-pressed") === "true" && !${dock}.querySelector("[data-slot=artifact-pan-shield]")`,
-    );
+    pressKey("V");
+    await waitFor(pointerOn);
+    // Hand is a toggle: clicking it or pressing H again goes back to Pointer, and the tools stay clickable over the pan shield.
+    await clickTool("artifact-mode-hand");
+    await waitFor(handOn);
+    await clickTool("artifact-mode-hand");
+    await waitFor(pointerOn);
+    pressKey("H");
+    await waitFor(handOn);
+    pressKey("H");
+    await waitFor(pointerOn);
+    await clickTool("artifact-mode-hand");
+    await waitFor(handOn);
+    await clickTool("artifact-mode-view");
+    await waitFor(pointerOn);
     const centre = await designCentre();
     window.webContents.sendInputEvent({ type: "mouseMove", x: centre.x, y: centre.y });
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Space" });
