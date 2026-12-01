@@ -1,4 +1,11 @@
-import type { OrchestratorMemoryNote, OrchestratorMessage, OrchestratorSettings, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
+import type {
+  OrchestratorMemoryNote,
+  OrchestratorMessage,
+  OrchestratorSettings,
+  OrchestratorSnapshot,
+  OrchestratorSendResult,
+  OrchestratorTask,
+} from "@milagre/shared/orchestrator";
 import type { LiveOptions, LiveSignal } from "./live.ts";
 
 export type OrchestratorState = {
@@ -211,8 +218,8 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
       emit();
       writes++;
       try {
-        const task = await client.call<OrchestratorTask>("orchestrator:send", [prompt, quoted ? { ...options, replyTo: quoted.id } : options]);
-        sent = sent.map((item) => (item === entry ? { ...item, task: task?.id ? task : null, after: reads } : item));
+        const task = await client.call<OrchestratorSendResult>("orchestrator:send", [prompt, quoted ? { ...options, replyTo: quoted.id } : options]);
+        sent = sent.map((item) => (item === entry ? { ...item, task: task && "id" in task ? task : null, after: reads } : item));
         emit();
         return task;
       } catch (failure) {

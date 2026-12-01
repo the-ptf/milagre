@@ -1,3 +1,4 @@
+import { isDirectRun } from "@milagre/shared/direct-run";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
@@ -31,7 +32,7 @@ import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeL
 import { OrchestratorSidePane, useOrchestratorSideShown } from "./orchestrator-side-pane";
 import { OrchestratorTour } from "./orchestrator-tour";
 import { sentId } from "./orchestrator-waiting-sheet";
-import { openAssistantChat } from "./orchestrator-actions";
+import { openAssistantChat, openSentChat } from "./orchestrator-actions";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { Chip, EmptyState, ErrorNotice, GlassIconButton, useStyles } from "./ui";
@@ -190,7 +191,7 @@ function Conversation({
     setSendError("");
     following.current = true;
     const replying = reply;
-    const answer = images.length || replying ? null : answerTyped(current, prompt, store, session, home, projects);
+    const answer = images.length || replying || isDirectRun(prompt) ? null : answerTyped(current, prompt, store, session, home, projects);
     if (answer) {
       const item = current;
       return answer
@@ -214,7 +215,7 @@ function Conversation({
           ...(replying ? { replyTo: { id: replying.id, text: replying.text } } : {}),
         }),
       )
-      .then(() => true)
+      .then((result) => openSentChat(result, session, home.hostId))
       .catch((failure: Error) => {
         setSendError(failure.message || "Couldn't send that. Try again.");
         if (replying) setReply((shown) => shown ?? replying);

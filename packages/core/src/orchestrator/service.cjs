@@ -1,3 +1,4 @@
+const { parseDirectRun } = require("../direct-run.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
@@ -131,6 +132,15 @@ function callOptions(options) {
   const name = (value) => (typeof value === "string" && value.length <= 40 ? value : undefined);
   const language = voices.language === "pt" || voices.language === "en" ? voices.language : undefined;
   return { voices: { en: name(voices.en), pt: name(voices.pt), speed: Number(voices.speed) || 1, language } };
+}
+
+async function runDirectMessage({ direct, prompt, images, options, ports, store, say }) {
+  if (direct.context) throw new Error("Include the work after a colon, or send this from the Chat whose work you want to continue.");
+  const chat = await ports.runDirect({ ...direct, images, permissionMode: options?.permissionMode });
+  const message = say({ role: "user", text: prompt.trim(), images: images.length });
+  if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
+  say({ role: "bot", text: `Started a Chat with ${chat.provider} (${chat.model}). Find it in the sidebar.` });
+  return chat;
 }
 
 function createOrchestrator({ store, ports, now = () => Date.now() }) {
@@ -282,8 +292,6 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   let importing = null;
 
-  const readMemory = () => readMemoryInto({ store, ports, settings, now });
-
   function startInBackground(taskId, route) {
     store.updateTask(taskId, () => ({ state: "routing", error: null }));
     void start(taskId, route)
@@ -329,6 +337,8 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     async send(prompt, options = {}) {
       const images = checkedImages(options?.images);
       if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
+      const direct = parseDirectRun(prompt);
+      if (direct) return runDirectMessage({ direct, prompt, images, options, ports, store, say });
       if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
       const words = prompt.trim() || IMAGES_ONLY_PROMPT;
       const quoted = typeof options?.replyTo === "string" ? store.read().messages.find((message) => message.id === options.replyTo) : null;
@@ -375,7 +385,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
     },
     importMemory() {
-      if (!importing) importing = readMemory().finally(() => (importing = null));
+      if (!importing) importing = readMemoryInto({ store, ports, settings, now }).finally(() => (importing = null));
       return store.read().memory;
     },
     whenImported: () => importing ?? Promise.resolve(),

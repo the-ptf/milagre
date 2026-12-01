@@ -313,3 +313,16 @@ declare module "./model.ts" {
 }
 
 export function taskLimitText(task: Pick<OrchestratorTask, "limit"> | null | undefined, now?: Date): string | null;
+
+export interface DirectRunChat {
+  kind: "direct";
+  projectPath: string;
+  sessionId: number;
+  provider: OrchestratorProvider;
+  model: string;
+  effort?: string;
+  fastMode: boolean;
+  ultracode: boolean;
+}
+
+export type OrchestratorSendResult = OrchestratorTask | DirectRunChat;

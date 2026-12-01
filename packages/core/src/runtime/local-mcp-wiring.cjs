@@ -89,6 +89,7 @@ function createLocalMcpWiring({
   Object.assign(
     localMcpHost,
     require("../orchestrator/mcp.cjs").orchestratorMcpMethods({
+      runDirect: (request) => handlers.get("chat:run")(null, request),
       send: (prompt, options) => handlers.get("orchestrator:send")(null, prompt, options),
       read: () => handlers.get("orchestrator:read")(null),
       saveSettings: (patch) => handlers.get("orchestrator:settings:save")(null, patch),

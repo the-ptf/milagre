@@ -196,6 +196,7 @@ const PATHS = Object.freeze({
   "orchestrator:computers": none,
   "orchestrator:settings:save": denied,
   "orchestrator:send": denied,
+  "chat:run": denied,
   "orchestrator:task:project": denied,
   "orchestrator:task:sidebar": denied,
   "orchestrator:task:undo": denied,

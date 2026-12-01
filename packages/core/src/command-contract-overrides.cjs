@@ -25,6 +25,19 @@ const mcpPrevious = nullable(object({ name: s, target: mcpTarget }));
 const scope = [p("scope")],
   project = [p("projectPath")];
 module.exports = {
+  "chat:run": request(
+    {
+      projectPath: s,
+      prompt: s,
+      provider: { enum: ["claude", "codex", "antigravity", "kiro", "grok", "pi"] },
+      model: s,
+      effort: s,
+      fastMode: b,
+      ultracode: b,
+      permissionMode: { enum: ["ask", "auto", "full"] },
+    },
+    ["projectPath", "prompt", "provider"],
+  ),
   "mcp:definition": [p("name"), p("target", mcpTarget)],
   "mcp:save": [p("def", mcpServer), p("target", mcpTarget), p("previous", mcpPrevious, true)],
   "mcp:saveUrl": [p("def", mcpServer), p("target", mcpTarget), p("previous", mcpPrevious, true)],

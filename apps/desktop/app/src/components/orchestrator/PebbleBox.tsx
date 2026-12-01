@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentProps } from "react";
-import type { OrchestratorTask } from "@milagre/shared/orchestrator";
+import type { OrchestratorSendResult } from "@milagre/shared/orchestrator";
 import { gazeToward } from "../../lib/orchestrator-board";
 import { useOrchestrator } from "../../lib/orchestrator-store";
 import { Mascot, type Look } from "./Mascot";
@@ -12,7 +12,7 @@ export function PebbleBox({
   mascotSize = 32,
   onSent,
   ...box
-}: BoxProps & { mascotSize?: number; onSent?: (task: OrchestratorTask, from: DOMRect, pebble: DOMRect | null) => void }) {
+}: BoxProps & { mascotSize?: number; onSent?: (task: OrchestratorSendResult, from: DOMRect, pebble: DOMRect | null) => void }) {
   const color = useOrchestrator().settings.mascotColor;
   const [look, setLook] = useState<Look>(null);
   const mascot = useRef<HTMLSpanElement>(null);

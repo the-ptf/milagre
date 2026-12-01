@@ -9,7 +9,7 @@ const { createRuntime } = require("./runtime.cjs");
 const { scopeKey, chatKeyForScope } = require("@milagre/shared/chat-scopes");
 // `approvals`: sessions keep their turn's permission mode and hold Milagre's approval cards in it, as real ones do.
 // `hold`: each turn stays running until the promise it returns settles.
-async function fixture(t, { approvals = null, hold = null, pullRequest = null, readPullRequestState } = {}) {
+async function fixture(t, { approvals = null, hold = null, pullRequest = null, readPullRequestState, agentModels } = {}) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-link-runtime-")));
   const events = [],
     created = [],
@@ -26,6 +26,7 @@ async function fixture(t, { approvals = null, hold = null, pullRequest = null, r
     version: "test",
     environmentReady: Promise.resolve(),
     readPullRequestState,
+    agentModels,
     titleModels: {},
     agentCli: async () => ({ command: "/fake" }),
     ...(pullRequest ? { routines: { setTimeout: () => ({ unref() {} }), clearTimeout() {} } } : {}),
@@ -1001,4 +1002,28 @@ test("read-only original and released shared Chats retain checkpoint previews bu
   await assert.rejects(f.runtime.invoke("checkpoint:restore", [{ chatId: sharedId, token: sharedPreview.token, approved: true, decisions: {} }]), /read-only/);
   assert.ok((await f.runtime.invoke("checkpoint:preview", [{ chatId: sharedId, id: sharedCheckpoint.id }])).files.length);
   assert.equal(await fs.readFile(file, "utf8"), "shared agent edit");
+});
+
+test("a direct instruction in a shared Chat uses its Link model catalog and skips the Orchestrator", async (t) => {
+  const { runtime, projects, requests, settle } = await fixture(t, {
+    agentModels: async () => ({ codex: [{ id: "chosen", name: "Chosen", recommended: true, efforts: ["high"] }] }),
+  });
+  const link = await runtime.invoke("link:create", [{ name: "Both", projectIds: projects.map((project) => project.id) }]);
+  await runtime.invoke("link:open", [link.id]);
+  await runtime.invoke("link:send", [
+    {
+      linkId: link.id,
+      operationId: randomUUID(),
+      sessionId: null,
+      provider: "claude",
+      model: "old",
+      body: "run on Codex model=chosen effort=high: Review both Projects",
+      permissionMode: "ask",
+    },
+  ]);
+  await settle(1);
+  assert.equal(requests[0].model, "chosen");
+  assert.equal(requests[0].effort, "high");
+  assert.match(requests[0].prompt, /Review both Projects/);
+  assert.equal((await runtime.invoke("orchestrator:read")).tasks.length, 0);
 });

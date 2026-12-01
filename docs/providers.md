@@ -82,3 +82,34 @@ An Account is a saved provider sign-in on one computer. Each provider has a comp
 - **Caches.** Model, status and usage caches are keyed by the effective Account, so a failed read never shows another Account's numbers, and usage never falls back to the default credentials.
 - **Remove** takes a profile out of the chooser but leaves its directory and credentials, so an in-flight reply finishes and history stays. It is not revocation, and there is no sign-out. Removing the computer default falls back to the CLI account (Antigravity: its default profile). Explicit assignments keep the removed id and show it unavailable; new turns fail until the user picks another or restores inheritance, never a silent fallback.
 - **Paired computers** manage another computer's Accounts the way a paired phone does: Settings › Accounts has a Computer menu on desktop and phone, and listing, adding, removing, sign-in (the link and code included), defaults and the usage-limit settings run on the owning computer, over the link. Sign-in still opens that computer's browser unless the provider offers a link and code. Switching a running Chat at its limit (`chat:limit-switch`) stays with the computer showing it. A confined demo phone sees no Accounts.
+
+## Direct requests
+
+A user can send `run on Codex model=gpt-6.2-sol effort=high: review this code` in any Project Chat, on desktop or phone.
+The host recognizes the leading instruction before starting a turn, resolves the model from that provider's catalog,
+and sends the work directly. `run a security review on Antigravity` also works. `run this on Codex` continues the
+existing Chat's work through the normal provider handover. Ordinary mentions, quotes and code blocks do not select a provider.
+
+The header accepts `model=` (an exact id or full name, quoted when it contains spaces), `effort=`, `fast=true|false`
+and `ultracode=true|false`. Omitted model uses that provider's recommended model; omitted effort uses its reported
+default. Unsupported models and options fail before starting work; no role or usage-based fallback substitutes another
+provider. Permission mode and the Project's Account stay as selected in the Chat. To return, pick another provider in
+the model picker or send another direct instruction. Stop, approvals and queued turns work as on ordinary sends.
+
+The same instruction in the Orchestrator box bypasses routing, briefing, learning and task creation. Include
+`project="Project name"` when more than one Project is registered. It opens a visible Chat on a new Worktree, using
+the sending device's permission mode and the Project's Account. A Worktree failure is reported instead of falling
+back to editing the Project folder. It runs on the computer receiving the request, without automatic placement.
+The Chat and command interfaces also work while the Orchestrator is off.
+
+Agents use `chat_run` with `projectPath`, `prompt`, `provider`, and optional `model`, `effort`, `fastMode`, `ultracode`.
+It uses Ask permissions and never changes the Project's Account. The owner CLI uses the same dispatcher:
+
+```sh
+milagre chat run --project-path /path/to/project --provider codex --model gpt-6.2-sol --effort high --prompt "Review the changes"
+```
+
+The owner command also accepts `permissionMode`. `agent models` lists available models and options. Supported targets
+are Claude, Codex, Antigravity, Kiro, Grok and Pi. Analysis and shell commands are work for the selected provider;
+this interface does not execute arbitrary program names as providers. Requests to an offline computer fail through
+its normal transport and never move the work to another computer.

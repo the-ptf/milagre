@@ -1,3 +1,4 @@
+const { createDirectRunner } = require("./direct-run.cjs");
 const { secretReaches } = require("@milagre/shared/secrets");
 const { createVoice, toWire } = require("../orchestrator/voice.cjs");
 const { originId } = require("@milagre/shared/project-origin");
@@ -120,9 +121,22 @@ function registerOrchestrator(
   commands.handle("orchestrator:assistant:open", () => orchestrator.openAssistant());
   const images = createTaskImages({ dir: path.join(dataDir, "orchestrator-images") });
   const messageImages = createTaskImages({ dir: path.join(dataDir, "orchestrator-message-images") });
+  const runDirect = createDirectRunner({
+    projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
+    models: (scope) => commands.get("agent:models")({}, scope),
+    createWorktree: async (projectPath, title) =>
+      (await commands.get("worktree:create")({}, { projectPath, baseBranch: await defaultProjectBase(projectPath), prompt: title })).worktreeId,
+    send: async (request) => {
+      const { sessionId, started } = await chats.send(request);
+      void started?.catch?.((error) => console.warn("A direct Chat failed to start:", error.message));
+      return { sessionId };
+    },
+  });
+  commands.handle("chat:run", (_event, request) => runDirect(request));
   const orchestrator = createOrchestrator({
     store,
     ports: {
+      runDirect,
       images,
       messageImages,
       taskStatus: (task, prs) => {

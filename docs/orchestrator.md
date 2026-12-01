@@ -9,7 +9,10 @@ board brings back a Chat | Board switch.
 
 ## The conversation
 
-Every send stores the owner's message with `pending` set, and one router model call (`router.cjs`) reads it with the
+Explicit `run on <provider>: <work>` requests take the [direct path](providers.md#direct-requests): a visible Chat,
+no router call and no task. All other sends follow the conversation flow below.
+
+Every ordinary send stores the owner's message with `pending` set, and one router model call (`router.cjs`) reads it with the
 conversation's last 10 lines, the open tasks, the Projects' hints and the owner memory. It returns either a reply
 (`intent: "chat"`: what's running, a status check), stored as a bot message with no task, or a task: Project, role,
 title, the reply the owner sees ("On it…") and a brief. The brief expands the message into the prompt the agent gets

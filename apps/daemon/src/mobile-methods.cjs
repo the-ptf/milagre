@@ -216,6 +216,7 @@ const METHODS = new Set([
   "link:open",
   "link:send",
   "chat:send",
+  "chat:run",
   "chat:edit",
   "chat:resume",
   "chat:limit-switch",

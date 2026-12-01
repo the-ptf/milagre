@@ -1,4 +1,4 @@
-import type { OrchestratorTask } from "@milagre/shared/orchestrator";
+import type { OrchestratorSendResult } from "@milagre/shared/orchestrator";
 import { QuickBoxDialog } from "../QuickBoxDialog";
 import { PebbleBox } from "./PebbleBox";
 
@@ -14,7 +14,7 @@ export function QuickBox({
   onClose,
 }: {
   name: string;
-  onSent: (task: OrchestratorTask, from: DOMRect, pebble: DOMRect | null) => void;
+  onSent: (task: OrchestratorSendResult, from: DOMRect, pebble: DOMRect | null) => void;
   onClose: () => void;
 }) {
   return (

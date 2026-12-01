@@ -495,7 +495,7 @@ export type MilagreBridge = {
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
   saveOrchestratorSettings: (patch: Partial<OrchestratorSettings>) => Promise<OrchestratorSettings>;
-  sendToOrchestrator: (prompt: string, options?: OrchestratorSendOptions) => Promise<OrchestratorTask>;
+  sendToOrchestrator: (prompt: string, options?: OrchestratorSendOptions) => Promise<import("@milagre/shared/orchestrator").OrchestratorSendResult>;
   /** The Orchestrator's voice, Kokoro in the host: its model's download state. */
   voiceStatus: () => Promise<{ ready: boolean; size: number; received: number | null }>;
   /** Downloads and loads the voice once; later calls return at once. */

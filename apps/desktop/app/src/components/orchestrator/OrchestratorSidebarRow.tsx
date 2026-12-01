@@ -231,6 +231,10 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
           name={settings.name}
           onClose={() => setQuick(false)}
           onSent={(task, from, pebble) => {
+            if (!("id" in task)) {
+              onShow();
+              return;
+            }
             if (pebble) setFlight({ id: task.id, text: task.prompt, from, bot: pebble, rest: rowMascot.current?.getBoundingClientRect() });
           }}
         />

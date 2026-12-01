@@ -1,3 +1,4 @@
+const { directChatRequest } = require("../direct-run.cjs");
 const { isLinkScopeKey, scopeFromKey } = require("@milagre/shared/chat-scopes");
 const { PROVIDERS } = require("@milagre/shared/providers");
 const { pullRequestActionBody, pullRequestActionContext, pullRequestActionPrompt } = require("@milagre/shared/pr-action");
@@ -214,7 +215,8 @@ function registerChatSend({
   reopenDoneChat,
   wakeSnoozedChat,
 }) {
-  commands.handle("chat:send", (_event, request) => {
+  commands.handle("chat:send", async (_event, request) => {
+    request = await directChatRequest(request, (scope) => commands.get("agent:models")({}, scope));
     turnDefaults.remember(request ?? {});
     return sendAsUser(request);
   });
