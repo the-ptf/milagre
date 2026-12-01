@@ -111,6 +111,39 @@ test("an approval in the hidden Chat tells the owner once, and the answer still 
   assert.equal(spoken.length, 1, "a call already heard the note, so the late answer isn't read over it");
 });
 
+test("a run opens one Chat per Project, in its sidebar, which gets the Orchestrator's tools and answers like the assistant", async (t) => {
+  const { store, assistant, calls, said } = setup(t, { answer: "The beta built: version 1.4.0 (48)." });
+  const project = { name: "happiergym", path: "/code/happiergym" };
+  await assistant.run({ messageId: said.id, text: "build a beta of happiergym", permissionMode: "auto", project });
+  assert.deepEqual(calls.emptyChats, [
+    { projectPath: project.path, worktreeId: "main", options: { title: "Orchestrator", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: false } } },
+  ]);
+  assert.deepEqual(store.read().runners, { [project.path]: { projectPath: project.path, sessionId: 7 } });
+  assert.equal(store.read().assistant, null, "the assistant Chat isn't made for a run");
+  const [sent] = calls.sent;
+  assert.equal(sent.projectPath, project.path);
+  assert.match(sent.prompt, /happiergym \(\/code\/happiergym\)/);
+  assert.match(sent.prompt, /Don't start a task/);
+  assert.deepEqual(
+    assistant.tools(`${project.path}#7`).map((tool) => tool.name),
+    ["orchestrator_show", "orchestrator_recall"],
+  );
+  assert.deepEqual(assistant.tools(`${project.path}#8`), []);
+  assistant.observe(`${project.path}#7`, { type: "turn-completed" });
+  await settled();
+  assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "The beta built: version 1.4.0 (48).");
+
+  const next = store.addMessage({ role: "user", text: "run it again", pending: true });
+  await assistant.run({ messageId: next.id, text: next.text, permissionMode: "auto", project });
+  assert.equal(calls.emptyChats.length, 1, "the Project's Chat runs every request there");
+  assistant.observe(`${project.path}#7`, { type: "turn-failed", message: "xcodebuild exited 65" });
+  await settled();
+  assert.match(
+    store.read().messages.find((message) => message.answers === next.id).text,
+    /couldn't run that in happiergym: xcodebuild exited 65\. Open the Orchestrator Chat in happiergym/,
+  );
+});
+
 test("the answer the conversation shows keeps a link's words and drops bare addresses", () => {
   assert.equal(
     plainAnswer("It's 27°C in São Paulo. [The Weather Channel](https://weather.com/pt-PT/br/sao-paulo)\n\nSee https://avisos.inmet.gov.br/ for alerts."),

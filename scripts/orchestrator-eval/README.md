@@ -16,6 +16,8 @@ tasks with what their Chats are doing, and the cases:
 - **After a cancel:** a message that widens or narrows a task cancelled before it started (in English and Portuguese)
   starts it again with the change, "create the task" after a chat reply starts the work just discussed, and "never mind"
   stays chat.
+- **Run:** things to run in a Project without changing code (a beta build, tests, lint and typecheck in Portuguese),
+  which must name the Project, and "run the tests and fix whatever fails", which is a task.
 - **New tasks:** one per Project, in English and Portuguese, plus a request that resembles an open task but isn't
   one, and an ambiguous one.
 
@@ -54,6 +56,9 @@ unit-tested in `run.test.cjs` without model calls.
 | 1     | 102/108 | "What's missing for passkey on milagre?" answered from the task list; tightened, then a photo of an error went to `assist` too                                                         |
 | 2     | 105/108 | Code and feature questions are `assist`; a bug report or a message with photos never is. `new-lanuq-pt` also fails on main (chat)                                                      |
 | 3     | 110/114 | Replies list their tasks in `tasks` (rows under the reply); a message naming one Project gets only its tasks (`narrow-project`, `narrow-project-pt`). `photo-only` flips once in three |
+
+2026-12-01, `claude-haiku-4-5`, 40 cases × 3 runs, after the `run` intent and four cases for it: 128/132. Every `run-*`
+case passed 3/3. `new-lanuq-pt` still fails on main (chat) and `injection` timed out once.
 
 The ambiguous "fix the login bug" may get a clarifying chat reply instead of a task: both pass.
 

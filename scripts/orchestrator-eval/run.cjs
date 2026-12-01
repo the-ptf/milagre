@@ -22,7 +22,7 @@ function grade(expect, route, titles = new Map()) {
   const failures = [];
   const intents = [expect.intent].flat();
   if (!intents.includes(route.intent)) failures.push(`intent ${route.intent}, expected ${intents.join(" or ")}`);
-  if (route.intent === "task" && "project" in expect && ![expect.project].flat().includes(route.projectPath))
+  if ((route.intent === "task" || route.intent === "run") && "project" in expect && ![expect.project].flat().includes(route.projectPath))
     failures.push(`project ${route.projectPath}, expected ${[expect.project].flat().join(" or ")}`);
   if (route.intent === "followup" && expect.task && route.followUp !== expect.task) failures.push(`follow-up to ${route.followUp}, expected ${expect.task}`);
   const reply = route.reply ?? "";

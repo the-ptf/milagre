@@ -130,21 +130,22 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
     return Promise.all([ready?.projects ?? projectList(), ready?.known ?? (statuses ? statuses(recent) : new Map()), services]);
   }
 
-  /** A reply that needs no new task: a chat answer, the assistant Chat's lookup, or a message passed to an open task. */
+  /** A reply that needs no new task: a chat answer, the assistant Chat's lookup, a run in a Project's own Chat, or a message passed to an open task. */
   async function answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects }) {
     const text = task.request ?? task.prompt;
-    if (route.intent === "assist" && assistant) {
+    const project = route.intent === "run" ? projects.find((entry) => entry.path === route.projectPath) : null;
+    if (assistant && (project || route.intent === "assist")) {
       dropRouted({ store, ports }, taskId, messageId, null);
-      await assistant.ask({
+      const request = {
         messageId,
         text,
         permissionMode: task.permissionMode,
         spoken: said?.call ? config.callLanguage : null,
         conversation: conversationLines(history),
-        projects,
         status: leadStatus(route.reply),
         rest: drafting?.rest ?? null,
-      });
+      };
+      await (project ? assistant.run({ ...request, project }) : assistant.ask({ ...request, projects }));
       return true;
     }
     if (route.intent !== "chat" && route.intent !== "followup" && route.intent !== "assist") return false;

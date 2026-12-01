@@ -673,3 +673,14 @@ export function normalizeOrchestratorAssistant(raw) {
   if (!isObject(raw) || typeof raw.projectPath !== "string" || !raw.projectPath || !Number.isInteger(raw.sessionId)) return null;
   return { projectPath: raw.projectPath, sessionId: raw.sessionId };
 }
+
+/** The hidden Chat the Orchestrator runs commands in for each Project, by Project path. */
+export function normalizeOrchestratorRunners(raw) {
+  if (!isObject(raw)) return {};
+  const runners = {};
+  for (const [projectPath, chat] of Object.entries(raw)) {
+    const runner = normalizeOrchestratorAssistant(chat);
+    if (runner && runner.projectPath === projectPath) runners[projectPath] = runner;
+  }
+  return runners;
+}
