@@ -420,9 +420,7 @@ export function OrchestratorView() {
             <View style={{ flex: 1 }}>
               <Conversation snapshot={snapshot} store={store} items={items} home={home} column={paneWidth !== null} />
             </View>
-            {paneWidth !== null && sideShown ? (
-              <OrchestratorSidePane width={paneWidth} items={items} projects={routableProjects(listed, home.recent)} here={home.hostName || "This computer"} />
-            ) : null}
+            {paneWidth !== null && sideShown ? <OrchestratorSidePane width={paneWidth} items={items} projects={routableProjects(listed, home.recent)} /> : null}
           </View>
         </>
       )}

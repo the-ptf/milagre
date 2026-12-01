@@ -134,45 +134,23 @@ export function pendingMessage(messages) {
   return null;
 }
 
-function series(times, now, days) {
-  const today = startOfDay(now);
-  const counts = Array.from({ length: days }, () => 0);
-  for (const at of times) {
-    const back = Math.round((today - startOfDay(at)) / DAY_MS);
-    if (back >= 0 && back < days) counts[days - 1 - back] += 1;
-  }
-  return counts;
+/** Done starts folded and shows this many rows until the owner asks for all of them. */
+export const DONE_PREVIEW = 8;
+
+/** Whether a task list section is open: the owner's last choice on this device, else every section but Done. */
+export function sectionOpen(saved, column) {
+  return typeof saved?.[column] === "boolean" ? saved[column] : column !== "done";
 }
 
-/**
- * The side panel's numbers from the board's cards, each `{ createdAt, doneAt, column, computer }`: tasks started and finished
- * today with a 7-day series ending today, how many wait in review, and how the last 7 days' tasks split across computers.
- */
-export function orchestratorStats(cards, now = Date.now(), days = 7) {
-  const started = series(
-    cards.map((card) => card.createdAt).filter((at) => Number.isFinite(at) && at > 0),
-    now,
-    days,
-  );
-  const done = series(
-    cards.map((card) => card.doneAt).filter((at) => Number.isFinite(at) && at > 0),
-    now,
-    days,
-  );
-  const since = startOfDay(now) - (days - 1) * DAY_MS;
-  const recent = cards.filter((card) => Number.isFinite(card.createdAt) && card.createdAt >= since);
-  const byName = new Map();
-  for (const card of recent) byName.set(card.computer ?? null, (byName.get(card.computer ?? null) ?? 0) + 1);
-  const computers = [...byName.entries()]
-    .map(([name, count]) => ({ name, count, share: Math.round((count / recent.length) * 100) }))
-    .sort((a, b) => b.count - a.count);
-  return {
-    started: { today: started.at(-1), series: started },
-    done: { today: done.at(-1), series: done },
-    review: cards.filter((card) => card.column === "review").length,
-    needs: cards.filter((card) => card.column === "needs").length,
-    computers,
-  };
+/** The device's saved open/closed sections from storage, keeping only true/false values. */
+export function parseSections(text) {
+  try {
+    const value = JSON.parse(text ?? "{}");
+    if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+    return Object.fromEntries(Object.entries(value).filter(([, open]) => typeof open === "boolean"));
+  } catch {
+    return {};
+  }
 }
 
 /**
