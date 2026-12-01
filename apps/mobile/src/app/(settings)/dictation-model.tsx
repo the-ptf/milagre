@@ -37,12 +37,9 @@ function confirmDelete(model: WhisperModel) {
   const title = `Delete download · ${megabytes(model.size)} MB`;
   const remove = () => void deleteWhisperModel(model.id);
   if (Platform.OS === "ios")
-    ActionSheetIOS.showActionSheetWithOptions(
-      { title: model.name, options: [title, "Cancel"], destructiveButtonIndex: 0, cancelButtonIndex: 1 },
-      (index) => {
-        if (index === 0) remove();
-      },
-    );
+    ActionSheetIOS.showActionSheetWithOptions({ title: model.name, options: [title, "Cancel"], destructiveButtonIndex: 0, cancelButtonIndex: 1 }, (index) => {
+      if (index === 0) remove();
+    });
   else
     Alert.alert(model.name, undefined, [
       { text: "Cancel", style: "cancel" },
