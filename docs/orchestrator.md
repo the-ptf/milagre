@@ -41,6 +41,11 @@ PR is open carries its action: Merge (squash, `pr:merge` on the task's computer,
 Merge all N or Start all N. A message that names a Project only gets that Project's tasks (`namedProject`, filtered on
 the host so a Project named like the app doesn't list everything). A message that continues one of the listed tasks (`intent: "followup"`) goes into that
 task's Chat through `orchestrator:task:message`, forwarded to the computer it runs on, instead of starting another task.
+Cancel deletes the task, so the router would otherwise never know it existed: the cancellation stays in the conversation
+it reads (events otherwise don't), and up to three recent cancelled tasks are listed apart with what the owner asked and
+what was briefed (`cancelledLines` in `recall.cjs`). A message right after a cancel that changes the work ("be more
+generic", "only for the phone") is a new task built from the cancelled one plus the change, or a question whether to
+restart it; only "never mind" lets it stand. A chat reply never promises work, since chat starts nothing.
 Replies never send the owner to other apps or links, even ones in the owner memory.
 
 Photos the owner sends reach the router when it can see images (a Claude router, `claudeModel` marks itself

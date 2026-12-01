@@ -1,7 +1,7 @@
 const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@milagre/shared/orchestrator-voice");
 const { leadStatus } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
-const { conversationLines, earlierLines, notesFor } = require("./recall.cjs");
+const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
@@ -195,6 +195,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         conversation: conversationLines(history),
         earlier: earlierLines(history, asked),
         tasks: taskLines(others, projects, known),
+        cancelled: cancelledLines(history),
         photos: task.images ?? 0,
         images: task.images ? (ports.images.load(taskId) ?? []) : [],
         name: config.name,

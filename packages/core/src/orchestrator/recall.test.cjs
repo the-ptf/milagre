@@ -1,6 +1,6 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { conversationLines, earlierLines, notesFor, recall } = require("./recall.cjs");
+const { cancelledLines, conversationLines, earlierLines, notesFor, recall } = require("./recall.cjs");
 
 let next = 0;
 const message = (role, text, extra = {}) => ({ id: `m${(next += 1)}`, at: Date.UTC(2026, 10, 1) + next * 60_000, role, text, ...extra });
@@ -14,7 +14,7 @@ function longConversation() {
   return { asked, answered, messages: [asked, answered, message("event", "Started"), ...filler] };
 }
 
-test("the router reads the newest messages that fit its budget, not a fixed count, and never events", () => {
+test("the router reads the newest messages that fit its budget, not a fixed count, and no events but cancellations", () => {
   const { messages } = longConversation();
   const lines = conversationLines(messages);
   assert.ok(lines.length > 10 && lines.length <= 40, `${lines.length} lines`);
@@ -22,6 +22,26 @@ test("the router reads the newest messages that fit its budget, not a fixed coun
   assert.match(lines.at(-1), /^you: Done 59/);
   assert.ok(!lines.some((line) => line.includes("Started")));
   assert.equal(conversationLines([message("user", "y".repeat(5000))])[0].length, "developer: ".length + 800, "one long message still fits, cut");
+});
+
+test("a task cancelled before it started stays in what the router reads, with what was asked and briefed", () => {
+  const asked = message("user", "add a share card for the workout summary", { taskId: "t1" });
+  const briefed = message("bot", "On it.", { taskId: "t1", kind: "brief", brief: { summary: "Share the summary as an image." } });
+  const cancelled = message("event", "Cancelled Workout summary share card", { taskId: "t1", kind: "cancelled" });
+  const messages = [asked, briefed, message("event", "Started Rest timer", { taskId: "t2", kind: "started" }), cancelled];
+  assert.deepEqual(conversationLines(messages), [
+    "developer: add a share card for the workout summary",
+    "you: On it.",
+    '(the developer cancelled the task "Workout summary share card" before it started)',
+  ]);
+  assert.deepEqual(cancelledLines(messages), [
+    "Workout summary share card | asked: add a share card for the workout summary | briefed: Share the summary as an image.",
+  ]);
+  assert.deepEqual(
+    cancelledLines([...longConversation().messages.slice(0, 2), cancelled, ...longConversation().messages.slice(3)]),
+    [],
+    "a cancellation past the window is gone",
+  );
 });
 
 test("coming back to a question past the window brings back what was asked and answered, dated", () => {

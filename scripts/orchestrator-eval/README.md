@@ -13,6 +13,9 @@ tasks with what their Chats are doing, and the cases:
   only the conversation ties to its task. These must go to that task, not start another.
 - **Assist:** questions only the assistant Chat can answer: a feature's code ("what's missing for passkey"), how
   something works, Slack and the calendar.
+- **After a cancel:** a message that widens or narrows a task cancelled before it started (in English and Portuguese)
+  starts it again with the change, "create the task" after a chat reply starts the work just discussed, and "never mind"
+  stays chat.
 - **New tasks:** one per Project, in English and Portuguese, plus a request that resembles an open task but isn't
   one, and an ambiguous one.
 
@@ -53,3 +56,11 @@ unit-tested in `run.test.cjs` without model calls.
 | 3     | 110/114 | Replies list their tasks in `tasks` (rows under the reply); a message naming one Project gets only its tasks (`narrow-project`, `narrow-project-pt`). `photo-only` flips once in three |
 
 The ambiguous "fix the login bug" may get a clarifying chat reply instead of a task: both pass.
+
+2026-12-01, `claude-haiku-4-5`, 45 cases × 3 runs, after five cases for follow-ups to a cancelled task:
+
+| Round | Passed  | What changed                                                                                                                                       |
+| ----- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1     | 6/15    | Main, new cases only: every revision after a cancel ("be more generic", "only for the apple watch") answered as chat, starting nothing             |
+| 2     | 12/15   | Cancelled tasks listed apart; a revision is a task built from the cancelled one; chat never promises work. "Not only for milagre" lost the Project |
+| 3     | 132/135 | Work on the Orchestrator itself stays in the Project that builds Milagre. Full suite; only `new-lanuq-pt` fails, as on main                        |
