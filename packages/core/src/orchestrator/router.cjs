@@ -1,6 +1,7 @@
 const { extractJson } = require("../agents/antigravity-text.cjs");
 const { keywordRoute, activeRoles, titleFromPrompt } = require("@milagre/shared/orchestrator");
 const { CALL_LANGUAGES } = require("@milagre/shared/orchestrator-voice");
+const { mentionedProject } = require("@milagre/shared/prompt-mentions");
 
 const QUESTION_SCHEMA = {
   type: ["object", "null"],
@@ -320,10 +321,13 @@ async function routeTask({
     question: null,
     by: "keywords",
   });
-  if (!call || projects.length === 0) return byKeywords();
+  const pinned = mentionedProject(prompt, projects);
+  const pin = (route) =>
+    pinned && (route.intent === "task" || route.intent === "run") ? { ...route, projectPath: pinned.path, reason: "You named it", confidence: 1 } : route;
+  if (!call || projects.length === 0) return pin(byKeywords());
   try {
     const seen = images.length > 0 && call.seesImages === true;
-    const named = namedProject(prompt, projects);
+    const named = pinned ?? namedProject(prompt, projects);
     const shown = named ? tasks.filter((line) => line.split(" | ")[3] === named.name) : tasks;
     const request = {
       system: system(name),
@@ -344,10 +348,10 @@ async function routeTask({
       ...(onReply ? { onText: (written) => onReply(draftOf(written)) } : {}),
     };
     const reply = await callWithTimeout(call, seen ? { ...request, images } : request, timeoutMs);
-    if (!reply) return byKeywords();
-    return fromModel(JSON.parse(extractJson(reply)), { prompt, projects, tasks, keywords, roleIds, byKeywords });
+    if (!reply) return pin(byKeywords());
+    return pin(fromModel(JSON.parse(extractJson(reply)), { prompt, projects, tasks, keywords, roleIds, byKeywords }));
   } catch {
-    return byKeywords();
+    return pin(byKeywords());
   }
 }
 

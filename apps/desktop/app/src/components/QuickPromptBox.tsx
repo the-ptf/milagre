@@ -1,9 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { Add01Icon, ArrowUp02Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type Ref } from "react";
+import { ArrowUp02Icon, Attachment01Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
 import { inkOnMascot } from "@milagre/shared/orchestrator";
 import { shortcutCommand } from "../lib/keybindings";
 import { caretPoint, type ScreenPoint } from "../lib/orchestrator-board";
 import { Attachments } from "./Attachments";
+import { AngeloPromptField } from "./orchestrator/AngeloPromptField";
+import type { PromptEditorHandle } from "./PromptEditor";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
 import Tooltip from "./primitives/Tooltip";
@@ -18,6 +20,90 @@ function charWidth(field: HTMLTextAreaElement) {
   if (!measure) return 8;
   measure.font = getComputedStyle(field).font;
   return measure.measureText("abcdefghijklmnopqrstuvwxyz ").width / 27;
+}
+
+const drafts = new Map<string, string>();
+
+/** Where the caret is on screen in a rich field, from the browser's own selection. */
+function selectionPoint(): ScreenPoint | null {
+  const range = window.getSelection()?.rangeCount ? window.getSelection()?.getRangeAt(0) : null;
+  const rect = range?.getClientRects()[0] ?? range?.getBoundingClientRect();
+  return rect && (rect.width || rect.height) ? { x: rect.left, y: rect.top + rect.height / 2 } : null;
+}
+
+function PillAttach({ onFiles }: { onFiles: (files: File[]) => void }) {
+  const files = useRef<HTMLInputElement>(null);
+  return (
+    <>
+      <input
+        ref={files}
+        type="file"
+        accept="image/*"
+        multiple
+        hidden
+        onChange={(event) => {
+          onFiles(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
+      <Tooltip label="Attach photos">
+        <button
+          type="button"
+          aria-label="Attach photos"
+          onClick={() => files.current?.click()}
+          className={`${PILL_BUTTON} text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
+        >
+          <Icon icon={Attachment01Icon} size={16} />
+        </button>
+      </Tooltip>
+    </>
+  );
+}
+
+/** The pill's right end: the mic, then Send, or while empty the button that talks instead of typing. */
+function PillSend({
+  voice,
+  talk,
+  mic,
+  disabled,
+  wrapped,
+  onSend,
+}: {
+  voice: { label: string; color: string } | null;
+  talk: () => void;
+  mic: ReactNode;
+  disabled: boolean;
+  wrapped: boolean;
+  onSend: (withMod: boolean) => void;
+}) {
+  return (
+    <div className={`flex items-end gap-2 ${wrapped ? "ml-auto" : ""}`}>
+      {mic}
+      {voice ? (
+        <Tooltip label={voice.label} align="end">
+          <button
+            type="button"
+            aria-label={voice.label}
+            onClick={talk}
+            className={`${PILL_BUTTON} transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
+            style={{ background: voice.color, color: inkOnMascot(voice.color) }}
+          >
+            <Icon icon={AudioWave01Icon} size={14} />
+          </button>
+        </Tooltip>
+      ) : (
+        <button
+          type="button"
+          aria-label="Send"
+          disabled={disabled}
+          onClick={(event) => onSend(event.metaKey || event.ctrlKey)}
+          className={`${PILL_BUTTON} bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-30`}
+        >
+          <Icon icon={ArrowUp02Icon} size={14} />
+        </button>
+      )}
+    </div>
+  );
 }
 
 export type QuickSubmit<Result> = (text: string, images: QuickImage[], withMod: boolean) => Promise<Result>;
@@ -38,6 +124,8 @@ export function QuickPromptBox<Result>({
   focusSignal = 0,
   shape = "box",
   voice,
+  angelo,
+  draftKey,
   ref,
 }: {
   submit: QuickSubmit<Result>;
@@ -57,25 +145,35 @@ export function QuickPromptBox<Result>({
   shape?: "box" | "pill";
   /** On a pill, the button that stands in for send while the field is empty: talk instead of type, in this colour. */
   voice?: { label: string; color: string; onTalk?: () => void };
+  /** Angelo's field: `/` for skills, `@` for Projects and computers, ↑ through what you sent. */
+  angelo?: { history: readonly string[] };
+  /** Keeps the unsent text across unmounts under this key. */
+  draftKey?: string;
   ref?: Ref<HTMLDivElement>;
 }) {
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => (draftKey ? (drafts.get(draftKey) ?? "") : ""));
+  useEffect(() => {
+    if (draftKey) drafts.set(draftKey, text);
+  }, [draftKey, text]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<HTMLTextAreaElement>(null);
+  const editor = useRef<PromptEditorHandle>(null);
+  const fieldNode = () => (angelo ? editor.current?.root : field.current) ?? null;
   const attached = useQuickImages(maxImages);
   const large = size === "large";
   const empty = !text.trim() && !attached.images.length;
-  const files = useRef<HTMLInputElement>(null);
   const [wrapped, setWrapped] = useState(false);
   const pill = usePillDictation(label, text, setText);
 
   const wrapAt = useRef<number | null>(null);
   useLayoutEffect(() => {
-    const node = field.current;
+    const node = fieldNode();
     if (!node) return;
-    node.style.height = "auto";
-    node.style.height = `${Math.min(node.scrollHeight, MAX_HEIGHT)}px`;
+    if (node instanceof HTMLTextAreaElement) {
+      node.style.height = "auto";
+      node.style.height = `${Math.min(node.scrollHeight, MAX_HEIGHT)}px`;
+    }
     const style = getComputedStyle(node);
     const lines = (node.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / (parseFloat(style.lineHeight) || 22);
     if (wrapAt.current === null ? lines > 1.5 : text.length < wrapAt.current) {
@@ -84,12 +182,14 @@ export function QuickPromptBox<Result>({
     }
   }, [text, wrapped]);
   useEffect(() => {
-    if (autoFocus || focusSignal) field.current?.focus();
+    if (autoFocus || focusSignal) (angelo ? editor.current : field.current)?.focus();
   }, [autoFocus, focusSignal]);
 
   const look = () => {
+    if (!onCaret) return;
+    if (angelo) return onCaret(selectionPoint());
     const node = field.current;
-    if (!node || !onCaret) return;
+    if (!node) return;
     const rect = node.getBoundingClientRect();
     const style = getComputedStyle(node);
     onCaret(
@@ -105,7 +205,7 @@ export function QuickPromptBox<Result>({
   };
 
   async function send(withMod: boolean) {
-    const node = field.current;
+    const node = fieldNode();
     if (empty || sending || !node) return;
     const from = node.getBoundingClientRect();
     setSending(true);
@@ -122,10 +222,49 @@ export function QuickPromptBox<Result>({
     } finally {
       setSending(false);
     }
-    if (withMod) requestAnimationFrame(() => field.current?.focus());
+    if (withMod) requestAnimationFrame(() => (angelo ? editor.current : field.current)?.focus());
   }
 
-  const textarea = (
+  function handleKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.nativeEvent.isComposing) return;
+    if (shortcutCommand(event.nativeEvent) === "chat.sendStay") {
+      event.preventDefault();
+      void send(true);
+    } else if (event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      void send(false);
+    } else if (event.key === "Escape" && onEscape) {
+      event.preventDefault();
+      event.stopPropagation();
+      onEscape();
+    }
+  }
+
+  const fieldClass =
+    shape === "pill"
+      ? `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}`
+      : large
+        ? "min-h-8 text-15"
+        : "min-h-5 text-13";
+  const textarea = angelo ? (
+    <AngeloPromptField
+      ref={editor}
+      value={text}
+      onChange={(next) => {
+        setText(next);
+        requestAnimationFrame(look);
+      }}
+      onKeyDown={handleKey}
+      onPaste={attached.onPaste}
+      onSelect={() => requestAnimationFrame(look)}
+      history={angelo.history}
+      label={label}
+      placeholder={placeholder}
+      disabled={sending}
+      wrapperClassName={shape === "pill" && wrapped ? "order-first basis-full" : ""}
+      className={`border-0 bg-transparent p-0 text-ink outline-none ${fieldClass}`}
+    />
+  ) : (
     <textarea
       ref={field}
       rows={1}
@@ -142,28 +281,15 @@ export function QuickPromptBox<Result>({
       onClick={look}
       onFocus={look}
       onBlur={() => !text && onCaret?.(null)}
-      onKeyDown={(event) => {
-        if (event.nativeEvent.isComposing) return;
-        if (shortcutCommand(event.nativeEvent) === "chat.sendStay") {
-          event.preventDefault();
-          void send(true);
-        } else if (event.key === "Enter" && !event.shiftKey) {
-          event.preventDefault();
-          void send(false);
-        } else if (event.key === "Escape" && onEscape) {
-          event.preventDefault();
-          event.stopPropagation();
-          onEscape();
-        }
-      }}
-      className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${shape === "pill" ? `min-h-[22px] py-[3px] text-15 leading-[22px] ${wrapped ? "order-first basis-full px-2" : ""}` : large ? "min-h-8 text-15" : "min-h-5 text-13"}`}
+      onKeyDown={handleKey}
+      className={`min-w-0 flex-1 resize-none border-0 bg-transparent p-0 text-ink outline-none placeholder:text-ink-3 ${fieldClass}`}
     />
   );
   if (shape === "pill")
     return (
       <div ref={ref} data-quick-prompt-box="pill" className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
         <div
-          className={`promptbar-surface flex flex-col border border-line ${header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"}`}
+          className={`promptbar-surface relative flex flex-col border border-line ${header || wrapped || attached.images.length ? "rounded-window" : "rounded-full"}`}
           onDragOver={attached.onDragOver}
           onDrop={attached.onDrop}
         >
@@ -174,54 +300,16 @@ export function QuickPromptBox<Result>({
             </div>
           )}
           <div className={`flex items-end gap-1.5 px-2 py-1.5 ${wrapped ? "flex-wrap" : ""}`}>
-            <input
-              ref={files}
-              type="file"
-              accept="image/*"
-              multiple
-              hidden
-              onChange={(event) => {
-                attached.add(Array.from(event.target.files ?? []));
-                event.target.value = "";
-              }}
-            />
-            <Tooltip label="Attach photos">
-              <button
-                type="button"
-                aria-label="Attach photos"
-                onClick={() => files.current?.click()}
-                className={`${PILL_BUTTON} text-ink-3 transition-colors hover:bg-hover hover:text-ink`}
-              >
-                <Icon icon={Add01Icon} size={16} />
-              </button>
-            </Tooltip>
+            <PillAttach onFiles={attached.add} />
             {textarea}
-            <div className={`flex items-end gap-2 ${wrapped ? "ml-auto" : ""}`}>
-              <PillMic pill={pill} />
-              {voice && empty && pill.dictation.phase === "idle" && pill.enabled ? (
-                <Tooltip label={voice.label} align="end">
-                  <button
-                    type="button"
-                    aria-label={voice.label}
-                    onClick={voice.onTalk ?? pill.start}
-                    className={`${PILL_BUTTON} transition-[filter,scale] duration-fast hover:brightness-110 active:scale-press`}
-                    style={{ background: voice.color, color: inkOnMascot(voice.color) }}
-                  >
-                    <Icon icon={AudioWave01Icon} size={14} />
-                  </button>
-                </Tooltip>
-              ) : (
-                <button
-                  type="button"
-                  aria-label="Send"
-                  disabled={empty || sending}
-                  onClick={(event) => void send(event.metaKey || event.ctrlKey)}
-                  className={`${PILL_BUTTON} bg-ink text-on-ink transition-[opacity,scale] duration-fast enabled:hover:opacity-90 enabled:active:scale-press disabled:cursor-not-allowed disabled:opacity-30`}
-                >
-                  <Icon icon={ArrowUp02Icon} size={14} />
-                </button>
-              )}
-            </div>
+            <PillSend
+              voice={voice && empty && pill.dictation.phase === "idle" && pill.enabled ? voice : null}
+              talk={voice?.onTalk ?? pill.start}
+              mic={<PillMic pill={pill} />}
+              disabled={empty || sending}
+              wrapped={wrapped}
+              onSend={(withMod) => void send(withMod)}
+            />
           </div>
         </div>
         <InlineError size={12} className="px-1">
@@ -233,7 +321,7 @@ export function QuickPromptBox<Result>({
   return (
     <div ref={ref} data-quick-prompt-box={size} className="flex flex-col gap-2" style={hidden ? { visibility: "hidden" } : undefined}>
       <div
-        className="flex flex-col gap-2 rounded-window border border-line bg-surface p-3 shadow-raised"
+        className="relative flex flex-col gap-2 rounded-window border border-line bg-surface p-3 shadow-raised"
         onDragOver={attached.onDragOver}
         onDrop={attached.onDrop}
       >

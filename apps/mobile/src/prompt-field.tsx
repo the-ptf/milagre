@@ -6,21 +6,16 @@ import * as Font from "expo-font";
 import { Pressable, Text, View } from "react-native";
 import Animated, { Easing, FadeInDown, ReduceMotion } from "react-native-reanimated";
 import type { SkillCatalog } from "@milagre/shared/model";
-import {
-  formatChatMention,
-  formatComputerMention,
-  formatFileMention,
-  matchesParadiseMention,
-  promptParts,
-  type PromptPart,
-} from "@milagre/shared/prompt-parts";
-import { MilagreMentionRows } from "./milagre-mention-rows";
+import { promptParts, type PromptPart } from "@milagre/shared/prompt-parts";
+import { MentionMenu } from "./prompt-mention-menu";
 import {
   PROMPT_PLACEHOLDER,
   matchingMentionChats,
   matchingMentionComputers,
+  matchingMentionProjects,
   type MentionChat,
   type MentionComputer,
+  type MentionProject,
   type ShownPrompt,
   draftSelection,
   editImageMentions,
@@ -34,10 +29,9 @@ import { withAlpha } from "@milagre/shared/themes";
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
 import { promptSkillAtSelection, promptSkillParts, promptSkillQuery } from "@milagre/shared/prompt-skills";
 import type { Client } from "./client";
-import { fileQueryAt, isOldMacError, mentionPaths, type KnownFiles } from "./file-mentions";
+import { fileQueryAt, mentionPaths, type KnownFiles } from "./file-mentions";
 import { useRpc } from "./use-rpc";
 import { Field, ListRow, PageScroll, useAnnounce, useStyles } from "./ui";
-import { MentionIcon } from "./prompt-chip";
 import { duration, easing, lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { useImagePaste } from "./use-image-paste";
@@ -64,53 +58,9 @@ import { openComposerVoiceMenu } from "./voice-menu";
 const NO_CHATS: readonly MentionChat[] = [];
 const micAlone = (mic: ReactNode) => mic;
 const NO_COMPUTERS: readonly MentionComputer[] = [];
-const OLD_MAC_ROW = "Update Milagre on your computer to mention files.";
+const NO_PROJECTS: readonly MentionProject[] = [];
 const GLYPHS = "MilagreChipGlyphs";
 const GLYPH_FONT = { [GLYPHS]: require("../assets/fonts/MilagreChipGlyphs.ttf") };
-
-function MentionRows({
-  files,
-  chats,
-  computers,
-  choose,
-}: {
-  files: readonly string[];
-  chats: readonly MentionChat[];
-  computers: readonly MentionComputer[];
-  choose: (mention: string, path?: string) => void;
-}) {
-  return (
-    <>
-      {files.slice(0, chats.length || computers.length ? 1 : 40).map((path) => (
-        <ListRow
-          key={path}
-          leading={<MentionIcon path={path} />}
-          title={path.split("/").pop()!}
-          subtitle={path}
-          onPress={() => choose(formatFileMention(path), path)}
-        />
-      ))}
-      {chats.map((chat) => (
-        <ListRow
-          key={`chat:${chat.id}`}
-          leading={<MentionIcon kind="chat" />}
-          title={chat.title}
-          subtitle={chat.branch}
-          onPress={() => choose(formatChatMention(chat.id))}
-        />
-      ))}
-      {computers.map((computer) => (
-        <ListRow
-          key={`computer:${computer.id}`}
-          leading={<MentionIcon kind="computer" />}
-          title={computer.name}
-          subtitle={computer.self ? "This computer" : computer.online ? "Online" : "Offline"}
-          onPress={() => choose(formatComputerMention(computer.name))}
-        />
-      ))}
-    </>
-  );
-}
 
 /** The field shows each chat mention as `@<title>`; the draft keeps `@chat:<id>`. */
 function useShownField(marks: readonly PromptPart[], chats: readonly MentionChat[], restore: TextRange | undefined) {
@@ -202,6 +152,7 @@ export function PromptField({
   onTouchStart,
   renderControls = micAlone,
   pill,
+  angelo,
 }: {
   chats?: readonly MentionChat[];
   computers?: readonly MentionComputer[];
@@ -212,7 +163,7 @@ export function PromptField({
   draft: string;
   onChangeText: (value: string) => void;
   onImagePaste?: (image: PastedImage) => void;
-  commands?: { name: string; description: string }[];
+  commands?: readonly { name: string; description: string }[];
   known?: KnownFiles;
   attachmentNames?: string[];
   quoteTexts?: string[];
@@ -231,6 +182,8 @@ export function PromptField({
   provider?: string;
   renderControls?: (mic: ReactNode) => ReactNode;
   pill?: Pill;
+  /** Angelo's composer: `@` offers its Projects, `/` your own skills without a Project, and no `@Angelo` row. */
+  angelo?: { projects: readonly MentionProject[] };
   /** Each new value takes the keyboard with the caret at the end of the draft (Ask from a message selection). */
   focusRequest?: number;
   /** A finger came down on the field, before it focuses and the keyboard starts to open. */
@@ -244,7 +197,8 @@ export function PromptField({
   const enter = useReturnKey(paste.ref, onSubmit);
   const onScreenReturn = useOnScreenReturn(onSubmit);
   const glyphs = useChipGlyphs();
-  const { data, loading, error, refresh } = useRpc<SkillCatalog>((skillScope ?? projectPath) ? client : null, "skills:list", [skillScope ?? projectPath]);
+  const scope = skillScope ?? projectPath;
+  const { data, loading, error, refresh } = useRpc<SkillCatalog>(scope || angelo ? client : null, "skills:list", [scope || null]);
   const skillList = data?.skills;
   const skills = useMemo(() => (commands?.length ? [...commands, ...(skillList ?? [])] : skillList), [commands, skillList]);
   const skillNames = useMemo(() => (skills ?? []).map((skill) => skill.name), [skills]);
@@ -252,7 +206,8 @@ export function PromptField({
   const [selection, setSelection] = useState({ start: draft.length, end: draft.length });
   const [focused, setFocused] = useState(false);
   const nameable = computers.length > 1 ? computers : NO_COMPUTERS;
-  const typing = (onMention || chats.length || nameable.length) && focused ? fileQueryAt(draft, selection.start)?.query : undefined;
+  const mentionProjects = angelo?.projects ?? NO_PROJECTS;
+  const typing = (onMention || chats.length || nameable.length || mentionProjects.length) && focused ? fileQueryAt(draft, selection.start)?.query : undefined;
   const lookups = useMentionLookups(client, projectPath, draft, known, typing);
   const { parts: marks } = useMemo(
     () =>
@@ -264,10 +219,11 @@ export function PromptField({
           images,
           chats: (id) => chats.some((chat) => chat.id === id && chat.available),
           computers: (name) => computers.some((computer) => computer.name.toLowerCase() === name.toLowerCase()),
+          projects: (name) => mentionProjects.some((project) => project.name.toLowerCase() === name.toLowerCase()),
         },
         lookups,
       ),
-    [draft, skillNames, known, projectPath, lookups, images, chats, computers],
+    [draft, skillNames, known, projectPath, lookups, images, chats, computers, mentionProjects],
   );
   const [requested, setRequested] = useState<{ draft: string; selection: typeof selection } | null>(null);
   const latestDraft = useRef(draft);
@@ -455,10 +411,6 @@ export function PromptField({
         .sort((a, b) => Number(b.name.toLowerCase().startsWith(query.query)) - Number(a.name.toLowerCase().startsWith(query.query)))
     : [];
   const fileToken = focused && !query ? fileQueryAt(draft, selection.start) : null;
-  const files = useFileSearch(client, projectPath, onMention ? (fileToken?.query ?? null) : null);
-  const paradiseOffered = fileToken && matchesParadiseMention(fileToken.query);
-  const chatRows = fileToken ? matchingMentionChats(chats, fileToken.query, currentId) : [];
-  const computerRows = fileToken ? matchingMentionComputers(nameable, fileToken.query) : [];
   const chooseMention = (mention: string, path?: string) => {
     if (!fileToken) return;
     const suffix = draft.slice(fileToken.end);
@@ -478,6 +430,7 @@ export function PromptField({
     const caret = query.start + command.length + punctuation.length + gap.length;
     applyEdit({ value: next, caret });
   };
+  const files = useFileSearch(client, projectPath, onMention ? (fileToken?.query ?? null) : null);
   useFieldAnnouncements(dictation.download !== null, skill && !query ? skill : null);
 
   const mic = (
@@ -573,26 +526,16 @@ export function PromptField({
       ) : null}
       {fileToken ? (
         <Animated.View entering={openSkills(motionScale)}>
-          <PageScroll
-            accessibilityLabel="Mentions"
+          <MentionMenu
+            client={client}
+            query={fileToken.query}
+            files={onMention ? files : null}
+            chats={matchingMentionChats(chats, fileToken.query, currentId)}
+            computers={matchingMentionComputers(nameable, fileToken.query)}
+            projects={angelo ? matchingMentionProjects(angelo.projects, fileToken.query) : null}
             style={menuStyle}
-            contentContainerStyle={{ padding: 4, paddingBottom: 4, gap: 0 }}
-            keyboardShouldPersistTaps="always"
-          >
-            <MilagreMentionRows client={client} query={fileToken.query} onPick={chooseMention} />
-            <MentionRows files={onMention ? files.items : []} chats={chatRows} computers={computerRows} choose={chooseMention} />
-            {onMention && files.error ? (
-              isOldMacError(files.error) ? (
-                <ListRow title={OLD_MAC_ROW} onPress={files.retry} />
-              ) : (
-                <ListRow title="Could not load files" subtitle={`${files.error} Tap to retry`} onPress={files.retry} />
-              )
-            ) : onMention && files.loading && !files.items.length ? (
-              <Text style={[styles.muted, { padding: 12 }]}>Loading files...</Text>
-            ) : !files.items.length && !chatRows.length && !computerRows.length && !paradiseOffered ? (
-              <Text style={[styles.muted, { padding: 12 }]}>No matching mentions</Text>
-            ) : null}
-          </PageScroll>
+            choose={chooseMention}
+          />
         </Animated.View>
       ) : null}
       <FieldRow pill={pill} mic={mic} dictate={startDictation} dictating={dictating}>
@@ -758,6 +701,7 @@ function useMentionLookups(client: Client, root: string, draft: string, known: K
   return answers;
 }
 
+/** The Project's files matching an `@` query, or nothing while `query` is null. */
 function useFileSearch(client: Client, root: string, query: string | null) {
   const [state, setState] = useState({ root: "", items: [] as string[], error: "", loading: true });
   const [revision, setRevision] = useState(0);

@@ -217,7 +217,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       accountId: account.accountId,
       computer: null,
       limit: null,
-      reason: { project: route.reason ?? null, role: roomy.reason ?? route.roleReason ?? null, account: account.reason, computer: null },
+      reason: { ...taskBeforeStart.reason, project: route.reason ?? null, role: roomy.reason ?? route.roleReason ?? null, account: account.reason },
       error: null,
     }));
     const task = store.task(taskId);

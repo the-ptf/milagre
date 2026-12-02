@@ -79,7 +79,7 @@ function orchestratorTools({ read, act, host, assertActive }) {
     ),
     act(
       "orchestrator_send",
-      "Hand a request to Angelo: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. Use it when work belongs to another Project or the right one is unclear. For analysis only, pass analysis to choose the provider and model for this request; it reports findings without code changes or a PR. Fails while Angelo is off in Settings › Church.",
+      "Hand a request to Angelo: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. Use it when work belongs to another Project or the right one is unclear. @project:Name or @computer:Name in the prompt makes that choice instead. For analysis only, pass analysis to choose the provider and model for this request; it reports findings without code changes or a PR. Fails while Angelo is off in Settings › Church.",
       "create",
       {
         prompt: z.string().min(1).max(20000),

@@ -1,4 +1,4 @@
-import { formatImageMention, promptParts } from "./prompt-parts.mjs";
+import { formatImageMention, projectMentionTokens, promptParts } from "./prompt-parts.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
 import { prosePrompt } from "./prompt-skills.mjs";
 
@@ -177,6 +177,25 @@ export function matchingMentionComputers(computers, query) {
       .sort((a, b) => Number(Boolean(b.self)) - Number(Boolean(a.self)) || Number(b.online) - Number(a.online) || a.name.localeCompare(b.name))
       .slice(0, 5)
   );
+}
+
+/** Angelo's `@` menu: Projects whose name holds the query, those starting with it first; three until you type. */
+export function matchingMentionProjects(projects, query) {
+  const needle = query.toLowerCase();
+  return projects
+    .filter((project) => project.name.toLowerCase().includes(needle))
+    .sort((a, b) => Number(b.name.toLowerCase().startsWith(needle)) - Number(a.name.toLowerCase().startsWith(needle)) || a.name.localeCompare(b.name))
+    .slice(0, needle ? 8 : 3);
+}
+
+/** The one Project a prompt names with `@project:`, or null when it names none, an unknown one or several. */
+export function mentionedProject(prompt, projects) {
+  const named = new Set(
+    projectMentionTokens(prompt ?? "")
+      .map((token) => projects.find((project) => project.name.toLowerCase() === token.name.toLowerCase()))
+      .filter(Boolean),
+  );
+  return named.size === 1 ? [...named][0] : null;
 }
 
 /**

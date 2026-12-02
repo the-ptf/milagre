@@ -2,6 +2,7 @@ const { parseDirectRun } = require("@milagre/shared/direct-run");
 const { taskPermissionMode } = require("@milagre/shared/orchestrator");
 const { parseAnalysis, resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages, keepMessageImages } = require("./images.cjs");
+const { withoutRoutingMentions } = require("./mentions.cjs");
 
 async function runDirectMessage({ direct, prompt, images, options, ports, store, say }) {
   if (direct.context) throw new Error("Include the work after a colon, or send this from the Chat whose work you want to continue.");
@@ -63,7 +64,7 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow }
     if (!analysis && target && !images.length && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
       return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
     const taskId = addTask(
-      requested?.prompt ?? words,
+      withoutRoutingMentions(requested?.prompt ?? words),
       taskPermissionMode(settings().permissionMode, options?.permissionMode),
       images,
       analysis ? "reply" : settings().outcome,

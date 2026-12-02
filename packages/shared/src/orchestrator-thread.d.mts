@@ -22,3 +22,5 @@ export function parseSections(text: string | null | undefined): SectionState;
 export type ColumnLook = { id: string; column: string; settled: boolean };
 export function newlyDone(seen: ReadonlyMap<string, string>, items: readonly ColumnLook[]): { seen: Map<string, string>; done: string[] };
 export function cheerLabel(cheers: readonly { title: string; merged: boolean }[]): string;
+export function sentPrompts(messages: readonly OrchestratorMessage[], limit?: number): string[];
+export function leadingSkill(text: string | null | undefined): string | null;

@@ -1,6 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { draftSelection, editShownPrompt, shownPrompt, shownSelection, isMentionOfFile, mentionedFile, mentionedFiles } from "./prompt-mentions.mjs";
+import {
+  draftSelection,
+  editShownPrompt,
+  shownPrompt,
+  shownSelection,
+  isMentionOfFile,
+  matchingMentionProjects,
+  mentionedFile,
+  mentionedFiles,
+  mentionedProject,
+} from "./prompt-mentions.mjs";
 import { promptParts } from "./prompt-parts.mjs";
 
 const titles: Record<number, string> = { 42: "Fix login", 7: "Ship\nit" };
@@ -91,4 +101,32 @@ test("same-name files: the root match wins, an ambiguous suffix names nothing", 
   assert.equal(mentionedFile("a/index.ts", twins, "/repo"), "/repo/a/index.ts");
   assert.equal(mentionedFile("index.ts", ["/repo/a/index.ts", "/repo/b/index.ts"], "/repo"), undefined);
   assert.equal(mentionedFiles("@index.ts", ["/repo/a/index.ts", "/repo/b/index.ts"], "/repo").size, 0);
+});
+
+test("Angelo's @ menu lists three Projects until you type, then those that hold the query, starting ones first", () => {
+  const projects = ["rdfood", "milagre-ade", "lanuq-app", "happiergym", "lanuq-painel"].map((name) => ({ path: `/p/${name}`, name }));
+  assert.deepEqual(
+    matchingMentionProjects(projects, "").map((project) => project.name),
+    ["happiergym", "lanuq-app", "lanuq-painel"],
+  );
+  assert.deepEqual(
+    matchingMentionProjects(projects, "an").map((project) => project.name),
+    ["lanuq-app", "lanuq-painel"],
+  );
+  assert.deepEqual(
+    matchingMentionProjects(projects, "a").map((project) => project.name),
+    ["happiergym", "lanuq-app", "lanuq-painel", "milagre-ade"],
+  );
+});
+
+test("a prompt names a Project only when one known Project is mentioned", () => {
+  const projects = [
+    { path: "/p/milagre-ade", name: "milagre-ade" },
+    { path: "/p/happiergym", name: "happiergym" },
+  ];
+  assert.equal(mentionedProject("fix it in @project:Milagre-Ade please", projects)?.path, "/p/milagre-ade");
+  assert.equal(mentionedProject("@project:milagre-ade and @project:milagre-ade again", projects)?.path, "/p/milagre-ade");
+  assert.equal(mentionedProject("@project:milagre-ade or @project:happiergym", projects), null);
+  assert.equal(mentionedProject("@project:unknown", projects), null);
+  assert.equal(mentionedProject("milagre-ade without a mention", projects), null);
 });

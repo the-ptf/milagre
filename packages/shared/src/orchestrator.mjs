@@ -65,6 +65,9 @@ const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
 
+/** Angelo's own `/` commands, listed before skills in its composer. */
+export const ANGELO_COMMANDS = [{ name: "analyze", description: "Answer with a model you pick, no code changes: /analyze codex: your question" }];
+
 export const DEFAULT_ROLES = Object.freeze(
   [
     {

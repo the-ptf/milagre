@@ -19,8 +19,9 @@ import {
   type EditKind,
   type EditResult,
 } from "../lib/editor-model";
+import type { MentionComputer } from "@milagre/shared/prompt-mentions";
 import { useChatMentions, useMentionComputers } from "./ChatMentions";
-import { ChatChip, ComputerChip, FileChip, ImageChip, SkillChip } from "./PromptChip";
+import { ChatChip, ComputerChip, FileChip, ImageChip, ProjectChip, SkillChip } from "./PromptChip";
 
 export type PromptEditorHandle = {
   focus(): void;
@@ -549,13 +550,8 @@ export function PromptEditor({
             <SkillChip name={chip.part.name} description={skillDescriptions.get(chip.part.name.toLowerCase())} />
           ) : chip.part.kind === "chat" ? (
             <ChatChip title={mentions.chats.find((chat) => chat.id === (chip.part.kind === "chat" ? chip.part.id : 0))?.title ?? "Chat"} />
-          ) : chip.part.kind === "computer" ? (
-            <ComputerChip
-              name={chip.part.name}
-              online={
-                mentionComputers.find((computer) => computer.name.toLowerCase() === (chip.part.kind === "computer" ? chip.part.name : "").toLowerCase())?.online
-              }
-            />
+          ) : chip.part.kind === "computer" || chip.part.kind === "project" ? (
+            <NamedChip part={chip.part} computers={mentionComputers} />
           ) : chip.part.kind === "image" ? (
             <ImageChip index={chip.part.index} onOpen={onOpenImage?.bind(null, chip.part.index)} />
           ) : (
@@ -567,6 +563,11 @@ export function PromptEditor({
       )}
     </div>
   );
+}
+
+function NamedChip({ part, computers }: { part: { kind: "computer" | "project"; name: string }; computers: readonly MentionComputer[] }) {
+  if (part.kind === "project") return <ProjectChip name={part.name} />;
+  return <ComputerChip name={part.name} online={computers.find((computer) => computer.name.toLowerCase() === part.name.toLowerCase())?.online} />;
 }
 
 /**

@@ -773,6 +773,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "provider-setup-notice" && !(id in modules)) return { ProviderSetupNotice: () => null };
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
+      // The @ menu has its own module; no test here opens it.
+      if (base === "prompt-mention-menu" && !(id in modules)) return { MentionMenu: () => null };
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
       // An Angelo Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
       if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
@@ -21134,6 +21136,12 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     "./use-rpc": { useRpc: () => ({ data: null }) },
     "./use-image-paste": { useImagePaste: () => ({ onFocus() {} }) },
     "./ui": { Field: "Field", ListRow: "ListRow", PageScroll: "PageScroll" },
+    "./prompt-mention-menu": load("prompt-mention-menu.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Text: "Text" },
+      "./ui": { ListRow: "ListRow", PageScroll: "PageScroll", useStyles: () => ({ muted: {} }) },
+    }),
   });
   const chats = [
     { id: 12, title: "Plan review", branch: "feature", at: 12, available: true },
@@ -21159,7 +21167,8 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     field.props.onFocus();
     field.props.onSelectionChange({ nativeEvent: { selection: { start: draft.length, end: draft.length } } });
     const menu = () => {
-      const rows = find(render(), (node) => node.type?.name === "MentionRows");
+      const host = find(render(), (node) => node.type?.name === "MentionMenu");
+      const rows = find(host.type(host.props), (node) => node.type?.name === "MentionRows");
       return rows.type(rows.props);
     };
     const row = find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan review");

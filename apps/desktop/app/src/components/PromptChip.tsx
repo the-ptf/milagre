@@ -156,12 +156,21 @@ export function ComputerChip({ name, online = true }: { name: string; online?: b
   );
 }
 
+export function ProjectChip({ name }: { name: string }) {
+  return (
+    <span data-chip="project" className={`${CHIP} border-line-strong bg-hover text-ink`} title={name}>
+      <HugeiconsIcon icon={Folder01Icon} size={ICON_SIZE} strokeWidth={1.8} aria-hidden />
+      <span className={LABEL}>{name}</span>
+    </span>
+  );
+}
+
 const MILAGRE_ICONS: Record<string, typeof BubbleChatIcon> = { orchestrator: KanbanIcon, paradise: PaintBoardIcon, browser: Globe02Icon };
 
-/** What an @ menu row names, at a glance: the file's kind, a Chat, a computer or a part of Milagre. */
-export function MentionRowIcon({ row }: { row: { key: string; path?: string; chatId?: number; computer?: string } }) {
-  const icon = row.chatId !== undefined ? BubbleChatIcon : row.computer ? ComputerIcon : MILAGRE_ICONS[row.key];
-  const kind = row.path ? "file" : row.chatId !== undefined ? "chat" : row.computer ? "computer" : row.key;
+/** What an @ menu row names, at a glance: the file's kind, a Chat, a computer, a Project or a part of Milagre. */
+export function MentionRowIcon({ row }: { row: { key: string; path?: string; chatId?: number; computer?: string; project?: string } }) {
+  const icon = row.chatId !== undefined ? BubbleChatIcon : row.computer ? ComputerIcon : row.project ? Folder01Icon : MILAGRE_ICONS[row.key];
+  const kind = row.path ? "file" : row.chatId !== undefined ? "chat" : row.computer ? "computer" : row.project ? "project" : row.key;
   return (
     <span aria-hidden data-mention-icon={kind} className="flex size-4 shrink-0 items-center justify-center text-15 text-ink-3">
       {row.path ? <FileKindIcon path={row.path} badge={false} /> : icon && <HugeiconsIcon icon={icon} size={ICON_SIZE} strokeWidth={1.8} />}
