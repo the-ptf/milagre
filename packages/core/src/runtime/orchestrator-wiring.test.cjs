@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { withTaskChat } = require("./orchestrator-wiring.cjs");
+const { signedInAccountUsage, withTaskChat } = require("./orchestrator-wiring.cjs");
+const { createAccounts } = require("../orchestrator/limits.cjs");
 const { isHiddenTaskChat, isListedChat } = require("@milagre/shared/chats");
 const { applyStatePatch, diffState } = require("@milagre/shared/state-patch");
 
@@ -23,4 +24,19 @@ test("clearing a task's block removes it for the Chat's viewers too, through the
   assert.deepEqual(cleared.sessions[7].orchestrator, { taskId: "task", hidden: true });
   const patch = JSON.parse(JSON.stringify(diffState(state, cleared)));
   assert.deepEqual(applyStatePatch(state, patch).sessions[7].orchestrator, { taskId: "task", hidden: true });
+});
+
+test("Angelo never routes a task to a signed-out account, whose empty usage would read as least used", async () => {
+  const signedOut = { provider: "claude", windows: [], account: { id: "default", state: "signed-out" } };
+  const personal = { provider: "claude", windows: [{ usedPercent: 40 }, { usedPercent: 12 }], account: { id: "personal", state: "ready" } };
+  const checking = { provider: "claude", windows: [], account: { id: "checking", state: "unknown" } };
+  assert.deepEqual(signedInAccountUsage({ providers: [signedOut, personal, checking] }), [{ provider: "claude", accountId: "personal", usedPercent: 40 }]);
+  const choose = (providers) =>
+    createAccounts({
+      ports: { selectedAccount: () => "team", accountUsage: async () => signedInAccountUsage({ providers }) },
+      settings: () => ({ account: "least-used", roles: [] }),
+      now: () => 0,
+    }).chooseAccount("claude", "/project");
+  assert.equal((await choose([signedOut, personal])).accountId, "personal");
+  assert.equal((await choose([signedOut])).accountId, "team");
 });
