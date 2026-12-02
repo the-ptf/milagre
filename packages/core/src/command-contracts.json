@@ -5929,8 +5929,8 @@
           "description": "Chats you aren't viewing run at background priority (macOS)."
         },
         "idleMinutes": {
-          "enum": [30, 60, 120],
-          "description": "How long a Chat must be quiet before its processes count as idle."
+          "type": "number",
+          "description": "Minutes (1 to 1440) a Chat must be quiet before its processes count as idle. Settings offers 30, 60 and 120; others only come from a hand-edited file or a test."
         },
         "diskAuto": {
           "enum": [false, true],
