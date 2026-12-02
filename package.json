@@ -81,6 +81,14 @@
   "build": {
     "appId": "com.milagre.app",
     "productName": "Milagre",
+    "protocols": [
+      {
+        "name": "Milagre",
+        "schemes": [
+          "milagre"
+        ]
+      }
+    ],
     "asar": true,
     "afterPack": "scripts/package-cloudflared.cjs",
     "extraResources": [

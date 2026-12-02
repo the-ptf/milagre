@@ -27,7 +27,7 @@ import { ProjectChangesPanel } from "./app/ProjectChangesPanel";
 import { ProjectPalette } from "./app/ProjectPalette";
 import { composerBlock } from "./lib/composer-block";
 import { LinkProjectDialog } from "./components/LinkProjectDialog";
-import { onOpenRequests } from "./lib/design-library-page";
+import { useOpenRequests } from "./lib/open-requests";
 import { DeleteLinkDialog, linkDeletesInFlight } from "./components/DeleteLinkDialog";
 import { createScopeDrafts } from "./lib/link-scope";
 import type { LinkState, NamedLinkDeleted, NamedProjectLink, OpenLink } from "@milagre/shared/model";
@@ -1253,7 +1253,6 @@ function App() {
     pendingNotificationChat.current = chatId;
     void switchProject(chatId.slice(0, separator));
   });
-  useEffect(() => onOpenRequests(window.milagre.onOpenChat, openChatByKey, (id) => void editLink(id), newChatWithoutProject), []);
 
   useEffect(
     () =>
@@ -1985,6 +1984,7 @@ function App() {
   const openScopeChat = useEvent((scopeKey: string, id: string) => void openCanvasChat(scopeKey, Number(id)));
   const switchLinkFromSidebar = useEvent((id: string) => void selectLink(id));
   const editLinkFromSidebar = useEvent((id: string) => void editLink(id));
+  useOpenRequests(openChatByKey, editLinkFromSidebar, newChatWithoutProject, setNotice);
   const deleteLinkFromSidebar = useEvent((id: string) => void deleteLink(id));
   const hoverChat = useEvent((scopeKey: string, id: string) => {
     const state = isLinkScopeKey(scopeKey)

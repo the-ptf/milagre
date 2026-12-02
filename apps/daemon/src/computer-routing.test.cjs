@@ -292,3 +292,9 @@ test("chats:ensure result path is rewritten for a remote computer", () => {
   assert.equal(isLocalOnly("chats:home"), false);
   assert.equal(isLocalOnly("chats:ensure"), false);
 });
+
+test("a milagre://chat link found on another computer opens under that computer's Project key", () => {
+  assert.deepEqual(qualifyResult(ID, "chat:locate", { projectPath: "/Users/s/app", sessionId: 4 }), { projectPath: `${ID}|/Users/s/app`, sessionId: 4 });
+  assert.deepEqual(qualifyResult(ID, "chat:locate", { missing: "project" }), { missing: "project" });
+  assert.equal(isLocalOnly("chat:locate"), false);
+});

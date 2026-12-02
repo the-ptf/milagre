@@ -809,7 +809,12 @@ ipcRenderer.on("computers:changed", (_event, snapshot) => {
   for (const id of remotes.keys()) if (!known.has(id)) remotes.delete(id);
 });
 
-/** @type {Window["milagre"]} */
+/** @param {(link: string) => void} callback */
+async function takeChatLinks(callback) {
+  for (const link of await ipcRenderer.invoke("deep-link:ready")) callback(link);
+}
+
+/** @type {Window["milagre"] & import("../app/src/lib/chat-link-open").ChatLinkBridge} */
 const bridge = {
   ...local,
   on: remote,
@@ -827,6 +832,12 @@ const bridge = {
     note: (id, line) => ipcRenderer.invoke("computers:note", id, line),
   },
   onComputersChanged: (callback) => listenHere("computers:changed", callback),
+  locateChat: (request) => ipcRenderer.invoke("chat:locate", request),
+  onOpenChatLink: (callback) => {
+    const stop = listenHere("deep-link:open-chat", callback);
+    void takeChatLinks(callback);
+    return stop;
+  },
   onComputerAddPending: (callback) => listenHere("computers:pending", () => callback()),
   onComputerEvent: (callback) => listenAnyComputer(callback),
   dictation: {

@@ -70,6 +70,10 @@ const background = createBackgroundMode({
   dialog: electron.dialog,
 });
 const { BrowserWindow, shell, dialog } = background;
+/** @type {() => Electron.BrowserWindow | null} */
+let showMainWindow = () => null;
+const { bringForward, createChatLinks } = require("./chat-links.cjs");
+const chatLinks = createChatLinks({ app, focus: () => showMainWindow() });
 const notificationsSupported = () => background.notifications(Notification.isSupported());
 protocol.registerSchemesAsPrivileged([
   { scheme: "milagre-artifact", privileges: { standard: true, secure: true, stream: true } },
@@ -415,15 +419,9 @@ async function startDesktop() {
     shell.showItemInFolder(file);
   });
 
-  function openFromNotification(channel, ...args) {
-    const window = mainWindow;
-    if (!window) return;
-    if (window.isMinimized()) window.restore();
-    window.show();
-    background.focusApp();
-    window.focus();
-    window.webContents.send(channel, ...args);
-  }
+  showMainWindow = () => bringForward(mainWindow, background);
+  const openFromNotification = (channel, ...args) => showMainWindow()?.webContents.send(channel, ...args);
+  ipcMain.handle("deep-link:ready", (event) => chatLinks.ready(event.sender));
   const openChatFromNotification = (chatId) => openFromNotification("notification:open-chat", chatId);
 
   const notifier = new AttentionNotifier({

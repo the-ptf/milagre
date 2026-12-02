@@ -125,6 +125,7 @@ const METHODS = new Set([
   "chat:send-status",
   "chat:inbox",
   "chat:ports",
+  "chat:locate",
   "checkpoint:list",
   "checkpoint:preview",
   "checkpoint:restore",
