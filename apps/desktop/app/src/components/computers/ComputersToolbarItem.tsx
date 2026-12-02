@@ -13,7 +13,7 @@ const MARGIN = 12;
 
 /** Beside Routines in the toolbar: this Mac's memory, and the card that frees what is idle. Hidden when its style is Off. */
 export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: string | null) => void }) {
-  const { settings, ready } = useComputerSettings(window.milagre);
+  const { settings, ready, save } = useComputerSettings(window.milagre);
   const shown = ready && settings.toolbar !== "off";
   const { resources, refresh } = useComputerItems(window.milagre, ready);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -81,7 +81,7 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
             role="dialog"
             aria-label="Computers"
             data-computers-card
-            className="fixed z-50 rounded-window bg-surface text-ink shadow-overlay"
+            className="fixed z-50 max-h-[calc(100vh-72px)] overflow-y-auto overscroll-contain rounded-window bg-surface text-ink shadow-overlay"
             style={{
               width: CARD_WIDTH,
               left: position.left,
@@ -90,7 +90,7 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
               transformOrigin: "top left",
             }}
           >
-            <ComputersCard settings={settings} resources={resources} refresh={refresh} onClose={hide} onOpenSettings={onOpenSettings} />
+            <ComputersCard settings={settings} resources={resources} refresh={refresh} save={save} onClose={hide} onOpenSettings={onOpenSettings} />
           </div>,
           document.body,
         )}

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { groupByChat, heldBy, idleFor, idleList, idleRow, usageLine } from "./computer-items.ts";
+import { busyRows, groupByChat, heldBy, idleFor, idleList, idleRow, usageLine } from "./computer-items.ts";
 import type { ComputerItem } from "./computer-resources.ts";
 
 const MB = 1024 ** 2;
@@ -38,6 +38,27 @@ test("an idle row says whose it is and why it can go; a server of an archived Ch
   const server = idleRow(item({ id: "server:x", kind: "server", detail: "vite", port: 5173, orphan: true, chatTitle: undefined }));
   assert.equal(server.title, "Preview site (:5173)");
   assert.equal(server.detail, "Preview · its Chat was closed");
+});
+
+test("what is in use is listed busiest first, with what can be done to each", () => {
+  const rows = busyRows([
+    item({ id: "idle", idle: true }),
+    item({ id: "turn", idle: false, running: true, cpu: 50, stoppable: false }),
+    item({ id: "server:3000", kind: "server", idle: false, cpu: 88.4, port: 3000 }),
+    item({ id: "term", kind: "terminal", idle: false, paused: true, cpu: 70 }),
+    item({ id: "app", kind: "app", idle: false }),
+  ]);
+  assert.deepEqual(
+    rows.map((row) => [row.id, row.cpu, row.pausable, row.closable]),
+    [
+      ["server:3000", 88, true, true],
+      ["turn", 50, false, false],
+      ["term", 0, true, true],
+    ],
+  );
+  assert.equal(rows[0].detail, "Preview · processor 88%");
+  assert.equal(rows[1].detail, "Assistant · working now");
+  assert.equal(rows[2].detail, "Terminal · paused");
 });
 
 test("only idle items are offered, and what is selected adds up", () => {

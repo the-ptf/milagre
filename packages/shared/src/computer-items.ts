@@ -13,16 +13,38 @@ export function idleFor(ms: number): string {
 
 const KIND_NAME = { agent: "Assistant", browser: "Web page", terminal: "Terminal", server: "Preview", app: "Milagre" } as const;
 
+const titleOf = (item: ComputerItem) => (item.kind === "server" ? `Preview site${item.port ? ` (:${item.port})` : ""}` : (item.chatTitle ?? "a Chat"));
+const iconOf = (item: ComputerItem) => (item.kind === "app" ? "agent" : item.kind);
+
 /** What an unused item is called in a list, in plain words: the Chat's title, or "Preview site (:5173)", with what it is and how long it was unused beneath. */
 export function idleRow(item: ComputerItem): PopoverRow {
   const quiet = item.orphan ? "its Chat was closed" : `unused for ${idleFor(item.idleFor)}`;
-  return {
-    id: item.id,
-    icon: item.kind === "app" ? "agent" : item.kind,
-    title: item.kind === "server" ? `Preview site${item.port ? ` (:${item.port})` : ""}` : (item.chatTitle ?? "a Chat"),
-    detail: `${KIND_NAME[item.kind]} · ${quiet}`,
-    bytes: item.bytes,
-  };
+  return { id: item.id, icon: iconOf(item), title: titleOf(item), detail: `${KIND_NAME[item.kind]} · ${quiet}`, bytes: item.bytes };
+}
+
+export type BusyRow = PopoverRow & { cpu: number; paused: boolean; pausable: boolean; closable: boolean; working: boolean };
+
+/** What is in use right now, largest processor share first: each with what it is, how busy it is, and what can be done to it. */
+export function busyRows(items: ComputerItem[] | undefined): BusyRow[] {
+  return (items ?? [])
+    .filter((item) => !item.idle && item.kind !== "app")
+    .map((item) => {
+      const cpu = item.paused ? 0 : Math.round(item.cpu);
+      const state = item.running ? "working now" : item.paused ? "paused" : `processor ${cpu}%`;
+      return {
+        id: item.id,
+        icon: iconOf(item),
+        title: titleOf(item),
+        detail: `${KIND_NAME[item.kind]} · ${state}`,
+        bytes: item.bytes,
+        cpu,
+        paused: item.paused,
+        pausable: item.kind === "terminal" || item.kind === "server",
+        closable: item.stoppable && !item.running,
+        working: item.running,
+      };
+    })
+    .sort((a, b) => b.cpu - a.cpu || b.bytes - a.bytes);
 }
 
 export const idleList = (items: ComputerItem[] | undefined) => (items ?? []).filter((item) => item.idle);
