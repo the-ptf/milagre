@@ -1,7 +1,8 @@
 const { isDirectRun } = require("@milagre/shared/direct-run");
 const { z } = require("zod");
+const { executionGrant } = require("./execution-grant.cjs");
 
-function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect }) {
+function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect, callerMode }) {
   return {
     directRun: (request, assertActive) => {
       assertActive();
@@ -15,14 +16,19 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect })
       assertActive();
       return answer(taskId, text);
     },
-    orchestratorSend: ({ prompt, replyTo, analysis, execution }, assertActive) => {
+    orchestratorSend: async ({ prompt, replyTo, analysis, execution }, assertActive, context) => {
       assertActive();
-      return send(prompt, {
-        ...(replyTo ? { replyTo } : {}),
-        ...(analysis ? { analysis } : {}),
-        ...(execution ? { execution } : {}),
-        ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
-      });
+      const grant = execution ? await executionGrant(context, callerMode, assertActive) : null;
+      return send(
+        prompt,
+        {
+          ...(replyTo ? { replyTo } : {}),
+          ...(analysis ? { analysis } : {}),
+          ...(execution ? { execution } : {}),
+          ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
+        },
+        grant,
+      );
     },
     orchestratorOutcome: ({ outcome }, assertActive) => {
       assertActive();
@@ -35,7 +41,7 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect })
   };
 }
 
-function orchestratorTools({ read, act, host, assertActive }) {
+function orchestratorTools({ read, act, host, assertActive, caller, currentScope }) {
   return [
     act(
       "chat_run",
@@ -90,7 +96,7 @@ function orchestratorTools({ read, act, host, assertActive }) {
           .optional(),
         replyTo: z.string().optional().describe("Id of a message in orchestrator_conversation this replies to; a reply to a task's message goes to that task"),
       },
-      (args) => host.orchestratorSend(args, assertActive),
+      (args) => host.orchestratorSend(args, assertActive, { caller, currentScope }),
     ),
   ];
 }

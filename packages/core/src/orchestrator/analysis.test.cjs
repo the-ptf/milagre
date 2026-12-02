@@ -7,6 +7,122 @@ const path = require("node:path");
 const analysis = { provider: "codex", model: "gpt-6.2-astra" };
 const models = async () => ({ codex: [{ id: analysis.model, name: "GPT-6.2-Astra", recommended: true }], claude: [] });
 
+test("an MCP execution handoff keeps the caller's mode and Project grant through storage and rerouting", async (t) => {
+  const { orchestrator, store, calls, dir } = setup(t);
+  orchestrator.saveSettings({ permissionMode: "full", startDelaySeconds: 0 });
+  const { orchestratorMcpMethods } = require("./mcp.cjs");
+  const mcp = orchestratorMcpMethods({ send: orchestrator.send, callerMode: async () => "ask" });
+  const context = { caller: "/p/happiergym#1", currentScope: () => ({ projectPaths: ["/p/happiergym"], capabilities: ["create"] }) };
+  const task = await mcp.orchestratorSend({ prompt: "Remove duplicates in happiergym", execution: true }, () => {}, context);
+  await settled(orchestrator, task.id);
+  assert.equal(calls.sent[0].permissionMode, "ask");
+  assert.deepEqual(store.task(task.id).executionGrant, { projectPaths: ["/p/happiergym"], permissionMode: "ask" });
+  const reloaded = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+  assert.deepEqual(reloaded.task(task.id).executionGrant, store.task(task.id).executionGrant);
+  await orchestrator.reroute(task.id, { projectPath: "/p/rdfood" });
+  await until(() => store.task(task.id).state === "failed");
+  assert.match(store.task(task.id).error, /originating MCP grant/);
+  assert.equal(calls.sent.length, 1);
+});
+
+test("out-of-scope MCP execution never creates a local Chat or starts on another computer", async (t) => {
+  const invoked = [];
+  const remote = { enabled: () => true, list: () => [{ id: "other" }], invoke: async (...args) => invoked.push(args) };
+  const { orchestrator, store, calls } = setup(t, { remote });
+  orchestrator.saveSettings({ permissionMode: "full", startDelaySeconds: 0 });
+  const { orchestratorMcpMethods } = require("./mcp.cjs");
+  const mcp = orchestratorMcpMethods({ send: orchestrator.send, callerMode: async () => "ask" });
+  const task = await mcp.orchestratorSend({ prompt: "Remove duplicates in happiergym", execution: true }, () => {}, {
+    currentScope: () => ({ projectPaths: ["/p/rdfood"], capabilities: ["create"] }),
+  });
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "failed");
+  assert.match(store.task(task.id).error, /originating MCP grant/);
+  assert.equal(calls.emptyChats.length, 0);
+  assert.equal(calls.sent.length, 0);
+  assert.equal(invoked.filter(([, method]) => method === "orchestrator:start-here").length, 0);
+});
+
+test("a delayed execution handoff cannot raise its persisted permission ceiling", async (t) => {
+  const { orchestrator, store, calls } = setup(t);
+  orchestrator.saveSettings({ autoStart: false, permissionMode: "full" });
+  const { orchestratorMcpMethods } = require("./mcp.cjs");
+  const mcp = orchestratorMcpMethods({ send: orchestrator.send, callerMode: async () => "ask" });
+  const task = await mcp.orchestratorSend({ prompt: "Remove duplicates in happiergym", execution: true }, () => {}, {
+    caller: "/p/happiergym#1",
+    currentScope: () => ({ projectPaths: ["/p/happiergym"], capabilities: ["create"] }),
+  });
+  await settled(orchestrator, task.id);
+  assert.equal(store.task(task.id).state, "waiting");
+  store.updateTask(task.id, () => ({ permissionMode: "full" }));
+  await orchestrator.startNow(task.id);
+  assert.equal(store.task(task.id).state, "failed");
+  assert.match(store.task(task.id).error, /originating MCP permission mode/);
+  assert.equal(calls.emptyChats.length, 0);
+});
+
+test("remote execution narrows the grant to the destination Project and refuses receivers without grant enforcement", async (t) => {
+  for (const supported of [true, false]) {
+    const there = setup(t, {
+      extraPorts: {
+        projects: async () => [
+          { path: "/other/happiergym", name: "happiergym" },
+          { path: "/p/rdfood", name: "rdfood" },
+        ],
+        capacity: async () => ({ cpu: 0, memoryFree: 1, agents: 0 }),
+      },
+    });
+    const remote = {
+      enabled: () => true,
+      list: () => [{ id: "other", name: "Other computer" }],
+      invoke: async (_id, method, args) => {
+        if (method === "orchestrator:capacity") return { ...(await there.orchestrator.capacity()), executionGrants: supported };
+        if (method === "orchestrator:start-here") return there.orchestrator.startHere(args[0]);
+        if (method === "orchestrator:read") return there.orchestrator.snapshot();
+        if (method === "orchestrator:task:undo") return there.orchestrator.undo(args[0]);
+        throw new Error(`Unexpected remote command: ${method}`);
+      },
+    };
+    const here = setup(t, { remote });
+    here.orchestrator.saveSettings({ permissionMode: "full", startDelaySeconds: 0 });
+    const { orchestratorMcpMethods } = require("./mcp.cjs");
+    const mcp = orchestratorMcpMethods({ send: here.orchestrator.send, callerMode: async () => "ask" });
+    const task = await mcp.orchestratorSend({ prompt: "Remove duplicates in happiergym", execution: true }, () => {}, {
+      caller: "/p/happiergym#1",
+      currentScope: () => ({ projectPaths: ["/p/happiergym"], capabilities: ["create"] }),
+    });
+    await until(() => here.store.task(task.id).state === "started");
+    assert.deepEqual(here.store.task(task.id).executionGrant.projectPaths, ["/p/happiergym"]);
+    if (!supported) {
+      assert.equal(there.calls.sent.length, 0);
+      assert.equal(here.calls.sent[0].permissionMode, "ask");
+      continue;
+    }
+    assert.equal(here.calls.sent.length, 0);
+    assert.equal(there.calls.sent[0].permissionMode, "ask");
+    const received = there.store.read().tasks[0];
+    assert.deepEqual(received.executionGrant.projectPaths, ["/other/happiergym"]);
+    await there.orchestrator.reroute(received.id, { projectPath: "/p/rdfood" });
+    await until(() => there.store.task(received.id).state === "failed");
+    assert.equal(there.calls.sent.length, 1);
+    await here.orchestrator.reroute(task.id, { projectPath: "/p/happiergym" });
+    await until(() => here.calls.sent.length === 1);
+    assert.equal(here.calls.sent[0].permissionMode, "ask");
+  }
+});
+
+test("a receiver rejects a remote task outside its carried grant before creating a Chat", async (t) => {
+  const { orchestrator, store, calls } = setup(t);
+  const request = { prompt: "Fix validation", origin: "git@github.com:me/happiergym", execution: true, permissionMode: "ask" };
+  await assert.rejects(orchestrator.startHere({ ...request, executionGrant: { projectPaths: ["/p/rdfood"], permissionMode: "ask" } }), /originating MCP grant/);
+  await assert.rejects(
+    orchestrator.startHere({ ...request, permissionMode: "full", executionGrant: { projectPaths: ["/p/happiergym"], permissionMode: "ask" } }),
+    /originating MCP permission mode/,
+  );
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(calls.emptyChats.length, 0);
+});
+
 test("actionable analysis dispatches a new execution task through MCP even when the router chooses the analysis as a follow-up", async (t) => {
   let route;
   const { orchestrator, store, calls, dir } = setup(t, {
@@ -21,6 +137,7 @@ test("actionable analysis dispatches a new execution task through MCP even when 
   const { z } = require("zod");
   const host = orchestratorMcpMethods({ send: orchestrator.send });
   const tool = orchestratorTools({
+    currentScope: () => ({ projectPaths: ["/p/happiergym"], capabilities: ["create"] }),
     read: () => null,
     act: (name, description, _capability, input, run) => ({ name, description, input, run }),
     host,

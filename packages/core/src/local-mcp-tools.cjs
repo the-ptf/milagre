@@ -118,7 +118,7 @@ function managementToolGroups({ host, operations, grantChatProject = () => {} })
             (args) => host.setProjectAccount(args, assertActive),
           ),
           ...dictationTools(read, act, host),
-          ...orchestratorTools({ read, act, host, assertActive }),
+          ...orchestratorTools({ read, act, host, assertActive, caller, currentScope }),
           ...pullRequestTools({ read, act, host, scope: currentScope, inProjectScope, caller }),
           read(
             "project_list",

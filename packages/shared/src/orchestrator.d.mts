@@ -86,6 +86,7 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
   execution?: boolean;
   analysis?: OrchestratorAnalysis | null;
   id: string;

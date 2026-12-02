@@ -198,6 +198,15 @@ the dispatcher and CLI; desktop and phone receive ordinary task cards and Chat s
 the owner's normal outcome, permission mode, start delay and manual-start setting. The execution flag survives saved
 state and placement on another computer. Merging, deploying and publishing still need approval.
 
+MCP execution handoffs carry a snapshot of the calling connection's Project grant and the caller's live permission
+mode (Ask for outside clients). The registry and host supply it through command context, never tool arguments.
+Angelo caps its configured task mode at that permission ceiling and stores the grant with the task. Local starts,
+reroutes and remote placement reject Projects outside it before creating a Worktree or Chat. A remote receiver must
+advertise `executionGrants`; the sender narrows the grant to the matching Project there, and the receiver enforces it
+again. Older receivers are skipped. Returning a remote task to this computer retains the original local grant.
+Expansion requires the owner to grant Project access or approve a higher caller mode, then dispatch a new task;
+changing Angelo's defaults or picking a different Project does not expand an existing handoff's grant.
+
 These instructions are not a permission sandbox: the analysis keeps the owner's configured permission mode. Replies
 within it keep the analysis and handoff instructions. A reply carrying a new analysis choice starts a new task.
 

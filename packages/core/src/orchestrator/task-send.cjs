@@ -2,6 +2,7 @@ const { parseDirectRun } = require("@milagre/shared/direct-run");
 const { taskPermissionMode } = require("@milagre/shared/orchestrator");
 const { parseAnalysis, resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages, keepMessageImages } = require("./images.cjs");
+const { executionMode } = require("./execution-grant.cjs");
 
 async function runDirectMessage({ direct, prompt, images, options, ports, store, say }) {
   if (direct.context) throw new Error("Include the work after a colon, or send this from the Chat whose work you want to continue.");
@@ -40,12 +41,12 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow }
     if (!words) throw new Error("The Routine has no prompt.");
     if (![routineId, runId, name].every((field) => typeof field === "string" && field)) throw new Error("A Routine Run needs its Routine.");
     const routine = { routineId, runId, name: name.slice(0, 80) };
-    const taskId = addTask(words, taskPermissionMode(settings().permissionMode, permissionMode), [], settings().outcome, words, null, routine);
+    const taskId = addTask(words, taskPermissionMode(settings().permissionMode, permissionMode), [], settings().outcome, words, null, { routine });
     const message = say({ role: "user", text: words, taskId, pending: true, routine: { routineId: routine.routineId, name: routine.name } });
     void learning.after(routeAndStart(taskId, message?.id ?? null), null);
     return store.task(taskId);
   }
-  async function send(prompt, options = {}) {
+  async function send(prompt, options = {}, executionGrant = null) {
     const images = checkedImages(options?.images);
     const execution = options?.execution === true;
     if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
@@ -67,13 +68,12 @@ function createTaskSend({ store, settings, ports, addTask, now, learning, flow }
       return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
     const taskId = addTask(
       requested?.prompt ?? words,
-      taskPermissionMode(settings().permissionMode, options?.permissionMode),
+      executionMode(taskPermissionMode(settings().permissionMode, options?.permissionMode), executionGrant),
       images,
       analysis ? "reply" : settings().outcome,
       words,
       analysis,
-      null,
-      execution,
+      { execution, executionGrant },
     );
     const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
     const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo, call });
