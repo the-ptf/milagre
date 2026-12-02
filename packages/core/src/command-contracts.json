@@ -328,7 +328,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -346,7 +346,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -364,7 +364,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -382,7 +382,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -400,7 +400,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -418,7 +418,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -1312,7 +1312,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -2807,7 +2807,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -2825,7 +2825,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -3899,7 +3899,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -4224,7 +4224,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -4274,7 +4274,7 @@
           "name": "provider",
           "optional": false,
           "schema": {
-            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+            "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
           }
         },
         {
@@ -5608,7 +5608,7 @@
           "type": "string"
         },
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -6226,7 +6226,7 @@
       "type": "object",
       "properties": {
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -6239,7 +6239,7 @@
       "type": "object",
       "properties": {
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -6279,6 +6279,9 @@
             },
             {
               "const": "grok"
+            },
+            {
+              "const": "opencode"
             },
             {
               "const": "pi"
@@ -6387,7 +6390,7 @@
       "type": "object",
       "properties": {
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -8376,6 +8379,17 @@
         "followUps": {
           "enum": ["now", "queue"],
           "description": "A message sent while a turn runs: steer it, or wait for the turn to end."
+        },
+        "compactWindow": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "Tokens at which Claude Code compacts its Chats on this computer; null keeps Claude Code's own default."
         }
       },
       "additionalProperties": false
@@ -8437,6 +8451,9 @@
             },
             {
               "const": "grok"
+            },
+            {
+              "const": "opencode"
             },
             {
               "const": "pi"
@@ -8558,7 +8575,7 @@
       "type": "object",
       "properties": {
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -8682,7 +8699,7 @@
           "type": "string"
         },
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -9002,7 +9019,7 @@
           "type": "string"
         },
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -9083,7 +9100,7 @@
       "type": "object",
       "properties": {
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "accountId": {
           "type": "string"
@@ -9369,7 +9386,7 @@
           "type": "string"
         },
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "chat": {
           "$ref": "#/$defs/T205"
@@ -9856,7 +9873,7 @@
           "description": "What the agent is sent: the body with the attached files listed."
         },
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -10154,7 +10171,7 @@
           "description": "What the agent is sent: the body with the attached files listed."
         },
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"
@@ -10236,7 +10253,7 @@
           "description": "What the agent is sent: the body with the attached files listed."
         },
         "provider": {
-          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "pi"]
+          "enum": ["codex", "claude", "antigravity", "kiro", "grok", "opencode", "pi"]
         },
         "model": {
           "type": "string"

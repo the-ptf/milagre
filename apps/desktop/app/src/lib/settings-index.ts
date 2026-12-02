@@ -1,6 +1,7 @@
 import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update";
 import { IMPORTED_TITLE, SIGN_IN_IMPORT_INTRO, SIGN_IN_IMPORT_ROW, SIGN_INS_TITLE, SIGN_OUT } from "@milagre/shared/browser-sign-ins";
 import { TOOL_CALL_DISPLAYS } from "@milagre/shared/chat-display";
+import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
 import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import {
   LINEAR_ADD_WORKSPACE,
@@ -51,7 +52,7 @@ export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
     "babysit pull requests review ci conflicts main branch sync pull fast-forward storage clean up cleanup disk idle repositories folder import migrate t3 paseo orca",
   "this-mac": "computer resources memory disk drive other computers add computer delegate computer use",
   usage: "token tokens cost spend dollars analytics estimated",
-  accounts: "sign in login claude codex antigravity kiro grok xai pi ollama openrouter local models profile per project link usage limits",
+  accounts: "sign in login claude codex antigravity kiro grok xai opencode zen go pi ollama openrouter local models profile per project link usage limits",
   appearance: "theme dark light mode font size colors look",
   chat: "messages transcript reasoning tool calls follow-up queue steer",
   voice: "dictation speech whisper microphone language transcribe",
@@ -429,6 +430,13 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     group: "Context",
     description: "Compacts at your limit without context controls or notifications.",
     keywords: "compact context summarize",
+  },
+  {
+    page: "models",
+    title: COMPACT_WINDOW_TITLE,
+    group: "Context",
+    description: COMPACT_WINDOW_DESCRIPTION,
+    keywords: "compact context window autocompact 400k 1m tokens claude",
   },
   {
     page: "models",

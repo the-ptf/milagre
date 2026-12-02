@@ -2,6 +2,7 @@ const { isLinkScopeKey, scopeKey } = require("@milagre/shared/chat-scopes");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { z } = require("zod");
+const { PROVIDERS } = require("@milagre/shared/providers");
 const { chatTitle } = require("@milagre/shared/chats");
 const { isNote } = require("@milagre/shared/chat-summary");
 const { providerName } = require("@milagre/shared/providers");
@@ -305,7 +306,7 @@ function linkedToolDefinitions(chatId, { reads, delegations }) {
     },
     {
       name: "delegate",
-      description: `Hand work to another Chat: in a linked Worktree, or in any Worktree of this Chat's own Project (this one included, no Link needed). Inside this Project the Chat becomes a Subchat in the user's sidebar, so delegate there only when the user asks for a Subchat or another Chat; for your own side work (research, parallel tasks, reviews) use your own subagent tool. That Chat's own agent carries it out in the Chat you pick (a Chat ref, or "new"); its Delegation report comes back to this Chat later and reaches you with your next turn, so don't wait for it. Use it instead of chat_start when you want the result back; chat_start sends a message without nesting the Chat or reporting back. delegation_detach undoes the nesting. The message runs in that Chat's own permission mode (a new Chat takes yours); if that is more than yours, the user approves first: the call can wait minutes for that card, so wait for its result, don't end the turn or move on. Set \`negotiation\` when the two sides must agree on something first: each report then starts the other side's next turn, for up to ${NEGOTIATION_ROUNDS} rounds.`,
+      description: `Hand work to another Chat: in a linked Worktree, or in any Worktree of this Chat's own Project (this one included, no Link needed). Inside this Project the Chat becomes a Subchat in the user's sidebar, so delegate there only when the user asks for a Subchat or another Chat; for your own side work (research, parallel tasks, reviews) use your own subagent tool. That Chat's own agent carries it out in the Chat you pick (a Chat ref, or "new"); its Delegation report comes back to this Chat later and reaches you with your next turn, so don't wait for it. Use it instead of chat_start when you want the result back; chat_start sends a message without nesting the Chat or reporting back. delegation_detach undoes the nesting. A new Chat runs on your provider and model unless you set \`provider\` (and optionally \`model\`), which hands the work to another agent, such as OpenCode, and still brings its report back. The message runs in that Chat's own permission mode (a new Chat takes yours); if that is more than yours, the user approves first: the call can wait minutes for that card, so wait for its result, don't end the turn or move on. Set \`negotiation\` when the two sides must agree on something first: each report then starts the other side's next turn, for up to ${NEGOTIATION_ROUNDS} rounds.`,
       input: {
         worktree: z
           .string()
@@ -323,6 +324,11 @@ function linkedToolDefinitions(chatId, { reads, delegations }) {
           .describe(
             'With computer and chat "new": start in a new Worktree of the Project whose path `worktree` gives, made there from its main branch. For this computer, use worktree_create first instead.',
           ),
+        provider: z
+          .enum(PROVIDERS)
+          .optional()
+          .describe('With chat "new": the provider the new Chat runs on, such as opencode or codex. Leave out to use this Chat\'s provider and model.'),
+        model: z.string().optional().describe("With provider: a model id or name from that provider's models. Leave out for its recommended model."),
       },
       readOnly: false,
       run: (args) => delegations.delegate(chatId, args),

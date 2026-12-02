@@ -42,6 +42,10 @@ function pair({ deskData, studioData, mode = "full", studioMode = "full", decisi
         made.push({ projectPath, prompt });
         return { path: "/worktrees/web/health-1", branch: "health-1" };
       },
+      agentModel: async (_projectPath, { provider, model }) => {
+        if (provider !== "opencode" || (model && model !== "opencode:opencode-go/kimi-k3")) throw new Error(`${model ?? provider} isn't offered here.`);
+        return { provider, model: model ?? "opencode:opencode-go/glm-5.3" };
+      },
       status: () => "idle",
       deliver: async (key, item) => {
         delivered.push({ key, item });
@@ -171,6 +175,15 @@ test("a Delegation can start in a new Worktree of a Project on the other compute
   // The same id again makes no second Worktree.
   await fake.studio.receiveHosted({ id: open.id, worktree: "/web", chat: "new", message: "Add the /health endpoint", newWorktree: true });
   assert.equal(fake.made.length, 1);
+});
+
+test("a Delegation to another computer can name the new Chat's provider, and that computer picks or checks the model", async () => {
+  const fake = pair();
+  await send(fake, { provider: "opencode" });
+  assert.deepEqual(fake.delivered[0].item.agent, { provider: "opencode", model: "opencode:opencode-go/glm-5.3" });
+  await assert.rejects(send(fake, { provider: "opencode", model: "gpt-9" }), /studio can't take this Delegation: gpt-9 isn't offered here/);
+  await assert.rejects(send(fake, { chat: "/web#9", provider: "opencode" }), /an existing Chat keeps its own/);
+  assert.equal(fake.delivered.length, 1);
 });
 
 test("a new Worktree needs a new Chat, a Project path, and another computer", async () => {

@@ -14,7 +14,7 @@ Names below are provider-neutral; use the exposed Milagre namespace. Ownership i
 | `advisor_read` | `{advisorId}` | Status, transcript and latest completed output. Read after a completion notice or for requested inspection. |
 | `advisor_stop` | `{advisorId}` | Stops current/queued work for this Chat's advisor. Safe to repeat. |
 
-Title is 1 to 120 characters. Prompt is 1 to 40,000 characters. Provider is `claude` or `codex`. Use models and efforts returned by `advisor_providers`; an unsupported choice fails before launch. Omitted provider selects the opposite of the main Chat's current provider. Omitted model uses the provider's recommended reported model, else its first model. Omitted effort uses its reported default when present. An unavailable provider fails without substitution.
+Title is 1 to 120 characters. Prompt is 1 to 40,000 characters. Provider is `claude`, `codex` or `opencode`. Use models and efforts returned by `advisor_providers`; an unsupported choice fails before launch. Omitted provider selects Codex, or Claude when the main Chat runs on Codex. Omitted model uses the provider's recommended reported model, else its first model. Omitted effort uses its reported default when present. An unavailable provider fails without substitution.
 
 At most two advisors can be active per Chat, including at most one execution advisor. Each advisor accepts at most four waiting follow-ups. Follow-ups are sequential. Completed advisors release their slots. Retry in Subagents restarts failed/interrupted work under the same ID, mode and pinned Account, after validating the current scope and Account. Switching Accounts does not change an existing advisor.
 

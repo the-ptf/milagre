@@ -11,6 +11,7 @@ const { AMBIENT_ENV } = require("./agents/antigravity-install.cjs");
 const { SUBSCRIPTION_MESSAGE, inspectAntigravityAccount, prepareAntigravityProfile, signInAntigravity } = require("./antigravity-account.cjs");
 const { inspectKiroAccount } = require("./kiro-account.cjs");
 const { inspectGrokAccount } = require("./grok-account.cjs");
+const { inspectOpenCodeAccount, openCodeDataDir } = require("./opencode-account.cjs");
 const { piEnvironment, piReady } = require("./agents/pi-profile.cjs");
 const { grokEnvironment, prepareGrokProfile } = require("./agents/grok-profile.cjs");
 const { PI_SIGNED_OUT_MESSAGE } = require("./agents/events.cjs");
@@ -44,7 +45,9 @@ const signingIn = (entry) =>
   entry.url ? { state: "signing-in", message: CODE_SIGN_IN_MESSAGE, signInUrl: entry.url } : { state: "signing-in", message: BROWSER_SIGN_IN_MESSAGE };
 const validCode = (value) => typeof value === "string" && /^[\x21-\x7e]{1,2000}$/.test(value.trim());
 
-const SIGN_IN_ELSEWHERE = { kiro: KIRO_SIGN_IN_MESSAGE, grok: GROK_SIGN_IN_MESSAGE, pi: PI_ACCOUNT_MESSAGE };
+const OPENCODE_SIGN_IN_MESSAGE =
+  "OpenCode uses its own sign-in: run `opencode auth login` in a terminal and sign in to the OpenCode Console for your Go subscription. Zen's free models need none. Refresh after signing in.";
+const SIGN_IN_ELSEWHERE = { kiro: KIRO_SIGN_IN_MESSAGE, grok: GROK_SIGN_IN_MESSAGE, opencode: OPENCODE_SIGN_IN_MESSAGE, pi: PI_ACCOUNT_MESSAGE };
 const DEFAULT_LABELS = { antigravity: "Default account", pi: "This computer" };
 
 // Accounts saved under a provider's earlier id (Ollama's became Pi's) read under the current one.
@@ -100,10 +103,21 @@ async function inspectWithProfile(provider, command, profileEnvironment, inspect
   return inspect(provider, { command, env });
 }
 
+// Where an Account's profile lives. Kiro, Grok and OpenCode have one Account, their CLI's own sign-in.
+function accountDirectory({ provider, id, root, home, env }) {
+  if (provider === "antigravity") return path.join(root, id === "default" ? ANTIGRAVITY_DEFAULT : id);
+  if (provider === "opencode") return openCodeDataDir(env);
+  if (provider === "kiro" || provider === "grok") return path.join(home, `.${provider}`);
+  return id === "default"
+    ? path.resolve(env[provider === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] || path.join(home, `.${provider}`))
+    : path.join(root, id);
+}
+
 async function inspectAccount(provider, { command, env }) {
   if (provider === "antigravity") return inspectAntigravityAccount({ env });
   if (provider === "pi") return (await piReady({ env })) ? { state: "ready", email: "", plan: "" } : { state: "error", message: PI_SIGNED_OUT_MESSAGE };
   if (provider === "grok") return inspectGrokAccount({ env });
+  if (provider === "opencode") return inspectOpenCodeAccount({ env });
   if (provider === "kiro") {
     const identity = await inspectKiroAccount({ command, env });
     return { state: identity.state, email: text(identity.email), plan: text(identity.plan), message: identity.message };
@@ -239,13 +253,7 @@ function createAccounts({
     if (!found) throw new Error("Account not found. Refresh and try again.");
     return found;
   }
-  const directory = (provider, id) => {
-    if (provider === "antigravity") return path.join(root, id === "default" ? ANTIGRAVITY_DEFAULT : id);
-    if (provider === "kiro" || provider === "grok") return path.join(home, provider === "kiro" ? ".kiro" : ".grok");
-    return id === "default"
-      ? path.resolve(env[provider === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR"] || path.join(home, `.${provider}`))
-      : path.join(root, id);
-  };
+  const directory = (provider, id) => accountDirectory({ provider, id, root, home, env });
   let antigravityDefaultReady = false;
   function antigravityDefault() {
     const dir = directory("antigravity", "default");

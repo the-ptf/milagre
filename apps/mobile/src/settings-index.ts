@@ -1,5 +1,6 @@
 import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update";
 import { CHAT_LIST_TITLE } from "@milagre/shared/chat-display";
+import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
 import { CHAT_ROW_FIELDS } from "@milagre/shared/chat-row";
 import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import { LINEAR_HINT, LINEAR_MOVE_TO_STARTED_HINT, LINEAR_MOVE_TO_STARTED_TITLE, LINEAR_TITLE } from "@milagre/shared/linear";
@@ -176,6 +177,13 @@ export const SETTINGS_INDEX: readonly PhoneSettingsEntry[] = [
     group: "Context size",
     description: "Compacts at your limit. No context size, button or notifications.",
     keywords: "compact automatic threshold",
+  },
+  {
+    page: "models",
+    title: COMPACT_WINDOW_TITLE,
+    group: "Context size",
+    description: COMPACT_WINDOW_DESCRIPTION,
+    keywords: "compact context window autocompact 400k 1m tokens claude",
   },
   {
     page: "chat-display",

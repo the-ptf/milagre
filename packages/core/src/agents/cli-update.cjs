@@ -250,6 +250,12 @@ async function runCliUpdate(name, deps = {}) {
       ok: false,
       error: "Grok Build is installed and updated outside Milagre: `curl -fsSL https://x.ai/cli/install.sh | bash` installs it, `grok update` updates it.",
     };
+  if (name === "opencode")
+    return {
+      ok: false,
+      error:
+        "OpenCode is installed and updated outside Milagre: `curl -fsSL https://opencode.ai/v2/install | bash` installs it, `opencode upgrade` updates it.",
+    };
   if (name === "kiro")
     return { ok: false, error: "Kiro CLI is installed and updated outside Milagre: `brew install --cask kiro-cli` installs it, `kiro-cli update` updates it." };
   if (deps.targetVersion) {

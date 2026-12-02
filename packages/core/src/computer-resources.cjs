@@ -51,10 +51,11 @@ const KINDS = [
   ["antigravity", /agy_acp_server|localharness/],
   ["kiro", /(^|\/)kiro-cli-chat(\s|$)/],
   ["grok", /(^|\/)grok(\s+agent\b|\s*$)/],
+  ["opencode", /(^|\/)opencode\s+serve\b/],
   ["pi", /pi-coding-agent\/dist\/|(^|\/)pi --mode rpc/],
 ];
 const SHELL = /^-?(zsh|bash|fish|sh|nu|pwsh|tcsh|ksh)$/;
-const PART_ORDER = ["claude", "codex", "antigravity", "kiro", "grok", "pi", "terminals", "app"];
+const PART_ORDER = ["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi", "terminals", "app"];
 
 function kindOf(args) {
   const agent = KINDS.find(([, pattern]) => pattern.test(args))?.[0];

@@ -55,7 +55,7 @@ export const TASK_PERMISSION_MODES = Object.freeze([
 ]);
 export const MEMORY_GROUPS = Object.freeze(["work", "projects", "tools", "other"]);
 
-const PROVIDER_IDS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "pi"]);
+const PROVIDER_IDS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]);
 const HINTS_MAX = 600;
 const INSTRUCTIONS_MAX = 4000;
 const NOTE_MAX = 300;

@@ -38,8 +38,12 @@ async function fixture(t, provider = "claude") {
     environmentReady: Promise.resolve(),
     titleModels: {},
     agentCli: async () => ({ command: "fixture" }),
-    agentCliStatus: async () => ({ claude: { state: "ready" }, codex: { state: "ready" } }),
-    agentModels: async () => ({ claude: [{ id: "cm", efforts: [] }], codex: [{ id: "xm", efforts: [] }] }),
+    agentCliStatus: async () => ({ claude: { state: "ready" }, codex: { state: "ready" }, opencode: { state: "ready" } }),
+    agentModels: async () => ({
+      claude: [{ id: "cm", efforts: [] }],
+      codex: [{ id: "xm", efforts: [] }],
+      opencode: [{ id: "opencode:opencode-go/glm-5.3", efforts: [], recommended: true }],
+    }),
     createSession(provider, options) {
       const session = {
         provider,
@@ -100,6 +104,21 @@ test("main Chat tools launch the other provider with isolated reads and return l
   assert.equal(advisor.archived, undefined);
   await assert.rejects(f.runtime.invoke("advisor:stop", [`${f.project}#999`, advisor.id]), /Chat|belong/i);
 });
+test("a Claude Chat can ask an OpenCode advisor, which reads only through Milagre and reports back", async (t) => {
+  const f = await fixture(t);
+  const providers = JSON.parse((await runTool(f.tool("advisor_providers"), {})).text);
+  assert.equal(providers.opencode.available, true);
+  const reply = await runTool(f.tool("create_advisor"), { title: "Review", prompt: "Assess", provider: "opencode" });
+  assert.equal(reply.isError, false);
+  await waitUntil(() => f.sessions.length === 2 && f.sessions[1].turns.length === 1);
+  assert.equal(f.sessions[1].provider, "opencode");
+  assert.equal(f.sessions[1].options.analysisOnly, true);
+  assert.equal(f.sessions[1].turns[0].model, "opencode:opencode-go/glm-5.3");
+  f.sessions[1].finish("OpenCode's review");
+  await waitUntil(() => f.sessions[0].turns.length === 2);
+  assert.match(f.sessions[0].turns[1].prompt, /OpenCode's review/);
+});
+
 test("parent Stop cancels owned advisors and late completion cannot resume the parent", async (t) => {
   const f = await fixture(t);
   await runTool(f.tool("create_advisor"), { title: "Review", prompt: "Assess" });

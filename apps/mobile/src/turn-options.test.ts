@@ -8,6 +8,7 @@ const reported: AgentModels = {
   antigravity: null,
   kiro: null,
   grok: null,
+  opencode: null,
   pi: null,
   codex: [
     {

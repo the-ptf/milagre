@@ -1,6 +1,7 @@
 import { ANTIGRAVITY_AGENT_OPTIONS, ANTIGRAVITY_FAMILY_COPY, antigravityFamilies } from "./antigravity-models.mjs";
 import { GROK_AGENT_OPTIONS, grokModels } from "./grok-models.mjs";
 import { KIRO_AGENT_OPTIONS, kiroModels } from "./kiro-models.mjs";
+import { OPENCODE_AGENT_OPTIONS, openCodeModels } from "./opencode-models.mjs";
 
 function antigravityCatalog() {
   return antigravityFamilies(ANTIGRAVITY_AGENT_OPTIONS).map((family) => {
@@ -50,6 +51,14 @@ export const MODEL_CATALOG = [
     name,
     provider: "grok",
     description,
+    ...(recommended ? { recommended } : {}),
+  })),
+  ...openCodeModels(OPENCODE_AGENT_OPTIONS).map(({ id, name, description, recommended, group }) => ({
+    id,
+    name,
+    provider: "opencode",
+    description,
+    group,
     ...(recommended ? { recommended } : {}),
   })),
 ];

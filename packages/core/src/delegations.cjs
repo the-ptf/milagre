@@ -1,12 +1,13 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
-const { isTurnEnd, projectOfKey } = require("@milagre/shared/agent-runs");
+const { isTurnEnd } = require("@milagre/shared/agent-runs");
 const { computerOfKey, qualifyKey, unqualifyKey, LOCAL_COMPUTER } = require("@milagre/shared/chat-scopes");
 const { createActivityTracker, activityBusy } = require("@milagre/shared/chat-activity");
 const { NEGOTIATION_ROUNDS } = require("@milagre/shared/limits");
 const { neutralizeTags, truncateText } = require("@milagre/shared/untrusted-text");
 const { clip } = require("./linked-summary.cjs");
+const { delegationItem, newChatAgent } = require("./delegation-item.cjs");
 const { callerMode, raisesMode } = require("./agents/permissions.cjs");
 const { thisComputer } = require("@milagre/shared/host-computer");
 
@@ -20,21 +21,6 @@ const REMOVED = "it was removed from the Chat's queue before its turn started";
 const ENDINGS = new Set(["done", "cancelled", "failed"]);
 const REMOTE_OFF = "Delegating to another computer is off. Turn it on in Settings > Experimental.";
 const HANDLING = "This turn is handling a Delegation, so it can't make one. Finish the request; your final reply goes back as the Delegation report.";
-
-function delegationPrompt(delegation) {
-  const source = delegation.hosted
-    ? `another Chat, on the computer ${delegation.from_computer} (not the user)`
-    : projectOfKey(delegation.from_chat) !== projectOfKey(delegation.to_chat)
-      ? `another Chat in Project ${delegation.from_label.split(" / ")[0]} (not the user)`
-      : "another Chat (not the user)";
-  return [
-    `Delegation from ${delegation.from_label}, ${source}:`,
-    neutralizeTags(delegation.message),
-    delegation.negotiation_id
-      ? `This is round ${delegation.round} of a Negotiation (up to ${NEGOTIATION_ROUNDS}). Work out your side, then give your position in your final reply: it goes back as the Delegation report and starts their next move. Call conclude_negotiation(summary) once you both agree.`
-      : "Carry it out in this Worktree. Your final reply goes back to that Chat as the Delegation report, so end with what you did.",
-  ].join("\n\n");
-}
 
 function reportPrompt(delegation, reply) {
   return [
@@ -158,10 +144,11 @@ class Delegations {
     return this.store.idle?.() ?? Promise.resolve();
   }
 
-  async delegate(fromChat, { worktree, chat, message, negotiation = false, computer, newWorktree = false }) {
+  async delegate(fromChat, { worktree, chat, message, negotiation = false, computer, newWorktree = false, provider, model }) {
     await this.ready;
     const named = [worktree, chat].map(computerOfKey).find((id) => id !== LOCAL_COMPUTER);
-    if (computer || named) return this.delegateRemote(fromChat, { computer: computer || named, worktree, chat, message, negotiation, newWorktree });
+    if (computer || named)
+      return this.delegateRemote(fromChat, { computer: computer || named, worktree, chat, message, negotiation, newWorktree, provider, model });
     if (newWorktree) throw new Error("newWorktree is for another computer. On this one, make the Worktree with worktree_create, then delegate to it.");
     const current = this.data.negotiations.find((item) => item.status === "running" && item.chats.includes(fromChat) && item.chats.includes(chat));
     if (current) return this.nextRound(fromChat, current, message);
@@ -181,6 +168,7 @@ class Delegations {
       throw new Error(
         "That Worktree isn't linked to this Chat. Use linked_overview to see the ones that are, link it with worktree_link, or grant this Chat access to its Project first.",
       );
+    const agent = await newChatAgent({ chat, provider, model }, (request) => this.ports.agentModel(target.projectPath, request));
     const toLabel = chat === "new" ? `${target.projectName} / ${target.branch} / a new Chat` : await this.chatLabel(chat, worktree);
     const from = await this.ports.chat(fromChat);
     const linkIds = target.link_id ? [target.link_id, ...(target.link_ids ?? []).filter((id) => id !== target.link_id)] : [];
@@ -215,9 +203,10 @@ class Delegations {
       to_label: toLabel,
       to_worktree: worktree,
       message,
+      ...(agent ? { agent } : {}),
       ...(record ? { negotiation_id: record.id, round: 1 } : {}),
     });
-    await this.enqueue(toChat, this.delegationItem(delegation));
+    await this.enqueue(toChat, delegationItem(delegation));
     return record
       ? `Negotiation opened with ${toLabel} (up to ${NEGOTIATION_ROUNDS} rounds). Their Delegation report starts your next move; end your turn now.`
       : `Delegation sent to ${toLabel} (Chat ${toChat}). Its agent carries it out; the Delegation report appears in this Chat when it finishes, so don't wait for it.`;
@@ -231,7 +220,7 @@ class Delegations {
     return info.label;
   }
 
-  async delegateRemote(fromChat, { computer, worktree, chat, message, negotiation, newWorktree = false }) {
+  async delegateRemote(fromChat, { computer, worktree, chat, message, negotiation, newWorktree = false, provider, model }) {
     const remote = this.ports.remote;
     if (!remote?.enabled()) throw new Error(REMOTE_OFF);
     if (negotiation) throw new Error("Negotiations stay on one computer. Send a Delegation instead.");
@@ -250,7 +239,13 @@ class Delegations {
       if (owner !== LOCAL_COMPUTER && owner !== target.id) throw new Error(`That ref belongs to another computer than ${target.name}.`);
       return unqualifyKey(value);
     };
-    const place = { worktree: bare(worktree), chat: chat === "new" ? "new" : bare(chat), ...(newWorktree ? { newWorktree: true } : {}) };
+    const agent = await newChatAgent({ chat, provider, model }, async (request) => request);
+    const place = {
+      worktree: bare(worktree),
+      chat: chat === "new" ? "new" : bare(chat),
+      ...(newWorktree ? { newWorktree: true } : {}),
+      ...(agent ? { agent } : {}),
+    };
     const mode = callerMode(this.ports.permissionMode(fromChat));
     const from = await this.ports.chat(fromChat);
     let prepared;
@@ -377,29 +372,31 @@ class Delegations {
     for (const result of results) if (result.status === "rejected") console.warn("Milagre couldn't post a Delegation notice:", result.reason?.message);
   }
 
-  async prepareHosted({ worktree, chat, mode, newWorktree = false } = {}) {
+  async prepareHosted({ worktree, chat, mode, newWorktree = false, agent } = {}) {
     await this.ready;
     if (typeof worktree !== "string" || typeof chat !== "string") throw new Error("Name a Worktree and a Chat.");
     if (newWorktree) {
       if (chat !== "new") throw new Error('A new Worktree starts with a new Chat: set chat to "new".');
       const project = await this.ports.hostProject?.(worktree);
       if (!project) throw new Error("That path isn't a Project on this computer.");
-      return { label: `${project.projectName} / a new Worktree / a new Chat`, raisedMode: null, target: { ...project, newWorktree: true } };
+      const resolved = await newChatAgent({ chat, ...agent }, (request) => this.ports.agentModel(project.projectPath, request));
+      return { label: `${project.projectName} / a new Worktree / a new Chat`, raisedMode: null, target: { ...project, newWorktree: true }, agent: resolved };
     }
     const target = await this.ports.hostTarget?.(worktree);
     if (!target) throw new Error("That Worktree isn't an active Worktree of a Project on this computer.");
-    if (chat === "new") return { label: `${target.projectName} / ${target.branch} / a new Chat`, raisedMode: null, target };
+    const resolved = await newChatAgent({ chat, ...agent }, (request) => this.ports.agentModel(target.projectPath, request));
+    if (chat === "new") return { label: `${target.projectName} / ${target.branch} / a new Chat`, raisedMode: null, target, agent: resolved };
     const label = await this.chatLabel(chat, worktree);
     const own = this.ports.deliveryMode(chat, null);
     return { label, raisedMode: raisesMode(own, mode) ? own : null, target };
   }
 
-  async receiveHosted({ id, worktree, chat, message, mode, from, newWorktree = false } = {}) {
+  async receiveHosted({ id, worktree, chat, message, mode, from, newWorktree = false, agent: wanted } = {}) {
     await this.ready;
     if (typeof id !== "string" || !id || typeof message !== "string" || !message.trim()) throw new Error("A Delegation needs an id and a message.");
     const existing = this.data.delegations.find((item) => item.hosted && item.remote_id === id);
     if (existing) return { chat: existing.to_chat, label: existing.to_label, worktree: existing.to_worktree };
-    let { label, target } = await this.prepareHosted({ worktree, chat, mode, newWorktree });
+    let { label, target, agent } = await this.prepareHosted({ worktree, chat, mode, newWorktree, agent: wanted });
     if (target.newWorktree) {
       const made = await this.ports.newWorktree(target.projectPath, message);
       worktree = made.path;
@@ -419,9 +416,10 @@ class Delegations {
       to_label: label,
       to_worktree: worktree,
       message,
+      ...(agent ? { agent } : {}),
       mode: callerMode(mode),
     });
-    await this.enqueue(toChat, this.delegationItem(delegation));
+    await this.enqueue(toChat, delegationItem(delegation));
     return { chat: toChat, label, worktree };
   }
 
@@ -479,7 +477,7 @@ class Delegations {
       negotiation_id: negotiation.id,
       round: negotiation.round + 1,
     });
-    await this.enqueue(other, this.delegationItem(delegation));
+    await this.enqueue(other, delegationItem(delegation));
     return `Round ${delegation.round} sent to ${delegation.to_label}. Their report starts your next move; end your turn now.`;
   }
 
@@ -553,24 +551,6 @@ class Delegations {
     const delegation = { id: this.id(), ...fields, status: "queued", created_at: this.now().toISOString() };
     this.data.delegations.push(delegation);
     return delegation;
-  }
-
-  delegationItem(delegation) {
-    return {
-      kind: "delegation",
-      delegationId: delegation.id,
-      negotiationId: delegation.negotiation_id,
-      ...(delegation.hosted ? { mode: delegation.mode } : {}),
-      body: delegation.message,
-      prompt: delegationPrompt(delegation),
-      context: {
-        kind: "delegation",
-        delegationId: delegation.id,
-        from: delegation.from_chat,
-        fromLabel: delegation.from_label,
-        ...(delegation.negotiation_id ? { negotiation: { id: delegation.negotiation_id, round: delegation.round } } : {}),
-      },
-    };
   }
 
   queue(chatKey) {
@@ -655,7 +635,7 @@ class Delegations {
       const delegation = this.data.delegations.find(
         (entry) => entry.id === context.delegationId && entry.waiting && entry.status === "running" && entry.to_chat === chatKey,
       );
-      return delegation ? this.delegationItem(delegation) : null;
+      return delegation ? delegationItem(delegation) : null;
     }
     if (context?.kind === "delegation-report" && context.negotiation) {
       const negotiation = this.data.negotiations.find(

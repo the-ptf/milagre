@@ -1180,10 +1180,8 @@ function createRuntime(options) {
     },
     project: linkedState,
     messages: linkedMessages,
-    bodies: async (projectPath, chatIds) => {
-      await linkedState(projectPath);
-      return scopeStates.searchableMessages(projectPath, chatIds);
-    },
+    bodies: (projectPath, chatIds) => linkedState(projectPath).then(() => scopeStates.searchableMessages(projectPath, chatIds)),
+    models: (scope) => handlers.get("agent:models")(null, scope),
     chats,
     agents,
     emit,

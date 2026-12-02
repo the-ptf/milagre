@@ -130,7 +130,7 @@ const AUTH_RETRY_MESSAGE = "Claude Code couldn't authenticate this turn, but it 
 const RESUME_FAILED_MESSAGE =
   "Couldn't resume this chat's earlier agent session; it may have been deleted. Send your message again to continue in a fresh session.";
 
-// Claude, Codex, Kiro and Grok are fixed in a terminal. Antigravity is installed and signed in by Milagre itself, so its
+// Claude, Codex, Kiro, Grok and OpenCode are fixed in a terminal. Antigravity is installed and signed in by Milagre itself, so its
 // instructions point at Settings, not at a shell command. Kiro's installer outside macOS is on kiro.dev.
 const INSTALL_COMMANDS =
   process.platform === "win32"
@@ -138,16 +138,25 @@ const INSTALL_COMMANDS =
         claude: "irm https://claude.ai/install.ps1 | iex",
         codex: "irm https://chatgpt.com/codex/install.ps1 | iex",
         grok: "irm https://x.ai/cli/install.ps1 | iex",
+        opencode: "npm install -g @opencode/cli",
       }
     : {
         claude: "curl -fsSL https://claude.ai/install.sh | bash",
         codex: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
         grok: "curl -fsSL https://x.ai/cli/install.sh | bash",
+        opencode: "curl -fsSL https://opencode.ai/v2/install | bash",
       };
 if (process.platform === "darwin") INSTALL_COMMANDS.kiro = "brew install --cask kiro-cli";
 INSTALL_COMMANDS.pi = "npm install -g @earendil-works/pi-coding-agent";
-const UPDATE_COMMANDS = { claude: "claude update", codex: "codex update", kiro: "kiro-cli update", grok: "grok update", pi: "pi update self" };
-const LOGIN_COMMANDS = { claude: "claude auth login", codex: "codex login", kiro: "kiro-cli login", grok: "grok login" };
+const UPDATE_COMMANDS = {
+  claude: "claude update",
+  codex: "codex update",
+  kiro: "kiro-cli update",
+  grok: "grok update",
+  opencode: "opencode upgrade",
+  pi: "pi update self",
+};
+const LOGIN_COMMANDS = { claude: "claude auth login", codex: "codex login", kiro: "kiro-cli login", grok: "grok login", opencode: "opencode auth login" };
 const SETTINGS_ACCOUNTS = "Milagre Settings \u2192 Accounts";
 const OLLAMA_DOWN_MESSAGE = "Ollama isn't running on this computer. Open the Ollama app or run `ollama serve`, then send your message again.";
 const PI_SIGNED_OUT_MESSAGE =
@@ -439,7 +448,8 @@ function mapClaudeMessage(message, state) {
 
 function claudeContextUsage(state, used) {
   state.contextUsed = used;
-  return state.contextWindow ? [{ type: "context-usage", used, size: state.contextWindow }] : [];
+  const size = Math.min(...[state.contextWindow, state.compactWindow].filter((tokens) => tokens > 0));
+  return Number.isFinite(size) ? [{ type: "context-usage", used, size }] : [];
 }
 
 function claudeReadImages(call, result) {

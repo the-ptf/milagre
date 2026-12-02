@@ -231,16 +231,29 @@ class ClaudeSession {
     }
   }
 
-  async beginTurn({ prompt, images = [], model, permissionMode, effort, ultracode = false, fastMode = false, replies, canStart, rewind }) {
+  async beginTurn({
+    prompt,
+    images = [],
+    model,
+    permissionMode,
+    effort,
+    ultracode = false,
+    fastMode = false,
+    compactWindow = null,
+    replies,
+    canStart,
+    rewind,
+  }) {
     const turnId = randomUUID();
     Object.assign(this.state, { turnId, hasText: false, suggestionTurnId: null, localCommandError: null });
     this.permissions.setMode(permissionMode);
     try {
-      if (!this.query) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind);
+      if (!this.query) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind, compactWindow);
       if (!this.closed) {
         if (model !== this.model) {
           await this.query.setModel(model);
           this.model = model;
+          void this.readCompactWindow(this.query);
         }
         // The user may have switched modes while Claude Code was starting.
         const mode = this.nativeMode(this.permissions.mode);
@@ -334,7 +347,7 @@ class ClaudeSession {
     this.emit({ type: "turn-started", turnId, ...(this.lastTurnId ? { continues: this.lastTurnId } : {}) });
   }
 
-  async start(model, mode, effort, ultracode = false, fastMode = false, rewind = null) {
+  async start(model, mode, effort, ultracode = false, fastMode = false, rewind = null, compactWindow = null) {
     const at = await this.rewindPoint(rewind);
     const sdk = await this.loadSdk();
     if (this.closed) return;
@@ -386,7 +399,7 @@ class ClaudeSession {
         model,
         permissionMode: mode,
         ...(effort ? { effort } : {}),
-        settings: { fastMode, ...(ultracode ? { ultracode: true } : {}) },
+        settings: { fastMode, ...(ultracode ? { ultracode: true } : {}), ...(compactWindow ? { autoCompactWindow: compactWindow } : {}) },
         allowDangerouslySkipPermissions: true,
         includePartialMessages: true,
         forwardSubagentText: true,
@@ -420,9 +433,24 @@ class ClaudeSession {
       },
     });
     this.forkSession = false;
+    this.state.compactWindow = compactWindow ?? undefined;
     void this.readMessages(this.query);
+    void this.readCompactWindow(this.query);
     for (const name of this.mcpOff) await this.query.toggleMcpServer?.(name, false)?.catch(() => {});
     await this.query.setMaxThinkingTokens?.(null, "summarized").catch(() => {});
+  }
+
+  // Claude Code resolves the window it compacts at once, when it starts: Milagre's setting, the user's own
+  // /autocompact, or a default it may lower below the model's context window. The context meter measures against it.
+  readCompactWindow(query) {
+    return Promise.resolve()
+      .then(() => query.getContextUsage({ detail: "summary" }))
+      .then(
+        (usage) => {
+          if (query === this.query && usage?.rawMaxTokens > 0) this.state.compactWindow = usage.rawMaxTokens;
+        },
+        () => {},
+      );
   }
 
   resumeOptions(at, rewind) {

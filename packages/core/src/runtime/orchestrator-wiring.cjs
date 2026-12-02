@@ -75,6 +75,16 @@ function routerModels({ agentCli, clientVersion }) {
 }
 
 /** An undefined field is removed: a state patch can't carry undefined, so the Chat's viewers would keep the old value. */
+function signedInAccountUsage(snapshot) {
+  return (snapshot?.providers ?? [])
+    .filter((entry) => entry.account?.state === "ready")
+    .map((entry) => ({
+      provider: entry.provider,
+      accountId: entry.account.id,
+      usedPercent: Math.max(0, ...(entry.windows ?? []).map((window) => Number(window.usedPercent) || 0)),
+    }));
+}
+
 function withTaskChat(state, sessionId, orchestrator) {
   const session = state.sessions[sessionId];
   if (!session) return state;
@@ -152,14 +162,7 @@ function registerOrchestrator(
       pullRequests: async (urls) => (await pullRequests?.byUrls(urls)) ?? [],
       projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
       selectedAccount: (provider, projectPath) => accounts.selected(provider, projectPath) ?? null,
-      accountUsage: async () => {
-        const snapshot = await commands.get("usage:accounts:cached")({});
-        return (snapshot?.providers ?? []).map((entry) => ({
-          provider: entry.provider,
-          accountId: entry.account?.id,
-          usedPercent: Math.max(0, ...(entry.windows ?? []).map((window) => Number(window.usedPercent) || 0)),
-        }));
-      },
+      accountUsage: async () => signedInAccountUsage(await commands.get("usage:accounts:cached")({})),
       createWorktree: async (projectPath, title) =>
         (await commands.get("worktree:create")({}, { projectPath, baseBranch: await defaultProjectBase(projectPath), prompt: title })).worktreeId,
       projectWorktree: async (projectPath) => Object.values((await states.get(projectPath)).worktrees).find((worktree) => worktree.path === projectPath)?.id,
@@ -316,4 +319,4 @@ function registerOrchestrator(
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };
 }
 
-module.exports = { registerOrchestrator, withTaskChat };
+module.exports = { registerOrchestrator, signedInAccountUsage, withTaskChat };

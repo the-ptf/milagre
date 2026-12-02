@@ -1,8 +1,8 @@
-const PROVIDERS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "pi"]);
+const PROVIDERS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]);
 
 function checkedAnalysis(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || !PROVIDERS.has(value.provider))
-    throw new Error("Choose an analysis provider: Claude, Codex, Antigravity, Kiro, Grok or Pi.");
+    throw new Error("Choose an analysis provider: Claude, Codex, Antigravity, Kiro, Grok, OpenCode or Pi.");
   if (value.model !== undefined && (typeof value.model !== "string" || !value.model.trim() || value.model.length > 120))
     throw new Error("Choose a model for this analysis.");
   return { provider: value.provider, ...(value.model ? { model: value.model.trim() } : {}) };
@@ -11,9 +11,9 @@ function checkedAnalysis(value) {
 function parseAnalysis(text, selection) {
   const command = text.match(/^\/analy[sz]e\s+([^:]+):\s*([\s\S]+)$/i);
   const speech = text.replace(/^(?:(?:can|could|would) you\s+)?(?:please\s+)?/i, "").replace(/[, ]+please[.!?]*$/i, "");
-  const spoken = speech.match(/^analy[sz]e with\s+((?:claude|codex|antigravity|kiro|grok|pi)\b[^:,]*)[:,]\s*([\s\S]+)$/i);
-  const suffix = speech.match(/^analy[sz]e\s+([\s\S]+?)\s+(?:with|using)\s+((?:claude|codex|antigravity|kiro|grok|pi)\s+[^\n]+?)[.!?]?$/i);
-  const use = speech.match(/^use\s+((?:claude|codex|antigravity|kiro|grok|pi)\b.*?)\s+to analy[sz]e\s+([\s\S]+)$/i);
+  const spoken = speech.match(/^analy[sz]e with\s+((?:claude|codex|antigravity|kiro|grok|opencode|pi)\b[^:,]*)[:,]\s*([\s\S]+)$/i);
+  const suffix = speech.match(/^analy[sz]e\s+([\s\S]+?)\s+(?:with|using)\s+((?:claude|codex|antigravity|kiro|grok|opencode|pi)\s+[^\n]+?)[.!?]?$/i);
+  const use = speech.match(/^use\s+((?:claude|codex|antigravity|kiro|grok|opencode|pi)\b.*?)\s+to analy[sz]e\s+([\s\S]+)$/i);
   const match = command ?? spoken ?? use;
   const choice = match?.[1] ?? suffix?.[2];
   if (/^\/analy[sz]e\b/i.test(text) && !command)
