@@ -12,7 +12,8 @@ import {
   useDictationModel,
 } from "./chat-display-setting";
 import { ChoiceCards, DictationPreview } from "./chat-display-choices";
-import { ListRow, Toggle, showActions, useStyles } from "./ui";
+import { ListRow, PullDown, Toggle, useStyles } from "./ui";
+import { Findable } from "./settings-find";
 import { radius, space } from "./design-tokens";
 
 export function VoiceSection() {
@@ -24,6 +25,7 @@ export function VoiceSection() {
   const [symbols, setSymbols] = useDictationSymbols();
   const [fixUp, setFixUp] = useDictationFixUp();
   const [fixModel, setFixModel] = useDictationFixModel();
+  const fixModelLabel = DICTATION_FIX_MODELS.find((model) => model.value === fixModel)?.label ?? fixModel;
   return (
     <View style={{ gap: space.md }}>
       <View style={styles.card}>
@@ -73,14 +75,22 @@ export function VoiceSection() {
         <Toggle title="Fix names with AI" selected={fixUp} onPress={() => setFixUp(!fixUp)} />
       </View>
       {fixUp && (
-        <View style={[styles.card, { paddingVertical: 0, borderRadius: radius.card }]}>
-          <ListRow
-            inlineSubtitle
-            title="Fix-up model"
-            subtitle={DICTATION_FIX_MODELS.find((model) => model.value === fixModel)?.label}
-            onPress={() => pickFixModel(fixModel, setFixModel)}
-          />
-        </View>
+        <Findable title="Fix-up model">
+          <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
+            <Text style={[styles.text, { flex: 1 }]}>Fix-up model</Text>
+            <PullDown
+              label="Fix-up model"
+              title="Fix-up model"
+              sections={[{ items: DICTATION_FIX_MODELS.map((model) => ({ id: model.value, title: model.label, checked: model.value === fixModel })) }]}
+              nativeTrigger={{ title: fixModelLabel, systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 180 }}
+              onSelect={(value) => {
+                if (DICTATION_FIX_MODELS.some((model) => model.value === value)) setFixModel(value as DictationFixModel);
+              }}
+            >
+              <Text style={styles.text}>{fixModelLabel}</Text>
+            </PullDown>
+          </View>
+        </Findable>
       )}
       <Text style={[styles.caption, { paddingHorizontal: space.xs }]}>
         After you stop, your computer corrects misheard file, code and provider names using the Chat. The words show at once and update a few seconds later,
@@ -88,12 +98,4 @@ export function VoiceSection() {
       </Text>
     </View>
   );
-}
-
-function pickFixModel(current: DictationFixModel, onPick: (model: DictationFixModel) => void) {
-  showActions({
-    title: "Fix-up model",
-    actions: DICTATION_FIX_MODELS.map((model) => ({ id: model.value, title: model.value === current ? `${model.label} ✓` : model.label })),
-    onSelect: (value) => onPick(value as DictationFixModel),
-  });
 }
