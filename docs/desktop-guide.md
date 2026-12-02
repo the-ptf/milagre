@@ -90,7 +90,7 @@ The approval boundary is enforced by the shared core runtime in the local daemon
 
 ## Advisors and committee
 
-Use `/milagre-advisor` to ask the other provider for a second opinion. `/milagre-committee` launches one Claude and one Codex analysis, compares their evidence and can send one comparison follow-up per member. `/milagre` explains the tool contract, and `/milagre-help` answers product questions from references shipped with the app. These bundled skills also appear on paired phones; workspace and user skills retain precedence.
+Use `/milagre-advisor` to ask another provider (Claude, Codex or OpenCode) for a second opinion. `/milagre-committee` launches one Claude and one Codex analysis, compares their evidence and can send one comparison follow-up per member. `/milagre` explains the tool contract, and `/milagre-help` answers product questions from references shipped with the app. These bundled skills also appear on paired phones; workspace and user skills retain precedence.
 
 Advisors use the owning Project or Named Link's Account and reported models. They can read its owned Worktrees, supplied skill references and read-only canvas context. They cannot edit, run shell commands, delegate or launch agents, including with parent Full permissions. At most two advisors run per Chat; each accepts four queued follow-ups.
 

@@ -37,8 +37,12 @@ const ALLOWED = ["read", "grep", "glob", "list", "lsp", "codesearch", "question"
 
 const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
 
-/** The session's permission rules: ask for every tool but the read-only ones, and only this Chat's own Milagre server. */
-function sessionRules(milagre) {
+/**
+ * The session's permission rules: ask for every tool but the read-only ones, and only this Chat's own Milagre server. A
+ * read-only session (an advisor, a side question) gets nothing but its read-only Milagre tools, as Claude's does.
+ */
+function sessionRules(milagre, analysisOnly = false) {
+  if (analysisOnly) return [{ action: "*", resource: "*", effect: "deny" }, ...(milagre ? [{ action: `${milagre}_*`, resource: "*", effect: "allow" }] : [])];
   return [
     { action: "*", resource: "*", effect: "ask" },
     ...ALLOWED.map((action) => ({ action, resource: "*", effect: "allow" })),
@@ -107,6 +111,7 @@ class OpenCodeSession {
     sharedLink = false,
     analysisOnly = false,
     sideChat = false,
+    executionAdvisor = false,
     linked = null,
     mcpExtras = null,
     interruptGraceMs = 3000,
@@ -125,6 +130,7 @@ class OpenCodeSession {
       sharedLink,
       analysisOnly,
       sideChat,
+      executionAdvisor,
       linked,
       mcpExtras,
       interruptGraceMs,
@@ -289,7 +295,7 @@ class OpenCodeSession {
         ...(model ? { model } : {}),
         location: { directory },
         metadata: { client: "milagre" },
-        permissions: sessionRules(this.milagre),
+        permissions: sessionRules(this.milagre, this.analysisOnly),
       });
       const id = created?.data?.id;
       if (typeof id !== "string") throw new Error("OpenCode didn't start a session.");
@@ -313,7 +319,7 @@ class OpenCodeSession {
       if (error.status === 404) throw Object.assign(new Error(RESUME_FAILED_MESSAGE), { resumeFailed: true });
       throw error;
     }
-    await this.call("PATCH", `/api/session/${sessionId}`, { permissions: sessionRules(this.milagre) });
+    await this.call("PATCH", `/api/session/${sessionId}`, { permissions: sessionRules(this.milagre, this.analysisOnly) });
     const current = existing?.data?.model;
     this.model = current
       ? { providerID: current.providerID, id: current.id, ...(current.variant && current.variant !== "default" ? { variant: current.variant } : {}) }
@@ -324,7 +330,8 @@ class OpenCodeSession {
   // This Chat's Milagre server and the Project's own MCP servers, for the session's directory. OpenCode keeps them per
   // directory and every session there sees them, so Milagre's is named for this Chat and the session rules hide others'.
   async registerMcp(directory) {
-    const url = this.linked && !this.analysisOnly ? await this.linked.url().catch(() => null) : null;
+    if (this.analysisOnly && this.linked?.tools?.some((tool) => tool.readOnly !== true)) throw new Error("Advisors accept only read-only host tools.");
+    const url = this.linked ? await this.linked.url().catch(() => null) : null;
     const extras = this.mcpExtras && !this.analysisOnly ? await readMcpExtras(this) : null;
     const servers = {};
     if (url) {
@@ -539,7 +546,7 @@ class OpenCodeSession {
     if (!this.turnActive || this.cancelRequested || this.closed) return cancel(STOPPED);
     const fields = Array.isArray(form.fields) ? form.fields : [];
     const supported = fields.every((field) => (field?.type === "string" || field?.type === "multiselect") && !field.hidden && !field.when);
-    if (!fields.length || !supported || this.escalation || this.analysisOnly) return cancel(UNSHOWN);
+    if (!fields.length || !supported || this.escalation || this.analysisOnly || this.executionAdvisor) return cancel(UNSHOWN);
     const requestId = `${this.processCount}:${form.id}`;
     const questions = fields.map((field) => {
       const options = (field.options ?? []).flatMap((option) =>

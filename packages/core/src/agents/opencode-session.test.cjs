@@ -265,3 +265,22 @@ test("a model OpenCode doesn't list fails the turn before anything is sent", asy
   assert.match(events.at(-1).message, /doesn't offer opencode-go\/retired/);
   assert.equal(server.sent("POST", "/api/session/ses_new/prompt").length, 0);
 });
+
+test("an advisor's OpenCode session may use only its read-only Milagre tools, and one handed a writing tool never starts", async (t) => {
+  const linked = (tools) => ({ tools, url: async () => "http://127.0.0.1:9/mcp", toolsAvailable() {} });
+  const { session, server, events } = openCode(t, { analysisOnly: true, linked: linked([{ name: "read_file", readOnly: true }]) });
+  await session.startTurn({ prompt: "review this", permissionMode: "ask" });
+  await started(server, events);
+  const registered = server.calls.find((call) => call.method === "PUT" && call.route.startsWith("/api/experimental/mcp/milagre-"));
+  const name = decodeURIComponent(registered.route.split("/").at(-1));
+  assert.deepEqual(server.sent("POST", "/api/session")[0].body.permissions, [
+    { action: "*", resource: "*", effect: "deny" },
+    { action: `${name}_*`, resource: "*", effect: "allow" },
+  ]);
+
+  const writer = openCode(t, { analysisOnly: true, linked: linked([{ name: "delegate", readOnly: false }]) });
+  await writer.session.startTurn({ prompt: "review this", permissionMode: "ask" });
+  await waitUntil(() => ended(writer.events));
+  assert.match(writer.events.at(-1).message, /only read-only host tools/);
+  assert.equal(writer.server.sent("POST", "/api/session").length, 0);
+});

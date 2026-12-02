@@ -9,6 +9,7 @@ When a Chat in X wants changes in a linked Worktree Y, it sends a Delegation tha
 - Changes in Y are asynchronous. X learns the outcome from a Delegation report, or from a Negotiation when both sides must agree.
 - Reads of the other side go through Milagre's read-only query tools, not the agent's own file permissions, which Codex's sandbox limits.
 - A Delegation inside one Project makes the target a Subchat of the sender.
+- A Delegation to a new Chat may name its provider and model (`delegate` `provider`, `model`), so a Claude Chat can hand work to OpenCode and still get the report back. The receiving computer checks the choice against its own models and picks the recommended one when no model is named; an existing Chat keeps its own provider. A host that predates the field refuses the Delegation instead of starting the wrong agent.
 
 Rejected: giving X's agent write access to Y (two agents in one Worktree, and Y's Chats keep no record of the change); allowing both case by case (every request reopens "who edits?").
 

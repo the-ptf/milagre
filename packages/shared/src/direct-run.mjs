@@ -62,7 +62,8 @@ export function resolveDirectModel(request, catalog) {
   const models = catalog?.[provider];
   if (!models?.length) throw new Error(`No models are available for ${provider}. Check its installation and sign-in in Settings.`);
   const wanted = request.model?.toLowerCase();
-  const matches = wanted ? models.filter((entry) => entry.id.toLowerCase() === wanted || entry.name?.toLowerCase() === wanted) : [];
+  const names = wanted ? [wanted, `${provider}:${wanted}`] : [];
+  const matches = models.filter((entry) => names.includes(entry.id.toLowerCase()) || entry.name?.toLowerCase() === wanted);
   const model = wanted ? (matches.length === 1 ? matches[0] : null) : (models.find((entry) => entry.recommended) ?? models[0]);
   if (!model) throw new Error(`Model "${request.model}" is not available on ${provider}. Use an id or full name from agent:models.`);
   if (request.effort !== undefined && !model.efforts?.includes(request.effort))
