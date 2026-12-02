@@ -106,7 +106,7 @@ function DockChips(props: DockChipsProps) {
       {saved && <PortsChip key={`ports-${chatId}`} chatId={chatId} ports={props.ports} />}
       <PlanPill panel={props.planPanel} />
       {saved && <SimulatorChip key={chatId} chatId={chatId} />}
-      {props.agents.length > 0 && <SubagentChip agents={props.agents} onPress={props.onAgents} />}
+      {props.agents.length > 0 && <SubagentChip agents={props.agents} provider={chat?.provider} onPress={props.onAgents} />}
     </ScrollView>
   );
 }

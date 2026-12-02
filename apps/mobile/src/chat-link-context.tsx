@@ -1,6 +1,8 @@
 import { createContext, useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import { ReachableHostContext, type ReachableHost } from "./reachable-host";
 import { MessageAskContext, type QuoteFrom } from "./message-actions";
+import { ChatStepSubagents } from "./subagent-step-row";
+import type { AgentSession } from "@milagre/shared/model";
 
 export { chatLinks } from "./reply-links";
 
@@ -21,9 +23,9 @@ const NO_STEPS: readonly StepFiles[] = [];
 export const ChatFilesContext = createContext<{ readonly current: readonly StepFiles[] }>({ current: NO_STEPS });
 
 /**
- * The containing Chat supplies its computer's reachable address, its internal link destinations, Quote for selected text
- * and the steps whose files its replies may name relative to a subfolder. `links` and `ask` reach the contexts through
- * wrappers made once, which call the latest functions: a Chat that hands over a new function on each render must not
+ * The containing Chat supplies its computer's reachable address, its internal link destinations, Quote for selected text,
+ * the steps whose files its replies may name relative to a subfolder, and the subagents its tool calls started. `links`
+ * and `ask` reach the contexts through wrappers made once, which call the latest functions: a Chat that hands over a new function on each render must not
  * re-render every reply's markdown (a streamed batch renders the Chat).
  */
 export function ChatLinkProvider({
@@ -32,6 +34,7 @@ export function ChatLinkProvider({
   ask,
   steps,
   liveSteps,
+  chat,
   children,
 }: {
   reachable: ReachableHost;
@@ -40,6 +43,7 @@ export function ChatLinkProvider({
   steps?: readonly StepFiles[];
   /** The streaming turn's steps, after `steps`: kept by the live reply itself, so its batches never render the Chat. */
   liveSteps?: { readonly current: readonly StepFiles[] | undefined };
+  chat?: Pick<AgentSession, "id" | "subagents" | "provider"> | null;
   children: ReactNode;
 }) {
   const latest = useRef(steps ?? NO_STEPS);
@@ -74,7 +78,11 @@ export function ChatLinkProvider({
       <ChatLinkActionsContext value={stableActions}>
         <ReachableHostContext value={reachable}>
           <MessageAskContext value={stableAsk}>
-            <ChatFilesContext value={files}>{children}</ChatFilesContext>
+            <ChatFilesContext value={files}>
+              <ChatStepSubagents id={chat?.id} agents={chat?.subagents} provider={chat?.provider}>
+                {children}
+              </ChatStepSubagents>
+            </ChatFilesContext>
           </MessageAskContext>
         </ReachableHostContext>
       </ChatLinkActionsContext>

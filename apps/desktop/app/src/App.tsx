@@ -634,7 +634,7 @@ function App() {
     if (runningCount < previousRunningCount.current) void usage.refresh();
     previousRunningCount.current = runningCount;
   }, [runningCount, usage.refresh]);
-  const { pendingApproval, approvalsWaiting, stepApproval, approvalCard } = useChatApproval(selectedSession ?? undefined, run, answerApproval);
+  const { pendingApproval, approvalsWaiting, stepApproval, approvalCard } = useChatApproval(run, answerApproval);
   const pendingQuestion = pendingApproval ? undefined : run?.questions[0];
   const questionSent = Boolean(pendingQuestion && sentReply(run, pendingQuestion.requestId));
 

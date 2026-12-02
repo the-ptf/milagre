@@ -4405,6 +4405,7 @@ function subagentsHost({
       async call(method, args) {
         calls.push({ method, args: Array.from(args) });
         await call(method, args);
+        if (method === "agent:respond-permission") return true;
         const edits = require("@milagre/shared/project-edits");
         const next =
           method === "chat:archive-finished-subagents"
@@ -4425,6 +4426,9 @@ function subagentsHost({
     "@milagre/shared/project-edits": require("@milagre/shared/project-edits"),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-tree": require("@milagre/shared/subagent-tree"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "../subagent-face": { SubagentFace: "SubagentFace" },
+    "../questions": { Approval: "Approval" },
     "../session": { useSession: () => session },
     "../subagent-glance": {
       SubagentRow: "SubagentRow",
@@ -4519,6 +4523,33 @@ test("a flat mobile subagent list draws no tree", () => {
   const host = subagentsHost();
   assert.equal(findAll(host.render(), (node) => node.type === "SubagentRow" && node.props.branch).length, 0);
   assert.equal(findAll(host.render(), (node) => node.type === "View" && node.props.style?.paddingLeft > 0).length, 0);
+});
+
+test("mobile answers an advisor's request from the Subagents sheet", async () => {
+  const approval = { requestId: "advisor:exec/1", title: "Run the auth suite", tool: "Bash", kind: "command", command: "npm test", allowForChat: true };
+  const agent = { id: "advisor:exec", source: "milagre-advisor", status: "waiting", title: "Run the tests", transcript: [], approvals: [approval] };
+  const chat = chatHost();
+  chat.params.id = "7";
+  chat.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, subagents: [agent] };
+  const composer = find(chat.render(), (node) => node.type?.name === "ChatComposerDock");
+  assert.ok(composer);
+  assert.equal(composer.props.approvals, undefined);
+
+  const sheet = subagentsHost({ agents: [agent] });
+  const strip = find(sheet.render(), (node) => node.type?.name === "ApprovalStrip");
+  const card = find(strip.type(strip.props), (node) => node.type === "Approval");
+  assert.deepEqual(card.props.approval, approval);
+  card.props.respond("allow-for-chat");
+  await settle();
+  assert.equal(sheet.calls.length, 1);
+  const [
+    {
+      method,
+      args: [request],
+    },
+  ] = sheet.calls;
+  assert.equal(method, "agent:respond-permission");
+  assert.deepEqual({ ...request }, { chatId: "/project#7", requestId: "advisor:exec/1", decision: "allow-for-chat" });
 });
 
 test("mobile blocks duplicate archive taps and reports a failed request without hiding entries", async () => {
@@ -9337,6 +9368,7 @@ function activityItemHost({ expandReasoning = false, effects = false, active = t
     "./activity-item": shared,
     "./chat-display-setting": { useExpandReasoning: () => [expandReasoning, () => {}] },
     "./markdown": { Markdown: ({ text }) => jsx("Text", { children: text }) },
+    "./subagent-step-row": { useStepSubagent: () => undefined, SubagentStepRow: "SubagentStepRow" },
   }).ToolRow;
   function visit(node, key) {
     if (Array.isArray(node)) return node.map((child, index) => visit(child, `${key}.${child?.props?.id || index}`));
@@ -13960,6 +13992,7 @@ test("mobile activity sheet opens the selected call without paging and keeps app
   const steps = ["a", "b", "c"].map((id) => ({ id, kind: "shell", title: `Ran ${id}`, status: "running" }));
   const run = { text: "", steps, approvals: [{ requestId: "approval-b", stepId: "b" }], questions: [] };
   const { default: ActivitySheet } = load("app/activity.tsx", {
+    "../subagent-step-row": { ChatStepSubagents: "ChatStepSubagents" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Text: "Text", View: "View" },
@@ -14066,6 +14099,7 @@ test("mobile tool output retries after reconnect and clears the failed-read cont
     },
   };
   const { default: ActivitySheet } = load("app/activity.tsx", {
+    "../subagent-step-row": { ChatStepSubagents: "ChatStepSubagents" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Text: "Text", View: "View" },
@@ -14632,6 +14666,9 @@ function subagentGlance() {
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./theme": { fonts: { mono: "mono" } },
     "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
@@ -14784,6 +14821,9 @@ test("mobile subagent detail reads the whole transcript when the host sent only 
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./theme": { fonts: { mono: "mono" } },
     "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
@@ -14804,6 +14844,37 @@ test("mobile subagent detail reads the whole transcript when the host sent only 
   const short = { ...glanceAgent, transcriptLength: undefined };
   react.begin();
   assert.equal(WholeSubagentDetail({ agent: short, read }).props.agent, short, "a whole transcript isn't read again");
+});
+
+test("mobile subagent detail reads an archived subagent's transcript on demand", async () => {
+  const react = hookHost({ effects: true });
+  const { WholeSubagentDetail } = load("subagent-glance.tsx", {
+    "./display-clock": { useDisplayNow: () => 0 },
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Pressable: "Pressable", Text: "Text", View: "View" },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
+    "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
+    "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
+    "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
+    "./theme": { fonts: { mono: "mono" } },
+    "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
+  });
+  const archived = { ...glanceAgent, id: "archived", archived: true, detailsOnDemand: true, transcript: [] };
+  const readArchived = async () => ({ ...glanceAgent, id: "archived" });
+  const open = () => {
+    react.begin();
+    const agent = WholeSubagentDetail({ agent: archived, read: readArchived }).props.agent;
+    react.flush();
+    return agent;
+  };
+  assert.equal(open().transcript.length, 0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(open().transcript.length, 4, "an archived subagent opened from its tool call reads its transcript");
+  assert.equal(open().archived, true);
 });
 
 test("mobile main sync switch re-reads the Mac's default on focus and shows a refused save", async () => {

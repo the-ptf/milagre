@@ -190,6 +190,17 @@ test("the summary counts thinking time, files, searches, commands and tools", ()
   });
 });
 
+test("a turn's subagents count apart from its other tools", () => {
+  assert.equal(
+    activitySummary([
+      { id: "a", kind: "other", title: "Ran an agent: Map the auth code", status: "done" },
+      { id: "b", kind: "other", title: "Used `create_advisor` from milagre", source: { name: "create_advisor", server: "milagre" }, status: "done" },
+      { id: "c", kind: "other", title: "Used `advisor_read` from milagre", source: { name: "advisor_read", server: "milagre" }, status: "done" },
+    ]).text,
+    "Started 2 subagents · used 1 tool",
+  );
+});
+
 test("a turn's credits close the summary when the agent reported them", () => {
   assert.deepEqual(activitySummary([step("a")], { credits: 0.0416 }), { text: "Ran 1 command · 0.04 credits", failed: 0 });
   assert.equal(activitySummary([step("a")], { credits: 1 }).text, "Ran 1 command · 1 credit");

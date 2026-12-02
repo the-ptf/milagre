@@ -1,5 +1,6 @@
 import { isDesktopStep } from "./desktop-steps.ts";
 import type { ChatStep, ImageAttachment } from "./model.ts";
+import { startsSubagent } from "./subagent-identity.ts";
 
 export function replyImageFile(step: ChatStep, attachments: ImageAttachment[] = []): string | undefined {
   if (!step.file) return undefined;
@@ -142,6 +143,8 @@ export function activitySummary(all: ChatStep[], { credits }: { credits?: number
   const steps = all.filter((step) => step.kind !== "setup");
   const of = (kind: ChatStep["kind"]) => steps.filter((step) => step.kind === kind);
   const files = (kind: ChatStep["kind"]) => new Set(of(kind).map((step) => step.title)).size;
+  const launches = of("other").filter(startsSubagent);
+  const tools = of("other").filter((step) => !startsSubagent(step));
   const thinking = of("thinking");
   const thinkingMs = thinking.reduce((total, step) => total + (step.durationMs ?? 0), 0);
   const parts = [
@@ -150,7 +153,8 @@ export function activitySummary(all: ChatStep[], { credits }: { credits?: number
     of("search").length ? count(of("search").length, "searched once", "searched # times") : "",
     files("edit") ? count(files("edit"), "edited 1 file", "edited # files") : "",
     of("shell").length ? count(of("shell").length, "ran 1 command", "ran # commands") : "",
-    of("other").length ? count(of("other").length, "used 1 tool", "used # tools") : "",
+    launches.length ? count(launches.length, "started 1 subagent", "started # subagents") : "",
+    tools.length ? count(tools.length, "used 1 tool", "used # tools") : "",
     credits !== undefined && Number.isFinite(credits) ? creditsText(credits) : "",
   ].filter(Boolean);
   const text = parts.join(" · ");

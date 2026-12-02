@@ -26,7 +26,6 @@ export function processWork(session: ActivitySession | undefined): Array<Subagen
 export function outlivesTurn(agent: Pick<Subagent, "background" | "source"> | undefined): boolean;
 export function backgroundWork(session: ActivitySession | undefined): Array<Subagent | BackgroundTask>;
 export function advisorApprovals(session: ActivitySession | undefined): PermissionRequest[];
-export function chatApprovals(session: ActivitySession | undefined, run: Pick<AgentRun, "approvals"> | undefined): PermissionRequest[];
 
 export type BackgroundItemType = "subagent" | "advisor" | "command" | "workflow" | "task";
 export const BACKGROUND_ITEM_LABELS: Readonly<Record<BackgroundItemType, string>>;

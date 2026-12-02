@@ -73,6 +73,7 @@
     "src/message-search.mjs",
     "src/message-search.d.mts",
     "src/agent-activity.ts",
+    "src/subagent-identity.ts",
     "src/qa-personas.ts",
     "src/advisor-result.ts",
     "src/themes/*.ts",
@@ -518,6 +519,7 @@
       "default": "./src/file-syntax.mjs"
     },
     "./agent-activity": "./src/agent-activity.ts",
+    "./subagent-identity": "./src/subagent-identity.ts",
     "./qa-personas": "./src/qa-personas.ts",
     "./subagent-tree": "./src/subagent-tree.ts",
     "./advisor-result": "./src/advisor-result.ts",

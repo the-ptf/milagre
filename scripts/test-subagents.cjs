@@ -20,6 +20,8 @@ import { DotBackground } from "/src/components/DotBackground";
 import { MODEL_CATALOG, capabilityFor } from "/src/model";
 import "/src/styles.css";
 import { createDraftStore, useDraftText } from "/src/lib/draft-store";
+import { getSettings, updateSettings } from "/src/lib/settings";
+window.setProviderIconStyle = (providerIcons) => updateSettings({ appearance: { ...getSettings().appearance, providerIcons } });
 const draftStore = createDraftStore();
 const noop = () => {};
 window.advisorActions = [];
@@ -393,7 +395,7 @@ async function browserChecks() {
       await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill] button").click()');
     await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill] button").click()');
     await waitFor('!!document.querySelector("[data-advisor-stop]")');
-    assert.ok(await evaluate('document.querySelector("[data-subagent-row]").textContent.includes("Codex advisor")'));
+    assert.ok(await evaluate('document.querySelector("[data-subagent-row]").textContent.includes("Codex · Advisor")'));
     await screenshot("advisor-running");
     await clickLabel("Stop Security");
     await waitFor('!!document.querySelector("[data-advisor-retry]")');
@@ -665,8 +667,29 @@ async function browserChecks() {
     await evaluate('[...document.querySelectorAll("dialog button")].find(b => b.textContent === "Stop all work").click()');
     await waitFor("window.stopCalls.length === 3");
     assert.deepEqual(await evaluate("window.stopCalls[2]"), ["/fixture#1", "live", true]);
+    await evaluate(
+      `window.answers = []; window.milagre = { ...window.milagre, respondToPermission: async (...args) => { window.answers.push(args); return true; } }; window.setChildren([{ id: "advisor:exec", source: "milagre-advisor", mode: "execution", provider: "codex", title: "Run the tests", status: "waiting", startedAt: Date.now(), updatedAt: Date.now(), transcript: [], approvals: [{ requestId: "advisor:exec/1", kind: "command", title: "Run the auth suite", tool: "Bash", command: "npm test", allowForChat: true }] }]);`,
+    );
+    await waitFor('!!document.querySelector("[data-subagent-approvals]")');
+    assert.ok(await evaluate('document.querySelector("[data-subagent-approvals]").textContent.includes("Run the tests · Codex")'));
+    assert.ok(await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill]").textContent.includes("1 needs you")'));
+    const approvalLogo = '[data-subagent-approvals] [data-provider-logo="codex"] path';
+    const approvalFill = `document.querySelector(${JSON.stringify(approvalLogo)})?.getAttribute("fill")`;
+    await waitFor(`${approvalFill}.startsWith("url(")`);
+    await evaluate('window.setProviderIconStyle("simplified")');
+    await waitFor(`${approvalFill} === "currentColor"`);
+    await evaluate('window.setProviderIconStyle("original")');
+    await waitFor(`${approvalFill}.startsWith("url(")`);
+    const approvalButton = (title) =>
+      evaluate(`[...document.querySelectorAll("[data-subagent-approvals] button")].find(b => b.textContent === ${JSON.stringify(title)}).click()`);
+    await approvalButton("View details");
+    await waitFor('document.querySelector("[data-subagent-approvals] code")?.textContent === "npm test"');
+    await approvalButton("Always allow in this Chat");
+    await waitFor("window.answers.length === 1");
+    assert.deepEqual(await evaluate("window.answers[0]"), ["/fixture#1", "advisor:exec/1", "allow-for-chat"]);
+    await waitFor('!document.querySelector("[data-subagent-approvals]")');
     console.log(
-      "PASS: subagent list/archive/transcript checks, subagent plan and glance, advisor rows and result cards, Antigravity children, whole transcripts from a host that sends tails, and archived subagents read on demand",
+      "PASS: subagent list/archive/transcript checks, subagent plan and glance, advisor rows and result cards, the approval strip, Antigravity children, whole transcripts from a host that sends tails, and archived subagents read on demand",
     );
     app.exit(0);
   } catch (error) {
