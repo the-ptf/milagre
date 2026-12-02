@@ -77,6 +77,7 @@ export function AppSettingsModal({
           models={models}
           update={update}
           onSectionChange={setSettingsSection}
+          onSelectComputer={dialogs.selectSettingsComputer}
           onAddComputer={dialogs.openAddComputer}
           onOpenUsageChat={onOpenUsageChat}
         />

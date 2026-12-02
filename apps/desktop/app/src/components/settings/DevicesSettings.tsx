@@ -14,7 +14,9 @@ import { Select } from "../primitives/Select";
 import { Segmented } from "../primitives/Segmented";
 import { ThisMacMap, useComputersView, type ComputersView } from "./ThisMacMap";
 import { Group, Row } from "./SettingsGroup";
-import { ComputerManager } from "../computers/ComputerManager";
+import { ComputerPage } from "../computers/ComputerPage";
+import { AllComputers } from "../computers/AllComputers";
+import { useComputerSettings } from "../../lib/use-computer";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { ComputerResourceList, type ResourceComputer } from "./ComputerResources";
 import { SimlockSettings } from "./SimlockSettings";
@@ -57,15 +59,14 @@ export function PhoneSharingPage({ title }: { title?: string }) {
 }
 
 /** This computer's own page: its memory and disk, the other computers it drives, and Computer use. */
-export function ThisMacPage({ title, onAddComputer }: { title?: string; onAddComputer?: () => void }) {
+export function ThisMacPage({ title }: { title?: string }) {
   const [page, setPage] = useState<"this-mac" | "computer-use">("this-mac");
   if (page === "computer-use") return <ComputerUseSettings parent={title} onBack={() => setPage("this-mac")} />;
   return (
     <div data-this-mac-settings>
       <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
-      <DeviceResources />
-      <ComputerManager bridge={window.milagre} computerId={LOCAL_COMPUTER} name="This Mac" />
-      <OtherComputersSetting onAddComputer={onAddComputer} />
+      <p className="mt-1 text-13 text-ink-3">This computer</p>
+      <ComputerPage bridge={window.milagre} computerId={LOCAL_COMPUTER} name="This Mac" />
       <Group title="Automation">
         <ComputerUseRow onOpen={() => setPage("computer-use")} />
       </Group>
@@ -73,7 +74,39 @@ export function ThisMacPage({ title, onAddComputer }: { title?: string; onAddCom
   );
 }
 
-/** Settings › This Mac: memory and disk on this Mac and on every computer it drives, Milagre's share marked. */
+/** Settings › All computers: a row per computer with what is idle and what can go, the options every computer shares, and how they connect. */
+export function AllComputersPage({
+  onOpenThisMac,
+  onOpenComputer,
+  onAddComputer,
+}: {
+  onOpenThisMac: () => void;
+  onOpenComputer: (id: string) => void;
+  onAddComputer?: () => void;
+}) {
+  const { settings, ready, save } = useComputerSettings(window.milagre);
+  return (
+    <div data-all-computers-page>
+      <AllComputers onOpenThisMac={onOpenThisMac} onOpenComputer={onOpenComputer} />
+      <Group title="Every computer">
+        <Row
+          label="Start new Chats where there is room"
+          description="When a computer passes its warning, new Chats and Orchestrator tasks start on the one with the most free memory."
+        >
+          <SettingCheckbox
+            label="Start new Chats where there is room"
+            disabled={!ready}
+            checked={settings.startWhereRoom}
+            onChange={(startWhereRoom) => void save({ startWhereRoom })}
+          />
+        </Row>
+      </Group>
+      <OtherComputersSetting onAddComputer={onAddComputer} />
+      <DeviceResources />
+    </div>
+  );
+}
+
 /** A paired computer as a memory and disk row: its route while it answers, else when it was last seen. */
 export function resourceComputer(computer: ComputerView, now: number): ResourceComputer {
   const online = computer.state === "online";
@@ -89,7 +122,7 @@ export function resourceComputer(computer: ComputerView, now: number): ResourceC
 }
 
 /** Settings › This Mac: this Mac and every computer and phone around it, as a map or as memory and disk rows. */
-function DeviceResources() {
+export function DeviceResources() {
   const { otherComputers } = useSettings();
   const [view, setView] = useComputersView();
   const { thisMac, computers } = useComputers();
@@ -130,7 +163,7 @@ function DeviceResources() {
   );
 }
 
-function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () => void }) {
+export function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () => void }) {
   const { otherComputers } = useSettings();
   return (
     <Group>

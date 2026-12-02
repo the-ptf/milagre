@@ -1,4 +1,5 @@
 import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update";
+import { COMPUTER_SETTINGS_INDEX } from "./settings-index-computers.ts";
 import { IMPORTED_TITLE, SIGN_IN_IMPORT_INTRO, SIGN_IN_IMPORT_ROW, SIGN_INS_TITLE, SIGN_OUT } from "@milagre/shared/browser-sign-ins";
 import { TOOL_CALL_DISPLAYS } from "@milagre/shared/chat-display";
 import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
@@ -39,6 +40,7 @@ export const SECTION_TITLES: Record<Exclude<SettingsSection, "project" | "comput
   browser: "Browser",
   worktrees: "Worktrees",
   devices: "Phone & sharing",
+  computers: "All computers",
   "this-mac": `This ${computerNoun}`,
   experimental: "Church",
   about: "About",
@@ -48,7 +50,8 @@ export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
   general: "editor sidebar chat order chat list done archive snooze snooze options plan usage keep awake",
   worktrees:
     "babysit pull requests review ci conflicts main branch sync pull fast-forward storage clean up cleanup disk idle repositories folder import migrate t3 paseo orca",
-  "this-mac": "computer resources memory disk drive other computers add computer delegate computer use",
+  computers: "computers memory disk idle can go drive other computers add computer delegate start new chats room pair map routes",
+  "this-mac": "computer resources memory disk cpu idle stop clean up thresholds computer use",
   usage: "token tokens cost spend dollars analytics estimated",
   accounts: "sign in login claude codex antigravity kiro grok xai pi ollama openrouter local models profile per project link usage limits",
   appearance: "theme dark light mode font size colors look",
@@ -66,6 +69,7 @@ export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
 };
 
 export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
+  ...COMPUTER_SETTINGS_INDEX,
   { page: "general", title: "Editor" },
   {
     page: "general",
@@ -652,44 +656,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     keywords: "share public links revoke",
   },
 
-  {
-    page: "this-mac",
-    title: "Show computers as",
-    description:
-      "A map of the phones and computers around this one and the route each uses (LAN, Tailscale or the relay), or a list with their memory and disk.",
-    keywords: "map list routes relay lan tailscale network devices",
-  },
-  {
-    page: "this-mac",
-    title: "Drive other computers",
-    description: "Drive the chats of other computers running Milagre from this window. Their Projects join the sidebar.",
-    keywords: "remote pair mac",
-  },
-  {
-    page: "this-mac",
-    title: "Add computer",
-    description: "Pair with another computer using the link from its Settings › Phone & sharing. The laptop button in the sidebar adds one too.",
-    keywords: "pair mac remote",
-  },
-  {
-    page: "this-mac",
-    title: "Delegate to other computers",
-    description:
-      "A Chat's agent can hand work to a Project on another paired computer. That computer runs the turn, and this Chat shows it as it runs. Needs Drive other computers on.",
-    keywords: "remote agents delegation hand off",
-  },
-  {
-    page: "this-mac",
-    title: "Using memory",
-    description: "What runs on this computer by Chat, with Pause and Stop, and Stop idle.",
-    keywords: "memory ram cpu idle stop free up processes",
-  },
-  {
-    page: "this-mac",
-    title: "Memory thresholds",
-    description: "Warn, Clean up and the toolbar item for memory.",
-    keywords: "memory warn clean up automatic notify toolbar priority",
-  },
   { page: "this-mac", title: "Automation" },
   {
     page: "this-mac",

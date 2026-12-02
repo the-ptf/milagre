@@ -9,13 +9,11 @@ import { bridgeFor } from "../../lib/computer-bridge";
 import { RemoteConnectors } from "./ConnectorsSettings";
 import { setComputerHidden } from "../../lib/hidden-projects";
 import { Group, Row } from "./SettingsGroup";
-import { ComputerResourceList } from "./ComputerResources";
-import { ComputerManager } from "../computers/ComputerManager";
+import { ComputerPage } from "../computers/ComputerPage";
 import { HostUpdateRow } from "./HostUpdateRow";
 import { thisComputer } from "../../lib/shortcut-hints";
 import { SECONDARY_BUTTON, DANGER_BUTTON } from "./settings-parts";
 import { AutoUpdateRow } from "./AboutSettings";
-import { resourceComputer } from "./DevicesSettings";
 
 /** The pill beside a route: the one carrying the connection now, one that would, or one there is none of. */
 function RoutePill({ state }: { state: "In use" | "Ready" | "Not available" }) {
@@ -120,6 +118,7 @@ export function ComputerSettings({ id, onRemoved }: { id: string; onRemoved: () 
       <p data-computer-status className="mt-1 text-13 text-ink-3">
         {status}
       </p>
+      <ComputerPage key={`page-${id}`} bridge={bridgeFor(id)} computerId={id} name={computer.name} online={computer.state === "online"} />
       <Group title="General">
         <Row label="Name" description={`Shown on its chats in the sidebar. Only on ${thisComputer}.`}>
           <input
@@ -174,7 +173,6 @@ export function ComputerSettings({ id, onRemoved }: { id: string; onRemoved: () 
             </Row>
           )}
         </div>
-        <ComputerResourceList computers={[resourceComputer(computer, now)]} initiallyOpen={computer.id} />
         {computer.state === "online" && <HostUpdateRow key={`update-${id}`} bridge={bridgeFor(id)} name={computer.name} />}
         {computer.state === "online" && (
           <div data-computer-auto-update>
@@ -182,7 +180,6 @@ export function ComputerSettings({ id, onRemoved }: { id: string; onRemoved: () 
           </div>
         )}
       </Group>
-      <ComputerManager key={`manager-${id}`} bridge={bridgeFor(id)} computerId={id} name={computer.name} online={computer.state === "online"} />
       {computer.state === "online" && (
         <section data-computer-connectors className="mt-6 space-y-2">
           <h2 className="px-1 text-12 font-medium text-ink-3">Connectors</h2>

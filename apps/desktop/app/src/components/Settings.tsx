@@ -20,6 +20,7 @@ import {
   Notification01Icon,
   PaintBoardIcon,
   Plug01Icon,
+  DashboardSquare01Icon,
   Settings01Icon,
   SmartphoneIcon,
   UserCircleIcon,
@@ -47,7 +48,7 @@ import { useProjectImages } from "../lib/project-images";
 import { computerNoun } from "../lib/shortcut-hints";
 import { Icon, SECONDARY_BUTTON } from "./settings/settings-parts";
 import { AboutSettings } from "./settings/AboutSettings";
-import { PhoneSharingPage, ThisMacPage } from "./settings/DevicesSettings";
+import { AllComputersPage, PhoneSharingPage, ThisMacPage } from "./settings/DevicesSettings";
 import { ComputerSettings } from "./settings/ComputerSettings";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { MainSyncDefaultSetting, DetectRepositoriesSetting } from "./settings/MainSyncSettings";
@@ -77,6 +78,7 @@ export type SettingsSection =
   | "browser"
   | "worktrees"
   | "devices"
+  | "computers"
   | "this-mac"
   | "experimental"
   | "about"
@@ -115,8 +117,10 @@ const DEVICES_SECTION = { key: "devices" as const, label: SECTION_TITLES.devices
 // This Mac's page; the nav names it after the computer, the search as This Mac.
 const THIS_MAC_SECTION = { key: "this-mac" as const, label: SECTION_TITLES["this-mac"], icon: <Icon icon={LaptopIcon} /> };
 
-const ALL_SECTIONS = [...SECTIONS, DEVICES_SECTION, THIS_MAC_SECTION];
-const SELF_TITLED = new Set<SettingsSection>(["accounts", "mcp", "worktrees", "devices", "this-mac", "experimental"]);
+const COMPUTERS_SECTION = { key: "computers" as const, label: SECTION_TITLES.computers, icon: <Icon icon={DashboardSquare01Icon} /> };
+
+const ALL_SECTIONS = [...SECTIONS, DEVICES_SECTION, COMPUTERS_SECTION, THIS_MAC_SECTION];
+const SELF_TITLED = new Set<SettingsSection>(["accounts", "mcp", "worktrees", "devices", "computers", "this-mac", "experimental"]);
 const sectionTitle = (page: string) => ALL_SECTIONS.find((item) => item.key === page)?.label ?? page;
 
 export type SettingsProject = { path: string; name: string };
@@ -228,6 +232,7 @@ export function SettingsNav({
               <NavHeading>Computers & devices</NavHeading>
               <GlideGroup>
                 <NavRow icon={DEVICES_SECTION.icon} label={DEVICES_SECTION.label} active={section === "devices"} onClick={() => onSelect("devices")} />
+                <NavRow icon={COMPUTERS_SECTION.icon} label={COMPUTERS_SECTION.label} active={section === "computers"} onClick={() => onSelect("computers")} />
                 <NavRow
                   icon={<ComputerDot tone="online" />}
                   // "This Mac" names itself; a named computer ("Ana's MacBook") still says which one this is.
@@ -363,6 +368,7 @@ export function SettingsPanel({
   models,
   update,
   onSectionChange,
+  onSelectComputer,
   accountScope,
   computerId,
   onAddComputer,
@@ -374,6 +380,8 @@ export function SettingsPanel({
   /** Opens Add computer, from Settings › Phone & sharing. */
   onAddComputer?: () => void;
   onSectionChange?: (section: SettingsSection) => void;
+  /** Opens a paired computer's page. */
+  onSelectComputer?: (id: string) => void;
   accountScope?: string;
   section: SettingsSection;
   project?: SettingsProject;
@@ -424,7 +432,10 @@ export function SettingsPanel({
         {section === "browser" && <BrowserSettings />}
         {section === "worktrees" && <WorktreesSettings title={title} />}
         {section === "devices" && <PhoneSharingPage title={title} />}
-        {section === "this-mac" && <ThisMacPage title={title} onAddComputer={onAddComputer} />}
+        {section === "computers" && (
+          <AllComputersPage onOpenThisMac={() => onSectionChange?.("this-mac")} onOpenComputer={(id) => onSelectComputer?.(id)} onAddComputer={onAddComputer} />
+        )}
+        {section === "this-mac" && <ThisMacPage title={title} />}
         {section === "experimental" && (
           <ExperimentalSettings title={title} models={models} onOpenKeybindings={onSectionChange ? () => onSectionChange("keybindings") : undefined} />
         )}

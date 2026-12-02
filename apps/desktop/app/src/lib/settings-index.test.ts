@@ -24,6 +24,7 @@ const PAGES = new Set([
   "browser",
   "worktrees",
   "devices",
+  "computers",
   "this-mac",
   "experimental",
   "about",
@@ -48,6 +49,8 @@ const pageSources = [
     "token-usage/TokenUsagePage",
     "computers/UsingMemory",
     "computers/ComputerAutomatic",
+    "computers/UsingDisk",
+    "computers/AllComputers",
   ].map((name) => `${COMPONENTS}${name}.tsx`),
   ...[
     "ade-import.ts",
