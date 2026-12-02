@@ -1,5 +1,12 @@
 const PROVIDERS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]);
 
+const FINDINGS_HANDOFF = [
+  'When analysis, an audit or an analyzer run finds concrete, actionable code changes within the requested scope, dispatch small execution tasks directly with orchestrator_send({ prompt: "...", execution: true }). Do not wait for the developer to request implementation again.',
+  "Each execution prompt names the Project, exact files and findings, the change to make, how to verify it and the small PR to open. Omit analysis and replyTo so execution gets its own task Chat and the owner's normal outcome. Check orchestrator_tasks first and do not dispatch work already covered by an execution task; the current analysis task does not count as execution coverage.",
+  'Pure questions ("how does X work?", "what is missing?") are answer-only, even if the answer mentions possible improvements. Explicit report-only or no-follow-up requests are also answer-only. Do not dispatch tasks for them or for speculative findings.',
+  "Follow the Project's rules and the owner's scope. Merging, deploying and publishing still require approval. Report which tasks were dispatched only after the tool succeeds; if dispatch fails, report the blocker.",
+].join("\n");
+
 function checkedAnalysis(value) {
   if (!value || typeof value !== "object" || Array.isArray(value) || !PROVIDERS.has(value.provider))
     throw new Error("Choose an analysis provider: Claude, Codex, Antigravity, Kiro, Grok, OpenCode or Pi.");
@@ -51,7 +58,7 @@ async function resolveAnalysis(selection, models, projectPath, exactOnly = false
 }
 
 function analysisPrompt(prompt) {
-  return `${prompt}\n\n<analysis_request>\nAnalyze this request and report your findings. Read code and use research tools as needed. Do not edit files, implement changes, create a pull request, merge, deploy or publish. If changes would help, describe them for the developer to request separately.\n</analysis_request>`;
+  return `${prompt}\n\n<analysis_request>\nAnalyze this request and report your findings. Read code and use research tools as needed. Do not edit files, implement changes or create a pull request in this analysis Chat.\n${FINDINGS_HANDOFF}\n</analysis_request>`;
 }
 
-module.exports = { parseAnalysis, resolveAnalysis, analysisPrompt };
+module.exports = { parseAnalysis, resolveAnalysis, analysisPrompt, FINDINGS_HANDOFF };

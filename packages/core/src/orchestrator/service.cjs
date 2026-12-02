@@ -11,6 +11,7 @@ const {
   BOARD_COLUMNS,
 } = require("@milagre/shared/orchestrator");
 const { resolveAnalysis, analysisPrompt } = require("./analysis.cjs");
+const { assertExecutionGrant } = require("./execution-grant.cjs");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
 const { createTaskSend } = require("./task-send.cjs");
@@ -154,13 +155,13 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
   }
 
-  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, routine = null) {
+  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, details = {}) {
     const task = {
       id: randomUUID(),
       prompt,
       request,
       analysis,
-      ...(routine ? { routine } : {}),
+      ...details,
       outcome: normalizeTaskOutcome(outcome),
       title: titleFromPrompt(prompt),
       state: "routing",
@@ -180,6 +181,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
   async function start(taskId, route) {
     const config = settings();
     const taskBeforeStart = store.task(taskId);
+    assertExecutionGrant(taskBeforeStart, route.projectPath);
     const analysis = taskBeforeStart.analysis;
     if (analysis) await resolveAnalysis(analysis, ports.models, route.projectPath, true);
     const wanted = analysis ? { id: "research", name: "Analysis", ...analysis, effort: null, instructions: null } : roleById(config.roles, route.role);
@@ -190,8 +192,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       : await roleWithRoom(wanted, route.projectPath);
     if (analysis && roomy.account.limited)
       throw new Error(`${analysis.provider} is at its usage limit. Wait for it to reset or send a new analysis with another model.`);
-    const role = roomy.role;
-    const account = roomy.account;
+    const { role, account } = roomy;
     let worktreeId = null;
     try {
       worktreeId = await ports.createWorktree(route.projectPath, route.title);
@@ -241,6 +242,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     const task = store.task(taskId);
     if (!task) throw new Error("That task is gone.");
     if (task.remoteTaskId) return ports.remote.invoke(task.remoteComputerId, "orchestrator:task:message", [task.remoteTaskId, text]);
+    assertExecutionGrant(task, task.projectPath);
     if (!task.projectPath || task.sessionId === null || !task.provider) throw new Error("That task has no Chat yet.");
     await ports.send({
       projectPath: task.projectPath,

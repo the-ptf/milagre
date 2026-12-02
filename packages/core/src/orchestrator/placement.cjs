@@ -1,10 +1,13 @@
 const { pickComputer } = require("@milagre/shared/orchestrator");
 const { resolveAnalysis } = require("./analysis.cjs");
 const { checkedImages } = require("./images.cjs");
+const { assertExecutionGrant } = require("./execution-grant.cjs");
 
 function createPlacement({ store, ports, settings, projectList, addTask, imagesOf, start }) {
   async function placeElsewhere(taskId, route) {
     const config = settings();
+    const executionGrant = store.task(taskId)?.executionGrant;
+    assertExecutionGrant(store.task(taskId), route.projectPath);
     const analysis = store.task(taskId)?.analysis;
     const remote = ports.remote;
     if (!config.useOtherComputers || !remote?.enabled?.()) return null;
@@ -21,7 +24,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       remote.list().map(async (computer) => {
         const capacity = await ports.withTimeout(remote.invoke(computer.id, "orchestrator:capacity", []), 4000).catch(() => null);
         const project = capacity?.projects?.find((entry) => entry.origin === origin);
-        return project && (!analysis || capacity.analysisSelection === true) && holdsSecrets(capacity)
+        return project && (!analysis || capacity.analysisSelection === true) && (!executionGrant || capacity.executionGrants === true) && holdsSecrets(capacity)
           ? { ...capacity, id: computer.id, name: computer.name, local: false, online: true, projectPath: project.path }
           : null;
       }),
@@ -44,6 +47,8 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
         permissionMode: task.permissionMode,
         outcome: task.outcome,
         analysis: task.analysis,
+        execution: task.execution,
+        executionGrant: executionGrant ? { ...executionGrant, projectPaths: [pick.projectPath] } : null,
         images: imagesOf(task),
       },
     ]);
@@ -73,6 +78,8 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
           remoteTaskId: _task,
           images: _images,
           outcome: _outcome,
+          executionGrant: _executionGrant,
+          permissionMode: _permissionMode,
           ...fields
         } = remoteTask;
         store.updateTask(taskId, () => ({ ...fields, reason: { ...fields.reason, computer: computerReason } }));
@@ -101,17 +108,31 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     return {
       ...(await ports.capacity()),
       analysisSelection: true,
+      executionGrants: true,
       projects: projects.map((project, index) => ({ path: project.path, name: project.name, origin: origins[index] })).filter((entry) => entry.origin),
     };
   }
-  async function startHere({ prompt, title, origin, role, reason, permissionMode, images, outcome, analysis = null }) {
+  async function startHere({
+    prompt,
+    title,
+    origin,
+    role,
+    reason,
+    permissionMode,
+    images,
+    outcome,
+    analysis = null,
+    execution = false,
+    executionGrant = null,
+  }) {
     const checked = checkedImages(images);
     const projects = await projectList();
     const origins = await Promise.all(projects.map((project) => ports.originOf(project.path).catch(() => null)));
     const project = projects.find((_, index) => origins[index] === origin);
     if (!project) throw new Error("That Project isn't on this computer.");
+    assertExecutionGrant({ executionGrant, permissionMode }, project.path);
     if (analysis) await resolveAnalysis(analysis, ports.models, project.path, true);
-    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis);
+    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, { execution, executionGrant });
     void start(taskId, { projectPath: project.path, role, title, reason }).catch((error) =>
       store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) })),
     );
