@@ -1,11 +1,8 @@
 const path = require("node:path");
 const { withBrowserOwner } = require("../browser-owner.cjs");
 const { PROVIDERS } = require("@milagre/shared/providers");
-const { ADVISOR_PROVIDERS } = require("../advisor-tools.cjs");
 const fs = require("node:fs/promises");
-const { ClaudeSession } = require("../agents/claude-provider.cjs");
-const { CodexSession } = require("../agents/codex-provider.cjs");
-const { OpenCodeSession } = require("../agents/opencode-session.cjs");
+const { createProviderSession } = require("./provider-sessions.cjs");
 const { discoverSkills } = require("../skills.cjs");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 
@@ -26,6 +23,7 @@ function createAdvisorsWiring({
   browsers,
   simulators,
   simulatorToolDefinitions,
+  claudeConfigDir,
   isClosing,
 }) {
   const advisorStore = require("../advisor-store.cjs").createAdvisorStore({ dataDir });
@@ -72,11 +70,11 @@ function createAdvisorsWiring({
     const [status, models, ...clis] = await Promise.all([
       options.agentCliStatus ? options.agentCliStatus() : services.status(),
       options.agentModels ? options.agentModels() : services.models(),
-      ...ADVISOR_PROVIDERS.map((provider) => routing.forAccount(provider, ids[provider])),
+      ...PROVIDERS.map((provider) => routing.forAccount(provider, ids[provider])),
     ]);
     return Object.fromEntries(
       PROVIDERS.map((provider) => {
-        const cli = clis[ADVISOR_PROVIDERS.indexOf(provider)] ?? { problem: `${provider} can't be an advisor.` };
+        const cli = clis[PROVIDERS.indexOf(provider)];
         return [
           provider,
           {
@@ -153,7 +151,9 @@ function createAdvisorsWiring({
         linked: { tools, url: () => advisorMcp.url(record.id), toolsAvailable: () => {} },
         emit: send,
       };
-      const session = options.createSession ? options.createSession(record.provider, sessionOptions) : advisorSession(record.provider, sessionOptions);
+      const session = options.createSession
+        ? options.createSession(record.provider, sessionOptions)
+        : createProviderSession(record.provider, sessionOptions, { version, claudeConfigDir });
       const close = session.close.bind(session);
       session.close = async () => {
         advisorTransports.delete(record.id);
@@ -162,11 +162,6 @@ function createAdvisorsWiring({
       return session;
     },
   });
-  function advisorSession(provider, sessionOptions) {
-    if (provider === "codex") return new CodexSession({ ...sessionOptions, clientVersion: version });
-    if (provider === "opencode") return new OpenCodeSession(sessionOptions);
-    return new ClaudeSession(sessionOptions);
-  }
   for (const method of ["stop", "retry"])
     commands.handle(`advisor:${method}`, async (_event, chatId, advisorId) => {
       await existingChat("controlling advisors")(chatId);

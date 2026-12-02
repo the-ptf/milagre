@@ -106,6 +106,14 @@ export function LinearLogo({ size = 12 }: { size?: number }) {
   );
 }
 
+/** Milagre's mark without its tile, for rows that show a Milagre tool call or skill. Drawn in the color of the text beside it. */
+export function MilagreLogo({ size = 12 }: { size?: number }) {
+  const mask = "url(./milagre-mark.png) center / contain no-repeat";
+  return (
+    <span aria-hidden="true" className="inline-block shrink-0 bg-current" style={{ width: size, height: size, mask, WebkitMask: mask }} data-milagre-logo />
+  );
+}
+
 export function GithubLogo({ size = 12 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true" className="shrink-0" data-github-logo>

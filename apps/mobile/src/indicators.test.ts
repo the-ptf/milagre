@@ -17,4 +17,6 @@ test("chat marks follow the desktop sidebar precedence", async () => {
   assert.equal(chatMark({ unread: true } as AgentSession, undefined, [{ role: "assistant", outcome: "failed" }] as never), "unread");
   assert.equal(chatMark({} as AgentSession, undefined, [{ role: "assistant", outcome: "failed" }] as never), "failed");
   assert.equal(chatMark({} as AgentSession), "idle");
+  const advisor = { id: "advisor:a", source: "milagre-advisor", status: "waiting", title: "Fix", approvals: [{ requestId: "advisor:a/edit" }] } as Subagent;
+  assert.equal(chatMark({ unread: true, subagents: [advisor] } as AgentSession), "waiting");
 });

@@ -817,7 +817,7 @@ test("the design tools tell any agent, a subagent too, to design on the Chat's c
     tools.design_show.description,
     /^For any UI, screen, mockup or visual design in this Chat, subagents included: use this, not HTML or image files/,
   );
-  assert.match(tools.design_show.description, /bundled design skill \(.+SKILL\.md\)/);
+  assert.match(tools.design_show.description, /Read Milagre's design skill \(milagre:design in your Skill tool, or skill_read\) for both formats/);
   assert.match(tools.design_show.description, /to revise a design, keep its id/);
   assert.match(tools.design_apply.description, /^Revise a design on this Chat's Paradise, keeping its id; any agent or subagent/);
 });

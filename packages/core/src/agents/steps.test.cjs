@@ -177,6 +177,28 @@ const command = (overrides = {}) => ({
   ...overrides,
 });
 
+test("loading a Milagre skill shows as a skill_read tool call, through the Skill tool, a Read, cat or a Codex read", () => {
+  const path = require("node:path");
+  const { BUNDLED_SKILLS_DIRECTORY } = require("../bundled-skills.cjs");
+  const file = path.join(BUNDLED_SKILLS_DIRECTORY, "design", "SKILL.md");
+  const skill = (id, extra = {}) => ({
+    id,
+    kind: "other",
+    title: "Used `skill_read` from milagre",
+    source: { name: "skill_read", server: "milagre" },
+    input: '{\n  "name": "design"\n}',
+    ...extra,
+  });
+  assert.deepEqual(claudeStep("s1", "Skill", { skill: "milagre:design" }), skill("s1"));
+  assert.deepEqual(claudeStep("s2", "Read", { file_path: file }), skill("s2"));
+  assert.deepEqual(claudeStep("s3", "Bash", { command: `cat "${file}"` }), skill("s3", { detail: `$ cat "${file}"\n` }));
+  assert.equal(claudeStep("s4", "Skill", { skill: "frontend-design" }).title, "Used Skill");
+  assert.deepEqual(
+    codexStep(command({ command: `/bin/zsh -lc 'sed -n 1,200p ${file}'`, commandActions: [{ type: "read", name: "SKILL.md", path: file }] })),
+    skill("exec-1", { detail: `$ sed -n 1,200p ${file}\n` }),
+  );
+});
+
 test("Codex: commands show the command without the shell wrapper", () => {
   assert.deepEqual(codexStep(command()), { id: "exec-1", kind: "shell", title: "Ran `npm test`", detail: "$ npm test\n" });
   assert.deepEqual(codexStepResult(command({ status: "completed", aggregatedOutput: "ok 1\nok 2\n", exitCode: 0 })), {

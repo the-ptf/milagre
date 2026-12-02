@@ -8,7 +8,7 @@ import { archiveLinkChat } from "@milagre/shared/archive";
 import { shortcutCommand } from "../lib/keybindings";
 import { prepareImageUploads, prepareLocalFileUploads } from "../lib/attachment-uploads";
 import { PersistenceNotices, type UnsavedScope } from "./PersistenceNotice";
-import { chatActivity } from "@milagre/shared/chat-activity";
+import { chatActivity, chatApprovals } from "@milagre/shared/chat-activity";
 import { useChanges } from "./changes/useChanges";
 import { useLocalChanges, usePullRequest } from "./changes/usePullRequest";
 import { useLinkPullRequests } from "./changes/useLinkPullRequests";
@@ -564,11 +564,11 @@ export function LinkWorkspace({
   }
   const recents = scopeChats(owner, state, chatOrder, runMarks, { pins }).filter((row) => !archivingChats?.has(chatKeyForScope(scope, Number(row.id))));
   const recentTitles = new Map(recents.map((row) => [Number(row.id), row.label]));
-  const approval = run?.approvals[0],
+  const [approval, ...approvalsWaiting] = chatApprovals(session, run),
     question = approval ? undefined : run?.questions[0],
     card = cardQuestion(question);
   const answerQuestion = questionAnswerer(agents, chatId, question, setError);
-  const stepApproval = useStepApprovalScope(approval, (run?.approvals.length ?? 1) - 1, approval ? sentDecision(run, approval.requestId) : null, (decision) => {
+  const stepApproval = useStepApprovalScope(approval, approvalsWaiting.length, approval ? sentDecision(run, approval.requestId) : null, (decision) => {
     if (approval && chatId) void agents.respond(chatId, approval.requestId, decision).catch((failure) => setError(ipcErrorMessage(failure)));
   });
   async function refreshChanges() {
@@ -847,7 +847,7 @@ export function LinkWorkspace({
                           approval && chatId && !stepApproval.inline ? (
                             <PermissionCard
                               request={approval}
-                              waiting={(run?.approvals.length ?? 1) - 1}
+                              waiting={approvalsWaiting.length}
                               answering={sentDecision(run, approval.requestId)}
                               onAnswer={(decision) =>
                                 void agents.respond(chatId, approval.requestId, decision).catch((failure) => setError(ipcErrorMessage(failure)))
