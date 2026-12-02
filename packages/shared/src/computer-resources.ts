@@ -4,6 +4,7 @@ export type ResourcePartKind =
   | "antigravity"
   | "kiro"
   | "grok"
+  | "opencode"
   | "pi"
   | "terminals"
   | "app"
@@ -123,6 +124,7 @@ const PART_KINDS = new Set<string>([
   "antigravity",
   "kiro",
   "grok",
+  "opencode",
   "pi",
   "terminals",
   "app",
@@ -150,6 +152,8 @@ function partLabel({ kind, count }: ResourcePart): string {
       return count ? `Kiro · ${plural(count, "agent")}` : "Kiro";
     case "grok":
       return count ? `Grok · ${plural(count, "agent")}` : "Grok";
+    case "opencode":
+      return count ? `OpenCode · ${plural(count, "agent")}` : "OpenCode";
     case "pi":
       return count ? `Pi · ${plural(count, "agent")}` : "Pi";
     case "terminals":

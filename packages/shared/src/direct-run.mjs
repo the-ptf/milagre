@@ -1,4 +1,4 @@
-const PROVIDERS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "pi"]);
+const PROVIDERS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]);
 const OPTION_NAMES = { model: "model", effort: "effort", fast: "fastMode", ultracode: "ultracode", project: "project" };
 
 function parseOptions(text) {
@@ -38,7 +38,7 @@ export function parseDirectRun(text) {
   const prefix = /^(?:please\s+)?run\s+(?:this\s+)?(?:on|with|using)\s+(?:tool\s+)?([\w-]+)\b/i.exec(input);
   if (prefix) {
     const provider = prefix[1].toLowerCase();
-    if (!PROVIDERS.has(provider)) throw new Error(`Unknown provider "${prefix[1]}". Choose Claude, Codex, Antigravity, Kiro, Grok or Pi.`);
+    if (!PROVIDERS.has(provider)) throw new Error(`Unknown provider "${prefix[1]}". Choose Claude, Codex, Antigravity, Kiro, Grok, OpenCode or Pi.`);
     const tail = input.slice(prefix[0].length);
     const divider = promptDivider(tail);
     if (!divider && /run\s+this\s/i.test(prefix[0]))
@@ -48,15 +48,17 @@ export function parseDirectRun(text) {
     if (!prompt) throw new Error("Type the work to run after the colon.");
     return { provider, ...parseOptions(tail.slice(0, divider.index)), prompt };
   }
-  const suffix = /^(?:please\s+)?run\s+([^\n]+?)\s+(?:on|with|using)\s+(?:tool\s+)?(claude|codex|antigravity|kiro|grok|pi)(\s+\w+=.*)?[.!]?$/i.exec(input);
+  const suffix = /^(?:please\s+)?run\s+([^\n]+?)\s+(?:on|with|using)\s+(?:tool\s+)?(claude|codex|antigravity|kiro|grok|opencode|pi)(\s+\w+=.*)?[.!]?$/i.exec(
+    input,
+  );
   const unknown = !suffix && /^run\s+.+\s+(?:on|with|using)\s+tool\s+([\w-]+)(?:\s|[.!]|$)/i.exec(input);
-  if (unknown) throw new Error(`Unknown provider "${unknown[1]}". Choose Claude, Codex, Antigravity, Kiro, Grok or Pi.`);
+  if (unknown) throw new Error(`Unknown provider "${unknown[1]}". Choose Claude, Codex, Antigravity, Kiro, Grok, OpenCode or Pi.`);
   return suffix ? { provider: suffix[2].toLowerCase(), ...parseOptions(suffix[3] ?? ""), prompt: suffix[1] } : null;
 }
 
 export function resolveDirectModel(request, catalog) {
   const provider = request.provider;
-  if (!PROVIDERS.has(provider)) throw new Error("Choose Claude, Codex, Antigravity, Kiro, Grok or Pi.");
+  if (!PROVIDERS.has(provider)) throw new Error("Choose Claude, Codex, Antigravity, Kiro, Grok, OpenCode or Pi.");
   const models = catalog?.[provider];
   if (!models?.length) throw new Error(`No models are available for ${provider}. Check its installation and sign-in in Settings.`);
   const wanted = request.model?.toLowerCase();

@@ -38,12 +38,12 @@ function orchestratorTools({ read, act, host, assertActive }) {
   return [
     act(
       "chat_run",
-      "Run work directly on the provider the user requested, without Angelo or a task. Starts a visible Chat in a new Worktree. Use for coding, analysis or commands the user wants that provider to perform. Supports Claude, Codex, Antigravity, Kiro, Grok and Pi. Use agent:models to find exact model ids and supported options. The Project account and Ask permissions apply; never substitutes another provider or model.",
+      "Run work directly on the provider the user requested, without Angelo or a task. Starts a visible Chat in a new Worktree. Use for coding, analysis or commands the user wants that provider to perform. Supports Claude, Codex, Antigravity, Kiro, Grok, OpenCode and Pi. Use agent:models to find exact model ids and supported options. The Project account and Ask permissions apply; never substitutes another provider or model.",
       "create",
       {
         projectPath: z.string().min(1),
         prompt: z.string().min(1).max(20000),
-        provider: z.enum(["claude", "codex", "antigravity", "kiro", "grok", "pi"]),
+        provider: z.enum(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]),
         model: z.string().min(1).optional(),
         effort: z.string().min(1).optional(),
         fastMode: z.boolean().optional(),
@@ -84,7 +84,7 @@ function orchestratorTools({ read, act, host, assertActive }) {
       {
         prompt: z.string().min(1).max(20000),
         analysis: z
-          .object({ provider: z.enum(["claude", "codex", "antigravity", "kiro", "grok", "pi"]), model: z.string().min(1).max(120).optional() })
+          .object({ provider: z.enum(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]), model: z.string().min(1).max(120).optional() })
           .optional(),
         replyTo: z.string().optional().describe("Id of a message in orchestrator_conversation this replies to; a reply to a task's message goes to that task"),
       },

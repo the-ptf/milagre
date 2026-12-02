@@ -2,9 +2,9 @@
 export interface ModelMeta {
   /** Kiro only: the model's credit multiplier, relative to Auto (2 means a turn costs twice what Auto would). */
   credits?: number;
-  /** Pi and Grok: the model's context window, in tokens (for Ollama, the one the local server runs it with). */
+  /** Pi, Grok and OpenCode: the model's context window, in tokens (for Ollama, the one the local server runs it with). */
   contextWindow?: number;
-  /** Pi only: the provider behind the model (Ollama, OpenRouter, Groq), shown as a heading in the picker. */
+  /** Pi and OpenCode: the provider behind the model (Ollama, OpenRouter, OpenCode Go), shown as a heading in the picker. */
   group?: string;
   /** Pi only: the model runs on this computer, through Ollama. */
   local?: boolean;

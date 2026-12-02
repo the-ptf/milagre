@@ -60,7 +60,7 @@ export function spokenLanguage(text) {
 const TERMS = new Set(
   (
     "git github gitlab commit commits push pull request requests merge merged branch branches main master rebase checkout deploy deployed build builds bug bugs " +
-    "feature features app apps login logout review reviews issue issues chat chats worktree worktrees claude codex grok kiro orchestrator " +
+    "feature features app apps login logout review reviews issue issues chat chats worktree worktrees claude codex grok kiro opencode orchestrator " +
     "ok online offline mobile desktop web email link links cache layout beta release releases design designs frontend backend api apis " +
     "dark mode light settings task tasks prompt prompts token tokens update updates script scripts server servers test tests framework " +
     "react expo electron node npm typescript javascript swift android iphone ipad mac macbook linear slack discord figma vercel supabase"
