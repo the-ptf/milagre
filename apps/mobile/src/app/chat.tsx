@@ -299,15 +299,15 @@ function ChatPane({
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const askChatId = `${session.snapshot?.project.path ?? ""}#${params.id ?? `new:${params.worktreeId}`}`;
   const askProvider = params.id ? session.snapshot?.project.state.sessions[Number(params.id)]?.provider : undefined;
-  const askTarget = useRef({ chatId: "", provider: askProvider, setQuotes: composer.setQuotes });
+  const askTarget = useRef({ chatId: "", provider: askProvider, addQuotes: composer.addQuotes });
   useEffect(() => {
-    askTarget.current = { chatId: askChatId, provider: askProvider, setQuotes: composer.setQuotes };
+    askTarget.current = { chatId: askChatId, provider: askProvider, addQuotes: composer.addQuotes };
   });
   const askAboutPassage = useCallback((passage: string, from: QuoteFrom) => {
-    const { chatId: target, provider, setQuotes } = askTarget.current;
+    const { chatId: target, provider, addQuotes } = askTarget.current;
     const quote = composerQuote(passage, quoteSource(from, provider));
     if (!quote) return;
-    setQuotes((current) => ({ ...current, [target]: [...(current[target] || []), quote] }));
+    addQuotes(target, [quote]);
     setComposerFocusRequest((value) => value + 1);
   }, []);
   const [error, setError] = useState("");
@@ -1818,7 +1818,7 @@ function ChatPane({
   const dock = (
     <ChatComposerDock
       settle={settle}
-      btw={<BtwDock btw={btw} chatId={chatId} setQuotes={composer.setQuotes} focus={() => setComposerFocusRequest((value) => value + 1)} />}
+      btw={<BtwDock btw={btw} chatId={chatId} addQuotes={composer.addQuotes} focus={() => setComposerFocusRequest((value) => value + 1)} />}
       editing={edit.card}
       column={column}
       padding={dockPadding}

@@ -7,7 +7,7 @@ import type { ChatMessage, ContextUsage } from "@milagre/shared/model";
 import { compactionContext } from "@milagre/shared/compaction";
 import { NO_PROJECT_LABEL } from "@milagre/shared/chats-home";
 import type { ComposerQuote } from "@milagre/shared/prompt-parts";
-import { shiftImageMentions, type MentionChat, type MentionComputer } from "@milagre/shared/prompt-mentions";
+import { dropUnmentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionChat, type MentionComputer } from "@milagre/shared/prompt-mentions";
 import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
@@ -331,6 +331,11 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
+  const changeDraft = (next: string) => {
+    const kept = dropUnmentionedQuotes(draft, next, quotes);
+    if (kept.quotes !== quotes) composer.setQuotes((current) => ({ ...current, [chatId]: [...kept.quotes] }));
+    composer.setDrafts((current) => ({ ...current, [chatId]: kept.value }));
+  };
   useSendStayShortcut(sendStay, () => focused.current);
   return (
     <View
@@ -359,7 +364,10 @@ function DraftComposer(props: DraftComposerProps) {
       <QuoteChips
         quotes={quotes}
         disabled={busy}
-        onRemove={(id) => composer.setQuotes((current) => ({ ...current, [chatId]: (current[chatId] || []).filter((quote) => quote.id !== id) }))}
+        onRemove={(index) => {
+          composer.setQuotes((current) => ({ ...current, [chatId]: quotes.filter((_, at) => at !== index - 1) }));
+          composer.setDrafts((current) => ({ ...current, [chatId]: shiftQuoteMentions(draft, index) }));
+        }}
       />
       {!!attachments.length && <AttachmentStrip chatId={chatId} attachments={attachments} disabled={busy || picking} />}
       <PromptField
@@ -379,6 +387,7 @@ function DraftComposer(props: DraftComposerProps) {
         provider={props.provider}
         attachmentNames={attachments.map((item) => item.name)}
         quoteTexts={quotes.map((quote) => quote.text)}
+        quotes={quotes.length}
         images={attachments.filter((item) => item.image).length}
         onImagePaste={props.onImagePaste}
         known={props.known}
@@ -398,9 +407,7 @@ function DraftComposer(props: DraftComposerProps) {
         }}
         focusRequest={props.focusRequest}
         onTouchStart={props.onTouchStart}
-        onChangeText={(value) => {
-          composer.setDrafts((current) => ({ ...current, [chatId]: value }));
-        }}
+        onChangeText={changeDraft}
         renderControls={(mic) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
             {props.controls}

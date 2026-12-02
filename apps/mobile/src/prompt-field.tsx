@@ -119,9 +119,9 @@ function useShownField(marks: readonly PromptPart[], chats: readonly MentionChat
   return { shown, shownRestore };
 }
 
-function draftEdit(draft: string, shown: ShownPrompt, text: string, images: number, selection: TextRange) {
+function draftEdit(draft: string, shown: ShownPrompt, text: string, images: number, quotes: number | undefined, selection: TextRange) {
   const typed = editShownPrompt(draft, shown, text, shownSelection(shown.spans, selection));
-  const edit = editImageMentions(draft, typed.value, images, selection);
+  const edit = editImageMentions(draft, typed.value, images, selection, quotes);
   const at = edit.caret ?? typed.caret;
   return { value: edit.value, caret: at === null ? null : { start: at, end: at } };
 }
@@ -129,6 +129,53 @@ function draftEdit(draft: string, shown: ShownPrompt, text: string, images: numb
 function shownPart(shown: ShownPrompt, part: PromptPart) {
   const span = part.kind === "chat" ? shown.spans.find((item) => item.start === part.start) : undefined;
   return span ? shown.text.slice(span.shownStart, span.shownEnd) : part.text;
+}
+
+type FieldMarksProps = { marks: readonly PromptPart[]; provisional: Parameters<typeof splitProvisional>[1]; shown: ShownPrompt; glyphs: boolean };
+function fieldMarks({ marks, provisional, shown, glyphs }: FieldMarksProps, colors: ReturnType<typeof useTheme>["colors"]) {
+  return splitProvisional(marks, provisional).map(({ part, text, provisional: revising }, index) =>
+    part.kind === "text" ? (
+      <Text key={index} style={revising ? { color: colors.ink2, backgroundColor: colors.hover } : { color: colors.ink }}>
+        {text}
+      </Text>
+    ) : part.kind === "quote" ? (
+      <Text key={index} style={{ color: colors.ink, backgroundColor: colors.hover }}>
+        {part.text}
+      </Text>
+    ) : glyphs ? (
+      <Text
+        key={index}
+        style={part.kind === "skill" ? { color: colors.accentInk, backgroundColor: colors.accentTint } : { color: colors.ink, backgroundColor: colors.hover }}
+      >
+        <Text
+          style={{
+            fontFamily: GLYPHS,
+            color: part.kind === "image" ? IMAGE_COLOR : part.kind === "file" ? fileKind(part.path).color : colors.accentInk,
+          }}
+        >
+          {part.text[0]}
+        </Text>
+        {part.kind === "image" ? (
+          <>
+            {part.text.slice(1, -1)}
+            <Text style={{ fontFamily: GLYPHS }}>{part.text.slice(-1)}</Text>
+          </>
+        ) : (
+          shownPart(shown, part).slice(1)
+        )}
+      </Text>
+    ) : (
+      <Text
+        key={index}
+        style={{
+          color: colors.accentInk,
+          backgroundColor: part.kind === "file" || part.kind === "image" ? withAlpha(colors.accent, 0.14) : colors.accentTint,
+        }}
+      >
+        {shownPart(shown, part)}
+      </Text>
+    ),
+  );
 }
 
 function useChipGlyphs() {
@@ -178,6 +225,7 @@ export function PromptField({
   known,
   attachmentNames,
   quoteTexts,
+  quotes,
   images = 0,
   onMention,
   onSubmit,
@@ -206,6 +254,8 @@ export function PromptField({
   known?: KnownFiles;
   attachmentNames?: string[];
   quoteTexts?: string[];
+  /** How many quotes the draft holds, so its `[Quote #N]` tokens show as chips. */
+  quotes?: number;
   images?: number;
   onMention?: (path: string) => void;
   /** Return on a hardware keyboard; Shift+Return and the on-screen keyboard still add a line. */
@@ -252,12 +302,13 @@ export function PromptField({
           skills: skillNames,
           files: (path) => !!known?.has(projectPath, path),
           images,
+          quotes,
           chats: (id) => chats.some((chat) => chat.id === id && chat.available),
           computers: (name) => computers.some((computer) => computer.name.toLowerCase() === name.toLowerCase()),
         },
         lookups,
       ),
-    [draft, skillNames, known, projectPath, lookups, images, chats, computers],
+    [draft, skillNames, known, projectPath, lookups, images, quotes, chats, computers],
   );
   const [requested, setRequested] = useState<{ draft: string; selection: typeof selection } | null>(null);
   const latestDraft = useRef(draft);
@@ -602,7 +653,7 @@ export function PromptField({
           spellCheck
           autoCapitalize="sentences"
           onChangeText={(text) => {
-            const { value, caret } = draftEdit(draft, shown, text, images, selection);
+            const { value, caret } = draftEdit(draft, shown, text, images, quotes, selection);
             setRequested(caret ? { draft: value, selection: caret } : null);
             if (caret) setSelection(caret);
             onChangeText(value);
@@ -631,51 +682,7 @@ export function PromptField({
             ...fieldBox(Boolean(pill)),
           }}
         >
-          <Text style={{ fontSize: inputSize, color: colors.ink }}>
-            {splitProvisional(marks, provisional).map(({ part, text, provisional: revising }, index) =>
-              part.kind === "text" ? (
-                <Text key={index} style={revising ? { color: colors.ink2, backgroundColor: colors.hover } : { color: colors.ink }}>
-                  {text}
-                </Text>
-              ) : glyphs ? (
-                <Text
-                  key={index}
-                  style={
-                    part.kind === "skill"
-                      ? { color: colors.accentInk, backgroundColor: colors.accentTint }
-                      : { color: colors.ink, backgroundColor: colors.hover }
-                  }
-                >
-                  <Text
-                    style={{
-                      fontFamily: GLYPHS,
-                      color: part.kind === "image" ? IMAGE_COLOR : part.kind === "file" ? fileKind(part.path).color : colors.accentInk,
-                    }}
-                  >
-                    {part.text[0]}
-                  </Text>
-                  {part.kind === "image" ? (
-                    <>
-                      {part.text.slice(1, -1)}
-                      <Text style={{ fontFamily: GLYPHS }}>{part.text.slice(-1)}</Text>
-                    </>
-                  ) : (
-                    shownPart(shown, part).slice(1)
-                  )}
-                </Text>
-              ) : (
-                <Text
-                  key={index}
-                  style={{
-                    color: colors.accentInk,
-                    backgroundColor: part.kind === "file" || part.kind === "image" ? withAlpha(colors.accent, 0.14) : colors.accentTint,
-                  }}
-                >
-                  {shownPart(shown, part)}
-                </Text>
-              ),
-            )}
-          </Text>
+          <Text style={{ fontSize: inputSize, color: colors.ink }}>{fieldMarks({ marks, provisional, shown, glyphs }, colors)}</Text>
         </Field>
       </FieldRow>
       {skill && !query ? (

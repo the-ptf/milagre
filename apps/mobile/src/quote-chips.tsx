@@ -1,19 +1,28 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Cancel01Icon, MessageSquareQuoteIcon } from "@hugeicons/core-free-icons";
-import type { ComposerQuote } from "@milagre/shared/prompt-parts";
+import { quoteLabel, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { IconButton } from "./primitives/icon-button";
 import { PageScroll } from "./primitives/page-scroll";
 import { useTheme } from "./theme";
 
-export function QuoteChips({ quotes, onRemove, disabled = false }: { quotes: readonly ComposerQuote[]; onRemove: (id: string) => void; disabled?: boolean }) {
+/** The draft's quotes by number, so each `[Quote #N]` in the field shows its passage; removing one drops its token too. */
+export function QuoteChips({
+  quotes,
+  onRemove,
+  disabled = false,
+}: {
+  quotes: readonly ComposerQuote[];
+  onRemove: (index: number) => void;
+  disabled?: boolean;
+}) {
   const { colors } = useTheme();
   if (!quotes.length) return null;
   return (
     <PageScroll horizontal accessibilityLabel="Quotes" contentContainerStyle={{ padding: 4, gap: 8 }}>
-      {quotes.map((quote) => (
+      {quotes.map((quote, index) => (
         <View
           key={quote.id}
           style={{
@@ -28,18 +37,22 @@ export function QuoteChips({ quotes, onRemove, disabled = false }: { quotes: rea
         >
           <View
             accessible
-            accessibilityLabel={`Quote${quote.source ? ` from ${quote.source}` : ""}: ${quote.text}`}
-            style={{ flexDirection: "row", alignItems: "center", flexShrink: 1 }}
+            accessibilityLabel={`${quoteLabel(index + 1)}${quote.source ? ` from ${quote.source}` : ""}: ${quote.text}`}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              flexShrink: 1,
+            }}
           >
             <Icon icon={MessageSquareQuoteIcon} tone="ink2" size={18} />
             <Text
               numberOfLines={1}
               style={{ flexShrink: 1, paddingLeft: 6, color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500" }}
             >
-              {`“${quote.text.replace(/\s+/g, " ").trim()}`}
+              {`#${index + 1} “${quote.text.replace(/\s+/g, " ").trim()}`}
             </Text>
           </View>
-          <IconButton label="Remove quote" icon={Cancel01Icon} size={32} tone="ink3" disabled={disabled} onPress={() => onRemove(quote.id)} />
+          <IconButton label="Remove quote" icon={Cancel01Icon} size={32} tone="ink3" disabled={disabled} onPress={() => onRemove(index + 1)} />
         </View>
       ))}
     </PageScroll>
