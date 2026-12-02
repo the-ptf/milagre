@@ -14,6 +14,7 @@ function createComputerManager({
   browsers = { owned: async () => [] },
   terminals = { shells: () => new Map() },
   busy = () => new Set(),
+  describe = () => null,
   activity = new Map(),
   now = Date.now,
   exec = run,
@@ -28,7 +29,7 @@ function createComputerManager({
 
   async function items({ focused = [], idleMinutes } = {}) {
     const rows = await table();
-    return collectConsumers({
+    const found = collectConsumers({
       rows,
       roots: roots(),
       ports: ports(),
@@ -42,6 +43,7 @@ function createComputerManager({
       since: startedAt,
       idleMs: Number.isFinite(idleMinutes) && idleMinutes >= 0 ? idleMinutes * 60_000 : IDLE_MS,
     });
+    return found.map((item) => (item.chatId ? { ...item, ...(describe(item.chatId) ?? { orphan: true }) } : item));
   }
 
   return {

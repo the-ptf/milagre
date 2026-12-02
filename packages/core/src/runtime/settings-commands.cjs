@@ -5,6 +5,8 @@ const { createComputerManager } = require("../computer-manager.cjs");
 const { createComputerActions } = require("../computer-actions.cjs");
 const { createComputerSettings } = require("../computer-settings.cjs");
 const { memoryPercent } = require("@milagre/shared/computer-settings");
+const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
+const { chatTitle } = require("@milagre/shared/chats");
 const { createKeybindings } = require("../keybindings.cjs");
 const { createBabysitSettings } = require("../babysit-settings.cjs");
 const { createDoneSettings } = require("../done-settings.cjs");
@@ -26,6 +28,10 @@ function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chats
     browsers: host.browsers,
     terminals: host.terminals,
     busy: () => chats.busyChats(),
+    describe: (chatId) => {
+      const session = host.states.states.get(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)];
+      return session && !session.archived ? { chatTitle: chatTitle(session), project: path.basename(projectOfKey(chatId)) } : null;
+    },
     activity: host.agents.activeAt,
   });
   const computerSettings = createComputerSettings({ file: path.join(dataDir, "computer-settings.json"), emit });

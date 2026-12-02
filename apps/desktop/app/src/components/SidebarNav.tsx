@@ -26,8 +26,6 @@ import {
   Delete02Icon,
   Link04Icon,
   PencilEdit02Icon,
-  TimeScheduleIcon,
-  Search01Icon,
   Settings01Icon,
   SidebarLeft01Icon,
   SidebarRight01Icon,
@@ -36,6 +34,7 @@ import Tooltip from "@/components/primitives/Tooltip";
 import { IconButton } from "./primitives/Button";
 import { Icon } from "./primitives/Icon";
 import { ProjectAvatar } from "./primitives/ProjectAvatar";
+import { SidebarTools } from "./sidebar/SidebarTools";
 import { FiltersButton, type PickerProject } from "./sidebar/FiltersMenu";
 import { AddProjectButton, SidebarSearchResults, SidebarSearchRow } from "./sidebar/SidebarSearchRow";
 import { sidebarNeedle } from "../lib/sidebar-search";
@@ -91,7 +90,6 @@ import { ScopeBadge, FlatScope, NO_BADGE, CHATS_BADGE, FlatChatList, ChatList, P
 import { dragScopeHeader } from "./sidebar/scope-drag";
 import { foldTabRows, frontChat, isRowOf, reopenFromDone, wakeFromSnoozed, withoutSetAside } from "./sidebar/chat-row-actions";
 
-const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
 const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
 
 const WORKSPACE = { key: "creamery", name: "Creamery Ops", monogram: "C" };
@@ -1151,31 +1149,14 @@ export default memo(function SidebarNav({
             />
           </Tooltip>
         </div>
-        <div data-sidebar-tools className="no-drag flex items-center gap-2">
-          {onOpenRoutines && (
-            <Tooltip label="Routines" side="bottom">
-              <IconButton
-                size={32}
-                label={routinesUnread ? "Routines, unread Runs" : "Routines"}
-                aria-pressed={routinesActive}
-                data-sidebar-routines
-                onClick={onOpenRoutines}
-              >
-                <span className="relative flex">
-                  <Icon icon={TimeScheduleIcon} size={16} />
-                  {routinesUnread && (
-                    <span aria-hidden data-routines-unread className="absolute -top-1 -right-1 size-2 rounded-full bg-accent ring-2 ring-canvas" />
-                  )}
-                </span>
-              </IconButton>
-            </Tooltip>
-          )}
-          {onOpenCommands && (
-            <Tooltip label="Search commands, Chats and Projects" side="bottom" shortcut={keys.search}>
-              <IconButton size={32} label="Command palette" icon={Search01Icon} aria-keyshortcuts={IS_MAC ? "Meta+K" : "Control+K"} onClick={onOpenCommands} />
-            </Tooltip>
-          )}
-        </div>
+        <SidebarTools
+          onOpenRoutines={onOpenRoutines}
+          routinesActive={routinesActive}
+          routinesUnread={routinesUnread}
+          onOpenCommands={onOpenCommands}
+          searchShortcut={keys.search}
+          onOpenComputerSettings={onOpenComputerSettings}
+        />
       </div>
       <aside
         data-sidebar-collapsed={collapsed}

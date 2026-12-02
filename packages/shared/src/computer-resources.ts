@@ -42,11 +42,16 @@ export type ComputerItem = {
   /** The Chat that owns it; null for Milagre itself. */
   chatId: string | null;
   title: string;
+  /** The Chat's title and its Project's name; missing when the Chat is archived or gone (`orphan`). */
+  chatTitle?: string;
+  project?: string;
+  orphan?: boolean;
   /** A server's command. */
   detail?: string;
   port?: number;
   /** A server's full command line, to start it again. */
   command?: string;
+  pid: number;
   pids: number[];
   bytes: number;
   /** Percent of one core, summed over its processes. */

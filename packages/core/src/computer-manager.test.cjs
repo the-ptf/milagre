@@ -31,3 +31,21 @@ test("Windows has no process table to read, so no items", async () => {
   const manager = createComputerManager({ resources: { read: async () => ({}) }, platform: "win32" });
   assert.deepEqual((await manager.read()).items, []);
 });
+
+test("items carry their Chat's title and Project, and a Chat that is gone is marked orphan", async () => {
+  const manager = createComputerManager({
+    resources: { read: async () => ({}) },
+    roots: () =>
+      new Map([
+        ["p#1", { pid: 103 }],
+        ["p#2", { pid: 104 }],
+      ]),
+    exec: async () => `${PS}\n  104   102   104  100  0.0 S /Users/me/.local/bin/claude`,
+    platform: "darwin",
+    self: { pid: 102, execPath: APP },
+    describe: (chatId) => (chatId === "p#1" ? { chatTitle: "Rate limit", project: "api" } : null),
+  });
+  const items = (await manager.read()).items;
+  assert.equal(items.find((item) => item.id === "agent:p#1").chatTitle, "Rate limit");
+  assert.equal(items.find((item) => item.id === "agent:p#2").orphan, true);
+});

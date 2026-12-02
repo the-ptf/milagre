@@ -814,7 +814,7 @@ function createRuntime(options) {
     scopeStates,
     heldState,
     routines: () => routines,
-    host: { agents, ports, browsers, terminals },
+    host: { agents, ports, browsers, terminals, states },
   });
   commands.handle("storage:worktrees", async () => {
     await environmentReady;
