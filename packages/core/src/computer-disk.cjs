@@ -60,6 +60,16 @@ function createComputerDisk({
 }) {
   let checked = { items: [], at: null };
   const undoable = new Map();
+  const exists = (file) =>
+    files.stat(file).then(
+      () => true,
+      () => false,
+    );
+  const isDirectory = (file) =>
+    files.stat(file).then(
+      (stat) => stat.isDirectory(),
+      () => false,
+    );
 
   const protectedList = (home) => [
     ...PROTECTED.map((entry) => path.join(home, entry)),
@@ -89,13 +99,7 @@ function createComputerDisk({
       const present = [];
       for (const relative of rule.paths) {
         const file = path.join(homeDir, relative);
-        if (
-          await files.stat(file).then(
-            (stat) => stat.isDirectory(),
-            () => false,
-          )
-        )
-          present.push(file);
+        if (await isDirectory(file)) present.push(file);
       }
       const bytes = await size(present);
       if (present.length && bytes > 0) {
@@ -173,15 +177,7 @@ function createComputerDisk({
     await files.mkdir(trashDir, { recursive: true });
     const base = path.basename(file);
     let target = path.join(trashDir, base);
-    for (
-      let n = 2;
-      await files.stat(target).then(
-        () => true,
-        () => false,
-      );
-      n += 1
-    )
-      target = path.join(trashDir, `${base} ${n}`);
+    for (let n = 2; await exists(target); n += 1) target = path.join(trashDir, `${base} ${n}`);
     await files.rename(file, target);
     return target;
   }
@@ -230,13 +226,7 @@ function createComputerDisk({
     const restored = [];
     for (const id of Array.isArray(ids) ? ids : []) {
       for (const { from, to } of undoable.get(id) ?? []) {
-        if (
-          await files.stat(from).then(
-            () => true,
-            () => false,
-          )
-        )
-          continue;
+        if (await exists(from)) continue;
         await files.rename(to, from);
         restored.push(id);
       }
@@ -274,4 +264,4 @@ function createComputerDisk({
   };
 }
 
-module.exports = { createComputerDisk, PROTECTED, INSTALLER_AGE_DAYS };
+module.exports = { createComputerDisk };

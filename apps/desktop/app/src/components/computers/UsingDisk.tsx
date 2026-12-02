@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { FolderSearchIcon } from "@hugeicons/core-free-icons";
 import { formatDisk } from "@milagre/shared/computer-resources";
+import { ago } from "@milagre/shared/main-sync";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { DiskCheck, DiskItem } from "../../computers-bridge";
 import type { MilagreBridge } from "../../electron";
@@ -14,12 +15,6 @@ const GROUPS = [
   { group: "safe", title: "Comes back on its own", hint: "Deleted" },
   { group: "review", title: "Review first", hint: "Moved to Trash" },
 ] as const;
-
-const ago = (at: number | null, now: number) => {
-  if (at === null) return "never";
-  const minutes = Math.max(0, Math.round((now - at) / 60_000));
-  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
-};
 
 /** Settings › a computer › Using disk (Milagre Clean). Rules decide what is offered; nothing is removed unless it is checked here. */
 export function UsingDisk({
@@ -112,7 +107,7 @@ export function UsingDisk({
       title="Using disk"
       action={
         <span className="flex items-center gap-2 text-12 tabular-nums text-ink-3">
-          Checked {ago(check?.checkedAt ?? null, now)}
+          Checked {check?.checkedAt ? ago(check.checkedAt, now) : "never"}
           <button
             type="button"
             data-check-again

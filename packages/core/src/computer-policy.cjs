@@ -53,4 +53,4 @@ function createComputerPolicy({
   };
 }
 
-module.exports = { createComputerPolicy, HYSTERESIS_MS };
+module.exports = { createComputerPolicy };

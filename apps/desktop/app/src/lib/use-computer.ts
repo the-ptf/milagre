@@ -6,12 +6,16 @@ import { ipcErrorMessage } from "@milagre/shared/result";
 import type { MilagreBridge } from "../electron";
 import { focusedOn } from "./focused-chat";
 
-export const ITEMS_REFRESH_MS = 5000;
+const ITEMS_REFRESH_MS = 5000;
 
-export type ComputerState = { resources: ComputerResources | null; error: string | null; refresh: () => void };
+export type ComputerItemsState = { resources: ComputerResources | null; error: string | null; refresh: () => void };
 
 /** A computer's memory, CPU and what runs on it, every few seconds while `enabled`. */
-export function useComputerItems(bridge: Pick<MilagreBridge, "readComputerResources">, enabled = true, computerId: string = LOCAL_COMPUTER): ComputerState {
+export function useComputerItems(
+  bridge: Pick<MilagreBridge, "readComputerResources">,
+  enabled = true,
+  computerId: string = LOCAL_COMPUTER,
+): ComputerItemsState {
   const [state, setState] = useState<{ resources: ComputerResources | null; error: string | null }>({ resources: null, error: null });
   const [tick, setTick] = useState(0);
   useEffect(() => {

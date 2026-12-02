@@ -31,6 +31,15 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
     }
   }, [percent, shown, settings.warn, settings.notifyMemory]);
 
+  useEffect(
+    () =>
+      window.milagre.onComputerNotice?.((notice) => {
+        if (settings.notifyDisk)
+          void new Notification("Disk space can be freed", { body: `${Math.round(notice.bytes / 1e9)} GB can go. Open Computers to review it.`, silent: true });
+      }),
+    [settings.notifyDisk],
+  );
+
   const place = () => {
     const rect = trigger.current?.getBoundingClientRect();
     if (rect) setPosition({ left: Math.max(MARGIN, Math.min(rect.left, window.innerWidth - CARD_WIDTH - MARGIN)), top: rect.bottom + 8 });

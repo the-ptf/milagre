@@ -1,6 +1,7 @@
 const { milagreRoots, run } = require("./computer-resources.cjs");
 const { IDLE_MS, parseRows, collectConsumers, otherApps } = require("./computer-consumers.cjs");
 
+const TABLE_TTL_MS = 2000;
 const GROW_BYTES = 400 * 1024 ** 2;
 const GROW_WINDOW_MS = 10 * 60_000;
 const GROW_MIN_AGE_MS = 60_000;
@@ -26,15 +27,21 @@ function createComputerManager({
   self = { pid: process.pid, execPath: process.execPath },
   startedAt = now(),
 } = {}) {
-  async function table() {
-    if (platform === "win32") return [];
-    return exec("ps", PS).then(parseRows, () => []);
+  let cached = { at: -Infinity, rows: null };
+  /** One `ps` serves every reader in a couple of seconds: the toolbar, a page, the host loop and the phone all ask. */
+  function table() {
+    if (platform === "win32") return Promise.resolve([]);
+    if (!cached.rows || now() - cached.at >= TABLE_TTL_MS) cached = { at: now(), rows: exec("ps", PS).then(parseRows, () => []) };
+    return cached.rows;
   }
 
   const views = new Map();
   const history = new Map();
   const FOCUS_TTL_MS = 30_000;
-  const inView = () => [...new Set([...views.values()].filter((view) => now() - view.at < FOCUS_TTL_MS).flatMap((view) => view.chats))];
+  const inView = () => {
+    for (const [client, view] of views) if (now() - view.at >= FOCUS_TTL_MS) views.delete(client);
+    return [...new Set([...views.values()].flatMap((view) => view.chats))];
+  };
 
   /** What each client says it is looking at; one client's list never replaces another's, and a Chat that leaves view starts its idle clock then. */
   function setFocus(client, chats) {

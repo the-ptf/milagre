@@ -29,7 +29,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     );
   const manager = createComputerManager({
     resources: computerResources,
-    roots: () => host.ports.processRoots(),
+    roots: () => host.ports.roots(),
     ports: () => host.ports.snapshot(),
     browsers: host.browsers,
     terminals: host.terminals,
@@ -71,21 +71,12 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     protectedPaths: () => settings.read().protectedPaths,
     historyFile: path.join(dataDir, "computer-disk-history.json"),
   });
-  const diskView = async (fresh) => {
-    const checked = fresh || !disk.view().checkedAt ? await disk.check() : disk.view();
-    return { ...checked, canGo: disk.canGo(), history: await disk.history() };
-  };
-  commands.handle("computer:disk:check", (_event, options) => diskView(options?.fresh === true));
-  commands.handle("computer:disk:clean", async (_event, request) => ({
-    ...(await disk.clean(request?.ids)),
-    canGo: disk.canGo(),
-    history: await disk.history(),
-  }));
-  commands.handle("computer:disk:undo", async (_event, request) => ({
-    ...(await disk.undo(request?.ids)),
-    canGo: disk.canGo(),
-    history: await disk.history(),
-  }));
+  const withDisk = async (result) => ({ ...result, canGo: disk.canGo(), history: await disk.history() });
+  commands.handle("computer:disk:check", async (_event, options) =>
+    withDisk(options?.fresh === true || !disk.view().checkedAt ? await disk.check() : disk.view()),
+  );
+  commands.handle("computer:disk:clean", async (_event, request) => withDisk(await disk.clean(request?.ids)));
+  commands.handle("computer:disk:undo", async (_event, request) => withDisk(await disk.undo(request?.ids)));
   commands.handle("computer:disk:reveal", (_event, request) => disk.reveal(request?.id));
 
   const policy = createComputerPolicy({

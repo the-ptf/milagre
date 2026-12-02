@@ -5,6 +5,7 @@ const DAY = 86_400_000;
 const DORMANT_DAYS = 14;
 const RECENT_DAYS = 7;
 const MAX_STATS = 3000;
+const STAT_BATCH = 200;
 const BUILD_DIRS = ["node_modules", ".next", ".turbo", "target"];
 
 /**
@@ -27,15 +28,19 @@ function createProjectRules({ files, git, size, now }) {
   /** The newest change in a project's tracked files; the newest 3000 of a huge repository are enough to tell it is in use. */
   async function newestChange(project) {
     const names = (await git(project, ["ls-files", "-z"])).split("\0").filter(Boolean).slice(0, MAX_STATS);
-    const times = await Promise.all(
-      names.map((name) =>
-        files.stat(path.join(project, name)).then(
-          (stat) => stat.mtimeMs,
-          () => 0,
+    let newest = 0;
+    for (let at = 0; at < names.length; at += STAT_BATCH) {
+      const times = await Promise.all(
+        names.slice(at, at + STAT_BATCH).map((name) =>
+          files.stat(path.join(project, name)).then(
+            (stat) => stat.mtimeMs,
+            () => 0,
+          ),
         ),
-      ),
-    );
-    return times.reduce((a, b) => Math.max(a, b), 0);
+      );
+      newest = Math.max(newest, ...times);
+    }
+    return newest;
   }
 
   async function item(project, folders, lock, age = null) {
@@ -71,4 +76,4 @@ function createProjectRules({ files, git, size, now }) {
   return { projectItem };
 }
 
-module.exports = { createProjectRules, DORMANT_DAYS, RECENT_DAYS };
+module.exports = { createProjectRules };

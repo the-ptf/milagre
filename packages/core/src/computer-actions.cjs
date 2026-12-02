@@ -120,4 +120,4 @@ function createComputerActions({
   return { free, pause, restart };
 }
 
-module.exports = { createComputerActions, GRACE_MS };
+module.exports = { createComputerActions };
