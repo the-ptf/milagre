@@ -7,7 +7,7 @@ export const TerminalRunContext = createContext<((command: string) => void) | nu
 const pending = new Map<string, string[]>();
 const listeners = new Set<(chatId: string) => void>();
 
-export function queueTerminalRun(chatId: string, command: string) {
+function queueTerminalRun(chatId: string, command: string) {
   pending.set(chatId, [...(pending.get(chatId) ?? []), command]);
   for (const listener of listeners) listener(chatId);
 }
