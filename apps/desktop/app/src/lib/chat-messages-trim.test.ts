@@ -7,8 +7,10 @@ type Listener = (update: any) => void;
 const raw: Record<string, Listener[]> = { project: [], snapshot: [] };
 const chats = new Map<string, ChatMessage[]>();
 const gate: { held: Promise<void> | null } = { held: null };
+const notes: string[] = [];
 (globalThis as any).window = {
   milagre: {
+    computers: { note: async (_computer: string, line: string) => void notes.push(line) },
     onProjectState: (listener: Listener) => (raw.project.push(listener), () => {}),
     onRuntimeSnapshot: (listener: Listener) => (raw.snapshot.push(listener), () => {}),
     async readChatMessages(scope: string, chatId: number, { turns = 20, before }: { turns?: number; before?: number } = {}) {
@@ -129,4 +131,26 @@ test("a Chat followed at its bottom through many turns and reads again keeps a b
     all.slice(-window.messages.length).map((message) => message.id),
     "the window is the Chat's latest messages, in order",
   );
+});
+
+test("an old message whose neighbour the window lost reads the Chat again instead of landing at the end", async () => {
+  const scope = "/code/lost-neighbour";
+  await openChat(scope, 4, 4);
+  assert.equal(peekChatWindow(scope, 4)!.hasMore, false);
+  const send = (messages: { changed: { message: ChatMessage; after: number | null }[]; removed: number[] }) => {
+    for (const listener of raw.project) listener({ path: scope, base: version, version: ++version, epoch: "host", messages });
+  };
+  // A state from before messages 3 and 4 existed reaches the window after a newer one, then only 4 comes back changed.
+  send({ changed: [], removed: [3, 4] });
+  const all = chats.get(`${scope}#4`)!;
+  const edited = { ...all[3]!, body: "answer 2, edited" };
+  all[3] = edited;
+  send({ changed: [{ message: edited, after: 3 }], removed: [] });
+  await tick();
+  assert.deepEqual(
+    peekChatWindow(scope, 4)!.messages.map((message) => message.id),
+    all.map((message) => message.id),
+    "the window holds the host's order again, with 3 back in place and 4 not at the end",
+  );
+  assert.match(notes.at(-1) ?? "", /lost-neighbour#4 couldn't place 4 after 3; batch \[4>3\] removed \[\] window \[1 2 5 6 7 8\]/);
 });
