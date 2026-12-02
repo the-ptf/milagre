@@ -12,7 +12,7 @@ import { SubagentMark } from "./subagent-face";
 type Scope = { agents: readonly Subagent[]; provider?: ModelProvider; onOpen: (id: string) => void };
 
 /** The open Chat's subagents, so a tool call that started one can show it. */
-export const StepSubagents = createContext<Scope | null>(null);
+const StepSubagents = createContext<Scope | null>(null);
 
 /** Lets the transcript of Chat `id` draw its subagent tool calls as subagents that open in the Subagents sheet. */
 export function ChatStepSubagents({ id, agents, provider, children }: { id?: number; agents?: Subagent[]; provider?: ModelProvider; children: ReactNode }) {

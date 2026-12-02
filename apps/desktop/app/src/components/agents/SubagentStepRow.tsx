@@ -17,7 +17,7 @@ export const StepSubagents = createContext<Scope | null>(null);
 const OPEN_SUBAGENT = "milagre:open-subagent";
 
 /** Opens the Subagents panel of `chatKey` on one subagent. */
-export function openSubagent(chatKey: string, id: string) {
+function openSubagent(chatKey: string, id: string) {
   window.dispatchEvent(new CustomEvent(OPEN_SUBAGENT, { detail: { chatKey, id } }));
 }
 
