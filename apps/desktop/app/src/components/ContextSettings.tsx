@@ -1,12 +1,21 @@
 import { HugeiconsIcon } from "@hugeicons/react";
 import { ArrowUp01Icon, ArrowDown01Icon, CleanIcon } from "@hugeicons/core-free-icons";
 import { useState } from "react";
-import { CONTEXT_DEFAULTS, normalizeContextSettings, type ContextSettings as Values } from "@milagre/shared/context-settings";
+import {
+  COMPACT_WINDOW_DESCRIPTION,
+  COMPACT_WINDOW_TITLE,
+  CONTEXT_DEFAULTS,
+  compactWindowChoices,
+  compactWindowLabel,
+  normalizeContextSettings,
+  type ContextSettings as Values,
+} from "@milagre/shared/context-settings";
 import { useContextSettings } from "../lib/context-settings";
 import { useSettings, updateSettings } from "../lib/settings";
 import { ContextBar } from "./ContextBar";
 import { SettingCheckbox } from "./primitives/Checkbox";
 import { RangeSlider } from "./primitives/RangeSlider";
+import { Select } from "./primitives/Select";
 export function ContextSettings() {
   const local = useSettings();
   const host = useContextSettings();
@@ -69,6 +78,20 @@ export function ContextSettings() {
           <p className="mt-1 text-12 text-ink-3">Compacts at your limit without context controls or notifications.</p>
         </div>
         <SettingCheckbox label="Auto compact quietly" disabled={disabled} checked={value.autoCompact} onChange={(autoCompact) => save({ autoCompact })} />
+      </div>
+      <div className="flex items-center justify-between gap-6 border-t border-line p-4">
+        <div>
+          <p>{COMPACT_WINDOW_TITLE}</p>
+          <p className="mt-1 text-12 text-ink-3">{COMPACT_WINDOW_DESCRIPTION}</p>
+        </div>
+        <Select
+          label={COMPACT_WINDOW_TITLE}
+          width={180}
+          disabled={disabled}
+          value={String(value.compactWindow ?? "default")}
+          onChange={(choice) => save({ compactWindow: choice === "default" ? null : Number(choice) })}
+          options={compactWindowChoices(value.compactWindow).map((tokens) => ({ value: String(tokens ?? "default"), label: compactWindowLabel(tokens) }))}
+        />
       </div>
       <div className="border-t border-line p-4">
         <p>Thresholds on this computer</p>

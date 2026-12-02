@@ -1,8 +1,16 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { CONTEXT_DEFAULTS, type ContextSettings } from "@milagre/shared/context-settings";
+import {
+  COMPACT_WINDOW_DESCRIPTION,
+  COMPACT_WINDOW_TITLE,
+  CONTEXT_DEFAULTS,
+  compactWindowChoices,
+  compactWindowLabel,
+  type ContextSettings,
+} from "@milagre/shared/context-settings";
 import { useTheme } from "./theme";
-import { Field, Toggle, pressStyle, tap, useStyles } from "./ui";
+import { Field, PullDown, Toggle, pressStyle, tap, useStyles } from "./ui";
+import { Findable } from "./settings-find";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useContextSettings } from "./context-settings";
 import { useCompactButtonDisplay, useShowContextSize } from "./chat-display-setting";
@@ -151,6 +159,29 @@ export function ContextSettingsSection() {
         <Toggle title="Auto compact quietly" selected={value.autoCompact} disabled={disabled} onPress={() => save({ autoCompact: !value.autoCompact })} />
         <Text style={styles.muted}>Compacts at your limit. No context size, button or notifications.</Text>
       </View>
+      <Findable title={COMPACT_WINDOW_TITLE}>
+        <View style={[styles.card, { flexDirection: "row", alignItems: "center", gap: 12 }]}>
+          <Text style={[styles.text, { flex: 1 }]}>{COMPACT_WINDOW_TITLE}</Text>
+          <PullDown
+            label={COMPACT_WINDOW_TITLE}
+            title={COMPACT_WINDOW_TITLE}
+            sections={[
+              {
+                items: compactWindowChoices(value.compactWindow).map((tokens) => ({
+                  id: String(tokens ?? "default"),
+                  title: compactWindowLabel(tokens),
+                  checked: tokens === value.compactWindow,
+                })),
+              },
+            ]}
+            nativeTrigger={{ title: compactWindowLabel(value.compactWindow), systemImage: "chevron.up.chevron.down", showIcon: false, maxWidth: 180, disabled }}
+            onSelect={(choice) => save({ compactWindow: choice === "default" ? null : Number(choice) })}
+          >
+            <Text style={styles.text}>{compactWindowLabel(value.compactWindow)}</Text>
+          </PullDown>
+        </View>
+      </Findable>
+      <Text style={styles.muted}>{COMPACT_WINDOW_DESCRIPTION}</Text>
       <Text style={styles.section}>Thresholds on this computer</Text>
       <View style={[styles.card, { gap: 12 }]}>
         <ContextBar settings={value} disabled={disabled} onChange={save} />
