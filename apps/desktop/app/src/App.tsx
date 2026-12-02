@@ -6,7 +6,7 @@ import { preferenceStorage as localStorage } from "./lib/preference-storage.ts";
 import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { prepareImageUploads, prepareLocalFileUploads } from "./lib/attachment-uploads";
 import { PersistenceNotices, SaveFailure, unsavedScopesOf } from "./components/PersistenceNotice";
-import { UpdateShell, useAppUpdates } from "./components/UpdateNotice";
+import { UpdateShell, updatePending, useAppUpdates } from "./components/UpdateNotice";
 import { ComputerAllowPrompt } from "./components/ComputerAllowPrompt";
 import { LinkWorkspace } from "./components/LinkWorkspace";
 import { AppDialogs, AppSettingsModal, SettingsNav } from "./app/AppDialogs";
@@ -2326,10 +2326,7 @@ function App() {
             onNewChatInScope={newChatInScope}
             onOpenScopeChat={openScopeChat}
             onHoverChat={hoverChat}
-            onOpenSettings={() => {
-              setSettingsSection("general");
-              setSettingsOpen(true);
-            }}
+            onOpenSettings={() => openSettingsAt(updatePending(update) ? "about" : "general")}
             runningKeys={sidebarRunKeys.running}
             waitingKeys={sidebarRunKeys.waiting}
             askingKeys={sidebarRunKeys.asking}
@@ -2470,7 +2467,7 @@ function App() {
                   chatActions={chatActions}
                   scopeChatActions={scopeChatActions}
                   onNewChat={startNewChatFromSidebar}
-                  onOpenSettings={openSettings}
+                  onOpenSettings={() => (updatePending(update) ? openSettingsAt("about") : openSettings())}
                   onOpenRoutines={openRoutines}
                   routinesActive={view === "routines"}
                   routinesUnread={unreadRunRoutineIds.size > 0}

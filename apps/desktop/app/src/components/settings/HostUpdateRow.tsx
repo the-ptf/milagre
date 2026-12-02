@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  installQuestion,
+  installNote,
   noDesktopUpdate,
   RESTART_GIVE_UP_MS,
   restartLost,
@@ -20,7 +20,6 @@ const FOLLOW_MS = 2000;
 export function HostUpdateRow({ bridge, name }: { bridge: Pick<MilagreBridge, "readHostUpdate" | "checkHostUpdate" | "installHostUpdate">; name: string }) {
   const [update, setUpdate] = useState<HostUpdate | undefined>(undefined);
   const [error, setError] = useState("");
-  const [confirming, setConfirming] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const following = restarting || updateBusy(update ?? null);
   useEffect(() => {
@@ -60,34 +59,22 @@ export function HostUpdateRow({ bridge, name }: { bridge: Pick<MilagreBridge, "r
     }
   };
   const install = async () => {
-    setConfirming(false);
     setRestarting(true);
     await run(bridge.installHostUpdate);
   };
-  const question = installQuestion(name, update?.version ?? null);
   const label = (update && updateAvailable(update)) || "Updates";
-  const description = confirming
-    ? `${question.title} ${question.message}`
-    : error ||
-      (restarting && !update
-        ? `Restarting Milagre on ${name}.`
-        : update === null
-          ? noDesktopUpdate(name)
-          : `${update ? `${name} runs Milagre ${update.current}. ` : ""}${updateDescription(update ?? null)}`);
+  const description =
+    error ||
+    (restarting && !update
+      ? `Restarting Milagre on ${name}.`
+      : update === null
+        ? noDesktopUpdate(name)
+        : [update && `${name} runs Milagre ${update.current}.`, updateDescription(update ?? null), update && installNote(update)].filter(Boolean).join(" "));
   return (
     <div data-computer-update={update?.status ?? (restarting ? "installing" : "closed")}>
       <Row label={label} description={description}>
-        {update === null ? null : confirming ? (
-          <span className="flex gap-2">
-            <button type="button" className={BUTTON} onClick={() => setConfirming(false)}>
-              Cancel
-            </button>
-            <button type="button" data-computer-update-confirm className={BUTTON} onClick={() => void install()}>
-              {question.action}
-            </button>
-          </span>
-        ) : update?.status === "downloaded" && !restarting ? (
-          <button type="button" data-computer-update-install className={BUTTON} onClick={() => setConfirming(true)}>
+        {update === null ? null : update?.status === "downloaded" && !restarting ? (
+          <button type="button" data-computer-update-install className={BUTTON} onClick={() => void install()}>
             Install & restart
           </button>
         ) : (

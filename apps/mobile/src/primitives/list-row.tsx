@@ -1,7 +1,7 @@
 import React from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
-import { lineHeight, type } from "../design-tokens";
+import { lineHeight, radius, type } from "../design-tokens";
 import { Icon, type IconData, type Tone } from "../icons";
 import { useTheme } from "../theme";
 import { useStyles } from "./styles";
@@ -33,6 +33,7 @@ export function ListRow({
   selected = false,
   leading,
   trailing,
+  badge,
 }: {
   title: string;
   subtitle?: string;
@@ -53,6 +54,8 @@ export function ListRow({
   selected?: boolean;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
+  /** A dot before the value that says something here waits for the person, such as an update to install. */
+  badge?: { label: string; color: string };
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -79,7 +82,7 @@ export function ListRow({
         {...(interactive ? pointer : {})}
         accessible={interactive}
         accessibilityRole={toggle ? "checkbox" : onPress ? "button" : undefined}
-        accessibilityLabel={[toggle?.label ?? title, subtitle, value].filter(Boolean).join(". ")}
+        accessibilityLabel={spokenLabel(toggle?.label ?? title, badge, subtitle, value)}
         accessibilityState={toggle ? { checked: toggle.value, disabled } : { disabled, selected }}
         disabled={disabled || !interactive}
         onPress={
@@ -128,6 +131,7 @@ export function ListRow({
         ) : (
           (trailing ?? (
             <>
+              <RowBadge badge={badge} />
               {stacked ? null : valueText}
               {chevron && !selected ? <Icon icon={ArrowRight01Icon} tone="ink3" size={16} /> : null}
             </>
@@ -137,3 +141,10 @@ export function ListRow({
     </Findable>
   );
 }
+
+function RowBadge({ badge }: { badge?: { color: string } }) {
+  return badge ? <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: badge.color }} /> : null;
+}
+
+const spokenLabel = (title: string, badge: { label: string } | undefined, subtitle?: string, value?: string) =>
+  [title, badge?.label, subtitle, value].filter(Boolean).join(". ");

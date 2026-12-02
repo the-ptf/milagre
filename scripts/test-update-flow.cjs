@@ -141,16 +141,14 @@ async function browserChecks() {
     await delay(100);
     assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
     await screenshot("update-dismissed");
-    // Settings installation also goes through the agent-stop warning.
+    // A dismissed update waits in Settings › About, which says what a restart does and installs on the first click.
+    assert.match(await evaluate("document.body.innerText"), /Milagre 1\.2\.3 is ready to install\. Running Chats are saved and resume after the restart\./);
+    await screenshot("update-settings-ready");
     await evaluate(`${button("Install & restart")}.click()`);
-    await waitFor("!!document.querySelector('[role=dialog]')");
-    assert.equal(await evaluate("window.__installs"), 0);
-    await evaluate("document.querySelector('[role=dialog] button[data-install]').click()");
-    await waitFor("document.body.innerText.includes('Restarting Milagre')");
-    assert.equal(await evaluate("window.__installs"), 1);
+    await waitFor("window.__installs === 1 && document.body.innerText.includes('Restarting Milagre')");
     await screenshot("update-installing");
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100, error: 'Could not restart Milagre. Try again.' })");
-    await waitFor("!!document.querySelector('[role=alert]')");
+    await waitFor("document.body.innerText.includes('Could not restart Milagre. Try again. Milagre 1.2.3 is still ready to install.')");
     await screenshot("update-install-error");
     await evaluate("window.__update({ status: 'error', version: '1.2.4', progress: 12, error: 'Could not download the update. Try again.' })");
     await waitFor("document.body.innerText.includes('Could not download')");
@@ -215,14 +213,13 @@ async function browserChecks() {
     // Leaving the Chat returns the pill to the window's bottom left.
     await evaluate("window.__chat(false)");
     await waitFor(`getComputedStyle(${button("Update available")}.closest("[data-update-notice]")).position === 'fixed'`);
-    // A Chat hidden behind Settings gives the pill up, so Install & restart opens a card that is on screen.
+    // A Chat hidden behind Settings gives the pill up, so the pill and its card sit at the bottom left, on screen.
     await evaluate("window.__chat('hidden')");
-    await waitFor(`!!${button("Install & restart")}`);
     await waitFor(`getComputedStyle(${button("Update available")}.closest("[data-update-notice]")).position === 'fixed'`);
-    await evaluate(`${button("Install & restart")}.click()`);
+    await evaluate(`${button("Update available")}.click()`);
     await waitFor("document.querySelector('[role=dialog]')?.getClientRects().length > 0");
     await screenshot("update-settings-hidden-chat");
-    // showUpdateNotice moves focus on the next animation frame; Escape must reach the card.
+    // The pill moves focus into the card on the next animation frame; Escape must reach the card.
     await waitFor("document.querySelector('[role=dialog]')?.contains(document.activeElement)");
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
     await waitFor("!document.querySelector('[role=dialog]')");
@@ -261,7 +258,7 @@ async function browserChecks() {
     assert.ok(await evaluate(badgeInsideSettings), "Update dot remains on the collapsed sidebar Settings gear");
     await screenshot("update-sidebar-collapsed");
     console.log("PASS: update pill above the chat composer morphs into the card in place, falling back to the bottom left without a visible Chat");
-    console.log("PASS: update progress, ready card, dismissal, settings warning, installation, retries and keyboard access");
+    console.log("PASS: update progress, ready card, dismissal, one-click install from Settings, retries and keyboard access");
     console.log("PASS: Auto update switch in About saves, follows other devices, and changes the ready card's line");
     app.exit(0);
   } catch (error) {
