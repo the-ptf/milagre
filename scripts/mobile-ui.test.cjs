@@ -297,7 +297,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/project-origin" ||
           id === "@milagre/shared/bug-report" ||
           id === "@milagre/shared/chats-home" ||
-          id === "@milagre/shared/question-composer") &&
+          id === "@milagre/shared/question-composer" ||
+          id === "@milagre/shared/approval-copy") &&
         !(id in modules)
       )
         return require(id);
