@@ -3,13 +3,16 @@ export function mentionedFile(path: string, files: readonly string[], root: stri
 export function isMentionOfFile(files: readonly string[], root: string): (path: string) => boolean;
 export function mentionedFiles(prompt: string, files: readonly string[], root: string): Set<string>;
 export function mentionedImages(prompt: string, count: number): Set<number>;
+export function mentionedQuotes(prompt: string, count: number): Set<number>;
 export function shiftImageMentions(prompt: string, removedIndex: number): string;
+export function shiftQuoteMentions(prompt: string, removedIndex: number): string;
 export function remapImageMentions(prompt: string, indices: readonly number[]): string;
 export function editImageMentions(
   previous: string,
   next: string,
   images: number,
   selection?: { start: number; end: number },
+  quotes?: number,
 ): { value: string; caret: number | null };
 
 export type MentionChat = { id: number; title: string; branch: string; at: number; lastAt?: number; available: boolean };
@@ -32,3 +35,5 @@ export function editShownPrompt(
   next: string,
   selection?: { start: number; end: number },
 ): { value: string; caret: number | null };
+/** The quotes whose `[Quote #N]` token an edit removed, dropped, and the remaining tokens renumbered. */
+export function dropUnmentionedQuotes<T>(previous: string, next: string, quotes: readonly T[]): { value: string; quotes: readonly T[] };

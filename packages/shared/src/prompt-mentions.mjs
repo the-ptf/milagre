@@ -1,4 +1,4 @@
-import { formatImageMention, promptParts } from "./prompt-parts.mjs";
+import { formatImageMention, formatQuoteMention, promptParts } from "./prompt-parts.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
 import { prosePrompt } from "./prompt-skills.mjs";
 
@@ -31,13 +31,26 @@ export function mentionedFiles(prompt, files, root) {
   return found;
 }
 
-export function mentionedImages(prompt, count) {
+function mentionedIndexes(prompt, count, kind) {
   const found = new Set();
   if (!count || count < 1) return found;
-  for (const part of promptParts(prompt, { skills: [], files: () => false, images: count })) {
-    if (part.kind === "image") found.add(part.index);
+  const counts = kind === "image" ? { images: count } : { quotes: count };
+  for (const part of promptParts(prompt, {
+    skills: [],
+    files: () => false,
+    ...counts,
+  })) {
+    if (part.kind === kind) found.add(part.index);
   }
   return found;
+}
+
+export function mentionedImages(prompt, count) {
+  return mentionedIndexes(prompt, count, "image");
+}
+
+export function mentionedQuotes(prompt, count) {
+  return mentionedIndexes(prompt, count, "quote");
 }
 
 /**
@@ -45,9 +58,18 @@ export function mentionedImages(prompt, count) {
  * Collapses duplicate adjacent spaces left behind when an inline image token is stripped.
  */
 export function shiftImageMentions(prompt, removedIndex) {
+  return shiftMentions(prompt, removedIndex, /\[Image #([1-9]\d*)\]/g, formatImageMention);
+}
+
+/** `shiftImageMentions` for `[Quote #N]` tokens. */
+export function shiftQuoteMentions(prompt, removedIndex) {
+  return shiftMentions(prompt, removedIndex, /\[Quote #([1-9]\d*)\]/g, formatQuoteMention);
+}
+
+function shiftMentions(prompt, removedIndex, pattern, format) {
   if (!prompt || !Number.isSafeInteger(removedIndex) || removedIndex < 1) return prompt;
   const prose = prosePrompt(prompt);
-  const matches = Array.from(prose.matchAll(/\[Image #([1-9]\d*)\]/g));
+  const matches = Array.from(prose.matchAll(pattern));
   if (!matches.length) return prompt;
   let result = "";
   let end = 0;
@@ -68,7 +90,7 @@ export function shiftImageMentions(prompt, removedIndex) {
       continue;
     }
     result += prompt.slice(end, start);
-    result += index > removedIndex ? formatImageMention(index - 1) : match[0];
+    result += index > removedIndex ? format(index - 1) : match[0];
     end = tokenEnd;
   }
   result += prompt.slice(end);
@@ -115,14 +137,19 @@ function changedRange(previous, next, selection) {
   return { start, end, inserted: next.slice(start, nextEnd) };
 }
 
-export function editImageMentions(previous, next, images, selection) {
+export function editImageMentions(previous, next, images, selection, quotes = 0) {
   const { start, end, inserted } = changedRange(previous, next, selection);
   let from = start;
   let to = end;
   let offset = 0;
-  for (const part of promptParts(previous, { skills: [], files: () => false, images })) {
+  for (const part of promptParts(previous, {
+    skills: [],
+    files: () => false,
+    images,
+    quotes,
+  })) {
     const partEnd = offset + part.text.length;
-    if (part.kind === "image") {
+    if (part.kind === "image" || part.kind === "quote") {
       if (start === end && start > offset && start < partEnd) from = to = partEnd;
       else if (start < partEnd && end > offset) {
         from = Math.min(from, offset);
@@ -264,4 +291,19 @@ export function editShownPrompt(draft, shown, next, selection) {
   const value = draft.slice(0, from) + inserted + draft.slice(to);
   const moved = start !== range.start || end !== range.end || inserted !== range.inserted;
   return { value, caret: moved ? from + inserted.length : null };
+}
+
+/**
+ * After an edit from `previous` to `next`, the quotes whose `[Quote #N]` token went away: `next` with the remaining
+ * tokens renumbered, and `quotes` without the removed ones. Both come back unchanged when no token went away.
+ */
+export function dropUnmentionedQuotes(previous, next, quotes) {
+  const after = mentionedQuotes(next, quotes.length);
+  const removed = [...mentionedQuotes(previous, quotes.length)].filter((index) => !after.has(index)).sort((a, b) => b - a);
+  if (!removed.length) return { value: next, quotes };
+  for (const index of removed) next = shiftQuoteMentions(next, index);
+  return {
+    value: next,
+    quotes: quotes.filter((_, index) => !removed.includes(index + 1)),
+  };
 }
