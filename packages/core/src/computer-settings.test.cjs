@@ -25,6 +25,18 @@ test("thresholds stay 5 apart, automation is off until asked for, and a broken f
   assert.deepEqual(settings.read(), COMPUTER_DEFAULTS);
 });
 
+test("the disk floor is a multiple of 5 between 5 and 100 and the disk options start off", () => {
+  assert.deepEqual(
+    [
+      normalizeComputerSettings({ diskFloor: 27 }).diskFloor,
+      normalizeComputerSettings({ diskFloor: 1 }).diskFloor,
+      normalizeComputerSettings({ diskFloor: 400 }).diskFloor,
+    ],
+    [25, 5, 100],
+  );
+  assert.deepEqual([COMPUTER_DEFAULTS.diskAuto, COMPUTER_DEFAULTS.notifyDisk, COMPUTER_DEFAULTS.diskFloor], [false, false, 25]);
+});
+
 test("memory in use is the share not available", () => {
   assert.equal(memoryPercent({ total: 16, available: 4 }), 75);
   assert.equal(memoryPercent({ total: 0, available: 0 }), null);

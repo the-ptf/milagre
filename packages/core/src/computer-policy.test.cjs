@@ -60,6 +60,35 @@ test("with automatic clean up off, nothing is stopped however high memory goes",
   assert.deepEqual(calls, []);
 });
 
+test("with disk automation on, caches are cleared 30 s after free space falls under the floor, then at most every 10 minutes", async () => {
+  let clock = 0;
+  let free = 40;
+  const cleaned = [];
+  const settings = { autoClean: false, cleanup: 90, diskAuto: true, diskFloor: 25 };
+  const policy = createComputerPolicy({
+    settings: () => settings,
+    percent: async () => 10,
+    free: async () => null,
+    diskFreeGb: async () => free,
+    cleanCaches: async () => cleaned.push(clock),
+    now: () => clock,
+  });
+  await policy.tick();
+  free = 20;
+  await policy.tick();
+  clock = 30_000;
+  await policy.tick();
+  clock = 60_000;
+  await policy.tick();
+  clock = 700_000;
+  await policy.tick();
+  assert.deepEqual(cleaned, [30_000, 700_000]);
+  settings.diskAuto = false;
+  clock = 2_000_000;
+  await policy.tick();
+  assert.equal(cleaned.length, 2, "off means off");
+});
+
 test("background priority lowers agents of Chats out of view, restores them when seen or turned off, and is macOS only", async () => {
   const calls = [];
   let on = true;

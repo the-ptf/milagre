@@ -1,0 +1,74 @@
+const path = require("node:path");
+const { createHash } = require("node:crypto");
+
+const DAY = 86_400_000;
+const DORMANT_DAYS = 14;
+const RECENT_DAYS = 7;
+const MAX_STATS = 3000;
+const BUILD_DIRS = ["node_modules", ".next", ".turbo", "target"];
+
+/**
+ * Build folders of a project (node_modules, .next, .turbo, and target beside a Cargo.toml) as a "Review first" item: offered
+ * once nothing tracked has changed for 14 days, locked with the reason when it has local edits or commits not sent, and
+ * locked as "Edited this week" under 7 days. Between 7 and 14 days it is neither offered nor shown.
+ */
+function createProjectRules({ files, git, size, now }) {
+  const exists = (file) =>
+    files.stat(file).then(
+      () => true,
+      () => false,
+    );
+  const isDirectory = (file) =>
+    files.stat(file).then(
+      (stat) => stat.isDirectory(),
+      () => false,
+    );
+
+  /** The newest change in a project's tracked files; the newest 3000 of a huge repository are enough to tell it is in use. */
+  async function newestChange(project) {
+    const names = (await git(project, ["ls-files", "-z"])).split("\0").filter(Boolean).slice(0, MAX_STATS);
+    const times = await Promise.all(
+      names.map((name) =>
+        files.stat(path.join(project, name)).then(
+          (stat) => stat.mtimeMs,
+          () => 0,
+        ),
+      ),
+    );
+    return times.reduce((a, b) => Math.max(a, b), 0);
+  }
+
+  async function item(project, folders, lock, age = null) {
+    return {
+      id: `review:project:${createHash("sha256").update(project).digest("hex").slice(0, 12)}`,
+      group: "review",
+      title: path.basename(project),
+      detail: lock ? lock : `${folders.map((folder) => path.basename(folder)).join(", ")} · untouched ${Math.floor(age)} days`,
+      paths: folders,
+      mode: "remove",
+      bytes: await size(folders),
+      on: false,
+      lock,
+    };
+  }
+
+  async function projectItem(project) {
+    const folders = [];
+    for (const name of BUILD_DIRS) {
+      const folder = path.join(project, name);
+      const belongs = name !== "target" || (await exists(path.join(project, "Cargo.toml")));
+      if (belongs && (await isDirectory(folder))) folders.push(folder);
+    }
+    if (!folders.length) return null;
+    const age = (now() - (await newestChange(project))) / DAY;
+    if (age < RECENT_DAYS) return item(project, folders, "Edited this week");
+    if (age < DORMANT_DAYS) return null;
+    if ((await git(project, ["status", "--porcelain"])).trim()) return item(project, folders, "Has local edits", age);
+    if ((await git(project, ["rev-list", "--count", "@{upstream}..HEAD"])).trim() !== "0") return item(project, folders, "Has commits that were not sent", age);
+    return item(project, folders, null, age);
+  }
+
+  return { projectItem };
+}
+
+module.exports = { createProjectRules, DORMANT_DAYS, RECENT_DAYS };

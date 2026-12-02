@@ -13,6 +13,12 @@ export interface ComputerSettings {
   backgroundPriority: boolean;
   /** How long a Chat must be quiet before its processes count as idle. */
   idleMinutes: 30 | 60 | 120;
+  /** Clear "Comes back on its own" caches when free disk falls under `diskFloor` GB. */
+  diskAuto: boolean;
+  diskFloor: number;
+  /** Once a day, say when 20 GB or more can go. */
+  notifyDisk: boolean;
+  /** Places Clean up never touches, beside the built-in ones. */
   protectedPaths: string[];
 }
 export const COMPUTER_DEFAULTS: Readonly<ComputerSettings>;

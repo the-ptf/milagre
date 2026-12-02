@@ -7,6 +7,9 @@ export const COMPUTER_DEFAULTS = Object.freeze({
   startWhereRoom: false,
   backgroundPriority: false,
   idleMinutes: 30,
+  diskAuto: false,
+  diskFloor: 25,
+  notifyDisk: false,
   protectedPaths: [],
 });
 const percent = (value, fallback, min, max) => Math.max(min, Math.min(max, typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback));
@@ -22,6 +25,9 @@ export function normalizeComputerSettings(value) {
     startWhereRoom: flag(value?.startWhereRoom, false),
     backgroundPriority: flag(value?.backgroundPriority, false),
     idleMinutes: [30, 60, 120].includes(value?.idleMinutes) ? value.idleMinutes : 30,
+    diskAuto: flag(value?.diskAuto, false),
+    diskFloor: Math.round(percent(value?.diskFloor, COMPUTER_DEFAULTS.diskFloor, 5, 100) / 5) * 5,
+    notifyDisk: flag(value?.notifyDisk, false),
     protectedPaths: Array.isArray(value?.protectedPaths) ? value.protectedPaths.filter((entry) => typeof entry === "string" && entry).slice(0, 100) : [],
   };
 }
