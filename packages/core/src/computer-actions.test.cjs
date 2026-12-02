@@ -1,0 +1,107 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { createComputerActions } = require("./computer-actions.cjs");
+
+const item = (id, kind, over = {}) => ({
+  id,
+  kind,
+  chatId: "c",
+  title: id,
+  pid: 10,
+  pids: [10, 11],
+  bytes: 100,
+  stoppable: true,
+  running: false,
+  idle: true,
+  ...over,
+});
+
+function setup({ items, ignoreTerm = new Set(), busy = new Set() }) {
+  let clock = 0;
+  const dead = new Set();
+  const calls = [];
+  const kill = (pid, signal) => {
+    if (signal === 0) {
+      if (dead.has(pid)) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      return;
+    }
+    calls.push([pid, signal]);
+    if (signal === "SIGKILL" || (signal === "SIGTERM" && !ignoreTerm.has(pid))) dead.add(pid);
+  };
+  const closed = [];
+  const events = [];
+  const actions = createComputerActions({
+    items: async () => items,
+    isBusy: (chatId) => busy.has(chatId),
+    closeAgent: async (chatId) => closed.push(chatId),
+    kill,
+    now: () => clock,
+    sleep: async (ms) => {
+      clock += ms;
+    },
+    progress: (event) => events.push(event),
+  });
+  return { actions, calls, closed, events };
+}
+
+test("free stops idle items cheapest first, asks with SIGTERM and closes agents through their session", async () => {
+  const { actions, calls, closed } = setup({ items: [item("agent:c", "agent", { bytes: 500 }), item("browser:c:20", "browser", { pids: [20], pid: 20 })] });
+  const result = await actions.free();
+  assert.deepEqual(
+    result.results.map((r) => [r.id, r.state]),
+    [
+      ["browser:c:20", "ok"],
+      ["agent:c", "ok"],
+    ],
+  );
+  assert.deepEqual(calls, [[20, "SIGTERM"]]);
+  assert.deepEqual(closed, ["c"]);
+  assert.equal(result.freed, 600);
+});
+
+test("a process that ignores SIGTERM is killed after 5 seconds and reported as forced", async () => {
+  const { actions, calls, events } = setup({ items: [item("server:c:10", "server", { pids: [10], pid: 10 })], ignoreTerm: new Set([10]) });
+  const [forced] = (await actions.free()).results;
+  assert.equal(forced.state, "forced");
+  assert.deepEqual(calls, [
+    [10, "SIGTERM"],
+    [10, "SIGKILL"],
+  ]);
+  assert.deepEqual(
+    events.map((e) => e.state),
+    ["quitting", "forcing", "forced"],
+  );
+});
+
+test("a Chat with a turn running is never stopped, even when its item is asked for by id", async () => {
+  const { actions, calls, closed } = setup({
+    items: [item("agent:c", "agent", { running: true }), item("terminal:d:30", "terminal", { chatId: "d", pids: [30] })],
+    busy: new Set(["d"]),
+  });
+  const { results } = await actions.free({ ids: ["agent:c", "terminal:d:30"] });
+  assert.deepEqual(
+    results.map((r) => r.state),
+    ["busy", "busy"],
+  );
+  assert.deepEqual(calls, []);
+  assert.deepEqual(closed, []);
+});
+
+test("Milagre itself and ids that match no item are left alone", async () => {
+  const { actions, calls } = setup({ items: [item("app", "app", { stoppable: false, chatId: null })] });
+  assert.equal((await actions.free({ ids: ["app", "agent:ghost"] })).results[0].state, "refused");
+  assert.deepEqual(calls, []);
+});
+
+test("pause stops a Terminal or server's processes without freeing memory, resume continues them, an agent can't be paused", async () => {
+  const { actions, calls } = setup({ items: [item("terminal:c:10", "terminal"), item("agent:c", "agent")] });
+  await actions.pause({ id: "terminal:c:10", paused: true });
+  await actions.pause({ id: "terminal:c:10", paused: false });
+  assert.deepEqual(calls, [
+    [10, "SIGSTOP"],
+    [11, "SIGSTOP"],
+    [10, "SIGCONT"],
+    [11, "SIGCONT"],
+  ]);
+  await assert.rejects(actions.pause({ id: "agent:c", paused: true }), /can't be paused/);
+});

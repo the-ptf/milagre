@@ -5,6 +5,7 @@ import type { BranchPolicy, BranchPolicySettings } from "@milagre/shared/branch-
 import type { IdleWorktrees, RemoveWorktree } from "@milagre/shared/storage";
 import type { ImportRequest, ImportResult, ImportScan } from "@milagre/shared/ade-import";
 import type { ContextSettings } from "@milagre/shared/context-settings";
+import type { ComputersBridge } from "./computers-bridge";
 import type { AppUpdateState, HostUpdate } from "@milagre/shared/app-update";
 import type { BabysitSettings } from "@milagre/shared/babysit";
 import type {
@@ -312,7 +313,7 @@ export type CliProgress =
   | { provider: ModelProvider; phase: "download"; received: number; total: number }
   | { provider: ModelProvider; phase: "install" | "extract" | "validate" | "done" };
 
-export type MilagreBridge = {
+export type MilagreBridge = ComputersBridge & {
   /** `source` is the page's Chat and files, which its `assets/<name>` references load from that Chat's computer. */
   createArtifactPreview: (
     html: string,
@@ -458,9 +459,6 @@ export type MilagreBridge = {
   checkHostUpdate: () => Promise<HostUpdate>;
   /** Restarts Milagre there to install a downloaded update; rejects when none is ready. Running Chats resume after the restart. */
   installHostUpdate: () => Promise<HostUpdate>;
-  /** Settings › This Mac: this computer's memory and disk and how much Milagre takes (a paired computer's bridge reads that computer's). */
-  /** `items` adds what runs on the computer by owner; `focused` Chats are never idle; `idleMinutes` (30 by default) is how quiet an item must be to count as idle. */
-  readComputerResources: (options?: { fresh?: boolean; items?: boolean; focused?: string[]; idleMinutes?: number }) => Promise<ComputerResources>;
   /** Clean up worktrees: the worktrees Milagre made there that no Chat has used for 30 days or more, oldest first. */
   readIdleWorktrees: () => Promise<IdleWorktrees>;
   scanImports: () => Promise<ImportScan>;

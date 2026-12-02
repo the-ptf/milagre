@@ -575,6 +575,10 @@
       "types": "./src/page-picker.d.mts",
       "default": "./src/page-picker.mjs"
     },
+    "./computer-settings": {
+      "types": "./src/computer-settings.d.mts",
+      "default": "./src/computer-settings.mjs"
+    },
     "./context-settings": {
       "types": "./src/context-settings.d.mts",
       "default": "./src/context-settings.mjs"

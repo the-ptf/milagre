@@ -1,0 +1,31 @@
+export const COMPUTER_DEFAULTS = Object.freeze({
+  warn: 80,
+  cleanup: 90,
+  autoClean: false,
+  notifyMemory: true,
+  toolbar: "full",
+  startWhereRoom: false,
+  backgroundPriority: false,
+  idleMinutes: 30,
+  protectedPaths: [],
+});
+const percent = (value, fallback, min, max) => Math.max(min, Math.min(max, typeof value === "number" && Number.isFinite(value) ? Math.round(value) : fallback));
+const flag = (value, fallback) => (typeof value === "boolean" ? value : fallback);
+export function normalizeComputerSettings(value) {
+  const warn = percent(value?.warn, COMPUTER_DEFAULTS.warn, 50, 90);
+  return {
+    warn,
+    cleanup: percent(value?.cleanup, COMPUTER_DEFAULTS.cleanup, warn + 5, 95),
+    autoClean: flag(value?.autoClean, false),
+    notifyMemory: flag(value?.notifyMemory, true),
+    toolbar: value?.toolbar === "minimal" || value?.toolbar === "off" ? value.toolbar : "full",
+    startWhereRoom: flag(value?.startWhereRoom, false),
+    backgroundPriority: flag(value?.backgroundPriority, false),
+    idleMinutes: [30, 60, 120].includes(value?.idleMinutes) ? value.idleMinutes : 30,
+    protectedPaths: Array.isArray(value?.protectedPaths) ? value.protectedPaths.filter((entry) => typeof entry === "string" && entry).slice(0, 100) : [],
+  };
+}
+/** Share of memory in use, 0 to 100. Where the host reads the kernel's pressure level, `available` already reflects it. */
+export function memoryPercent(memory) {
+  return memory?.total > 0 ? Math.round((1 - Math.min(memory.available, memory.total) / memory.total) * 100) : null;
+}

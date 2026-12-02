@@ -2,6 +2,9 @@ const path = require("node:path");
 const { createAutoUpdate, hostActivity } = require("../app-auto-update.cjs");
 const { createComputerResources } = require("../computer-resources.cjs");
 const { createComputerManager } = require("../computer-manager.cjs");
+const { createComputerActions } = require("../computer-actions.cjs");
+const { createComputerSettings } = require("../computer-settings.cjs");
+const { memoryPercent } = require("@milagre/shared/computer-settings");
 const { createKeybindings } = require("../keybindings.cjs");
 const { createBabysitSettings } = require("../babysit-settings.cjs");
 const { createDoneSettings } = require("../done-settings.cjs");
@@ -25,7 +28,25 @@ function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chats
     busy: () => chats.busyChats(),
     activity: host.agents.activeAt,
   });
-  commands.handle("computer:resources:read", (_event, options) => (options?.items ? computerManager.read(options) : computerResources.read(options)));
+  const computerSettings = createComputerSettings({ file: path.join(dataDir, "computer-settings.json"), emit });
+  commands.handle("computer:settings:read", () => computerSettings.read());
+  commands.handle("computer:settings:save", (_event, patch) => computerSettings.save(patch));
+  commands.handle("computer:resources:read", (_event, options) =>
+    options?.items ? computerManager.read({ idleMinutes: computerSettings.read().idleMinutes, ...options }) : computerResources.read(options),
+  );
+  const computerActions = createComputerActions({
+    items: (options) => computerManager.items({ idleMinutes: computerSettings.read().idleMinutes, ...options }),
+    isBusy: (chatId) => chats.isBusy(chatId),
+    closeAgent: (chatId) => host.agents.closeChat(chatId),
+    memoryPercent: () =>
+      computerResources.read().then(
+        (snapshot) => memoryPercent(snapshot.memory),
+        () => null,
+      ),
+    progress: (event) => emit("computer:progress", event),
+  });
+  commands.handle("computer:free", (_event, request) => computerActions.free(request));
+  commands.handle("computer:pause", (_event, request) => computerActions.pause(request));
   const keybindings = createKeybindings({ file: path.join(dataDir, "keybindings.json"), emit });
   commands.handle("keybindings:read", () => keybindings.read());
   commands.handle("keybindings:set-command", (_event, command, rules) => keybindings.setCommand(command, rules));
@@ -48,7 +69,7 @@ function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chats
       routines: routines().runningCount(),
     }),
   );
-  return { keybindings, computerResources, computerManager, contextSettings, babysitSettings, doneSettings };
+  return { keybindings, computerResources, computerManager, computerSettings, computerActions, contextSettings, babysitSettings, doneSettings };
 }
 
 module.exports = { registerSettingsCommands };

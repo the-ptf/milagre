@@ -45,6 +45,8 @@ export type ComputerItem = {
   /** A server's command. */
   detail?: string;
   port?: number;
+  /** A server's full command line, to start it again. */
+  command?: string;
   pids: number[];
   bytes: number;
   /** Percent of one core, summed over its processes. */

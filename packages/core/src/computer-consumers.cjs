@@ -100,7 +100,16 @@ function collectConsumers({
       if (!row) continue;
       const group = ownGroups.has(row.pgid) ? [] : rows.filter((other) => other.pgid === row.pgid && !claimed.has(other.pid)).map((other) => other.pid);
       add(
-        { id: `server:${chatId}:${port.pid}`, kind: "server", chatId, title: `:${port.port}`, detail: port.command, port: port.port, stoppable: true },
+        {
+          id: `server:${chatId}:${port.pid}`,
+          kind: "server",
+          chatId,
+          title: `:${port.port}`,
+          detail: port.command,
+          command: byPid.get(port.pid).args,
+          port: port.port,
+          stoppable: true,
+        },
         subtree([port.pid, ...group], children, claimed),
       );
     }

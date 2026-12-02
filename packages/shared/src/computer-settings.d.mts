@@ -1,0 +1,20 @@
+export interface ComputerSettings {
+  /** Memory in use, in percent, where the toolbar item turns orange and one notification goes out. */
+  warn: number;
+  /** Where automatic clean up starts, at least `warn` + 5. */
+  cleanup: number;
+  autoClean: boolean;
+  notifyMemory: boolean;
+  /** The toolbar item: bar and percent, icon only, or hidden. */
+  toolbar: "full" | "minimal" | "off";
+  /** New Chats and Orchestrator tasks start on the computer with the most free memory when this one is past `warn`. */
+  startWhereRoom: boolean;
+  /** Chats you aren't viewing run at background priority (macOS). */
+  backgroundPriority: boolean;
+  /** How long a Chat must be quiet before its processes count as idle. */
+  idleMinutes: 30 | 60 | 120;
+  protectedPaths: string[];
+}
+export const COMPUTER_DEFAULTS: Readonly<ComputerSettings>;
+export function normalizeComputerSettings(value: unknown): ComputerSettings;
+export function memoryPercent(memory?: { total: number; available: number } | null): number | null;
