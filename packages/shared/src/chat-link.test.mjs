@@ -83,3 +83,16 @@ test("unknown Projects, unknown Chats and unknown or unreachable computers each 
     error: "Couldn't reach a computer with the Project my app.",
   });
 });
+
+test("links are read without URL, which React Native can't use for custom schemes", (t) => {
+  const real = globalThis.URL;
+  t.after(() => (globalThis.URL = real));
+  globalThis.URL = function NoUrl() {
+    throw new TypeError("undefined is not a function");
+  };
+  assert.deepEqual(parseChatLink(chatLink({ projectPath: project, sessionId: 3, computer: "Studio" })), {
+    projectPath: project,
+    sessionId: 3,
+    computer: "Studio",
+  });
+});

@@ -1,4 +1,4 @@
-const SCHEMES = new Set(["milagre:", "milagre-local:"]);
+const LINK = /^(?:milagre(?:-local)?:\/\/\/?|\/)?chat\/?\?(.*)$/i;
 const absolute = (value) => value.startsWith("/") || /^[a-z]:[\\/]/i.test(value);
 const folderName = (value) => value.split(/[\\/]/).findLast(Boolean) ?? value;
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -8,21 +8,29 @@ export function chatLink({ projectPath, sessionId, computer }) {
   return `milagre://chat?${query}${computer ? `&computer=${encodeURIComponent(computer)}` : ""}`;
 }
 
-export function parseChatLink(input) {
-  let url;
-  try {
-    url = new URL(String(input).trim(), "milagre://");
-  } catch {
-    return null;
+function readQuery(query) {
+  const params = {};
+  for (const part of query.split("#")[0].split("&")) {
+    const [key, ...value] = part.split("=");
+    try {
+      params[decodeURIComponent(key)] = decodeURIComponent(value.join("=").replace(/\+/g, " "));
+    } catch {
+      params[key] = "";
+    }
   }
-  const target = url.hostname || url.pathname.replace(/^\/+|\/+$/g, "");
-  if (!SCHEMES.has(url.protocol) || target !== "chat" || !url.searchParams.has("project")) return null;
-  const projectPath = url.searchParams.get("project")?.trim() ?? "";
+  return params;
+}
+
+export function parseChatLink(input) {
+  const match = LINK.exec(String(input).trim());
+  const params = match ? readQuery(match[1]) : {};
+  if (params.project === undefined) return null;
+  const projectPath = params.project.trim();
   if (!absolute(projectPath)) throw new Error("This Chat link has no Project path.");
-  const id = url.searchParams.get("id")?.trim() ?? "";
+  const id = (params.id ?? "").trim();
   const sessionId = /^\d{1,15}$/.test(id) ? Number(id) : 0;
   if (sessionId < 1) throw new Error("This Chat link has no Chat number.");
-  const computer = url.searchParams.get("computer")?.trim();
+  const computer = params.computer?.trim();
   return computer ? { projectPath, sessionId, computer } : { projectPath, sessionId };
 }
 

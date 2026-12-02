@@ -4,14 +4,13 @@ import type { SavedHost } from "./hosts-store";
 type Call = (host: SavedHost, method: string, args: unknown[]) => Promise<unknown>;
 
 export function chatLinkRoute(path: string): string | null {
-  let search = "";
+  let link: boolean;
   try {
-    search = new URL(path, "milagre://").search;
-    if (!parseChatLink(path)) return null;
+    link = parseChatLink(path) !== null;
   } catch {
-    if (!search) return null;
+    link = true;
   }
-  return `/open-chat${search}`;
+  return link ? `/open-chat${path.slice(path.indexOf("?"))}` : null;
 }
 
 async function locate(host: SavedHost, request: { path: string; sessionId: number }, call: Call): Promise<ChatLocation> {
@@ -25,6 +24,6 @@ async function locate(host: SavedHost, request: { path: string; sessionId: numbe
 }
 
 export function findChatOnPhone(link: ChatLink, hosts: readonly SavedHost[], call: Call) {
-  const newestFirst = hosts.toSorted((a, b) => b.lastUsed - a.lastUsed);
+  const newestFirst = [...hosts].sort((a, b) => b.lastUsed - a.lastUsed);
   return findLinkedChat(link, newestFirst, (host, request) => locate(host, request, call));
 }
