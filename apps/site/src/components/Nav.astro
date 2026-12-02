@@ -16,7 +16,7 @@ const here = (path: string) => (current === path || current.startsWith(`${path}/
       </a>
     )
   }
-  <nav aria-label="Help" class="help"><a href="/docs" aria-current={here("/docs")}>Docs</a><a href="/privacy" aria-current={here("/privacy")}>Privacy</a><a href="/support" aria-current={here("/support")}>Support</a></nav>
+  <nav aria-label="Help" class="help"><a href="/download" aria-current={here("/download")}>Download</a><a href="/docs" aria-current={here("/docs")}>Docs</a><a class="roomy" href="/privacy" aria-current={here("/privacy")}>Privacy</a><a href="/support" aria-current={here("/support")}>Support</a></nav>
   <a class="stars" href={REPO_URL}>
     <svg aria-hidden="true" width="16" height="16"><use href="/icons.svg#github" /></svg>
     <span>Star<span class="visually-hidden"> Milagre on GitHub</span></span>
@@ -44,8 +44,9 @@ const here = (path: string) => (current === path || current.startsWith(`${path}/
   .help a[aria-current="page"] { color: var(--ink); }
   .no-brand .help { margin-left: 0; }
   .no-brand .stars { margin-left: auto; }
-  @media (max-width: 420px) { .help { gap: 12px; margin-right: 12px; } .brand span { display: none; } }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 18px; text-decoration: none; }
+  @media (max-width: 600px) { .roomy { display: none; } }
+  @media (max-width: 480px) { .help { gap: 12px; margin-right: 12px; } .brand span { display: none; } }
+  .brand { display: flex; flex: none; align-items: center; gap: 10px; font-weight: 650; font-size: 18px; text-decoration: none; }
   .brand img { border-radius: 7px; }
   .stars { display: inline-flex; align-items: center; gap: 8px; height: 34px; padding: 0 12px; border-radius: var(--radius-control); background: var(--surface); box-shadow: var(--shadow-btn); color: var(--ink); font-size: 14px; font-weight: 600; text-decoration: none; transition: background-color 120ms var(--ease-out-strong); }
   .stars:hover { background: var(--hover); }
