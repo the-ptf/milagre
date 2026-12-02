@@ -67,7 +67,7 @@ const PARADISE_FILE_NAME = /^paradise[.,!?;:)\]}]*$/i;
 
 /** `@path`, or `@"path"` for paths with whitespace, quotes or reserved names. */
 export function formatFileMention(path) {
-  return /[\s"]/.test(path) || /^chat:[1-9]\d*[.,!?;:)\]}]*$/.test(path) || path.startsWith("computer:") || PARADISE_FILE_NAME.test(path)
+  return /[\s"]/.test(path) || /^chat:[1-9]\d*[.,!?;:)\]}]*$/.test(path) || /^(computer|project):/.test(path) || PARADISE_FILE_NAME.test(path)
     ? `@"${path}"`
     : `@${path}`;
 }
@@ -119,17 +119,15 @@ export function chatMentionTokens(prompt) {
   return tokens;
 }
 
-/** A reference to a computer by its name: `@computer:Santo`, or `@computer:"Victor's MacBook"` when it has a space. */
-export function formatComputerMention(name) {
+function formatNamedMention(prefix, name) {
   const clean = String(name).replace(/["\n]/g, "").trim();
-  return /\s/.test(clean) ? `@computer:"${clean}"` : `@computer:${clean}`;
+  return /\s/.test(clean) ? `@${prefix}:"${clean}"` : `@${prefix}:${clean}`;
 }
 
-/** Computer references in prose, complete tokens only (never code). Names keep the case they were written in. */
-export function computerMentionTokens(prompt) {
+function namedMentionTokens(prompt, prefix) {
   const tokens = [];
   const prose = prosePrompt(prompt);
-  for (const match of prose.matchAll(/(^|\s)@computer:(?:"([^"\n]+)"|([^\s"]+))/g)) {
+  for (const match of prose.matchAll(new RegExp(`(^|\\s)@${prefix}:(?:"([^"\\n]+)"|([^\\s"]+))`, "g"))) {
     const start = match.index + match[1].length;
     if (match[2] !== undefined) {
       const name = match[2].trim();
@@ -137,10 +135,25 @@ export function computerMentionTokens(prompt) {
       continue;
     }
     const name = match[3].replace(TRAILING_PUNCTUATION, "");
-    if (name) tokens.push({ name, start, end: start + "@computer:".length + name.length });
+    if (name) tokens.push({ name, start, end: start + prefix.length + 2 + name.length });
   }
   return tokens;
 }
+
+/** A reference to a computer by its name: `@computer:Santo`, or `@computer:"Victor's MacBook"` when it has a space. */
+export const formatComputerMention = (name) => formatNamedMention("computer", name);
+
+/** Computer references in prose, complete tokens only (never code). Names keep the case they were written in. */
+export const computerMentionTokens = (prompt) => namedMentionTokens(prompt, "computer");
+
+/** A reference to a Project for Angelo, by its path so two Projects with one name stay apart; quoted when it has a space. */
+export const formatProjectMention = (path) => formatNamedMention("project", path);
+
+/** What a Project mention reads as: the folder of a path, or a typed name as written. */
+export const projectMentionLabel = (name) => name.split("/").findLast(Boolean) ?? name;
+
+/** Project references in prose, complete tokens only (never code). */
+export const projectMentionTokens = (prompt) => namedMentionTokens(prompt, "project");
 
 export function formatImageMention(index) {
   return `[Image #${index}]`;
@@ -192,7 +205,11 @@ function fileTokens(prompt, files) {
       if (files(match[2])) tokens.push({ path: match[2], start, end: match.index + match[0].length });
       continue;
     }
-    if (/^(chat:[1-9]\d*|angelo|orchestrator|browser)[.,!?;:)\]}]*$/i.test(match[3]) || match[3].startsWith("computer:") || PARADISE_FILE_NAME.test(match[3]))
+    if (
+      /^(chat:[1-9]\d*|angelo|orchestrator|browser)[.,!?;:)\]}]*$/i.test(match[3]) ||
+      /^(computer|project):/.test(match[3]) ||
+      PARADISE_FILE_NAME.test(match[3])
+    )
       continue;
     let path = match[3];
     if (!files(path)) path = path.replace(TRAILING_PUNCTUATION, "");
@@ -219,8 +236,8 @@ function imageTokens(prompt, images) {
   return tokens;
 }
 
-/** Split a prompt into text, skill, chat, computer, file and image parts. The parts' text joins back into the prompt. */
-export function promptParts(prompt, { skills, files, images = 0, chats = () => false, computers = () => false }) {
+/** Split a prompt into text, skill, chat, computer, Project, file and image parts. The parts' text joins back into the prompt. */
+export function promptParts(prompt, { skills, files, images = 0, chats = () => false, computers = () => false, projects = () => false }) {
   const marks = [];
   let offset = 0;
   for (const part of promptSkillParts(prompt, skills)) {
@@ -232,6 +249,9 @@ export function promptParts(prompt, { skills, files, images = 0, chats = () => f
   }
   for (const token of computerMentionTokens(prompt)) {
     if (computers(token.name) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "computer", ...token });
+  }
+  for (const token of projectMentionTokens(prompt)) {
+    if (projects(token.name) && !marks.some((mark) => token.start < mark.end && token.end > mark.start)) marks.push({ kind: "project", ...token });
   }
   for (const token of fileTokens(prompt, files)) {
     if (marks.some((mark) => token.start < mark.end && token.end > mark.start)) continue;
@@ -254,8 +274,8 @@ export function promptParts(prompt, { skills, files, images = 0, chats = () => f
           ? { kind: "file", text, path: mark.path }
           : mark.kind === "chat"
             ? { kind: "chat", text, id: mark.id, start: mark.start }
-            : mark.kind === "computer"
-              ? { kind: "computer", text, name: mark.name }
+            : mark.kind === "computer" || mark.kind === "project"
+              ? { kind: mark.kind, text, name: mark.name }
               : { kind: "image", text, index: mark.index },
     );
     end = mark.end;

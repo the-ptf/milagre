@@ -7,6 +7,8 @@ import {
   mentionsOrchestrator,
   computerMentionTokens,
   formatComputerMention,
+  formatProjectMention,
+  projectMentionTokens,
   formatChatMention,
   promptParts,
   promptImageBlocks,
@@ -210,6 +212,35 @@ test("computer mentions: plain and quoted names, trailing punctuation, never cod
   assert.equal(formatComputerMention('Victor "Big" MacBook'), '@computer:"Victor Big MacBook"');
   // A file whose name starts with computer: is quoted, so it never reads as a computer.
   assert.equal(formatFileMention("computer:notes"), '@"computer:notes"');
+});
+
+test("Project mentions read like computer mentions and stay apart from them and from files", () => {
+  const prompt = 'Fix it in @project:milagre-ade on @computer:Studio, then @project:"Lanuq App". @project:nope';
+  assert.deepEqual(
+    projectMentionTokens(prompt).map((token) => [token.name, prompt.slice(token.start, token.end)]),
+    [
+      ["milagre-ade", "@project:milagre-ade"],
+      ["Lanuq App", '@project:"Lanuq App"'],
+      ["nope", "@project:nope"],
+    ],
+  );
+  const parts = promptParts(prompt, {
+    skills: [],
+    files: () => true,
+    computers: (name) => name === "Studio",
+    projects: (name) => name === "milagre-ade" || name === "Lanuq App",
+  });
+  assert.deepEqual(
+    parts.filter((part) => part.kind !== "text").map((part) => [part.kind, part.text]),
+    [
+      ["project", "@project:milagre-ade"],
+      ["computer", "@computer:Studio"],
+      ["project", '@project:"Lanuq App"'],
+    ],
+  );
+  assert.equal(parts.map((part) => part.text).join(""), prompt);
+  assert.equal(formatProjectMention("Lanuq App"), '@project:"Lanuq App"');
+  assert.equal(formatFileMention("project:notes"), '@"project:notes"');
 });
 
 test("a quote is a blockquote on every line, with bare marks on blank lines", () => {

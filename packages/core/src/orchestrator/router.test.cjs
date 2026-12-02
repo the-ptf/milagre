@@ -66,6 +66,23 @@ test("a question that needs a look elsewhere routes to the assistant Chat with a
   assert.equal(route.reply, "Checking Slack.");
 });
 
+test("@project: decides the Project of a task or a run, and turns a lookup into a run there; a chat reply stays a reply", async () => {
+  const projects = [
+    { path: "/a", name: "milagre-ade" },
+    { path: "/b", name: "happiergym" },
+  ];
+  const route = (answer, prompt = "check the relay health in @project:milagre-ade") =>
+    routeTask({ prompt, projects, roles: [{ id: "build", enabled: true }], call: async () => JSON.stringify(answer) });
+  const task = await route({ intent: "task", project: "/b", title: "Relay", prompt: "x", summary: "y", confidence: 0.9 });
+  assert.deepEqual([task.intent, task.projectPath, task.reason], ["task", "/a", "You named it"]);
+  const lookup = await route({ intent: "assist", reply: "Checking." });
+  assert.deepEqual([lookup.intent, lookup.projectPath], ["run", "/a"]);
+  const chat = await route({ intent: "chat", reply: "It's fine." });
+  assert.equal(chat.intent, "chat");
+  const offline = await routeTask({ prompt: "fix @project:happiergym", projects, roles: [{ id: "build", enabled: true }], call: null });
+  assert.equal(offline.projectPath, "/b", "the keyword fallback honors the mention too");
+});
+
 test("a request to run something in a Project routes to that Project, and with no Project fitting it becomes a task", async () => {
   const projects = [
     { path: "/a", name: "milagre-ade" },

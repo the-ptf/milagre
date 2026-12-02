@@ -12,6 +12,8 @@ import {
   stepStatus,
   threadRows,
   threadTimeLabel,
+  leadingSkill,
+  sentPrompts,
 } from "./orchestrator-thread.mjs";
 
 const NOW = new Date(2026, 10, 28, 12, 0).getTime();
@@ -170,4 +172,28 @@ test("a task started on a call gets its own row, so it shows while the call's ro
     rows[0].messages.map((message) => message.id),
     ["u1", "b1", "u2", "b2", "u3", "b3", "f1"],
   );
+});
+
+test("↑ in Angelo's composer walks back through typed messages only, each once", () => {
+  const message = (text, extra = {}) => ({ role: "user", kind: "text", text, ...extra });
+  const messages = [
+    message("fix the timer"),
+    { role: "bot", kind: "text", text: "On it" },
+    message("ship it"),
+    message("said on a call", { call: "c1" }),
+    message("from a Routine", { routine: { routineId: "r", name: "Nightly" } }),
+    message("milagre-ade", { kind: "answer" }),
+    message("fix the timer"),
+    message("  "),
+  ];
+  assert.deepEqual(sentPrompts(messages), ["ship it", "fix the timer"]);
+  assert.deepEqual(sentPrompts(messages, 1), ["fix the timer"]);
+});
+
+test("the skill a message opens with, without its slash", () => {
+  assert.equal(leadingSkill("/verify-milagre the composer"), "verify-milagre");
+  assert.equal(leadingSkill("  /tldr"), "tldr");
+  assert.equal(leadingSkill("review /tldr later"), null);
+  assert.equal(leadingSkill("/path/to/file"), null);
+  assert.equal(leadingSkill(null), null);
 });
