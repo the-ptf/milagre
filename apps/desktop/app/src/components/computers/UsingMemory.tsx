@@ -212,9 +212,7 @@ export function UsingMemory({
               <Icon icon={othersOpen ? ArrowDown01Icon : ArrowRight01Icon} size={12} />
               Other apps · {mem(sizeOf(others) + othersRest)}
             </span>
-            <span />
-            <span />
-            <span className="text-right font-normal">Milagre never stops these</span>
+            <span className="col-span-3 text-right font-normal">Milagre never stops these</span>
           </button>
           {othersOpen && (
             <>

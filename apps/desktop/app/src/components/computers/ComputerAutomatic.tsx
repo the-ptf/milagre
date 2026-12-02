@@ -213,7 +213,10 @@ export function ComputerAutomatic({
           options={
             IDLE_OPTIONS.some((option) => option.value === String(settings.idleMinutes))
               ? IDLE_OPTIONS
-              : [{ value: String(settings.idleMinutes), label: `${settings.idleMinutes} minutes` }, ...IDLE_OPTIONS]
+              : [
+                  { value: String(settings.idleMinutes), label: `${settings.idleMinutes} ${settings.idleMinutes === 1 ? "minute" : "minutes"}` },
+                  ...IDLE_OPTIONS,
+                ]
           }
           onChange={(value) => void save({ idleMinutes: Number(value) })}
         />

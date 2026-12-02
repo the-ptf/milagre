@@ -76,7 +76,7 @@ export function UsingDisk({
     const on = open.filter((item) => picked[item.id]).length;
     return (
       <div key={group}>
-        <label className={`${COLUMNS} h-9 cursor-pointer text-11 font-medium text-ink-3`}>
+        <label className="flex h-9 cursor-pointer items-center gap-3 px-4 text-11 font-medium text-ink-3">
           <Checkbox
             aria-label={title}
             disabled={open.length === 0}
@@ -84,7 +84,7 @@ export function UsingDisk({
             onCheckedChange={(next) => setPicked((current) => ({ ...current, ...Object.fromEntries(open.map((item) => [item.id, next])) }))}
           />
           <span className="text-ink-2">{title}</span>
-          <span className="col-span-2 text-right font-normal tabular-nums">
+          <span className="ml-auto whitespace-nowrap font-normal tabular-nums">
             {hint} · {formatDisk(list.reduce((sum, item) => sum + item.bytes, 0))}
           </span>
         </label>
