@@ -248,7 +248,7 @@ export const TASK_PERMISSION_MODES: readonly { value: TaskPermissionMode; label:
 export function taskPermissionMode(setting: TaskPermissionMode, sent: unknown): "ask" | "auto" | "full";
 export function taskOutcomePrompt(outcome: TaskOutcome): string;
 export function taskOutcomeDetail(outcome: TaskOutcome, pullRequest: BoardPullRequest): string | null;
-export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[]): BoardPullRequest;
+export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[], recorded?: number): BoardPullRequest;
 export const BOARD_COLUMNS: readonly BoardColumn[];
 export const START_DELAY_MAX_SECONDS: number;
 export const TASK_STATES: readonly OrchestratorTaskState[];

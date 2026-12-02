@@ -141,6 +141,8 @@ test("a Chat's pull requests read as one board state: open wins, then merged", (
   assert.equal(pullRequestState(["CLOSED", "MERGED"]), "merged");
   assert.equal(pullRequestState(["CLOSED"]), "closed");
   assert.equal(pullRequestState([]), null);
+  assert.equal(pullRequestState([], 2), "open", "recorded PRs not read yet count as open");
+  assert.equal(pullRequestState(["MERGED"], 2), "merged");
 });
 
 test("irreversible actions are recognized from commands, tools and questions", () => {
