@@ -8,14 +8,14 @@ test("terminalCommand runs shell fences as written", () => {
   assert.equal(terminalCommand("sh title=setup", "ls"), "ls");
 });
 
-test("terminalCommand keeps only the prompted lines of a console session", () => {
-  assert.equal(terminalCommand("console", "$ npm test\nok 1 passes\n$ git status\nclean"), "npm test\ngit status");
-  assert.equal(terminalCommand("console", "PS C:\\repo> dir"), "dir");
-});
-
-test("terminalCommand offers nothing for code that isn't a shell command", () => {
+test("terminalCommand offers nothing for code that isn't a shell script", () => {
   assert.equal(terminalCommand("ts", "const a = 1"), null);
   assert.equal(terminalCommand(undefined, "ls"), null);
   assert.equal(terminalCommand("bash", "  \n"), null);
-  assert.equal(terminalCommand("console", "just output"), null);
+});
+
+test("terminalCommand never runs a console or terminal transcript, whose output could pass for commands", () => {
+  assert.equal(terminalCommand("console", "$ npm test\nok 1 passes\n$ git status\nclean"), null);
+  assert.equal(terminalCommand("terminal", "PS C:\\repo> dir"), null);
+  assert.equal(terminalCommand("shellsession", "$ rm -rf build"), null);
 });
