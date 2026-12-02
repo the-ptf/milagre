@@ -62,7 +62,7 @@ const { ProjectStates } = require("./project-states.cjs");
 const { DiffRefresher } = require("./diff-refresh.cjs");
 const { chatKey, isTurnEnd, projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { attentionContext, attentionNotice } = require("@milagre/shared/attention");
-const { saveProjectState, readProjectState, compactProjectState, stateFile } = require("./project-store.cjs");
+const { saveProjectState, readProjectState, compactProjectState, stateFile, isMissingState, missingState } = require("./project-store.cjs");
 const { createRecentProjects, launchProject, plainFolder, rememberProject } = require("./recent-projects.cjs");
 const { activeWorktrees, inspectProject, mainCheckoutWorktrees, outsideGit, resolveProject } = require("./project-identity.cjs");
 const { createProjectRegistry } = require("./project-registry.cjs");
@@ -220,8 +220,8 @@ function createRuntime(options) {
     try {
       return await readProjectState(projectPath, { unloadSubagents: lazy, ...options });
     } catch (error) {
-      if (error.code === "ENOENT") return null;
-      throw error;
+      if (!isMissingState(error, projectPath)) throw error;
+      return missingState(projectPath, emptyState(projectName(projectPath)));
     }
   }
 

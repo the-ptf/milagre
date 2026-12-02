@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { once } = require("node:events");
 const { spawn, spawnSync } = require("node:child_process");
-const { acquireOwnership, staleOwner } = require("./ownership.cjs");
+const { acquireOwnership, staleOwner, readMachine } = require("./ownership.cjs");
 
 function lockFixture(t) {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-owner-"));
@@ -116,4 +116,42 @@ test("release succeeds when the ownership record was already removed", (t) => {
   const old = new Date(Date.now() - 120_000);
   fs.utimesSync(lockPath, old, old);
   acquireOwnership(lockPath).release();
+});
+
+test("an old record from this computer is stale once its process is gone, whatever its hostname was then", (t) => {
+  const lockPath = lockFixture(t);
+  const dead = 2147483647;
+  // The Mac Studio's hostname changed between releases, from its Bonjour name to its MAC address.
+  const machine = readMachine({
+    platform: "darwin",
+    hostname: () => "1a:e1:86:85:a9:cc",
+    networkInterfaces: () => ({ en0: [{ mac: "1a:e1:86:85:a9:cc", internal: false }] }),
+    execFileSyncImpl: (command, args) =>
+      command === "scutil" ? (args[1] === "LocalHostName" ? "RDPs-Mac-Studio\n" : "") : '"IOPlatformUUID" = "MAC-STUDIO"\n',
+  });
+  assert.equal(machine.id, "MAC-STUDIO");
+  for (const host of ["RDPs-Mac-Studio.local", "rdps-mac-studio", "1A-E1-86-85-A9-CC"]) {
+    writeOwner(lockPath, { pid: dead, token: host, startedAt: "2000-01-01T00:00:00.000Z", host });
+    assert.equal(staleOwner(lockPath, { machine })?.token, host);
+    fs.rmSync(lockPath, { recursive: true });
+  }
+  writeOwner(lockPath, { pid: dead, token: "renamed", startedAt: "2000-01-01T00:00:00.000Z", host: "anything", machine: "MAC-STUDIO" });
+  assert.equal(staleOwner(lockPath, { machine })?.token, "renamed", "the hardware id decides when the record has one");
+  fs.rmSync(lockPath, { recursive: true });
+  for (const owner of [
+    { pid: dead, token: "other-mac", startedAt: "2000-01-01T00:00:00.000Z", host: "RDPs-Mac-Studio.local", machine: "OTHER" },
+    { pid: dead, token: "other-name", startedAt: "2000-01-01T00:00:00.000Z", host: "RDPs-MacBook.local" },
+  ]) {
+    writeOwner(lockPath, owner);
+    assert.equal(staleOwner(lockPath, { machine }), null, owner.token);
+    fs.rmSync(lockPath, { recursive: true });
+  }
+});
+
+test("a new record carries this computer's hardware id", (t) => {
+  const lockPath = lockFixture(t);
+  const ownership = acquireOwnership(lockPath);
+  t.after(() => ownership.release());
+  const { id } = readMachine();
+  if (id) assert.equal(JSON.parse(readOwner(lockPath)).machine, id);
 });
