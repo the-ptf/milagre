@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   activityOf,
+  advisorApprovals,
   backgroundBusyMessage,
   backgroundItems,
   backgroundLabel,
   backgroundSubagents,
   backgroundTasks,
   chatActivity,
-  chatApprovals,
   createActivityTracker,
   plainTaskOutput,
   processWork,
@@ -49,7 +49,7 @@ test("chatActivity counts the background subagents still at work, oldest first",
   assert.deepEqual(chatActivity(session(), undefined), { activity: "idle", background: 0 });
 });
 
-test("an idle Chat waits on its editing advisor's approvals, which follow the turn's own and name their advisor", () => {
+test("an idle Chat waits on approvals from active editing advisors and names the advisor", () => {
   const edit = { requestId: "advisor:a/edit", kind: "edit", tool: "Edit", title: "Edit a.txt", allowForChat: true, stepId: "s1" };
   const chat = session({
     subagents: [
@@ -58,9 +58,7 @@ test("an idle Chat waits on its editing advisor's approvals, which follow the tu
     ],
   });
   assert.equal(chatActivity(chat, undefined).activity, "waiting");
-  const own = { requestId: "own", kind: "command", tool: "Bash", title: "ls", allowForChat: true };
-  assert.deepEqual(chatApprovals(chat, run({ approvals: [own] })), [
-    own,
+  assert.deepEqual(advisorApprovals(chat), [
     {
       requestId: "advisor:a/edit",
       kind: "edit",
@@ -70,7 +68,7 @@ test("an idle Chat waits on its editing advisor's approvals, which follow the tu
       advisor: { id: "advisor:a", title: "Fix", provider: "pi" },
     },
   ]);
-  assert.deepEqual(chatApprovals(session(), undefined), []);
+  assert.deepEqual(advisorApprovals(session()), []);
 });
 
 test("chatActivity: a failed last turn wins over background work", () => {

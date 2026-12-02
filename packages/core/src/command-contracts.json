@@ -1920,7 +1920,14 @@
           "name": "projectPath",
           "optional": false,
           "schema": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
           }
         }
       ]

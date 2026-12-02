@@ -36,7 +36,7 @@ import { Chip, EmptyState, ErrorNotice, GlassIconButton, useStyles } from "./ui"
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient, type OrchestratorHost } from "./use-orchestrator-client";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
-import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
+import { routableProjects, useOrchestratorComputers, useOrchestratorProjects } from "./use-orchestrator-lists";
 
 const SUGGESTIONS = ["What's running?", "What needs me?", "Review today's PRs"];
 const HIGHLIGHT_MS = 1200;
@@ -135,6 +135,18 @@ function Conversation({
   const reduced = useReducedMotion();
   const listed = useOrchestratorProjects(home.client);
   const projects = useMemo(() => routableProjects(listed, home.recent), [listed, home.recent]);
+  const paired = useOrchestratorComputers(home.client);
+  const mentionComputers = useMemo(
+    () => [
+      ...(home.hostName ? [{ id: "home", name: home.hostName, online: true, self: true }] : []),
+      ...(paired ?? []).map((computer) => ({ id: computer.id, name: computer.name, online: computer.online })),
+    ],
+    [home.hostName, paired],
+  );
+  const mentionProjects = useMemo(
+    () => projects.map((project) => ({ path: project.path, name: project.name ?? project.path.split("/").pop() ?? project.path })),
+    [projects],
+  );
   const { settings, messages, tasks } = snapshot;
   const now = useTicker(60_000);
   const fill = useUserBubbleFill(settings.mascotColor);
@@ -316,7 +328,11 @@ function Conversation({
           {sendError || call.error ? <ErrorNotice message={sendError || call.error?.text || ""} /> : null}
           {home.client ? (
             <OrchestratorPrompt
+              key={home.hostId ?? "home"}
               client={home.client}
+              draftKey={home.hostId ?? "home"}
+              projects={mentionProjects}
+              computers={mentionComputers}
               bot={{ name: settings.name, color }}
               busy={sending}
               placeholder={takesTypedAnswer(current) && !reply ? "Or type your answer…" : `Ask ${settings.name}`}

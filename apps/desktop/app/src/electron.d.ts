@@ -353,7 +353,7 @@ export type MilagreBridge = {
   readAttachment: (file: string) => Promise<{ text: string; binary: boolean; truncated: boolean }>;
   readAttachmentChunk: (file: string, offset: number, version?: string) => Promise<import("@milagre/shared/attachment-download").AttachmentChunk>;
   searchProjectFiles: (root: string, query: string) => Promise<string[]>;
-  listSkills: (projectPath: string) => Promise<SkillCatalog>;
+  listSkills: (projectPath: string | null) => Promise<SkillCatalog>;
   /** The text of a SKILL.md the catalog listed (a shadowed one included), up to 256 KiB. */
   readSkill: (projectPath: string, file: string) => Promise<string>;
   /** The words a dictated message about this folder likely holds, for the recognizer. */

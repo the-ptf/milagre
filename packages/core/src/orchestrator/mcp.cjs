@@ -86,7 +86,7 @@ function orchestratorTools({ read, act, host, assertActive, caller, currentScope
     ),
     act(
       "orchestrator_send",
-      "Hand a request to Angelo: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. Use execution: true to dispatch concrete, actionable analysis findings as a new execution task, including in the same Project; omit analysis and replyTo. Pure questions and explicit report-only requests must not dispatch execution. Pass analysis to choose the analysis provider and model: that Chat reports findings and dispatches actionable work to separate execution tasks. Fails while Angelo is off in Settings › Church.",
+      "Hand a request to Angelo: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. @project:Name or @computer:Name in the prompt makes that choice instead. Use execution: true to dispatch concrete, actionable analysis findings as a new execution task, including in the same Project; omit analysis and replyTo. Pure questions and explicit report-only requests must not dispatch execution. Pass analysis to choose the analysis provider and model: that Chat reports findings and dispatches actionable work to separate execution tasks. Fails while Angelo is off in Settings › Church.",
       "create",
       {
         prompt: z.string().min(1).max(20000),
