@@ -9,6 +9,8 @@ import { useTheme } from "./theme";
 import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/shared/workspace-tabs";
 import { useWorkspaceTabs } from "./workspace-tabs-store";
 import { OrchestratorChurchRow } from "./orchestrator-church-row";
+import { COMPUTERS_BETA_DESCRIPTION, COMPUTERS_BETA_LABEL } from "@milagre/shared/computer-settings";
+import { useHostComputerSettings } from "./computer-automatic-card";
 
 export function ExperimentalSection() {
   const styles = useStyles();
@@ -18,6 +20,7 @@ export function ExperimentalSection() {
   const [workspaceTabs, setWorkspaceTabs] = useWorkspaceTabs();
   const session = useSession();
   const reviewAgent = useReviewAgent(session.client);
+  const computers = useHostComputerSettings(session.client, true);
   return (
     <View style={{ gap: space.md }}>
       <OrchestratorChurchRow />
@@ -37,6 +40,16 @@ export function ExperimentalSection() {
         <Toggle title={WORKSPACE_TABS_LABEL} selected={workspaceTabs} onPress={() => setWorkspaceTabs(!workspaceTabs)} />
         <Text style={styles.caption}>{WORKSPACE_TABS_DESCRIPTION}</Text>
       </View>
+      {computers.settings ? (
+        <View style={[styles.card, { gap: space.xs }]}>
+          <Toggle
+            title={COMPUTERS_BETA_LABEL}
+            selected={computers.settings.enabled}
+            onPress={() => computers.save({ enabled: !computers.settings?.enabled })}
+          />
+          <Text style={styles.caption}>{COMPUTERS_BETA_DESCRIPTION}</Text>
+        </View>
+      ) : null}
       {reviewAgent.enabled !== null && (
         <View style={[styles.card, { gap: space.xs }]}>
           <Toggle

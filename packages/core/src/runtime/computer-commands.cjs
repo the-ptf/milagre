@@ -88,8 +88,10 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   commands.handle("computer:disk:undo", async (_event, request) => withDisk(await disk.undo(request?.ids)));
   commands.handle("computer:disk:reveal", (_event, request) => disk.reveal(request?.id));
 
+  const OFF = { autoClean: false, diskAuto: false, autoPause: false, backgroundPriority: false, notifyDisk: false };
+  const live = () => (settings.read().enabled ? settings.read() : { ...settings.read(), ...OFF });
   const policy = createComputerPolicy({
-    settings: () => settings.read(),
+    settings: live,
     percent,
     free: () => actions.free({}),
     diskFreeGb: () =>
@@ -101,11 +103,11 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   });
   const priority = createComputerPriority({
     items: () => manager.items(),
-    enabled: () => settings.read().backgroundPriority,
+    enabled: () => live().backgroundPriority,
     focused: () => manager.focused(),
   });
   const pauser = createComputerPauser({
-    settings: () => settings.read(),
+    settings: live,
     cpu: () =>
       computerResources.read().then(
         (snapshot) => (typeof snapshot.cpu === "number" ? snapshot.cpu * 100 : null),
@@ -126,7 +128,8 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   let noticedAt = -Infinity;
   const backgroundCheck = createBackgroundCheck({ check: () => disk.check(), firstAfterMs: DISK_FIRST_CHECK_MS, everyMs: DISK_CHECK_EVERY_MS });
   const diskInBackground = async () => {
-    if (!(await backgroundCheck.tick()) || !settings.read().notifyDisk || disk.canGo() < 20 * GB || Date.now() - noticedAt < NOTICE_EVERY_MS) return;
+    if (!settings.read().enabled || !(await backgroundCheck.tick()) || !live().notifyDisk || disk.canGo() < 20 * GB || Date.now() - noticedAt < NOTICE_EVERY_MS)
+      return;
     noticedAt = Date.now();
     emit("computer:notice", { kind: "disk", bytes: disk.canGo() });
   };

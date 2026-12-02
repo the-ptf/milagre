@@ -1,4 +1,8 @@
+export declare const COMPUTERS_BETA_LABEL: string;
+export declare const COMPUTERS_BETA_DESCRIPTION: string;
 export interface ComputerSettings {
+  /** Settings › Church › Computers: off hides the toolbar item and the Computers pages, and stops the host's automatic part. */
+  enabled: boolean;
   /** Memory in use, in percent, where the toolbar item turns orange and one notification goes out. */
   warn: number;
   /** Where automatic clean up starts, at least `warn` + 5. */

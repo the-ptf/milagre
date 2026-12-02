@@ -5974,6 +5974,10 @@
     "T43": {
       "type": "object",
       "properties": {
+        "enabled": {
+          "enum": [false, true],
+          "description": "Settings › Church › Computers: off hides the toolbar item and the Computers pages, and stops the host's automatic part."
+        },
         "warn": {
           "type": "number",
           "description": "Memory in use, in percent, where the toolbar item turns orange and one notification goes out."

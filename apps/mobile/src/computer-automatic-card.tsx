@@ -37,11 +37,10 @@ function Stepper({ label, value, onChange }: { label: string; value: number; onC
   );
 }
 
-/** Automatic on the phone: Warn and Clean up, and the checkboxes. Kept per computer, on that computer's host. */
-export function ComputerAutomaticCard({ host, online }: { host: SavedHost | undefined; online: boolean }) {
-  const styles = useStyles();
-  const { colors } = useTheme();
-  const client = useMemo(() => (host ? createClient(host, fetch, 5000, relayRuntime) : null), [host]);
+type SettingsClient = Pick<ReturnType<typeof createClient>, "call">;
+
+/** A computer's Computers settings, read from and saved on its host. `null` until read. */
+export function useHostComputerSettings(client: SettingsClient | null, online: boolean) {
   const [settings, setSettings] = useState<ComputerSettings | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -56,6 +55,16 @@ export function ComputerAutomaticCard({ host, online }: { host: SavedHost | unde
     },
     [client],
   );
+  return { settings, error, save };
+}
+
+export const useHostClient = (host: SavedHost | undefined) => useMemo(() => (host ? createClient(host, fetch, 5000, relayRuntime) : null), [host]);
+
+/** Automatic on the phone: Warn and Clean up, and the checkboxes. Kept per computer, on that computer's host. */
+export function ComputerAutomaticCard({ host, online }: { host: SavedHost | undefined; online: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const { settings, error, save } = useHostComputerSettings(useHostClient(host), online);
   if (!online || !settings) return null;
   return (
     <View style={[styles.card, { gap: 12, paddingVertical: 16 }]}>

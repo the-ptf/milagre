@@ -88,22 +88,24 @@ export function AllComputersPage({
   const { settings, ready, save } = useComputerSettings(window.milagre);
   return (
     <div data-all-computers-page>
-      <AllComputers onOpenThisMac={onOpenThisMac} onOpenComputer={onOpenComputer} />
+      {settings.enabled && <AllComputers onOpenThisMac={onOpenThisMac} onOpenComputer={onOpenComputer} />}
       <Group title="Every computer">
-        <Row
-          label="Start new Chats where there is room"
-          description="When this computer passes its warning, new Orchestrator tasks start on the computer with the most free memory. Chats you start yourself stay where you start them."
-        >
-          <SettingCheckbox
+        {settings.enabled && (
+          <Row
             label="Start new Chats where there is room"
-            disabled={!ready}
-            checked={settings.startWhereRoom}
-            onChange={(startWhereRoom) => void save({ startWhereRoom })}
-          />
-        </Row>
+            description="When this computer passes its warning, new Orchestrator tasks start on the computer with the most free memory. Chats you start yourself stay where you start them."
+          >
+            <SettingCheckbox
+              label="Start new Chats where there is room"
+              disabled={!ready}
+              checked={settings.startWhereRoom}
+              onChange={(startWhereRoom) => void save({ startWhereRoom })}
+            />
+          </Row>
+        )}
         <OtherComputersSetting onAddComputer={onAddComputer} />
       </Group>
-      <DeviceResources />
+      {settings.enabled && <DeviceResources />}
     </div>
   );
 }

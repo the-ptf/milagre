@@ -1,4 +1,8 @@
+export const COMPUTERS_BETA_LABEL = "Computers";
+export const COMPUTERS_BETA_DESCRIPTION =
+  "Memory, processor and disk on each computer: the toolbar item, the Computers pages, and the automatic clean up and pause. Off, none of it shows or runs on this computer.";
 export const COMPUTER_DEFAULTS = Object.freeze({
+  enabled: false,
   warn: 80,
   cleanup: 90,
   autoClean: false,
@@ -20,6 +24,7 @@ const flag = (value, fallback) => (typeof value === "boolean" ? value : fallback
 export function normalizeComputerSettings(value) {
   const warn = percent(value?.warn, COMPUTER_DEFAULTS.warn, 50, 90);
   return {
+    enabled: flag(value?.enabled, false),
     warn,
     cleanup: percent(value?.cleanup, COMPUTER_DEFAULTS.cleanup, warn + 5, 95),
     autoClean: flag(value?.autoClean, false),

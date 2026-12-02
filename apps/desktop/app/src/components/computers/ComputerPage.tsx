@@ -5,6 +5,7 @@ import { formatMemory } from "@milagre/shared/computer-resources";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import type { MilagreBridge } from "../../electron";
 import { useComputerItems, useComputerSettings } from "../../lib/use-computer";
+import { buttonClass } from "../primitives/Button";
 import { Segmented } from "../primitives/Segmented";
 import { ComputerAutomatic } from "./ComputerAutomatic";
 import { ComputerGauges } from "./ComputerGauges";
@@ -17,10 +18,19 @@ type Tab = "memory" | "disk";
 export function ComputerPage({ bridge, computerId, name, online = true }: { bridge: MilagreBridge; computerId: string; name: string; online?: boolean }) {
   const here = computerId === LOCAL_COMPUTER;
   const { resources, refresh } = useComputerItems(bridge, online, computerId);
-  const { settings } = useComputerSettings(bridge);
+  const { settings, ready, save } = useComputerSettings(bridge);
   const [tab, setTab] = useState<Tab>("memory");
   const [canGo, setCanGo] = useState<number | null>(null);
   if (!online) return null;
+  if (ready && !settings.enabled)
+    return (
+      <div data-computers-off className="mt-6 flex items-center justify-between gap-4 rounded-card border border-line px-4 py-3">
+        <span className="text-13 text-ink-2">Memory, disk and the automatic part are off on this computer.</span>
+        <button type="button" onClick={() => void save({ enabled: true })} className={buttonClass({ variant: "secondary", size: 28 })}>
+          Turn on
+        </button>
+      </div>
+    );
   const idle = idleList(resources?.items);
   return (
     <>

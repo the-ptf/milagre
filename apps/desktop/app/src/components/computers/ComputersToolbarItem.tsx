@@ -5,6 +5,7 @@ import { memoryPercent } from "@milagre/shared/computer-settings";
 import { useComputerItems, useComputerSettings } from "../../lib/use-computer";
 import { useDismiss } from "../../lib/use-dismiss";
 import { Icon } from "../primitives/Icon";
+import { ScrollArea } from "../primitives/ScrollArea";
 import Tooltip from "../primitives/Tooltip";
 import { ComputersCard } from "./ComputersCard";
 
@@ -14,7 +15,7 @@ const MARGIN = 12;
 /** Beside Routines in the toolbar: this Mac's memory, and the card that frees what is idle. Hidden when its style is Off. */
 export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: string | null) => void }) {
   const { settings, ready, save } = useComputerSettings(window.milagre);
-  const shown = ready && settings.toolbar !== "off";
+  const shown = ready && settings.enabled && settings.toolbar !== "off";
   const { resources, refresh } = useComputerItems(window.milagre, ready);
   const trigger = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
@@ -87,7 +88,7 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
             role="dialog"
             aria-label="Computers"
             data-computers-card
-            className="fixed z-50 max-h-[calc(100vh-72px)] overflow-y-auto overscroll-contain rounded-window bg-surface text-ink shadow-overlay"
+            className="fixed z-50 overflow-hidden rounded-window bg-surface text-ink shadow-overlay"
             style={{
               width: CARD_WIDTH,
               left: position.left,
@@ -96,15 +97,17 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
               transformOrigin: "top left",
             }}
           >
-            <ComputersCard
-              settings={settings}
-              resources={resources}
-              refresh={refresh}
-              save={save}
-              ready={ready}
-              onClose={hide}
-              onOpenSettings={onOpenSettings}
-            />
+            <ScrollArea as="div" className="max-h-[calc(100vh-72px)] overscroll-contain">
+              <ComputersCard
+                settings={settings}
+                resources={resources}
+                refresh={refresh}
+                save={save}
+                ready={ready}
+                onClose={hide}
+                onOpenSettings={onOpenSettings}
+              />
+            </ScrollArea>
           </div>,
           document.body,
         )}

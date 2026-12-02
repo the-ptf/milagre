@@ -52,7 +52,14 @@ function createComputerDisk({
   projects = async () => [],
   protectedPaths = () => [],
   exec = run,
-  git = (cwd, args) => run("git", ["-C", cwd, ...args], { allowFailure: true }).catch(() => null),
+  git = (cwd, args) =>
+    require("./git/client.cjs")
+      .createGit()
+      .read.run(cwd, args)
+      .then(
+        (result) => (result.ok ? result.stdout : null),
+        () => null,
+      ),
   now = Date.now,
   historyFile = null,
   trashDir = platform === "darwin" ? path.join(homeDir, ".Trash") : platform === "linux" ? path.join(homeDir, ".local/share/Trash/files") : null,

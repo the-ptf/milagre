@@ -262,7 +262,7 @@ async function browserChecks() {
     await delay(300);
     assert.deepEqual(
       [...(await switches())].sort(),
-      ["Chats on the canvas", "Floating inbox", "Review agent", "Workspace tabs"],
+      ["Chats on the canvas", "Computers", "Floating inbox", "Review agent", "Workspace tabs"],
       "Church lists only the betas still in it",
     );
     await waitFor(`${reviewAgent}?.getAttribute("aria-checked") === "false" && !${reviewAgent}.disabled`);

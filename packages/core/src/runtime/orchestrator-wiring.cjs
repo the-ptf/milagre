@@ -203,8 +203,9 @@ function registerOrchestrator(
       originOf: async (projectPath) => (await git.text(projectPath, ["remote", "get-url", "origin"])).trim().replace(/\.git$/, "") || null,
       roomPolicy: async () => {
         const settings = await commands.get("computer:settings:read")({});
-        const read = settings.startWhereRoom ? await commands.get("computer:resources:read")({}, {}) : null;
-        return { on: settings.startWhereRoom, crowded: read ? memoryPercent(read.memory) >= settings.warn : false };
+        const on = settings.enabled && settings.startWhereRoom;
+        const read = on ? await commands.get("computer:resources:read")({}, {}) : null;
+        return { on, crowded: read ? memoryPercent(read.memory) >= settings.warn : false };
       },
       capacity: async () => {
         const load = os.loadavg()[0] / Math.max(1, os.cpus().length);

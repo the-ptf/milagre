@@ -55,3 +55,11 @@ test("the automatic pause starts off, at 85, and its limit is a multiple of 5 be
     ["stop", "pause", "pause", "pause"],
   );
 });
+
+test("Computers is a Church beta: off until turned on, and only a real true turns it on", () => {
+  assert.equal(COMPUTER_DEFAULTS.enabled, false);
+  assert.deepEqual(
+    [true, false, "yes", undefined].map((enabled) => normalizeComputerSettings({ enabled }).enabled),
+    [true, false, false, false],
+  );
+});
