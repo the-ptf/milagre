@@ -36,12 +36,13 @@ const ALLOWED: Record<string, string[]> = {
     "setFloatingInbox",
     "onOpenExperimental",
     "notifyCompletion",
-    "onOpenChat",
     "onOpenPhoneSettings",
     "openProject",
     "openCanvasProject",
   ],
   "app/useAppDialogs.ts": ["listRecentProjects"],
+  // Notifications and milagre://chat links reach this Mac's window; a link's Chat on a paired computer is asked through computers.invoke.
+  "lib/open-requests.ts": ["onOpenChat", "computers"],
   // The Orchestrator is this Mac's own: its host places tasks on paired computers itself and reports them back here.
   "lib/orchestrator-store.ts": [
     "onOrchestrator",

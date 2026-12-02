@@ -39,7 +39,7 @@ export default function OpenChatLinkScreen() {
     return () => {
       stopped = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- opens once per link; the session changing while it opens must not open it again
   }, [session.booted, params.project, params.id, params.computer]);
   return (
     <>
