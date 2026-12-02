@@ -1,15 +1,18 @@
-const { providerName } = require("@milagre/shared/providers");
+const { PROVIDERS, providerName } = require("@milagre/shared/providers");
 const { randomUUID } = require("node:crypto");
 const { ADVISOR_PROVIDERS, createInput, promptInput } = require("./advisor-tools.cjs");
 const ACTIVE = new Set(["initializing", "running", "waiting"]);
+const EXECUTION_MODES = new Set(["ask", "auto", "full"]);
 
-function advisorRow(record) {
+/** The row clients show for an advisor. An editing advisor's pending approvals ride on it, answered as `<advisor id>/<request id>`. */
+function advisorRow(record, approvals = []) {
   const { id, title, prompt, status, provider, model, startedAt, updatedAt, endedAt, latestActivity, transcript, retryable } = record;
+  const execution = record.mode === "execution";
   return {
     id,
     title,
     prompt,
-    status,
+    status: approvals.length && ACTIVE.has(status) ? "waiting" : status,
     provider,
     model,
     mode: record.mode ?? "analysis",
@@ -20,6 +23,7 @@ function advisorRow(record) {
     transcript,
     retryable,
     source: "milagre-advisor",
+    ...(execution ? { approvals: approvals.map((request) => ({ ...request, requestId: `${id}/${request.requestId}` })) } : {}),
   };
 }
 function retryPrompt(record) {
@@ -37,6 +41,23 @@ function retryPrompt(record) {
   ].join("\n\n");
 }
 
+/** Records an editing advisor's approval request or its answer; false when the answer is for no pending request. */
+function trackApproval(approvals, event) {
+  if (event.type === "permission-resolved") return approvals.delete(event.requestId);
+  const { type: _type, ...request } = event;
+  approvals.set(request.requestId, request);
+  return true;
+}
+
+/** Answers an editing advisor's approval from its parent Chat; `requestId` is the `<advisor id>/<request id>` its row carries. */
+function answerApproval(sessions, chatId, requestId, decision) {
+  const split = requestId.indexOf("/");
+  const entry = split > 0 ? sessions.get(requestId.slice(0, split)) : null;
+  const inner = requestId.slice(split + 1);
+  if (!entry?.alive || entry.chatId !== chatId || !entry.approvals?.has(inner)) return false;
+  return entry.session?.respondToPermission(inner, decision) ?? false;
+}
+
 function createAdvisors({
   store,
   contextFor,
@@ -51,18 +72,12 @@ function createAdvisors({
   const queues = new Map();
   const known = new Set();
   const epochs = new Map();
-  const executionEpochs = new Map();
-  const executionRevoked = new Set();
   const stops = new Map();
   let closed = false;
-  const ticket = (chatId, id) => ({ epoch: epochs.get(chatId) ?? 0, executionEpoch: executionEpochs.get(chatId) ?? 0, stop: stops.get(id) ?? 0 });
-  const admitted = (chatId, id, stamp, mode) =>
-    !closed &&
-    stamp.epoch === (epochs.get(chatId) ?? 0) &&
-    stamp.stop === (stops.get(id) ?? 0) &&
-    (mode !== "execution" || stamp.executionEpoch === (executionEpochs.get(chatId) ?? 0));
-  function assertLaunch(chatId, id, stamp, mode) {
-    if (!admitted(chatId, id, stamp, mode)) throw new Error("This advisor launch was stopped.");
+  const ticket = (chatId, id) => ({ epoch: epochs.get(chatId) ?? 0, stop: stops.get(id) ?? 0 });
+  const admitted = (chatId, id, stamp) => !closed && stamp.epoch === (epochs.get(chatId) ?? 0) && stamp.stop === (stops.get(id) ?? 0);
+  function assertLaunch(chatId, id, stamp) {
+    if (!admitted(chatId, id, stamp)) throw new Error("This advisor launch was stopped.");
   }
   function serial(chatId, work) {
     const run = (queues.get(chatId) ?? Promise.resolve()).catch(() => {}).then(work);
@@ -73,16 +88,15 @@ function createAdvisors({
     run.then(forget, forget);
     return run;
   }
-  function checkExecution(chatId, mode, value) {
-    if (mode === "execution" && (executionRevoked.has(chatId) || value.permissionMode !== "full"))
-      throw new Error("Execution advisors require this Chat's Full permissions.");
+  function checkExecution(mode, value) {
+    if (mode === "execution" && !EXECUTION_MODES.has(value.permissionMode)) throw new Error("Execution advisors need this Chat in Ask, Auto or Full.");
   }
   async function context(chatId, record) {
     if (closed) throw new Error("The advisor host is shutting down.");
     const value = await contextFor(chatId);
     if (!value || value.archived || !value.cwd) throw new Error("This Chat is archived or its Worktree is unavailable.");
     if (record && record.scopeIdentity !== value.scopeIdentity) throw new Error("This Chat's Worktree scope changed. Start a new advisor.");
-    checkExecution(chatId, record?.mode, value);
+    checkExecution(record?.mode, value);
     return value;
   }
   async function own(chatId, id) {
@@ -95,9 +109,10 @@ function createAdvisors({
     return records.find((r) => r.id === id);
   }
   async function show(record) {
-    await publish(record.chatId, advisorRow(record));
+    await publish(record.chatId, advisorRow(record, [...(sessions.get(record.id)?.approvals?.values() ?? [])]));
   }
   function closeEntry(entry, interrupt = false) {
+    entry?.approvals?.clear();
     const session = entry?.session;
     if (!session) return entry?.closing?.promise ?? Promise.resolve();
     if (entry.closing?.session === session) return entry.closing.promise;
@@ -140,6 +155,7 @@ function createAdvisors({
   function prepare(record, stamp, existing) {
     const entry = existing ?? { alive: true, session: null, events: Promise.resolve() };
     entry.busy = true;
+    entry.approvals = new Map();
     entry.output = "";
     entry.images = new Set();
     entry.chatId = record.chatId;
@@ -152,14 +168,17 @@ function createAdvisors({
   function start(record, ctx, selected, entry) {
     const generation = entry.generation;
     const stamp = entry.ticket;
-    const current = () => entry.alive && entry.generation === generation && admitted(record.chatId, record.id, stamp, record.mode);
+    const current = () => entry.alive && entry.generation === generation && admitted(record.chatId, record.id, stamp);
     const emit = (event) => {
       if (!current()) return;
       entry.events = entry.events
         .then(async () => {
           if (!current()) return;
-          if (record.mode === "execution" && event.type === "permission-request") {
-            entry.session?.respondToPermission(event.requestId, "deny");
+          if (record.mode === "execution" && (event.type === "permission-request" || event.type === "permission-resolved")) {
+            if (!trackApproval(entry.approvals, event)) return;
+            const next = await save(record.chatId, record.id, (r) => ({ ...r, updatedAt: now() }));
+            // eslint-disable-next-line promise/no-callback-in-promise -- this is a host port, not a Node callback
+            if (current()) await show(next);
             return;
           }
           if (record.mode === "execution" && event.type === "question-request") {
@@ -176,6 +195,7 @@ function createAdvisors({
           const terminal = ["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type);
           let captured = entry.output || event.message || "";
           if (terminal) {
+            entry.approvals.clear();
             try {
               captured = await captureOutput(record, captured, [...entry.images]);
             } catch (error) {
@@ -319,7 +339,7 @@ function createAdvisors({
           prompt: record.prompt,
           model: record.model,
           effort: record.launchIdentity.effort,
-          permissionMode: record.mode === "execution" ? "full" : "ask",
+          permissionMode: record.mode === "execution" ? latest.permissionMode : "ask",
           images: [],
         };
         await entry.session.startTurn(request);
@@ -334,9 +354,14 @@ function createAdvisors({
       await context(chatId);
       const all = await providersFor(chatId);
       return Object.fromEntries(
-        ADVISOR_PROVIDERS.map((provider) => [
+        PROVIDERS.map((provider) => [
           provider,
-          { available: all[provider]?.available === true, problem: all[provider]?.problem, models: all[provider]?.models ?? [] },
+          {
+            available: all[provider]?.available === true,
+            analysis: ADVISOR_PROVIDERS.includes(provider),
+            problem: all[provider]?.problem,
+            models: all[provider]?.models ?? [],
+          },
         ]),
       );
     },
@@ -346,12 +371,14 @@ function createAdvisors({
       return serial(chatId, async () => {
         known.add(chatId);
         const ctx = await context(chatId);
-        checkExecution(chatId, input.mode, ctx);
+        checkExecution(input.mode, ctx);
+        if (input.mode !== "execution" && input.provider && !ADVISOR_PROVIDERS.includes(input.provider))
+          throw new Error(`${providerName(input.provider)} can't run a read-only analysis. Use mode: "execution", or another provider.`);
         const { identity, selected } = await capability(chatId, input, ctx);
         await slot(chatId, input.mode);
-        assertLaunch(chatId, undefined, stamp, input.mode);
+        assertLaunch(chatId, undefined, stamp);
         await context(chatId, { scopeIdentity: ctx.scopeIdentity, mode: input.mode });
-        assertLaunch(chatId, undefined, stamp, input.mode);
+        assertLaunch(chatId, undefined, stamp);
         const timestamp = now();
         const record = {
           id: `advisor:${randomUUID()}`,
@@ -391,7 +418,7 @@ function createAdvisors({
       return serial(chatId, async () => {
         let record = await own(chatId, id);
         const ctx = await context(chatId, record);
-        assertLaunch(chatId, id, stamp, record.mode);
+        assertLaunch(chatId, id, stamp);
         if (record.retryable) throw new Error("This advisor was interrupted. Use Retry before sending a follow-up.");
         const entry = sessions.get(id);
         if (ACTIVE.has(record.status)) {
@@ -400,9 +427,9 @@ function createAdvisors({
         } else {
           await slot(chatId, record.mode);
           const { selected } = await capability(chatId, record.launchIdentity, ctx, record.launchIdentity);
-          assertLaunch(chatId, id, stamp, record.mode);
+          assertLaunch(chatId, id, stamp);
           record = await save(chatId, id, (r) => {
-            assertLaunch(chatId, id, stamp, r.mode);
+            assertLaunch(chatId, id, stamp);
             return {
               ...r,
               prompt,
@@ -445,9 +472,9 @@ function createAdvisors({
         if (!record.retryable || ACTIVE.has(record.status)) throw new Error("Only interrupted or failed advisors can be retried.");
         const { selected } = await capability(chatId, record.launchIdentity, ctx, record.launchIdentity);
         await slot(chatId, record.mode);
-        assertLaunch(chatId, id, stamp, record.mode);
+        assertLaunch(chatId, id, stamp);
         record = await save(chatId, id, (r) => {
-          assertLaunch(chatId, id, stamp, r.mode);
+          assertLaunch(chatId, id, stamp);
           return {
             ...r,
             status: "initializing",
@@ -480,24 +507,15 @@ function createAdvisors({
       });
       await stopped;
     },
-    async stopExecution(chatId) {
-      executionRevoked.add(chatId);
-      executionEpochs.set(chatId, (executionEpochs.get(chatId) ?? 0) + 1);
-      const closing = [];
-      for (const entry of sessions.values()) {
-        if (entry.chatId !== chatId || entry.mode !== "execution") continue;
-        entry.alive = false;
-        entry.generation = Symbol();
-        closing.push(closeEntry(entry, true));
-      }
-      void serial(chatId, async () => {
-        for (const record of await store.read(chatId)) if (record.mode === "execution") await manager.stop(chatId, record.id);
-      }).catch((error) => console.warn("Execution advisor state could not be saved:", error.message));
-      await Promise.all(closing);
+    /** The Chat's permission mode changed: its editing advisors follow it, as a native subagent would. */
+    async setMode(chatId, mode) {
+      await Promise.all(
+        [...sessions.values()]
+          .filter((entry) => entry.alive && entry.chatId === chatId && entry.mode === "execution")
+          .map((entry) => entry.session?.setPermissionMode(mode)),
+      );
     },
-    resumeExecution(chatId) {
-      executionRevoked.delete(chatId);
-    },
+    respondPermission: (chatId, requestId, decision) => answerApproval(sessions, chatId, requestId, decision),
     processes() {
       const roots = new Map();
       for (const entry of sessions.values()) {

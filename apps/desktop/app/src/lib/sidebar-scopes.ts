@@ -105,7 +105,7 @@ export function scopeChats(
       unread: Boolean(session.unread),
       mark: chatMark({
         asking: asking.has(chatKey),
-        waiting: waiting.has(chatKey),
+        waiting: waiting.has(chatKey) || activity === "waiting",
         running: running.has(chatKey),
         background: inBackground,
         unread: Boolean(session.unread),
