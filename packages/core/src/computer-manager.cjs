@@ -39,7 +39,11 @@ function createComputerManager({
   const history = new Map();
   const FOCUS_TTL_MS = 30_000;
   const inView = () => {
-    for (const [client, view] of views) if (now() - view.at >= FOCUS_TTL_MS) views.delete(client);
+    for (const [client, view] of views) {
+      if (now() - view.at < FOCUS_TTL_MS) continue;
+      for (const chatId of view.chats) activity.set(chatId, now());
+      views.delete(client);
+    }
     return [...new Set([...views.values()].flatMap((view) => view.chats))];
   };
 

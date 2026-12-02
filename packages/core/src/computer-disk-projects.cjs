@@ -20,14 +20,16 @@ function createProjectRules({ files, git, size, now }) {
       () => false,
     );
   const isDirectory = (file) =>
-    files.stat(file).then(
+    files.lstat(file).then(
       (stat) => stat.isDirectory(),
       () => false,
     );
 
-  /** The newest change in a project's tracked files; the newest 3000 of a huge repository are enough to tell it is in use. */
+  /** The newest change in a project's tracked files; an even sample of at most 3000 files, across all paths, is enough to tell it is in use. */
   async function newestChange(project) {
-    const names = (await git(project, ["ls-files", "-z"])).split("\0").filter(Boolean).slice(0, MAX_STATS);
+    const all = (await git(project, ["ls-files", "-z"])).split("\0").filter(Boolean);
+    const step = Math.max(1, Math.ceil(all.length / MAX_STATS));
+    const names = all.filter((_, index) => index % step === 0);
     let newest = 0;
     for (let at = 0; at < names.length; at += STAT_BATCH) {
       const times = await Promise.all(

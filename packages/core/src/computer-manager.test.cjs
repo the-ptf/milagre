@@ -102,3 +102,23 @@ test("one client's idea of what is in view never replaces another's, and a Chat 
   clock += 31 * 60_000;
   assert.equal(await idle({ focused: [], client: "laptop" }), true);
 });
+
+test("a view that expires without being replaced starts its Chats' idle clock at expiry", async () => {
+  let clock = 1_000_000;
+  const manager = createComputerManager({
+    resources: { read: async () => ({}) },
+    roots: () => new Map([["p#1", { pid: 103 }]]),
+    exec: async () => PS,
+    platform: "darwin",
+    self: { pid: 102, execPath: APP },
+    now: () => clock,
+    startedAt: 0,
+    describe: () => ({ chatTitle: "x", project: "p" }),
+  });
+  const idle = async () => (await manager.read({ idleMinutes: 30 })).items.find((item) => item.id === "agent:p#1").idle;
+  await manager.read({ focused: ["p#1"], client: "phone" });
+  clock += 40_000;
+  assert.equal(await idle(), false, "the view expired, quiet counts from now");
+  clock += 31 * 60_000;
+  assert.equal(await idle(), true);
+});

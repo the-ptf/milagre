@@ -66,7 +66,7 @@ function createComputerDisk({
       () => false,
     );
   const isDirectory = (file) =>
-    files.stat(file).then(
+    files.lstat(file).then(
       (stat) => stat.isDirectory(),
       () => false,
     );
@@ -84,7 +84,9 @@ function createComputerDisk({
     if (!real) return null;
     const home = await files.realpath(homeDir).catch(() => homeDir);
     if (real === home || !inside(home, real) || isProtected(file) || isProtected(real, home)) return null;
-    return real;
+    // A symlink would make the rule's name stand for something else, so only a path that is its own real path counts.
+    const parent = await files.realpath(path.dirname(file)).catch(() => null);
+    return parent && real === path.join(parent, path.basename(file)) ? real : null;
   }
 
   const size = async (list) =>
@@ -125,7 +127,7 @@ function createComputerDisk({
     for (const name of await files.readdir(folder).catch(() => [])) {
       if (!INSTALLER.test(name)) continue;
       const file = path.join(folder, name);
-      const stat = await files.stat(file).catch(() => null);
+      const stat = await files.lstat(file).catch(() => null);
       if (stat?.isFile() && now() - stat.mtimeMs >= INSTALLER_AGE_DAYS * DAY) found.push(file);
     }
     if (!found.length) return [];

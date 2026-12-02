@@ -75,8 +75,7 @@ test("a user-protected folder is locked, and a symlink that leads into a protect
   fs.symlinkSync(path.join(dir, "Library/Application Support"), path.join(dir, "Library/Logs"));
   const service = disk(dir);
   await service.check();
-  const { results } = await service.clean(["safe:logs"]);
-  assert.equal(results[0].state, "partial");
+  assert.deepEqual((await service.clean(["safe:logs"])).results, [], "a link is not offered, so nothing is asked of it");
   assert.equal(fs.readFileSync(path.join(dir, "Library/Application Support/App/precious.db"), "utf8"), "keep");
 });
 
@@ -190,4 +189,20 @@ test("without a Trash to move to (Windows), only caches are offered", async (t) 
     items.map((item) => item.id),
     ["safe:packages"],
   );
+});
+
+test("a symlink never stands for what it points to: a linked node_modules, installer or cache is not offered, and nothing behind it moves", async (t) => {
+  const dir = home(t);
+  put(path.join(dir, "Documents/thesis.docx"), "mine", 400);
+  put(path.join(dir, "Code/app/src/index.js"), "code", 60);
+  fs.symlinkSync(path.join(dir, "Documents"), path.join(dir, "Code/app/node_modules"));
+  put(path.join(dir, "Downloads/keep.txt"), "x");
+  fs.symlinkSync(path.join(dir, "Documents/thesis.docx"), path.join(dir, "Downloads/x.dmg"));
+  fs.symlinkSync(path.join(dir, "Documents"), path.join(dir, ".npm"), "dir");
+  const git = async (_c, args) => (args[0] === "ls-files" ? "src/index.js\0" : args[0] === "status" ? "" : "0");
+  const service = disk(dir, { projects: async () => [path.join(dir, "Code/app")], git });
+  const { items } = await service.check();
+  assert.deepEqual(items, [], "nothing is offered through a link");
+  assert.equal((await service.clean(["review:installers", "safe:packages"])).results.length, 0);
+  assert.equal(fs.readFileSync(path.join(dir, "Documents/thesis.docx"), "utf8"), "mine");
 });

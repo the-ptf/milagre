@@ -82,7 +82,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   const policy = createComputerPolicy({
     settings: () => settings.read(),
     percent,
-    free: () => actions.free({ focused: manager.focused() }),
+    free: () => actions.free({}),
     diskFreeGb: () =>
       computerResources.read().then(
         (snapshot) => (snapshot.disk ? snapshot.disk.available / GB : null),
