@@ -459,7 +459,8 @@ export type MilagreBridge = {
   /** Restarts Milagre there to install a downloaded update; rejects when none is ready. Running Chats resume after the restart. */
   installHostUpdate: () => Promise<HostUpdate>;
   /** Settings › This Mac: this computer's memory and disk and how much Milagre takes (a paired computer's bridge reads that computer's). */
-  readComputerResources: (options?: { fresh?: boolean }) => Promise<ComputerResources>;
+  /** `items` adds what runs on the computer by owner; `focused` Chats are never idle; `idleMinutes` (30 by default) is how quiet an item must be to count as idle. */
+  readComputerResources: (options?: { fresh?: boolean; items?: boolean; focused?: string[]; idleMinutes?: number }) => Promise<ComputerResources>;
   /** Clean up worktrees: the worktrees Milagre made there that no Chat has used for 30 days or more, oldest first. */
   readIdleWorktrees: () => Promise<IdleWorktrees>;
   scanImports: () => Promise<ImportScan>;

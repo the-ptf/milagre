@@ -509,13 +509,7 @@ function createRuntime(options) {
       emit("agent:ports", next);
     },
   });
-  commands.handle("agent:ports", () => ports.snapshot());
-  commands.handle("chat:ports", (_event, chatId) => {
-    if (typeof chatId !== "string" || !chatId) throw new Error("A Chat is required to list ports.");
-    const snapshot = ports.snapshot();
-    return { chatId, ports: Object.hasOwn(snapshot, chatId) ? snapshot[chatId] : [] };
-  });
-  commands.handle("agent:stop-port", (_event, chatId, pid) => (typeof chatId === "string" && Number.isInteger(pid) ? ports.stopPort(chatId, pid) : false));
+  require("./runtime/port-commands.cjs").registerPortCommands({ commands, ports });
 
   const agentNotes = new Map();
   const deviceNotes = require("./runtime/device-notes.cjs").registerDeviceNotes({ commands, dataDir, emit });
@@ -820,6 +814,7 @@ function createRuntime(options) {
     scopeStates,
     heldState,
     routines: () => routines,
+    host: { agents, ports, browsers, terminals },
   });
   commands.handle("storage:worktrees", async () => {
     await environmentReady;

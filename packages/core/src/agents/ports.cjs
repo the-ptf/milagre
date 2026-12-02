@@ -210,6 +210,10 @@ class PortWatcher {
     return this.ports;
   }
 
+  processRoots() {
+    return this.roots();
+  }
+
   wake() {
     if (this.closed || this.polling) return;
     clearTimeout(this.timer);

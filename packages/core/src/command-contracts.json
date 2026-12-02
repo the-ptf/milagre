@@ -7831,6 +7831,18 @@
       "properties": {
         "fresh": {
           "enum": [false, true]
+        },
+        "items": {
+          "enum": [false, true]
+        },
+        "focused": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "idleMinutes": {
+          "type": "number"
         }
       },
       "additionalProperties": false

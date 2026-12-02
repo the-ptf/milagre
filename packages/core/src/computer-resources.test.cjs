@@ -312,3 +312,22 @@ test("this computer reads for real", async (t) => {
   await resources.measureDisk();
   resources.close();
 });
+
+test("CPU is the share of ticks not idle since the last read, and stays at its last value when no time passed", async () => {
+  let times = { idle: 100, user: 0, sys: 0 };
+  const resources = createComputerResources({
+    dataDir: "/x/data",
+    homeDir: "/x",
+    exec: async () => "",
+    platform: "darwin",
+    totalMemory: () => 1000,
+    statfs: async () => ({ blocks: 1, bavail: 1, bsize: 1 }),
+    access: async () => {},
+    cpus: () => [{ times }],
+  });
+  assert.equal((await resources.read()).cpu, null, "nothing measured before two reads");
+  times = { idle: 150, user: 30, sys: 20 };
+  assert.equal((await resources.read()).cpu, 0.5);
+  assert.equal((await resources.read()).cpu, 0.5);
+  resources.close();
+});
