@@ -138,6 +138,10 @@ test("an old record from this computer is stale once its process is gone, whatev
   writeOwner(lockPath, { pid: dead, token: "renamed", startedAt: "2000-01-01T00:00:00.000Z", host: "anything", machine: "MAC-STUDIO" });
   assert.equal(staleOwner(lockPath, { machine })?.token, "renamed", "the hardware id decides when the record has one");
   fs.rmSync(lockPath, { recursive: true });
+  const unknown = { id: null, names: machine.names };
+  writeOwner(lockPath, { pid: dead, token: "unread-id", startedAt: "2000-01-01T00:00:00.000Z", host: "RDPs-Mac-Studio.local", machine: "MAC-STUDIO" });
+  assert.equal(staleOwner(lockPath, { machine: unknown }), null, "a record with a hardware id stays when this computer's can't be read");
+  fs.rmSync(lockPath, { recursive: true });
   for (const owner of [
     { pid: dead, token: "other-mac", startedAt: "2000-01-01T00:00:00.000Z", host: "RDPs-Mac-Studio.local", machine: "OTHER" },
     { pid: dead, token: "other-name", startedAt: "2000-01-01T00:00:00.000Z", host: "RDPs-MacBook.local" },

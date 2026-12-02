@@ -14,8 +14,8 @@ async function tempProject(t) {
 test("concurrent saves leave valid JSON equal to the last save", async (t) => {
   const projectPath = await tempProject(t);
   // A long history followed by a short one: interleaved writes leave the long one's tail behind.
-  const long = { next_id: 5001, messages: Array.from({ length: 5000 }, (_, id) => ({ id, session_id: 2, body: "x".repeat(200) })) };
-  const short = { next_id: 2, messages: [{ id: 1, session_id: 2, body: "hi" }] };
+  const long = { next_id: 5001, sessions: { 2: { id: 2 } }, messages: Array.from({ length: 5000 }, (_, id) => ({ id, session_id: 2, body: "x".repeat(200) })) };
+  const short = { next_id: 3, sessions: { 2: { id: 2 } }, messages: [{ id: 1, session_id: 2, body: "hi" }] };
 
   const { ProjectStates } = require("./project-states.cjs");
   const states = new ProjectStates({ read: async () => ({}), save: saveProjectState });
@@ -351,17 +351,71 @@ test("a missing coordination.json starts past every id chats.db holds and delete
   ]);
 });
 
-test("a Chat this runtime loaded and then removed moves its rows to dropped_messages beside a copy of the state before", async (t) => {
+test("each Chat this runtime removed keeps its rows and its session in chats.db, and their sidecars stay", async (t) => {
   const { readProjectState, saveProjectState } = require("./project-store.cjs");
   const projectPath = await tempProject(t);
-  await saveProjectState(projectPath, twoChats, NOW);
+  const state = {
+    next_id: 5,
+    worktrees: { 9: { id: 9, path: "/w" } },
+    sessions: { 1: { id: 1, worktree_id: 9 }, 2: { id: 2, worktree_id: 9, title: "Two" }, 3: { id: 3, worktree_id: 9, title: "Three" } },
+    messages: [reply(1, 1), { ...withOutput(2, "two"), session_id: 2 }, reply(3, 2), { ...withOutput(4, "four"), session_id: 3 }],
+  };
+  await saveProjectState(projectPath, state, NOW);
   const read = await readProjectState(projectPath);
-  await saveProjectState(projectPath, { ...read, sessions: { 1: { id: 1 } }, messages: read.messages.filter((message) => message.session_id === 1) }, NOW);
+  const without = (from, chat) => {
+    const { [chat]: _gone, ...sessions } = from.sessions;
+    return { ...from, sessions, messages: from.messages.filter((message) => message.session_id !== chat) };
+  };
+  const first = without(read, 2);
+  await saveProjectState(projectPath, first, NOW);
+  await saveProjectState(projectPath, without(first, 3), NOW);
   assert.deepEqual(storedRows(projectPath), [[1, 1]]);
   assert.deepEqual(storedRows(projectPath, "dropped_messages"), [
     [2, 2],
     [3, 2],
+    [4, 3],
   ]);
-  const before = JSON.parse(await fs.readFile(`${stateFile(projectPath)}.before-chats-db-drop`, "utf8"));
-  assert.deepEqual(Object.keys(before.sessions), ["1", "2"]);
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(path.join(projectPath, ".milagre", "chats.db"));
+  const dropped = db
+    .prepare("SELECT session_id, payload FROM dropped_chats ORDER BY session_id")
+    .all()
+    .map((row) => [row.session_id, JSON.parse(row.payload)]);
+  db.close();
+  assert.deepEqual(
+    dropped.map(([chat, { session, worktree }]) => [chat, session.title, worktree.path]),
+    [
+      [2, "Two", "/w"],
+      [3, "Three", "/w"],
+    ],
+  );
+  assert.deepEqual((await detailFiles(projectPath)).sort(), [read.messages[1].detailFile, read.messages[3].detailFile].sort());
+});
+
+test("a reopened coordination.json older than chats.db starts past every id it holds", async (t) => {
+  const { readProjectState, saveProjectState } = require("./project-store.cjs");
+  const projectPath = await tempProject(t);
+  await saveProjectState(projectPath, twoChats, NOW);
+  await fs.writeFile(stateFile(projectPath), JSON.stringify({ next_id: 2, sessions: { 1: { id: 1 } }, messages: marker }));
+  assert.equal((await readProjectState(projectPath)).next_id, 4);
+});
+
+test("a Chat no state lists keeps the details and subagent sidecars its rows may need", async (t) => {
+  const { readProjectState, saveProjectState } = require("./project-store.cjs");
+  const projectPath = await tempProject(t);
+  const agent = { id: "a", status: "completed", transcript: Array.from({ length: 3 }, (_, index) => ({ id: `r${index}`, text: "x" })) };
+  await saveProjectState(
+    projectPath,
+    { ...twoChats, sessions: { 1: { id: 1 }, 2: { id: 2, subagents: [agent] } }, messages: [reply(1, 1), { ...withOutput(2, "two"), session_id: 2 }] },
+    NOW,
+  );
+  const sidecars = await fs.readdir(path.join(projectPath, ".milagre", "subagents"));
+  const details = await detailFiles(projectPath);
+  assert.equal(sidecars.length, 1);
+  assert.equal(details.length, 1);
+  await fs.writeFile(stateFile(projectPath), JSON.stringify({ next_id: 4, sessions: { 1: { id: 1 } }, messages: marker }));
+  const read = await readProjectState(projectPath);
+  await saveProjectState(projectPath, { ...read, messages: [...read.messages.filter((message) => message.session_id === 1), withOutput(3, "three")] }, NOW);
+  assert.deepEqual(await fs.readdir(path.join(projectPath, ".milagre", "subagents")), sidecars);
+  for (const name of details) assert.ok((await detailFiles(projectPath)).includes(name), name);
 });

@@ -85,7 +85,7 @@ const thisMachine = () => (machine ??= readMachine());
 
 function sameMachine(owner, current = thisMachine()) {
   if (owner.host === undefined && owner.machine === undefined) return true;
-  if (owner.machine && current.id) return owner.machine === current.id;
+  if (owner.machine) return Boolean(current.id) && owner.machine === current.id;
   return owner.host !== undefined && current.names.has(normalName(owner.host));
 }
 
