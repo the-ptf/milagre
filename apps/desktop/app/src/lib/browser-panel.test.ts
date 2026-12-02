@@ -11,6 +11,8 @@ import {
   navigateBrowserTab,
   openBrowserTab,
   openInBrowserPanel,
+  reopenClosedBrowserTab,
+  reopenClosedBrowserTabInPanel,
   registerBrowserHost,
   setBrowserOpen,
   takeNavigation,
@@ -115,4 +117,26 @@ test("a dismissed page of the agent's browser stays off the tab bar, per Chat", 
   dismissTargets(chat, ["b:2"]);
   assert.deepEqual([...dismissedTargets(chat)], ["a:1", "b:2"]);
   assert.equal(dismissedTargets("/p#other").size, 0);
+});
+
+test("closing a Browser panel tab can be undone, newest first, per Chat", () => {
+  const chat = "/p#reopen";
+  openBrowserTab(chat, "http://localhost:1/");
+  openBrowserTab(chat, "http://localhost:2/");
+  addBlankTab(chat);
+  for (const tab of chatBrowser(chat).tabs) closeBrowserTab(chat, tab.id);
+  assert.equal(chatBrowser(chat).tabs.length, 0);
+  assert.equal(reopenClosedBrowserTab(chat), true);
+  assert.deepEqual(
+    chatBrowser(chat).tabs.map((tab) => tab.url),
+    ["http://localhost:2/"],
+  );
+  assert.equal(reopenClosedBrowserTab(chat), true);
+  assert.equal(chatBrowser(chat).active, chatBrowser(chat).tabs.at(-1)!.id);
+  assert.equal(reopenClosedBrowserTab(chat), false, "a blank page is not worth reopening");
+  assert.equal(reopenClosedBrowserTab("/p#nothing-closed"), false);
+  const off = registerBrowserHost(chat);
+  closeBrowserTabs(chat);
+  assert.equal(reopenClosedBrowserTabInPanel(), false, "closing every page at once is not a tab to undo");
+  off();
 });

@@ -171,10 +171,29 @@ export function selectBrowserTab(chatKey: string, tabId: string) {
   update(chatKey, (chat) => (chat.active === tabId || !chat.tabs.some((tab) => tab.id === tabId) ? chat : { ...chat, active: tabId }));
 }
 
+const REOPENABLE_TABS = 10;
+const closedTabs = new Map<string, string[]>();
+
+/** Opens the page the Chat's panel closed last again, as Chrome's ⌘⇧T does; false when none is left. */
+export function reopenClosedBrowserTab(chatKey: string): boolean {
+  const url = closedTabs.get(chatKey)?.pop();
+  if (!url) return false;
+  openBrowserTab(chatKey, url);
+  return true;
+}
+
+/** Reopens in the Chat whose panel mounted last, the one a reply's link opens in. */
+export function reopenClosedBrowserTabInPanel(): boolean {
+  const chatKey = hosts.at(-1);
+  return chatKey ? reopenClosedBrowserTab(chatKey) : false;
+}
+
 export function closeBrowserTab(chatKey: string, tabId: string) {
   update(chatKey, (chat) => {
     const index = chat.tabs.findIndex((tab) => tab.id === tabId);
     if (index < 0) return chat;
+    const closing = chat.tabs[index]!;
+    if (closing.url !== "about:blank") closedTabs.set(chatKey, [...(closedTabs.get(chatKey) ?? []), closing.url].slice(-REOPENABLE_TABS));
     const tabs = chat.tabs.filter((tab) => tab.id !== tabId);
     if (!tabs.length) return { open: false, tabs: [], active: null };
     const active = chat.active === tabId ? (tabs[index] ?? tabs[index - 1])!.id : chat.active;
