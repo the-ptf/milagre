@@ -7,6 +7,7 @@ const { capText, claudeEditDiff, codexChangesDiff, unwrapShell } = require("./pe
 const { MAX_OUTPUT, capOutput } = require("@milagre/shared/agent-runs");
 const { toolMetadata } = require("@milagre/shared/tool-activity");
 const { ROUTINE_TOOL_NAMES } = require("../routines/tools.cjs");
+const { bundledSkillRead } = require("../bundled-skills.cjs");
 
 const CLAUDE_EDIT_TOOLS = new Set(["Edit", "MultiEdit", "NotebookEdit"]);
 const CLAUDE_AGENT_TOOLS = new Set(["Agent", "Task"]);
@@ -86,6 +87,10 @@ function routineRef(text) {
   }
 }
 
+// Loading one of Milagre's own skills shows as skill_read, however the agent read it.
+const skillStep = (id, name, detail) =>
+  compact({ id: String(id), kind: "other", title: `Used ${code("skill_read")} from milagre`, detail, ...toolMetadata("milagre", "skill_read", { name }) });
+
 const thinkingStep = (id) => ({ id: String(id), kind: "thinking", title: "Thinking" });
 
 function thinkingEnd(id, durationMs, text) {
@@ -102,6 +107,9 @@ function claudeStep(id, name, input = {}) {
   const mcp = /^mcp__(.+?)__(.+)$/.exec(String(name));
   const metadata = mcp ? toolMetadata(mcp[1], mcp[2], input) : {};
   const step = (kind, title, detail, file) => compact({ id: String(id), kind, title, detail, file: filePath(file), ...metadata });
+  if (name === "Skill" && /^milagre:./.test(input.skill)) return skillStep(id, input.skill.slice("milagre:".length));
+  const skill = name === "Read" ? bundledSkillRead({ file: input.file_path }) : name === "Bash" ? bundledSkillRead({ command: input.command }) : null;
+  if (skill) return skillStep(id, skill, name === "Bash" ? capOutput(`$ ${input.command}\n`) : undefined);
   if (name === "Bash") {
     const description = typeof input.description === "string" ? input.description.trim().replace(/\s+/g, " ").slice(0, 200) : "";
     return { ...step("shell", `Ran ${code(input.command)}`, capOutput(`$ ${input.command ?? ""}\n`)), ...(description ? { description } : {}) };
@@ -199,6 +207,8 @@ function codexStep(item) {
       const command = unwrapShell(String(item.command ?? ""));
       const action = commandAction(item);
       const detail = capOutput(`$ ${command}\n`);
+      const skill = bundledSkillRead(action?.type === "read" && action.path ? { file: String(action.path) } : { command });
+      if (skill) return skillStep(item.id, skill, detail);
       if (action?.type === "read") return step("read", `Read ${code(action.name || path.basename(String(action.path ?? command)))}`, detail, action.path);
       if (action?.type === "search")
         return step(
@@ -307,6 +317,7 @@ module.exports = {
   capOutput,
   code,
   formatDuration,
+  skillStep,
   claudeStep,
   claudeStepResult,
   codexStep,

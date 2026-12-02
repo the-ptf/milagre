@@ -198,6 +198,11 @@ function createRuntime(options) {
     terminals,
   } = toolServices;
   const searchFiles = createFileSearch();
+  const worktreePaths = (chatId) =>
+    chatWorktrees(chatId).then(
+      (worktrees) => worktrees.map((worktree) => worktree.path),
+      () => [],
+    );
   const environmentReady =
     options.environmentReady ??
     loadLoginEnvironment().then(
@@ -1229,27 +1234,16 @@ function createRuntime(options) {
           closePage: async (target, id) => emit("browser-panel:close-page", { chatId: target, pageId: id }),
           closeAll: async (target) => emit("browser-panel:close-chat-pages", { chatId: target }),
         },
-        {
-          roots: () =>
-            chatWorktrees(chatId).then(
-              (worktrees) => [...worktrees.map((worktree) => worktree.path), path.join(require("node:os").homedir(), "Downloads")],
-              () => [path.join(require("node:os").homedir(), "Downloads")],
-            ),
-        },
+        { roots: () => worktreePaths(chatId).then((paths) => [...paths, path.join(require("node:os").homedir(), "Downloads")]) },
       ),
       ...(existsSync(path.join(__dirname, "design-mcp-tools.cjs"))
         ? []
         : artifactToolDefinitions(chatId, artifacts).filter((tool) => !require("./artifact-comments.cjs").COMMENT_TOOLS.includes(tool.name))),
       ...designToolDefinitions(chatId),
       ...localMcp.agentTools(chatId).filter((tool) => !require("./artifact-comments.cjs").COMMENT_TOOLS.includes(tool.name)),
-      ...htmlArtifactToolDefinitions(chatId, artifacts, undefined, {
-        roots: () =>
-          chatWorktrees(chatId).then(
-            (worktrees) => worktrees.map((worktree) => worktree.path),
-            () => [],
-          ),
-      }),
+      ...htmlArtifactToolDefinitions(chatId, artifacts, undefined, { roots: () => worktreePaths(chatId) }),
       ...require("./html-render.cjs").htmlRenderToolDefinitions(chatId, artifacts),
+      ...require("./bundled-skills.cjs").skillReadToolDefinitions(),
       ...require("./artifact-comments.cjs").artifactCommentToolDefinitions(chatId, artifacts),
       ...require("./advisor-tools.cjs").advisorToolDefinitions(chatId, advisors),
       ...require("./link-worktree-tools.cjs").linkWorktreeToolDefinitions(chatId, createLinkWorktree),

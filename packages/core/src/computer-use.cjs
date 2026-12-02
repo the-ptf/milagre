@@ -3,7 +3,7 @@ const path = require("node:path");
 const crypto = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { z } = require("zod");
-const { BUNDLED_SKILLS_DIRECTORY } = require("./bundled-skills.cjs");
+const { skillRef } = require("./bundled-skills.cjs");
 
 // user once per app per Chat before an agent touches it. macOS grants Accessibility and Screen Recording to the app that
 
@@ -258,14 +258,14 @@ function createComputerUse({
     return [
       {
         name: "desktop_apps",
-        description: `Computer use (Settings › Experimental): list the running desktop apps on this computer, or one app's windows with their ids. Before the first use in a Chat, read ${path.join(BUNDLED_SKILLS_DIRECTORY, "desktop", "SKILL.md")}.`,
+        description: `Computer use (Settings › Experimental): list the running desktop apps on this computer, or one app's windows with their ids. Before the first use in a Chat, read ${skillRef("desktop")} (milagre:desktop in your Skill tool, or skill_read).`,
         input: { app: app.optional() },
         readOnly: true,
         run: async ({ app: name }) => call(chatId, null, name ? ["list-windows", "--app", name] : ["list-apps"]),
       },
       {
         name: "desktop_snapshot",
-        description: `Computer use: read an app's window as an accessibility tree with a qualified ref (@<snapshot_id>:eN) for every element you can act on. For a dense app take skeleton first, then drill into one region with root. The first use of an app asks the user. Before the first use in a Chat, read ${path.join(BUNDLED_SKILLS_DIRECTORY, "desktop", "SKILL.md")}.`,
+        description: `Computer use: read an app's window as an accessibility tree with a qualified ref (@<snapshot_id>:eN) for every element you can act on. For a dense app take skeleton first, then drill into one region with root. The first use of an app asks the user. Before the first use in a Chat, read ${skillRef("desktop")} (milagre:desktop in your Skill tool, or skill_read).`,
         input: {
           app,
           windowId: z.string().max(100).optional(),
