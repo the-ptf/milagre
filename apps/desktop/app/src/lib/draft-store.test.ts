@@ -62,22 +62,23 @@ test("take hands over another key's draft and clears it there", () => {
   assert.equal(calls, 3);
 });
 
-test("quotes stay beside the typed text per Chat and go out as blockquotes before it", () => {
+test("quotes stay beside the typed text per Chat and go out as blockquotes where their tokens sit", () => {
   const store = createDraftStore(draftKey("/p", 1));
   const quotes = [
     { id: "a", text: "first", source: "Claude reply" },
     { id: "b", text: "two\nlines", source: "Your message" },
   ];
-  store.setQuotes(quotes);
-  store.setText("Why?");
-  assert.equal(store.text(), "Why?");
-  assert.equal(store.quotes(), quotes);
+  store.addQuotes(quotes);
+  store.setText(`${store.text()}Why?`);
+  assert.equal(store.text(), "[Quote #1] [Quote #2] Why?");
+  assert.deepEqual(store.quotes(), quotes);
+  const held = store.quotes();
   assert.equal(store.get(), "> first\n\n> two\n> lines\n\nWhy?");
   store.select(draftKey("/p", 2));
   assert.deepEqual(store.quotes(), []);
   assert.equal(store.get(), "");
   store.select(draftKey("/p", 1));
-  assert.equal(store.quotes(), quotes);
+  assert.equal(store.quotes(), held);
   // Typing never turns a `>` the user wrote into a chip.
   store.setQuotes([]);
   store.setText("> typed");
@@ -111,9 +112,19 @@ test("a whole message set back (a failed send, a Project switch) turns its quote
   );
 });
 
+test("deleting a quote's chip keeps its passage, so undoing the deletion brings both back", () => {
+  const store = createDraftStore("a");
+  store.addQuotes([{ id: "q", text: "kept" }]);
+  store.setText("[Quote #1] why?");
+  store.setText("why?");
+  assert.equal(store.get(), "why?");
+  store.setText("[Quote #1] why?");
+  assert.equal(store.get(), "> kept\n\nwhy?");
+});
+
 test("take hands over the quotes with the text", () => {
   const store = createDraftStore(draftKey("/p", null));
-  store.setQuotes([{ id: "q", text: "passage" }]);
+  store.addQuotes([{ id: "q", text: "passage" }]);
   store.select(draftKey("/home", null));
   assert.equal(store.take(draftKey("/p", null)), "> passage");
   store.select(draftKey("/p", null));

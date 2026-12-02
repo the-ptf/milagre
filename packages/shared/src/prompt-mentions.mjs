@@ -292,18 +292,3 @@ export function editShownPrompt(draft, shown, next, selection) {
   const moved = start !== range.start || end !== range.end || inserted !== range.inserted;
   return { value, caret: moved ? from + inserted.length : null };
 }
-
-/**
- * After an edit from `previous` to `next`, the quotes whose `[Quote #N]` token went away: `next` with the remaining
- * tokens renumbered, and `quotes` without the removed ones. Both come back unchanged when no token went away.
- */
-export function dropUnmentionedQuotes(previous, next, quotes) {
-  const after = mentionedQuotes(next, quotes.length);
-  const removed = [...mentionedQuotes(previous, quotes.length)].filter((index) => !after.has(index)).sort((a, b) => b - a);
-  if (!removed.length) return { value: next, quotes };
-  for (const index of removed) next = shiftQuoteMentions(next, index);
-  return {
-    value: next,
-    quotes: quotes.filter((_, index) => !removed.includes(index + 1)),
-  };
-}

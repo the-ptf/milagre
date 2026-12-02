@@ -165,7 +165,6 @@ export function useUndoFlow({ runtimeChat, isSending, readOnlyHistory, offlineNa
       isSending ||
       review.view !== "closed" ||
       store.text().trim() ||
-      store.quotes().length ||
       typing ||
       hidden ||
       isModalOpen() ||

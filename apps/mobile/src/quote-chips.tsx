@@ -8,53 +8,60 @@ import { IconButton } from "./primitives/icon-button";
 import { PageScroll } from "./primitives/page-scroll";
 import { useTheme } from "./theme";
 
-/** The draft's quotes by number, so each `[Quote #N]` in the field shows its passage; removing one drops its token too. */
+/**
+ * The draft's quotes by number, so each `[Quote #N]` in the field shows its passage; removing one drops its token too.
+ * Only the quotes the draft still names show: a deleted token keeps its passage for an undo, not as a chip.
+ */
 export function QuoteChips({
   quotes,
+  named,
   onRemove,
   disabled = false,
 }: {
   quotes: readonly ComposerQuote[];
+  named: ReadonlySet<number>;
   onRemove: (index: number) => void;
   disabled?: boolean;
 }) {
   const { colors } = useTheme();
-  if (!quotes.length) return null;
+  if (!named.size) return null;
   return (
     <PageScroll horizontal accessibilityLabel="Quotes" contentContainerStyle={{ padding: 4, gap: 8 }}>
-      {quotes.map((quote, index) => (
-        <View
-          key={quote.id}
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            maxWidth: 220,
-            paddingLeft: space.md,
-            borderRadius: radius.card,
-            borderCurve: "continuous",
-            backgroundColor: colors.field,
-          }}
-        >
+      {quotes.map((quote, index) =>
+        !named.has(index + 1) ? null : (
           <View
-            accessible
-            accessibilityLabel={`${quoteLabel(index + 1)}${quote.source ? ` from ${quote.source}` : ""}: ${quote.text}`}
+            key={quote.id}
             style={{
               flexDirection: "row",
               alignItems: "center",
-              flexShrink: 1,
+              maxWidth: 220,
+              paddingLeft: space.md,
+              borderRadius: radius.card,
+              borderCurve: "continuous",
+              backgroundColor: colors.field,
             }}
           >
-            <Icon icon={MessageSquareQuoteIcon} tone="ink2" size={18} />
-            <Text
-              numberOfLines={1}
-              style={{ flexShrink: 1, paddingLeft: 6, color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500" }}
+            <View
+              accessible
+              accessibilityLabel={`${quoteLabel(index + 1)}${quote.source ? ` from ${quote.source}` : ""}: ${quote.text}`}
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                flexShrink: 1,
+              }}
             >
-              {`#${index + 1} “${quote.text.replace(/\s+/g, " ").trim()}`}
-            </Text>
+              <Icon icon={MessageSquareQuoteIcon} tone="ink2" size={18} />
+              <Text
+                numberOfLines={1}
+                style={{ flexShrink: 1, paddingLeft: 6, color: colors.ink2, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "500" }}
+              >
+                {`#${index + 1} “${quote.text.replace(/\s+/g, " ").trim()}`}
+              </Text>
+            </View>
+            <IconButton label="Remove quote" icon={Cancel01Icon} size={32} tone="ink3" disabled={disabled} onPress={() => onRemove(index + 1)} />
           </View>
-          <IconButton label="Remove quote" icon={Cancel01Icon} size={32} tone="ink3" disabled={disabled} onPress={() => onRemove(index + 1)} />
-        </View>
-      ))}
+        ),
+      )}
     </PageScroll>
   );
 }

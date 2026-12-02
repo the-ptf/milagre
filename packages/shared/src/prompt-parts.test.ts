@@ -221,19 +221,25 @@ test("a quote is a blockquote on every line, with bare marks on blank lines", ()
   assert.equal(quoteMarkdown("  \n"), "");
 });
 
-test("quotes go before the typed text, a blank line apart, and a quote-only message has no trailing text", () => {
+test("quotes go out a blank line apart from the text, and a quote-only message has no trailing text", () => {
   assert.equal(quotedMessage([], "as typed  "), "as typed  ");
-  assert.equal(quotedMessage(["one", "two\n\nlines"], "Why?"), "> one\n\n> two\n>\n> lines\n\nWhy?");
-  assert.equal(quotedMessage([{ id: "q", text: "only" }], "  "), "> only");
+  assert.equal(quotedMessage(["one", "two\n\nlines"], "[Quote #1] [Quote #2] Why?"), "> one\n\n> two\n>\n> lines\n\nWhy?");
+  assert.equal(quotedMessage([{ id: "q", text: "only" }], "[Quote #1]  "), "> only");
   assert.equal(quotedMessage(["  "], "text"), "text");
+});
+
+test("a quote whose token was deleted stays out of the message until an undo brings the token back", () => {
+  assert.equal(quotedMessage(["kept", "deleted"], "[Quote #1] why?"), "> kept\n\nwhy?");
+  assert.equal(quotedMessage(["kept", "deleted"], "why?"), "why?");
+  assert.equal(quotedMessage(["kept", "deleted"], "[Quote #1] why?\n[Quote #2] and this"), "> kept\n\nwhy?\n\n> deleted\n\nand this");
 });
 
 test("each quote token becomes its blockquote in place, so the comment after it stays with it", () => {
   const draft = "[Quote #1] why does it crash?\n[Quote #2] and this one";
   assert.equal(quotedMessage(["crashes here", "copies"], draft), "> crashes here\n\nwhy does it crash?\n\n> copies\n\nand this one");
-  assert.equal(quotedMessage(["a", "b"], "Look: [Quote #2]"), "> a\n\nLook:\n\n> b");
-  assert.equal(quotedMessage(["a"], "`[Quote #1]` stays code"), "> a\n\n`[Quote #1]` stays code");
-  assert.equal(quotedMessage(["a"], "[Quote #3] unknown"), "> a\n\n[Quote #3] unknown");
+  assert.equal(quotedMessage(["a", "b"], "Look: [Quote #2]"), "Look:\n\n> b");
+  assert.equal(quotedMessage(["a"], "`[Quote #1]` stays code"), "`[Quote #1]` stays code");
+  assert.equal(quotedMessage(["a"], "[Quote #3] unknown"), "[Quote #3] unknown");
 });
 
 test("a sent message splits into its quotes and the comments between them, and back into a draft", () => {
@@ -273,7 +279,7 @@ test("quote tokens are parts, and removing one renumbers the rest", () => {
 });
 
 test("leading quotes split back out of a sent message", () => {
-  const body = quotedMessage(["one", "two\n\nlines"], "Why?\n> not a quote");
+  const body = quotedMessage(["one", "two\n\nlines"], "[Quote #1] [Quote #2] Why?\n> not a quote");
   assert.deepEqual(splitQuotes(body), { quotes: ["one", "two\n\nlines"], text: "Why?\n> not a quote" });
   assert.deepEqual(splitQuotes("> only\n>more"), { quotes: ["only\nmore"], text: "" });
   assert.deepEqual(splitQuotes("> a\n\n\n> b\nquestion"), { quotes: ["a", "b"], text: "question" });

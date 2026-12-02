@@ -33,7 +33,7 @@ export type ComposerQuestionProps = {
 };
 
 type PromptProps = ComponentProps<typeof PromptComposer>;
-type QuestionPromptProps = Omit<PromptProps, "draft" | "onDraftChange" | "header" | "sendReady" | "quotes" | "onQuotesChange"> & {
+type QuestionPromptProps = Omit<PromptProps, "draft" | "onDraftChange" | "header" | "sendReady" | "quotes"> & {
   question: ComposerQuestionProps;
 };
 

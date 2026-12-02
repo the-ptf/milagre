@@ -7,7 +7,7 @@ import type { ChatMessage, ContextUsage } from "@milagre/shared/model";
 import { compactionContext } from "@milagre/shared/compaction";
 import { NO_PROJECT_LABEL } from "@milagre/shared/chats-home";
 import type { ComposerQuote } from "@milagre/shared/prompt-parts";
-import { dropUnmentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionChat, type MentionComputer } from "@milagre/shared/prompt-mentions";
+import { mentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionChat, type MentionComputer } from "@milagre/shared/prompt-mentions";
 import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
@@ -322,7 +322,7 @@ function DraftComposer(props: DraftComposerProps) {
   const draft = held.drafts[chatId] || "";
   const quotes = held.quotes[chatId] || NO_QUOTES;
   const attachments = held.attachments[chatId] || NO_ATTACHMENTS;
-  const empty = !draft.trim() && !quotes.length && !attachments.length;
+  const empty = !draft.trim() && !attachments.length;
   const sendDisabled = props.sendBlocked || empty;
   const focused = useRef(false);
   const field = useRef<ViewInstance>(null);
@@ -331,11 +331,6 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
-  const changeDraft = (next: string) => {
-    const kept = dropUnmentionedQuotes(draft, next, quotes);
-    if (kept.quotes !== quotes) composer.setQuotes((current) => ({ ...current, [chatId]: [...kept.quotes] }));
-    composer.setDrafts((current) => ({ ...current, [chatId]: kept.value }));
-  };
   useSendStayShortcut(sendStay, () => focused.current);
   return (
     <View
@@ -363,6 +358,7 @@ function DraftComposer(props: DraftComposerProps) {
       )}
       <QuoteChips
         quotes={quotes}
+        named={mentionedQuotes(draft, quotes.length)}
         disabled={busy}
         onRemove={(index) => {
           composer.setQuotes((current) => ({ ...current, [chatId]: quotes.filter((_, at) => at !== index - 1) }));
@@ -407,7 +403,7 @@ function DraftComposer(props: DraftComposerProps) {
         }}
         focusRequest={props.focusRequest}
         onTouchStart={props.onTouchStart}
-        onChangeText={changeDraft}
+        onChangeText={(value) => composer.setDrafts((current) => ({ ...current, [chatId]: value }))}
         renderControls={(mic) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
             {props.controls}

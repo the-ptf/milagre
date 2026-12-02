@@ -45,13 +45,13 @@ export function appendQuoteMentions(draft, existing, count) {
 
 /**
  * The message a composer sends: each `[Quote #N]` in prose becomes `quotes[N - 1]` as its own blockquote paragraph at
- * that spot, so the text after it reads as the comment on it. Quotes no token names lead the message.
+ * that spot, so the text after it reads as the comment on it. A quote no token names stays out: its chip was deleted, and
+ * the composer keeps the passage only so an undo that brings the token back brings it back too.
  */
 export function quotedMessage(quotes, text) {
   const blocks = quotes.map((quote) => quoteMarkdown(typeof quote === "string" ? quote : quote.text));
   const tokens = quoteTokens(text, blocks.length);
-  const named = new Set(tokens.map((token) => token.index));
-  const pieces = blocks.flatMap((block, index) => (block && !named.has(index + 1) ? [{ block }] : []));
+  const pieces = [];
   let end = 0;
   for (const token of tokens) {
     pieces.push({ text: text.slice(end, token.start) });

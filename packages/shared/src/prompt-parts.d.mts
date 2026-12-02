@@ -36,7 +36,7 @@ export function formatQuoteMention(index: number): string;
 export function quoteLabel(index: number): string;
 /** The draft with `[Quote #N]` tokens for `count` quotes added after the `existing` ones, on a new line. */
 export function appendQuoteMentions(draft: string, existing: number, count: number): string;
-/** The message a composer sends: each `[Quote #N]` in prose becomes `quotes[N - 1]` as a blockquote at that spot; unnamed quotes lead. */
+/** The message a composer sends: each `[Quote #N]` in prose becomes `quotes[N - 1]` as a blockquote at that spot; a quote no token names stays out. */
 export function quotedMessage(quotes: readonly (ComposerQuote | string)[], text: string): string;
 export type QuoteSegment = { kind: "quote" | "text"; text: string };
 /** A message as its blockquote paragraphs and the text between them; one whole text segment when it has none. */

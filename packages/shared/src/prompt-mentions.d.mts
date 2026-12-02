@@ -35,5 +35,3 @@ export function editShownPrompt(
   next: string,
   selection?: { start: number; end: number },
 ): { value: string; caret: number | null };
-/** The quotes whose `[Quote #N]` token an edit removed, dropped, and the remaining tokens renumbered. */
-export function dropUnmentionedQuotes<T>(previous: string, next: string, quotes: readonly T[]): { value: string; quotes: readonly T[] };

@@ -21,7 +21,7 @@ import { ProviderLogo } from "./ProviderLogo";
 import { Attachments } from "./Attachments";
 import { useProjectFiles } from "./useProjectFiles";
 import { promptToken, fileMentionPath, insertImageMentions, insertPromptToken } from "../lib/file-mentions";
-import { dropUnmentionedQuotes, mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
+import { mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
 import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
@@ -57,7 +57,6 @@ interface PromptComposerProps {
   draft: string;
   onDraftChange: (draft: string) => void;
   quotes?: readonly ComposerQuote[];
-  onQuotesChange?: (quotes: readonly ComposerQuote[]) => void;
   history?: string[];
   onSend: (delivery?: MessageDelivery, background?: boolean) => void;
   onStop?: () => void;
@@ -96,14 +95,8 @@ interface PromptComposerProps {
 const NO_HISTORY: string[] = [];
 const NO_QUOTES: readonly ComposerQuote[] = [];
 
-function promptContent(draft: string, quotes: readonly ComposerQuote[], imageDraft: ImageDraft) {
-  return { typed: draft.trim().length > 0, attached: quotes.length > 0 || imageDraft.images.length > 0 || imageDraft.files.length > 0 };
-}
-
-function keepMentionedQuotes(previous: string, next: string, quotes: readonly ComposerQuote[], onQuotesChange?: (quotes: readonly ComposerQuote[]) => void) {
-  const kept = dropUnmentionedQuotes(previous, next, quotes);
-  if (kept.quotes !== quotes) onQuotesChange?.(kept.quotes);
-  return kept.value;
+function promptContent(draft: string, imageDraft: ImageDraft) {
+  return { typed: draft.trim().length > 0, attached: imageDraft.images.length > 0 || imageDraft.files.length > 0 };
 }
 
 type PlaceholderState = Pick<PromptComposerProps, "offlineName" | "reconnectingName" | "placeholder"> & { running: boolean; queuesFollowUp: boolean };
@@ -138,7 +131,6 @@ export function PromptComposer({
   draft,
   onDraftChange,
   quotes = NO_QUOTES,
-  onQuotesChange,
   history = NO_HISTORY,
   onSend,
   onStop,
@@ -338,7 +330,7 @@ export function PromptComposer({
   const providerNotice = cliNotice(cliStatus?.[provider]);
   const providerTabs = pickerProviders(cliStatus, selectedModel.provider, provider);
   const modelRows = models.filter((model) => model.provider === provider && modelMatches(model, query));
-  const content = promptContent(draft, quotes, imageDraft);
+  const content = promptContent(draft, imageDraft);
   const canSend = sendReady ?? (content.typed || content.attached);
   const canStop = !offlineName && running && Boolean(onStop) && !canSend;
   const quietPrompt = !draft && !content.attached && !imageDraft.loading && !running && !sendBlocked && !offlineName;
@@ -798,7 +790,7 @@ export function PromptComposer({
                 onSelect={setCaret}
                 onChange={(value, position) => {
                   setCaret(position);
-                  onDraftChange(keepMentionedQuotes(draftLatest.current, dropUnmentionedImages(draftLatest.current, value), quotes, onQuotesChange));
+                  onDraftChange(dropUnmentionedImages(draftLatest.current, value));
                   setDismissed(false);
                 }}
                 onKeyDown={handleKeyDown}
