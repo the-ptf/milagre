@@ -1315,7 +1315,7 @@ test("the phone's background line opens the numeric Chat in its tasks sheet", ()
   assert.equal(route.params.id, "7");
 });
 
-test("the phone selects the computer's shell for new Terminals and keeps selection on save failure", async (t) => {
+test("the phone selects the computer's shell for new Terminals, keeps selection on save failure and runs only its own computer's commands", async (t) => {
   const react = hookHost();
   t.after(() => react.cleanup());
   const calls = [],
@@ -1346,7 +1346,13 @@ test("the phone selects the computer's shell for new Terminals and keeps selecti
       throw new Error(`Unexpected method: ${method}`);
     },
   };
+  const runs = load("terminal-run.ts", {
+    react: { createContext: () => ({}) },
+    "expo-router": { router: {} },
+    "./terminal": { terminalPlaces: () => undefined },
+  });
   const { TerminalSheet } = load("terminal.tsx", {
+    "./terminal-run": runs,
     react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
@@ -1426,6 +1432,14 @@ test("the phone selects the computer's shell for new Terminals and keeps selecti
   find(render(), (node) => node.type === "PullDown").props.onSelect("automatic");
   await settle();
   assert.equal(find(render(), (node) => node.type === "PullDown").props.nativeTrigger.title, "Automatic");
+  const runner = (hostId) => runs.terminalRunner({ chatId: "/p#1", chat: {}, offline: false, docked: true, dock() {}, hostId });
+  const opened = () => calls.filter((call) => call.method === "terminal:open").map((call) => call.args[0].command);
+  runner("other computer")("rm -rf build");
+  await settle();
+  assert.deepEqual(opened(), [undefined], "a Chat with the same id on another computer doesn't run here");
+  runner("computer")("npm test");
+  await settle();
+  assert.deepEqual(opened(), [undefined, "npm test"]);
 });
 
 test("the floating inbox defaults off and its switch updates and persists the phone preference", async () => {

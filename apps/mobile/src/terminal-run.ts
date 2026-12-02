@@ -4,23 +4,32 @@ import { terminalPlaces } from "./terminal";
 
 export const TerminalRunContext = createContext<((command: string) => void) | null>(null);
 
-const pending = new Map<string, string[]>();
-const listeners = new Set<(chatId: string) => void>();
+type RunTarget = { hostId: string; chatId: string };
 
-function queueTerminalRun(chatId: string, command: string) {
-  pending.set(chatId, [...(pending.get(chatId) ?? []), command]);
-  for (const listener of listeners) listener(chatId);
+const pending = new Map<string, string[]>();
+const listeners = new Set<(target: RunTarget) => void>();
+
+const runKey = ({ hostId, chatId }: RunTarget) => JSON.stringify([hostId, chatId]);
+
+function queueTerminalRun(target: RunTarget, command: string) {
+  const key = runKey(target);
+  pending.set(key, [...(pending.get(key) ?? []), command]);
+  for (const listener of listeners) listener(target);
 }
 
-export function takeTerminalRuns(chatId: string): string[] {
-  const commands = pending.get(chatId) ?? [];
-  pending.delete(chatId);
+export function takeTerminalRuns(target: RunTarget): string[] {
+  const key = runKey(target);
+  const commands = pending.get(key) ?? [];
+  pending.delete(key);
   return commands;
 }
 
-export function onTerminalRun(listener: (chatId: string) => void) {
-  listeners.add(listener);
-  return () => void listeners.delete(listener);
+export function onTerminalRun(target: RunTarget, listener: () => void) {
+  const forTarget = (run: RunTarget) => {
+    if (run.hostId === target.hostId && run.chatId === target.chatId) listener();
+  };
+  listeners.add(forTarget);
+  return () => void listeners.delete(forTarget);
 }
 
 export function terminalRunner(target: {
@@ -31,12 +40,12 @@ export function terminalRunner(target: {
   dock: (chatId: string) => void;
   hostId: string;
 }) {
-  const { chatId, chat } = target;
+  const { chatId, chat, hostId } = target;
   if (!chat || chat.archived || target.offline) return undefined;
   return (command: string) => {
-    queueTerminalRun(chatId, command);
+    queueTerminalRun({ hostId, chatId }, command);
     if (target.docked) return target.dock(chatId);
     const places = terminalPlaces(chat);
-    router.push({ pathname: "/terminal-sheet", params: { hostId: target.hostId, chatId, ...(places?.length ? { places: JSON.stringify(places) } : {}) } });
+    router.push({ pathname: "/terminal-sheet", params: { hostId, chatId, ...(places?.length ? { places: JSON.stringify(places) } : {}) } });
   };
 }

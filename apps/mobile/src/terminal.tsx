@@ -264,15 +264,14 @@ export function TerminalSheet({
 
   useEffect(() => {
     if (!source || !chatId) return;
+    const target = { hostId: source.url, chatId };
     const drain = () => {
-      const commands = takeTerminalRuns(chatId);
+      const commands = takeTerminalRuns(target);
       if (commands.length) openedFirst.current = true;
       for (const command of commands) void open(undefined, command);
     };
     drain();
-    return onTerminalRun((id) => {
-      if (id === chatId) drain();
-    });
+    return onTerminalRun(target, drain);
   }, [source, chatId, open]);
 
   useEffect(() => {
