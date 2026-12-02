@@ -239,10 +239,11 @@ async function browserChecks() {
     assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "My question\n[Quote #1]\n[Quote #2]");
     await evaluate(`(() => {
       const editor = document.querySelector('[data-prompt-editor]'); editor.focus();
-      const range = document.createRange(); range.selectNodeContents(editor); range.collapse(false);
+      const range = document.createRange(); range.setStart(editor, editor.childNodes.length - 1); range.collapse(true);
       const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
     })()`);
-    await key("Backspace");
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Backspace" });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Backspace" });
     await waitFor(`document.querySelectorAll('[data-chip="quote"]').length === 1`);
     assert.match((await chips())[0], /\|Claude reply$/, "Deleting a quote's chip removes that quote alone");
     assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "My question\n[Quote #1]\n");
