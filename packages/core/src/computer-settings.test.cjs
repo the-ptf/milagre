@@ -43,3 +43,11 @@ test("memory in use is the share not available", () => {
   assert.equal(memoryPercent({ total: 0, available: 0 }), null);
   assert.deepEqual(normalizeComputerSettings({ protectedPaths: ["~/a", 3, ""] }).protectedPaths, ["~/a"]);
 });
+
+test("the automatic pause starts off, at 85, and its limit is a multiple of 5 between 50 and 95", () => {
+  assert.deepEqual([COMPUTER_DEFAULTS.autoPause, COMPUTER_DEFAULTS.pauseCpu], [false, 85]);
+  assert.deepEqual(
+    [20, 87, 99, "x"].map((pauseCpu) => normalizeComputerSettings({ pauseCpu }).pauseCpu),
+    [50, 85, 95, 85],
+  );
+});

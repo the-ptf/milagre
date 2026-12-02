@@ -23,6 +23,26 @@ export function PopoverAutomatic({ settings, save }: { settings: ComputerSetting
   );
 }
 
+/** The automatic pause, as a checkbox. Where it starts is the marker on the Processor bar above. */
+export function PopoverAutoPause({ settings, save }: { settings: ComputerSettings; save: (patch: Partial<ComputerSettings>) => Promise<unknown> }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <Checkbox
+        checked={settings.autoPause}
+        aria-label="Pause busy things automatically"
+        onCheckedChange={(on) => void save({ autoPause: on === true })}
+        className="mt-0.5"
+      />
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <span className="text-13 text-ink">Pause busy things automatically</span>
+        <span className="text-12 text-ink-3">
+          When the processor stays above {settings.pauseCpu}%, a Terminal or preview site you are not looking at is paused. It resumes when things calm down.
+        </span>
+      </span>
+    </div>
+  );
+}
+
 /** The disk in one line: how much is left, and how much Milagre Clean could free. The clean up itself stays in Settings. */
 export function PopoverDisk({
   bridge,

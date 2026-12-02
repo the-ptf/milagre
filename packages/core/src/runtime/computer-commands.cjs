@@ -5,6 +5,7 @@ const { createComputerActions } = require("../computer-actions.cjs");
 const { createComputerSettings } = require("../computer-settings.cjs");
 const { createComputerPolicy } = require("../computer-policy.cjs");
 const { createComputerPriority } = require("../computer-priority.cjs");
+const { createComputerPauser } = require("../computer-pauser.cjs");
 const { createComputerDisk, createBackgroundCheck } = require("../computer-disk.cjs");
 const { memoryPercent } = require("@milagre/shared/computer-settings");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
@@ -97,6 +98,17 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     enabled: () => settings.read().backgroundPriority,
     focused: () => manager.focused(),
   });
+  const pauser = createComputerPauser({
+    settings: () => settings.read(),
+    cpu: () =>
+      computerResources.read().then(
+        (snapshot) => (typeof snapshot.cpu === "number" ? snapshot.cpu * 100 : null),
+        () => null,
+      ),
+    items: () => manager.items(),
+    pause: (request) => actions.pause(request),
+    focused: () => manager.focused(),
+  });
   let noticedAt = -Infinity;
   const backgroundCheck = createBackgroundCheck({ check: () => disk.check(), firstAfterMs: DISK_FIRST_CHECK_MS, everyMs: DISK_CHECK_EVERY_MS });
   const diskInBackground = async () => {
@@ -104,7 +116,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     noticedAt = Date.now();
     emit("computer:notice", { kind: "disk", bytes: disk.canGo() });
   };
-  const loop = setInterval(() => void Promise.allSettled([policy.tick(), priority.apply(), diskInBackground()]), LOOP_MS);
+  const loop = setInterval(() => void Promise.allSettled([policy.tick(), priority.apply(), pauser.tick(), diskInBackground()]), LOOP_MS);
   loop.unref();
   const stopResources = computerResources.close;
   computerResources.close = () => (clearInterval(loop), stopResources());

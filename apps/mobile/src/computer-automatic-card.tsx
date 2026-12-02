@@ -8,11 +8,16 @@ import { useTheme } from "./theme";
 import { type } from "./design-tokens";
 import type { SavedHost } from "./hosts-store";
 
-const FLAGS: { key: "autoClean" | "notifyMemory" | "diskAuto" | "notifyDisk" | "backgroundPriority"; title: string; subtitle: string }[] = [
+const FLAGS: { key: "autoClean" | "autoPause" | "notifyMemory" | "diskAuto" | "notifyDisk" | "backgroundPriority"; title: string; subtitle: string }[] = [
   {
     key: "autoClean",
     title: "Clean up automatically",
     subtitle: "Stops idle Chats and processes with no Chat, 30 s past Clean up. A running turn is never stopped.",
+  },
+  {
+    key: "autoPause",
+    title: "Pause busy things automatically",
+    subtitle: "A Terminal or preview site nobody is looking at is paused when the processor stays high. It resumes when things calm down.",
   },
   { key: "notifyMemory", title: "Notify me when memory passes Warn", subtitle: "One notification. Not again until it drops back." },
   { key: "diskAuto", title: "Clear caches when disk is low", subtitle: "Only items that come back on their own." },
@@ -57,6 +62,7 @@ export function ComputerAutomaticCard({ host, online }: { host: SavedHost | unde
       <Text style={{ color: colors.ink, fontSize: type.title3, fontWeight: "600" }}>Automatic</Text>
       <Stepper label="Warn at" value={settings.warn} onChange={(warn) => save({ warn })} />
       <Stepper label="Clean up at" value={settings.cleanup} onChange={(cleanup) => save({ cleanup })} />
+      <Stepper label="Pause at (processor)" value={settings.pauseCpu} onChange={(pauseCpu) => save({ pauseCpu: Math.min(95, Math.max(50, pauseCpu)) })} />
       {FLAGS.map((flag) => (
         <CheckRow
           key={flag.key}

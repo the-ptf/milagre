@@ -11,7 +11,7 @@ import { Icon } from "../primitives/Icon";
 import { Segmented } from "../primitives/Segmented";
 import { buttonClass } from "../primitives/Button";
 import { PopoverHeader } from "./PopoverHeader";
-import { PopoverAutomatic, PopoverDisk } from "./PopoverAutomaticDisk";
+import { PopoverAutoPause, PopoverAutomatic, PopoverDisk } from "./PopoverAutomaticDisk";
 import { PopoverInUse } from "./PopoverInUse";
 import { PopoverOthers } from "./PopoverOthers";
 import { PopoverRunList, type Run } from "./PopoverRunList";
@@ -179,6 +179,7 @@ export function ComputersCard({
         <>
           <div className="-mx-4 mt-1 border-t border-line" />
           <PopoverAutomatic settings={settings} save={save} />
+          <PopoverAutoPause settings={settings} save={save} />
           <PopoverDisk
             bridge={bridge}
             free={resources?.disk?.available ?? null}

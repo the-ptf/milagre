@@ -1,9 +1,9 @@
 import type { usageLine } from "@milagre/shared/computer-items";
 import type { ComputerSettings } from "@milagre/shared/computer-settings";
-import { MiniBar } from "./MemoryBar";
 import { MemoryThresholds } from "./MemoryThresholds";
+import { ProcessorLimit } from "./ProcessorLimit";
 
-/** This computer's memory with Warn and Clean up markers to drag, and its processor share under it. */
+/** This computer's memory with Warn and Clean up markers to drag, and the processor under it with its own marker. */
 export function PopoverHeader({
   usage,
   settings,
@@ -30,13 +30,13 @@ export function PopoverHeader({
       </div>
       <MemoryThresholds percent={percent ?? 0} settings={settings} ready={ready} save={save} />
       {cpu !== null && (
-        <div className="flex items-center gap-3 text-12 text-ink-2">
-          <span className="w-20 shrink-0">Processor</span>
-          <span className="flex-1">
-            <MiniBar percent={cpu} hot={cpu >= 80} />
-          </span>
-          <span className={`w-8 text-right tabular-nums ${cpu >= 80 ? "text-orange-ink" : ""}`}>{cpu}%</span>
-        </div>
+        <>
+          <div className="flex items-baseline justify-between text-12 text-ink-2">
+            <span>Processor</span>
+            <span className={`tabular-nums ${cpu >= 80 ? "text-orange-ink" : ""}`}>{cpu}%</span>
+          </div>
+          <ProcessorLimit percent={cpu} settings={settings} ready={ready} save={save} />
+        </>
       )}
     </>
   );
