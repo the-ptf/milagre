@@ -9,6 +9,7 @@ import {
   GROK_LOGO,
   KIRO_LOGO,
   LINEAR_LOGO,
+  OPENCODE_LOGO,
   PI_LOGO,
   providerLogoPath,
 } from "@milagre/shared/provider-logos";
@@ -65,6 +66,7 @@ export function ProviderLogo({
           {provider === "claude" && <Path d={CLAUDE_LOGO.d} fill={CLAUDE_LOGO.fill} />}
           {provider === "kiro" && <Path d={KIRO_LOGO.d} fill={KIRO_LOGO.fill} fillRule="evenodd" clipRule="evenodd" />}
           {provider === "grok" && <Path d={GROK_LOGO.d} fill={monochrome} fillRule="evenodd" clipRule="evenodd" />}
+          {provider === "opencode" && <Path d={OPENCODE_LOGO.d} fill={monochrome} fillRule="evenodd" clipRule="evenodd" />}
           {provider === "pi" && <Path d={PI_LOGO.d} fill={monochrome} />}
           {provider === "codex" && (
             <>

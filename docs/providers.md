@@ -1,6 +1,6 @@
 # Providers
 
-How Milagre runs agents other than Claude and Codex (over the Agent Client Protocol, or Pi's RPC mode for local and hosted models), and how the host owns provider Accounts.
+How Milagre runs agents other than Claude and Codex (over the Agent Client Protocol, OpenCode's local server, or Pi's RPC mode for local and hosted models), and how the host owns provider Accounts.
 
 ## ACP client
 
@@ -51,6 +51,25 @@ xAI's Grok Build agent (`grok`) runs on the Grok subscription (SuperGrok or X Pr
 - **Helpers.** Titles, handover briefs, dictation cleanup and commit messages on a Grok Chat use one `grok-4.6` turn in a throwaway session. Grok keeps those sessions in its history.
 - **Usage.** Not read: the row is unavailable and hidden.
 - Grok's subagents stay plain steps.
+
+## OpenCode
+
+OpenCode 2 (`opencode`) runs the OpenCode Go subscription's models and Zen, OpenCode's own gateway, whose free models need no sign-in. Milagre lists only those two providers; other providers OpenCode is connected to stay out, since Claude, Codex and Pi already cover them.
+
+Milagre drives OpenCode's local HTTP server, as T3 Code does, not `opencode acp`: the server API carries effort variants, steering, compaction, background subagents, forms, Go usage and one-shot text, which ACP has no words for. OpenCode 1 is not supported; the floor in `cli.cjs` is 2.4.0.
+
+- **Install.** Milagre doesn't install OpenCode; the user runs `curl -fsSL https://opencode.ai/v2/install | bash` (`npm install -g @opencode/cli` on Windows) and updates with `opencode upgrade`. `https://opencode.ai/install` and the `opencode-ai` npm package still install OpenCode 1.
+- **Server.** `opencode-server.cjs` starts `opencode serve --stdio --hostname 127.0.0.1 --port 0` with a random `OPENCODE_PASSWORD` (HTTP Basic, user `opencode`) and `OPENCODE_DISABLE_AUTOUPDATE=1`, and reads its URL from the first stdout line. `--stdio` ties the server's life to the host's: it exits when its stdin closes. One server per `opencode` and profile serves every Chat, model list, usage read and helper on the computer, and stops after 30 s unused. Milagre never connects to the user's own background service (`opencode service`).
+- **Shared state.** That server uses the user's own OpenCode database, config, sign-ins, MCP servers and `~/.claude` agents and skills, so a Milagre Chat's session also appears in the OpenCode app's history. Milagre's MCP server is registered per directory as `milagre-<id>` (`PUT /api/experimental/mcp/:name`), and each session's rules deny every other `milagre-*` server, so a Chat never sees another Chat's tools. Instructions go in as a session instruction entry, and the Chat's environment (its browser token among it) through `PUT /api/session/:id/environment`.
+- **Events.** One stream (`/api/event`) carries every session's events with no replay. A turn ends only on `session.execution.succeeded`, `failed` or `interrupted`; `session.idle` never fires. After a reconnect the session reads `GET /api/session/active` and the last `idle` message to finish a turn that ended in the gap. The stream sends a heartbeat every 15 s, so 45 s of silence means it is gone.
+- **Approvals.** Each session is created with rules that ask for every tool but reads, search, todos, skills, subagents and the question tool. Milagre's mode then decides, as on Kiro and Pi. A reply is always `once` or `reject`: `always` would save the grant into the user's OpenCode database for the whole Project, so Always allow in this Chat stays in Milagre's session. A reject always carries a message, since a bare one ends OpenCode's run.
+- **Questions.** OpenCode's question tool opens a form; text and multiple-choice fields become a question card, and the chosen label goes back as its value. Any other field is cancelled with a message so the model asks in its reply.
+- **Subagents** run in the background: the parent's tool call succeeds at once and its run ends while the child works. The subagent's step stays open until the child's own session ends, and the turn stays open until the parent wakes with the child's result in a run nobody prompted (15 s at most after the last child).
+- **Steering and compaction.** A message sent mid-turn is a prompt with `delivery: "steer"`, which lands at the next step of the same run. Compact now is `POST /api/session/:id/compact`, and OpenCode's own compactions draw the same divider.
+- **Models.** Read from the server's catalog for the Chat's directory (`opencode-model-list.cjs`), with each model's variants as efforts and its context window. A new server, and each directory it hasn't seen, first lists nothing, then every model, and only after reading the sign-ins the right ones, so a read is trusted once two in a row agree and a provider is enabled. The server accepts unknown models and fails at prompt time, so a model the catalog doesn't list fails the turn up front. No variant reads back as `default`.
+- **Account.** One, whatever `opencode auth login` saved; Go comes with a Console sign-in. OpenCode is never signed out, since Zen's free models need nothing. Milagre reads no credential file.
+- **Helpers.** Titles, handover briefs, dictation cleanup and commit messages use `POST /api/experimental/generate/text` on a Go Flash model. `generate/text` refuses Zen's free models and can answer 404 in a directory it hasn't seen, so without Go (or on a 403, 404 or 502) a throwaway session with every tool denied answers and is deleted.
+- **Usage.** Go's 5-hour, weekly and monthly windows come from `GET /api/experimental/usage/limits`; a Zen-only sign-in shows the row unavailable. Context and cost come from each step's tokens and cost.
 
 ## Pi
 

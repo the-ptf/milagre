@@ -16,6 +16,7 @@ const table = {
   antigravity: flags({ ...DEFAULT_CAPABILITIES, subagentRecovery: true, managedInstall: true, addAccounts: true }),
   kiro: flags({ ...DEFAULT_CAPABILITIES }),
   grok: flags({ ...DEFAULT_CAPABILITIES }),
+  opencode: flags({ ...DEFAULT_CAPABILITIES, steer: true, compact: true }),
   pi: flags({ ...DEFAULT_CAPABILITIES, steer: true, compact: true }),
 };
 

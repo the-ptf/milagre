@@ -3,7 +3,17 @@ const path = require("node:path");
 const { PROVIDERS } = require("@milagre/shared/providers");
 const { createGitActions } = require("./git-actions.cjs");
 const { createGitDiff } = require("./git-diff.cjs");
-const { GENERATION_FAILED, claudeModel, codexModel, generateGitText, antigravityModel, kiroModel, grokModel, piModel } = require("./git-text.cjs");
+const {
+  GENERATION_FAILED,
+  claudeModel,
+  codexModel,
+  generateGitText,
+  antigravityModel,
+  kiroModel,
+  grokModel,
+  openCodeModel,
+  piModel,
+} = require("./git-text.cjs");
 const { createPullRequestReview } = require("./pull-request-review.cjs");
 
 const NOT_A_CHAT_FOLDER = "This folder isn't one of the open project's chats.";
@@ -55,6 +65,7 @@ function registerGitHandlers(
       antigravity: antigravityModel({ getCommand: command("antigravity", cwd), clientVersion }),
       kiro: kiroModel({ getCommand: command("kiro", cwd), clientVersion }),
       grok: grokModel({ getCommand: command("grok", cwd), clientVersion }),
+      opencode: openCodeModel({ getCommand: command("opencode", cwd), clientVersion }),
       pi: piModel({ getCommand: command("pi", cwd) }),
     };
 

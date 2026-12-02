@@ -1,5 +1,6 @@
 const path = require("node:path");
 const { createKiroUsage } = require("../kiro-usage.cjs");
+const { readOpenCodeUsage } = require("../opencode-account.cjs");
 const { createUsageReader, readClaudeUsage, readClaudeProfileUsage, readCodexUsage, readAntigravityUsage } = require("../usage.cjs");
 const { createUsageStore, cachedSnapshot } = require("../usage-cache.cjs");
 const { createTokenUsage, readTokenUsageScopes } = require("../token-usage.cjs");
@@ -23,7 +24,7 @@ function createUsage({ options, dataDir, emit, commands, environmentReady, accou
           : createUsageStore({ file: path.join(dataDir, `usage-${key}.json`) });
       accountUsage.set(key, {
         key,
-        accountIds: { claude, codex, antigravity, kiro: "default", grok: "default", pi: "default" },
+        accountIds: { claude, codex, antigravity, kiro: "default", grok: "default", opencode: "default", pi: "default" },
         store,
         read: createUsageReader({
           ready: () => environmentReady,
@@ -36,6 +37,13 @@ function createUsage({ options, dataDir, emit, commands, environmentReady, accou
           readCodex: () => (readers.codex ?? readCodexUsage)({ env: accounts.environment("codex", codex) }),
           readAntigravity: () => (readers.antigravity ?? readAntigravityUsage)({ env: accounts.environment("antigravity", antigravity) }),
           readKiro: readers.kiro ?? kiroUsage,
+          readOpenCode: async () => {
+            if (readers.opencode) return readers.opencode({ env: accounts.environment("opencode", "default") });
+            const status = await baseCli("opencode");
+            if (!status?.command || status.problem)
+              return { provider: "opencode", status: "unavailable", windows: [], updatedAt: new Date().toISOString(), message: "OpenCode isn't installed." };
+            return readOpenCodeUsage({ command: status.command, env: accounts.environment("opencode", "default") });
+          },
         }),
       });
     }

@@ -123,6 +123,7 @@ function installDirs(
   return [
     path.join(home, ".local/bin"), // Claude Code's native installer
     path.join(home, ".grok/bin"), // Grok Build's installer
+    path.join(home, ".opencode/bin"), // OpenCode's installer
     path.join(home, ".claude/local"), // Claude Code's older local npm install
     "/opt/homebrew/bin",
     "/usr/local/bin",

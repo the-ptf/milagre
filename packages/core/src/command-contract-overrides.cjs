@@ -29,7 +29,7 @@ module.exports = {
     {
       projectPath: s,
       prompt: s,
-      provider: { enum: ["claude", "codex", "antigravity", "kiro", "grok", "pi"] },
+      provider: { enum: ["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"] },
       model: s,
       effort: s,
       fastMode: b,
