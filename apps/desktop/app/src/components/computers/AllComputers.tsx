@@ -49,7 +49,7 @@ function Row({
     if (!online) return;
     let live = true;
     void bridge.checkComputerDisk().then(
-      (check) => live && setCanGo(check.canGo),
+      (check) => live && setCanGo(check?.canGo ?? null),
       () => {},
     );
     return () => {

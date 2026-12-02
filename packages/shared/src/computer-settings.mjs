@@ -24,7 +24,7 @@ export function normalizeComputerSettings(value) {
     toolbar: value?.toolbar === "minimal" || value?.toolbar === "off" ? value.toolbar : "full",
     startWhereRoom: flag(value?.startWhereRoom, false),
     backgroundPriority: flag(value?.backgroundPriority, false),
-    idleMinutes: [30, 60, 120].includes(value?.idleMinutes) ? value.idleMinutes : 30,
+    idleMinutes: Number.isInteger(value?.idleMinutes) && value.idleMinutes >= 1 && value.idleMinutes <= 1440 ? value.idleMinutes : 30,
     diskAuto: flag(value?.diskAuto, false),
     diskFloor: Math.round(percent(value?.diskFloor, COMPUTER_DEFAULTS.diskFloor, 5, 100) / 5) * 5,
     notifyDisk: flag(value?.notifyDisk, false),

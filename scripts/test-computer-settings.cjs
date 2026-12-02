@@ -64,6 +64,9 @@ const remote = (id) => ({
     check: async (provider, accountId) => ({ provider, accountId, label: "atlas@example.com", problem: null, servers: [] }),
     onChanged: () => () => {},
   },
+  // An older computer has no computer settings: it answers nothing and the page falls back to the defaults.
+  readComputerSettings: async () => null,
+  onComputerSettings: () => () => {},
   readAutoUpdate: async () => ({ autoUpdate: false }),
   saveAutoUpdate: async (value) => (window.autoSaves.push([id, value]), { autoUpdate: value }),
   onAutoUpdate: () => () => {},
@@ -142,6 +145,7 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector('[data-settings-computers]')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-computers] button')].map((b) => b.textContent.trim())`), [
       "Phone & sharing",
+      "All computers",
       // The nav names this computer as shortcut-hints' computerNoun does: "Mac" on macOS, "computer" elsewhere.
       `victor-mbp (this ${process.platform === "darwin" ? "Mac" : "computer"})`,
       "atlas",
@@ -166,20 +170,14 @@ async function browserChecks() {
     await waitFor(`!document.querySelector('[data-connector-drawer]')`);
     await waitFor(`document.querySelector('[data-computer-projects]')?.textContent.includes('2 Projects')`);
     assert.match(await text("[data-computer-projects]"), /atlas-web, infra\. Accounts and simulators stay on atlas\./);
-    await waitFor(`!!document.querySelector('[data-computer-settings] [data-resource-meter=disk]')`);
-    assert.equal(await text("[data-computer-settings] [data-resource-meter=memory]"), "20 GBfree of 32 GB");
-    assert.equal(await text("[data-computer-settings] [data-resource-meter=disk]"), "1.5 TBfree of 2 TB");
-    assert.match(
-      await evaluate(`document.querySelector('[data-computer-settings] [data-resource-bar=memory]').getAttribute('aria-label')`),
-      /Milagre 2 GB · Other apps 10 GB/,
+    await waitFor(`!!document.querySelector('[data-computer-gauge="Disk"]')`);
+    assert.match(await text('[data-computer-gauge="Memory"]'), /38%12 GB of 32 GB/);
+    assert.match(await text('[data-computer-gauge="Memory"]'), /Milagre 2 GBOther apps 10 GB/);
+    assert.match(await text('[data-computer-gauge="Disk"]'), /1\.5 TB freeof 2 TB/);
+    assert.deepEqual(
+      await evaluate(`[...document.querySelectorAll('[data-computer-settings] [role=radiogroup][aria-label="Using"] button')].map((b) => b.textContent)`),
+      ["Using memory", "Using disk"],
     );
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-computer-settings] [data-resource-parts] li')].map((item) => item.textContent)`), [
-      "Claude · 2 agents1.5 GB",
-      "Milagre app512 MB",
-      "Worktrees · 1275 GB",
-      "Other app data5 GB",
-    ]);
-    assert.equal(await text("[data-computer-settings] [data-resource-cleanup]"), "Clean up worktrees…");
     await waitFor(`document.querySelector('[data-computer-auto-update] [role=checkbox]')?.getAttribute('aria-checked') === 'false'`);
     await evaluate(`document.querySelector('[data-computer-auto-update] [role=checkbox]').click()`);
     await waitFor(
@@ -200,7 +198,9 @@ async function browserChecks() {
     await waitFor(`window.installs.length === 1 && document.querySelector('[data-computer-update]')?.dataset.computerUpdate === 'installing'`);
     assert.match(await text("[data-computer-update]"), /Restarting…$/);
     await screenshot("computer-settings");
-    console.log("PASS: a computer's settings show its connection routes, which is in use, what lives there, its memory and disk and its app update");
+    console.log(
+      "PASS: a computer's settings show its connection routes, which is in use, what lives there, its memory and disk gauges, the Using tabs and its app update",
+    );
 
     window.webContents.focus();
     await evaluate(`(() => {

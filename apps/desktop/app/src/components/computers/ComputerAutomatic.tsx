@@ -210,8 +210,12 @@ export function ComputerAutomatic({
           label="Idle for at least"
           width={160}
           value={String(settings.idleMinutes)}
-          options={IDLE_OPTIONS}
-          onChange={(value) => void save({ idleMinutes: Number(value) as ComputerSettings["idleMinutes"] })}
+          options={
+            IDLE_OPTIONS.some((option) => option.value === String(settings.idleMinutes))
+              ? IDLE_OPTIONS
+              : [{ value: String(settings.idleMinutes), label: `${settings.idleMinutes} minutes` }, ...IDLE_OPTIONS]
+          }
+          onChange={(value) => void save({ idleMinutes: Number(value) })}
         />
       </Row>
       <Row

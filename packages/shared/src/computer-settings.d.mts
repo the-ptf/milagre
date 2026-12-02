@@ -11,8 +11,8 @@ export interface ComputerSettings {
   startWhereRoom: boolean;
   /** Chats you aren't viewing run at background priority (macOS). */
   backgroundPriority: boolean;
-  /** How long a Chat must be quiet before its processes count as idle. */
-  idleMinutes: 30 | 60 | 120;
+  /** Minutes (1 to 1440) a Chat must be quiet before its processes count as idle. Settings offers 30, 60 and 120; others only come from a hand-edited file or a test. */
+  idleMinutes: number;
   /** Clear "Comes back on its own" caches when free disk falls under `diskFloor` GB. */
   diskAuto: boolean;
   diskFloor: number;

@@ -59,6 +59,9 @@ window.milagre = {
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   onPhoneStatus: () => () => {},
   readComputerResources: async () => ({ memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3, milagre: 1024 ** 3 }, disk: null }),
+  readComputerSettings: async () => null,
+  onComputerSettings: () => () => {},
+  checkComputerDisk: async () => null,
   listDevices: async () => [],
   acknowledgeDevices: async () => {},
   listRecentProjects: async () => [],
@@ -422,10 +425,8 @@ async function browserChecks() {
     await screenshot("published-pages-orphan-revoked");
     await evaluate(`${shareDialog}.querySelector("[aria-label='Close']").click()`);
     await waitFor(`!${shareDialog}`);
-    await evaluate(
-      `[...document.querySelectorAll('[aria-label="Settings navigation"] button')].find((b) => /\\(this (Mac|computer)\\)$/.test(b.textContent.trim())).click()`,
-    );
-    await waitFor(`!!document.querySelector("main [data-this-mac-settings]")`);
+    await evaluate(`[...document.querySelectorAll('[aria-label="Settings navigation"] button')].find((b) => b.textContent.trim() === "All computers").click()`);
+    await waitFor(`!!document.querySelector("main [data-all-computers-page]")`);
     const other = `document.querySelector('main [role="checkbox"][aria-label="Drive other computers"]')`;
     await waitFor(`!!${other}`);
     assert.equal(await evaluate(`${other}.getAttribute("aria-checked")`), "false", "Drive other computers is off by default");

@@ -46,12 +46,12 @@ export function useComputerSettings(bridge: Pick<MilagreBridge, "readComputerSet
     void bridge.readComputerSettings().then(
       (value) => {
         if (!live) return;
-        setSettings(value);
-        setReady(true);
+        setSettings(value ?? (COMPUTER_DEFAULTS as ComputerSettings));
+        setReady(value !== null);
       },
       (reason) => live && setError(ipcErrorMessage(reason)),
     );
-    const off = bridge.onComputerSettings?.((value) => live && setSettings(value));
+    const off = bridge.onComputerSettings?.((value) => live && value && setSettings(value));
     return () => {
       live = false;
       off?.();

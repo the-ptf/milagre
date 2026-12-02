@@ -18,7 +18,8 @@ test("thresholds stay 5 apart, automation is off until asked for, and a broken f
   assert.equal(settings.save({ cleanup: 80 }).cleanup, 93, "Clean up can't sit under Warn + 5");
   assert.equal(settings.save({ warn: 10 }).warn, 50);
   assert.equal(settings.save({ toolbar: "minimal", idleMinutes: 60 }).toolbar, "minimal");
-  assert.equal(settings.save({ toolbar: "huge", idleMinutes: 7 }).idleMinutes, 30);
+  assert.equal(settings.save({ toolbar: "huge", idleMinutes: 0 }).idleMinutes, 30);
+  assert.equal(settings.save({ idleMinutes: 7 }).idleMinutes, 7, "a test or a hand-edited file may ask for a short wait");
   assert.deepEqual(events.at(-1), ["computer:settings", settings.read()]);
   assert.throws(() => settings.save(null), /must be an object/);
   fs.writeFileSync(file, "broken JSON");
