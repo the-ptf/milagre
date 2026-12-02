@@ -4,7 +4,7 @@ import type { ModelProvider, Subagent } from "@milagre/shared/model";
 import { subagentIdentity, subagentState, type SubagentIdentity } from "@milagre/shared/subagent-identity";
 import { ProviderLogo, SpinnerRing } from "./icons";
 import { useTheme } from "./theme";
-import { radius } from "./design-tokens";
+import { radius, type } from "./design-tokens";
 
 /** A subagent's provider logo, or its letter on its agent type's hue when nothing names a provider. */
 export function SubagentMark({ identity, size }: { identity: SubagentIdentity; size: number }) {
@@ -29,7 +29,7 @@ function SubagentMonogram({ identity, size }: { identity: SubagentIdentity; size
     >
       <Text
         maxFontSizeMultiplier={1}
-        style={{ color: original ? `hsl(${identity.hue}, 55%, 38%)` : colors.ink, fontSize: Math.round(size * 0.62), lineHeight: size, fontWeight: "600" }}
+        style={{ color: original ? `hsl(${identity.hue}, 55%, 38%)` : colors.ink, fontSize: type.caption2, lineHeight: size, fontWeight: "600" }}
       >
         {identity.monogram}
       </Text>

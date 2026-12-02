@@ -16,7 +16,7 @@ function SubagentMonogram({ identity, size }: { identity: SubagentIdentity; size
   return (
     <span
       aria-hidden
-      className="flex shrink-0 items-center justify-center rounded-[4px] bg-field font-semibold text-ink"
+      className="flex shrink-0 items-center justify-center rounded-inline bg-field font-semibold text-ink"
       style={{
         width: size,
         height: size,

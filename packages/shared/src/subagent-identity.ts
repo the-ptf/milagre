@@ -91,28 +91,26 @@ export function subagentPillLabel(tally: SubagentTally): string {
   return [tally.failed ? `${tally.failed} failed` : "", tally.done ? `${tally.done} done` : ""].filter(Boolean).join(" · ") || "Subagents";
 }
 
-/** A tool call that starts a subagent: Claude's and OpenCode's Agent tool, Antigravity's start_subagent, Milagre's create_advisor. */
-export function startsSubagent(step: Pick<ChatStep, "title" | "source">): boolean {
-  if (step.source?.server === "milagre") return step.source.name === "create_advisor";
-  return /^(?:Ran|Started) an agent\b|^Started (?:a|\d+) subagents?\b/.test(step.title);
+/** The subagents launched by one tool call, including providers that report a batch in a single step. */
+export function subagentsStarted(step: Pick<ChatStep, "title" | "source" | "status">): number {
+  if (step.status === "failed") return 0;
+  if (step.source?.server === "milagre") return step.source.name === "create_advisor" ? 1 : 0;
+  const batch = step.title.match(/^Started (\d+) subagents?\b/);
+  if (batch) return Number(batch[1]);
+  return /^(?:Ran|Started) an agent\b|^Started a subagent\b/.test(step.title) ? 1 : 0;
 }
 
 const ADVISOR_ID = /"id"\s*:\s*"(advisor:[^"]+)"/;
 
 /**
- * The subagent a tool call started: Claude's Agent call shares its id, create_advisor names its advisor in its result (or,
- * before that arrives, its title in the call). Codex starts its subagents without a tool call, and Antigravity's call
+ * The subagent a tool call started: Claude's Agent call shares its id, and create_advisor returns its advisor's id.
+ * Codex starts its subagents without a tool call, and Antigravity's call
  * doesn't say which ones it started.
  */
-export function stepSubagent(step: Pick<ChatStep, "id" | "source" | "detail" | "input">, agents: readonly Subagent[]): Subagent | undefined {
+export function stepSubagent(step: Pick<ChatStep, "id" | "source" | "detail" | "status">, agents: readonly Subagent[]): Subagent | undefined {
   if (!agents.length) return undefined;
   const same = agents.find((agent) => agent.id === step.id);
-  if (same || step.source?.server !== "milagre" || step.source.name !== "create_advisor") return same;
+  if (same || step.status === "failed" || step.source?.server !== "milagre" || step.source.name !== "create_advisor") return same;
   const id = step.detail?.match(ADVISOR_ID)?.[1];
-  if (id) return agents.find((agent) => agent.id === id);
-  let title: unknown;
-  try {
-    title = JSON.parse(step.input ?? "").title;
-  } catch {}
-  return typeof title === "string" ? agents.findLast((agent) => agent.source === "milagre-advisor" && agent.title === title) : undefined;
+  return id ? agents.find((agent) => agent.id === id) : undefined;
 }

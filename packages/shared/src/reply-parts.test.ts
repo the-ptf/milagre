@@ -196,8 +196,10 @@ test("a turn's subagents count apart from its other tools", () => {
       { id: "a", kind: "other", title: "Ran an agent: Map the auth code", status: "done" },
       { id: "b", kind: "other", title: "Used `create_advisor` from milagre", source: { name: "create_advisor", server: "milagre" }, status: "done" },
       { id: "c", kind: "other", title: "Used `advisor_read` from milagre", source: { name: "advisor_read", server: "milagre" }, status: "done" },
+      { id: "d", kind: "other", title: "Started 3 subagents: a, b, c", status: "done" },
+      { id: "e", kind: "other", title: "Used `create_advisor` from milagre", source: { name: "create_advisor", server: "milagre" }, status: "failed" },
     ]).text,
-    "Started 2 subagents · used 1 tool",
+    "Started 5 subagents · used 2 tools",
   );
 });
 

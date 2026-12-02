@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Subagent } from "./model.ts";
 import {
-  startsSubagent,
+  subagentsStarted,
   stepSubagent,
   subagentByline,
   subagentIdentity,
@@ -52,23 +52,27 @@ test("a pending approval outranks running, and the pill says what's left", () =>
   assert.equal(subagentPillLabel({ needs: 0, running: 0, failed: 1, done: 3 }), "1 failed · 3 done");
 });
 
-test("a Claude Agent call is its subagent; create_advisor finds its advisor by the id in its result, else its title", () => {
+test("launch rows match the actual subagent by ID", () => {
   const explore = agent({ id: "toolu_1", agentType: "Explore" });
   const advisor = agent({ id: "advisor:9", source: "milagre-advisor", title: "Review refresh" });
   const agents = [explore, advisor];
-  assert.equal(stepSubagent({ id: "toolu_1" }, agents), explore);
+  assert.equal(stepSubagent({ id: "toolu_1", status: "done" }, agents), explore);
   const source = { name: "create_advisor", server: "milagre" };
-  assert.equal(stepSubagent({ id: "call_2", source, detail: '{"id":"advisor:9","title":"Review refresh"}' }, agents), advisor);
-  assert.equal(stepSubagent({ id: "call_2", source, input: '{"title":"Review refresh","prompt":"x"}' }, agents), advisor);
-  assert.equal(stepSubagent({ id: "call_3", source: { name: "advisor_read", server: "milagre" }, detail: '{"id":"advisor:9"}' }, agents), undefined);
-  assert.equal(stepSubagent({ id: "call_4" }, agents), undefined);
+  const detail = '{"id":"advisor:9","title":"Review refresh"}';
+  assert.equal(stepSubagent({ id: "call_2", source, detail, status: "done" }, agents), advisor);
+  assert.equal(stepSubagent({ id: "call_2", source, detail, status: "failed" }, agents), undefined);
+  assert.equal(stepSubagent({ id: "call_2", source, status: "running" }, agents), undefined);
+  assert.equal(stepSubagent({ id: "call_3", source: { name: "advisor_read", server: "milagre" }, detail, status: "done" }, agents), undefined);
+  assert.equal(stepSubagent({ id: "call_4", status: "done" }, agents), undefined);
 });
 
-test("the tool calls that start subagents", () => {
-  assert.equal(startsSubagent({ title: "Ran an agent: Map the auth code" }), true);
-  assert.equal(startsSubagent({ title: "Started a subagent: `Reviewer`" }), true);
-  assert.equal(startsSubagent({ title: "Started 3 subagents: a, b, c" }), true);
-  assert.equal(startsSubagent({ title: "Used `create_advisor` from milagre", source: { name: "create_advisor", server: "milagre" } }), true);
-  assert.equal(startsSubagent({ title: "Used `advisor_read` from milagre", source: { name: "advisor_read", server: "milagre" } }), false);
-  assert.equal(startsSubagent({ title: "Ran `npm test`" }), false);
+test("counts individual and batched subagent launches", () => {
+  assert.equal(subagentsStarted({ title: "Ran an agent: Map the auth code", status: "done" }), 1);
+  assert.equal(subagentsStarted({ title: "Started a subagent: `Reviewer`", status: "done" }), 1);
+  assert.equal(subagentsStarted({ title: "Started 3 subagents: a, b, c", status: "done" }), 3);
+  const source = { name: "create_advisor", server: "milagre" };
+  assert.equal(subagentsStarted({ title: "Used `create_advisor` from milagre", status: "done", source }), 1);
+  assert.equal(subagentsStarted({ title: "Used `create_advisor` from milagre", status: "failed", source }), 0);
+  assert.equal(subagentsStarted({ title: "Used `advisor_read` from milagre", status: "done", source: { name: "advisor_read", server: "milagre" } }), 0);
+  assert.equal(subagentsStarted({ title: "Ran `npm test`", status: "done" }), 0);
 });
