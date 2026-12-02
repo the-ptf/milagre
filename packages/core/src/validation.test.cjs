@@ -162,7 +162,7 @@ test("overlapping starts join the same run while settings are loading", async (t
   assert.equal(joined.done, owner.done);
   assert.equal((await owner.done).status, "passed");
   assert.equal(runs, 1);
-  assert.equal(notes.length, 1);
+  assert.equal(notes.length, 2);
 });
 
 test("a host error interrupts the card, closes its log and leaves later commands not run", async (t) => {
@@ -324,4 +324,35 @@ test("a finished task that changed files is validated in its Worktree, by exit c
   const { runId } = await runtime.invoke("validation:run", [{ chatId }]);
   await waitUntil(() => messages().find((message) => message.context?.runId === runId)?.context.status === "failed", { timeoutMs: 20000 });
   assert.equal(messages().find((message) => message.context?.runId === runId).context.trigger, "user");
+});
+
+test("a Chat that joins a running validation gets the same notes and result as the Chat that started it", async (t) => {
+  const { dir, project } = await repository("validation-joined-notes-");
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const first = `${project}#1`;
+  const second = `${project}#2`;
+  const { notes, chats } = fakeChats();
+  const release = Promise.withResolvers();
+  const validations = createValidations({
+    directory: dir,
+    settings: () => ({ getValidation: async () => ({ commands: [{ name: "Check", command: "true", cwd: "" }] }) }),
+    states: { executionContext: async () => ({ cwd: project }) },
+    chats,
+    git: createGit().read,
+    run: async () => {
+      await release.promise;
+      return { status: "done", exitCode: 0 };
+    },
+  });
+  const owner = await validations.start(first, { trigger: "user" });
+  const joined = await validations.start(second, { trigger: "agent" });
+  assert.equal(joined.runId, owner.runId);
+  release.resolve();
+  assert.equal((await joined.done).status, "passed");
+  for (const chatId of [first, second]) {
+    const own = notes.filter((note) => note.chatId === chatId);
+    assert.equal(own.length, 1, `${chatId} has its validation note`);
+    assert.equal(own[0].context.runId, owner.runId);
+    assert.equal(own[0].context.status, "passed");
+  }
 });

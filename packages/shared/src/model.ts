@@ -410,7 +410,10 @@ export type RoutineTrigger =
   | { kind: "linear"; workspace: string; event: "assigned" | "label-added" | "state" | "comment"; team?: string; label?: string; state?: string }
   | { kind: "webhook"; hookId: string; signed: boolean };
 
-export type RoutineTarget = { kind: "chat"; chatId: string } | { kind: "new-chat"; projectPath: string; workspace: "worktree" | "project" };
+export type RoutineTarget =
+  | { kind: "chat"; chatId: string }
+  | { kind: "new-chat"; projectPath: string; workspace: "worktree" | "project" }
+  | { kind: "orchestrator" };
 
 export interface LinearIssueSnapshot {
   id: string;
@@ -585,11 +588,7 @@ export interface FlowRun {
  * capacity, a rate or usage limit, the agent exiting unexpectedly). A Routine without one retries on another installed
  * provider's recommended model.
  */
-export interface RoutineFallback {
-  provider: ModelProvider;
-  model: string;
-  effort?: EffortLevel;
-}
+export type RoutineFallback = { provider: ModelProvider; model: string; effort?: EffortLevel };
 
 export interface RoutineRunAttempt {
   chatId?: string;
@@ -645,6 +644,7 @@ export interface RoutineRun {
   status: RoutineRunStatus;
   chatId?: string;
   worktreeId?: string;
+  taskId?: string;
   event?: RoutineEvent;
   summary?: string;
   title?: string;
@@ -1092,7 +1092,7 @@ export interface ChatSendRequest {
   linearIssue?: { key: string; workspace?: string; note?: string };
   /** The first message of a Chat started from a GitHub issue. The host reads it with its own `gh` and writes the body, prompt and context itself. */
   githubIssue?: { repo: string; number: number; note?: string };
-  /** Compact the Chat's context now (Claude only). Milagre writes the body, prompt and context itself, ignoring the ones sent. */
+  /** Compact the Chat's context now (Claude, Codex, Pi, and an ACP agent that offers its own /compact). Milagre writes the body, prompt and context itself, ignoring the ones sent. */
   compact?: boolean;
   /** Where the user typed it, when not in the Chat's own computer's window. The agent is told (packages/core/src/sent-from.cjs). */
   sentFrom?: SentFrom;

@@ -57,7 +57,7 @@ To see a change in the real app, use the `verify-milagre` skill, and `stop` the 
 ## Pull requests
 
 - Conventional Commit titles in plain language; versions come from them.
-- Screenshots: every visible change shows before/after from the real app (dev app, phone against Metro or a packaged build, real providers). Never from `scripts/test-*.cjs`, fake SDKs, mockups or edited images. Say the source under "Screenshots from". Images go on the `screenshots` branch, not in the PR's commits.
+- Screenshots: every visible change shows before/after from the real app (dev app, phone against Metro or a packaged build, real providers). Never from `scripts/test-*.cjs`, fake SDKs, mockups or edited images. Say the source under "Screenshots from". Upload them with `scripts/pr-screenshot.sh`, never in the PR's commits: follow `.claude/rules/pr-screenshots.md`.
 - Lighthouse scores for `apps/site` never go down: run `npm test -- --only lighthouse` after a site change and find the regression instead of lowering `apps/site/lighthouse-budget.json`.
 
 ## Rules a check enforces

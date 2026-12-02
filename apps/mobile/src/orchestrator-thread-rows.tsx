@@ -1,0 +1,125 @@
+import { memo, type ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
+import type { AgentModels } from "@milagre/shared/model";
+import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
+import type { Client } from "./client";
+import { duration, space } from "./design-tokens";
+import { useReducedMotion } from "./motion";
+import { BriefCard } from "./orchestrator-brief";
+import { CheersAfter, type Cheer } from "./orchestrator-cheers";
+import type { Projects } from "./orchestrator-cards";
+import { OrchestratorCallDivider } from "./orchestrator-call-divider";
+import { SentPhotos } from "./orchestrator-photos";
+import { ReplySwipe } from "./orchestrator-reply";
+import { BulkActions, ReplyCards, SourceChips } from "./orchestrator-reply-cards";
+import { Bubble, bubbleRadius, EventLine, StartedGroup, TaskRow, TaskRows, TimeLine } from "./orchestrator-thread";
+import { sameEntry, type ThreadEntry } from "./orchestrator-thread-window";
+import { useTheme } from "./theme";
+
+/** What every row of the thread shares. Its callbacks keep their identity, so it changes only with the data it holds. */
+export type ThreadContext = {
+  client: Client | null;
+  projects: Projects;
+  hostName: string;
+  name: string;
+  color: string;
+  fill: string;
+  models: AgentModels | null;
+  callId: string | null;
+  cheers: readonly Cheer[];
+  act: (method: string, args: unknown[]) => void;
+  startTask: (taskId: string) => Promise<unknown>;
+  openTask: (taskId: string) => void;
+  reply: (message: OrchestratorMessage) => void;
+  goTo: (messageId: string) => void;
+  place: (messageId: string, y: number) => void;
+};
+
+/** A quoted message the thread scrolled to: a tint that fades out over it. */
+function Highlight() {
+  const { colors, motionScale } = useTheme();
+  const reduced = useReducedMotion();
+  const fade = Math.round(duration.slow * motionScale);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      entering={reduced ? undefined : FadeIn.duration(fade)}
+      exiting={reduced ? undefined : FadeOut.duration(fade)}
+      style={[StyleSheet.absoluteFill, { margin: -space.xs, borderRadius: bubbleRadius, borderCurve: "continuous", backgroundColor: colors.accentTint }]}
+    />
+  );
+}
+
+function Message({ entry, message, highlighted, context }: { entry: ThreadEntry; message: OrchestratorMessage; highlighted: boolean; context: ThreadContext }) {
+  const { before, task, item, mentioned, quoted } = entry;
+  const { client, projects, hostName } = context;
+  const turn = before && before.role !== message.role ? { marginTop: space.lg } : null;
+  if (message.role === "event")
+    return (
+      <View style={turn}>
+        <EventLine message={message} task={task} client={client} projects={projects} hostName={hostName} />
+      </View>
+    );
+  const onReply = message.id.startsWith("sending-") ? undefined : () => context.reply(message);
+  const swipe = (node: ReactNode) => (onReply ? <ReplySwipe onReply={onReply}>{node}</ReplySwipe> : node);
+  const replyTo = message.replyTo;
+  return (
+    <View style={[{ gap: space.sm }, turn]} onLayout={(event) => context.place(message.id, event.nativeEvent.layout.y)}>
+      {highlighted ? <Highlight /> : null}
+      {message.role === "user" && message.images ? <SentPhotos message={message} client={client} /> : null}
+      {message.text
+        ? swipe(
+            <Bubble
+              message={message}
+              fill={context.fill}
+              name={context.name}
+              quoteBar={quoted === "bot" ? context.color : undefined}
+              onQuote={replyTo && quoted ? () => context.goTo(replyTo.id) : undefined}
+              onReply={onReply}
+            />,
+          )
+        : null}
+      {message.role === "bot" && message.brief
+        ? swipe(
+            <BriefCard
+              brief={message.brief}
+              task={task}
+              client={client}
+              projects={projects}
+              models={context.models}
+              hostName={hostName}
+              act={context.act}
+              onOpen={item ? () => context.openTask(item.task.id) : undefined}
+              onReply={message.text ? undefined : onReply}
+            />,
+          )
+        : null}
+      {message.role === "bot" && item && (!message.brief || item.task.state === "started") ? (
+        <TaskRow item={item} client={client} projects={projects} onOpen={() => context.openTask(item.task.id)} />
+      ) : null}
+      {mentioned.length ? <TaskRows items={mentioned} client={client} projects={projects} onOpen={context.openTask} /> : null}
+      {mentioned.length > 1 ? <BulkActions items={mentioned} start={context.startTask} /> : null}
+      {message.role === "bot" && message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
+      {message.role === "bot" && message.sources?.length ? <SourceChips sources={message.sources} /> : null}
+    </View>
+  );
+}
+
+/** One row of Angelo's thread. It renders again only when its own data, the shared context or its highlight changes. */
+export const ThreadRowView = memo(
+  function ThreadRowView({ entry, highlighted, context }: { entry: ThreadEntry; highlighted: boolean; context: ThreadContext }) {
+    const { row } = entry;
+    if (row.type === "time") return <TimeLine label={row.label} />;
+    if (row.type === "started")
+      return <StartedGroup messages={row.messages} tasks={entry.started} client={context.client} projects={context.projects} hostName={context.hostName} />;
+    if (row.type === "call") return <OrchestratorCallDivider messages={row.messages} name={context.name} live={row.call === context.callId} />;
+    return (
+      <>
+        <Message entry={entry} message={row.message} highlighted={highlighted} context={context} />
+        <CheersAfter cheers={context.cheers} after={row.message.id} color={context.color} />
+      </>
+    );
+  },
+  (a, b) => a.context === b.context && a.highlighted === b.highlighted && sameEntry(a.entry, b.entry),
+);

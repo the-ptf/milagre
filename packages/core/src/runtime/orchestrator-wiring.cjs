@@ -1,3 +1,4 @@
+const { createDirectRunner } = require("./direct-run.cjs");
 const { secretReaches } = require("@milagre/shared/secrets");
 const { createVoice, toWire } = require("../orchestrator/voice.cjs");
 const { originId } = require("@milagre/shared/project-origin");
@@ -121,11 +122,25 @@ function registerOrchestrator(
   commands.handle("orchestrator:assistant:open", () => orchestrator.openAssistant());
   const images = createTaskImages({ dir: path.join(dataDir, "orchestrator-images") });
   const messageImages = createTaskImages({ dir: path.join(dataDir, "orchestrator-message-images") });
+  const runDirect = createDirectRunner({
+    projects: async () => (await projectRegistry().list()).map((project) => ({ path: project.path, name: project.name || projectName(project.path) })),
+    models: (scope) => commands.get("agent:models")({}, scope),
+    createWorktree: async (projectPath, title) =>
+      (await commands.get("worktree:create")({}, { projectPath, baseBranch: await defaultProjectBase(projectPath), prompt: title })).worktreeId,
+    send: async (request) => {
+      const { sessionId, started } = await chats.send(request);
+      void started?.catch?.((error) => console.warn("A direct Chat failed to start:", error.message));
+      return { sessionId };
+    },
+  });
+  commands.handle("chat:run", (_event, request) => runDirect(request));
   const orchestrator = createOrchestrator({
     store,
     ports: {
+      runDirect,
       images,
       messageImages,
+      models: (projectPath) => commands.get("agent:models")({}, projectPath),
       taskStatus: (task, prs) => {
         const key = chatKey(task.projectPath, task.sessionId);
         return chatStatus(states.states.get(task.projectPath)?.sessions?.[task.sessionId], chats.runs?.[key], chats.busyChats?.().has(key) ?? false, prs);
@@ -227,6 +242,7 @@ function registerOrchestrator(
       withTimeout,
     },
   });
+  routines?.useOrchestrator?.((prompt, run) => orchestrator.sendFromRoutine(prompt, run));
   commands.handle("orchestrator:read", () => orchestrator.snapshot());
   commands.handle("orchestrator:projects", () => orchestrator.projects());
   commands.handle("orchestrator:computers", () => orchestrator.computers());
@@ -273,7 +289,7 @@ function registerOrchestrator(
       respondPermission,
       answerQuestion,
       note: (chatId, summary) =>
-        void chats.addNote(chatId, { body: `The Orchestrator answered for you: ${summary}.`, context: { kind: "orchestrator-answer", summary } }),
+        void chats.addNote(chatId, { body: `Angelo answered for you: ${summary}.`, context: { kind: "orchestrator-answer", summary } }),
       questionCall: (router) => routerCall(router, QUESTION_SCHEMA),
       flowCall: (router) => routerCall(router, FLOW_SCHEMA),
       runPrompt: (routine) => routines?.runPrompt(routine),
@@ -293,7 +309,7 @@ function registerOrchestrator(
       orchestrator.observe(chatId, event);
       taskTools.observe(chatId, event);
     },
-    tools: (chatId) => taskTools.definitions(chatId),
+    tools: (chatId) => [...taskTools.definitions(chatId), ...orchestrator.assistantTools(chatId)],
     close: () => autopilot.close(),
   };
   return { taskAccounts: taskAccountsFor({ states, accounts, routing, agentCli }), autopilot: watcher };

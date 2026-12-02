@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Platform, Text, View } from "react-native";
-import { Stack, router } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import { Add01Icon, ArrowRight01Icon, RepeatIcon } from "@hugeicons/core-free-icons";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { canEditRoutine, canRunNow, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
@@ -27,6 +27,7 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "paused", label: "Paused" },
 ];
 export const LID_HELP = "Routines run while your computer is awake. Closing the lid on battery pauses them.";
+const ORCHESTRATOR_HELP = "Each Run sends its prompt to Angelo as a new task, on a schedule or when something happens in Linear.";
 
 const openRoutine = (routine: RoutineWithRuns) => router.push({ pathname: "/routine", params: { id: routine.id } });
 
@@ -43,13 +44,14 @@ export default function RoutinesScreen() {
   const styles = useStyles();
   const { client } = useSession();
   const routines = useRoutines(client);
+  const orchestratorOnly = useLocalSearchParams<{ scope?: string }>().scope === "orchestrator";
   const [filter, setFilter] = useState<Filter>("all");
   const [error, setError] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const paneWidth = useDetailPaneWidth();
   const now = useActivityClock(true);
-  const all = routines.routines;
+  const all = orchestratorOnly ? routines.routines.filter((routine) => routine.target.kind === "orchestrator") : routines.routines;
   const states = useProjectStates(runProjects(all), all.map((routine) => routine.runs?.[0]?.id ?? "").join(","));
   const unread = useMemo(() => unreadRunRoutines(states), [states]);
   const empty = client && routines.enabled !== null && !routines.loading && !all.length && !routines.error && !routines.unavailable && !error;
@@ -110,7 +112,8 @@ export default function RoutinesScreen() {
     setEditing(null);
     setSelected(routine.id);
   };
-  const newRoutine = () => (inPane() ? setEditing("new") : router.push("/routine-form"));
+  const newRoutine = () =>
+    inPane() ? setEditing("new") : router.push(orchestratorOnly ? { pathname: "/routine-form", params: { runIn: "orchestrator" } } : "/routine-form");
   function editRoutine(routine: RoutineWithRuns) {
     if (!inPane(routine)) return router.push({ pathname: "/routine-form", params: { id: routine.id } });
     setSelected(routine.id);
@@ -127,6 +130,7 @@ export default function RoutinesScreen() {
 
   return (
     <>
+      {orchestratorOnly ? <Stack.Screen options={{ title: "Angelo's Routines" }} /> : null}
       <Stack.Toolbar placement="right">
         {Platform.OS === "ios" ? (
           <Stack.Toolbar.Button
@@ -146,7 +150,7 @@ export default function RoutinesScreen() {
           {empty ? (
             <View style={[styles.screen, { justifyContent: "center", padding: 16 }]}>
               <EmptyState icon={RepeatIcon} title="No Routines yet">
-                {LID_HELP}
+                {orchestratorOnly ? ORCHESTRATOR_HELP : LID_HELP}
               </EmptyState>
             </View>
           ) : (
@@ -195,6 +199,7 @@ export default function RoutinesScreen() {
           <RoutineForm
             key={editing}
             id={editing === "new" ? undefined : editing}
+            {...(orchestratorOnly && editing === "new" ? { runIn: "orchestrator" as const } : {})}
             pane={{
               width: paneWidth,
               onCancel: () => setEditing(null),

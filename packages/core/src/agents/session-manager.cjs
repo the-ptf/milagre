@@ -250,6 +250,13 @@ class SessionManager {
     return this.sessions.get(chatId)?.session.answerQuestion(requestId, answers) ?? false;
   }
 
+  liftGuard(chatId) {
+    const session = this.sessions.get(chatId)?.session;
+    if (!session?.guard) return false;
+    session.guard = null;
+    return true;
+  }
+
   askApproval(chatId, request) {
     const permissions = this.sessions.get(chatId)?.session.permissions;
     return permissions ? new Promise((resolve) => permissions.add(request, resolve)) : Promise.resolve("cancelled");

@@ -1,6 +1,6 @@
-import { speechSentences } from "./orchestrator-voice.mjs";
+import { speechSentences, spokenAnswer, unsaid } from "./orchestrator-voice.mjs";
 
-export { speechSentences };
+export { speechSentences, unsaid };
 /** Silero's 32 ms frames at 16 kHz. */
 export const FRAME = 512;
 const FRAME_MS = 32;
@@ -198,10 +198,15 @@ export function earlyTranscript() {
 
 const FILLER = /^(?:h+m+|u+h+|u+m+|a+h+|e+h+|o+h+|m+|hum+|é+|ã+|ahn|aham|uhum)$/i;
 const ECHOES = /^(?:thank you|thanks for watching|obrigad[oa]|legendas? pela comunidade.*|tchau|bye|you)$/i;
+const SOUNDS = /\*[^*]*\*|\[[^\]]*\]|\([^)]*\)|[♪♫]/g;
 
-/** Whether a transcript is only filler ("hmm", "uh", "é…") or a phrase Whisper invents from noise, so the turn is dropped. */
+/**
+ * Whether a transcript is only filler ("hmm", "uh", "é…"), a sound Whisper writes down instead of words ("*clears
+ * throat*", "[coughs]", "(laughs)", "[BLANK_AUDIO]") or a phrase it invents from noise, so the turn is dropped.
+ */
 export function onlyFiller(text: string): boolean {
   const plain = text
+    .replace(SOUNDS, " ")
     .toLowerCase()
     .replace(/[^\p{L}\s']/gu, " ")
     .replace(/\s+/g, " ")
@@ -321,21 +326,11 @@ export function speakReply(messages: readonly CallMessage[], refs: CallRefs, spe
   const reply = messages.find((message) => message.answers === said.id && (message.role === "bot" || message.kind === "failed") && message.text.trim());
   if (!reply) return;
   waiting.current = null;
-  const rest = unsaid(reply.text, wait.spoken);
+  const rest = unsaid(spokenAnswer(reply.text), wait.spoken);
   const current = speaker();
   if (rest.trim()) current.add(rest);
   spokenText.current = reply.text;
   current.finish();
-}
-
-/** The part of a final reply not yet spoken from its draft: the tail when it grew, else the sentences the draft lacked. */
-export function unsaid(reply: string, spoken: string) {
-  if (!spoken) return reply;
-  if (reply.startsWith(spoken)) return reply.slice(spoken.length);
-  const said = new Set(speechSentences(spoken));
-  return speechSentences(reply)
-    .filter((sentence) => !said.has(sentence))
-    .join(" ");
 }
 
 /** While the call thinks: after `giveUpMs` with no answer it stops waiting and listens again. Returns the cleanup. */

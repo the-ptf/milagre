@@ -7,22 +7,23 @@ const {
   titleFromPrompt,
   recordTrust,
   normalizeTaskOutcome,
-  taskPermissionMode,
   taskOutcomePrompt,
   BOARD_COLUMNS,
 } = require("@milagre/shared/orchestrator");
+const { resolveAnalysis, analysisPrompt } = require("./analysis.cjs");
 const { createAccounts, createLimitWatch } = require("./limits.cjs");
 const { createAssistant } = require("./assistant.cjs");
-const { conversationLines, createTaskFlow } = require("./task-flow.cjs");
+const { createTaskSend } = require("./task-send.cjs");
+const { createTaskFlow } = require("./task-flow.cjs");
+const { conversationLines } = require("./recall.cjs");
 const { createTaskStatuses } = require("./task-status.cjs");
 const { importMemory } = require("./memory-import.cjs");
 const { createLearning, LEARNED_SOURCE, memoryForTask } = require("./memory-learn.cjs");
 const { createPlacement } = require("./placement.cjs");
-const { checkedImages, keepMessageImages, savedImages } = require("./images.cjs");
+const { savedImages } = require("./images.cjs");
 
 const HINT_FILES = ["AGENTS.md", "CLAUDE.md", "README.md"];
 const HINT_CHARS = 400;
-const IMAGES_ONLY_PROMPT = "Look at the attached images.";
 
 function readHints(projectPath) {
   for (const name of HINT_FILES) {
@@ -153,11 +154,13 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
   }
 
-  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null) {
+  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, routine = null) {
     const task = {
       id: randomUUID(),
       prompt,
       request,
+      analysis,
+      ...(routine ? { routine } : {}),
       outcome: normalizeTaskOutcome(outcome),
       title: titleFromPrompt(prompt),
       state: "routing",
@@ -176,10 +179,17 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
 
   async function start(taskId, route) {
     const config = settings();
-    const wanted = roleById(config.roles, route.role);
-    if (!wanted) throw new Error("No role has a model. Pick one in Settings › Church › Orchestrator.");
+    const taskBeforeStart = store.task(taskId);
+    const analysis = taskBeforeStart.analysis;
+    if (analysis) await resolveAnalysis(analysis, ports.models, route.projectPath, true);
+    const wanted = analysis ? { id: "research", name: "Analysis", ...analysis, effort: null, instructions: null } : roleById(config.roles, route.role);
+    if (!wanted) throw new Error("No role has a model. Pick one in Settings › Church › Angelo.");
     const images = imagesOf(store.task(taskId));
-    const roomy = await roleWithRoom(wanted, route.projectPath);
+    const roomy = analysis
+      ? { role: wanted, account: await accounts.chooseAccount(wanted.provider, route.projectPath), reason: "You chose this analysis model" }
+      : await roleWithRoom(wanted, route.projectPath);
+    if (analysis && roomy.account.limited)
+      throw new Error(`${analysis.provider} is at its usage limit. Wait for it to reset or send a new analysis with another model.`);
     const role = roomy.role;
     const account = roomy.account;
     let worktreeId = null;
@@ -220,7 +230,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       ...(role.effort ? { effort: role.effort } : {}),
       permissionMode: task.permissionMode,
       body: task.prompt,
-      prompt: `${withRole(task.prompt, role)}${memoryForTask(store.read().memory.notes, route.projectPath)}\n\n<task_outcome>\n${taskOutcomePrompt(task.outcome)}\n</task_outcome>`,
+      prompt: `${analysis ? analysisPrompt(task.prompt) : withRole(task.prompt, role)}${memoryForTask(store.read().memory.notes, route.projectPath)}\n\n<task_outcome>\n${taskOutcomePrompt(task.outcome)}\n</task_outcome>`,
       images,
       files: [],
     });
@@ -241,7 +251,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       ...(task.effort ? { effort: task.effort } : {}),
       permissionMode: task.permissionMode,
       body: text,
-      prompt: text,
+      prompt: task.analysis ? analysisPrompt(text) : text,
       images: [],
       files: [],
     });
@@ -325,30 +335,14 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, ...patch }) }));
       return store.read().settings;
     },
-    async send(prompt, options = {}) {
-      const images = checkedImages(options?.images);
-      if (typeof prompt !== "string" || (!prompt.trim() && !images.length)) throw new Error("Type what you need first.");
-      if (!settings().enabled) throw new Error("Turn the Orchestrator on in Settings › Church first.");
-      const words = prompt.trim() || IMAGES_ONLY_PROMPT;
-      const quoted = typeof options?.replyTo === "string" ? store.read().messages.find((message) => message.id === options.replyTo) : null;
-      const replyTo = quoted ? { id: quoted.id, text: quoted.text.slice(0, 200) } : null;
-      const target = quoted?.taskId ? store.task(quoted.taskId) : null;
-      if (target && !images.length && prompt.trim() && ["needs-answer", "waiting", "started"].includes(target.state))
-        return learning.after(flow.actions.replyToTask(target, prompt.trim().slice(0, 20000), replyTo), { text: prompt.trim(), at: now() });
-      const taskId = addTask(words, taskPermissionMode(settings().permissionMode, options?.permissionMode), images, settings().outcome, words);
-      const call = typeof options?.call === "string" && options.call ? options.call.slice(0, 64) : null;
-      const message = say({ role: "user", text: prompt.trim(), taskId, images: images.length, pending: true, replyTo, call });
-      if (images.length && message) keepMessageImages(ports.messageImages, store, message.id, images);
-      void learning.after(routeAndStart(taskId, message?.id ?? null), message);
-      return store.task(taskId);
-    },
+    ...createTaskSend({ store, settings, ports, addTask, now, learning, flow }),
     ...flow.actions,
     messageImages: (messageId) => ports.messageImages?.load(String(messageId)) ?? [],
     async pickProject(taskId, projectPath) {
       const task = store.task(taskId);
       if (!task || task.state === "started") return task;
       const projects = await projectList();
-      if (!projects.some((project) => project.path === projectPath)) throw new Error("That Project isn't one the Orchestrator can use.");
+      if (!projects.some((project) => project.path === projectPath)) throw new Error("That Project isn't one Angelo can use.");
       learn("project");
       const name = projects.find((project) => project.path === projectPath)?.name ?? projectPath;
       say({ role: "user", kind: "answer", taskId, text: name });
@@ -358,7 +352,14 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     async reroute(taskId, change = {}) {
       const task = store.task(taskId);
       if (!task) return null;
-      await dropChat(task);
+      if (task.remoteTaskId && !change.projectPath) {
+        await placement.rerouteThere(taskId, change);
+        limitWatch.forget(taskId);
+        learn(change.role ? "role" : "project");
+        return store.task(taskId);
+      }
+      if (task.remoteTaskId) await placement.leave(taskId);
+      else await dropChat(task);
       limitWatch.forget(taskId);
       learn(change.projectPath && change.projectPath !== task.projectPath ? "project" : "role");
       store.updateTask(taskId, () => ({ state: "routing", sessionId: null, worktreeId: null, error: null }));
@@ -390,6 +391,7 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
     isStarting: (taskId) => starting.has(taskId),
     observe: (chatKey, event) => [limitWatch, assistant].forEach((watcher) => watcher.observe(chatKey, event)),
     openAssistant: () => assistant.open(),
+    assistantTools: (chatId) => assistant.tools(chatId),
     taskForChat(projectPath, sessionId) {
       return store.read().tasks.find((task) => task.projectPath === projectPath && task.sessionId === sessionId) ?? null;
     },

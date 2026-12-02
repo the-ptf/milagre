@@ -10,6 +10,7 @@ class FakeSession {
 
   async startTurn(turn) {
     this.turns.push(turn);
+    this.guard = turn.guard ?? null;
     return { turnId: `t${this.turns.length}` };
   }
 
@@ -144,6 +145,18 @@ test("a turn carries fast mode to its session", async (t) => {
   t.after(() => manager.closeAll());
   await manager.startTurn(request("1", { provider: "claude", model: "claude-opus-5-5", fastMode: true }));
   assert.equal(created[0].turns[0].fastMode, true);
+});
+
+test("liftGuard clears the guard of a chat's running babysit turn only", async (t) => {
+  const { manager, created } = harness();
+  t.after(() => manager.closeAll());
+  await manager.startTurn(request("1", { guard: { level: 1, resolveThreads: false } }));
+  await manager.startTurn(request("2", { guard: { level: 1, resolveThreads: false } }));
+  assert.equal(manager.liftGuard("1"), true);
+  assert.equal(created[0].guard, null);
+  assert.deepEqual(created[1].guard, { level: 1, resolveThreads: false });
+  assert.equal(manager.liftGuard("1"), false);
+  assert.equal(manager.liftGuard("missing"), false);
 });
 
 test("keeps chats apart", async (t) => {

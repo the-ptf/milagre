@@ -1,3 +1,4 @@
+import type { ReplyCard, ReplySource } from "./orchestrator-cards.mjs";
 export type AutopilotMode = "answer" | "ask" | "off";
 export type ComputerPreference = "prefer" | "normal" | "less" | "manual" | "never";
 export type TaskOutcome = "pull-request" | "merged" | "reply";
@@ -24,7 +25,7 @@ export interface OrchestratorSettings {
   useOtherComputers: boolean;
   computerPreferences: Record<string, ComputerPreference>;
   router: { provider: OrchestratorProvider; model: string };
-  /** The model of the Orchestrator's own Chat, which answers what needs connectors, the web or files. */
+  /** The model of Angelo's own Chat, which answers what needs connectors, the web or files. */
   assistant: { provider: OrchestratorProvider; model: string };
   whenUnsure: "ask" | "guess";
   account: "least-used" | "project";
@@ -35,6 +36,8 @@ export interface OrchestratorSettings {
   outcome: TaskOutcome;
   permissionMode: TaskPermissionMode;
   mascotColor: string;
+  /** The mascot's shape, an id from MASCOT_AVATARS. */
+  mascotAvatar: string;
   /** The voice a call speaks each language in, ids from CALL_VOICES. */
   callVoices: { en: string; pt: string };
   /** How fast a call's voice talks, from CALL_SPEEDS; 1 is the natural pace. */
@@ -45,7 +48,9 @@ export interface OrchestratorSettings {
   boardHidden: boolean;
   /** Learn lasting preferences and decisions from what the owner tells it, into its memory. */
   learnFromChat: boolean;
-  /** Seconds a briefed task waits, with Start now and Cancel, before it starts. */
+  /** Whether a briefed task starts on its own after startDelaySeconds; off, it waits for Start now. */
+  autoStart: boolean;
+  /** Whole seconds, 0 to 600, a briefed task waits with Start now and Cancel before it starts on its own. */
   startDelaySeconds: number;
   tourDone: boolean;
 }
@@ -60,7 +65,27 @@ export interface OrchestratorAnswer {
   undone?: boolean;
 }
 
+export interface OrchestratorAnalysis {
+  provider: OrchestratorProvider;
+  model: string;
+}
+
+export interface OrchestratorSendOptions {
+  analysis?: { provider: OrchestratorProvider; model?: string };
+  permissionMode?: "ask" | "auto" | "full";
+  images?: { id: string; name: string; dataUrl: string }[];
+  replyTo?: string;
+  call?: string;
+}
+
+/** The Orchestrator Routine whose Run sent a message or started a task. */
+export interface OrchestratorRoutineRef {
+  routineId: string;
+  name: string;
+}
+
 export interface OrchestratorTask {
+  analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
   outcome: TaskOutcome;
@@ -77,9 +102,9 @@ export interface OrchestratorTask {
   effort: string | null;
   accountId: string | null;
   reason: { project: string | null; role: string | null; account: string | null; computer: string | null };
-  /** The owner's own words when the Orchestrator expanded them into `prompt`. */
+  /** The owner's own words when Angelo expanded them into `prompt`. */
   request: string | null;
-  /** What the Orchestrator asked before starting, while `state` is "needs-answer". */
+  /** What Angelo asked before starting, while `state` is "needs-answer". */
   question: OrchestratorTaskQuestion | null;
   /** When a "waiting" task starts on its own. */
   startAt: number | null;
@@ -90,6 +115,8 @@ export interface OrchestratorTask {
   answered: OrchestratorAnswer[];
   images: number;
   limit: { provider: OrchestratorProvider; resetsAt: string | null } | null;
+  /** The Orchestrator Routine whose Run started this task. */
+  routine?: (OrchestratorRoutineRef & { runId: string }) | null;
 }
 
 export type OrchestratorTaskState = "routing" | "needs-answer" | "waiting" | "started" | "needs-project" | "failed";
@@ -116,7 +143,7 @@ export interface OrchestratorMessage {
   at: number;
   taskId: string | null;
   images: number;
-  /** A sent message the Orchestrator hasn't replied to yet. */
+  /** A sent message Angelo hasn't replied to yet. */
   pending: boolean;
   brief: OrchestratorBrief | null;
   /** The message this one replies to (swiped on the phone, Reply on desktop), with its first 200 characters. */
@@ -125,10 +152,18 @@ export interface OrchestratorMessage {
   call?: string | null;
   /** While a call's message waits, the finished sentences of the reply being written. */
   replyDraft?: string | null;
-  /** While a message waits, what the Orchestrator is doing about it in a few words ("Searching the web for…"). */
+  /** While a message waits, what Angelo is doing about it in a few words ("Searching the web for…"). */
   status?: string | null;
-  /** On Orchestrator replies, the id of the message this one answers, so a call speaks the answer to what was said. */
+  /** On a reply about several tasks, the tasks it covers in its order: the thread lists each with its status and PR. */
+  taskIds?: string[];
+  /** Cards Angelo's own Chat attached to its answer (issues, events, messages, links). */
+  cards?: ReplyCard[];
+  /** Where Angelo's own Chat's answer came from, shown as chips. */
+  sources?: ReplySource[];
+  /** On Angelo replies, the id of the message this one answers, so a call speaks the answer to what was said. */
   answers?: string | null;
+  /** A message an Orchestrator Routine's Run sent, in place of the owner. */
+  routine?: OrchestratorRoutineRef | null;
 }
 
 export interface OrchestratorMemoryNote {
@@ -175,8 +210,10 @@ export interface OrchestratorSnapshot {
   tasks: OrchestratorTask[];
   memory: OrchestratorMemory;
   messages: OrchestratorMessage[];
-  /** The Orchestrator's own Chat, once it has one; absent from older computers. */
+  /** Angelo's own Chat, once it has one; absent from older computers. */
   assistant?: OrchestratorAssistant | null;
+  /** The hidden Chat Angelo runs commands in, one per Project, by Project path; absent from older computers. */
+  runners?: Record<string, OrchestratorAssistant>;
 }
 
 export interface OrchestratorAssistant {
@@ -186,7 +223,9 @@ export interface OrchestratorAssistant {
 
 export function normalizeOrchestratorAssistant(raw: unknown): OrchestratorAssistant | null;
 
-/** The task id the Orchestrator's own Chat carries in `session.orchestrator`: it belongs to no task. */
+export function normalizeOrchestratorRunners(raw: unknown): Record<string, OrchestratorAssistant>;
+
+/** The task id Angelo's own Chat carries in `session.orchestrator`: it belongs to no task. */
 export const ASSISTANT_TASK_ID: "orchestrator-assistant";
 
 export const ORCHESTRATOR_MASCOT: {
@@ -197,22 +236,21 @@ export const ORCHESTRATOR_MASCOT: {
   readonly eyes: { readonly x: number; readonly y: number; readonly spacing: number; readonly scale: number };
 };
 export const MASCOT_COLORS: readonly string[];
+export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];
 export const VETO_SECONDS: readonly number[];
-export const TASK_OUTCOMES: readonly { value: TaskOutcome; label: string }[];
-export const TASK_OUTCOME_DESCRIPTION: string;
+export const TASK_OUTCOMES: readonly { value: TaskOutcome; label: string; description: string }[];
 export function normalizeTaskOutcome(value: unknown, fallback?: TaskOutcome): TaskOutcome;
-export const TASK_PERMISSION_MODES: readonly { value: TaskPermissionMode; label: string }[];
-export const TASK_PERMISSION_DESCRIPTION: string;
+export const TASK_PERMISSION_MODES: readonly { value: TaskPermissionMode; label: string; description: string }[];
 export function taskPermissionMode(setting: TaskPermissionMode, sent: unknown): "ask" | "auto" | "full";
 export function taskOutcomePrompt(outcome: TaskOutcome): string;
 export function taskOutcomeDetail(outcome: TaskOutcome, pullRequest: BoardPullRequest): string | null;
-export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[]): BoardPullRequest;
+export function pullRequestState(states: readonly ("OPEN" | "MERGED" | "CLOSED")[], recorded?: number): BoardPullRequest;
 export const BOARD_COLUMNS: readonly BoardColumn[];
-export const START_DELAY_SECONDS: readonly number[];
+export const START_DELAY_MAX_SECONDS: number;
 export const TASK_STATES: readonly OrchestratorTaskState[];
 export const MESSAGE_KINDS: readonly OrchestratorMessageKind[];
 export const MEMORY_GROUPS: readonly MemoryGroup[];
@@ -294,7 +332,7 @@ export function pickComputer<T extends { id: string; online: boolean; local: boo
 
 declare module "./model.ts" {
   interface AgentSession {
-    /** An Orchestrator task: off the sidebar while `hidden`, on the account it picked per provider. The Orchestrator's own Chat carries ASSISTANT_TASK_ID. */
+    /** An Angelo task: off the sidebar while `hidden`, on the account it picked per provider. Angelo's own Chat carries ASSISTANT_TASK_ID. */
     orchestrator?: {
       taskId: string;
       hidden: boolean;
@@ -306,3 +344,16 @@ declare module "./model.ts" {
 }
 
 export function taskLimitText(task: Pick<OrchestratorTask, "limit"> | null | undefined, now?: Date): string | null;
+
+export interface DirectRunChat {
+  kind: "direct";
+  projectPath: string;
+  sessionId: number;
+  provider: OrchestratorProvider;
+  model: string;
+  effort?: string;
+  fastMode: boolean;
+  ultracode: boolean;
+}
+
+export type OrchestratorSendResult = OrchestratorTask | DirectRunChat;

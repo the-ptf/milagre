@@ -73,7 +73,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 642,
+            "max": 640,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -137,7 +137,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2837,
+            "max": 2831,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -145,12 +145,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2621,
+            "max": 2616,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 380]
+        "complexity": ["error", 378]
       }
     },
     {
@@ -169,14 +169,6 @@
     {
       "files": ["apps/desktop/app/src/components/agents/ArtifactCanvas.tsx"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 830,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
         "max-lines-per-function": [
           "error",
           {
@@ -265,12 +257,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 583,
+            "max": 579,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 142]
+        "complexity": ["error", 141]
       }
     },
     {
@@ -405,12 +397,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 326,
+            "max": 324,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 55]
+        "complexity": ["error", 52]
       }
     },
     {
@@ -419,7 +411,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 309,
+            "max": 308,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -433,12 +425,11 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 292,
+            "max": 289,
             "skipBlankLines": true,
             "skipComments": true
           }
-        ],
-        "complexity": ["error", 44]
+        ]
       }
     },
     {
@@ -515,7 +506,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 601,
+            "max": 595,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -561,7 +552,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2342,
+            "max": 2329,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -569,12 +560,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2100,
+            "max": 2097,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 491]
+        "complexity": ["error", 484]
       }
     },
     {
@@ -589,12 +580,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 367,
+            "max": 351,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 59]
+        "complexity": ["error", 53]
       }
     },
     {
@@ -636,7 +627,7 @@
     {
       "files": ["apps/mobile/src/chat-reply.tsx"],
       "rules": {
-        "complexity": ["error", 78]
+        "complexity": ["error", 74]
       }
     },
     {
@@ -658,12 +649,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 522,
+            "max": 521,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 86]
+        "complexity": ["error", 79]
       }
     },
     {
@@ -889,7 +880,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1611,
+            "max": 1609,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -923,18 +914,18 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 296,
+            "max": 287,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 69]
+        "complexity": ["error", 64]
       }
     },
     {
       "files": ["packages/core/src/agents/steps.cjs"],
       "rules": {
-        "complexity": ["error", 52]
+        "complexity": ["error", 51]
       }
     },
     {
@@ -976,7 +967,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1008,
+            "max": 874,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -984,7 +975,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 635,
+            "max": 525,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1167,7 +1158,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 333,
+            "max": 332,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1195,7 +1186,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 402,
+            "max": 400,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1221,7 +1212,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1158,
+            "max": 1157,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1313,7 +1304,7 @@
     {
       "files": ["packages/shared/src/agent-runs.mjs"],
       "rules": {
-        "complexity": ["error", 97]
+        "complexity": ["error", 96]
       }
     },
     {

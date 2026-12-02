@@ -17,7 +17,7 @@ import {
   type ArtifactPageMessage,
   type PagePin,
 } from "@milagre/shared/artifact";
-import type { ArtifactRef, ImageAttachment } from "../../model";
+import type { ArtifactRef } from "../../model";
 import Tooltip from "../primitives/Tooltip";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
@@ -34,43 +34,13 @@ import { useDesignMode } from "./design-mode";
 import { DesignFrameChips, LibraryEditNote } from "./DesignFrameChips";
 import { frameBorder, SelectionOrder, usePickFirst, useSelectionOrder } from "./canvas-selection";
 import { CommentLayer, CommentPin } from "./CommentPin";
+import type { PinControls } from "./comment-model";
 import { LiveDesignLayer, LiveDesignWaiting, LiveDraftFrames } from "./LiveDesignFrame";
 import { useLiveDesign } from "./design-live";
 import { designPreviewKey, designLiveZoom } from "./design-preview-cache";
 import { createDesignVisibility, designDensity, subscribeDesignDensity } from "./design-visibility";
 
-export type DesignPin = {
-  key: string;
-  design: ArtifactRef;
-  x: number;
-  y: number;
-  text: string;
-  nodeId?: string;
-  anchor?: string;
-  near?: string;
-  tab?: { id: string; title: string };
-  resolved?: string;
-  commentId?: string;
-  images?: ImageAttachment[];
-};
-export type PinControls = {
-  showResolved?: boolean;
-  pins: DesignPin[];
-  sent: DesignPin[];
-  open: string | null;
-  onPin: (
-    design: ArtifactRef,
-    x: number,
-    y: number,
-    nodeId?: string,
-    page?: { anchor?: string; near?: string; tab?: { id: string; title: string } },
-  ) => string | void;
-  onOpen: (key: string | null) => void;
-  onText: (key: string, text: string) => void;
-  onImages: (key: string, images: ImageAttachment[]) => void;
-  onRemove: (key: string) => void;
-  onSend: () => void;
-};
+export type { DesignPin, PinControls } from "./comment-model";
 export type ChoiceControls = {
   sent: { id: string; version: number } | null;
   pending: ArtifactRef | null;
@@ -103,6 +73,7 @@ export type PageState = {
   mode?: { input: "mouse"; comment: boolean; cursor?: string };
   pins?: PagePin[];
   watch?: string | null;
+  rail?: boolean;
   scale?: number;
   reveal?: { key: string; nonce: number };
 };
@@ -153,7 +124,7 @@ export function ArtifactFrame({
     const parts: [string, Record<string, unknown> & { t: string }][] = [];
     if (state.mode) parts.push(["mode", { t: "mode", ...state.mode }]);
     if (state.scale !== undefined) parts.push(["scale", { t: "scale", s: state.scale }]);
-    if (state.pins) parts.push(["pins", { t: "pins", pins: state.pins, watch: state.watch ?? null }]);
+    if (state.pins) parts.push(["pins", { t: "pins", pins: state.pins, watch: state.watch ?? null, rail: !!state.rail }]);
     if (state.reveal) parts.push(["reveal", { t: "reveal", k: state.reveal.key, n: state.reveal.nonce }]);
     for (const [name, command] of parts) {
       const key = JSON.stringify(command);
@@ -469,7 +440,7 @@ export const ArtifactCanvas = forwardRef<
       ref={viewport}
       data-slot="artifact-canvas"
       tabIndex={-1}
-      className={`relative min-h-0 flex-1 touch-none overflow-clip bg-canvas outline-none ${pan.dragging ? "cursor-grabbing" : "cursor-grab"}`}
+      className={`relative isolate min-h-0 flex-1 touch-none overflow-clip bg-canvas outline-none ${pan.dragging ? "cursor-grabbing" : "cursor-grab"}`}
       style={{
         backgroundImage: "radial-gradient(var(--color-line) 1px, transparent 1px)",
         backgroundSize: `${dotStep(view.scale)}px ${dotStep(view.scale)}px`,
@@ -820,21 +791,17 @@ const DesignFrame = memo(function DesignFrame({
           <CommentLayer
             commenting={commenting}
             title={shown.title}
-            onPin={(x, y) =>
-              artifact &&
-              comments.onPin(
-                shown,
-                x,
-                y,
-                artifact.format === "design" && artifact.document ? designNodeAt(artifact.document, x * width, y * height)?.id : undefined,
-              )
-            }
+            onPin={(x, y, area) => {
+              const nodeId =
+                !area && artifact?.format === "design" && artifact.document ? designNodeAt(artifact.document, x * width, y * height)?.id : undefined;
+              if (artifact) comments.onPin(shown, x, y, { ...area, ...(nodeId ? { nodeId } : {}) });
+            }}
           >
             {sentPins.map((pin) => (
               <CommentPin
                 key={pin.key}
                 pin={pin}
-                number={Number(pin.key.split(":").at(-1)) + 1}
+                number={comments.sent.filter((item) => item.design.id === design.id).findIndex((item) => item.key === pin.key) + 1}
                 open={comments.open === pin.key}
                 scale={scale}
                 comments={comments}

@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { AiChat02Icon, BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AiChat02Icon, BubbleChatIcon, KanbanIcon, PanelRightCloseIcon, PanelRightOpenIcon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callTerms } from "@milagre/shared/dictation";
 import { cardsIn, type TaskCard } from "../../lib/orchestrator-board";
 import { assistantChatKey, followTask, followedTask, requestTaskOpen, sendOrchestratorTask, useOrchestratorNav } from "../../lib/orchestrator-store";
 import { preferenceStorage as localStorage } from "../../lib/preference-storage.ts";
 import { undoHistory } from "../../lib/undo-history";
+import { useDockHeight } from "../../lib/use-dock-height";
 import { useOrchestratorBoard } from "../../lib/use-orchestrator-board";
-import { useControlsClearance } from "../../lib/window-chrome";
+import { useControlsClearance, useWindowChrome } from "../../lib/window-chrome";
+import { CORNER_PITCH } from "../agents/PanelToggles";
 import { IconButton } from "../primitives/Button";
 import { chipClass } from "../primitives/Chip";
 import { EmptyState } from "../primitives/EmptyState";
@@ -21,11 +23,15 @@ import { OrchestratorSidePanel } from "./OrchestratorSidePanel";
 import { OrchestratorThread } from "./OrchestratorThread";
 import { useVoiceCall } from "./useVoiceCall";
 import { VoiceCallPill } from "./VoiceCallPill";
+import { RoutinesPage } from "../routines/RoutinesPage";
+import type { ModelOption } from "@milagre/shared/model";
 
 const SIDE_PANEL_KEY = "milagre.orchestrator.sidePanel";
 const SUGGESTIONS = ["What's running?", "Review today's PRs", "Pause everything tonight"];
 
-type View = "chat" | "board";
+type View = "chat" | "board" | "routines";
+const NO_MODELS: ModelOption[] = [];
+const openable = () => true;
 
 function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) => void) {
   const { pendingOpen, boxFocus } = useOrchestratorNav();
@@ -47,16 +53,20 @@ function useOpenRequests(cards: readonly TaskCard[], onOpenTask: (key: string) =
   return boxFocus;
 }
 
-export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | null; onOpen: (key: string) => void }) {
+export function OrchestratorPage({ pane, corner, onOpen: onOpenTask }: { pane: string | null; corner: number; onOpen: (key: string) => void }) {
   const { orchestrator, cards, env, names } = useOrchestratorBoard();
   const { settings, messages } = orchestrator;
   const boxFocus = useOpenRequests(cards, onOpenTask);
   const queue = useAnswerQueue(cardsIn(cards, "needs"));
   const [view, setView] = useState<View>("chat");
+  const [routineId, setRoutineId] = useState<string | null>(null);
   const [side, setSide] = useState(() => localStorage.getItem(SIDE_PANEL_KEY) !== "0");
   const [hiddenFor, setHiddenFor] = useState<string | null>(null);
   const [reply, setReply] = useState<OrchestratorMessage | null>(null);
   const [replyFocus, setReplyFocus] = useState(0);
+  const [atEnd, setAtEnd] = useState(true);
+  const threadPane = useRef<HTMLDivElement>(null);
+  const dockRef = useDockHeight(threadPane, messages.length > 0);
   const waitingIds = queue.shown.map((card) => card.task.id).join(",");
   const voices = useMemo(
     () => ({ ...settings.callVoices, speed: settings.callSpeed, language: settings.callLanguage }),
@@ -74,14 +84,15 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
   if (!settings.enabled)
     return (
       <div className="flex flex-1 items-center justify-center">
-        <EmptyState size="page" title="The Orchestrator is off.">
-          Turn it on in Settings › Church › Orchestrator. Your tasks stay where they were.
+        <EmptyState size="page" title="Angelo is off.">
+          Turn it on in Settings › Church › Angelo. Your tasks stay where they were.
         </EmptyState>
       </div>
     );
   if (!settings.tourDone) return <FirstRunTour memory={orchestrator.memory} settings={settings} project={names.projects[0]?.name ?? "Your Project"} />;
 
   const board = !settings.boardHidden && view === "board";
+  const routines = view === "routines";
   const toggleSide = () => {
     localStorage.setItem(SIDE_PANEL_KEY, side ? "0" : "1");
     setSide(!side);
@@ -108,19 +119,34 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
       <OrchestratorHeader
         name={settings.name}
         projects={names.projects.length}
-        view={settings.boardHidden ? null : view}
+        view={view}
+        boardShown={!settings.boardHidden}
         onView={setView}
-        side={board || pane ? null : side}
+        side={board || routines || pane ? null : side}
         onSide={toggleSide}
+        corner={pane ? corner : null}
         onAssistant={() =>
           void assistantChatKey().then(onOpenTask, (error: Error) => undoHistory.notify(`Couldn't open ${settings.name}'s Chat: ${error.message}`))
         }
       />
-      {board ? (
+      {routines ? (
+        <div data-orchestrator-routines className="flex min-h-0 flex-1 flex-col">
+          <RoutinesPage
+            scope="orchestrator"
+            models={NO_MODELS}
+            routineId={routineId}
+            canOpen={openable}
+            runChat={pane}
+            onOpenRoutine={setRoutineId}
+            onOpenChat={onOpenTask}
+            onOpenRunChat={onOpenTask}
+          />
+        </div>
+      ) : board ? (
         <OrchestratorBoard cards={cards} env={env} hiddenTask={null} onOpen={onOpenTask} />
       ) : (
         <div className="flex min-h-0 flex-1">
-          <div className="relative flex min-w-0 flex-1 flex-col">
+          <div ref={threadPane} className="relative flex min-w-0 flex-1 flex-col">
             <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex justify-center">
               <VoiceCallPill call={call} name={settings.name} color={settings.mascotColor} />
             </div>
@@ -140,9 +166,15 @@ export function OrchestratorPage({ pane, onOpen: onOpenTask }: { pane: string | 
                     setReply(message);
                     setReplyFocus((count) => count + 1);
                   }}
+                  onAtEndChange={setAtEnd}
                 />
-                <div className="shrink-0 px-8 pb-4">
-                  <div className="mx-auto w-full max-w-[680px]">{composer(false)}</div>
+                <div
+                  ref={dockRef}
+                  data-composer-dock
+                  data-at-end={atEnd || undefined}
+                  className="pointer-events-none absolute inset-x-0 bottom-0 z-20 px-8 pb-4"
+                >
+                  <div className="pointer-events-auto mx-auto w-full max-w-[680px]">{composer(false)}</div>
                 </div>
               </>
             )}
@@ -190,20 +222,26 @@ function OrchestratorHeader({
   name,
   projects,
   view,
+  boardShown,
   onView,
   side,
   onSide,
+  corner,
   onAssistant,
 }: {
   name: string;
   projects: number;
-  view: View | null;
+  view: View;
+  boardShown: boolean;
   onView: (view: View) => void;
   side: boolean | null;
   onSide: () => void;
+  corner: number | null;
   onAssistant: () => void;
 }) {
   const { bar, inset } = useControlsClearance<HTMLDivElement>(true);
+  const chrome = useWindowChrome();
+  const assistant = <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />;
   return (
     <div
       ref={bar}
@@ -215,19 +253,28 @@ function OrchestratorHeader({
         {projects} {projects === 1 ? "Project" : "Projects"}
       </span>
       <span className="flex-1" />
-      {view && (
-        <Segmented<View>
-          label="View"
-          className="no-drag z-[60]"
-          value={view}
-          options={[
-            { value: "chat", label: "Chat", icon: BubbleChatIcon },
-            { value: "board", label: "Board", icon: KanbanIcon },
-          ]}
-          onChange={onView}
-        />
+      <Segmented<View>
+        label="View"
+        className="no-drag z-[60]"
+        value={!boardShown && view === "board" ? "chat" : view}
+        options={[
+          { value: "chat", label: "Chat", icon: BubbleChatIcon },
+          ...(boardShown ? [{ value: "board" as const, label: "Board", icon: KanbanIcon }] : []),
+          { value: "routines", label: "Routines", icon: TimeScheduleIcon },
+        ]}
+        onChange={onView}
+      />
+      {corner === null ? (
+        assistant
+      ) : (
+        <div
+          data-orchestrator-corner
+          className="no-drag fixed top-[var(--window-chrome-top)] z-[60]"
+          style={{ right: 12 + chrome.rightInset + corner * CORNER_PITCH }}
+        >
+          {assistant}
+        </div>
       )}
-      <IconButton size={32} label={`Open ${name}'s Chat`} icon={AiChat02Icon} side="bottom" className="no-drag z-[60]" onClick={onAssistant} />
       {side !== null && (
         <IconButton
           size={32}

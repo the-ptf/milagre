@@ -19,6 +19,7 @@ import { useSendStayShortcut } from "./send-stay-shortcut";
 import { AgentControls } from "./agent-controls";
 import { ContextRing } from "./context-ring";
 import { PiStats } from "./pi-stats";
+import { ProviderSetupNotice } from "./provider-setup-notice";
 import { Icon } from "./icons";
 import { DISABLED_OPACITY, IconButton, PageScroll, PullDown, useStyles } from "./ui";
 import { useTheme } from "./theme";
@@ -561,17 +562,20 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
         <UndoPanel readOnly={!!chat.readOnlyReason} review={props.undo} intent={props.undoIntent} onOpenFile={props.onOpenUndoFile} />
       ) : (
         (asking || inComposer) && (
-          <SettleDrag actions={props.settle}>
-            <ComposerTray start={props.start} target={props.trayTarget}>
-              {props.tray}
-              <OfflineTray target={props.trayTarget} chip={!props.start} />
-              {inComposer ? (
-                <QuestionInComposer {...props} question={inComposer} />
-              ) : (
-                <DraftComposer {...props.composer} chatId={chatId} start={props.start} controls={<ComposerControls {...props.controls} />} />
-              )}
-            </ComposerTray>
-          </SettleDrag>
+          <>
+            {asking && !chat?.readOnlyReason && <ProviderSetupNotice provider={props.controls.model.provider} />}
+            <SettleDrag actions={props.settle}>
+              <ComposerTray start={props.start} target={props.trayTarget}>
+                {props.tray}
+                <OfflineTray target={props.trayTarget} chip={!props.start} />
+                {inComposer ? (
+                  <QuestionInComposer {...props} question={inComposer} />
+                ) : (
+                  <DraftComposer {...props.composer} chatId={chatId} start={props.start} controls={<ComposerControls {...props.controls} />} />
+                )}
+              </ComposerTray>
+            </SettleDrag>
+          </>
         )
       )}
       {asking && props.controls.model.provider === "pi" && <PiStats usage={props.controls.contextUsage} local={Boolean(props.controls.model.local)} />}

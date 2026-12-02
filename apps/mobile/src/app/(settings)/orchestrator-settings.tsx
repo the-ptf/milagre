@@ -5,7 +5,7 @@ import { OrchestratorSettingsPage } from "../../orchestrator-settings-section";
 export default function OrchestratorSettingsScreen() {
   return (
     <>
-      <Stack.Screen options={{ title: "Orchestrator" }} />
+      <Stack.Screen options={{ title: "Angelo" }} />
       <SettingsScroll automaticallyAdjustKeyboardInsets>
         <OrchestratorSettingsPage />
       </SettingsScroll>

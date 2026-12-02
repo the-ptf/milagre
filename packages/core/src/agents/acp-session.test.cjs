@@ -96,7 +96,7 @@ test("introduces Milagre and its instructions on the first prompt of each proces
   await ended(events, 2);
   const init = (await sent(session, "initialize"))[0];
   assert.deepEqual(init.clientInfo, { name: "milagre", title: "Milagre", version: "test" });
-  assert.deepEqual(init.clientCapabilities, { fs: { readTextFile: false, writeTextFile: false }, terminal: false });
+  assert.deepEqual(init.clientCapabilities, { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } });
   const prompts = await sent(session, "session/prompt");
   assert.deepEqual(prompts[0].prompt, [
     {
@@ -106,6 +106,80 @@ test("introduces Milagre and its instructions on the first prompt of each proces
     { type: "text", text: "Hi" },
   ]);
   assert.deepEqual(prompts[1].prompt, [{ type: "text", text: "Again" }]);
+});
+
+test("an agent's own compaction shows its progress and the tokens around it", async (t) => {
+  const { session, events } = antigravity(t, { scenario: "compaction" });
+  const { turnId } = await session.startTurn(TURN);
+  await ended(events);
+  assert.deepEqual(events.slice(2), [
+    { type: "context-usage", used: 182_400, size: 200_000 },
+    { type: "context-compacting" },
+    { type: "context-usage", used: 31_200, size: 200_000 },
+    { type: "context-compacted", trigger: "auto", before: 182_400, after: 31_200 },
+    { type: "text-delta", messageId: turnId, text: "Done" },
+    { type: "turn-completed" },
+  ]);
+});
+
+test("an agent that offers /compact gets Milagre's Compact, run as the leading prompt", async (t) => {
+  const { session, events } = antigravity(t, { scenario: "native-compact" });
+  await session.startTurn({ ...TURN, prompt: "/compact" });
+  await ended(events);
+  assert.deepEqual(of(events, "native-commands"), [{ type: "native-commands", compact: true }]);
+  await session.startTurn(TURN);
+  await ended(events, 2);
+  const prompts = await sent(session, "session/prompt");
+  assert.deepEqual(prompts[0].prompt, [{ type: "text", text: "/compact" }]);
+  assert.match(prompts[1].prompt[0].text, /^<milagre_instructions>/, "the instructions go with the next prompt");
+  assert.equal(of(events, "context-compacted").length, 1);
+  events.length = 0;
+  await session.startTurn({ ...TURN, prompt: "/compact" });
+  await ended(events);
+  assert.deepEqual(events.slice(-3), [
+    { type: "context-usage", used: 12_000, size: 200_000 },
+    { type: "context-compacted", trigger: "manual", before: 150_000, after: 12_000 },
+    { type: "turn-completed" },
+  ]);
+  assert.deepEqual((await sent(session, "session/prompt"))[2].prompt, [{ type: "text", text: "/compact" }]);
+
+  const reported = antigravity(t, { scenario: "native-compact-reported" });
+  await reported.session.startTurn(TURN);
+  await ended(reported.events);
+  await reported.session.startTurn({ ...TURN, prompt: "/compact" });
+  await ended(reported.events, 2);
+  assert.deepEqual(reported.events.slice(-4), [
+    { type: "context-compacting" },
+    { type: "context-usage", used: 12_000, size: 200_000 },
+    { type: "context-compacted", trigger: "manual", before: 150_000, after: 12_000 },
+    { type: "turn-completed" },
+  ]);
+});
+
+test("an agent without /compact offers none", () => {
+  const { mapAcpUpdate } = require("./acp-events.cjs");
+  const state = {};
+  const commands = (...names) => mapAcpUpdate({ sessionUpdate: "available_commands_update", availableCommands: names.map((name) => ({ name })) }, state);
+  assert.deepEqual(commands("model"), [{ type: "native-commands", compact: false }]);
+  assert.deepEqual(commands("model", "help"), []);
+  assert.deepEqual(commands("/compact"), [{ type: "native-commands", compact: true }]);
+  assert.deepEqual(commands(), [{ type: "native-commands", compact: false }]);
+});
+
+test("ACP compaction updates: replays are ignored, a failed one frees nothing, and one without usage has no tokens", () => {
+  const { mapAcpUpdate } = require("./acp-events.cjs");
+  const state = {};
+  const compaction = (compactionId, status) => mapAcpUpdate({ sessionUpdate: "compaction_update", compactionId, status }, state);
+  assert.deepEqual(compaction("a", "in_progress"), [{ type: "context-compacting" }]);
+  assert.deepEqual(compaction("a", "in_progress"), []);
+  assert.deepEqual(compaction("a", "completed"), [{ type: "context-compacted", trigger: "auto" }]);
+  assert.deepEqual(compaction("a", "completed"), []);
+  assert.deepEqual(compaction("a", "in_progress"), [], "a late start can't reopen it");
+  mapAcpUpdate({ sessionUpdate: "usage_update", used: 90_000, size: 100_000 }, state);
+  assert.deepEqual(compaction("b", "in_progress"), [{ type: "context-compacting" }]);
+  assert.deepEqual(compaction("b", "failed"), []);
+  assert.deepEqual(compaction("c", "completed"), [{ type: "context-compacted", trigger: "auto", before: 90_000 }]);
+  assert.deepEqual(mapAcpUpdate({ sessionUpdate: "compaction_update", status: "completed" }, state), []);
 });
 
 test("sends images as image blocks and interleaves [Image #N] tokens in reading order", async (t) => {
@@ -263,7 +337,7 @@ test("Full answers permission requests without a card", async (t) => {
 });
 
 test("guarded turn denies push", async (t) => {
-  const reason = "Babysit level Fix, don't push doesn't allow pushing to GitHub. Change it in Settings › Experimental › Babysit PRs.";
+  const reason = "Babysit level Fix, don't push doesn't allow pushing to GitHub. Change it in Settings › Worktrees › Babysit PRs.";
   // In Ask the rest still waits for the user.
   const ask = antigravity(t, { scenario: "guarded" });
   await ask.session.startTurn({ ...TURN, permissionMode: "ask", guard: { level: 2, resolveThreads: false } });

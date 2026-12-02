@@ -158,3 +158,57 @@ test("a reply sends the quoted message's id and shows the quote on the sent mess
     ["orchestrator:send", ["make it 90 seconds", { permissionMode: "auto", replyTo: "m7" }]],
   );
 });
+
+test("a direct run returns its Chat without inventing an optimistic task", async () => {
+  const direct = { kind: "direct", projectPath: "/app", sessionId: 7, provider: "codex", model: "chosen", fastMode: false, ultracode: false };
+  const mac = host(snapshot({ enabled: true }));
+  const store = createOrchestratorStore(
+    {
+      ...mac.client,
+      call: async <T>(method: string, args: unknown[]): Promise<T> => (method === "orchestrator:send" ? (direct as T) : mac.client.call<T>(method, args)),
+    },
+    appState,
+  );
+  await store.refresh();
+  assert.deepEqual(await store.send("run on Codex: Review"), direct);
+  assert.deepEqual(store.get().snapshot?.tasks, []);
+  await store.refresh();
+  assert.equal(
+    store.get().snapshot?.messages.some((message) => message.pending),
+    false,
+  );
+});
+
+test("analysis selection reaches the computer with a phone's request and permission mode", async () => {
+  const mac = host(snapshot({ enabled: true }));
+  const store = createOrchestratorStore(mac.client, appState);
+  await store.refresh();
+  const analysis = { provider: "codex" as const, model: "gpt-6.2-astra" };
+  await store.send("review authentication", { analysis, permissionMode: "ask" });
+  assert.deepEqual(
+    mac.calls.find(([method]) => method === "orchestrator:send"),
+    ["orchestrator:send", ["review authentication", { analysis, permissionMode: "ask" }]],
+  );
+});
+
+test("a read that changed nothing leaves the shown thread as it was, and a changed one keeps its untouched messages", async () => {
+  const message = (id: string, text: string) =>
+    ({ id, role: "bot", kind: "text", text, at: 1, taskId: null, images: 0, pending: false, brief: null, replyTo: null }) as const;
+  const mac = host({ ...snapshot({ enabled: true }), messages: [message("a", "Hi"), message("b", "There")] });
+  const store = createOrchestratorStore(mac.client, appState);
+  let notified = 0;
+  store.subscribe(() => notified++);
+  await store.refresh();
+  const first = store.get();
+  mac.set({ ...snapshot({ enabled: true }), messages: [message("a", "Hi"), message("b", "There")] });
+  await store.refresh();
+  assert.equal(store.get(), first);
+  assert.equal(notified, 1);
+  mac.set({ ...snapshot({ enabled: true }), messages: [message("a", "Hi"), message("b", "There, again")] });
+  await store.refresh();
+  const messages = store.get().snapshot?.messages ?? [];
+  assert.equal(messages[0], first.snapshot?.messages[0]);
+  assert.notEqual(messages[1], first.snapshot?.messages[1]);
+  assert.equal(store.get().snapshot?.settings, first.snapshot?.settings);
+  assert.equal(notified, 2);
+});

@@ -1,7 +1,7 @@
-import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
-import Animated, { Extrapolation, ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import Animated, { Extrapolation, ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import * as Haptics from "expo-haptics";
 import { ArrowTurnBackwardIcon, Cancel01Icon } from "@hugeicons/core-free-icons";
@@ -49,7 +49,6 @@ const haptic = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
  * thread still scrolls.
  */
 export function ReplySwipe({ onReply, children }: { onReply: () => void; children: ReactNode }) {
-  const { colors } = useTheme();
   const reduced = useReducedMotion();
   const motion = useMotionScale();
   const scale = reduced ? 0 : motion;
@@ -61,8 +60,17 @@ export function ReplySwipe({ onReply, children }: { onReply: () => void; childre
     latest.current = onReply;
   });
   const reply = useCallback(() => latest.current(), []);
+  const [touched, setTouched] = useState(false);
+  const seen = useSharedValue(false);
+  const touch = useCallback(() => setTouched(true), []);
   const pan = usePanGesture({
     maxPointers: 1,
+    onBegin: () => {
+      "worklet";
+      if (seen.get()) return;
+      seen.set(true);
+      scheduleOnRN(touch);
+    },
     activeOffsetX: [-10000, 18],
     failOffsetX: [-12, 10000],
     failOffsetY: [-12, 12],
@@ -88,25 +96,33 @@ export function ReplySwipe({ onReply, children }: { onReply: () => void; childre
     },
   });
   const moved = useAnimatedStyle(() => ({ transform: [{ translateX: shift.get() }] }));
+  return (
+    <GestureDetector gesture={pan}>
+      <View collapsable={false}>
+        {touched ? <ReplyMark shift={shift} armed={armed} /> : null}
+        <Animated.View style={moved}>{children}</Animated.View>
+      </View>
+    </GestureDetector>
+  );
+}
+
+/** The arrow at a swiped message's left edge. It mounts on the first touch, so a long thread doesn't draw one per message. */
+function ReplyMark({ shift, armed }: { shift: SharedValue<number>; armed: SharedValue<number> }) {
+  const { colors } = useTheme();
   const mark = useAnimatedStyle(() => ({
     opacity: interpolate(shift.get(), [8, ARM * 0.6], [0, 1], Extrapolation.CLAMP),
     transform: [{ scale: interpolate(shift.get(), [0, ARM], [0.5, 1], Extrapolation.CLAMP) + armed.get() * 0.12 }],
   }));
   const filled = useAnimatedStyle(() => ({ opacity: armed.get() }));
   return (
-    <GestureDetector gesture={pan}>
-      <View collapsable={false}>
-        <View pointerEvents="none" style={styles.edge}>
-          <Animated.View style={[styles.mark, { backgroundColor: colors.field }, mark]}>
-            <Icon icon={ArrowTurnBackwardIcon} tone="ink2" size={16} />
-            <Animated.View style={[StyleSheet.absoluteFill, styles.mark, { backgroundColor: colors.accent }, filled]}>
-              <Icon icon={ArrowTurnBackwardIcon} color={colors.onAccent} size={16} />
-            </Animated.View>
-          </Animated.View>
-        </View>
-        <Animated.View style={moved}>{children}</Animated.View>
-      </View>
-    </GestureDetector>
+    <View pointerEvents="none" style={styles.edge}>
+      <Animated.View style={[styles.mark, { backgroundColor: colors.field }, mark]}>
+        <Icon icon={ArrowTurnBackwardIcon} tone="ink2" size={16} />
+        <Animated.View style={[StyleSheet.absoluteFill, styles.mark, { backgroundColor: colors.accent }, filled]}>
+          <Icon icon={ArrowTurnBackwardIcon} color={colors.onAccent} size={16} />
+        </Animated.View>
+      </Animated.View>
+    </View>
   );
 }
 

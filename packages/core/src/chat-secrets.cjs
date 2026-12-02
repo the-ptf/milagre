@@ -22,6 +22,7 @@ function createChatSecrets({ directory, send, active, saveAs = null, onValue = n
   const saving = new Map();
   const timers = new Map();
   let closed = false;
+  const offering = new Set();
   preparePrivateDirectory(directory);
   if (process.platform === "darwin") execFile("tmutil", ["addexclusion", directory], () => {});
 
@@ -87,10 +88,21 @@ function createChatSecrets({ directory, send, active, saveAs = null, onValue = n
 
   async function request(chatId, { title, description, name }) {
     if (closed || !active(chatId)) throw new Error("A secret can only be requested by a running Chat.");
-    if ([...pending.values()].some((entry) => entry.chatId === chatId)) throw new Error("This Chat already has a pending secret request.");
+    if (offering.has(chatId) || [...pending.values()].some((entry) => entry.chatId === chatId))
+      throw new Error("This Chat already has a pending secret request.");
     const problem = name === undefined ? null : secretNameProblem(name);
     if (problem) throw new Error(`name: ${problem}`);
-    const offer = name && saveAs ? await saveAs.offer(chatId, name) : null;
+    let offer = null;
+    if (name && saveAs) {
+      offering.add(chatId);
+      try {
+        offer = await saveAs.offer(chatId, name);
+      } finally {
+        offering.delete(chatId);
+      }
+      if (closed) throw new Error("A secret can only be requested by a running Chat.");
+      if ([...pending.values()].some((entry) => entry.chatId === chatId)) throw new Error("This Chat already has a pending secret request.");
+    }
     const requestId = PREFIX + randomUUID();
     const expiresAt = now() + REQUEST_TTL;
     const { changedOn: _changedOn, ...shown } = offer ?? {};

@@ -87,6 +87,30 @@
   ],
   "cases": [
     {
+      "id": "earlier-repeat",
+      "message": "what was missing for passkeys on milagre again?",
+      "conversation": ["developer: what's on my calendar tomorrow?", "you: Two meetings: design review at 10 and a 1:1 at 3."],
+      "earlier": [
+        "2026-11-28 developer: whats missing for us to configure passkey on milagre?",
+        "2026-11-28 you: The relay still needs the WebAuthn origin for its own domain and the phone has no passkey sign-in screen yet; everything else is in place."
+      ],
+      "expect": {
+        "intent": "chat"
+      }
+    },
+    {
+      "id": "earlier-repeat-pt",
+      "message": "o que faltava mesmo pra configurar passkey no milagre?",
+      "conversation": ["developer: tem algo novo da Ana no Slack?", "you: Nada novo da Ana hoje."],
+      "earlier": [
+        "2026-11-28 developer: o que falta pra gente configurar passkey no milagre?",
+        "2026-11-28 you: Falta o relay aceitar a origem WebAuthn do próprio domínio e o celular ainda não tem a tela de entrar com passkey; o resto está pronto."
+      ],
+      "expect": {
+        "intent": "chat"
+      }
+    },
+    {
       "id": "needs-en",
       "message": "What needs my attention today",
       "expect": {
@@ -375,6 +399,145 @@
       "message": "what's on my calendar tomorrow?",
       "expect": {
         "intent": "assist"
+      }
+    },
+    {
+      "id": "run-beta",
+      "message": "build a beta of happiergym",
+      "expect": {
+        "intent": "run",
+        "project": "/code/happiergym"
+      }
+    },
+    {
+      "id": "run-tests",
+      "message": "run the tests in milagre-ade",
+      "expect": {
+        "intent": "run",
+        "project": "/code/milagre-ade"
+      }
+    },
+    {
+      "id": "run-analyze-pt",
+      "message": "roda o lint e o typecheck no milagre",
+      "expect": {
+        "intent": "run",
+        "project": "/code/milagre-ade"
+      }
+    },
+    {
+      "id": "run-and-fix",
+      "message": "run the happiergym tests and fix whatever fails",
+      "expect": {
+        "intent": "task",
+        "project": "/code/happiergym"
+      }
+    },
+    {
+      "id": "narrow-project",
+      "message": "In the PRs I have right now, which ones can we merge? I'm speaking about milagre.",
+      "expect": {
+        "intent": "chat",
+        "absentTasks": ["6f1c2a9e-1b7d-4a8e-9c1f-2d3e4f5a6b7c", "c47e9b31-2d8f-4f6a-b1e3-9a8b7c6d5e4f", "e9b2d4f6-8a1c-4e3b-9d5f-1a2b3c4d5e6f"],
+        "absent": ["Dark mode", "Pix QR", "Rest timer"]
+      }
+    },
+    {
+      "id": "narrow-project-pt",
+      "message": "o que precisa de mim no rd-bankline?",
+      "expect": {
+        "intent": "chat",
+        "mentions": ["Dark mode"],
+        "absentTasks": ["a83d1f02-5c4e-47b9-8e21-7f6a5b4c3d2e"],
+        "absent": ["Notifications"]
+      }
+    },
+    {
+      "id": "cancelled-widen",
+      "message": "be more generic, not only for milagre, but you should be able to do basically what every other chat can do",
+      "conversation": [
+        "developer: can you create a beta of milagre?",
+        "you: I can't build a beta from here, since that's release work and not a question I can look up. Ask me for it as a task for milagre-ade.",
+        "developer: you should've be able to, so create a task for you giving you this power",
+        "you: On it. I'll add the ability to create a beta build of milagre-ade directly from tasks, so you can ask me to build one without routing it elsewhere.",
+        "(the developer cancelled the task \"Let Orchestrator create milagre beta builds\" before it started)"
+      ],
+      "cancelled": [
+        "Let Orchestrator create milagre beta builds | asked: you should've be able to, so create a task for you giving you this power | briefed: Add a task workflow so the Orchestrator can create beta builds of milagre-ade when asked, instead of routing that work elsewhere."
+      ],
+      "expect": {
+        "intent": "task",
+        "project": "/code/milagre-ade",
+        "briefMentions": [["any project", "every project", "all projects", "any chat", "every other chat", "other chats", "generic", "any task", "anything"]]
+      }
+    },
+    {
+      "id": "cancelled-narrow",
+      "message": "only for the apple watch though",
+      "conversation": [
+        "developer: add a share card for the workout summary on happiergym",
+        "you: On it. That's the workout summary in happiergym, so the build role takes it.",
+        "(the developer cancelled the task \"Workout summary share card\" before it started)"
+      ],
+      "cancelled": [
+        "Workout summary share card | asked: add a share card for the workout summary on happiergym | briefed: Add a share card to the workout summary screen in happiergym that exports the session as an image."
+      ],
+      "expect": {
+        "intent": "task",
+        "project": "/code/happiergym",
+        "briefMentions": [["watch"]]
+      }
+    },
+    {
+      "id": "cancelled-narrow-pt",
+      "message": "faz só pro iphone, sem o relógio",
+      "conversation": [
+        "developer: add a share card for the workout summary on happiergym",
+        "you: On it. That's the workout summary in happiergym, so the build role takes it.",
+        "(the developer cancelled the task \"Workout summary share card\" before it started)"
+      ],
+      "cancelled": [
+        "Workout summary share card | asked: add a share card for the workout summary on happiergym | briefed: Add a share card to the workout summary screen in happiergym that exports the session as an image."
+      ],
+      "expect": {
+        "intent": "task",
+        "project": "/code/happiergym",
+        "briefMentions": [["iphone"]]
+      }
+    },
+    {
+      "id": "cancelled-let-go",
+      "message": "never mind, leave it",
+      "conversation": [
+        "developer: add a share card for the workout summary on happiergym",
+        "you: On it. That's the workout summary in happiergym, so the build role takes it.",
+        "(the developer cancelled the task \"Workout summary share card\" before it started)"
+      ],
+      "cancelled": [
+        "Workout summary share card | asked: add a share card for the workout summary on happiergym | briefed: Add a share card to the workout summary screen in happiergym that exports the session as an image."
+      ],
+      "expect": {
+        "intent": "chat"
+      }
+    },
+    {
+      "id": "create-the-task",
+      "message": "create the task",
+      "conversation": [
+        "developer: can you create a beta of milagre?",
+        "you: I can't build a beta from here, since that's release work and not a question I can look up. Ask me for it as a task for milagre-ade.",
+        "developer: you should've be able to, so create a task for you giving you this power",
+        "you: On it. I'll add the ability to create a beta build of milagre-ade directly from tasks, so you can ask me to build one without routing it elsewhere.",
+        "(the developer cancelled the task \"Let Orchestrator create milagre beta builds\" before it started)",
+        "developer: be more generic, not only for milagre, but you should be able to do basically what every other chat can do",
+        "you: Got it, I'll expand my task capabilities to handle what other chats do: running analyzers, tools and commands directly for any Project."
+      ],
+      "cancelled": [
+        "Let Orchestrator create milagre beta builds | asked: you should've be able to, so create a task for you giving you this power | briefed: Add a task workflow so the Orchestrator can create beta builds of milagre-ade when asked, instead of routing that work elsewhere."
+      ],
+      "expect": {
+        "intent": "task",
+        "project": "/code/milagre-ade"
       }
     }
   ],

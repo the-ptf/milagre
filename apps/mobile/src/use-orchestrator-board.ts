@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { chatPullRequests, ownsWorktree } from "@milagre/shared/chats";
 import { pullRequestState, type OrchestratorTask } from "@milagre/shared/orchestrator";
-import { boardPullRequestMark } from "@milagre/shared/pr-blockers";
+import { boardMergeTarget, boardPullRequestMark, type BoardMergeTarget } from "@milagre/shared/pr-blockers";
 import { allComputers, useComputerViews } from "./all-computers";
 import { retentionOf, useDoneRetention } from "./done-retention";
 import { taskHost } from "./orchestrator-actions";
 import type { ProjectCopy } from "./all-computers-store";
 import { boardItem, boardCounts, type BoardItem, type TaskChat } from "./orchestrator-board";
+import { keepEqualEntries } from "./keep-equal";
 import { useListSnapshot, useSession } from "./session";
 import { useComputerChatPullRequests, type ComputerPullRequestTargets } from "./use-chat-pull-requests";
 
@@ -38,6 +39,8 @@ function useNow(every: number) {
 
 /** The Orchestrator's tasks joined to their Chats, runs and PRs, as board cards. `homeHostId` is the computer the
  * Orchestrator runs on, which may not be the open Chat's. */
+const mergeTargetOn = (hostId: string | null | undefined, target: BoardMergeTarget | null) => (hostId && target ? { ...target, hostId } : null);
+
 export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHostId: string | null) {
   const session = useSession();
   const snapshot = useListSnapshot();
@@ -89,7 +92,7 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
   const status = useComputerChatPullRequests(targets);
   const hosts = [...new Set(joined.flatMap((entry) => (entry.chat?.chat.done_at && entry.at ? [entry.at] : [])))].sort();
   const doneHours = useDoneRetention(hosts, (at) => (at === sessionHost ? session.client : allComputers.clientFor(at)), hosts.length > 0);
-  const items = useMemo<BoardItem[]>(
+  const fresh = useMemo<BoardItem[]>(
     () =>
       joined.map((entry) => {
         const found = entry.prPath && entry.at ? status[entry.at]?.[entry.prPath] : undefined;
@@ -97,15 +100,22 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
         return boardItem(
           entry.task,
           entry.chat,
-          pullRequestState(prs.map((pr) => pr.state)),
+          pullRequestState(
+            prs.map((pr) => pr.state),
+            entry.prRefs.length,
+          ),
           now,
           entry.at ? retentionOf(doneHours, entry.at) : undefined,
           boardPullRequestMark(prs),
           !entry.prRefs.length || Boolean(found),
+          mergeTargetOn(entry.at, boardMergeTarget(prs, entry.prPath ?? undefined)),
         );
       }),
     [joined, status, now, doneHours],
   );
+  const [kept, setKept] = useState({ from: fresh, items: fresh });
+  if (kept.from !== fresh) setKept({ from: fresh, items: keepEqualEntries(kept.items, fresh, (item) => item.task.id) });
+  const items = kept.from === fresh ? kept.items : fresh;
   const counts = useMemo(() => boardCounts(items), [items]);
   return { items, counts };
 }

@@ -62,6 +62,31 @@ function resumeThread(id, params) {
   return send({ id, result: { thread: { id: params.threadId }, model: params.model } });
 }
 
+// As Codex 0.172 compacts: its own turn holding a contextCompaction item, with the compacted size as token usage.
+function compactThread(id, threadId) {
+  const turnId = "turn-compact";
+  const item = { type: "contextCompaction", id: "compact-item-1" };
+  send({ id, result: {} });
+  notify("turn/started", { threadId, turn: { id: turnId, status: "inProgress" } });
+  notify("item/started", { threadId, turnId, item });
+  if (scenario === "compact-fail") return completeTurn(threadId, turnId, "failed", { message: "Error running remote compact task: stream disconnected" });
+  notify("thread/tokenUsage/updated", { threadId, turnId, tokenUsage: { total: {}, last: { totalTokens: 36_110 }, modelContextWindow: 258_400 } });
+  notify("item/completed", { threadId, turnId, item });
+  return completeTurn(threadId, turnId, "completed");
+}
+
+const THREAD_REQUESTS = {
+  "thread/fork": (id, params) => startThread(id, "thread/fork", params),
+  "thread/start": (id, params) => startThread(id, "thread/start", params),
+  "thread/resume": resumeThread,
+  "thread/revert": (id, params) =>
+    params.beforeTurnId === "missing"
+      ? send({ id, error: { code: -32600, message: "turn missing not found" } })
+      : send({ id, result: { thread: { id: params.threadId, turns: [] } } }),
+  "thread/unarchive": (id) => send({ id, error: { code: -32600, message: "thread is not archived" } }),
+  "thread/compact/start": (id, params) => compactThread(id, params.threadId),
+};
+
 createInterface({ input: process.stdin }).on("line", (line) => {
   const message = JSON.parse(line);
   received.push(message);
@@ -82,6 +107,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     }
     return;
   }
+  if (Object.hasOwn(THREAD_REQUESTS, method)) return THREAD_REQUESTS[method](id, params);
   switch (method) {
     case "initialize":
       if (scenario === "hang-init") return undefined;
@@ -142,16 +168,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       });
     case "fake/received":
       return send({ id, result: { received, threadStarts } });
-    case "thread/fork":
-    case "thread/start":
-      return startThread(id, method, params);
-    case "thread/resume":
-      return resumeThread(id, params);
-    case "thread/revert":
-      if (params.beforeTurnId === "missing") return send({ id, error: { code: -32600, message: "turn missing not found" } });
-      return send({ id, result: { thread: { id: params.threadId, turns: [] } } });
-    case "thread/unarchive":
-      return send({ id, error: { code: -32600, message: "thread is not archived" } });
     case "turn/start": {
       const { threadId } = params;
       const turnId = `turn-${received.filter((item) => item.method === "turn/start").length}`;

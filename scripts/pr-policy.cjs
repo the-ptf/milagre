@@ -42,9 +42,9 @@ function checkImages(changes) {
     ok: false,
     message:
       `This PR commits images outside the asset folders:\n${stray.map((path) => `  - ${path}`).join("\n")}\n` +
-      "Screenshots never go in a PR's own commits (AGENTS.md, Pull requests). Remove them and push them to the orphan " +
-      "`screenshots` branch instead (git fetch origin screenshots; add them under <feature>/ in a temporary worktree; commit and push), " +
-      "then link each in the PR body as https://raw.githubusercontent.com/the-ptf/milagre-ade/<sha>/<feature>/<name>.png. " +
+      "Screenshots never go in a PR's own commits (AGENTS.md, Pull requests). Remove them and upload them " +
+      "with `scripts/pr-screenshot.sh <pr-number> <image...>` instead, then paste the <img> tags it prints into the PR body " +
+      "(.claude/rules/pr-screenshots.md). " +
       `A new app asset belongs in one of: ${IMAGE_FOLDERS.join(", ")}.`,
   };
 }

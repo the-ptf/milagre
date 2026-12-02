@@ -4,9 +4,11 @@ import {
   cheerLabel,
   leadStatus,
   newlyDone,
-  orchestratorStats,
+  sectionOpen,
+  parseSections,
   pendingMessage,
   startCountdown,
+  startLabel,
   stepStatus,
   threadRows,
   threadTimeLabel,
@@ -34,6 +36,10 @@ test("a waiting task counts down in whole seconds and never shows zero", () => {
   assert.equal(startCountdown({ state: "waiting", startAt: NOW + 9_200 }, NOW), 10);
   assert.equal(startCountdown({ state: "waiting", startAt: NOW - 500 }, NOW), 1);
   assert.equal(startCountdown({ state: "started", startAt: NOW + 9_000 }, NOW), null);
+  assert.equal(startLabel({ state: "waiting", startAt: NOW + 2_100 }, NOW), "Starting in 3 s");
+  assert.equal(startLabel({ state: "waiting", startAt: NOW + 2_100 }, NOW, "Starts in"), "Starts in 3 s");
+  assert.equal(startLabel({ state: "waiting", startAt: null }, NOW), "Waiting for you");
+  assert.equal(startLabel({ state: "started", startAt: null }, NOW), null);
 });
 
 test("the working line follows the newest message still being read", () => {
@@ -41,24 +47,18 @@ test("the working line follows the newest message still being read", () => {
   assert.equal(pendingMessage([message("a", 1)]), null);
 });
 
-test("stats count today's starts and finishes over 7 days and split the week across computers", () => {
-  const stats = orchestratorStats(
-    [
-      { createdAt: NOW - MIN, doneAt: null, column: "running", computer: null },
-      { createdAt: NOW - 2 * MIN, doneAt: NOW - MIN, column: "done", computer: "Santo" },
-      { createdAt: NOW - DAY, doneAt: null, column: "review", computer: "Santo" },
-      { createdAt: NOW - 9 * DAY, doneAt: null, column: "needs", computer: "mbp" },
-    ],
-    NOW,
-  );
-  assert.deepEqual(stats.started, { today: 2, series: [0, 0, 0, 0, 0, 1, 2] });
-  assert.deepEqual(stats.done, { today: 1, series: [0, 0, 0, 0, 0, 0, 1] });
-  assert.equal(stats.review, 1);
-  assert.equal(stats.needs, 1);
-  assert.deepEqual(stats.computers, [
-    { name: "Santo", count: 2, share: 67 },
-    { name: null, count: 1, share: 33 },
-  ]);
+test("every task section starts open except Done, then follows the device's saved choice", () => {
+  assert.equal(sectionOpen({}, "running"), true);
+  assert.equal(sectionOpen({}, "done"), false);
+  assert.equal(sectionOpen({ done: true, running: false }, "done"), true);
+  assert.equal(sectionOpen({ done: true, running: false }, "running"), false);
+});
+
+test("saved sections keep only true or false and survive damaged storage", () => {
+  assert.deepEqual(parseSections('{"done":true,"review":"yes","needs":false}'), { done: true, needs: false });
+  assert.deepEqual(parseSections("not json"), {});
+  assert.deepEqual(parseSections("[1]"), {});
+  assert.deepEqual(parseSections(null), {});
 });
 
 test("only a move into Done seen on settled data cheers, so opening the page never replays old ones", () => {
@@ -147,4 +147,27 @@ test("the working line says what the Orchestrator is doing, from the router's li
   assert.equal(stepStatus({ kind: "thinking", title: "Thinking" }), "Thinking…");
   assert.equal(stepStatus({ kind: "other", title: "Updated the to-do list" }), "Working on it…");
   assert.ok(stepStatus({ kind: "search", title: `Searched the web for ${"x".repeat(200)}` }).length <= 80);
+});
+
+test("a task started on a call gets its own row, so it shows while the call's row is hidden", () => {
+  const at = NOW - 60_000;
+  const messages = [
+    { id: "u1", role: "user", kind: "text", text: "how is the build?", at, call: "c1" },
+    { id: "b1", role: "bot", kind: "text", text: "Green.", at: at + 1 },
+    { id: "u2", role: "user", kind: "text", text: "fix the login bug", at: at + 2, call: "c1", taskId: "a" },
+    { id: "b2", role: "bot", kind: "brief", text: "On it.", at: at + 3, taskId: "a", brief: { summary: "Login" } },
+    { id: "u3", role: "user", kind: "text", text: "thanks", at: at + 4, call: "c1" },
+    { id: "b3", role: "bot", kind: "text", text: "Sure.", at: at + 5 },
+    { id: "f1", role: "event", kind: "failed", text: "Failed", at: at + 6, taskId: "b" },
+    { id: "u4", role: "user", kind: "text", text: "typed", at: at + 7 },
+  ];
+  const rows = threadRows(messages, NOW).filter((row) => row.type !== "time");
+  assert.deepEqual(
+    rows.map((row) => row.key),
+    ["call-u1", "b2", "f1", "u4"],
+  );
+  assert.deepEqual(
+    rows[0].messages.map((message) => message.id),
+    ["u1", "b1", "u2", "b2", "u3", "b3", "f1"],
+  );
 });

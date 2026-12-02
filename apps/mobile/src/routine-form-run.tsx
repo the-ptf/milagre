@@ -1,5 +1,6 @@
 import { Text } from "react-native";
 import {
+  AiChat02Icon,
   BubbleChatIcon,
   Calendar01Icon,
   Flag02Icon,
@@ -20,10 +21,16 @@ import { Field, PullDown, SectionLabel } from "./ui";
 import { Card, DAY_MS, DEFAULT, FormRow, Problem, dateText, inlineField, shows, type FormContext, type Targets } from "./routine-form-parts";
 
 const ENDS_IN = [1, 3, 7, 14, 30];
-const RUN_IN: { id: RoutineFormState["runIn"]; title: string }[] = [
+const ORCHESTRATOR_RUN = { id: "orchestrator" as const, title: "Angelo task", subtitle: "It picks the Project, role and model" };
+const RUN_IN: { id: RoutineFormState["runIn"]; title: string; subtitle?: string }[] = [
   { id: "worktree", title: "New Worktree" },
   { id: "project", title: "Project folder" },
   { id: "chat", title: "An existing Chat" },
+  ORCHESTRATOR_RUN,
+];
+const COMMENT_RUN_IN: { id: RoutineFormState["runIn"]; title: string; subtitle?: string }[] = [
+  { id: "worktree", title: "The issue's Chat", subtitle: "Comments go into the Chat linked to the issue" },
+  ORCHESTRATOR_RUN,
 ];
 
 function chatProject(chatId: string, projects: Targets["projects"]) {
@@ -37,9 +44,12 @@ function whereRows({ form, targets, editing, flow, change, changeRunIn }: FormCo
   const project = projects.find((item) => item.path === (form.runIn === "chat" && form.chatId ? chatProject(form.chatId, projects) : form.projectPath));
   const chat = projects.flatMap((item) => item.chats).find((item) => item.chatId === form.chatId);
   const heartbeat = form.runIn === "chat";
+  const orchestrated = form.runIn === "orchestrator";
   const comments = isCommentRoutine(form);
+  const choices = comments ? COMMENT_RUN_IN : RUN_IN;
+  const lockedTo = (id: RoutineFormState["runIn"]) => (id === "orchestrator") !== orchestrated || (id === "chat") !== heartbeat;
   return [
-    comments ? null : (
+    comments || orchestrated ? null : (
       <PullDown
         key="project"
         label="Project"
@@ -52,26 +62,25 @@ function whereRows({ form, targets, editing, flow, change, changeRunIn }: FormCo
         <FormRow icon={Folder01Icon} label="Project" value={project?.name ?? "Choose"} />
       </PullDown>
     ),
-    comments ? null : (
-      <PullDown
-        key="runIn"
-        label="Works in"
-        title="Each Run works in"
-        sections={[
-          {
-            items: RUN_IN.map((item) => ({
-              id: item.id,
-              title: item.title,
-              checked: item.id === form.runIn,
-              disabled: (item.id === "chat" && (form.trigger !== "schedule" || flow)) || (editing && (item.id === "chat") !== heartbeat),
-            })),
-          },
-        ]}
-        onSelect={(runIn) => changeRunIn(runIn as RoutineFormState["runIn"])}
-      >
-        <FormRow icon={GitBranchIcon} label="Works in" value={RUN_IN.find((item) => item.id === form.runIn)?.title ?? ""} />
-      </PullDown>
-    ),
+    <PullDown
+      key="runIn"
+      label="Works in"
+      title="Each Run works in"
+      sections={[
+        {
+          items: choices.map((item) => ({
+            id: item.id,
+            title: item.title,
+            ...(item.subtitle ? { subtitle: item.subtitle } : {}),
+            checked: item.id === form.runIn,
+            disabled: (item.id === "chat" && (form.trigger !== "schedule" || flow)) || (item.id === "orchestrator" && flow) || (editing && lockedTo(item.id)),
+          })),
+        },
+      ]}
+      onSelect={(runIn) => changeRunIn(runIn as RoutineFormState["runIn"])}
+    >
+      <FormRow icon={orchestrated ? AiChat02Icon : GitBranchIcon} label="Works in" value={choices.find((item) => item.id === form.runIn)?.title ?? ""} />
+    </PullDown>,
     heartbeat ? (
       <PullDown
         key="chat"
@@ -210,10 +219,13 @@ export function runSection(context: FormContext) {
   const { form, flow, styles, problemFor } = context;
   return (
     <>
-      {isCommentRoutine(form) ? <Text style={styles.caption}>Comments go into the Chat linked to the issue.</Text> : null}
+      {isCommentRoutine(form) && form.runIn !== "orchestrator" ? <Text style={styles.caption}>Comments go into the Chat linked to the issue.</Text> : null}
+      {form.runIn === "orchestrator" ? (
+        <Text style={styles.caption}>Each Run sends the prompt to Angelo as a new task. It picks the Project, role and model.</Text>
+      ) : null}
       <Card>
         {whereRows(context)}
-        {flow ? null : modelRows(context)}
+        {flow || form.runIn === "orchestrator" ? null : modelRows(context)}
         {fallbackApplies(form) && !flow ? fallbackRows(context) : null}
         {flow ? null : modeRow(context)}
       </Card>

@@ -34,6 +34,7 @@ function fixture({ running = false, files = [], wait, beforeSend, native = { pro
     checkpoints: {
       capturing: () => false,
       rewind: async () => (files.length ? { token: "tok", revision: "current", files } : null),
+      preview: async (_chatId, id) => ({ token: `redo-${id}`, revision: "redo", files: files.map((file) => ({ ...file, conflict: false })) }),
       restore: async (_chatId, request) => {
         calls.restored.push(request);
         const kept = Object.values(request.decisions).filter((value) => value === "keep").length;
@@ -261,4 +262,16 @@ test("rollback keeps transcript positions across Chats and preserves activity ad
     [24, 20, 34, 31],
   );
   assert.deepEqual(f.state.sessions[5], { id: 5, title: "other Chat" });
+});
+
+test("a failed send puts the undone files back along with the messages", async () => {
+  const f = fixture({ files: [{ key: "0:a.ts", path: "a.ts", conflict: false }] });
+  f.calls.fail = new Error("disk full");
+  await assert.rejects(f.handlers["chat:edit"]({}, f.request({ undoFiles: { revision: "current", decisions: {} } })), /disk full/);
+  assert.deepEqual(
+    f.state.messages.map((message) => message.id),
+    [10, 11, 12, 13, 14],
+  );
+  assert.equal(f.calls.restored.length, 2);
+  assert.deepEqual(f.calls.restored[1], { token: "redo-rec-1", decisions: { "0:a.ts": "restore" }, approved: true });
 });

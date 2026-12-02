@@ -20,8 +20,15 @@ const errorText = (error) => error?.message ?? String(error);
 
 const isComment = (event) => event?.kind === "linear" && event.change === "comment";
 const isPullRequest = (event) => event?.kind === "pull-request";
+const toOrchestrator = (routine) => routine.target.kind === "orchestrator";
 const startsChat = (routine, run) =>
-  routine.flow ? true : run.event ? !isComment(run.event) && !isPullRequest(run.event) : routine.target.kind === "new-chat";
+  routine.flow || toOrchestrator(routine) ? true : run.event ? !isComment(run.event) && !isPullRequest(run.event) : routine.target.kind === "new-chat";
+
+/** An Orchestrator Routine's Run is done once the Orchestrator has its task; the task's own Chat does the work. */
+async function orchestratorTask({ chats, store }, routine, run) {
+  const task = await chats.startOrchestratorTask({ routine, run });
+  store.finishRun(run.id, { status: "acted", taskId: task.id });
+}
 
 const INVISIBLE = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/g;
 
@@ -373,9 +380,9 @@ function createRoutineScheduler({
   }
 
   async function dispatch(routine, run) {
-    if (routine.flow) {
+    if (routine.flow || toOrchestrator(routine)) {
       if (!run.event && !scheduleAllows(routine, run)) return;
-      await flows.start(routine, run);
+      await (routine.flow ? flows.start(routine, run) : orchestratorTask({ chats, store }, routine, run));
       return;
     }
     if (run.event) {
@@ -418,7 +425,7 @@ function createRoutineScheduler({
 
   async function dispatchAll(claims) {
     for (const { routine, run } of claims) {
-      if (isComment(run.event) || isPullRequest(run.event)) {
+      if (!toOrchestrator(routine) && (isComment(run.event) || isPullRequest(run.event))) {
         comments = comments
           .then(() => {
             if (stopped) return store.deferRun(run.id, now());

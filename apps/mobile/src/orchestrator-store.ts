@@ -1,4 +1,13 @@
-import type { OrchestratorMemoryNote, OrchestratorMessage, OrchestratorSettings, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
+import type {
+  OrchestratorSendOptions,
+  OrchestratorMemoryNote,
+  OrchestratorMessage,
+  OrchestratorSettings,
+  OrchestratorSnapshot,
+  OrchestratorSendResult,
+  OrchestratorTask,
+} from "@milagre/shared/orchestrator";
+import { keepEqualSnapshot } from "./keep-equal.ts";
 import type { LiveOptions, LiveSignal } from "./live.ts";
 
 export type OrchestratorState = {
@@ -42,14 +51,11 @@ const confirmedSnapshot = (value: OrchestratorSnapshot): OrchestratorSnapshot =>
   messages: Array.isArray(value.messages) ? value.messages : [],
 });
 
+const sameState = (a: OrchestratorState, b: OrchestratorState) =>
+  a.snapshot === b.snapshot && a.error === b.error && a.unavailable === b.unavailable && a.noConversation === b.noConversation && a.loading === b.loading;
+
 type ReplyTarget = { id: string; text: string };
-export type SendOptions = {
-  permissionMode?: "ask" | "auto" | "full";
-  images?: { id: string; name: string; dataUrl: string }[];
-  replyTo?: ReplyTarget;
-  /** The voice call it was said in. */
-  call?: string;
-};
+export type SendOptions = Omit<OrchestratorSendOptions, "replyTo"> & { replyTo?: ReplyTarget };
 
 function outgoing(id: number, text: string, images: number, replyTo: ReplyTarget | null, call: string | null = null): OrchestratorMessage {
   return { id: `sending-${id}`, role: "user", kind: "text", text, at: Date.now(), taskId: null, images, pending: true, brief: null, replyTo, call };
@@ -75,7 +81,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
 
   const emit = (next: Partial<OrchestratorState> = {}) => {
     state = { ...state, ...next };
-    shown = confirmed
+    const showing = confirmed
       ? {
           ...state,
           snapshot: withPatches(
@@ -86,6 +92,8 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
           ),
         }
       : state;
+    if (sameState(shown, showing)) return;
+    shown = showing;
     for (const listener of listeners) listener();
   };
 
@@ -121,7 +129,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
         emit({ snapshot: null, unavailable: true, loading: false, error: "" });
         return;
       }
-      confirmed = confirmedSnapshot(value);
+      confirmed = keepEqualSnapshot(confirmed, confirmedSnapshot(value));
       sent = sent.filter((entry) => entry.after >= ticket);
       emit({ unavailable: false, noConversation: !Array.isArray(value.messages), loading: false, error: "" });
       if (value.settings.enabled) openLive();
@@ -132,7 +140,7 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
         emit({ snapshot: null, unavailable: true, loading: false, error: "" });
         return;
       }
-      emit({ loading: false, error: message(failure, "Could not read the Orchestrator.") });
+      emit({ loading: false, error: message(failure, "Could not read Angelo.") });
     }
   }
 
@@ -211,8 +219,8 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
       emit();
       writes++;
       try {
-        const task = await client.call<OrchestratorTask>("orchestrator:send", [prompt, quoted ? { ...options, replyTo: quoted.id } : options]);
-        sent = sent.map((item) => (item === entry ? { ...item, task: task?.id ? task : null, after: reads } : item));
+        const task = await client.call<OrchestratorSendResult>("orchestrator:send", [prompt, quoted ? { ...options, replyTo: quoted.id } : options]);
+        sent = sent.map((item) => (item === entry ? { ...item, task: task && "id" in task ? task : null, after: reads } : item));
         emit();
         return task;
       } catch (failure) {

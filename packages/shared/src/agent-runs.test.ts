@@ -86,6 +86,16 @@ test("saves and forgets the agent's native session id", () => {
   assert.equal("native_session_id" in reset.state.sessions["2"], false);
 });
 
+test("remembers which provider's agent offers its own /compact", () => {
+  const offered = applyAgentEvent(base(), {}, PROJECT, key(1), { type: "native-commands", compact: true });
+  assert.equal(offered.changed, true);
+  assert.equal(offered.state.sessions["1"].nativeCompact, "codex");
+  assert.equal(applyAgentEvent(offered.state, {}, PROJECT, key(1), { type: "native-commands", compact: true }).changed, false);
+  const withdrawn = applyAgentEvent(offered.state, {}, PROJECT, key(1), { type: "native-commands", compact: false });
+  assert.equal("nativeCompact" in withdrawn.state.sessions["1"], false);
+  assert.equal(applyAgentEvent(base(), {}, PROJECT, key(1), { type: "native-commands", compact: false }).changed, false);
+});
+
 test("streams text per chat and saves each finished reply once", () => {
   let state = base();
   let runs = startRun(startRun({}, key(1), "gpt-6-sol"), key(2), "claude-opus-5-5");

@@ -49,7 +49,7 @@ function MemorySection({
 }
 
 async function forgetEverything(onForget: () => void) {
-  if (await confirm("Forget everything?", "The Orchestrator drops every note and what it learned from your corrections.", "Forget")) onForget();
+  if (await confirm("Forget everything?", "Angelo drops every note and what it learned from your corrections.", "Forget")) onForget();
 }
 
 /** Settings › Church › Orchestrator › Memory: what the home computer's Orchestrator knows about you. */
@@ -59,7 +59,7 @@ export function OrchestratorMemoryPage() {
   const { snapshot, error, store } = useOrchestrator(client);
   const [reading, setReading] = useState(false);
   const [failed, setFailed] = useState("");
-  if (!client) return <Text style={styles.muted}>Connect to a computer to change the Orchestrator.</Text>;
+  if (!client) return <Text style={styles.muted}>Connect to a computer to change Angelo.</Text>;
   if (!snapshot || !store) return error ? <ErrorNotice message={error} /> : null;
   const run = (method: string) => store.act(method, []).catch((failure: Error) => setFailed(failure.message || "That didn't work. Try again."));
   return (

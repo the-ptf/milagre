@@ -227,10 +227,8 @@ function createPhone({
   };
 
   async function deviceStore() {
-    if (!relayPhones) {
-      relayPhones = createDevices(dataDir, { now });
-      await relayPhones.load();
-    }
+    relayPhones ??= createDevices(dataDir, { now });
+    await relayPhones.ready();
     return relayPhones;
   }
 
@@ -625,11 +623,11 @@ function createPhone({
         if (config.enabled) set("starting");
         await teardown();
         try {
+          const store = await deviceStore();
           config.token = randomBytes(32).toString("hex");
           await save();
-          await deviceStore();
-          const hadPhones = relayPhones.count() > 0;
-          await relayPhones.clear();
+          const hadPhones = store.count() > 0;
+          await store.clear();
           const drainOld = wantsHooks();
           await rotateIdentity(dataDir, {
             now: now(),

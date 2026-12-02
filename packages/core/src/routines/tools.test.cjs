@@ -542,3 +542,27 @@ test("the prompt limit stays at 4000 characters", async () => {
   assert.equal((await call("routine_create", { name: "long", prompt: "p".repeat(4001), trigger: "schedule", every: "2h" })).isError, true);
   assert.equal((await call("routine_create", { name: "fits", prompt: "p".repeat(4000), trigger: "schedule", every: "2h" })).isError, false);
 });
+
+test("routine_create with projectWorkspace orchestrator makes Runs Angelo tasks, and every Chat lists and changes those Routines", async () => {
+  const { store, call } = setup();
+  const made = await call("routine_create", { name: "triage", prompt: "sort the inbox", trigger: "schedule", every: "1h", projectWorkspace: "orchestrator" });
+  assert.match(made.text, /each Run starts an Angelo task/);
+  const [routine] = store.list();
+  assert.deepEqual(routine.target, { kind: "orchestrator" });
+  assert.equal(routine.model, undefined, "the Orchestrator picks the model");
+  assert.equal(routine.permissionMode, "default");
+  assert.match((await call("routine_list", {}, OTHER_CHAT)).text, /triage · every 1 h · Angelo task/);
+  await call("routine_update", { id: routine.id, enabled: false }, OTHER_CHAT);
+  assert.equal(store.get(routine.id).enabled, false);
+  const refused = await call("routine_create", {
+    name: "x",
+    prompt: "p",
+    trigger: "schedule",
+    every: "1h",
+    projectWorkspace: "orchestrator",
+    fallbackProvider: "codex",
+    fallbackModel: "gpt",
+  });
+  assert.equal(refused.isError, true);
+  assert.match(refused.text, /leave out the fallback/);
+});

@@ -18,12 +18,15 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
     return gone;
   }
 
+  // async so a port that throws before it's wired (the daemon's first sweep runs mid-startup) reads as offline, not a failed sweep
+  const readRemote = async (computerId) => ports.remote.invoke(computerId, "orchestrator:read", []);
+
   async function remoteGone() {
     const mirrors = store.read().tasks.filter((task) => task.remoteTaskId && task.remoteComputerId);
     if (!mirrors.length || !ports.remote?.enabled?.()) return [];
     const gone = [];
     for (const computerId of new Set(mirrors.map((task) => task.remoteComputerId))) {
-      const snapshot = await ports.withTimeout(ports.remote.invoke(computerId, "orchestrator:read", []), REMOTE_READ_MS).catch(() => null);
+      const snapshot = await ports.withTimeout(readRemote(computerId), REMOTE_READ_MS).catch(() => null);
       if (!Array.isArray(snapshot?.tasks)) continue;
       const kept = new Set(snapshot.tasks.map((task) => task.id));
       for (const task of mirrors) if (task.remoteComputerId === computerId && !kept.has(task.remoteTaskId)) gone.push({ task, archive: false });
@@ -33,15 +36,24 @@ function createTaskSweep({ store, ports, now = () => Date.now() }) {
 
   async function sweep() {
     const { retentionHours } = ports.doneSettings();
-    const gone = [...localGone(retentionHours), ...(await remoteGone())];
+    const remote = await remoteGone();
+    const gone = [...localGone(retentionHours), ...remote];
     if (!gone.length) return [];
-    for (const { task, archive } of gone) {
-      if (archive)
+    const kept = new Set();
+    for (const { task } of gone) {
+      if (task.remoteTaskId) continue;
+      // An earlier archive or remote read can take a while: confirm the task is still Done right before acting.
+      const fresh = localGone(retentionHours).find((entry) => entry.task.id === task.id);
+      if (!fresh) {
+        kept.add(task.id);
+        continue;
+      }
+      if (fresh.archive)
         await ports
           .archive(task.projectPath, task.sessionId)
           .catch((error) => console.warn("[orchestrator] couldn't archive a Done task's Chat:", error.message));
     }
-    const ids = new Set(gone.map(({ task }) => task.id));
+    const ids = new Set(gone.map(({ task }) => task.id).filter((id) => !kept.has(id)));
     store.update((current) => ({ ...current, tasks: current.tasks.filter((task) => !ids.has(task.id)) }));
     for (const id of ids) ports.images.drop(id);
     return [...ids];

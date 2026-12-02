@@ -12,7 +12,7 @@ export function OrchestratorChurchRow() {
   if (!snapshot) return null;
   return (
     <View style={[styles.card, { gap: 4, paddingVertical: 4 }]}>
-      <Row title="Orchestrator" value={snapshot.settings.enabled ? "On" : "Off"} onPress={() => router.push("/orchestrator-settings")} />
+      <Row title="Angelo" value={snapshot.settings.enabled ? "On" : "Off"} onPress={() => router.push("/orchestrator-settings")} />
       <Text style={[styles.caption, { paddingBottom: 12 }]}>
         One box pinned atop the Chats list. It sends any prompt to the right Project, model and account, runs it as a Subchat and tracks it on a board.
       </Text>

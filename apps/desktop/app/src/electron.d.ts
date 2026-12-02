@@ -14,6 +14,7 @@ import type {
   OrchestratorMemoryNote,
   OrchestratorProject,
   OrchestratorSettings,
+  OrchestratorSendOptions,
   OrchestratorSnapshot,
   OrchestratorTask,
   BoardColumn,
@@ -52,7 +53,6 @@ import type { Result } from "@milagre/shared/result";
 import type { ChatsHome } from "@milagre/shared/chats-home";
 import type { ComputerResources } from "@milagre/shared/computer-resources";
 import type { StatePatch } from "@milagre/shared/state-patch";
-type OrchestratorSendOptions = { permissionMode?: PermissionMode; images?: { id: string; name: string; dataUrl: string }[]; replyTo?: string; call?: string };
 
 export type FloatingDragOverlay = {
   targets: Array<{ edge: "left" | "right" | "bottom"; x: number; y: number; width: number; height: number; active: boolean }>;
@@ -494,8 +494,8 @@ export type MilagreBridge = ComputersBridge & {
   readOrchestratorProjects: () => Promise<OrchestratorProject[]>;
   readOrchestratorComputers: () => Promise<OrchestratorComputer[]>;
   saveOrchestratorSettings: (patch: Partial<OrchestratorSettings>) => Promise<OrchestratorSettings>;
-  sendToOrchestrator: (prompt: string, options?: OrchestratorSendOptions) => Promise<OrchestratorTask>;
-  /** The Orchestrator's voice, Kokoro in the host: its model's download state. */
+  sendToOrchestrator: (prompt: string, options?: OrchestratorSendOptions) => Promise<import("@milagre/shared/orchestrator").OrchestratorSendResult>;
+  /** Angelo's voice, Kokoro in the host: its model's download state. */
   voiceStatus: () => Promise<{ ready: boolean; size: number; received: number | null }>;
   /** Downloads and loads the voice once; later calls return at once. */
   prepareVoice: () => Promise<void>;
@@ -515,7 +515,7 @@ export type MilagreBridge = ComputersBridge & {
   startOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   cancelOrchestratorTask: (taskId: string) => Promise<OrchestratorTask | null>;
   messageOrchestratorTask: (taskId: string, text: string) => Promise<OrchestratorTask | null>;
-  /** The photos the owner sent with one Orchestrator message; empty once it has left the conversation. */
+  /** The photos the owner sent with one Angelo message; empty once it has left the conversation. */
   readOrchestratorMessageImages: (messageId: string) => Promise<{ id: string; name: string; dataUrl: string }[]>;
   importOrchestratorMemory: () => Promise<OrchestratorMemory>;
   saveOrchestratorMemory: (notes: OrchestratorMemoryNote[]) => Promise<OrchestratorMemory>;

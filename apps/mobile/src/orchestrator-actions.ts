@@ -1,20 +1,29 @@
 import { useEffect, useState } from "react";
 import { router } from "expo-router";
 import type { AccountsSnapshot } from "@milagre/shared/model";
-import type { OrchestratorTask } from "@milagre/shared/orchestrator";
+import type { OrchestratorTask, OrchestratorSendResult } from "@milagre/shared/orchestrator";
 import { allComputers } from "./all-computers";
 import type { HostView } from "./all-computers-store";
 import type { Client } from "./client";
 import type { Session } from "./session";
 
 /** The phone's view of the computer a task's Chat runs on: the Orchestrator's home, or a paired one the home sent it to, by name. */
-export function taskHost(task: OrchestratorTask, homeHostId: string | null | undefined, views: readonly HostView[]): string | undefined {
+export function taskHost(
+  task: Partial<Pick<OrchestratorTask, "remoteComputerId" | "computer">>,
+  homeHostId: string | null | undefined,
+  views: readonly HostView[],
+): string | undefined {
   if (!task.remoteComputerId) return homeHostId ?? undefined;
   return views.find((view) => view.hostId !== homeHostId && view.name === task.computer)?.hostId;
 }
 
 /** Opens the task's Chat on its computer, switching the phone to it when the open Chat is on another one. */
-export async function openTaskChat(task: OrchestratorTask, session: Session, homeHostId: string | null, { fromSheet = false } = {}) {
+export async function openTaskChat(
+  task: Pick<OrchestratorTask, "projectPath" | "sessionId"> & Partial<Pick<OrchestratorTask, "remoteComputerId" | "computer">>,
+  session: Session,
+  homeHostId: string | null,
+  { fromSheet = false } = {},
+) {
   const projectPath = task.projectPath;
   const sessionId = task.sessionId;
   if (!projectPath || sessionId === null || !session.client) return;
@@ -35,8 +44,7 @@ export async function openAssistantChat(home: { client: Client | null; hostId: s
   const hostId = home.hostId ?? session.client.url;
   if (hostId !== session.client.url) {
     const host = allComputers.hostFor(hostId);
-    if (!host || !(await session.openNotificationTarget(host, chat.projectPath, chat.sessionId)))
-      throw new Error("Couldn't reach the Orchestrator's computer.");
+    if (!host || !(await session.openNotificationTarget(host, chat.projectPath, chat.sessionId))) throw new Error("Couldn't reach Angelo's computer.");
   }
   router.push({ pathname: "/chat", params: { projectPath: chat.projectPath, hostId, id: String(chat.sessionId), back: "1" } });
 }
@@ -70,4 +78,9 @@ export function useAccountNames(client: { call: <T>(method: string, args: unknow
     };
   }, [client]);
   return known;
+}
+
+export async function openSentChat(result: OrchestratorSendResult, session: Session, homeHostId: string | null) {
+  if (result && !("id" in result)) await openTaskChat(result, session, homeHostId);
+  return true;
 }

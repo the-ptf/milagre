@@ -441,6 +441,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           terminalRequested: () => null,
           useStripPanel: (openInPanel) => openInPanel,
           useWorkspaceTabSync() {},
+          useTabCount: () => 0,
         };
       if (id === "@milagre/shared/workspace-tabs" && !(id in modules)) return require("../packages/shared/src/workspace-tabs.ts");
       if (id === "@milagre/shared/browser" && !(id in modules)) return require("../packages/shared/src/browser.ts");
@@ -522,6 +523,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "project-icon" && !(id in modules)) return { ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" };
       // The update chip and its card (provider-update-notice.tsx) read the computer's CLI updates; none in these screens.
       if (base === "provider-update-notice" && !(id in modules)) return { ProviderUpdatePill: () => null, ProviderUpdatesProvider: ({ children }) => children };
+      // The Chat header's slots and menus (chat-header-slots.ts) and the page ids they rank (artifact-pages.ts) are plain logic.
+      if ((base === "chat-header-slots" || base === "artifact-pages") && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
       if (base === "split-context" && !(id in modules))
         return { useSplit: () => phoneSplit, useSplitLayout: () => phoneSplit, SplitProvider: ({ children }) => children };
@@ -529,9 +532,16 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // The Chat screen's parts (app/chat.tsx and its chat-*.ts[x] siblings in src/) load with the screen's fakes, named from src/.
       if (
         file === "app/chat.tsx" &&
-        ["chat-header", "chat-transcript-rows", "chat-transcript-data", "chat-follow", "chat-composer-dock", "new-chat-tray", "issue-pickers"].includes(
-          relative,
-        ) &&
+        [
+          "chat-header",
+          "chat-phone-header",
+          "chat-transcript-rows",
+          "chat-transcript-data",
+          "chat-follow",
+          "chat-composer-dock",
+          "new-chat-tray",
+          "issue-pickers",
+        ].includes(relative) &&
         !(id in modules)
       ) {
         const fromSrc = { ...modules };
@@ -677,9 +687,17 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           SettleFlight: ({ children }) => children,
           SettledCount: ({ count }) => String(count),
           useSettleFlight: () => null,
-          leaveToList(dockable, showList) {
-            modules["expo-router"]?.router?.setParams?.({ id: undefined, worktreeId: undefined, draft: undefined, prefill: undefined });
+          leaveToList(dockable, showList, back = false) {
+            const router = modules["expo-router"]?.router;
+            if (back && router?.canGoBack?.()) return router.back();
+            router?.setParams?.({ id: undefined, worktreeId: undefined, draft: undefined, prefill: undefined });
             if (!dockable) showList();
+          },
+          leaveArchived(back, dockable, showList) {
+            const router = modules["expo-router"]?.router;
+            if (back && router?.canGoBack?.()) router.back();
+            else if (dockable) router?.replace?.("/projects");
+            else showList();
           },
         };
       // Which reply can be settled, and the Done and Snooze patches it sends: plain logic.
@@ -715,6 +733,29 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "use-image-paste" && !(id in modules)) return { useImagePaste: () => ({ onLayout() {}, onFocus() {} }) };
       if (base === "feedback-comment-number" && !(id in modules)) return load("feedback-comment-number.tsx", modules, "", cache);
       if (base === "design-comment-images" && !(id in modules)) return load("design-comment-images.ts", modules, "", cache);
+      // A viewer's comment threads (comment-threads.ts) post through the real outbox; their sheet renders by name.
+      if (base === "comment-threads" && !(id in modules))
+        return load(
+          "comment-threads.ts",
+          {
+            react: modules.react,
+            "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
+            "./design-outbox": require("../apps/mobile/src/design-outbox.ts"),
+          },
+          "",
+          cache,
+        );
+      if (base === "comment-sheet" && !(id in modules))
+        return {
+          CommentSheet: function CommentSheet() {
+            return null;
+          },
+          CommentHint: function CommentHint() {
+            return null;
+          },
+        };
+      if (base === "comment-reply-card" && !(id in modules)) return { CommentReplyCard: "CommentReplyCard" };
+      if (base === "page-file-name" && !(id in modules)) return require("../apps/mobile/src/page-file-name.ts");
       if (base === "orchestrator-row" && !(id in modules)) return { OrchestratorRow: () => null };
       if (base === "orchestrator-church-row" && !(id in modules)) return { OrchestratorChurchRow: () => null };
       if (id === "@milagre/shared/orchestrator" && !(id in modules)) return require("@milagre/shared/orchestrator");
@@ -727,9 +768,13 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/message-search-view" && !(id in modules)) return require("@milagre/shared/message-search-view");
       // The local-model speed line under the composer renders nothing without a Pi turn.
       if (base === "pi-stats" && !(id in modules)) return { PiStats: () => null };
+      // The signed-out provider notice above the composer reads the session's CLI status; its copy is tested in providers.test.mjs.
+      if (base === "provider-setup-notice" && !(id in modules)) return { ProviderSetupNotice: () => null };
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
-      if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null };
+      if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
+      // An Angelo Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
+      if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
       // A phone's width: a picked Routine or task opens its page or sheet, never the iPad's card beside the list (detail-pane.tsx).
       if (base === "detail-pane" && !(id in modules)) return { useDetailPaneWidth: () => null, DetailPane: "DetailPane" };
       // The Routine page and its editor re-export routine-detail.tsx and routine-form-view.tsx; they load with the route's fakes, named from src/.
@@ -4099,6 +4144,7 @@ function chatHost({
     back() {
       router.backs = (router.backs ?? 0) + 1;
     },
+    canGoBack: () => true,
   };
   const beside = [];
   // React Native's frame timer: callbacks wait here until a test flushes them.
@@ -4686,9 +4732,9 @@ test("a Link Chat's PRs are its Projects' branch PRs, each opened in its own Wor
         [12, "MERGED", "/wt/api", "API", "/api"],
       ]),
     );
-    // The header's PR chip opens the open one, in the web Project's Worktree.
+    // The title's Chat info opens the open PR, in the web Project's Worktree.
     const title = chatScreen(tree).props.options.headerTitle();
-    find(title, (node) => node.type === "HeaderPullRequestChip").props.onPress();
+    find(title, (node) => node.type === "PullDown" && node.props.label.endsWith("Chat info")).props.onSelect("pr");
     assert.equal(JSON.stringify(globalThis.openedPullRequests), JSON.stringify([{ worktreeId: "42", number: "12", chat: key, cwd: "/wt/web" }]));
     const links = find(tree, (node) => node.type === "ChatLinkProvider").props.links;
     assert.equal(links.open("https://github.com/o/api/pull/12/files#diff-123"), true);
@@ -7568,9 +7614,9 @@ test("a PR ready to merge shows Merge #n, which opens the PR sheet, and the shee
     );
     find(tree, (node) => node.type === "PullRequestMerge").props.onOpen();
     assert.equal(JSON.stringify(globalThis.openedPullRequests), JSON.stringify([{ worktreeId: "1", number: "90", chat: key }]));
-    // The header chip and PR shortcut open it in the app too, not on GitHub.
+    // The title's Chat info and the PR shortcut open it in the app too, not on GitHub.
     const title = chatScreen(tree).props.options.headerTitle();
-    find(title, (node) => node.type === "HeaderPullRequestChip").props.onPress();
+    find(title, (node) => node.type === "PullDown" && node.props.label.endsWith("Chat info")).props.onSelect("pr");
     find(tree, (node) => node.type?.name === "HeaderAction" && node.props.label === "Pull request #90").props.onPress();
     assert.equal(globalThis.openedPullRequests.length, 3);
     assert.equal(screen.external?.length ?? 0, 0);
@@ -7724,7 +7770,7 @@ test("context size and the direct compact button are independent, follow the thr
   screen.session.error = "Disconnected";
   assert.equal(compact(screen.render()).props.disabled, true);
   screen.session.error = "";
-  chat.provider = "codex";
+  chat.provider = "kiro";
   assert.ok(!compact(screen.render()));
 });
 
@@ -7755,7 +7801,7 @@ test("mobile compaction can be queued and cancelled during a turn, and quiet mod
   const quiet = screen.render();
   assert.ok(!button(quiet, "Compact context"));
   assert.ok(!find(quiet, (node) => node.type === "ContextRing"));
-  chat.provider = "codex";
+  chat.provider = "kiro";
   assert.ok(
     find(screen.render(), (node) => node.type === "ContextRing"),
     "unsupported providers keep their usage display",
@@ -12753,6 +12799,23 @@ test("deleting the open Chat from the sidebar stays in place through the deletio
   assert.equal(archiveStore.archiveActivity().chats.has("/p#5"), false);
 });
 
+test("a Chat opened from the Orchestrator goes back there when it is deleted, not to the Chat list", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const project = archiveProject();
+  const screen = chatHost({ alert: pressDanger([]), call: (method, args) => project.call(method, args) });
+  screen.session.snapshot = project.snapshot;
+  screen.session.client.snapshot = async () => project.snapshot;
+  screen.params.id = "5";
+  screen.params.back = "1";
+  delete screen.params.worktreeId;
+  chatMenuEntry(screen.render(), "Delete").props.onPress();
+  await settleAll();
+  await passUndo(t);
+  assert.equal(screen.router.backs, 1, "returns to the screen that opened the Chat");
+  assert.deepEqual(screen.panels.shown, [], "the Chat list stays closed");
+  assert.equal(screen.router.replaced, undefined);
+});
+
 test("the Chat screen opens its sidebar once on archive without replacing the screen", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const project = archiveProject();
@@ -13464,18 +13527,23 @@ test("the designs sheet loads the version it opened, on a canvas page that runs 
   h.cleanup();
 });
 
-test("on the designs sheet, a held spot's comment and the choice wait for Send, which hands one message to the Chat", async () => {
+test("on the designs sheet, the choice and each comment go to the Chat at once, and a comment's thread replies, resolves and deletes", async () => {
   const { createExampleDesign, designHtml } = require("../packages/shared/src/design.mjs");
+  const { designFeedbackMessage, commentReplyMessage } = require("../packages/shared/src/artifact.ts");
   const document = createExampleDesign();
   const outbox = require("../apps/mobile/src/design-outbox.ts");
   let backs = 0;
   const recorded = [];
+  const calls = [];
   const client = {
     url: "mac",
     call: async (method, args) => {
-      if (method === "artifact:add-comments") recorded.push(...args[0].comments);
-      if (method === "artifact:comments") return [];
+      calls.push([method, JSON.parse(JSON.stringify(args[0]))]);
+      if (method === "artifact:add-comments") recorded.push(...args[0].comments.map((comment) => ({ ...comment, createdAt: 1 })));
+      if (method === "artifact:delete-comment") recorded.splice(0);
+      if (method === "artifact:comments") return structuredClone(recorded);
       if (method === "artifact:sharing-status") return { available: false };
+      if (["artifact:reply-comment", "artifact:update-comment", "artifact:delete-comment", "artifact:add-comments"].includes(method)) return {};
       return method === "artifact:list"
         ? [{ id: "home", format: "design", version: 1, title: "Home", versions: 1, width: 390, height: 844 }]
         : { id: "home", format: "design", document, version: 1, latest: 1, versions: 1, title: "Home", width: 390, height: 844, html: designHtml(document) };
@@ -13484,52 +13552,77 @@ test("on the designs sheet, a held spot's comment and the choice wait for Send, 
   const h = designsHost(client, { back: () => backs++ });
   const props = { hostId: "mac", chatId: "/p#7", id: "home", version: "1" };
   let tree = await h.open(props);
-  const sendButton = (node) => node.type === "CircleButton" && node.props.filled;
-  assert.equal(find(tree, sendButton), undefined, "nothing to send yet");
+  const sheet = () => find(tree, (node) => node.type?.name === "CommentSheet");
+  assert.equal(
+    find(tree, (node) => node.type === "CircleButton" && node.props.filled),
+    undefined,
+    "no Send button waits in the header",
+  );
   find(tree, (node) => node.type === "PullDown").props.onSelect("choose");
   tree = h.render("DesignsSheet", props);
-  assert.equal(outbox.peekDesignMessage("mac|/p#7"), null, "choosing alone sends nothing");
+  const chosen = outbox.peekDesignMessage("mac|/p#7");
+  assert.equal(chosen.text, designFeedbackMessage({ choice: { id: "home", version: 1, title: "Home", format: "design" }, comments: [] }));
   assert.equal(menuItems(tree).find((item) => item.id === "choose").checked, true);
-  // Holding the design opens a comment at that spot once the canvas has brought it into view.
-  h.say(tree, { t: "press", id: "home", x: 0.5, y: 0.25 });
+  outbox.designMessageSent("mac|/p#7", chosen);
+  // Comment mode hints at both ways to start; a drag on the design marks an area.
+  find(tree, (node) => node.props?.label === "Comment on a design").props.onPress();
+  tree = h.render("DesignsSheet", props);
+  assert.ok(find(tree, (node) => node.type?.name === "CommentHint"));
+  h.say(tree, { t: "press", id: "home", x: 0.5, y: 0.25, w: 0.3, h: 0.1 });
   tree = h.render("DesignsSheet", props);
   assert.deepEqual(
     h.commands().find((command) => command.t === "reveal"),
     { t: "reveal", id: "home", x: 0.5, y: 0.25 },
   );
-  h.say(tree, { t: "anchor", sx: 40, sy: 120 });
+  assert.equal(sheet().props.comment, undefined, "a new comment is its reply row alone");
+  const area = h.commands().findLast((command) => command.t === "pins").pins[0];
+  assert.deepEqual({ x: area.x, y: area.y, w: area.w, h: area.h, tint: area.tint }, { x: 0.5, y: 0.25, w: 0.3, h: 0.1, tint: true });
+  sheet().props.onDraft("Bigger title");
+  sheet().props.onSend("Bigger title");
   tree = h.render("DesignsSheet", props);
-  const box = find(tree, (node) => node.type?.name === "CommentBox");
-  assert.deepEqual(JSON.parse(JSON.stringify(box.props.at)), { x: 40, y: 120 });
-  box.props.onChange("Bigger title");
-  box.props.onDone();
-  tree = h.render("DesignsSheet", props);
-  assert.equal(
-    find(tree, (node) => node.type?.name === "CommentBox"),
-    undefined,
-  );
-  const pins = h.commands().findLast((command) => command.t === "pins").pins;
-  assert.deepEqual(
-    pins.map(({ id, x, y, n }) => ({ id, x, y, n })),
-    [{ id: "home", x: 0.5, y: 0.25, n: 1 }],
-  );
-  find(tree, sendButton).props.onPress();
-  await settle();
   const message = outbox.peekDesignMessage("mac|/p#7");
   const id = /\(comment ([a-f0-9]{8})\)/.exec(message.text)?.[1];
-  assert.equal(
+  assert.match(
     message.text,
-    `I chose the design "Home" (home, version 1). Continue from this one.\n\nA comment on the designs:\n\n1. (comment ${id}) On the design "Home" (home, version 1), 50% across and 25% down: Bigger title\n\nRead the latest design with design_read, then revise its layers with design_apply and expectedVersion. Keep its id. Once you have addressed a comment, resolve it with artifact_resolve_comment and its comment id.`,
+    new RegExp(
+      `^A comment on the designs:\\n\\n1\\. \\(comment ${id}\\) On the design "Home" \\(home, version 1\\), 50% across and 25% down, 30% wide and 10% tall: Bigger title\\n\\n`,
+    ),
   );
-  assert.equal(recorded.length, 0, "the comments are recorded only once the message went");
+  assert.equal(sheet().props.comment.id, id, "the sent comment opens as its thread");
+  assert.equal(sheet().props.comment.pending, true, "until the host has it");
+  assert.equal(recorded.length, 0, "the comment is recorded only once the message went");
   outbox.designMessageSent("mac|/p#7", message);
   await settle();
+  tree = h.render("DesignsSheet", props);
   assert.deepEqual(
-    recorded.map((comment) => [comment.id, comment.text, comment.x, comment.y]),
-    [[id, "Bigger title", 0.5, 0.25]],
+    recorded.map((comment) => [comment.id, comment.text, comment.x, comment.y, comment.w, comment.h]),
+    [[id, "Bigger title", 0.5, 0.25, 0.3, 0.1]],
   );
-  assert.equal(outbox.peekDesignMessage("mac|/p#7"), null, "a message is sent once");
-  assert.equal(backs, 1);
+  assert.equal(sheet().props.comment.pending, undefined);
+  sheet().props.onSend("Also the subtitle");
+  tree = h.render("DesignsSheet", props);
+  const reply = outbox.peekDesignMessage("mac|/p#7");
+  assert.equal(reply.text, commentReplyMessage(recorded[0], "Also the subtitle"));
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(sheet().props.comment.replies.map((item) => [item.from, item.text]))),
+    [["user", "Also the subtitle"]],
+    "the reply joins the thread before the agent's turn takes it",
+  );
+  outbox.designMessageSent("mac|/p#7", reply);
+  await settle();
+  assert.deepEqual(calls.find(([method]) => method === "artifact:reply-comment")[1], { chatId: "/p#7", id, text: "Also the subtitle" });
+  tree = h.render("DesignsSheet", props);
+  sheet().props.onResolve(true);
+  await settle();
+  assert.deepEqual(calls.find(([method]) => method === "artifact:update-comment")[1], { chatId: "/p#7", id, resolved: true });
+  tree = h.render("DesignsSheet", props);
+  sheet().props.onDelete();
+  await settle();
+  tree = h.render("DesignsSheet", props);
+  assert.deepEqual(calls.find(([method]) => method === "artifact:delete-comment")[1], { chatId: "/p#7", id });
+  assert.equal(sheet(), undefined, "deleting the thread closes it");
+  assert.equal(outbox.peekDesignMessage("mac|/p#7"), null, "each message is sent once");
+  assert.equal(backs, 0, "the designs stay open");
   h.cleanup();
 });
 
@@ -15949,7 +16042,7 @@ test("mobile Babysit PRs page shows the four groups and saves each change to the
       (n) =>
         n.type === "Text" &&
         n.props.children ===
-          "Off by default. When a Chat opens a PR, Milagre adds a Heartbeat to that Chat and watches the PR until it's done. Orchestrator task Chats still on the board are always babysat.",
+          "Off by default. When a Chat opens a PR, Milagre adds a Heartbeat to that Chat and watches the PR until it's done. Angelo task Chats still on the board are always babysat.",
     ),
   );
   toggle("Babysit new PRs").props.onPress();
@@ -18123,7 +18216,7 @@ test("HTML artifact opens the current single page with Designs off, without vers
   h.cleanup();
 });
 
-test("on the Artifact page, a held spot's comment waits for Send, which hands one message to the Chat with the text near it", async () => {
+test("on the Artifact page, highlighted text opens a comment that goes to the Chat at once, with the text and what is near it", async () => {
   const outbox = require("../apps/mobile/src/design-outbox.ts");
   const page = { id: "explainer", format: "html", title: "Routes", version: 4, latest: 4, html: "<main><h2>Why requests queue</h2></main>" };
   const recorded = [];
@@ -18136,6 +18229,7 @@ test("on the Artifact page, a held spot's comment waits for Send, which hands on
         return [
           { id: "11111111", design: { id: "explainer", version: 4, title: "Routes" }, x: 0.1, y: 0.2, anchor: "main:1@0,0", text: "Earlier", createdAt: 5 },
           { id: "22222222", design: { id: "explainer", version: 3, title: "Routes" }, x: 0.1, y: 0.2, text: "On an older page", createdAt: 4 },
+          ...recorded.map((comment) => ({ ...comment, createdAt: 6 })),
         ];
       if (method === "artifact:sharing-status") return { available: false };
       return page;
@@ -18150,46 +18244,42 @@ test("on the Artifact page, a held spot's comment waits for Send, which hands on
     [{ k: "sent:11111111", a: "main:1@0,0", n: 1 }],
     "the page shows what was sent on it as it is now",
   );
-  // Holding the page pins a comment there; the page scrolls it into view and says where it landed.
-  h.say(tree, { t: "press", x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", near: "Why requests queue", sx: 120, sy: 640 });
+  assert.equal(
+    find(tree, (node) => node.type === "CircleButton" && node.props.filled),
+    undefined,
+    "no Send button waits in the header",
+  );
+  // A drag over text highlights it; the page scrolls the new comment into view and draws its text as the open one.
+  h.say(tree, { t: "press", x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", near: "Why requests queue", q: "requests queue", sx: 120, sy: 640 });
   tree = h.render("ArtifactSheet", props);
   const reveal = h.commands().find((command) => command.t === "reveal");
-  assert.ok(reveal, "the new pin is brought into view");
+  assert.ok(reveal, "the new comment is brought into view");
   const waiting = pinsSent().pins.find((pin) => pin.k === reveal.k);
   assert.deepEqual(
-    { x: waiting.x, y: waiting.y, a: waiting.a, n: waiting.n, hide: waiting.hide },
-    { x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", n: 1, hide: true },
+    { x: waiting.x, y: waiting.y, a: waiting.a, q: waiting.q, on: waiting.on, n: waiting.n },
+    { x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", q: "requests queue", on: true, n: 1 },
   );
-  assert.equal(pinsSent().watch, reveal.k, "the page reports where the open pin is");
-  find(tree, (node) => node.props?.onLayout).props.onLayout({ nativeEvent: { layout: { width: 390, height: 700 } } });
-  h.say(tree, { t: "anchor", k: reveal.k, sx: 60, sy: 110, shown: true });
+  const sheet = () => find(tree, (node) => node.type?.name === "CommentSheet");
+  assert.equal(sheet().props.comment, undefined);
+  sheet().props.onSend("Add the retry timing");
   tree = h.render("ArtifactSheet", props);
-  const box = find(tree, (node) => node.type?.name === "CommentBox");
-  assert.deepEqual(JSON.parse(JSON.stringify(box.props.at)).y, 110);
-  box.props.onChange("Add the retry timing");
-  box.props.onDone();
-  tree = h.render("ArtifactSheet", props);
-  assert.equal(
-    find(tree, (node) => node.type?.name === "CommentBox"),
-    undefined,
-  );
-  find(tree, (node) => node.type === "CircleButton" && node.props.filled).props.onPress();
-  await settle();
   const message = outbox.peekDesignMessage("mac|/p#9");
   const id = /\(comment ([a-f0-9]{8})\)/.exec(message.text)?.[1];
   assert.match(
     message.text,
     new RegExp(
-      `^A comment on the artifact:\\n\\n1\\. \\(comment ${id}\\) On the artifact "Routes" \\(explainer\\), 40% across and 60% down, near "Why requests queue": Add the retry timing\\n\\n`,
+      `^A comment on the artifact:\\n\\n1\\. \\(comment ${id}\\) On the artifact "Routes" \\(explainer\\), 40% across and 60% down, on the text "requests queue", near "Why requests queue": Add the retry timing\\n\\n`,
     ),
   );
+  assert.equal(sheet().props.comment.id, id, "the sent comment opens as its thread");
   outbox.designMessageSent("mac|/p#9", message);
   await settle();
   assert.deepEqual(
-    recorded.map(({ id: commentId, anchor, near, design }) => ({ commentId, anchor, near, version: design.version })),
-    [{ commentId: id, anchor: "main:1/h2:1@0.5,0.5", near: "Why requests queue", version: 4 }],
+    recorded.map(({ id: commentId, anchor, near, quote, design }) => ({ commentId, anchor, near, quote, version: design.version })),
+    [{ commentId: id, anchor: "main:1/h2:1@0.5,0.5", near: "Why requests queue", quote: "requests queue", version: 4 }],
   );
-  assert.equal(backs, 1);
+  assert.equal(outbox.peekDesignMessage("mac|/p#9"), null);
+  assert.equal(backs, 0, "the page stays open");
   h.cleanup();
 });
 
@@ -18874,6 +18964,7 @@ function routinesHost({
     "expo-router": {
       Stack: Object.assign(() => null, { Toolbar: Object.assign(() => null, { Button: "ToolbarButton", View: "ToolbarView" }) }),
       router: { push: (href) => routes.push(href) },
+      useLocalSearchParams: () => ({}),
     },
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, key) => key }),
     "@milagre/shared/agent-runs": require("@milagre/shared/agent-runs"),
@@ -19757,7 +19848,7 @@ test("a phone Run Chat, hidden or kept, shows a Routine header button that opens
   );
 });
 
-test("the phone Chat header keeps its title on one line with an ellipsis, clear of the toolbar group, as Browser and PR shortcuts appear", () => {
+test("the phone Chat header keeps its title on one line with an ellipsis, filling the room up to the toolbar group, as Browser and PR shortcuts appear", () => {
   const title = "Rotate staging API key before Friday";
   const header = (screenWidth, { routines = [], routine, browserShortcut = null } = {}) => {
     const chat = chatHost({ worktreePath: "/p-fix", routines, screenWidth, browserShortcut });
@@ -19774,17 +19865,17 @@ test("the phone Chat header keeps its title on one line with an ellipsis, clear 
     assert.equal(text.props.numberOfLines, 1);
     assert.equal(text.props.ellipsizeMode, "tail");
     assert.equal(text.props.style.flexShrink, 1, "the text gives way before the frame does");
-    return box.props.style.maxWidth;
+    return box.props.style.width;
   };
   const runChat = { routines: [{ ...routineFixtures()[1], enabled: false }], routine: { routineId: "tr", runId: "r1", hidden: true } };
   const heartbeat = { routines: [heartbeatFor("/p#9")] };
   // Routine actions stay inside the menu and do not take title space.
-  assert.equal(header(402, runChat), 230, "a Run Chat keeps Routine inside ⋯");
-  assert.equal(header(402, heartbeat), 230, "a Heartbeat Chat also keeps its title room");
-  assert.equal(header(402), 230, "a normal Chat keeps its room: only ⋯ on the right");
+  assert.equal(header(402, runChat), 258, "a Run Chat keeps Routine inside ⋯");
+  assert.equal(header(402, heartbeat), 258, "a Heartbeat Chat also keeps its title room");
+  assert.equal(header(402), 258, "a normal Chat keeps its room: only ⋯ on the right");
   // Narrower screens narrow the title; every case ends 12 pt clear of the pill.
-  assert.equal(header(375, runChat), 230);
-  assert.equal(header(375), 230);
+  assert.equal(header(375, runChat), 231);
+  assert.equal(header(375), 231);
   assert.equal(header(340), 196);
   const browserShortcut = { accessibilityLabel: "Browser, 1 page in this Chat", onPress() {} };
   assert.equal(header(402, { browserShortcut }), 214);
@@ -20114,13 +20205,15 @@ test("the phone Heartbeat set card says Ended for a Heartbeat that ran out on it
   );
 });
 
-test("a Linear comment Routine on the phone form drops the Each Run rows: comments go into the issue's linked Chat", async () => {
+test("a Linear comment Routine on the phone form drops the Project row: comments go into the issue's linked Chat", async () => {
   const host = routineFormHost();
   find(host.render(), (node) => node.props?.accessibilityLabel === "Linear event" && node.props.accessibilityRole === "radio").props.onPress();
   host.pick(host.render(), "When").props.onSelect("comment");
   const tree = host.render();
   const labels = host.rowLabels(tree);
-  assert.ok(!labels.includes("Project") && !labels.includes("Works in"), labels.join(", "));
+  assert.ok(!labels.includes("Project"), labels.join(", "));
+  const choices = host.pick(tree, "Works in").props.sections[0].items.map((item) => item.title);
+  assert.equal(choices.join(" | "), "The issue's Chat | Angelo task", "a comment goes to its issue's Chat or becomes an Angelo task");
   assert.ok(labels.includes("Model") && labels.includes("Stop after"), "the agent's settings stay");
   assert.ok(allNodes(tree, (node) => node.type === "Text").some((node) => textOf(node) === "Comments go into the Chat linked to the issue."));
   find(tree, (node) => node.type === "Field" && node.props.label === "Name").props.onChangeText("Answer comments");
@@ -20131,6 +20224,22 @@ test("a Linear comment Routine on the phone form drops the Each Run rows: commen
   assert.ok(create, "a comment Routine saves without the user picking a Project");
   assert.equal(create[1][0].trigger.event, "comment");
   assert.deepEqual(create[1][0].target, { kind: "new-chat", projectPath: "/p", workspace: "worktree" }, "it carries the Project open on the phone");
+});
+
+test("a phone Routine whose Runs are Angelo tasks names no Project or model and saves the orchestrator target", async () => {
+  const host = routineFormHost();
+  host.pick(host.render(), "Works in").props.onSelect("orchestrator");
+  const tree = host.render();
+  const labels = host.rowLabels(tree);
+  assert.ok(!labels.includes("Project") && !labels.includes("Model"), labels.join(", "));
+  assert.ok(labels.includes("Works in") && labels.includes("Mode"), labels.join(", "));
+  find(tree, (node) => node.type === "Field" && node.props.label === "Name").props.onChangeText("Morning check");
+  find(host.render(), (node) => node.type === "PlaceholderField").props.onChangeText("Triage the inbox");
+  find(host.render(), (node) => node.type === "PillButton").props.onPress();
+  await new Promise((resolve) => setImmediate(resolve));
+  const create = host.calls.find(([method]) => method === "routines:create");
+  assert.equal(create[1][0].target.kind, "orchestrator");
+  assert.equal(create[1][0].model, undefined);
 });
 
 test("the phone's update chip installs the advertised release on the connected computer and hears its progress", async () => {
@@ -21524,7 +21633,7 @@ test("phone commit diffs preserve their SHA and member scope when reading the pa
   }
 });
 
-test("Chat header promotes only Browser and PR, with working actions and no duplicate overflow entries", () => {
+test("the phone Chat header ranks the PR before Browser, with working actions and no duplicate overflow entries", () => {
   let opened = 0;
   let shortcutOptions;
   const shortcut = { accessibilityLabel: "Browser, 1 page in this Chat", onPress: () => opened++ };
@@ -21549,7 +21658,7 @@ test("Chat header promotes only Browser and PR, with working actions and no dupl
     const buttons = allNodes(group, (node) => node.type?.name === "HeaderAction" && node.props.onPress);
     assert.deepEqual(
       buttons.map((node) => node.props.label),
-      [shortcut.accessibilityLabel, "Pull request #90"],
+      ["Pull request #90", shortcut.accessibilityLabel],
     );
     buttons.find((node) => node.props.label === shortcut.accessibilityLabel).props.onPress();
     buttons.find((node) => node.props.label === "Pull request #90").props.onPress();
@@ -23514,9 +23623,7 @@ test("resolved design history reveals its saved version on phone and iPad, inclu
       reads.some((args) => args[0].version === 2),
       "history loads the saved version rather than latest",
     );
-    h.say(tree, { t: "anchor", sx: 50, sy: 80 });
-    tree = h.render("DesignsSheet", props);
-    assert.equal(find(tree, (node) => node.type?.name === "CommentBox").props.sentComment.resolved.note, "Fixed");
+    assert.equal(find(tree, (node) => node.type?.name === "CommentSheet").props.comment.resolved.note, "Fixed");
     find(tree, (node) => node.props?.accessibilityLabel === "Close the comment").props.onPress();
     h.render("DesignsSheet", props);
     assert.deepEqual(h.commands().findLast((cmd) => cmd.t === "pins").pins, []);
@@ -23664,6 +23771,147 @@ test("the shared comment bubble stays by its pin when an iPad sheet already fits
   assert.equal(field.props.autoFocus, true, "typing still starts immediately");
   props.at.y = 490;
   assert.equal(render().props.style.top, 368, "a low pin keeps its bubble inside the sheet");
+});
+
+/** The comment sheet (comment-sheet.tsx) as it runs, its native pieces faked. */
+function commentSheet(react, extra = "") {
+  return load(
+    "comment-sheet.tsx",
+    {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": {
+        Pressable: "Pressable",
+        ScrollView: "ScrollView",
+        StyleSheet: { absoluteFill: {}, hairlineWidth: 0.5 },
+        Text: "Text",
+        View: "View",
+        useWindowDimensions: () => ({ width: 390, height: 844 }),
+      },
+      "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 47, bottom: 34 }) },
+      "react-native-keyboard-controller": { useKeyboardState: (select) => select({ isVisible: false, height: 0 }) },
+      "@hugeicons/core-free-icons": new Proxy({}, { get: (_, key) => key }),
+      "@milagre/shared/chat-row": require("../packages/shared/src/chat-row.ts"),
+      "./hardware-keys": { useReturnKey: () => ({ attach() {} }), useCommentSendKey() {}, useOnScreenReturn: () => ({}) },
+      "./icons": { Icon: "Icon" },
+      "./ui": { Field: "Field", IconButton: "IconButton", InlineError: "InlineError", PullDown: "PullDown", tap() {} },
+    },
+    extra,
+  );
+}
+
+test("a comment's sheet shows its thread, the agent's replies on an ink-4 rule, and a plain reply row that sends", () => {
+  const react = hookHost();
+  const { CommentSheet } = commentSheet(react);
+  const resolved = [];
+  const legacy = {
+    id: "abcdef12",
+    design: { id: "home", version: 1, title: "Home" },
+    x: 0.1,
+    y: 0.2,
+    text: "Bigger title",
+    createdAt: 0,
+    resolved: { note: "Made it 28 pt", at: 1 },
+  };
+  const rules = (tree) => findAll(tree, (node) => node.type === "View" && node.props.style?.width === 2).map((node) => node.props.style.backgroundColor);
+  react.begin();
+  let tree = CommentSheet({ comment: legacy, onSend() {}, onResolve: (value) => resolved.push(value), onClose() {} });
+  assert.ok(
+    find(tree, (node) => node.type === "Text" && node.props.children === "Made it 28 pt"),
+    "a note from before replies shows as the agent's reply",
+  );
+  assert.deepEqual(rules(tree), ["ink4"]);
+  const header = find(tree, (node) => node.type?.name === "ThreadHeader");
+  const head = header.type(header.props);
+  find(head, (node) => node.type === "IconButton" && node.props.label === "Reopen").props.onPress();
+  assert.deepEqual(resolved, [false]);
+  assert.deepEqual(
+    JSON.parse(JSON.stringify(find(head, (node) => node.type === "PullDown").props.sections[0].items.map(({ title, destructive }) => [title, !!destructive]))),
+    [
+      ["Edit", false],
+      ["Delete thread", true],
+    ],
+  );
+  assert.ok(find(head, (node) => node.type === "IconButton" && node.props.label === "Close"));
+  react.begin();
+  tree = CommentSheet({
+    comment: {
+      ...legacy,
+      resolved: undefined,
+      replies: [
+        { from: "user", text: "And the subtitle", at: 2 },
+        { from: "agent", text: "Done", at: 3 },
+      ],
+    },
+    onSend() {},
+    onClose() {},
+  });
+  assert.deepEqual(rules(tree), ["lineStrong", "ink4"]);
+  assert.equal(find(tree, (node) => node.type?.name === "ReplyRow").props.placeholder, "Reply");
+  react.begin();
+  tree = CommentSheet({ draft: { text: "" }, onSend() {}, onClose() {} });
+  assert.equal(
+    find(tree, (node) => node.type?.name === "ThreadHeader"),
+    undefined,
+    "a draft is its reply row alone",
+  );
+  assert.equal(find(tree, (node) => node.type?.name === "ReplyRow").props.placeholder, "Add a comment");
+
+  const rowReact = hookHost();
+  const { ReplyRow } = commentSheet(rowReact, "\nexports.ReplyRow = ReplyRow;");
+  const sent = [];
+  const props = { placeholder: "Reply", divided: true, focus: false, onSend: (text) => sent.push(text) };
+  const row = () => {
+    rowReact.begin();
+    return ReplyRow(props);
+  };
+  let drawn = row();
+  const send = () => find(drawn, (node) => node.type === "Pressable" && node.props.accessibilityLabel === "Send reply");
+  assert.equal(send().props.disabled, true);
+  assert.equal(send().props.style.backgroundColor, "field");
+  assert.equal(
+    find(drawn, (node) => node.type === "Text" && node.props.children === "Q"),
+    undefined,
+    "no marker before the field",
+  );
+  const field = find(drawn, (node) => node.type === "Field");
+  assert.equal(field.props.bare, true, "no accent focus ring");
+  assert.equal(
+    find(drawn, (node) => node.props.style?.borderWidth),
+    undefined,
+    "the field is no box inside the sheet",
+  );
+  assert.equal(find(drawn, (node) => node.props.style?.borderTopColor).props.style.borderTopColor, "line", "a hairline sets the reply apart");
+  field.props.onFocus();
+  field.props.onChangeText("Thanks");
+  drawn = row();
+  assert.equal(send().props.style.backgroundColor, "ink");
+  send().props.onPress();
+  assert.deepEqual(sent, ["Thanks"]);
+});
+
+test("a reply on a comment shows in the Chat as a card that opens its comment", () => {
+  const { commentReplyMessage, parseCommentReply } = require("../packages/shared/src/artifact.ts");
+  const opened = [];
+  const { CommentReplyCard } = load("comment-reply-card.tsx", {
+    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react-native": { Pressable: "Pressable", Text: "Text", View: "View" },
+    "@hugeicons/core-free-icons": {},
+    "@milagre/shared/themes": { over: (color) => color },
+    "./artifact": { openDesigns: (_openTab, target) => opened.push(target) },
+    "./icons": { Icon: "Icon" },
+    "./panel-tabs": { usePanelTabs: () => null },
+    "./session": { useSession: () => ({ client: { url: "mac" } }) },
+  });
+  const comment = { id: "abcdef12", design: { id: "explainer", version: 1, title: "Routes", format: "html" }, text: "Add the retry timing" };
+  const reply = parseCommentReply(commentReplyMessage(comment, "And the backoff"));
+  const card = CommentReplyCard({ reply, chatId: "/p#7" });
+  const texts = findAll(card, (node) => node.type === "Text").map((node) => node.props.children);
+  assert.deepEqual(texts, ["Reply", "And the backoff", "Add the retry timing"]);
+  card.props.onPress();
+  assert.deepEqual(JSON.parse(JSON.stringify(opened)), [
+    { hostId: "mac", chatId: "/p#7", id: "explainer", html: true, version: "1", comment: "abcdef12", requestId: "1" },
+  ]);
 });
 
 test("mobile Browser anchors its editable draft in native points on pages without a mobile viewport", async (t) => {

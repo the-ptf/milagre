@@ -1,3 +1,4 @@
+const { directChatRequest } = require("../direct-run.cjs");
 const { isLinkScopeKey, scopeFromKey } = require("@milagre/shared/chat-scopes");
 const { PROVIDERS } = require("@milagre/shared/providers");
 const { pullRequestActionBody, pullRequestActionContext, pullRequestActionPrompt } = require("@milagre/shared/pr-action");
@@ -119,17 +120,26 @@ function registerChatControls({
     return agents.respondToPermission(chatId, requestId, decision);
   }
   commands.handle("agent:respond-permission", async (_event, request) => {
+    personAnswered(request?.chatId);
     const accepted = await respondPermission(request);
     if (accepted) noteHumanActed(request.chatId);
     return accepted;
   });
+  function personAnswered(chatId) {
+    if (typeof chatId !== "string") return;
+    chats.liftBabysitGuard(chatId);
+    agents.liftGuard(chatId);
+  }
   function noteHumanActed(chatId) {
     void subchatEscalation()
       .humanActed(chatId)
       .catch((error) => console.warn("Milagre couldn't follow a Subchat's family:", error.message));
   }
 
-  commands.handle("agent:answer-question", (_event, request = {}) => answerQuestion(request));
+  commands.handle("agent:answer-question", (_event, request = {}) => {
+    if (request.answers) personAnswered(request.chatId);
+    return answerQuestion(request);
+  });
   async function answerQuestion({ chatId, requestId, answers, summary, images, suggestionId }, sender = null) {
     if (require("../chat-secrets.cjs").isSecretRequest(requestId)) {
       const accepted = await chatSecrets().answer(chatId, requestId, answers);
@@ -214,7 +224,8 @@ function registerChatSend({
   reopenDoneChat,
   wakeSnoozedChat,
 }) {
-  commands.handle("chat:send", (_event, request) => {
+  commands.handle("chat:send", async (_event, request) => {
+    request = await directChatRequest(request, (scope) => commands.get("agent:models")({}, scope));
     turnDefaults.remember(request ?? {});
     return sendAsUser(request);
   });

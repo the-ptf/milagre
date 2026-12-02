@@ -9,7 +9,7 @@ import { isTurnEnd } from "@milagre/shared/agent-runs";
 import Tooltip from "../primitives/Tooltip";
 import { Button, IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
-import { CommentPin } from "./CommentPin";
+import { BUBBLE_WIDTH, CommentPin } from "./CommentPin";
 import { useSentImageSource } from "./CommentImages";
 import type { PagePinPosition } from "@milagre/shared/page-picker";
 import { TOAST } from "../../lib/toast";
@@ -227,7 +227,7 @@ export function PageCommenting({ chatKey, tab, live }: { chatKey: string; tab: B
             open={open}
             scale={1}
             sent={pin.state !== "pending"}
-            offsetX={Math.max(8, Math.min(position.x, position.width - 264)) - position.x}
+            offsetX={Math.max(8, Math.min(position.x, position.width - BUBBLE_WIDTH - 8)) - position.x}
             pin={{
               key: position.id,
               x: position.x / position.width,

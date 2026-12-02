@@ -27,7 +27,7 @@ Every change bumps `version` and records `changedOn`; a delete leaves a versione
 
 A secret is scoped to Project origins (`originId`, so SSH and HTTPS remotes match on every computer) or `all`. The origin is read from Git on every check, not from the Project list's cache, so a checkout pointed at another remote stops getting the old one's secrets at once. Link Chats and Project-less Chats have no origin and only get `all`.
 
-Unattended turns (hidden Routine and Orchestrator Chats, Heartbeat turns, babysit and wake turns: `isUnattended` in `runtime/secrets-wiring.cjs`) get only secrets with `unattended: true`. They read untrusted text with network access, so that is the person's choice per secret.
+Unattended turns (hidden Routine and Angelo Chats, Heartbeat turns, babysit and wake turns: `isUnattended` in `runtime/secrets-wiring.cjs`) get only secrets with `unattended: true`. They read untrusted text with network access, so that is the person's choice per secret.
 
 ## Delivery
 
@@ -47,7 +47,7 @@ Off until the person turns it on per paired computer (Settings › Secrets › S
 - **Conflicts.** The higher version wins, then the higher computer name, the same on every computer. A deleted secret travels as a tombstone with its version to every computer shared with, also one that never had it, so no stale copy comes back.
 - **Received entries** pass the checks a saved secret passes: reserved names, malformed records, values over 64 KB, bad file names and anything past the 500-secret limit are dropped, and a file secret is never ambient.
 - **Turning sharing off** asks that computer to drop what came from here (no tombstones, so sharing again restores it). A push already running checks before each batch and stops, then the removal runs. While the computer is offline or the removal fails, it waits (`pendingRemoval`) and is tried again every minute and on reconnect until it succeeds.
-- **Orchestrator placement** sends a task to another computer only if it holds every unattended secret the task's Project needs, in reach of that Project there: `orchestrator:capacity` lists each unattended secret's name and Projects, and `secretsReaching` checks them against the task's origin.
+- **Angelo placement** sends a task to another computer only if it holds every unattended secret the task's Project needs, in reach of that Project there: `orchestrator:capacity` lists each unattended secret's name and Projects, and `secretsReaching` checks them against the task's origin.
 
 ## Browser logins
 
@@ -120,5 +120,5 @@ Provider events are redacted where they enter the host (`send` in `runtime.cjs` 
 
 ## Asking the person
 
-- **Ask each use** (per secret): before `milagre-secrets run` hands it over, the Chat shows an Allow / Deny question naming the secrets and the command (`approveUse` in `chat-secrets.cjs`). No answer in five minutes, a dismiss or an ended turn is Deny. Its request id carries the secret prefix, so no agent, Subchat escalation or Orchestrator autopilot can answer it. The vault hands the values over only if each is still the revision (version and the computer that changed it) the question named, checked in the same write that delivers them; otherwise the command gets a 409 and runs again.
+- **Ask each use** (per secret): before `milagre-secrets run` hands it over, the Chat shows an Allow / Deny question naming the secrets and the command (`approveUse` in `chat-secrets.cjs`). No answer in five minutes, a dismiss or an ended turn is Deny. Its request id carries the secret prefix, so no agent, Subchat escalation or Angelo autopilot can answer it. The vault hands the values over only if each is still the revision (version and the computer that changed it) the question named, checked in the same write that delivers them; otherwise the command gets a 409 and runs again.
 - **Save as:** `request_secret` takes an optional `name`. The card then offers This Project (when the Chat's Project has an origin), All Projects or Don't save, and says when it replaces a saved secret; the answer carries `save`. Replacing checks the revision the card showed and keeps that secret's delivery, ask-each-use, unattended and note, in the one vault write that saves it. When it's saved, no one-off file is written: the agent is told to use the saved name. If the value can't be stored, the request stays open so the person can send it again. Otherwise the one-off file lives 24 hours in `chat-secrets/`, which is excluded from Time Machine, and its value is redacted for those 24 hours.

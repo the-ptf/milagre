@@ -151,6 +151,7 @@ export function RunList({
   selectedChat = null,
   onOpenChat,
   onOpenFlowRun,
+  taskOf,
   now,
 }: {
   runs: RoutineRun[];
@@ -161,6 +162,8 @@ export function RunList({
   selectedChat?: string | null;
   onOpenChat: (chatKey: string) => void;
   onOpenFlowRun?: (runId: string) => void;
+  /** An Orchestrator Routine's Run: the task it started, with its Chat once the task runs. */
+  taskOf?: (taskId: string) => { title: string; chatKey: string | null } | undefined;
 }) {
   const days = useMemo(() => runDays(runs, now), [runs, now]);
   const [shownDays, setShownDays] = useState(FIRST_DAYS);
@@ -171,7 +174,11 @@ export function RunList({
       if (!next.delete(key)) next.add(key);
       return next;
     });
-  const openable = (run: RoutineRun) => (run.chatId && canOpen(run.chatId) ? run.chatId : undefined);
+  const task = (run: RoutineRun) => (run.taskId ? taskOf?.(run.taskId) : undefined);
+  const openable = (run: RoutineRun) => {
+    const key = run.chatId ?? task(run)?.chatKey;
+    return key && canOpen(key) ? key : undefined;
+  };
   const attempts = (run: RoutineRun) =>
     (run.attempts ?? []).map((attempt) => {
       const chat = attempt.chatId && canOpen(attempt.chatId) ? attempt.chatId : undefined;
@@ -194,7 +201,8 @@ export function RunList({
   const entry = (item: RunEntry) => {
     if (item.kind === "run") {
       const { run } = item;
-      const look = runLook(run, routineName);
+      const started = task(run);
+      const look = runLook(started && !run.title ? { ...run, title: started.title } : run, routineName);
       const flowRun = run.flow && onOpenFlowRun ? () => onOpenFlowRun(run.id) : undefined;
       const chat = flowRun ? undefined : openable(run);
       const row = (

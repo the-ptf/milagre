@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from "react";
 import { File01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
 import { roleById, type OrchestratorBrief } from "@milagre/shared/orchestrator";
-import { startCountdown } from "@milagre/shared/orchestrator-thread";
+import { startLabel } from "@milagre/shared/orchestrator-thread";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { routeLabel } from "../../lib/orchestrator-names";
 import { cancelTask, startTaskNow } from "../../lib/orchestrator-store";
@@ -36,7 +36,7 @@ function BriefActions({ card, now }: { card: TaskCard | undefined; now: number }
           <Button variant="secondary" size={28} disabled={busy} onClick={() => run(() => cancelTask(task.id))}>
             Cancel
           </Button>
-          <span className="text-12 text-ink-3 tabular-nums">Starting in {startCountdown(task, now) ?? 1} s</span>
+          <span className="text-12 text-ink-3 tabular-nums">{startLabel(task, now)}</span>
         </div>
         <InlineError size={12}>{error}</InlineError>
       </div>

@@ -15,6 +15,20 @@ Users don't edit designs. They view them, try interactive ones, pin comments, ch
 
 In Paradise on desktop the Pointer tool (V) views and tries designs and the Hand tool (H) drags the canvas from anywhere; the middle button and a held Space drag it too, over designs included (`canvas-pan.ts`). A design being tried keeps the middle button, since its iframe takes the events. On the phone, pan by touch.
 
+## Comments
+
+An open comment shows only its text, its thread and its actions (resolve, edit, delete, close); status, author and numbers stay out of it. Under it a reply row (the field and Send, set apart by a hairline, no box of its own) sends at once: a new comment as its own feedback message (`designFeedbackMessage`), a reply as `commentReplyMessage` (read back by `parseCommentReply` for its transcript card), then the host records it (`artifact:add-comments`, `artifact:reply-comment`). There is no batch Send; choosing a design also sends at once. The message goes first and the host second, so a failed send records nothing.
+
+Where a comment points:
+
+- **A point**: `x`, `y` as fractions of the design's screen or the whole page, with the layer under it on a layer design (`nodeId`, which re-centres the pin on later versions) or the element under it on a page (`anchor`, `near`).
+- **An area** (designs): a drag in comment mode adds `w`, `h`. The message says "W% wide and H% tall".
+- **Highlighted text** (the Artifact page): `quote`, up to 400 characters. Selecting text out of comment mode offers Highlight (sends "Look at this part." at once) and Comment; in comment mode a mostly horizontal drag over text does the same, which is how the phone highlights (vertical drags still scroll). `ARTIFACT_PAGE_SCRIPT` finds the quote again by its letters, ignoring whitespace, inside the anchored element first, and draws it with the CSS Custom Highlight API, so the page's DOM never changes.
+
+The host keeps every comment in the Chat's `comments` file (`artifact-comments.cjs`) with its `replies` (`{ from: "user" | "agent", text, at }`, 100 at most). The agent answers with `artifact_reply_comment` or closes it with `artifact_resolve_comment`, whose note also joins the thread. The user resolves, reopens, edits and deletes their own from the card (`artifact:update-comment`, `artifact:delete-comment`); a user's resolve has an empty note and `by: "user"`, and a user's reply reopens a resolved comment. Comments sent before replies existed show their resolve note as the agent's one reply.
+
+On desktop a panel at least 900 px wide lays the page's comments out in a rail beside it, each card level with its pin or highlight (the helper reports every position as `anchors`), the open one held in place and the others pushed around it; narrower, the open comment is a bubble at its pin. Canvas pins stay bubbles. On the phone the open comment is a bottom sheet.
+
 A comment can carry up to four images, pasted into its text (on the desktop also dropped on its bubble; on the phone through the `MilagreImagePaste` field hook the composer uses). They ride as the feedback message's own image attachments, each comment line naming its images as `[Image #N]` (`designFeedbackMessage`, read back by `parseDesignFeedback`), so the comment the host stores keeps only its text. An image-only comment sends "See the attached image.".
 
 An interactive version is `v<N>.html` beside `meta.json`, with `interactive: true` on its entry and no `v<N>.design.json`. `design_apply` takes `edits` (exact text and replacement, in order); `design_show` with the same id and `expectedVersion` replaces it; a variant is `design_show` with `from` and `edits`.

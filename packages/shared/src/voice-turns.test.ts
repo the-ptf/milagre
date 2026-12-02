@@ -14,6 +14,7 @@ import {
   type CallRefs,
   type CallWaiting,
 } from "./voice-turns.ts";
+import { speakableDraft, spokenAnswer } from "./orchestrator-voice.mjs";
 
 const frame = (level: number) => new Float32Array(FRAME).fill(level);
 
@@ -29,6 +30,16 @@ test("onlyFiller drops hums and keeps real words", () => {
   assert.equal(onlyFiller("hmm"), true);
   assert.equal(onlyFiller("  "), true);
   assert.equal(onlyFiller("what is running"), false);
+});
+
+test("onlyFiller drops a sound Whisper writes down instead of words, and keeps words around one", () => {
+  assert.equal(onlyFiller("*clears throat*"), true);
+  assert.equal(onlyFiller("[coughs]"), true);
+  assert.equal(onlyFiller(" (laughs) "), true);
+  assert.equal(onlyFiller("[BLANK_AUDIO]"), true);
+  assert.equal(onlyFiller("♪ ♪"), true);
+  assert.equal(onlyFiller("*sighs* hmm"), true);
+  assert.equal(onlyFiller("*clears throat* what is running"), false);
 });
 
 test("createEchoGate ignores the speaker's leak and hears a louder voice over it", () => {
@@ -191,4 +202,35 @@ test("an early transcript is kept for the turn's end only when nothing was said 
   assert.equal(await early.take(3, 25), "fix the build please");
   early.start(4, 10, transcribe("old"));
   assert.equal(early.take(5, 10), null);
+});
+
+test("a draft speaks its first clause before the first sentence ends, then whole sentences", () => {
+  assert.equal(speakableDraft("You have two meetings tomorrow, the design review at 10 and"), "You have two meetings tomorrow,");
+  assert.equal(speakableDraft("Você tem duas reuniões amanhã cedo, uma às dez"), "Você tem duas reuniões amanhã cedo,");
+  assert.equal(speakableDraft("Yes, two of them"), "", "a clause under 20 characters waits for more");
+  assert.equal(speakableDraft("Two are running. One, the PR"), "Two are running.");
+  assert.equal(speakableDraft("No PRs are ready to merge right now—all open ones fail"), "No PRs are ready to merge right now—");
+  assert.equal(speakableDraft("No PRs are ready to merge right now — all of them"), "No PRs are ready to merge right now —");
+  assert.equal(speakableDraft("Two are running  ", true), "Two are running");
+});
+
+test("a long answer is spoken as its first sentences and where the rest is, in the answer's language", () => {
+  const short = "Two meetings tomorrow.";
+  assert.equal(spokenAnswer(short), short);
+  const long = `Passkeys need two things. ${"The relay must accept the origin for its own domain. ".repeat(14)}`;
+  const spoken = spokenAnswer(long);
+  assert.ok(spoken.length <= 400, `${spoken.length}`);
+  assert.match(spoken, /^Passkeys need two things\. .* The rest is in the chat\.$/);
+  assert.match(spokenAnswer(`Faltam duas coisas. ${"O relay ainda não aceita a origem do próprio domínio. ".repeat(14)}`), /O resto está na conversa\.$/);
+});
+
+test("speakReply starts on the draft's first clause and says only the rest after, capping a long reply", () => {
+  const refs = call("thinking", { after: new Set(), spoken: "" });
+  const out = recorder();
+  const user = { id: "u1", role: "user", text: "tomorrow?", call: "call-1", replyDraft: "You have two meetings tomorrow," };
+  speakReply([user], refs, out.speaker);
+  const reply = `You have two meetings tomorrow, design review and a 1:1. ${"Each one has a long agenda to go through. ".repeat(20)}`;
+  speakReply([user, { id: "b1", role: "bot", text: reply, answers: "u1" }], refs, out.speaker);
+  assert.equal(out.said[0], "You have two meetings tomorrow,");
+  assert.match(out.said[1], /^ design review and a 1:1\. .* The rest is in the chat\.$/);
 });

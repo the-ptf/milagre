@@ -70,7 +70,10 @@ function registerChatEdit({ commands, chats, agents, checkpoints, stopChat, send
     if (files?.left) agentNotes.set(chatId, [...(agentNotes.get(chatId) ?? []), LEFT_FILES_NOTE]);
     const attachments = request.keepAttachments ? await keptAttachments(original, request) : {};
     const rewound = await rewind(chatId, { messageId, fresh: Boolean(plan.fresh), replaces: fallback?.dividerId, fallback, context });
-    if (!rewound) return;
+    if (!rewound) {
+      await redoFiles(chatId, files);
+      return;
+    }
     const clientMessageId = request.clientMessageId || randomUUID();
     const {
       messageId: _id,
@@ -89,6 +92,7 @@ function registerChatEdit({ commands, chats, agents, checkpoints, stopChat, send
     } catch (error) {
       pending.delete(chatId);
       await rewound.undo().catch((failure) => console.warn("Milagre couldn't put back the messages of an edit that failed to send:", failure.message));
+      await redoFiles(chatId, files);
       throw error;
     }
   }
@@ -149,6 +153,18 @@ function registerChatEdit({ commands, chats, agents, checkpoints, stopChat, send
 
   function busy(chatId) {
     return chats.isBusy(chatId) || agents.isTurnActive(chatId) || checkpoints.capturing(chatId);
+  }
+
+  // An edit that never ran must not leave its undone files behind: redo them from the recovery checkpoint the undo saved.
+  async function redoFiles(chatId, files) {
+    if (!files?.recoveryId || !checkpoints.preview) return;
+    try {
+      const preview = await checkpoints.preview(chatId, files.recoveryId);
+      const decisions = Object.fromEntries((preview?.files ?? []).map((file) => [file.key, file.conflict ? "keep" : "restore"]));
+      await checkpoints.restore(chatId, { token: preview.token, decisions, approved: true });
+    } catch (failure) {
+      console.warn(`Milagre couldn't redo the files of an edit that failed to send (recovery ${files.recoveryId}):`, failure.message);
+    }
   }
 
   async function undoFiles(chatId, messageId, choice) {

@@ -610,6 +610,15 @@ a {
   background-color: color-mix(in oklab, var(--ink-3) 65%, transparent);
 }
 
+/* The Orchestrator's thread and board sit on a plain canvas, where the shared thumb reads as a bright bar. Theirs is a
+ * faint pill a shade off the canvas, like Grok's, and only firms up under the pointer. */
+[data-orchestrator-page] :is(:hover, [data-scrolling])::-webkit-scrollbar-thumb {
+  background-color: color-mix(in oklab, var(--ink) 14%, transparent);
+}
+[data-orchestrator-page] ::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in oklab, var(--ink) 24%, transparent);
+}
+
 @property --fade-top {
   syntax: "<length>";
   inherits: false;

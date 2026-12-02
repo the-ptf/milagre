@@ -39,11 +39,11 @@ export const confirmSheet: ShowAlert = (title, message, buttons, options) => {
   present?.();
 };
 
-export function confirm(title: string, message: string | undefined, action: string) {
+export function confirm(title: string, message: string | undefined, action: string, keep = "Cancel") {
   return new Promise<boolean>((resolve) =>
     confirmSheet(title, message, [
       { text: action, style: "destructive", onPress: () => resolve(true) },
-      { text: "Cancel", style: "cancel", onPress: () => resolve(false) },
+      { text: keep, style: "cancel", onPress: () => resolve(false) },
     ]),
   );
 }

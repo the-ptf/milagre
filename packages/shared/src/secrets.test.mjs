@@ -125,3 +125,29 @@ test("browser exports become logins by their headers, and a login's name is stab
   assert.equal(loginName("https://github.com", "octo"), name);
   assert.notEqual(loginName("https://github.com", "other"), name);
 });
+
+test("parseDotenv drops quotes before a trailing comment and reads escaped backslashes", () => {
+  const text = ['A="abc def" # note', "B='x y' # c", 'C="a\\\\nb"', 'D="a\\nb"', 'E="say \\"hi\\"" # c', 'F="a # b"'].join("\n");
+  assert.deepEqual(parseDotenv(text), [
+    { name: "A", value: "abc def" },
+    { name: "B", value: "x y" },
+    { name: "C", value: "a\\nb" },
+    { name: "D", value: "a\nb" },
+    { name: "E", value: 'say "hi"' },
+    { name: "F", value: "a # b" },
+  ]);
+});
+
+test("redaction masks a value base64-encoded inside a larger string at every alignment", () => {
+  const redact = secretRedactor([{ name: "TOK", kind: "text", value: "abcd1234efgh" }]);
+  for (const prefix of ["", "u:", "us:", "user:", "x"]) {
+    for (const suffix of ["", "!", "!!", "!!!"]) {
+      const encoded = Buffer.from(`${prefix}abcd1234efgh${suffix}`).toString("base64");
+      const url = encoded.replaceAll("+", "-").replaceAll("/", "_");
+      for (const form of [encoded, url]) {
+        const out = redact(`Authorization: Basic ${form}`);
+        assert.ok(out.includes("[secret TOK]"), `${prefix}|${suffix} -> ${out}`);
+      }
+    }
+  }
+});

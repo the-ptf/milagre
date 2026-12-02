@@ -56,6 +56,7 @@ test("tasks the host is still routing, can't place or failed to start sit in the
 test("a briefed task counts down in Running and one the Orchestrator asks about waits in Needs you with its question", () => {
   const waiting = boardItem(task({ state: "waiting", startAt: 10_400 }), undefined, null, 1000);
   assert.deepEqual([waiting.column, waiting.kind, waiting.detail], ["running", "waiting", "Starts in 10 s"]);
+  assert.equal(boardItem(task({ state: "waiting", startAt: null }), undefined, null, 1000).detail, "Waiting for you");
   const asking = boardItem(
     task({ state: "needs-answer", question: { text: "Should it follow the phone's setting?", options: [{ label: "Yes", description: "" }] } }),
     undefined,
@@ -64,11 +65,6 @@ test("a briefed task counts down in Running and one the Orchestrator asks about 
   );
   assert.deepEqual([asking.column, asking.kind, asking.detail], ["needs", "needs-answer", "Should it follow the phone's setting?"]);
   assert.deepEqual(boardCounts([waiting, asking]), { running: 1, needs: 1, review: 0, done: 0 });
-});
-
-test("a Done card knows when its Chat finished, for the Tasks sheet's numbers", () => {
-  assert.equal(boardItem(task(), { chat: chat({ done_at: 5 }) }, null, 0).doneAt, 5);
-  assert.equal(boardItem(task({ state: "routing" }), undefined, null, 0).doneAt, null);
 });
 
 test("a started task follows its Chat: running, needing you, in review, then done", () => {

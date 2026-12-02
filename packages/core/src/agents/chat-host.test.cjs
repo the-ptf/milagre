@@ -888,6 +888,26 @@ test("Compact now: the /compact runs on the chat's own provider, its divider rec
   assert.deepEqual(saved.get(ALPHA).sessions[sessionId].contextUsage, { used: 42_000, size: 1_000_000 });
 });
 
+test("Compact now runs on an ACP agent that offered its own /compact", async (t) => {
+  const { host, manager, saved, states, session, created } = harness();
+  t.after(() => manager.closeAll());
+  const sessionId = await chatWithReply(host, session, saved);
+  const kiro = () => created.find((item) => item.provider === "kiro");
+  await states.update(ALPHA, (state) => ({
+    ...state,
+    sessions: { ...state.sessions, [sessionId]: { ...state.sessions[sessionId], provider: "kiro", nativeCompact: "kiro" } },
+  }));
+  const { compactionMessage } = require("@milagre/shared/compaction");
+  await host.send(message(ALPHA, "", { sessionId, ...compactionMessage({ used: 150_000, size: 200_000 }), provider: "kiro", model: "kiro:auto" }));
+  await waitUntil(() => kiro()?.turns.at(-1)?.prompt === "/compact");
+  kiro().emit({ type: "turn-started", turnId: "t2" });
+  kiro().emit({ type: "context-compacted", trigger: "manual", before: 150_000, after: 12_000 });
+  kiro().emit({ type: "turn-completed" });
+  const request = () => saved.get(ALPHA).messages.find((item) => item.context?.kind === "compaction");
+  await waitUntil(() => request()?.context.status === "done");
+  assert.deepEqual(request().context, { kind: "compaction", status: "done", before: 150_000, after: 12_000, size: 200_000 });
+});
+
 test("a /compact changes no files, so it captures no checkpoint", async (t) => {
   const tasks = [];
   const { host, manager, saved, session } = harness({ hooks: { beforeTask: async (request) => void tasks.push(request.body) } });
@@ -954,8 +974,9 @@ test("Compact now is refused on unsupported and archived chats", async (t) => {
   const sessionId = await chatWithReply(host, session, saved);
   const { compactionMessage } = require("@milagre/shared/compaction");
   for (const [patch, error] of [
-    [{ provider: "codex" }, /can.t be compacted from here/],
+    [{ provider: "kiro" }, /can.t be compacted from here/],
     [{ provider: "antigravity" }, /can.t be compacted from here/],
+    [{ provider: "grok", nativeCompact: "kiro" }, /can.t be compacted from here/],
     [{ provider: "claude", archived: true }, /Unarchive/],
   ]) {
     await states.update(ALPHA, (state) => ({ ...state, sessions: { ...state.sessions, [sessionId]: { ...state.sessions[sessionId], ...patch } } }));
@@ -1628,6 +1649,26 @@ for (const provider of ["claude", "codex", "pi", "antigravity", "kiro", "grok"])
     assert.equal(turns[1].guard, undefined);
   });
 }
+
+test("once a person answers in a Babysit Run, the turn is theirs: its guard is gone and their message steers in", async (t) => {
+  const { host, manager, session } = harness();
+  t.after(() => manager.closeAll());
+  const run = await host.send(message(ALPHA, "PR #4 changed", { context: babysitContext }));
+  await run.started;
+  const { sessionId } = run;
+  const chatId = `${ALPHA}#${sessionId}`;
+  await host.receive(chatId, { type: "session-started", nativeId: "native-1" });
+  await host.receive(chatId, { type: "turn-started", turnId: "t1" });
+  assert.deepEqual(host.activeTurn(chatId).guard, { level: 1, resolveThreads: false });
+
+  host.liftBabysitGuard(chatId);
+  assert.equal(host.activeTurn(chatId).guard, undefined);
+  const user = await host.send(message(ALPHA, "Merge it", { sessionId }));
+  assert.equal(user.queued, undefined);
+  await waitUntil(() => session(ALPHA).turns.length === 2);
+  assert.equal(session(ALPHA).turns[1].prompt, "Merge it");
+  assert.equal(session(ALPHA).turns[1].guard, undefined);
+});
 
 test("a user message sent while Babysit starts waits for its report", async (t) => {
   const preparing = Promise.withResolvers();

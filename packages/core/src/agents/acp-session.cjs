@@ -17,6 +17,7 @@ const {
   mapAcpUpdate,
   readConfigOptions,
   stopReasonEvent,
+  unreportedCompaction,
 } = require("./acp-events.cjs");
 const { sessionInstructions, RESUME_FAILED_MESSAGE, crashMessage, failedWith, loginMessage, missingCliMessage, usageLimit } = require("./events.cjs");
 const {
@@ -35,6 +36,7 @@ const { acpCall, turnGuards } = require("../escalation-guard.cjs");
 const { commandRisk } = require("./command-risk.cjs");
 const { antigravityAcp, makeTempDir } = require("./antigravity-acp.cjs");
 const { promptImageBlocks } = require("@milagre/shared/prompt-parts");
+const { COMPACT_COMMAND } = require("@milagre/shared/compaction");
 
 // the stopReason that ends the turn. ACP has no system prompt, so Milagre's instructions go first in the
 // first prompt each process sends. ACP can't steer a running turn: a message sent while one runs waits
@@ -231,7 +233,15 @@ class AcpSession {
 
   async beginTurn({ prompt, images = [], model: wanted, effort, permissionMode, canStart }) {
     const turnId = randomUUID();
-    Object.assign(this.state, { turnId, hasText: false, textBreak: false, turnCredits: undefined });
+    const compacting = prompt.trim() === COMPACT_COMMAND;
+    Object.assign(this.state, {
+      turnId,
+      hasText: false,
+      textBreak: false,
+      turnCredits: undefined,
+      compactRequested: compacting,
+      compactionSeen: false,
+    });
     if (permissionMode) this.permissions.setMode(permissionMode);
     try {
       this.starting ??= this.start();
@@ -265,7 +275,8 @@ class AcpSession {
       return { turnId: null, steered: false, cancelled: true };
     }
     const blocks = [];
-    if (!this.instructionsSent)
+    // An agent runs a slash command only when it leads the prompt, so Milagre's instructions wait for the next one.
+    if (!this.instructionsSent && !compacting)
       blocks.push({
         type: "text",
         text: `<milagre_instructions>\n${sessionInstructions(this)}\n\n${workspaceNote(this.cwd, this.access.roots)}\n</milagre_instructions>`,
@@ -278,7 +289,8 @@ class AcpSession {
         blocks.push({ type: "image", mimeType: image.mime, data: image.base64 ?? Buffer.from(image.bytes).toString("base64") });
       }
     }
-    this.instructionsSent = true;
+    if (!compacting) this.instructionsSent = true;
+    this.state.compactBefore = this.state.contextUsed;
     this.subagents?.beginTurn();
     this.emit({ type: "turn-started", turnId });
     this.rpc.request("session/prompt", { sessionId: this.state.sessionId, prompt: blocks }, { timeoutMs: 0 }).then(
@@ -310,7 +322,8 @@ class AcpSession {
     const end = this.cancelRequested ? { type: "turn-cancelled" } : stopReasonEvent(result?.stopReason, this.config.name);
     // What the turn cost, when the agent said (Kiro's credits).
     const credits = this.state.turnCredits;
-    void this.finishTurn([end.type === "turn-completed" && Number.isFinite(credits) ? { ...end, credits } : end]);
+    const compacted = end.type === "turn-completed" ? unreportedCompaction(this.state) : [];
+    void this.finishTurn([...compacted, end.type === "turn-completed" && Number.isFinite(credits) ? { ...end, credits } : end]);
   }
 
   promptFailed(turnId, error) {
@@ -336,7 +349,7 @@ class AcpSession {
       "initialize",
       {
         protocolVersion: 1,
-        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+        clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, session: { compaction: {} } },
         clientInfo: { name: "milagre", title: "Milagre", version: this.clientVersion },
       },
       { timeoutMs: INITIALIZE_TIMEOUT_MS },

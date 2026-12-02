@@ -32,7 +32,7 @@ function RenameMenu({ x, y, onRename, onClose }: { x: number; y: number; onRenam
     <div
       ref={menu}
       role="menu"
-      aria-label="Orchestrator"
+      aria-label="Angelo"
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
@@ -231,6 +231,10 @@ export function OrchestratorSidebarRow({ active, onShow }: { active: boolean; on
           name={settings.name}
           onClose={() => setQuick(false)}
           onSent={(task, from, pebble) => {
+            if (!("id" in task)) {
+              onShow();
+              return;
+            }
             if (pebble) setFlight({ id: task.id, text: task.prompt, from, bot: pebble, rest: rowMascot.current?.getBoundingClientRect() });
           }}
         />

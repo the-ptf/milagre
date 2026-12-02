@@ -40,8 +40,14 @@ const isArtifactTool = (server, tool) => server === "milagre" && ["design_show",
 const artifactTitle = (title, tool) =>
   `${tool === "design_apply" ? "Edited" : "Showed"} ${code(title || (tool === "artifact_show" ? "an artifact" : "a design"))}`;
 const artifactStep = (step, title, tool) => ({ ...step("artifact", artifactTitle(title, tool)), tool });
-const isResolveTool = (server, tool) => server === "milagre" && (tool === "artifact_resolve_comment" || tool === "browser_resolve_comment");
-const resolvedTitle = (tool) => (tool === "browser_resolve_comment" ? "Resolved a page comment" : "Resolved a design comment");
+const COMMENT_STEPS = {
+  artifact_resolve_comment: "Resolved a design comment",
+  artifact_reply_comment: "Replied to a design comment",
+  browser_resolve_comment: "Resolved a page comment",
+};
+const isResolveTool = (server, tool) => server === "milagre" && Object.hasOwn(COMMENT_STEPS, tool);
+const resolvedTitle = (tool) => COMMENT_STEPS[tool];
+const commentDetail = (input) => input?.note ?? input?.text;
 
 const ROUTINE_STEP_TOOLS = new Set(ROUTINE_TOOL_NAMES);
 function routineTitle(server, tool, input = {}) {
@@ -111,7 +117,7 @@ function claudeStep(id, name, input = {}) {
   if (CLAUDE_AGENT_TOOLS.has(name)) return step("other", `Ran an agent: ${input.description || "a subtask"}`);
   if (name === "TodoWrite") return step("other", "Updated the to-do list");
   if (mcp && isArtifactTool(mcp[1], mcp[2])) return artifactStep(step, input.title, mcp[2]);
-  if (mcp && isResolveTool(mcp[1], mcp[2])) return step("other", resolvedTitle(mcp[2]), input.note);
+  if (mcp && isResolveTool(mcp[1], mcp[2])) return step("other", resolvedTitle(mcp[2]), commentDetail(input));
   const routine = mcp && routineTitle(mcp[1], mcp[2], input);
   if (routine) return step("other", routine);
   if (mcp) return step("other", `Used ${code(mcp[2])} from ${mcp[1]}`);
@@ -144,7 +150,7 @@ function claudeStepResult(call, block, structured) {
     const artifact = artifactRef(text);
     return end({ artifact, title: artifact ? artifactTitle(artifact.title, designTool) : undefined });
   }
-  if (name === "mcp__milagre__artifact_resolve_comment" || name === "mcp__milagre__browser_resolve_comment") return end({ detail: input.note });
+  if (/^mcp__milagre__(artifact_resolve_comment|artifact_reply_comment|browser_resolve_comment)$/.test(name)) return end({ detail: commentDetail(input) });
   if (name === "mcp__milagre__heartbeat_create") {
     const { routine, detail } = routineRef(text);
     if (routine) return end({ routine, detail: detail ? capText(detail) : undefined });
@@ -210,7 +216,7 @@ function codexStep(item) {
     }
     case "mcpToolCall":
       if (isArtifactTool(item.server, item.tool)) return artifactStep(step, item.arguments?.title, item.tool);
-      if (isResolveTool(item.server, item.tool)) return step("other", resolvedTitle(item.tool), item.arguments?.note);
+      if (isResolveTool(item.server, item.tool)) return step("other", resolvedTitle(item.tool), commentDetail(item.arguments));
       return step("other", routineTitle(item.server, item.tool, item.arguments) ?? `Used ${code(item.tool)} from ${item.server}`);
     case "dynamicToolCall":
       return step("other", `Used ${code(item.tool)}`);
@@ -254,7 +260,7 @@ function codexStepResult(item) {
         const artifact = artifactRef(text);
         return compact({ id, status: "done", artifact, title: artifact ? artifactTitle(artifact.title, item.tool) : undefined });
       }
-      if (done && isResolveTool(item.server, item.tool)) return compact({ id, status: "done", detail: item.arguments?.note });
+      if (done && isResolveTool(item.server, item.tool)) return compact({ id, status: "done", detail: commentDetail(item.arguments) });
       if (done && item.server === "milagre" && item.tool === "heartbeat_create") {
         const { routine, detail } = routineRef(text);
         if (routine) return compact({ id, status: "done", routine, detail: detail ? capText(detail) : undefined });

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, PlayIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
-import { startCountdown } from "@milagre/shared/orchestrator-thread";
+import { startLabel } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import type { ImageAttachment } from "../../model";
 import type { TaskCard } from "../../lib/orchestrator-board";
@@ -13,6 +13,7 @@ import { Icon } from "../primitives/Icon";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { failedCard } from "./answer-queue";
 import { BUBBLE, BriefCard } from "./BriefCard";
+import { BulkActions, PullRequestAction, ReplyCards, SourceChips } from "./ReplyCards";
 import { Fold } from "./WorkingLine";
 import { ProjectIcon, type CardEnv } from "./TaskCards";
 
@@ -57,7 +58,7 @@ function State({ tone = "text-ink-3", children }: { tone?: string; children: Rea
 
 function TaskState({ card, now }: { card: TaskCard; now: number }) {
   const { task } = card;
-  if (task.state === "waiting") return <State>Starting in {startCountdown(task, now) ?? 1} s</State>;
+  if (task.state === "waiting") return <State>{startLabel(task, now)}</State>;
   if (card.kind === "deciding")
     return (
       <State>
@@ -116,13 +117,12 @@ function TaskState({ card, now }: { card: TaskCard; now: number }) {
 }
 
 /** A task's live state under the message that started it; a task with a Chat opens it. */
-function TaskRow({ card, env, onOpen }: { card: TaskCard; env: CardEnv; onOpen: (key: string) => void }) {
+function TaskRowBody({ card, env }: { card: TaskCard; env: CardEnv }) {
   const { task } = card;
-  const key = card.kind === "chat" ? card.key : null;
   const meta = [env.projectName(task.projectPath), task.state === "started" ? env.computerName(task) : null, task.model && modelName(task.model)]
     .filter(Boolean)
     .join(" · ");
-  const body = (
+  return (
     <>
       <ProjectIcon path={task.projectPath} name={env.projectName(task.projectPath)} size={20} />
       <span className="grid min-w-0 flex-1">
@@ -132,16 +132,41 @@ function TaskRow({ card, env, onOpen }: { card: TaskCard; env: CardEnv; onOpen: 
       <TaskState card={card} now={env.now} />
     </>
   );
-  const row = "flex h-12 w-full items-center gap-2.5 px-4 text-left";
+}
+
+const NO_CARDS: readonly TaskCard[] = [];
+const ROW = "flex h-12 w-full items-center gap-2.5 px-4 text-left";
+
+/** One task's row, which opens its Chat once it has one, with its PR's action beside it. */
+function TaskRowLine({ card, env, onOpen }: { card: TaskCard; env: CardEnv; onOpen: (key: string) => void }) {
+  const key = card.kind === "chat" ? card.key : null;
+  const row = key ? (
+    <button type="button" onClick={() => onOpen(key)} className={`${ROW} min-w-0 flex-1 transition-colors hover:bg-hover active:bg-hover-2`}>
+      <TaskRowBody card={card} env={env} />
+    </button>
+  ) : (
+    <div className={`${ROW} min-w-0 flex-1`}>
+      <TaskRowBody card={card} env={env} />
+    </div>
+  );
+  if (!card.mergeTarget) return row;
   return (
-    <div data-thread-task={task.id} className="w-[500px] max-w-[85%] self-start overflow-hidden bg-surface" style={BUBBLE}>
-      {key ? (
-        <button type="button" onClick={() => onOpen(key)} className={`${row} transition-colors hover:bg-hover active:bg-hover-2`}>
-          {body}
-        </button>
-      ) : (
-        <div className={row}>{body}</div>
-      )}
+    <div className="flex items-center pr-3">
+      {row}
+      <PullRequestAction card={card} />
+    </div>
+  );
+}
+
+/** A task, or the tasks a reply is about, as rows in one card: title, Project, and where it stands (its PR included). */
+function TaskRows({ cards, env, onOpen }: { cards: readonly TaskCard[]; env: CardEnv; onOpen: (key: string) => void }) {
+  return (
+    <div data-thread-tasks className="flex w-[500px] max-w-[85%] flex-col divide-y divide-line self-start overflow-hidden bg-surface" style={BUBBLE}>
+      {cards.map((card) => (
+        <div key={card.task.id} data-thread-task={card.task.id}>
+          <TaskRowLine card={card} env={env} onOpen={onOpen} />
+        </div>
+      ))}
     </div>
   );
 }
@@ -247,6 +272,7 @@ function Quote({
 export function ThreadMessage({
   message,
   card,
+  listed = NO_CARDS,
   env,
   color,
   spaced,
@@ -259,6 +285,8 @@ export function ThreadMessage({
 }: {
   message: OrchestratorMessage;
   card: TaskCard | undefined;
+  /** The tasks a reply is about, listed under it. */
+  listed?: readonly TaskCard[];
   env: CardEnv;
   color: string;
   spaced: boolean;
@@ -282,6 +310,11 @@ export function ThreadMessage({
   if (message.role === "user")
     return (
       <div data-thread-message={message.id} className={`flex flex-col gap-1.5 ${gap}`} style={style}>
+        {message.routine && (
+          <span data-thread-routine className="self-end text-12 text-ink-3">
+            Routine · {message.routine.name}
+          </span>
+        )}
         <SentPhotos message={message} />
         {(message.text || quote) && (
           <Replyable end onReply={() => onReply(message)}>
@@ -311,7 +344,11 @@ export function ThreadMessage({
           <BriefCard brief={message.brief} card={card} env={env} className={`transition-shadow ${ring}`} />
         </Replyable>
       )}
-      {card && (message.kind !== "brief" || card.task.state === "started") && <TaskRow card={card} env={env} onOpen={onOpen} />}
+      {card && (message.kind !== "brief" || card.task.state === "started") && <TaskRows cards={[card]} env={env} onOpen={onOpen} />}
+      {listed.length > 0 && <TaskRows cards={listed} env={env} onOpen={onOpen} />}
+      {listed.length > 1 && <BulkActions cards={listed} />}
+      {message.cards?.length ? <ReplyCards cards={message.cards} /> : null}
+      {message.sources?.length ? <SourceChips sources={message.sources} /> : null}
     </div>
   );
 }

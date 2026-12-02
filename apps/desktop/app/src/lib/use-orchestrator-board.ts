@@ -26,8 +26,13 @@ export function useOrchestratorBoard() {
   const [now, setNow] = useState(() => Date.now());
   const counting = orchestrator.tasks.some((task) => task.state === "waiting");
   useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), counting ? COUNTDOWN_TICK_MS : TICK_MS);
-    return () => window.clearInterval(timer);
+    const tick = () => setNow(Date.now());
+    const first = window.setTimeout(tick, 0);
+    const timer = window.setInterval(tick, counting ? COUNTDOWN_TICK_MS : TICK_MS);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(timer);
+    };
   }, [counting]);
   const derived = useMemo(
     () => boardCards(orchestrator.tasks, states, runs, now, pullRequests, retentionHours),

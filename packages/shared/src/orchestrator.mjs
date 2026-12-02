@@ -1,3 +1,4 @@
+import { normalizeReplyCards, normalizeReplySources } from "./orchestrator-cards.mjs";
 import { doneDueAt } from "./done.mjs";
 import { limitHeadline } from "./usage-limit.mjs";
 import { currentModelId, currentProvider } from "./providers.mjs";
@@ -11,6 +12,19 @@ export const ORCHESTRATOR_MASCOT = Object.freeze({
   eyes: Object.freeze({ x: 50, y: 50, spacing: 18, scale: 1.25 }),
 });
 export const MASCOT_COLORS = Object.freeze(["#ffffff", "#3e9afd", "#3cbb72", "#f68f3c", "#ad46ff", "#ee5c61"]);
+/** The shapes the mascot can take: Pebble, then open-bot-avatar's built-in examples, drawn by @milagre/shared/mascot-avatars. */
+export const MASCOT_AVATARS = Object.freeze(
+  [
+    { id: "pebble", name: "Pebble" },
+    { id: "controller", name: "Controller" },
+    { id: "barbell", name: "Barbell" },
+    { id: "mug", name: "Mug" },
+    { id: "lightbulb", name: "Lightbulb" },
+    { id: "chat", name: "Chat" },
+    { id: "sprout", name: "Sprout" },
+    { id: "watering-can", name: "Watering Can" },
+  ].map((avatar) => Object.freeze(avatar)),
+);
 
 /** The colour of an icon drawn on the mascot's colour: near-black on a light mascot (white, say), white on the rest. */
 export function inkOnMascot(color) {
@@ -25,23 +39,20 @@ export function inkOnMascot(color) {
 export const AUTOPILOT_MODES = Object.freeze(["answer", "ask", "off"]);
 export const COMPUTER_PREFERENCES = Object.freeze(["prefer", "normal", "less", "manual", "never"]);
 export const VETO_SECONDS = Object.freeze([0, 30, 120, 600]);
-export const START_DELAY_SECONDS = Object.freeze([0, 10, 30, 120]);
+export const START_DELAY_MAX_SECONDS = 600;
 export const TASK_STATES = Object.freeze(["routing", "needs-answer", "waiting", "started", "needs-project", "failed"]);
 export const BOARD_COLUMNS = Object.freeze(["running", "needs", "review", "done"]);
 export const TASK_OUTCOMES = Object.freeze([
-  { value: "pull-request", label: "PR created" },
-  { value: "merged", label: "PR merged" },
-  { value: "reply", label: "Agent finished" },
+  { value: "pull-request", label: "PR created", description: "Done once the task opens a verified PR" },
+  { value: "merged", label: "PR merged", description: "Done once its PR is merged" },
+  { value: "reply", label: "Agent finished", description: "Done when the agent replies, for work that needs no PR" },
 ]);
-export const TASK_OUTCOME_DESCRIPTION =
-  "Applies to new tasks. PR created needs a verified PR; PR merged waits for merge. Choose Agent finished for work that needs no PR.";
 export const TASK_PERMISSION_MODES = Object.freeze([
-  { value: "chat", label: "Same as new Chats" },
-  { value: "ask", label: "Ask for approval" },
-  { value: "auto", label: "Auto mode" },
-  { value: "full", label: "Full permissions" },
+  { value: "chat", label: "Same as new Chats", description: "The new-Chat mode of the device you send from" },
+  { value: "ask", label: "Ask for approval", description: "Approve edits and commands as the agent asks" },
+  { value: "auto", label: "Auto mode", description: "Allow changes inside the task's Worktree" },
+  { value: "full", label: "Full permissions", description: "Remove filesystem and network limits" },
 ]);
-export const TASK_PERMISSION_DESCRIPTION = "Applies to new tasks. Same as new Chats uses the default permission mode of the device you send from.";
 export const MEMORY_GROUPS = Object.freeze(["work", "projects", "tools", "other"]);
 
 const PROVIDER_IDS = new Set(["claude", "codex", "antigravity", "kiro", "grok", "pi"]);
@@ -117,11 +128,13 @@ export const ORCHESTRATOR_DEFAULTS = Object.freeze({
   outcome: "pull-request",
   permissionMode: "chat",
   mascotColor: "#3e9afd",
+  mascotAvatar: "pebble",
   callVoices: Object.freeze({ en: "af_heart", pt: "pf_dora" }),
   callSpeed: 1,
   callLanguage: "en",
-  name: "Orchestrator",
+  name: "Angelo",
   boardHidden: true,
+  autoStart: true,
   startDelaySeconds: 10,
   learnFromChat: true,
   tourDone: false,
@@ -131,6 +144,12 @@ const isObject = (value) => typeof value === "object" && value !== null && !Arra
 const text = (value, max) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 const oneLine = (value, max) => (typeof value === "string" ? text(value.replace(/[\r\n]+/g, " "), max) : null);
 const oneOf = (value, options, fallback) => (options.includes(value) ? value : fallback);
+const wholeSeconds = (value, max, fallback) => (Number.isFinite(value) ? Math.min(max, Math.max(0, Math.round(value))) : fallback);
+const LEGACY_NAME = "Orchestrator";
+const savedName = (value) => {
+  const name = oneLine(value, 40);
+  return name && name !== LEGACY_NAME ? name : ORCHESTRATOR_DEFAULTS.name;
+};
 
 function normalizeRole(raw, fallback) {
   const base = fallback ?? { id: "", name: "", description: "", provider: null, model: null, effort: null, instructions: null };
@@ -201,15 +220,28 @@ export function normalizeOrchestratorSettings(raw) {
     ),
     mascotColor:
       typeof value.mascotColor === "string" && /^#[0-9a-f]{6}$/i.test(value.mascotColor) ? value.mascotColor.toLowerCase() : ORCHESTRATOR_DEFAULTS.mascotColor,
+    mascotAvatar: oneOf(
+      value.mascotAvatar,
+      MASCOT_AVATARS.map((avatar) => avatar.id),
+      ORCHESTRATOR_DEFAULTS.mascotAvatar,
+    ),
     callVoices: normalizeCallVoices(value.callVoices),
     callSpeed: normalizeCallSpeed(value.callSpeed),
     callLanguage: normalizeCallLanguage(value.callLanguage),
-    name: oneLine(value.name, 40) ?? ORCHESTRATOR_DEFAULTS.name,
+    name: savedName(value.name),
     boardHidden: value.boardHidden !== false,
     learnFromChat: value.learnFromChat !== false,
-    startDelaySeconds: oneOf(value.startDelaySeconds, START_DELAY_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
+    autoStart: value.autoStart !== false,
+    startDelaySeconds: wholeSeconds(value.startDelaySeconds, START_DELAY_MAX_SECONDS, ORCHESTRATOR_DEFAULTS.startDelaySeconds),
     tourDone: value.tourDone === true,
   };
+}
+
+/** The Orchestrator Routine whose Run sent a message or started a task; `runId` only on a task. */
+function routineRef(raw, withRun) {
+  if (!isObject(raw) || !text(raw.routineId, 64) || !text(raw.name, 80)) return null;
+  if (withRun && !text(raw.runId, 64)) return null;
+  return { routineId: raw.routineId, name: raw.name, ...(withRun ? { runId: raw.runId } : {}) };
 }
 
 export function normalizeOrchestratorTask(raw) {
@@ -219,6 +251,10 @@ export function normalizeOrchestratorTask(raw) {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    analysis:
+      isObject(raw.analysis) && PROVIDER_IDS.has(raw.analysis.provider) && text(raw.analysis.model, 120)
+        ? { provider: raw.analysis.provider, model: raw.analysis.model }
+        : null,
     question: normalizeTaskQuestion(raw.question),
     startAt: Number.isFinite(raw.startAt) ? raw.startAt : null,
     outcome: normalizeTaskOutcome(raw.outcome, "reply"),
@@ -250,6 +286,7 @@ export function normalizeOrchestratorTask(raw) {
       isObject(raw.limit) && PROVIDER_IDS.has(raw.limit.provider)
         ? { provider: raw.limit.provider, resetsAt: typeof raw.limit.resetsAt === "string" ? raw.limit.resetsAt : null }
         : null,
+    routine: routineRef(raw.routine, true),
   };
 }
 
@@ -313,6 +350,10 @@ export function normalizeOrchestratorMessage(raw) {
     answers: typeof raw.answers === "string" && raw.answers ? raw.answers.slice(0, 64) : null,
     replyDraft: raw.pending === true && typeof raw.replyDraft === "string" && raw.replyDraft ? raw.replyDraft.slice(0, MESSAGE_MAX) : null,
     status: raw.pending === true ? oneLine(raw.status, 120) : null,
+    taskIds: Array.isArray(raw.taskIds) ? raw.taskIds.filter((id) => typeof id === "string" && id).slice(0, 12) : [],
+    cards: normalizeReplyCards(raw.cards),
+    sources: normalizeReplySources(raw.sources),
+    routine: routineRef(raw.routine, false),
   };
 }
 
@@ -472,12 +513,14 @@ export function taskBlockedText(session, running = false) {
   return reason ? `Blocked: ${reason}` : null;
 }
 
-/** A Chat's pull requests as one state for the board: an open one wins, then a merged one. */
-export function pullRequestState(states) {
+/** A Chat's pull requests as one state for the board: an open one wins, then a merged one. `recorded` counts the PRs
+ * its Chat recorded: while none of them has been read yet they count as open, so a finished task doesn't flash in
+ * Needs you as "no pull request" before its PRs load. */
+export function pullRequestState(states, recorded = 0) {
   if (states.includes("OPEN")) return "open";
   if (states.includes("MERGED")) return "merged";
   if (states.includes("CLOSED")) return "closed";
-  return null;
+  return states.length === 0 && recorded > 0 ? "open" : null;
 }
 
 export function taskOutcomeDetail(outcome, pullRequest) {
@@ -602,7 +645,7 @@ export function isOrchestratorAnswer(message) {
 }
 
 /** Back-to-back autopilot answers show as one line: the first carries every summary, the rest are hidden. */
-const ANSWER_NOTE = /^The Orchestrator answered for you: ([\s\S]*?)\.?$/;
+const ANSWER_NOTE = /^(?:The Orchestrator|Angelo) answered for you: ([\s\S]*?)\.?$/;
 
 function answerSummary(message) {
   if (isOrchestratorAnswer(message)) return message.context.summary;
@@ -664,4 +707,15 @@ export const ASSISTANT_TASK_ID = "orchestrator-assistant";
 export function normalizeOrchestratorAssistant(raw) {
   if (!isObject(raw) || typeof raw.projectPath !== "string" || !raw.projectPath || !Number.isInteger(raw.sessionId)) return null;
   return { projectPath: raw.projectPath, sessionId: raw.sessionId };
+}
+
+/** The hidden Chat the Orchestrator runs commands in for each Project, by Project path. */
+export function normalizeOrchestratorRunners(raw) {
+  if (!isObject(raw)) return {};
+  const runners = {};
+  for (const [projectPath, chat] of Object.entries(raw)) {
+    const runner = normalizeOrchestratorAssistant(chat);
+    if (runner && runner.projectPath === projectPath) runners[projectPath] = runner;
+  }
+  return runners;
 }

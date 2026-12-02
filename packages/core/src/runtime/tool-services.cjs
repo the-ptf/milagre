@@ -197,6 +197,9 @@ function createDesignTools({ options, dataDir, emit, commands, existingChat, sco
   commands.handle("artifact:delete", (_context, request) => designs.deleteDesign(request));
   commands.handle("artifact:add-comments", (_context, request) => artifacts.addComments(request));
   commands.handle("artifact:comments", (_context, request) => artifacts.comments(request));
+  commands.handle("artifact:reply-comment", (_context, request) => artifacts.replyComment(request, { from: "user" }));
+  commands.handle("artifact:update-comment", (_context, request) => artifacts.updateComment(request));
+  commands.handle("artifact:delete-comment", (_context, request) => artifacts.deleteComment(request));
   return {
     designKits,
     artifacts: designs,

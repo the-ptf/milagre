@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import * as SecureStore from "expo-secure-store";
 import { allComputers, useComputerViews } from "./all-computers";
 import type { Client, RecentProject } from "./client";
+import { showMascotAvatar } from "./mascot-avatar";
 import { chooseOrchestratorHome, type OrchestratorReading } from "./orchestrator-home";
 import type { OrchestratorState } from "./orchestrator-store";
 import { useSession } from "./session";
@@ -61,6 +62,10 @@ export function useOrchestratorClient(): OrchestratorHost {
   const shownOn = reading(shown);
   const currentOn = client === session.client ? shownOn : homeOff ? reading(elsewhere) : undefined;
   const synced = views.length > 0;
+  const avatar = shown.snapshot?.settings.mascotAvatar;
+  useEffect(() => {
+    if (avatar) showMascotAvatar(avatar);
+  }, [avatar]);
   useEffect(() => {
     if (!ready) return;
     const next = chooseOrchestratorHome({

@@ -110,16 +110,24 @@ test("Codex: token usage is the context gauge, and compaction has its own events
   assert.deepEqual(mapCodexNotification("thread/tokenUsage/updated", usage(230_568, 258_400), state), [
     { type: "context-usage", used: 230_568, size: 258_400 },
   ]);
-  assert.deepEqual(mapCodexNotification("thread/tokenUsage/updated", usage(10, null), state), []);
+  assert.deepEqual(mapCodexNotification("thread/tokenUsage/updated", { ...usage(10, null), tokenUsage: { total: {} } }, state), []);
   const item = { type: "contextCompaction", id: "c-1" };
   assert.deepEqual(mapCodexNotification("item/started", { threadId: "thread-1", turnId: "t-1", item }, state), [{ type: "context-compacting" }]);
+  // Codex 0.172 reports the compacted thread's size as token usage before it completes the compaction item.
+  assert.deepEqual(mapCodexNotification("thread/tokenUsage/updated", usage(36_110, 258_400), state), [{ type: "context-usage", used: 36_110, size: 258_400 }]);
   assert.deepEqual(mapCodexNotification("item/completed", { threadId: "thread-1", turnId: "t-1", item }, state), [
-    { type: "context-compacted", trigger: "auto" },
+    { type: "context-compacted", trigger: "auto", before: 230_568, after: 36_110 },
   ]);
   assert.deepEqual(mapCodexNotification("item/completed", { threadId: "thread-1", turnId: "t-1", item }, state), [], "replayed completion is ignored");
   assert.deepEqual(mapCodexNotification("item/started", { threadId: "thread-1", turnId: "t-1", item }, state), [], "late start cannot reopen it");
   assert.deepEqual(mapCodexNotification("item/completed", { threadId: "thread-1", turnId: "t-1", item: { ...item, id: "c-2" } }, state), [
-    { type: "context-compacted", trigger: "auto" },
+    { type: "context-compacted", trigger: "auto", before: 36_110 },
+  ]);
+  // Compact from Milagre runs thread/compact/start, so its compaction is the user's.
+  state.compactRequested = true;
+  mapCodexNotification("item/started", { threadId: "thread-1", turnId: "t-1", item: { ...item, id: "c-3" } }, state);
+  assert.deepEqual(mapCodexNotification("item/completed", { threadId: "thread-1", turnId: "t-1", item: { ...item, id: "c-3" } }, state), [
+    { type: "context-compacted", trigger: "manual", before: 36_110 },
   ]);
 });
 

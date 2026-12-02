@@ -1,3 +1,4 @@
+const { directChatRequest } = require("./direct-run.cjs");
 const { scopeKey, validLinkId } = require("@milagre/shared/chat-scopes");
 const { chatKey } = require("@milagre/shared/agent-runs");
 const { chatTitle } = require("@milagre/shared/chats");
@@ -202,6 +203,7 @@ function registerLinkRuntime({
           : state.messages.find((message) => message.operationId === operationId);
         if (earlier) return { sessionId: earlier.session_id };
         await workspaces.membersAvailable(link);
+        request = await directChatRequest(request, () => commands.get("agent:models")({}, scopeKey({ kind: "link", linkId: link.id })));
         const started = await linkSendMessage(request, state.sessions[request.sessionId ?? (link.canvasLinkId ? 1 : 0)], readPullRequestState, issues);
         let sessionId = request.sessionId;
         if (link.canvasLinkId) {

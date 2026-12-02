@@ -68,6 +68,10 @@ function registerCheckpoints(commands, { directory, states, busy, ready, note = 
   commands.handle("checkpoint:rewind", (_context, request = {}) => rewind(request.chatId, request.messageId));
   return {
     rewind,
+    preview: async (chatId, id) => {
+      await ready();
+      return store.preview(chatId, id);
+    },
     restore: async (chatId, request) => {
       await assertWritable(chatId);
       return store.restore(chatId, request);

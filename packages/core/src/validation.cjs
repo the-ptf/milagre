@@ -109,9 +109,11 @@ function createValidations({
     return context;
   }
 
-  async function execute(chatId, cwd, context, commands, signal) {
+  const publishAll = (entry, context) => Promise.all([...entry.chats].map((chatId) => publish(chatId, context)));
+
+  async function execute(entry, cwd, context, commands, signal) {
     const { results } = context;
-    const update = () => publish(chatId, { ...context, results: results.map((result) => ({ ...result })) });
+    const update = () => publishAll(entry, { ...context, results: results.map((result) => ({ ...result })) });
     await update();
     for (const [index, command] of commands.entries()) {
       if (signal.aborted) {
@@ -147,8 +149,8 @@ function createValidations({
     };
     let final;
     try {
-      await store.writeRun(runId, { chatId, status: "running", startedAt: context.startedAt });
-      await execute(chatId, cwd, context, commands, controller.signal);
+      await store.writeRun(runId, { chatId, chatIds: [...entry.chats], status: "running", startedAt: context.startedAt });
+      await execute(entry, cwd, context, commands, controller.signal);
       const stopped = controller.signal.aborted;
       final = {
         ...context,
@@ -159,17 +161,18 @@ function createValidations({
       const after = before ? await codeState(git, cwd).catch(() => null) : null;
       if (before && after && after.digest !== before.digest) final.stale = { at: now(), files: await changedFiles(git, cwd, before, after) };
       if (before && !final.stale) {
+        const joined = [...entry.chats];
         await store.updateFresh((list) => [
-          ...list.filter((item) => !(item.chatId === chatId && item.worktree === cwd)),
-          { chatId, runId, worktree: cwd, state: before },
+          ...list.filter((item) => !(joined.includes(item.chatId) && item.worktree === cwd)),
+          ...joined.map((id) => ({ chatId: id, runId, worktree: cwd, state: before })),
         ]);
       }
-      await publish(chatId, final);
+      await publishAll(entry, final);
     } catch (error) {
       final = { ...interrupt(context, `Milagre couldn't complete validation: ${error.message}`), endedAt: now() };
-      await publish(chatId, final);
+      await publishAll(entry, final);
     }
-    await store.writeRun(runId, { chatId, status: final.status, startedAt: final.startedAt, endedAt: final.endedAt });
+    await store.writeRun(runId, { chatId, chatIds: [...entry.chats], status: final.status, startedAt: final.startedAt, endedAt: final.endedAt });
     if (trigger !== "agent") tell(chatId, validationAgentNote(final));
     return final;
   }
@@ -179,7 +182,7 @@ function createValidations({
     const { projectPath, cwd } = await worktreeOf(chatId);
     let entry = active.get(cwd);
     if (!entry) {
-      entry = { runId: randomUUID(), chatId, controller: new AbortController(), commands: commandsFor(projectPath) };
+      entry = { runId: randomUUID(), chatId, chats: new Set([chatId]), controller: new AbortController(), commands: commandsFor(projectPath) };
       active.set(cwd, entry);
       entry.done = entry.commands
         .then((commands) => perform(entry, { chatId, cwd, commands, trigger }))
@@ -189,12 +192,13 @@ function createValidations({
         });
       void entry.done.catch((error) => console.warn("Milagre couldn't finish validation:", error.message));
     }
+    entry.chats.add(chatId);
     await entry.commands;
     return { runId: entry.runId, chatId: entry.chatId, done: entry.done };
   }
 
   async function stop(chatId, runId, reason = "Stopped") {
-    const entry = [...active.values()].find((item) => item.runId === runId && item.chatId === chatId);
+    const entry = [...active.values()].find((item) => item.runId === runId && item.chats.has(chatId));
     if (!entry) return false;
     entry.reason = reason;
     entry.controller.abort();
@@ -203,7 +207,8 @@ function createValidations({
   }
 
   async function cancelChat(chatId, reason = "The Chat was closed") {
-    await Promise.all([...active.values()].filter((entry) => entry.chatId === chatId).map((entry) => stop(chatId, entry.runId, reason)));
+    const mine = [...active.values()].filter((entry) => entry.chats.has(chatId));
+    await Promise.all(mine.map((entry) => (entry.chats.size === 1 ? stop(chatId, entry.runId, reason) : entry.chats.delete(chatId))));
     await store.updateFresh((list) => (list.some((item) => item.chatId === chatId) ? list.filter((item) => item.chatId !== chatId) : list));
   }
 
@@ -235,7 +240,7 @@ function createValidations({
   async function readLog(chatId, runId, index) {
     if (!store.validId(runId) || !Number.isSafeInteger(index) || index < 0) throw new Error("Choose a validation run.");
     const record = await store.readRun(runId);
-    if (!record || record.chatId !== chatId) throw new Error("That validation log is gone.");
+    if (!record || !(record.chatIds ?? [record.chatId]).includes(chatId)) throw new Error("That validation log is gone.");
     return { text: await fs.readFile(store.logFile(runId, index), "utf8").catch(() => "") };
   }
 
@@ -273,7 +278,7 @@ function createValidations({
     recover,
     latest,
     worktreeOf,
-    stopAll: () => Promise.all([...active.values()].map((entry) => stop(entry.chatId, entry.runId, HOST_STOPPED))),
+    stopAll: () => Promise.all([...active.values()].map((entry) => stop([...entry.chats][0], entry.runId, HOST_STOPPED))),
   };
 }
 

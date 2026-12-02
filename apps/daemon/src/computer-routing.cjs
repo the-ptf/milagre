@@ -162,6 +162,7 @@ const RESULTS = {
   "chat:btw-read": withChat,
   "chat:btw-stop": withChat,
   "chat:ports": withChat,
+  "chat:locate": withProjectPath,
   "simulator:list": withChat,
   "simulator:attach": withChat,
   "simulator:detach": withChat,

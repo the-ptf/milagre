@@ -42,6 +42,7 @@ type Recording = { command: KeybindingCommandId; index: number };
 type Pending = Recording & { key: string; conflicts: KeybindingCommandId[]; error?: string };
 
 const label = (key: string) => keyLabelFor(key, isMac) ?? key;
+const typingError = (key: string) => `${label(key)} would run while you type. Add ${isMac ? "⌘, ⌃ or ⌥, or use fn" : "Ctrl or Alt"} or an F key alone.`;
 const title = (command: KeybindingCommandId) => keybindingCommand(command)?.title ?? command;
 const own = (rules: readonly KeybindingRule[], command: KeybindingCommandId) =>
   rules.filter((rule) => rule.command === command).map(({ key, when }) => (when ? { key, when } : { key }));
@@ -172,7 +173,7 @@ export function KeybindingsSettings() {
       const when = recording.index >= 0 ? own(rules, recording.command)[recording.index]?.when : undefined;
       const conflicts = conflictsFor(rules, { key, command: recording.command, ...(when ? { when } : {}) }, isMac);
       if (!hasCommandModifier(key)) {
-        setPending({ ...recording, key, conflicts, error: `${label(key)} would run while you type. Add ${isMac ? "⌘, ⌃ or ⌥" : "Ctrl or Alt"}.` });
+        setPending({ ...recording, key, conflicts, error: typingError(key) });
         setRecording(null);
       } else if (conflicts.length) {
         setPending({ ...recording, key, conflicts });

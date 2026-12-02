@@ -436,3 +436,41 @@ test("only Runs in a Chat of their own retry: a Heartbeat and a comment Routine 
   );
   assert.equal("fallback" in formToInput(heartbeat, NOW).input, false);
 });
+
+test("Runs as Angelo tasks: the target names no Project, the model and fallback stay out, and editing keeps it there", () => {
+  const form = {
+    ...emptyRoutineForm("UTC", NOW),
+    name: "Morning triage",
+    prompt: "Triage the inbox",
+    runIn: "orchestrator",
+    provider: "claude",
+    model: "opus",
+    permissionMode: "full",
+    fallbackProvider: "codex",
+    fallbackModel: "gpt",
+  };
+  assert.equal(fallbackApplies(form), false);
+  const { input } = formToInput(form, NOW);
+  assert.deepEqual(input.target, { kind: "orchestrator" });
+  assert.equal(input.permissionMode, "full");
+  assert.equal(input.model, undefined);
+  assert.equal(input.fallback, undefined);
+  const routine = { id: "r1", ...input, enabled: true, createdBy: { kind: "user" }, runCount: 0, createdAt: NOW, updatedAt: NOW };
+  const loaded = formFromRoutine(routine, "UTC", NOW);
+  assert.equal(loaded.runIn, "orchestrator");
+  assert.deepEqual(formToUpdate(loaded, routine, NOW).patch.target, { kind: "orchestrator" });
+  assert.equal(formToUpdate({ ...loaded, runIn: "worktree", projectPath: "/p" }, routine, NOW).field, "runIn");
+  assert.match(deleteWarning(routine), /Angelo tasks it started stay/);
+});
+
+test("a comment Routine can run as Angelo tasks instead of going into the issue's Chat", () => {
+  const form = {
+    ...emptyRoutineForm("UTC", NOW),
+    name: "Replies",
+    prompt: "Answer {{comment.body}}",
+    trigger: "linear",
+    linear: { workspace: "a", event: "comment", team: "", label: "", state: "" },
+    runIn: "orchestrator",
+  };
+  assert.deepEqual(formToInput(form, NOW).input.target, { kind: "orchestrator" });
+});

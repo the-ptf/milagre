@@ -61,6 +61,11 @@ export function useOrchestrator(): OrchestratorSnapshot & { loaded: boolean } {
   return { ...current, loaded };
 }
 
+/** The mascot's shape, an id from MASCOT_AVATARS, without re-rendering on every other change to the Orchestrator. */
+export function useMascotAvatar(): string {
+  return useSyncExternalStore(subscribe, () => snapshot.settings.mascotAvatar);
+}
+
 /** The model and effort the Orchestrator started this Chat with, so its composer shows them until someone picks another. */
 export function useTaskTurn(key: string | null): { model: string | null; effort: string | null } {
   const model = useSyncExternalStore(subscribe, () => taskForChat(snapshot.tasks, key)?.model ?? null);
@@ -90,6 +95,10 @@ export async function sendOrchestratorTask(prompt: string, images: { id: string;
     ...(replyTo ? { replyTo } : {}),
     ...(call ? { call } : {}),
   });
+  if (!("id" in task)) {
+    requestTaskOpen(chatKey(task.projectPath, task.sessionId));
+    return task;
+  }
   sentHere.add(task.id);
   withTask(task);
   return task;

@@ -1,3 +1,5 @@
+import { providerCapabilities } from "./provider-capabilities.mjs";
+
 /** Picker order and the names used by every client and CLI notice. */
 export const PROVIDERS = Object.freeze(["codex", "claude", "antigravity", "kiro", "grok", "pi"]);
 const names = {
@@ -57,6 +59,35 @@ export const INSTALL_OFFERS = Object.freeze({
     after: "Then connect a provider with pi auth login <provider> in a terminal, or start Ollama.",
   }),
 });
+
+/**
+ * What the composer says when the selected provider can't run a turn: it isn't signed in, or isn't installed on the
+ * computer. Null while the status loads or when the provider is ready. `accounts` is true when Settings › Accounts
+ * can sign it in; the others sign in from a terminal, as `detail` says.
+ */
+export function providerSetup(provider, status) {
+  const current = status?.[provider];
+  if (current?.state !== "logged-out" && current?.state !== "missing") return null;
+  const name = providerName(provider);
+  const { addAccounts } = providerCapabilities(provider);
+  const hostMessage = current.message?.replace(/,? then send your message again\.$/, ".");
+  if (current.state === "missing") {
+    return {
+      state: "missing",
+      title: `${cliName(provider)} isn't installed`,
+      detail: hostMessage || `Install ${cliName(provider)} on this computer to use ${name} models.`,
+      accounts: false,
+    };
+  }
+  return {
+    state: "logged-out",
+    title: `${name} isn't signed in`,
+    detail: addAccounts
+      ? `Sign in to a ${name} account to use ${name} models in this Project.`
+      : hostMessage || `Sign in to ${cliName(provider)} to use ${name} models.`,
+    accounts: addAccounts,
+  };
+}
 
 /** Public account categories shared by desktop and mobile. Unknown plans get no badge. */
 export function accountType(plan) {

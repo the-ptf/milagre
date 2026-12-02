@@ -12,7 +12,7 @@ export const DEFAULT_CAPABILITIES = flags({
 
 const table = {
   claude: flags({ ...DEFAULT_CAPABILITIES, steer: true, compact: true, backgroundSubagents: true, advisor: true, addAccounts: true }),
-  codex: flags({ ...DEFAULT_CAPABILITIES, steer: true, subagentRecovery: true, advisor: true, addAccounts: true }),
+  codex: flags({ ...DEFAULT_CAPABILITIES, steer: true, compact: true, subagentRecovery: true, advisor: true, addAccounts: true }),
   antigravity: flags({ ...DEFAULT_CAPABILITIES, subagentRecovery: true, managedInstall: true, addAccounts: true }),
   kiro: flags({ ...DEFAULT_CAPABILITIES }),
   grok: flags({ ...DEFAULT_CAPABILITIES }),

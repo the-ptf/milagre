@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import type { OrchestratorProject, OrchestratorSettings as Settings } from "@milagre/shared/orchestrator";
 import { readOrchestratorProjects } from "../../lib/orchestrator-names";
@@ -70,7 +70,7 @@ function ProjectRow({ project, onInclude, onOpen }: { project: OrchestratorProje
   );
 }
 
-export function OrchestratorProjectsSettings({ settings, save }: { settings: Settings; save: Save }) {
+export function OrchestratorProjectsSettings({ settings, save, memory }: { settings: Settings; save: Save; memory: ReactNode }) {
   const [projects, setProjects] = useState<OrchestratorProject[] | null>(null);
   const [query, setQuery] = useState("");
   const [editing, setEditing] = useState<OrchestratorProject | null>(null);
@@ -90,7 +90,8 @@ export function OrchestratorProjectsSettings({ settings, save }: { settings: Set
   const needle = query.trim().toLowerCase();
   const shown = projects?.filter((project) => project.name.toLowerCase().includes(needle)) ?? null;
   return (
-    <Group title="Projects it can route to" footer="Hints tell the router what each Project is. Empty, it reads the Project's AGENTS.md, CLAUDE.md or README.">
+    <Group title="Projects and memory" footer="Hints tell the router what each Project is. Empty, it reads the Project's AGENTS.md, CLAUDE.md or README.">
+      {memory}
       {projects && projects.length > 0 && (
         <div className="px-4 py-2">
           <FieldGroup

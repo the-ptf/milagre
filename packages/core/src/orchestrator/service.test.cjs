@@ -1,7 +1,5 @@
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { createOrchestratorStore } = require("./store.cjs");
 const { createOrchestrator } = require("./service.cjs");
@@ -9,61 +7,7 @@ const { createTaskImages } = require("./images.cjs");
 const { routeTask } = require("./router.cjs");
 const { normalizeOrchestratorSettings } = require("@milagre/shared/orchestrator");
 
-const PROJECTS = [
-  { path: "/p/happiergym", name: "happiergym" },
-  { path: "/p/rdfood", name: "rdfood" },
-];
-
-function setup(t, { reply = null, enabled = true, remote = undefined, extraPorts = {} } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-orchestrator-"));
-  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const events = [];
-  const store = createOrchestratorStore({ file: path.join(dir, "orchestrator.json"), emit: (channel) => events.push(channel) });
-  store.update((current) => ({ ...current, settings: normalizeOrchestratorSettings({ ...current.settings, enabled }) }));
-  const calls = { sent: [], emptyChats: [], hidden: [], archived: [], stopped: [], placed: [], deleted: [] };
-  let nextSession = 7;
-  const ports = {
-    images: createTaskImages({ dir: path.join(dir, "orchestrator-images") }),
-    messageImages: createTaskImages({ dir: path.join(dir, "orchestrator-message-images") }),
-    projects: async () => PROJECTS,
-    selectedAccount: () => "default",
-    accountUsage: async () => [
-      { provider: "claude", accountId: "team", usedPercent: 61 },
-      { provider: "claude", accountId: "personal", usedPercent: 22 },
-    ],
-    createWorktree: async () => "wt-1",
-    projectWorktree: async () => "main",
-    emptyChat: async (projectPath, worktreeId, options) => {
-      calls.emptyChats.push({ projectPath, worktreeId, options });
-      return nextSession++;
-    },
-    send: async (request) => calls.sent.push(request),
-    setHidden: async (projectPath, sessionId, hidden) => calls.hidden.push({ projectPath, sessionId, hidden }),
-    chatKey: (projectPath, sessionId) => `${projectPath}#${sessionId}`,
-    stop: async (key) => calls.stopped.push(key),
-    archive: async (projectPath, sessionId) => calls.archived.push({ projectPath, sessionId }),
-    placeChat: async (projectPath, sessionId, column) => calls.placed.push({ projectPath, sessionId, column }),
-    deleteChat: async (projectPath, sessionId) => calls.deleted.push({ projectPath, sessionId }),
-    routerCall: () => (reply === null ? null : async () => JSON.stringify(reply)),
-    remote,
-    originOf: async (projectPath) => `git@github.com:me/${projectPath.split("/").pop()}`,
-    capacity: async () => ({ cpu: 0.7, memoryFree: 0.2, agents: 3 }),
-    withTimeout: (promise) => promise,
-    wait: async () => {},
-    ...extraPorts,
-  };
-  const orchestrator = createOrchestrator({ store, ports, now: () => 1000 });
-  return { orchestrator, store, calls, events, ports, dir };
-}
-
-async function until(check) {
-  for (let i = 0; i < 200 && !check(); i += 1) await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(check(), "the condition never held");
-}
-
-async function settled(orchestrator, taskId) {
-  for (let i = 0; i < 50 && orchestrator.isStarting(taskId); i += 1) await new Promise((resolve) => setImmediate(resolve));
-}
+const { setup, until, settled, PROJECTS } = require("./service-test-helpers.cjs");
 
 test("a sent prompt starts a hidden task Chat in the routed Project on the least used account", async (t) => {
   const { orchestrator, store, calls } = setup(t, {
@@ -544,8 +488,10 @@ test("a task the Orchestrator asked about waits for the answer, which joins its 
   assert.deepEqual(messagesOf(store).at(-1), { role: "user", kind: "answer", text: "Only Light and Dark", pending: false });
 });
 
-test("cancelling a waiting task drops it and says so in the conversation", async (t) => {
-  const { orchestrator, store, calls } = setup(t, { reply: BRIEFED });
+test("cancelling a waiting task drops it, says so, and the router still reads it when the next message revises it", async (t) => {
+  const prompts = [];
+  const routerCall = () => async (request) => (prompts.push(request.prompt), JSON.stringify(BRIEFED));
+  const { orchestrator, store, calls } = setup(t, { reply: BRIEFED, extraPorts: { routerCall } });
   const task = await orchestrator.send("dark mode on bankline settings");
   await until(() => store.task(task.id)?.state === "waiting");
   await orchestrator.cancel(task.id);
@@ -553,6 +499,14 @@ test("cancelling a waiting task drops it and says so in the conversation", async
   assert.deepEqual(messagesOf(store).at(-1), { role: "event", kind: "cancelled", text: "Cancelled Dark mode switch in Settings", pending: false });
   await orchestrator.startNow(task.id);
   assert.equal(calls.sent.length, 0);
+
+  await orchestrator.send("only for the iPad though");
+  await until(() => prompts.length === 2);
+  assert.match(prompts[1], /\(the developer cancelled the task "Dark mode switch in Settings" before it started\)\n<\/conversation>/);
+  assert.match(
+    prompts[1],
+    /Cancelled before it started[^\n]*\n- Dark mode switch in Settings \| asked: dark mode on bankline settings \| briefed: Add a theme option to Settings\./,
+  );
 });
 
 test("without a router model a task still starts at once and the conversation says what happened", async (t) => {
@@ -573,6 +527,31 @@ test("a model that names the intent under another key still gets a question answ
   const route = await routeTask({ prompt: "what's running?", projects: PROJECTS.map((project) => ({ ...project, hints: null })), roles, call });
   assert.equal(route.intent, "chat");
   assert.equal(route.reply, "Fix login is running.");
+});
+
+test("a briefed task waits the custom number of seconds the owner set", async (t) => {
+  const { orchestrator, store } = setup(t, { reply: BRIEFED });
+  orchestrator.saveSettings({ startDelaySeconds: 45 });
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "waiting");
+  assert.equal(store.task(task.id).startAt, 1000 + 45_000);
+});
+
+test("with auto-start off a briefed task waits for Start now, through a restart", async (t) => {
+  const { orchestrator, store, calls, ports, dir } = setup(t, { reply: BRIEFED });
+  orchestrator.saveSettings({ autoStart: false });
+  const task = await orchestrator.send("dark mode on bankline settings");
+  await until(() => store.task(task.id)?.state === "waiting");
+  assert.equal(store.task(task.id).startAt, null);
+  const reloaded = createOrchestratorStore({ file: path.join(dir, "orchestrator.json") });
+  assert.equal(reloaded.read().settings.autoStart, false);
+  const restarted = createOrchestrator({ store: reloaded, ports, now: () => 1000 });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(calls.sent.length, 0, "nothing starts on its own after the restart");
+  assert.equal(reloaded.task(task.id).state, "waiting");
+  await restarted.startNow(task.id);
+  assert.equal(reloaded.task(task.id).state, "started");
+  assert.equal(calls.sent[0].body, BRIEFED.prompt);
 });
 
 test("a message that continues a task goes to that task's Chat instead of starting another", async (t) => {
@@ -693,7 +672,7 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
   store.update((current) => ({ ...current, tasks }));
   orchestrator.warmCall({ voices: { en: "af_heart", pt: "pf_dora", speed: 1.1, language: "en", extra: "x".repeat(500) } });
   assert.equal(prepared.length, 1);
-  assert.match(prepared[0], /Orchestrator in Milagre/);
+  assert.match(prepared[0], /assistant in Milagre/);
   await until(() => statusReads.length === 20);
   assert.deepEqual(
     statusReads,
@@ -709,6 +688,21 @@ test("warming a call reads Projects and the routed tasks' statuses ahead, and st
     [{ lines: ["Two need you."], voices: { en: "af_heart", pt: "pf_dora", speed: 1.1, language: "en" } }],
     "the host starts the reply's voice",
   );
+});
+
+test("on a call the host starts the voice on the reply's first clause, then says only the rest", async (t) => {
+  const ahead = [];
+  const reply = "You have two meetings tomorrow, the design review at 10.";
+  const call = async (request) => {
+    request.onText?.(`{"intent":"chat","reply":"${reply.slice(0, 40)}`);
+    request.onText?.(`{"intent":"chat","reply":"${reply}"`);
+    return JSON.stringify({ intent: "chat", reply });
+  };
+  const { orchestrator } = setup(t, { extraPorts: { routerCall: () => call, speakAhead: (lines) => ahead.push(lines) } });
+  orchestrator.warmCall({ voices: { en: "af_heart", pt: "pf_dora", speed: 1, language: "en" } });
+  const task = await orchestrator.send("what's tomorrow?", { call: "call-1" });
+  await settled(orchestrator, task.id);
+  assert.deepEqual(ahead, [["You have two meetings tomorrow,"], ["the design review at 10."]]);
 });
 
 test("a question that needs a look elsewhere goes to the Orchestrator's own Chat, which answers it without a task", async (t) => {
@@ -770,4 +764,179 @@ test("with Start new Chats where there is room on, a task stays on this computer
     assert.equal(invoked.includes("orchestrator:start-here"), crowded, crowded ? "past its warning, it goes where there is room" : "with room, it stays here");
     if (!crowded) assert.equal(store.task(task.id).computer ?? null, null);
   }
+});
+
+test("a request to run something runs in that Project's own Chat, under its rules, without a task", async (t) => {
+  const call = async () => JSON.stringify({ intent: "run", reply: "Running the tests in rdfood.", project: "/p/rdfood" });
+  const sent = [];
+  const { orchestrator, store, calls } = setup(t, {
+    extraPorts: {
+      routerCall: () => call,
+      chatExists: async () => false,
+      send: async (request) => sent.push(request),
+      replyAfter: async () => "All 212 tests passed.",
+    },
+  });
+  const task = await orchestrator.send("run the tests in rdfood", { permissionMode: "auto" });
+  await until(() => sent.length === 1);
+  assert.equal(store.task(task.id), null, "no task is started");
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(calls.emptyChats[0].projectPath, "/p/rdfood");
+  assert.deepEqual(store.read().runners, { "/p/rdfood": { projectPath: "/p/rdfood", sessionId: 7 } });
+  assert.equal(sent[0].projectPath, "/p/rdfood");
+  assert.equal(sent[0].permissionMode, "auto");
+  assert.match(sent[0].prompt, /CLAUDE\.md, AGENTS\.md/);
+  const said = store.read().messages.find((message) => message.role === "user");
+  assert.equal(said.status, "Running the tests in rdfood…");
+  orchestrator.observe("/p/rdfood#7", { type: "turn-completed" });
+  await until(() => store.read().messages.some((message) => message.answers === said.id));
+  assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "All 212 tests passed.");
+});
+
+test("a reply about several tasks keeps them, in its order, for the thread to list", async (t) => {
+  const tasks = ["a", "b", "c"].map((id) => ({ id, prompt: `Task ${id}`, title: `Task ${id}`, state: "started", projectPath: "/p/milagre", sessionId: 1 }));
+  const call = async () => JSON.stringify({ intent: "chat", reply: "Two PRs are ready to merge.", tasks: ["c", "a", "missing"] });
+  const { orchestrator, store } = setup(t, { extraPorts: { routerCall: () => call } });
+  store.update((current) => ({ ...current, tasks }));
+  const sent = await orchestrator.send("which PRs can we merge?");
+  await settled(orchestrator, sent.id);
+  const reply = store.read().messages.find((message) => message.role === "bot");
+  assert.equal(reply.text, "Two PRs are ready to merge.");
+  assert.deepEqual(reply.taskIds, ["c", "a"]);
+});
+
+test("an explicit provider request bypasses routing, learning, roles and task creation even while the Orchestrator is off", async (t) => {
+  const chat = { kind: "direct", projectPath: "/p/rdfood", sessionId: 9, provider: "codex", model: "chosen" };
+  const requests = [];
+  const { orchestrator, store } = setup(t, {
+    enabled: false,
+    extraPorts: {
+      routerCall: () => assert.fail("router must not run"),
+      learnCall: () => assert.fail("learning must not run"),
+      runDirect: async (request) => {
+        requests.push(request);
+        return chat;
+      },
+    },
+  });
+  const result = await orchestrator.send("run on Codex model=chosen project=rdfood: Analyze the schema", { permissionMode: "ask" });
+  assert.deepEqual(result, chat);
+  assert.deepEqual(requests, [{ provider: "codex", model: "chosen", project: "rdfood", prompt: "Analyze the schema", permissionMode: "ask", images: [] }]);
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(store.read().messages.length, 2);
+  assert.equal(
+    store.read().messages.some((message) => message.pending),
+    false,
+  );
+  await assert.rejects(orchestrator.send("run on Codex invalid=true: Analyze"), /Use model=/);
+  await assert.rejects(orchestrator.send("run on Codex: Analyze", { analysis: { provider: "claude" } }), /not both/);
+  assert.equal(store.read().tasks.length, 0);
+});
+
+test("changing a remote task's role leaves only one active agent", async (t) => {
+  const remoteStarts = [];
+  const remoteRunning = new Set();
+  const studioPath = "/p/happiergym";
+  const studio = setup(t, {
+    extraPorts: {
+      projects: async () => [{ path: studioPath, name: "happiergym" }],
+      capacity: async () => ({ cpu: 0.1, memoryFree: 0.8, agents: 0 }),
+      send: async (request) => {
+        remoteStarts.push(request);
+        remoteRunning.add(`${request.projectPath}#${request.sessionId}`);
+      },
+      stop: async (key) => {
+        remoteRunning.delete(key);
+      },
+    },
+  });
+  const invoked = [];
+  const remote = {
+    enabled: () => true,
+    list: () => [{ id: "studio-id", name: "Studio" }],
+    invoke: async (_id, method, args) => {
+      invoked.push(method);
+      if (method === "orchestrator:capacity") return studio.orchestrator.capacity();
+      if (method === "orchestrator:read") return studio.orchestrator.snapshot();
+      if (method === "orchestrator:start-here") return studio.orchestrator.startHere(args[0]);
+      if (method === "orchestrator:task:reroute") return studio.orchestrator.reroute(args[0], args[1]);
+      if (method === "orchestrator:task:undo") return studio.orchestrator.undo(args[0]);
+      throw new Error(`Unexpected method ${method}`);
+    },
+  };
+  const mac = setup(t, {
+    remote,
+    reply: { project: "/p/happiergym", role: "build", title: "Fix timer", confidence: 0.9 },
+  });
+  const task = await mac.orchestrator.send("fix the timer");
+  await until(() => Boolean(mac.store.task(task.id)?.remoteTaskId && mac.store.task(task.id)?.state === "started"));
+  await until(() => remoteStarts.length === 1);
+  const original = mac.store.task(task.id);
+  assert.equal(remoteRunning.size, 1, "exactly one remote agent is active before the role change");
+  assert.equal(mac.calls.sent.length, 0, "the sender has not started a local copy");
+  assert.equal(studio.store.task(original.remoteTaskId).role, "build");
+  await mac.orchestrator.reroute(task.id, { role: "security" });
+  await until(() => mac.calls.sent.length > 0 || remoteStarts.length > 1);
+  assert.equal(remoteRunning.size + mac.calls.sent.length, 1, "changing a task's role must leave only one agent working on it");
+  assert.equal(mac.store.task(task.id).remoteTaskId, original.remoteTaskId, "the task stays with its owning computer");
+});
+
+test("a remote task that can't be re-routed keeps its owner and starts no copy", async (t) => {
+  const remote = {
+    enabled: () => true,
+    list: () => [{ id: "studio-id", name: "Studio" }],
+    invoke: async (_id, method) => {
+      if (method === "orchestrator:task:reroute") throw new Error("offline");
+      throw new Error(`Unexpected method ${method}`);
+    },
+  };
+  const mac = setup(t, { remote });
+  mac.store.update((current) => ({
+    ...current,
+    tasks: [
+      {
+        id: "t1",
+        prompt: "x",
+        title: "x",
+        state: "started",
+        role: "build",
+        projectPath: "/p/happiergym",
+        sessionId: 3,
+        remoteComputerId: "studio-id",
+        remoteTaskId: "r1",
+        reason: {},
+        answered: [],
+        images: 0,
+      },
+    ],
+  }));
+  await assert.rejects(() => mac.orchestrator.reroute("t1", { role: "security" }), /offline/);
+  assert.equal(mac.store.task("t1").remoteTaskId, "r1");
+  assert.equal(mac.calls.sent.length, 0);
+  assert.deepEqual(mac.calls.stopped, []);
+});
+
+const RUN = { routineId: "r1", runId: "run1", name: "Morning triage" };
+
+test("an Angelo Routine's Run always starts a task, even when the router would only have replied", async (t) => {
+  const { orchestrator, store, calls } = setup(t, {
+    reply: { ...BRIEFED, intent: "chat", reply: "Two tasks are running.", project: "/p/rdfood", prompt: null, summary: null, title: "Triage the inbox" },
+  });
+  const task = await orchestrator.sendFromRoutine("triage the rdfood inbox", { ...RUN, permissionMode: "full" });
+  await until(() => store.task(task.id)?.state === "started");
+  const saved = store.task(task.id);
+  assert.deepEqual(saved.routine, RUN);
+  assert.equal(saved.projectPath, "/p/rdfood");
+  assert.equal(saved.permissionMode, "full");
+  assert.equal(calls.sent.length, 1);
+  const sent = store.read().messages[0];
+  assert.deepEqual(sent.routine, { routineId: "r1", name: "Morning triage" });
+  assert.equal(sent.taskId, task.id);
+  assert.ok(!store.read().messages.some((message) => message.text === "Two tasks are running."), "a Routine's Run gets no chat reply");
+});
+
+test("an Angelo Routine's Run fails while the Orchestrator is off", async (t) => {
+  const { orchestrator, store } = setup(t, { enabled: false });
+  await assert.rejects(orchestrator.sendFromRoutine("triage", RUN), /Turn Angelo on/);
+  assert.equal(store.read().tasks.length, 0);
 });

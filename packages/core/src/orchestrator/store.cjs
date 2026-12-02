@@ -7,10 +7,11 @@ const {
   normalizeOrchestratorMemory,
   normalizeOrchestratorMessages,
   normalizeOrchestratorAssistant,
+  normalizeOrchestratorRunners,
 } = require("@milagre/shared/orchestrator");
 
 function fresh() {
-  return { settings: normalizeOrchestratorSettings(null), tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null };
+  return { settings: normalizeOrchestratorSettings(null), tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null, runners: {} };
 }
 
 function createOrchestratorStore({ file, emit = () => {} }) {
@@ -25,11 +26,25 @@ function createOrchestratorStore({ file, emit = () => {} }) {
         memory: normalizeOrchestratorMemory(raw?.memory),
         messages: normalizeOrchestratorMessages(raw?.messages),
         assistant: normalizeOrchestratorAssistant(raw?.assistant),
+        runners: normalizeOrchestratorRunners(raw?.runners),
       };
     } catch {
       cache = fresh();
     }
     return cache;
+  }
+  function keepCorrupt() {
+    let text;
+    try {
+      text = fs.readFileSync(file, "utf8");
+    } catch {
+      return;
+    }
+    try {
+      JSON.parse(text);
+    } catch {
+      fs.renameSync(file, `${file}.corrupt-${Date.now()}`);
+    }
   }
   function write(next) {
     const value = {
@@ -38,8 +53,10 @@ function createOrchestratorStore({ file, emit = () => {} }) {
       memory: normalizeOrchestratorMemory(next.memory),
       messages: normalizeOrchestratorMessages(next.messages),
       assistant: normalizeOrchestratorAssistant(next.assistant),
+      runners: normalizeOrchestratorRunners(next.runners),
     };
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    keepCorrupt();
     const temp = `${file}.${randomUUID()}.tmp`;
     fs.writeFileSync(temp, JSON.stringify(value));
     fs.renameSync(temp, file);

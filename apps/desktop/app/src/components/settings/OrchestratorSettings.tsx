@@ -2,12 +2,10 @@ import { useEffect, useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, ComputerIcon, ShieldAlertIcon } from "@hugeicons/core-free-icons";
 import {
   COMPUTER_PREFERENCES,
+  MASCOT_AVATARS,
   MASCOT_COLORS,
-  START_DELAY_SECONDS,
   VETO_SECONDS,
   TASK_OUTCOMES,
-  TASK_OUTCOME_DESCRIPTION,
-  TASK_PERMISSION_DESCRIPTION,
   TASK_PERMISSION_MODES,
   type AutopilotMode,
   type ComputerPreference,
@@ -33,10 +31,12 @@ import { OrchestratorMemoryRow, OrchestratorMemorySettings } from "./Orchestrato
 import { OrchestratorProjectsSettings } from "./OrchestratorProjectsSettings";
 import { OrchestratorRolesSettings } from "./OrchestratorRolesSettings";
 import { OrchestratorVoiceSettings } from "./OrchestratorVoiceSettings";
+import { StartDelayField } from "./StartDelayField";
 
 const PREFERENCE_TITLES: Record<ComputerPreference, string> = { prefer: "Prefer", normal: "Normal", less: "Less often", manual: "Manual only", never: "Never" };
 const VETO_TITLES: Record<number, string> = { 0: "None", 30: "30 seconds", 120: "2 minutes", 600: "10 minutes" };
-const START_DELAY_TITLES: Record<number, string> = { 0: "Start at once", 10: "10 seconds", 30: "30 seconds", 120: "2 minutes" };
+type Save = (patch: Partial<Settings>) => void;
+
 function useSave() {
   const [error, setError] = useState<string | null>(null);
   const save = (patch: Partial<Settings>) => {
@@ -57,7 +57,7 @@ export function OrchestratorRow({ onOpen }: { onOpen: () => void }) {
       className="flex min-h-12 w-full items-center justify-between gap-6 px-4 py-2 text-left transition-colors duration-fast hover:bg-hover"
     >
       <span className="grid min-w-0 gap-0.5">
-        <span className="text-13 font-medium text-ink">Orchestrator</span>
+        <span className="text-13 font-medium text-ink">Angelo</span>
         <span className="text-12 text-ink-3">{ORCHESTRATOR_DESCRIPTION}</span>
       </span>
       <span className="flex shrink-0 items-center gap-1 text-13 text-ink-2">
@@ -81,7 +81,7 @@ function computerLine(computer: OrchestratorComputer) {
   return parts.filter(Boolean).join(" · ") || "Online";
 }
 
-function ComputersGroup({ settings, save }: { settings: Settings; save: (patch: Partial<Settings>) => void }) {
+function ComputersGroup({ settings, save }: { settings: Settings; save: Save }) {
   const [computers, setComputers] = useState<OrchestratorComputer[] | null>(null);
   useEffect(() => {
     void window.milagre
@@ -95,10 +95,7 @@ function ComputersGroup({ settings, save }: { settings: Settings; save: (patch: 
   if (computers?.length === 0) return null;
   return (
     <Group title="Computers">
-      <Row
-        label="Use other computers"
-        description="When a Project is on more than one computer, a task runs on the one with the most room: free CPU and memory, agents already running."
-      >
+      <Row label="Use other computers" description="When a Project is on several computers, a task runs where there is the most room">
         <SettingCheckbox label="Use other computers" checked={settings.useOtherComputers} onChange={(useOtherComputers) => save({ useOtherComputers })} />
       </Row>
       {computers?.map((computer) => (
@@ -134,7 +131,7 @@ function NameField({ name, onSave }: { name: string; onSave: (name: string) => v
   return (
     <Input
       size={32}
-      aria-label="Orchestrator name"
+      aria-label="Angelo name"
       value={draft}
       maxLength={40}
       onChange={(event) => setDraft(event.target.value)}
@@ -151,6 +148,218 @@ function NameField({ name, onSave }: { name: string; onSave: (name: string) => v
   );
 }
 
+function StartingTasksGroup({ settings, save }: { settings: Settings; save: Save }) {
+  const outcome = TASK_OUTCOMES.find((option) => option.value === settings.outcome);
+  const permission = TASK_PERMISSION_MODES.find((option) => option.value === settings.permissionMode);
+  return (
+    <Group title="Starting tasks" footer="Outcome and permission mode apply to new tasks.">
+      <Row label="Start tasks on their own" description="Off, every task waits after its brief until you choose Start now or Cancel">
+        <SettingCheckbox label="Start tasks on their own" checked={settings.autoStart} onChange={(autoStart) => save({ autoStart })} />
+      </Row>
+      {settings.autoStart && (
+        <Row label="Wait before starting" description="Seconds to read the brief and Start now or Cancel; 0 starts at once">
+          <StartDelayField value={settings.startDelaySeconds} onCommit={(startDelaySeconds) => save({ startDelaySeconds })} />
+        </Row>
+      )}
+      <Row label="Required outcome" description={outcome?.description}>
+        <Select<Settings["outcome"]>
+          label="Required outcome"
+          width={180}
+          value={settings.outcome}
+          options={TASK_OUTCOMES.map(({ value, label }) => ({ value, label }))}
+          onChange={(next) => save({ outcome: next })}
+        />
+      </Row>
+      <Row label="Permission mode" description={permission?.description}>
+        <Select<Settings["permissionMode"]>
+          label="Permission mode"
+          width={180}
+          value={settings.permissionMode}
+          options={TASK_PERMISSION_MODES.map(({ value, label }) => ({ value, label }))}
+          onChange={(permissionMode) => save({ permissionMode })}
+        />
+      </Row>
+    </Group>
+  );
+}
+
+function RoutingGroup({ settings, models, save }: { settings: Settings; models: ModelOption[]; save: Save }) {
+  return (
+    <Group title="Routing">
+      <Row label="Router model" description="Reads your prompt, notes and Project hints, on your account">
+        <Select
+          label="Router model"
+          width={240}
+          searchable
+          value={`${settings.router.provider}${SEP}${settings.router.model}`}
+          options={modelOptions(models, settings.router)}
+          onChange={(value) => save({ router: splitModel(value) })}
+        />
+      </Row>
+      <Row label="Assistant model" description="Answers with your Connectors, the web or files">
+        <Select
+          label="Assistant model"
+          width={240}
+          searchable
+          value={`${settings.assistant.provider}${SEP}${settings.assistant.model}`}
+          options={modelOptions(models, settings.assistant)}
+          onChange={(value) => save({ assistant: splitModel(value) })}
+        />
+      </Row>
+      <Row
+        label="When no Project fits"
+        description={settings.whenUnsure === "ask" ? "The task waits in Needs you until you pick" : "Runs in the closest match; you can re-route it"}
+      >
+        <Select<Settings["whenUnsure"]>
+          label="When no Project fits"
+          width={180}
+          value={settings.whenUnsure}
+          options={[
+            { value: "ask", label: "Ask me" },
+            { value: "guess", label: "Best guess" },
+          ]}
+          onChange={(whenUnsure) => save({ whenUnsure })}
+        />
+      </Row>
+      <Row
+        label="Account"
+        description={settings.account === "least-used" ? "Spreads work and skips an account at its limit" : "Uses the account each Project already picked"}
+      >
+        <Select<Settings["account"]>
+          label="Account"
+          width={180}
+          value={settings.account}
+          options={[
+            { value: "least-used", label: "Least used today" },
+            { value: "project", label: "The Project's account" },
+          ]}
+          onChange={(account) => save({ account })}
+        />
+      </Row>
+    </Group>
+  );
+}
+
+function AutopilotGroup({ settings, save }: { settings: Settings; save: Save }) {
+  return (
+    <Group
+      title="Autopilot"
+      footer={
+        settings.autopilot === "off" ? undefined : (
+          <span className="flex items-start gap-2">
+            <span className="flex pt-px text-orange">
+              <Icon icon={ShieldAlertIcon} size={14} />
+            </span>
+            Always asks you before merging, pushing to main, deleting, deploying, paying or messaging someone.
+          </span>
+        )
+      }
+    >
+      <Row
+        label="Answer threads for me"
+        description={
+          settings.autopilot === "answer"
+            ? "Answers in the tasks it started and notes why. You can undo any answer."
+            : settings.autopilot === "ask"
+              ? "Proposes an answer and waits for your OK."
+              : "Every question and approval waits for you."
+        }
+      >
+        <Select<AutopilotMode>
+          label="Answer threads for me"
+          width={180}
+          value={settings.autopilot}
+          options={(Object.keys(AUTOPILOT_TITLES) as AutopilotMode[]).map((mode) => ({ value: mode, label: AUTOPILOT_TITLES[mode] }))}
+          onChange={(autopilot) => save({ autopilot })}
+        />
+      </Row>
+      {settings.autopilot !== "off" && (
+        <Row label="Time to veto" description="How long it waits when unsure, so you can step in">
+          <Select
+            label="Time to veto"
+            width={180}
+            value={String(settings.vetoSeconds)}
+            options={VETO_SECONDS.map((seconds) => ({ value: String(seconds), label: VETO_TITLES[seconds] ?? `${seconds} seconds` }))}
+            onChange={(value) => save({ vetoSeconds: Number(value) })}
+          />
+        </Row>
+      )}
+    </Group>
+  );
+}
+
+function SidebarGroup({ settings, save }: { settings: Settings; save: Save }) {
+  return (
+    <Group title="Sidebar and notifications">
+      <Row label="Notify me when a task needs me" description="Approvals and questions from any task">
+        <SettingCheckbox label="Notify me when a task needs me" checked={settings.notify} onChange={(notify) => save({ notify })} />
+      </Row>
+      <Row label="Keep task Chats out of the sidebar" description="Move one there from its card or its Chat">
+        <SettingCheckbox label="Keep task Chats out of the sidebar" checked={settings.hideTaskChats} onChange={(hideTaskChats) => save({ hideTaskChats })} />
+      </Row>
+      <Row label="Show the board" description="Adds a Chat and Board switch to Angelo's page">
+        <SettingCheckbox label="Show the board" checked={!settings.boardHidden} onChange={(shown) => save({ boardHidden: !shown })} />
+      </Row>
+    </Group>
+  );
+}
+
+function LookGroup({ settings, save, onOpenKeybindings }: { settings: Settings; save: Save; onOpenKeybindings?: () => void }) {
+  const shortcut = useShortcutLabel("orchestrator.open");
+  return (
+    <Group title="Look and shortcut">
+      <Row label="Name" description="Up to 40 characters">
+        <NameField key={settings.name} name={settings.name} onSave={(name) => save({ name })} />
+      </Row>
+      <Row label="Avatar" description="From Open Bot Avatar">
+        <div role="radiogroup" aria-label="Mascot avatar" className="flex flex-wrap gap-1">
+          {MASCOT_AVATARS.map((avatar) => (
+            <button
+              key={avatar.id}
+              type="button"
+              role="radio"
+              aria-checked={settings.mascotAvatar === avatar.id}
+              aria-label={avatar.name}
+              title={avatar.name}
+              data-mascot-avatar={avatar.id}
+              onClick={() => save({ mascotAvatar: avatar.id })}
+              className={`grid size-8 place-items-center rounded-control transition-[box-shadow,background-color] duration-fast hover:bg-hover ${settings.mascotAvatar === avatar.id ? "ring-2 ring-ink ring-offset-1 ring-offset-surface" : ""}`}
+            >
+              <Mascot size={24} color={settings.mascotColor} avatar={avatar.id} still />
+            </button>
+          ))}
+        </div>
+      </Row>
+      <Row label="Color">
+        <div role="radiogroup" aria-label="Mascot color" className="flex gap-2.5">
+          {MASCOT_COLORS.map((color) => (
+            <button
+              key={color}
+              type="button"
+              role="radio"
+              aria-checked={settings.mascotColor === color}
+              aria-label={color}
+              onClick={() => save({ mascotColor: color })}
+              className={`size-5 rounded-full shadow-hairline transition-shadow ${settings.mascotColor === color ? "ring-2 ring-ink ring-offset-2 ring-offset-surface" : ""}`}
+              style={{ background: color }}
+            />
+          ))}
+        </div>
+      </Row>
+      <Row label="Open from anywhere" description="Drops the box over any Chat">
+        <span className="flex items-center gap-2">
+          {shortcut ? <ShortcutKeys shortcut={shortcut} /> : <span className="text-12 text-ink-3">No shortcut</span>}
+          {onOpenKeybindings && (
+            <Button variant="quiet" size={28} onClick={onOpenKeybindings}>
+              Change
+            </Button>
+          )}
+        </span>
+      </Row>
+    </Group>
+  );
+}
+
 function OrchestratorForm({
   settings,
   models,
@@ -163,193 +372,32 @@ function OrchestratorForm({
   onOpenMemory: () => void;
 }) {
   const { error, save } = useSave();
-  const shortcut = useShortcutLabel("orchestrator.open");
   return (
     <>
       <InlineError size={12} className="mt-3 px-1">
         {error}
       </InlineError>
-      <Group>
-        <Row
-          label="Turn on the Orchestrator"
-          description={`Pins the Orchestrator row atop the sidebar${shortcut ? ` and turns on ${shortcut}` : ""}. Turning it off keeps your tasks.`}
-        >
-          <SettingCheckbox label="Turn on the Orchestrator" checked={settings.enabled} onChange={(enabled) => save({ enabled })} />
-        </Row>
-      </Group>
-      {!settings.enabled && <p className="px-1 pt-3 text-12 text-ink-3">Turn the Orchestrator on to change the settings below.</p>}
+      <section data-orchestrator-header className="mt-4 flex items-center gap-3 rounded-card border border-line bg-surface px-4 py-3">
+        <Mascot size={40} color={settings.mascotColor} avatar={settings.mascotAvatar} followPointer />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-15 font-semibold text-ink">{settings.name}</span>
+          <span className="text-12 text-ink-3">
+            One box for every Project: it picks the Project, role, model and account, then runs the work as a Chat. Off keeps your tasks.
+          </span>
+        </span>
+        <SettingCheckbox label="Turn on Angelo" checked={settings.enabled} onChange={(enabled) => save({ enabled })} />
+      </section>
+      {!settings.enabled && <p className="px-1 pt-3 text-12 text-ink-3">Turn Angelo on to change the settings below.</p>}
       <div data-orchestrator-options inert={!settings.enabled} className={`transition-opacity duration-base ${settings.enabled ? "" : "opacity-40"}`}>
-        <Group title="Completion">
-          <Row label="Required outcome" description={TASK_OUTCOME_DESCRIPTION}>
-            <Select<Settings["outcome"]>
-              label="Required outcome"
-              width={180}
-              value={settings.outcome}
-              options={[...TASK_OUTCOMES]}
-              onChange={(outcome) => save({ outcome })}
-            />
-          </Row>
-          <Row label="Permission mode" description={TASK_PERMISSION_DESCRIPTION}>
-            <Select<Settings["permissionMode"]>
-              label="Permission mode"
-              width={180}
-              value={settings.permissionMode}
-              options={[...TASK_PERMISSION_MODES]}
-              onChange={(permissionMode) => save({ permissionMode })}
-            />
-          </Row>
-        </Group>
-        <Group title="Mascot and shortcut">
-          <Row label="Name" description="What the sidebar row and the page call it, up to 40 characters">
-            <NameField key={settings.name} name={settings.name} onSave={(name) => save({ name })} />
-          </Row>
-          <Row label="Color" description="The color of Pebble, the mascot">
-            <div role="radiogroup" aria-label="Mascot color" className="flex gap-2.5">
-              {MASCOT_COLORS.map((color) => (
-                <button
-                  key={color}
-                  type="button"
-                  role="radio"
-                  aria-checked={settings.mascotColor === color}
-                  aria-label={color}
-                  onClick={() => save({ mascotColor: color })}
-                  className={`size-6 rounded-full shadow-hairline transition-shadow ${settings.mascotColor === color ? "ring-2 ring-ink ring-offset-2 ring-offset-surface" : ""}`}
-                  style={{ background: color }}
-                />
-              ))}
-            </div>
-          </Row>
-          <Row label="Open from anywhere" description="Drops the box over any Chat">
-            <span className="flex items-center gap-2">
-              {shortcut ? <ShortcutKeys shortcut={shortcut} /> : <span className="text-12 text-ink-3">No shortcut</span>}
-              {onOpenKeybindings && (
-                <Button variant="quiet" size={28} onClick={onOpenKeybindings}>
-                  Change
-                </Button>
-              )}
-            </span>
-          </Row>
-        </Group>
+        <StartingTasksGroup settings={settings} save={save} />
+        <RoutingGroup settings={settings} models={models} save={save} />
+        <AutopilotGroup settings={settings} save={save} />
+        <SidebarGroup settings={settings} save={save} />
+        <LookGroup settings={settings} save={save} onOpenKeybindings={onOpenKeybindings} />
         <OrchestratorVoiceSettings settings={settings} save={save} />
-        <Group title="Routing">
-          <Row label="Router model" description="Sends your prompt, your kept notes and the Project hints to this model's provider, on your account">
-            <Select
-              label="Router model"
-              width={280}
-              searchable
-              value={`${settings.router.provider}${SEP}${settings.router.model}`}
-              options={modelOptions(models, settings.router)}
-              onChange={(value) => save({ router: splitModel(value) })}
-            />
-          </Row>
-          <Row label="Assistant model" description="Answers what needs your Connectors, the web or files, in the Orchestrator's own Chat">
-            <Select
-              label="Assistant model"
-              width={280}
-              searchable
-              value={`${settings.assistant.provider}${SEP}${settings.assistant.model}`}
-              options={modelOptions(models, settings.assistant)}
-              onChange={(value) => save({ assistant: splitModel(value) })}
-            />
-          </Row>
-          <Row
-            label="When no Project fits"
-            description={settings.whenUnsure === "ask" ? "The task waits in Needs you until you pick" : "Runs in the closest match; you can re-route it"}
-          >
-            <Select<Settings["whenUnsure"]>
-              label="When no Project fits"
-              width={180}
-              value={settings.whenUnsure}
-              options={[
-                { value: "ask", label: "Ask me" },
-                { value: "guess", label: "Best guess" },
-              ]}
-              onChange={(whenUnsure) => save({ whenUnsure })}
-            />
-          </Row>
-          <Row
-            label="Account"
-            description={settings.account === "least-used" ? "Spreads work and skips an account at its limit" : "Uses the account each Project already picked"}
-          >
-            <Select<Settings["account"]>
-              label="Account"
-              width={220}
-              value={settings.account}
-              options={[
-                { value: "least-used", label: "Least used today" },
-                { value: "project", label: "The Project's account" },
-              ]}
-              onChange={(account) => save({ account })}
-            />
-          </Row>
-        </Group>
-        <ComputersGroup settings={settings} save={save} />
-        <Group title="Autopilot">
-          <Row
-            label="Answer threads for me"
-            description={
-              settings.autopilot === "answer"
-                ? "Answers questions and approvals in the tasks it started, and notes why. You can undo any answer."
-                : settings.autopilot === "ask"
-                  ? "Proposes an answer and waits for your OK."
-                  : "Every question and approval waits for you."
-            }
-          >
-            <Select<AutopilotMode>
-              label="Answer threads for me"
-              width={180}
-              value={settings.autopilot}
-              options={(Object.keys(AUTOPILOT_TITLES) as AutopilotMode[]).map((mode) => ({ value: mode, label: AUTOPILOT_TITLES[mode] }))}
-              onChange={(autopilot) => save({ autopilot })}
-            />
-          </Row>
-          {settings.autopilot !== "off" && (
-            <>
-              <Row label="Time to veto" description="When it isn't sure, it waits this long before answering so you can step in">
-                <Select
-                  label="Time to veto"
-                  width={180}
-                  value={String(settings.vetoSeconds)}
-                  options={VETO_SECONDS.map((seconds) => ({ value: String(seconds), label: VETO_TITLES[seconds] ?? `${seconds} seconds` }))}
-                  onChange={(value) => save({ vetoSeconds: Number(value) })}
-                />
-              </Row>
-              <div className="flex items-center gap-2.5 px-4 py-3">
-                <span className="flex text-orange">
-                  <Icon icon={ShieldAlertIcon} size={16} />
-                </span>
-                <span className="text-12 text-ink-2">Always asks you before merging, pushing to main, deleting, deploying, paying or messaging someone.</span>
-              </div>
-            </>
-          )}
-        </Group>
-        <OrchestratorMemoryRow onOpen={onOpenMemory} />
-        <OrchestratorProjectsSettings settings={settings} save={save} />
+        <OrchestratorProjectsSettings settings={settings} save={save} memory={<OrchestratorMemoryRow onOpen={onOpenMemory} />} />
         <OrchestratorRolesSettings settings={settings} models={models} save={save} />
-        <Group title="Board">
-          <Row label="Show the board" description="Adds a Chat and Board switch to the Orchestrator page">
-            <SettingCheckbox label="Show the board" checked={!settings.boardHidden} onChange={(shown) => save({ boardHidden: !shown })} />
-          </Row>
-          <Row label="Wait before starting" description="After a brief, how long a task waits for Start now or Cancel before it starts on its own">
-            <Select
-              label="Wait before starting"
-              width={180}
-              value={String(settings.startDelaySeconds)}
-              options={START_DELAY_SECONDS.map((seconds) => ({ value: String(seconds), label: START_DELAY_TITLES[seconds] ?? `${seconds} s` }))}
-              onChange={(value) => save({ startDelaySeconds: Number(value) })}
-            />
-          </Row>
-          <Row label="Keep Orchestrator task Chats out of the sidebar" description="Move any task to the sidebar from its card or its Chat">
-            <SettingCheckbox
-              label="Keep Orchestrator task Chats out of the sidebar"
-              checked={settings.hideTaskChats}
-              onChange={(hideTaskChats) => save({ hideTaskChats })}
-            />
-          </Row>
-          <Row label="Notify me when a task needs me" description="Approvals and questions from any task">
-            <SettingCheckbox label="Notify me when a task needs me" checked={settings.notify} onChange={(notify) => save({ notify })} />
-          </Row>
-        </Group>
+        <ComputersGroup settings={settings} save={save} />
       </div>
     </>
   );
@@ -381,19 +429,13 @@ export function OrchestratorSettingsPage({ models, onBack, onOpenKeybindings }: 
   if (page === "memory")
     return (
       <div data-orchestrator-memory-page>
-        <PageTitle trail={["Orchestrator", "Memory"]} back="Back to Orchestrator" onBack={() => setPage("main")} />
+        <PageTitle trail={["Angelo", "Memory"]} back="Back to Angelo" onBack={() => setPage("main")} />
         <OrchestratorMemorySettings />
       </div>
     );
   return (
     <div data-orchestrator-settings-page>
-      <PageTitle trail={["Church", "Orchestrator"]} back="Back to Church" onBack={onBack} />
-      <div className="mt-4 flex items-center gap-4">
-        <Mascot size={48} color={settings.mascotColor} followPointer />
-        <p className="flex-1 text-13 text-ink-2">
-          One box for every Project. It picks the Project, the role, the model and the account, then runs the work as a Chat.
-        </p>
-      </div>
+      <PageTitle trail={["Church", "Angelo"]} back="Back to Church" onBack={onBack} />
       {loaded && <OrchestratorForm settings={settings} models={models} onOpenKeybindings={onOpenKeybindings} onOpenMemory={() => setPage("memory")} />}
     </div>
   );

@@ -49,18 +49,25 @@ test("settings start off with the picked defaults and keep only known values", (
   assert.equal(odd.vetoSeconds, 30);
   assert.equal(odd.mascotColor, "#3e9afd");
   assert.equal(normalizeOrchestratorSettings({ boardHidden: false }).boardHidden, false);
-  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 7 }).startDelaySeconds, 10);
+  assert.equal(settings.autoStart, true);
+  assert.equal(normalizeOrchestratorSettings({ autoStart: false }).autoStart, false);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 7 }).startDelaySeconds, 7);
   assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 0 }).startDelaySeconds, 0);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 4.6 }).startDelaySeconds, 5);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: -3 }).startDelaySeconds, 0);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: 9999 }).startDelaySeconds, 600);
+  assert.equal(normalizeOrchestratorSettings({ startDelaySeconds: "15" }).startDelaySeconds, 10);
   assert.deepEqual(odd.computerPreferences, { studio: "prefer" });
 });
 
 test("the Orchestrator name is trimmed to one line of at most 40 characters and falls back when empty", () => {
-  assert.equal(normalizeOrchestratorSettings(null).name, "Orchestrator");
+  assert.equal(normalizeOrchestratorSettings(null).name, "Angelo");
   assert.equal(normalizeOrchestratorSettings({ name: "  Jarvis  " }).name, "Jarvis");
   assert.equal(normalizeOrchestratorSettings({ name: "a\nb" }).name, "a b");
   assert.equal(normalizeOrchestratorSettings({ name: "x".repeat(60) }).name, "x".repeat(40));
-  assert.equal(normalizeOrchestratorSettings({ name: "   " }).name, "Orchestrator");
-  assert.equal(normalizeOrchestratorSettings({ name: 5 }).name, "Orchestrator");
+  assert.equal(normalizeOrchestratorSettings({ name: "   " }).name, "Angelo");
+  assert.equal(normalizeOrchestratorSettings({ name: 5 }).name, "Angelo");
+  assert.equal(normalizeOrchestratorSettings({ name: "Orchestrator" }).name, "Angelo", "the old default name moves to the new one");
 });
 
 test("a role without a model is inactive, and roles always keep one with a model", () => {
@@ -134,6 +141,8 @@ test("a Chat's pull requests read as one board state: open wins, then merged", (
   assert.equal(pullRequestState(["CLOSED", "MERGED"]), "merged");
   assert.equal(pullRequestState(["CLOSED"]), "closed");
   assert.equal(pullRequestState([]), null);
+  assert.equal(pullRequestState([], 2), "open", "recorded PRs not read yet count as open");
+  assert.equal(pullRequestState(["MERGED"], 2), "merged");
 });
 
 test("irreversible actions are recognized from commands, tools and questions", () => {
@@ -253,7 +262,7 @@ test("answers saved before the Pebble line, as plain notes, fold in too", () => 
   const plain = (id, body) => ({ message: { id, role: "assistant", body, context: null } });
   const entries = foldOrchestratorAnswers([
     plain(1, "The Orchestrator answered for you: allowed `ls`."),
-    plain(2, "The Orchestrator answered for you: picked Monthly."),
+    plain(2, "Angelo answered for you: picked Monthly."),
     plain(3, "Here is what I changed."),
   ]);
   assert.deepEqual(entries[0].message.context, { kind: "orchestrator-answer", summary: "allowed `ls`", summaries: ["allowed `ls`", "picked Monthly"] });
@@ -323,6 +332,10 @@ test("the conversation keeps the last 150 known messages, and a brief needs its 
     answers: null,
     replyDraft: null,
     status: null,
+    taskIds: [],
+    cards: [],
+    sources: [],
+    routine: null,
   });
   const [briefed, half] = normalizeOrchestratorMessages([
     {
@@ -365,4 +378,16 @@ test("a task keeps the owner's own words, its question and when it starts", () =
 test("an icon on the mascot's colour stays visible on white and on every darker colour", () => {
   assert.equal(inkOnMascot("#ffffff"), "#111418");
   for (const color of MASCOT_COLORS.filter((value) => value !== "#ffffff")) assert.equal(inkOnMascot(color), "#ffffff");
+});
+
+test("a message and a task keep the Orchestrator Routine that sent them, and drop one missing its id or name", () => {
+  const [sent, nameless] = normalizeOrchestratorMessages([
+    { id: "r", role: "user", text: "triage", routine: { routineId: "r1", name: "Morning triage", runId: "run1" } },
+    { id: "s", role: "user", text: "triage", routine: { routineId: "r1" } },
+  ]);
+  assert.deepEqual(sent.routine, { routineId: "r1", name: "Morning triage" });
+  assert.equal(nameless.routine, null);
+  const task = normalizeOrchestratorTask({ id: "t", prompt: "triage", routine: { routineId: "r1", name: "Morning triage", runId: "run1" } });
+  assert.deepEqual(task.routine, { routineId: "r1", name: "Morning triage", runId: "run1" });
+  assert.equal(normalizeOrchestratorTask({ id: "t", prompt: "triage", routine: { routineId: "r1", name: "Morning triage" } }).routine, null);
 });

@@ -29,7 +29,11 @@ const element = () => {
     getAttribute(name) {
       return this.attributes[name] ?? null;
     },
-    addEventListener() {},
+    listeners: {},
+    addEventListener(type, listener) {
+      this.listeners[type] = listener;
+    },
+    setPointerCapture() {},
     remove() {},
   };
 };
@@ -40,16 +44,58 @@ function page({ laidOut = true } = {}) {
   const window = { ReactNativeWebView: { postMessage: (data) => posted.push(JSON.parse(data)) } };
   vm.runInNewContext(DESIGNS_CANVAS_SCRIPT, {
     window,
-    document: { getElementById: (id) => nodes[id], createElement: element, addEventListener() {} },
+    document: { getElementById: (id) => nodes[id], createElement: element, addEventListener() {}, elementFromPoint: () => null },
     matchMedia: () => ({ matches: true }),
+    setTimeout: () => 0,
+    clearTimeout() {},
+    requestAnimationFrame: () => 0,
+    cancelAnimationFrame() {},
     ResizeObserver: class {
       observe() {}
     },
   });
   const run = (message) => window.milagreCanvas.run(message);
   if (laidOut) run({ t: "set", rows: [{ designs: [{ id: "home", w: 390, h: 844 }] }] });
-  return { run, posted, world: nodes.world, frame: () => nodes.world.children[0].children[0] };
+  const touch = (type, x, y, at) => nodes.port.listeners[type]({ type, pointerId: 1, clientX: x, clientY: y, timeStamp: at });
+  const drag = (from, to) => {
+    touch("pointerdown", from[0], from[1], 0);
+    touch("pointermove", (from[0] + to[0]) / 2, (from[1] + to[1]) / 2, 40);
+    touch("pointermove", to[0], to[1], 80);
+    touch("pointerup", to[0], to[1], 120);
+  };
+  return { run, posted, drag, touch, marks: nodes.marks, world: nodes.world, frame: () => nodes.world.children[0].children[0] };
 }
+
+test("in comment mode a drag on a design marks an area and a tap still pins; out of it the drag pans", () => {
+  const p = page();
+  const presses = () => p.posted.filter((message) => message.t === "press");
+  p.drag([100, 200], [250, 300]);
+  assert.equal(presses().length, 0, "a drag pans the canvas while comments are off");
+  p.run({ t: "comment", on: true });
+  p.drag([100, 200], [250, 300]);
+  const area = presses().at(-1);
+  assert.equal(area.id, "home");
+  assert.ok(area.w > 0.3 && area.w < 0.5 && area.h > 0.08 && area.h < 0.2, JSON.stringify(area));
+  p.drag([250, 300], [100, 200]);
+  const back = presses().at(-1);
+  assert.ok(Math.abs(back.x - area.x) < 0.01 && Math.abs(back.w - area.w) < 0.01, "an area drawn up and left is the same area");
+  p.touch("pointerdown", 120, 220, 200);
+  p.touch("pointerup", 120, 220, 260);
+  assert.equal(presses().at(-1).w, undefined, "a tap pins a point");
+  p.drag([100, 200], [104, 203]);
+  assert.equal(presses().at(-1).w, undefined, "a drag too small for an area pins where it started");
+  p.run({
+    t: "pins",
+    pins: [
+      { k: "a", id: "home", x: 0.2, y: 0.2, w: 0.4, h: 0.1, line: "#00f", tint: true, n: 1 },
+      { k: "b", id: "home", x: 0.5, y: 0.5, n: 2 },
+    ],
+  });
+  const areas = p.marks.children.filter((child) => child.className === "area");
+  assert.equal(areas.length, 1, "only a comment with an area draws one");
+  assert.equal(areas[0].style.borderColor, "#00f");
+  assert.equal(areas[0].style.display, "block");
+});
 
 test("canvas splices held fonts exactly, keeps full HTML unchanged, and updates font versions", () => {
   const p = page();

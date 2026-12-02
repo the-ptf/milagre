@@ -17,7 +17,11 @@ const NO_PINS: PinControls = {
   onText: () => {},
   onImages: () => {},
   onRemove: () => {},
-  onSend: () => {},
+  onSendPin: () => {},
+  onReply: async () => false,
+  onResolve: () => {},
+  onEdit: () => {},
+  onDelete: () => {},
 };
 const NO_CHOICE: ChoiceControls = { sent: null, pending: null, onChoose: null };
 

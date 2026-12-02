@@ -79,6 +79,8 @@ test("tasks still routing, without a Project or failed get their own cards befor
 test("a briefed task counting down to its start runs like one being placed and says when it starts", () => {
   const [card] = boardCards([task("t1", { state: "waiting", startAt: NOW + 7_400, sessionId: null })], {}, {}, NOW);
   assert.deepEqual([card!.kind, card!.column, card!.key, card!.detail], ["deciding", "running", null, "Starts in 8 s"]);
+  const [held] = boardCards([task("t2", { state: "waiting", startAt: null, sessionId: null })], {}, {}, NOW);
+  assert.equal(held!.detail, "Waiting for you", "with auto-start off it waits for Start now");
   assert.deepEqual(boardCounts([card!]), { running: 1, needs: 0 });
 });
 

@@ -123,7 +123,7 @@ _Avoid_: consensus mode, auto-chat
 ### Routines
 
 **Routine**:
-A saved prompt plus a **Trigger** plus a target, kept by the **Computer**'s daemon so it fires while no window is open. Off until the Routines switch in Settings › Experimental is on.
+A saved prompt plus a **Trigger** plus a target, kept by the **Computer**'s daemon so it fires while no window is open. Off until the Routines switch in Settings › Experimental is on. A target can be Angelo, whose **Runs** each become an Angelo task ([orchestrator](docs/orchestrator.md#routines)).
 
 **Heartbeat**:
 A **Routine** whose target is an existing **Chat**: on a schedule, Milagre sends its prompt back into that **Chat** as a new turn. The **Chat**'s agent sets it on its own **Chat** with Milagre's `heartbeat_create`. Every **Heartbeat** ends: after 7 days by default, at most 30, after its maximum **Runs**, when its **Chat** is archived or gone, or after three failed **Runs** in a row.
@@ -150,11 +150,11 @@ What a **Flow**'s action step keeps once it acted (the pull request it opened or
 **Test run**:
 A dry **Run** of a **Flow**'s draft on the last issue it ran on: actions are skipped, approvals pass by themselves, and it never counts.
 
-**Orchestrator**:
-An Experimental bot the user talks to in one conversation. It answers questions about its work and starts each request as a **Task Chat** in the **Project**, on the model, **Account** and computer it picks, after expanding the request into a brief.
+**Angelo**:
+An Experimental bot the user talks to in one conversation. It answers questions about its work and starts each request as a **Task Chat** in the **Project**, on the model, **Account** and computer it picks, after expanding the request into a brief. Code, settings files and MCP tools still call it `orchestrator`; the user-chosen name defaults to Angelo.
 
 **Task Chat**:
-A **Chat** the **Orchestrator** started. It stays in the **Orchestrator**'s task list and out of the sidebar until the user moves it to the sidebar.
+A **Chat** that **Angelo** started. It stays in **Angelo**'s task list and out of the sidebar until the user moves it to the sidebar.
 
 **Run Chat**:
 A **Chat** a **Run** opened. It lives in its **Routine**'s Runs list, out of the sidebar, until you send it a message, pin it or rename it.

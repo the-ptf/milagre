@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { ArrowDown01Icon, ShieldUserIcon } from "@hugeicons/core-free-icons";
-import { MASCOT_COLORS, VETO_SECONDS, type AutopilotMode, type OrchestratorSettings } from "@milagre/shared/orchestrator";
+import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { MASCOT_AVATARS, MASCOT_COLORS, VETO_SECONDS, type AutopilotMode, type OrchestratorSettings } from "@milagre/shared/orchestrator";
 import type { AgentModels } from "@milagre/shared/model";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
@@ -61,6 +61,40 @@ export function MenuRow({
             <Icon icon={ArrowDown01Icon} tone="ink3" size={12} />
           </View>
         </PullDown>
+      </View>
+    </Findable>
+  );
+}
+
+function AvatarPicker({ avatar, color, onPick }: { avatar: string; color: string; onPick: (avatar: string) => void }) {
+  const { colors } = useTheme();
+  return (
+    <Findable title="Mascot avatar">
+      <View
+        accessibilityRole="radiogroup"
+        accessibilityLabel="Mascot avatar"
+        style={{ flexDirection: "row", flexWrap: "wrap", gap: space.sm, paddingVertical: space.lg }}
+      >
+        {MASCOT_AVATARS.map((option) => (
+          <Pressable
+            key={option.id}
+            accessibilityRole="radio"
+            accessibilityLabel={option.name}
+            accessibilityState={{ checked: option.id === avatar }}
+            onPress={() => onPick(option.id)}
+            style={{
+              width: 44,
+              height: 44,
+              borderRadius: radius.control,
+              alignItems: "center",
+              justifyContent: "center",
+              borderWidth: 2,
+              borderColor: option.id === avatar ? colors.ink : "transparent",
+            }}
+          >
+            <Mascot size={32} color={color} avatar={option.id} />
+          </Pressable>
+        ))}
       </View>
     </Findable>
   );
@@ -148,13 +182,17 @@ export function OrchestratorSection({
   models,
   save,
   computers,
-  completion,
+  starting,
+  sidebar,
+  voice,
 }: {
   settings: OrchestratorSettings;
   models: AgentModels | null;
   save: Save;
   computers?: React.ReactNode;
-  completion?: React.ReactNode;
+  starting?: React.ReactNode;
+  sidebar?: React.ReactNode;
+  voice?: React.ReactNode;
 }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -163,25 +201,18 @@ export function OrchestratorSection({
   return (
     <View style={{ gap: space.section }}>
       <View style={[styles.card, { gap: space.xs }]}>
-        <Toggle title="Turn on the Orchestrator" selected={on} onPress={() => save({ enabled: !on })} />
+        <Toggle title="Turn on Angelo" selected={on} onPress={() => save({ enabled: !on })} />
         <Text style={styles.caption}>
-          One box for every Project. It picks the Project, the role, the model and the account, then runs the work as a Subchat. Turning it off keeps your
-          tasks.
+          One box for every Project: it picks the Project, role, model and account, then runs the work as a Subchat. Off keeps your tasks.
         </Text>
         {on ? null : <Text style={styles.caption}>Turn it on to change the settings below.</Text>}
       </View>
       <View pointerEvents={on ? "auto" : "none"} style={[{ gap: space.section }, dimmed(on)]}>
-        {completion}
-        <Group title="Name" inset={0}>
-          <NameRow key={settings.name} name={settings.name} onSave={(name) => save({ name })} />
-        </Group>
-        <Group title="Mascot" inset={0}>
-          <Swatches color={settings.mascotColor} onPick={(mascotColor) => save({ mascotColor })} />
-        </Group>
+        {starting}
         <Group title="Routing" inset={0}>
           <MenuRow
             title="Router model"
-            subtitle="Sends your prompt, your kept notes and the Project hints to this model's provider, on your account"
+            subtitle="Reads your prompt, notes and Project hints, on your account"
             value={modelName(settings.router.provider, settings.router.model, models)}
             sections={modelSections(settings.router, models)}
             onSelect={(id) => {
@@ -191,7 +222,7 @@ export function OrchestratorSection({
           />
           <MenuRow
             title="Assistant model"
-            subtitle="Answers what needs your Connectors, the web or files, in the Orchestrator's own Chat"
+            subtitle="Answers with your Connectors, the web or files"
             value={modelName(settings.assistant.provider, settings.assistant.model, models)}
             sections={modelSections(settings.assistant, models)}
             onSelect={(id) => {
@@ -228,22 +259,13 @@ export function OrchestratorSection({
             onSelect={(id) => save({ account: id === "project" ? "project" : "least-used" })}
           />
         </Group>
-        {computers ? (
-          <Group title="Computers" inset={0}>
-            <View style={{ gap: space.xs, paddingVertical: space.md }}>
-              <Toggle
-                title="Use other computers"
-                selected={settings.useOtherComputers}
-                onPress={() => save({ useOtherComputers: !settings.useOtherComputers })}
-              />
-              <Text style={styles.caption}>
-                When a Project is on more than one computer, a task runs on the one with the most room: free CPU and memory, agents already running.
-              </Text>
-            </View>
-            {computers}
-          </Group>
-        ) : null}
-        <Group title="Autopilot" inset={0}>
+        <Group
+          title="Autopilot"
+          inset={0}
+          footer={
+            settings.autopilot === "off" ? undefined : "Always asks you before merging, pushing to main, deleting, deploying, paying or messaging someone."
+          }
+        >
           <View style={{ gap: space.md, paddingVertical: space.lg }}>
             <Text style={{ color: colors.ink, fontSize: type.body, lineHeight: lineHeight.body }}>Answer threads for me</Text>
             <Segmented
@@ -255,27 +277,37 @@ export function OrchestratorSection({
             <Text style={styles.caption}>{autopilot?.hint}</Text>
           </View>
           {settings.autopilot !== "off" ? (
-            <>
-              <View>
-                <MenuRow
-                  title="Time to veto"
-                  subtitle="When it isn't sure, it waits this long before answering so you can step in"
-                  value={vetoLabel(settings.vetoSeconds)}
-                  sections={[
-                    { items: VETO_SECONDS.map((seconds) => ({ id: String(seconds), title: vetoLabel(seconds), checked: settings.vetoSeconds === seconds })) },
-                  ]}
-                  onSelect={(id) => save({ vetoSeconds: Number(id) })}
-                />
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: space.md, paddingVertical: space.lg }}>
-                <Icon icon={ShieldUserIcon} tone="orange" size={16} />
-                <Text style={[styles.caption, { flex: 1, color: colors.ink2 }]}>
-                  Always asks you before merging, pushing to main, deleting, deploying, paying or messaging someone.
-                </Text>
-              </View>
-            </>
+            <MenuRow
+              title="Time to veto"
+              subtitle="How long it waits when unsure, so you can step in"
+              value={vetoLabel(settings.vetoSeconds)}
+              sections={[
+                { items: VETO_SECONDS.map((seconds) => ({ id: String(seconds), title: vetoLabel(seconds), checked: settings.vetoSeconds === seconds })) },
+              ]}
+              onSelect={(id) => save({ vetoSeconds: Number(id) })}
+            />
           ) : null}
         </Group>
+        {sidebar}
+        <Group title="Look" inset={0}>
+          <Swatches color={settings.mascotColor} onPick={(mascotColor) => save({ mascotColor })} />
+          <AvatarPicker avatar={settings.mascotAvatar} color={settings.mascotColor} onPick={(mascotAvatar) => save({ mascotAvatar })} />
+          <NameRow key={settings.name} name={settings.name} onSave={(name) => save({ name })} />
+        </Group>
+        {voice}
+        {computers ? (
+          <Group title="Computers" inset={0}>
+            <View style={{ gap: space.xs, paddingVertical: space.md }}>
+              <Toggle
+                title="Use other computers"
+                selected={settings.useOtherComputers}
+                onPress={() => save({ useOtherComputers: !settings.useOtherComputers })}
+              />
+              <Text style={styles.caption}>When a Project is on several computers, a task runs where there is the most room.</Text>
+            </View>
+            {computers}
+          </Group>
+        ) : null}
       </View>
     </View>
   );

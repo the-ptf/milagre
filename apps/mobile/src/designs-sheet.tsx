@@ -7,11 +7,12 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import { File, Paths } from "expo-file-system";
-import { Cancel01Icon, CommentAdd01Icon, DashboardSquare01Icon, MoreHorizontalIcon, PlayIcon, Sent02Icon, Share08Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, CommentAdd01Icon, DashboardSquare01Icon, MoreHorizontalIcon, PlayIcon, Share08Icon } from "@hugeicons/core-free-icons";
 import {
   designGroups,
   designKitLabel,
   designShowsKit,
+  designFeedbackMessage,
   designsCanvasShell,
   isInteractiveDesign,
   newCommentId,
@@ -22,7 +23,6 @@ import {
   type DesignComment,
 } from "@milagre/shared/artifact";
 import type { ArtifactRef } from "@milagre/shared/model";
-import { postDesignMessage, sendDesignMessageNow } from "./design-outbox";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
 import { CircleButton, ErrorNotice, PullDown, SheetHeader, tap, useStyles } from "./ui";
@@ -37,7 +37,8 @@ import { rememberCanvas } from "./artifact-pages";
 import { addToLibrary, isLibraryAdd, libraryAddSections, useDesignLibrary } from "./design-library";
 import type { DesignsTab } from "./panel-tabs";
 import { loadCanvasDesign } from "./design-font-cache";
-import { CommentBox } from "./viewer-chrome";
+import { CommentHint, CommentSheet } from "./comment-sheet";
+import { useCommentThreads } from "./comment-threads";
 import type { Attachment } from "./attachments";
 import { designFeedback } from "./design-comment-images";
 import { designActionsMenu, designModeLabel, shownDesignMode } from "./design-modes-menu";
@@ -45,13 +46,14 @@ import { useDesignShareActions } from "./design-share-actions";
 import type { DesignMode } from "@milagre/shared/design-modes";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
 import { useDesignBuildIn } from "./design-build-in";
+import { pageFileName } from "./page-file-name";
 
 type Note = DesignComment & { key: string; photos?: Attachment[] };
 type CanvasView = { mode: "design" | "canvas"; id: string | null };
-type Composer = { key: string; kind: "new" | "edit" | "read"; at: { x: number; y: number } | null };
+type Composer = { key: string; kind: "new" | "edit" | "read" };
 type CanvasCommand = Record<string, unknown> & { t: string };
 
-const unsent = new Map<string, { notes: Note[]; choice: ArtifactRef | null }>();
+const unsent = new Map<string, Note[]>();
 const EMPTY_DESIGNS: Record<string, Artifact> = {};
 
 const isWritten = (note: Note) => !!note.text.trim() || !!note.photos?.length;
@@ -120,9 +122,11 @@ export function DesignsSheet({
   });
   const loaded = loadedState.source === source && loadedState.chatId === chatId ? loadedState.designs : EMPTY_DESIGNS;
   const [view, setView] = useState<CanvasView>({ mode: "design", id: id ?? null });
-  const [notes, setNotes] = useState<Note[]>(() => (chatKey && unsent.get(chatKey)?.notes) || []);
-  const [choice, setChoice] = useState<ArtifactRef | null>(() => (chatKey && unsent.get(chatKey)?.choice) || null);
-  const [sent, setSent] = useState<ArtifactComment[]>([]);
+  const [notes, setNotes] = useState<Note[]>(() => (chatKey && unsent.get(chatKey)) || []);
+  const [choice, setChoice] = useState<ArtifactRef | null>(null);
+  const [stored, setSent] = useState<ArtifactComment[]>([]);
+  const threads = useCommentThreads(source, hostId, chatId, [stored, setSent]);
+  const { sent } = threads;
   const [composer, setComposer] = useState<Composer | null>(null);
   const [showResolved, setShowResolved] = useState(false);
   const pendingComment = useRef<string | null>(null);
@@ -138,9 +142,9 @@ export function DesignsSheet({
   useEffect(() => {
     if (!chatKey) return;
     const written = notes.filter(isWritten);
-    if (written.length || choice) unsent.set(chatKey, { notes: written, choice });
+    if (written.length) unsent.set(chatKey, written);
     else unsent.delete(chatKey);
-  }, [chatKey, notes, choice]);
+  }, [chatKey, notes]);
   useEffect(() => {
     if (feature.enabled === false) close();
   }, [feature.enabled, close]);
@@ -225,7 +229,6 @@ export function DesignsSheet({
   const [epoch, setEpoch] = useState(0);
   const [commenting, setCommenting] = useState(false);
   const [playing, setPlaying] = useState<string | null>(null);
-  const [room, setRoom] = useState({ width: 0, height: 0 });
   const [modes, setModes] = useState<Record<string, DesignMode>>({});
   const command = useCallback((message: CanvasCommand) => {
     if (!ready.current || !canvas.current) return;
@@ -284,10 +287,24 @@ export function DesignsSheet({
   const numbers = useMemo(() => sentNumbers(sent), [sent]);
   const pins = useMemo(() => {
     const shown = (designId: string) => loaded[designId]?.version;
+    const area = (key: string, at: { w?: number; h?: number }) =>
+      at.w && at.h ? { w: at.w, h: at.h, line: composer && composer.key !== key ? colors.ink4 : colors.accent, tint: !composer || composer.key === key } : {};
     const waiting = notes.flatMap((note, index) =>
       note.x === undefined || note.y === undefined || shown(note.design.id) !== note.design.version
         ? []
-        : [{ k: note.key, id: note.design.id, x: note.x, y: note.y, n: index + 1, fill: colors.accent, ink: colors.onAccent, label: `Comment ${index + 1}` }],
+        : [
+            {
+              k: note.key,
+              id: note.design.id,
+              x: note.x,
+              y: note.y,
+              ...area(note.key, note),
+              n: index + 1,
+              fill: colors.accent,
+              ink: colors.onAccent,
+              label: `Comment ${index + 1}`,
+            },
+          ],
     );
     const done = sent.flatMap((comment) =>
       comment.x === undefined ||
@@ -301,6 +318,7 @@ export function DesignsSheet({
               id: comment.design.id,
               x: comment.x,
               y: comment.y,
+              ...area(`sent:${comment.id}`, comment),
               n: numbers.get(comment.id) ?? 1,
               fill: comment.resolved ? colors.green : colors.ink2,
               ink: colors.page,
@@ -308,8 +326,8 @@ export function DesignsSheet({
             },
           ],
     );
-    return [...done, ...waiting].map((pin) => (pin.k === composer?.key ? { ...pin, hide: true } : pin));
-  }, [notes, sent, numbers, loaded, composer?.key, showResolved, colors.accent, colors.onAccent, colors.green, colors.ink2, colors.page]);
+    return [...done, ...waiting];
+  }, [notes, sent, numbers, loaded, composer, showResolved, colors.accent, colors.onAccent, colors.green, colors.ink2, colors.ink4, colors.page]);
   const pinsKey = JSON.stringify(pins);
   useEffect(() => {
     command({ t: "pins", pins: JSON.parse(pinsKey) });
@@ -321,7 +339,7 @@ export function DesignsSheet({
     if (!comment || comment.x === undefined || comment.y === undefined) return;
     if (loaded[comment.design.id]?.version !== comment.design.version) return;
     pendingComment.current = null;
-    setComposer({ key: `sent:${comment.id}`, kind: "read", at: null });
+    setComposer({ key: `sent:${comment.id}`, kind: "read" });
     command({ t: "reveal", id: comment.design.id, x: comment.x, y: comment.y });
   }, [sent, loaded, id, commentId, requestId, epoch, command]);
 
@@ -355,12 +373,14 @@ export function DesignsSheet({
         case "press": {
           const x = number(message.x);
           const y = number(message.y);
+          const w = number(message.w);
+          const h = number(message.h);
           const artifact = typeof message.id === "string" ? loaded[message.id] : undefined;
           if (!artifact || x === null || y === null || composer) return;
           tap();
           const key = newCommentId();
-          setNotes((current) => [...current, { key, design: refOf(artifact), x, y, text: "" }]);
-          setComposer({ key, kind: "new", at: null });
+          setNotes((current) => [...current, { key, design: refOf(artifact), x, y, ...(w && h ? { w, h } : {}), text: "" }]);
+          setComposer({ key, kind: "new" });
           command({ t: "reveal", id: artifact.id, x, y });
           return;
         }
@@ -370,14 +390,8 @@ export function DesignsSheet({
           const comment = key.startsWith("sent:") ? sent.find((item) => `sent:${item.id}` === key) : undefined;
           const target = note ?? comment;
           if (!target || target.x === undefined || target.y === undefined || composer) return;
-          setComposer({ key, kind: note ? "edit" : "read", at: null });
+          setComposer({ key, kind: note ? "edit" : "read" });
           command({ t: "reveal", id: target.design.id, x: target.x, y: target.y });
-          return;
-        }
-        case "anchor": {
-          const x = number(message.sx);
-          const y = number(message.sy);
-          if (x !== null && y !== null) setComposer((current) => (current ? { ...current, at: { x, y } } : current));
           return;
         }
       }
@@ -389,41 +403,28 @@ export function DesignsSheet({
   const shown = shownId ? loaded[shownId] : undefined;
   const summary = ordered.find((design) => design.id === shownId);
   const row = rows.find((item) => item.designs.some((design) => design.id === shownId));
-  const written = notes.filter(isWritten);
   const pendingHere = !!shown && choice?.id === shown.id && choice.version === shown.version;
   const sentHere = !!shown && !choice && chosen === `${shown.id}:${shown.version}`;
-  const feedback = written.length + (choice ? 1 : 0);
 
-  const closeComposer = (remove = false) => {
+  const closeComposer = () => {
     if (!composer) return;
     const { key } = composer;
-    setNotes((current) => current.filter((note) => note.key !== key || (!remove && isWritten(note))));
+    setNotes((current) => current.filter((note) => note.key !== key || isWritten(note)));
     setComposer(null);
   };
-  const send = () => {
-    if (!hostId || !chatId || !feedback || !source) return;
-    const { comments, message } = designFeedback(written, choice);
-    if (chatKey) unsent.delete(chatKey);
-    postDesignMessage(`${hostId}|${chatId}`, {
-      ...message,
-      onSent: () => {
-        if (!comments.length) return;
-        source
-          .call("artifact:add-comments", [{ chatId, comments }])
-          .then(() => source.call<ArtifactComment[]>("artifact:comments", [{ chatId }]))
-          .then((all) => Array.isArray(all) && setSent(all))
-          .catch(() => {});
-      },
-    });
-    if (!onClose) {
-      close();
-      return;
-    }
-    sendDesignMessageNow(`${hostId}|${chatId}`);
-    setComposer(null);
-    setCommenting(false);
-    setNotes([]);
-    setChoice(null);
+  const sendNote = (key: string, text: string) => {
+    const note = notes.find((item) => item.key === key);
+    if (!note || (!text.trim() && !note.photos?.length)) return;
+    const { comments, message } = designFeedback([{ ...note, text }], null);
+    threads.post(comments, message);
+    setNotes((current) => current.filter((item) => item.key !== key));
+    setComposer(comments[0]?.id ? { key: `sent:${comments[0].id}`, kind: "read" } : null);
+  };
+  const chooseShown = (design: Artifact) => {
+    if (pendingHere || sentHere) return;
+    const ref = refOf(design);
+    setChoice(ref);
+    threads.post([], { kind: "designs", text: designFeedbackMessage({ choice: ref, comments: [] }) });
   };
   const remove = (design: Artifact) =>
     confirmSheet(`Delete ${design.title}?`, "Every version of this design and the comments on it are deleted.", [
@@ -472,7 +473,7 @@ export function DesignsSheet({
   const choose = (action: string) => {
     if (!shown || shareActions.choose(action, shown.id)) return;
     if (action === "resolved") setShowResolved(!showResolved);
-    else if (action === "choose") setChoice(pendingHere ? null : refOf(shown));
+    else if (action === "choose") chooseShown(shown);
     else if (action === "delete") remove(shown);
     else if (action.startsWith("mode:")) setModes((current) => ({ ...current, [shown.id]: action.slice("mode:".length) as DesignMode }));
     else if (isLibraryAdd(action)) addShownToLibrary(action, shown.id);
@@ -555,9 +556,6 @@ export function DesignsSheet({
               }}
             />
           ),
-          source && feedback > 0 && (
-            <CircleButton key="send" label={`Send ${feedback} to the agent`} icon={Sent02Icon} onPress={send} filled badge={feedback} />
-          ),
           canvasMode
             ? sharing && <CircleButton key="share" label="Share" icon={Share08Icon} onPress={() => openArtifactShare(hostId, chatId, "workspace")} />
             : source &&
@@ -568,7 +566,7 @@ export function DesignsSheet({
               ),
         ].filter(Boolean)}
       />
-      <View style={{ flex: 1 }} onLayout={(event) => setRoom(event.nativeEvent.layout)}>
+      <View style={{ flex: 1 }}>
         {!matching ? (
           <Text style={[styles.muted, { padding: 16 }]}>Reconnect to your computer to open this page.</Text>
         ) : feature.enabled !== true ? (
@@ -601,22 +599,25 @@ export function DesignsSheet({
             )}
           </>
         )}
+        {commenting && !composer && <CommentHint />}
         {composer && (
           <>
             <Pressable accessibilityRole="button" accessibilityLabel="Close the comment" style={StyleSheet.absoluteFill} onPress={() => closeComposer()} />
-            {composer.at && (openNote || openSent) && (
-              <CommentBox
-                at={composer.at}
-                kind={composer.kind}
-                note={openNote}
-                sentComment={openSent}
-                number={openNote ? notes.indexOf(openNote) + 1 : openSent ? (numbers.get(openSent.id) ?? 1) : 1}
-                onChange={(text) => setNotes((current) => current.map((note) => (note.key === composer.key ? { ...note, text } : note)))}
-                onCancel={() => closeComposer(true)}
-                onDone={() => closeComposer()}
-                onSend={send}
+            {(openNote || openSent) && (
+              <CommentSheet
+                key={composer.key}
+                comment={openSent}
+                draft={openNote}
+                onDraft={(text) => setNotes((current) => current.map((note) => (note.key === composer.key ? { ...note, text } : note)))}
                 onPhotos={(photos) => setNotes((current) => current.map((note) => (note.key === composer.key ? { ...note, photos } : note)))}
-                room={room.width ? room : undefined}
+                onSend={(text) => (openSent ? threads.reply(openSent, text, "designs") : sendNote(composer.key, text))}
+                onResolve={(resolved) => openSent && threads.resolve(openSent, resolved)}
+                onEdit={(text) => openSent && threads.edit(openSent, text)}
+                onDelete={() => {
+                  if (openSent) threads.remove(openSent);
+                  setComposer(null);
+                }}
+                onClose={() => closeComposer()}
               />
             )}
           </>
@@ -677,9 +678,10 @@ export function DesignsCanvas({ ref, onMessage }: { ref: React.Ref<DomWebViewRef
   const [crashed, setCrashed] = useState(false);
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const prepared = useMemo(() => {
-    const file = new File(Paths.cache, `designs-${id}-${colors.surface.replace(/[^a-zA-Z0-9]/g, "")}.html`);
+    const page = designsCanvasShell(colors.surface);
+    const file = new File(Paths.cache, pageFileName("designs", id, page));
     try {
-      file.writeSync(designsCanvasShell(colors.surface));
+      file.writeSync(page);
       return { file, uri: file.uri };
     } catch {
       return null;

@@ -67,7 +67,9 @@ function useReviewForMe(urls: readonly string[], report: boolean) {
       setSending((current) => new Set(current).add(row.url));
       sendOrchestratorTask(reviewPrompt(row, { report }))
         .then(
-          (task) => flyToOrchestrator({ id: task.id, text: `#${row.number} ${row.title}`, from: note }),
+          (task) => {
+            if ("id" in task) flyToOrchestrator({ id: task.id, text: `#${row.number} ${row.title}`, from: note });
+          },
           (failure: unknown) => undoHistory.notify(`Couldn't send the review to ${name}: ${ipcErrorMessage(failure)}`),
         )
         .finally(() =>

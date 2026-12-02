@@ -77,6 +77,7 @@ const NOT_INDEXED: Record<string, string> = {
   "voice: Speech model": "opens the Speech model page",
   "orchestrator-settings: Memory": "opens the Orchestrator memory page",
   "orchestrator-settings: Play a sample": "a button beside Voice, which search finds",
+  "orchestrator-settings: Instructions": "one per role, inside Roles and models, which search finds",
   // The page's only switch carries the page's own name.
   "simlock: Simlock devices": "the page's own name",
   "computer-use: Computer use": "the page's own name",

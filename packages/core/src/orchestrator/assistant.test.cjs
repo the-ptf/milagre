@@ -49,7 +49,7 @@ test("a question opens one hidden Chat in the No project home and its answer bec
     projects: [{ name: "milagre-ade", path: "/code/milagre-ade" }],
   });
   assert.deepEqual(calls.emptyChats, [
-    { projectPath: HOME, worktreeId: "main", options: { title: "Orchestrator", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } } },
+    { projectPath: HOME, worktreeId: "main", options: { title: "Angelo", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: true } } },
   ]);
   assert.deepEqual(store.read().assistant, { projectPath: HOME, sessionId: 7 });
   const [sent] = calls.sent;
@@ -111,12 +111,46 @@ test("an approval in the hidden Chat tells the owner once, and the answer still 
   assert.equal(spoken.length, 1, "a call already heard the note, so the late answer isn't read over it");
 });
 
+test("a run opens one Chat per Project, in its sidebar, which gets the Orchestrator's tools and answers like the assistant", async (t) => {
+  const { store, assistant, calls, said } = setup(t, { answer: "The beta built: version 1.4.0 (48)." });
+  const project = { name: "happiergym", path: "/code/happiergym" };
+  await assistant.run({ messageId: said.id, text: "build a beta of happiergym", permissionMode: "auto", project });
+  assert.deepEqual(calls.emptyChats, [
+    { projectPath: project.path, worktreeId: "main", options: { title: "Angelo", orchestrator: { taskId: ASSISTANT_TASK_ID, hidden: false } } },
+  ]);
+  assert.deepEqual(store.read().runners, { [project.path]: { projectPath: project.path, sessionId: 7 } });
+  assert.equal(store.read().assistant, null, "the assistant Chat isn't made for a run");
+  const [sent] = calls.sent;
+  assert.equal(sent.projectPath, project.path);
+  assert.match(sent.prompt, /happiergym \(\/code\/happiergym\)/);
+  assert.match(sent.prompt, /Don't start a task/);
+  assert.deepEqual(
+    assistant.tools(`${project.path}#7`).map((tool) => tool.name),
+    ["orchestrator_show", "orchestrator_recall"],
+  );
+  assert.deepEqual(assistant.tools(`${project.path}#8`), []);
+  assistant.observe(`${project.path}#7`, { type: "turn-completed" });
+  await settled();
+  assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "The beta built: version 1.4.0 (48).");
+
+  const next = store.addMessage({ role: "user", text: "run it again", pending: true });
+  await assistant.run({ messageId: next.id, text: next.text, permissionMode: "auto", project });
+  assert.equal(calls.emptyChats.length, 1, "the Project's Chat runs every request there");
+  assistant.observe(`${project.path}#7`, { type: "turn-failed", message: "xcodebuild exited 65" });
+  await settled();
+  assert.match(
+    store.read().messages.find((message) => message.answers === next.id).text,
+    /couldn't run that in happiergym: xcodebuild exited 65\. Open the Angelo Chat in happiergym/,
+  );
+});
+
 test("the answer the conversation shows keeps a link's words and drops bare addresses", () => {
   assert.equal(
     plainAnswer("It's 27°C in São Paulo. [The Weather Channel](https://weather.com/pt-PT/br/sao-paulo)\n\nSee https://avisos.inmet.gov.br/ for alerts."),
     "It's 27°C in São Paulo. The Weather Channel\n\nSee for alerts.",
   );
   assert.equal(plainAnswer("Two meetings (www.example.com) today."), "Two meetings today.");
+  assert.equal(plainAnswer("O `git log --oneline` rodou."), "O git log --oneline rodou.");
 });
 
 test("while the hidden Chat works, the waiting message says what it is doing", async (t) => {
@@ -134,4 +168,33 @@ test("while the hidden Chat works, the waiting message says what it is doing", a
   assistant.observe(`${HOME}#7`, { type: "turn-completed" });
   await settled();
   assert.equal(status(), null, "the status goes with the wait");
+});
+
+test("only the assistant Chat gets the show and recall tools, recall searches the conversation, and what it shows lands under the answer with the answer's sources", async (t) => {
+  const { store, assistant, said, replies } = setup(t, { answer: "Two issues are open. [Linear](https://linear.app/x/issue/ENG-1)" });
+  await assistant.ask({ messageId: said.id, text: said.text, permissionMode: "auto" });
+  assert.deepEqual(assistant.tools(`${HOME}#8`), []);
+  const [tool, recallTool] = assistant.tools(`${HOME}#7`);
+  assert.equal(tool.name, "orchestrator_show");
+  assert.match(await recallTool.run({ query: "calendar today" }), /developer: what's on my calendar today\?/);
+  assert.match(await recallTool.run({ query: "kubernetes" }), /Nothing in the conversation/);
+  assert.match(
+    await tool.run({
+      items: [
+        { kind: "issue", title: "ENG-1 Passkey", status: "In Progress", url: "https://linear.app/x/issue/ENG-1" },
+        { kind: "issue", title: "ENG-2" },
+      ],
+    }),
+    /under your answer/,
+  );
+  replies.set(said.id, "");
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  const reply = store.read().messages.find((message) => message.answers === said.id);
+  assert.equal(reply.text, "Two issues are open. Linear");
+  assert.deepEqual(reply.cards, [
+    { kind: "issue", title: "ENG-1 Passkey", status: "In Progress", url: "https://linear.app/x/issue/ENG-1" },
+    { kind: "issue", title: "ENG-2" },
+  ]);
+  assert.deepEqual(reply.sources, [{ title: "Linear", url: "https://linear.app/x/issue/ENG-1" }]);
 });

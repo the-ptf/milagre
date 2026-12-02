@@ -6,7 +6,7 @@ Milagre coordinates Claude and Codex on a computer. Open a Git Project and start
 
 Settings > Accounts manages saved provider sign-ins and computer defaults. Settings > Project Accounts assigns a provider Account to a Project or Named Link, or inherits the computer default. Viewing another Project never changes the assignment. A removed explicitly assigned Account stays unavailable until another Account is chosen or inheritance restored. Running replies and advisors retain their pinned Account.
 
-Install and sign in to the desired Claude or Codex CLI on the computer. Model menus use the provider's reported catalog. A missing, outdated or logged-out CLI reports a picker error. Re-authenticate the affected Account on the computer; completing sign-in does not select it automatically. Phones can select Accounts and re-authenticate existing added Accounts; adding Accounts happens on desktop, and browser sign-in completes on the computer.
+Install and sign in to the desired Claude or Codex CLI on the computer. Model menus use the provider's reported catalog. A missing, outdated or logged-out CLI reports a picker error; a logged-out or missing one also shows a notice above the composer with Set up account (Settings › Accounts) or the terminal command to run. Re-authenticate the affected Account on the computer; completing sign-in does not select it automatically. Phones can select Accounts and re-authenticate existing added Accounts; adding Accounts happens on desktop, and browser sign-in completes on the computer.
 
 ## Working in Chats
 

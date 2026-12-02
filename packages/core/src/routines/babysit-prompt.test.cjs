@@ -24,7 +24,7 @@ test("the prompt names the PR, what changed, the level and the skills", () => {
   for (const skill of ["milagre-fix-ci", "milagre-address-review", "milagre-resolve-conflicts", "milagre-update-branch"])
     assert.ok(text.includes(skill), skill);
   assert.ok(text.includes("End every GitHub comment you post with <!-- milagre-babysit -->"));
-  assert.match(text, /never merge/i);
+  assert.match(text, /Don't merge the PR on your own. If it's ready to merge, ask the user/);
 });
 
 test("text from GitHub is fenced as data", () => {

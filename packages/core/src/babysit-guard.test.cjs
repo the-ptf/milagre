@@ -3,7 +3,9 @@ const test = require("node:test");
 const { babysitDenial } = require("./babysit-guard.cjs");
 
 const at = (level, resolveThreads = level >= 4) => ({ level, resolveThreads });
-const SETTINGS = "Change it in Settings › Experimental › Babysit PRs.";
+const SETTINGS = "Change it in Settings › Worktrees › Babysit PRs.";
+const NEVER_MERGES =
+  "A babysit Run never merges on its own. If the PR is ready, ask the user whether to merge with your question tool: once they answer, this turn can merge.";
 const UNREADABLE = "Babysitting can't check a request body read from a file, so it's blocked.";
 const denied = (command, guard) => assert.notEqual(babysitDenial(command, guard), null, command);
 const allowed = (command, guard) => assert.equal(babysitDenial(command, guard), null, command);
@@ -108,17 +110,14 @@ test("resolve denied when switch off", () => {
 
 test("merge is always denied", () => {
   for (const level of [1, 2, 3, 4, 5]) {
-    assert.equal(babysitDenial("gh pr merge 42 --squash", at(level)), "Babysitting never merges.");
-    assert.equal(babysitDenial("gh api -X PUT repos/o/r/pulls/42/merge", at(level)), "Babysitting never merges.");
-    assert.equal(babysitDenial("gh api -X PUT /repos/o/r/pulls/42/merge/", at(level)), "Babysitting never merges.");
+    assert.equal(babysitDenial("gh pr merge 42 --squash", at(level)), NEVER_MERGES);
+    assert.equal(babysitDenial("gh api -X PUT repos/o/r/pulls/42/merge", at(level)), NEVER_MERGES);
+    assert.equal(babysitDenial("gh api -X PUT /repos/o/r/pulls/42/merge/", at(level)), NEVER_MERGES);
     assert.equal(
       babysitDenial(`gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'`, at(level)),
-      "Babysitting never merges.",
+      NEVER_MERGES,
     );
-    assert.equal(
-      babysitDenial(`gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'`, at(level)),
-      "Babysitting never merges.",
-    );
+    assert.equal(babysitDenial(`gh api graphql -f query='mutation { enablePullRequestAutoMerge(input: {}) { clientMutationId } }'`, at(level)), NEVER_MERGES);
   }
   // Merging the base into the branch locally is how conflicts get fixed.
   allowed("git merge origin/main", at(2));
@@ -179,7 +178,7 @@ test("a heredoc fed to a shell is a script, and its body is checked", () => {
     "echo 'git push' | sh",
   ])
     denied(command, at(2));
-  assert.equal(babysitDenial("cat <<EOF | bash -s\ngh pr merge 4\nEOF", at(5)), "Babysitting never merges.");
+  assert.equal(babysitDenial("cat <<EOF | bash -s\ngh pr merge 4\nEOF", at(5)), NEVER_MERGES);
   // Text for a command that isn't a shell stays text.
   allowed(`git commit -m "$(cat <<'EOF'\nDon't git push yet.\nEOF\n)"`, at(2));
   allowed(`gh pr comment 4 --body-file - <<'EOF'\nI won't gh pr merge this.\nEOF`, at(4));
@@ -189,7 +188,7 @@ test("a here-string fed to a shell is a script", () => {
   denied(`bash <<< "git push"`, at(1));
   denied(`bash <<<"git push origin HEAD"`, at(1));
   denied(`cat <<< "git push" | sh`, at(1));
-  assert.equal(babysitDenial(`sh <<< 'gh pr merge 1'`, at(5)), "Babysitting never merges.");
+  assert.equal(babysitDenial(`sh <<< 'gh pr merge 1'`, at(5)), NEVER_MERGES);
   denied(`echo "$(bash <<< 'git push')"`, at(1));
   // Text for any other command is only text, and what follows the here-string is still checked.
   allowed(`grep foo <<< "git push"`, at(1));
@@ -255,7 +254,7 @@ test("ANSI-C quoting is decoded, so it can't hide a command", () => {
     `sh -c $'gh pr merge 1'`,
   ])
     denied(command, at(1));
-  assert.equal(babysitDenial(`sh -c $'gh pr merge 1'`, at(5)), "Babysitting never merges.");
+  assert.equal(babysitDenial(`sh -c $'gh pr merge 1'`, at(5)), NEVER_MERGES);
   allowed(`echo $'line one\\nline two'`, at(1));
   allowed(`grep $'git push' notes.txt`, at(1));
   // An escape past Unicode's end reads as a replacement character, never a throw.

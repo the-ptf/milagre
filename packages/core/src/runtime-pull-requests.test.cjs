@@ -104,6 +104,35 @@ test("pull-requests:open lists the repository's open PRs, once a minute at most"
   assert.deepEqual(lists, [project]);
 });
 
+test("pull-requests:open rejects when gh fails so callers keep their last rows", async (t) => {
+  const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-pr-open-fail-")));
+  const project = path.join(dir, "project");
+  await fs.mkdir(project);
+  execFileSync("git", ["init", "-b", "main", project], { stdio: "ignore" });
+  let calls = 0;
+  const runtime = createRuntime({
+    dataDir: path.join(dir, "data"),
+    chatsHome: path.join(dir, "chats"),
+    cwd: project,
+    environmentReady: Promise.resolve(),
+    titleModels: {},
+    agentCli: async () => ({ command: "fixture" }),
+    listOpenPullRequests: async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("gh timed out");
+      return [{ ...pr, updatedAt: "2026-11-08T10:00:00Z" }];
+    },
+  });
+  t.after(async () => {
+    await runtime.close();
+    await fs.rm(dir, { recursive: true, force: true });
+  });
+  await runtime.openProject(project);
+  await assert.rejects(runtime.invoke("pull-requests:open", [project]), /gh timed out/);
+  assert.deepEqual(await runtime.invoke("pull-requests:open", [project]), [{ ...pr, updatedAt: "2026-11-08T10:00:00Z" }]);
+  assert.equal(calls, 2);
+});
+
 test("pull-requests:list reads every recent Project's repository with its origin", async (t) => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-pr-list-")));
   const project = path.join(dir, "project");

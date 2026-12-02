@@ -17,7 +17,7 @@ export const KEYBINDING_COMMANDS = Object.freeze([
   { id: "sidebar.toggle", title: "Show or hide the sidebar", group: "Navigation", defaults: ["mod+b"], mobile: true },
   { id: "canvas.open", title: "Open the canvas", group: "Navigation", defaults: ["mod+shift+l"], forward: true },
   { id: "usage.open", title: "Open token usage", group: "Navigation", defaults: ["mod+shift+u"], forward: true },
-  { id: "orchestrator.open", title: "Open the Orchestrator box", group: "Navigation", defaults: ["mod+shift+space"], forward: true },
+  { id: "orchestrator.open", title: "Open the Angelo box", group: "Navigation", defaults: ["mod+shift+space"], forward: true },
   { id: "pull-requests.open", title: "Open pull requests", group: "Navigation", defaults: ["mod+shift+p"], forward: true },
   { id: "grid.focusPrevious", title: "Previous Chat in the grid", group: "Navigation", defaults: ["mod+alt+arrowleft"] },
   { id: "grid.focusNext", title: "Next Chat in the grid", group: "Navigation", defaults: ["mod+alt+arrowright"] },
@@ -96,6 +96,8 @@ const KEY_ALIASES = {
   comma: ",",
   period: ".",
   " ": "space",
+  globe: "fn",
+  function: "fn",
 };
 const NAMED_KEYS = new Set([
   "arrowleft",
@@ -112,6 +114,7 @@ const NAMED_KEYS = new Set([
   "end",
   "pageup",
   "pagedown",
+  "fn",
   ...Array.from({ length: 19 }, (_, index) => `f${index + 1}`),
 ]);
 const CODE_KEYS = {
@@ -182,6 +185,7 @@ export function eventKey(event) {
   const lower = key.toLowerCase();
   if (/^[a-z0-9]$/.test(lower)) return lower;
   const code = String(event.code ?? "");
+  if (key === "Fn" || code === "Fn") return "fn";
   const letter = /^Key([A-Z])$/.exec(code) ?? /^Digit([0-9])$/.exec(code);
   if (letter) return letter[1].toLowerCase();
   if (CODE_KEYS[code]) return CODE_KEYS[code];
@@ -191,10 +195,10 @@ export function eventKey(event) {
 }
 
 export function isModifierEvent(event) {
-  return ["Meta", "Control", "Alt", "Shift", "OS", "Hyper", "Super", "CapsLock", "Fn"].includes(String(event.key));
+  return ["Meta", "Control", "Alt", "Shift", "OS", "Hyper", "Super", "CapsLock"].includes(String(event.key));
 }
 
-/** The key string a keyboard event pressed, or null for a lone modifier. */
+/** The key string a keyboard event pressed, or null for a lone modifier. fn counts as a key, so it can stand alone. */
 export function keyFromEvent(event, mac) {
   if (isModifierEvent(event)) return null;
   const key = eventKey(event);
@@ -225,7 +229,7 @@ export function eventMatches(event, shortcut, mac, either = false) {
 export function hasCommandModifier(value) {
   const shortcut = parseKey(value);
   if (!shortcut) return false;
-  return shortcut.mod || shortcut.meta || shortcut.ctrl || shortcut.alt || /^f[0-9]+$/.test(shortcut.key);
+  return shortcut.mod || shortcut.meta || shortcut.ctrl || shortcut.alt || shortcut.key === "fn" || /^f[0-9]+$/.test(shortcut.key);
 }
 
 const KEY_GLYPHS = {
@@ -243,6 +247,7 @@ const KEY_GLYPHS = {
   end: "End",
   pageup: "PgUp",
   pagedown: "PgDn",
+  fn: "fn",
 };
 
 function keyLabel(key) {

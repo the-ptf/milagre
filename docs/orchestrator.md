@@ -1,29 +1,55 @@
-# Orchestrator
+# Angelo
 
-An Experimental bot (Settings › Church › Orchestrator) the owner talks to in one conversation: it answers questions about
-its work and turns requests into task Chats, picking the Project, role, model, account and computer for each. Each
-computer's host owns its own Orchestrator in `orchestrator.json` (settings, tasks, owner memory and the last 150 messages
+An Experimental bot (Settings › Church › Angelo; `orchestrator` in code, tools and settings files) the owner talks to in one conversation: it answers questions about
+its work, runs builds, tests, deploys, analyzers and commands in any Project on the spot, and turns requests for code
+changes into task Chats, picking the Project, role, model, account and computer for each. Each
+computer's host owns its own Angelo in `orchestrator.json` (settings, tasks, owner memory and the last 150 messages
 of the conversation); the desktop and phone read it with `orchestrator:read` and follow `orchestrator:changed` (the phone
-gets the `orchestrator` signal). The four-column board is off by default; Settings › Church › Orchestrator › Show the
+gets the `orchestrator` signal). The four-column board is off by default; Settings › Church › Angelo › Show the
 board brings back a Chat | Board switch.
 
 ## The conversation
 
-Every send stores the owner's message with `pending` set, and one router model call (`router.cjs`) reads it with the
+Explicit `run on <provider>: <work>` requests take the [direct path](providers.md#direct-requests): a visible Chat,
+no router call and no task. All other sends follow the conversation flow below.
+
+Every ordinary send stores the owner's message with `pending` set, and one router model call (`router.cjs`) reads it with the
 conversation's last 10 lines, the open tasks, the Projects' hints and the owner memory. It returns either a reply
-(`intent: "chat"`: what's running, a status check), stored as a bot message with no task, or a task: Project, role,
+(`intent: "chat"`: what's running, a status check), stored as a bot message with no task, a [run](#running-things-in-a-project)
+in a Project, or a task: Project, role,
 title, the reply the owner sees ("On it…") and a brief. The brief expands the message into the prompt the agent gets
 (what to change, how to verify, what done means), with a one-line summary and the assumptions it made; `task.request`
 keeps the owner's own words. When one missing answer would change the work it asks a single question instead of
 starting: the task waits in `needs-answer` and `orchestrator:task:answer` appends the answer to the prompt. A briefed
-task then waits `startDelaySeconds` (Settings › Church › Orchestrator › Wait before starting; 10 s by default) in
-`waiting`, so the owner can read the brief and Start now (`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`);
-the host reschedules waiting tasks after a restart. Started, failed and cancelled tasks leave an event message.
+task then waits `startDelaySeconds` (Settings › Church › Angelo › Starting tasks › Wait before starting: any whole
+number from 0 to 600, 10 s by default) in `waiting`, so the owner can read the brief and Start now
+(`orchestrator:task:start`) or Cancel (`orchestrator:task:cancel`); the host reschedules waiting tasks after a restart.
+With `autoStart` off (Start tasks on their own) the task waits with `startAt: null` and no timer until the owner starts or
+cancels it, restarts included. Started, failed and cancelled tasks leave an event message.
+
+The router reads the conversation the way a long Chat would, within a budget (`recall.cjs`): the newest messages up to
+8,000 characters (at most 40, each cut at 800), not a fixed count. When the message asks again something that has left
+that window, the developer's closest earlier message and what was answered come back as `<earlier>`, dated, so the router
+answers from it, updated by the task list, instead of looking it up again. Memory notes work like OpenBot's: the owner's
+own notes, then learned ones, then imported ones, newest first, fill a 4,000-character budget the router always reads;
+the rest stay searchable, joining the prompt only when the message shares their words. The assistant Chat searches the
+whole kept conversation (150 messages) and every note with `orchestrator_recall`.
 
 The router also sees what each task's Chat is doing (waiting on an approval or a question, blocked, working, finished
 its turn, done; `task-status.cjs`), asking each paired computer for its own tasks with `orchestrator:statuses`, so "what
-needs me?" gets a real answer. A message that continues one of the listed tasks (`intent: "followup"`) goes into that
+needs me?" gets a real answer. A chat reply about several tasks lists their ids in `tasks`, kept on the message as
+`taskIds`: the reply sums them up in a sentence or two, and the thread shows each task under it as a row with its
+Project and where it stands (needs you, running, checks failing, ready to merge), which opens its Chat. A row whose
+PR is open carries its action: Merge (squash, `pr:merge` on the task's computer, after a second tap to confirm) when
+`pullRequestReady` says GitHub would merge it now, Open PR otherwise. When two or more rows share one, the list ends with
+Merge all N or Start all N. A message that names a Project only gets that Project's tasks (`namedProject`, filtered on
+the host so a Project named like the app doesn't list everything). A message that continues one of the listed tasks (`intent: "followup"`) goes into that
 task's Chat through `orchestrator:task:message`, forwarded to the computer it runs on, instead of starting another task.
+Cancel deletes the task, so the router would otherwise never know it existed: the cancellation stays in the conversation
+it reads (events otherwise don't), and up to three recent cancelled tasks are listed apart with what the owner asked and
+what was briefed (`cancelledLines` in `recall.cjs`). A message right after a cancel that changes the work ("be more
+generic", "only for the phone") is a new task built from the cancelled one plus the change, or a question whether to
+restart it; only "never mind" lets it stand. A chat reply never promises work, since chat starts nothing.
 Replies never send the owner to other apps or links, even ones in the owner memory.
 
 Photos the owner sends reach the router when it can see images (a Claude router, `claudeModel` marks itself
@@ -38,17 +64,17 @@ against the real model and grades intent, Project, follow-up target and replies.
 
 Without a router model, or when it times out, the message still becomes a task the old way: keyword routing, the owner's
 words as the prompt, no brief and no wait. Agents read the conversation with `orchestrator_conversation` and answer the
-Orchestrator's question with `orchestrator_answer`.
+Angelo's question with `orchestrator_answer`.
 
 ## The assistant Chat
 
 The router is one model turn with no tools, which keeps quick answers fast. A question it can't answer from the task
 list, the conversation or the owner memory (the owner's calendar, Slack or Linear, the web, a file) is `intent: "assist"`:
 the router's reply is one line saying what it will look at ("Checking your calendar."), spoken at once on a call, and the
-message goes to the Orchestrator's own Chat (`orchestrator/assistant.cjs`). That is one hidden Chat in the No project home,
+message goes to Angelo's own Chat (`orchestrator/assistant.cjs`). That is one hidden Chat in the No project home,
 made on the first such question and kept in `orchestrator.json` as `assistant`; `session.orchestrator.taskId` is
 `ASSISTANT_TASK_ID`, so it stays off Chat lists and out of task sweeps, babysitting and autopilot, which all start from a
-task. It runs on Settings › Orchestrator › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
+task. It runs on Settings › Angelo › Routing › Assistant model (Sonnet by default) and reaches the owner's Connectors
 through `milagre` like any Chat (see [connectors.md](connectors.md)); the router sees their names. Each question is sent
 with `clientMessageId` set to the owner's message id and `delivery: "queue"`, and the end of the reply after that message
 (`replyAfter` in `linked-tools.cjs`) becomes the bot reply to it, so a call speaks it. The owner's message stays `pending`
@@ -58,14 +84,58 @@ passkey code in milagre-ade…"), then the Chat's latest step in a few words (`s
 questions about their code (how something works, what's missing) are answered from it; the router sends those questions
 there instead of replying from the task list.
 
-The Chat runs in the task permission mode (Completion › Permission mode), so a Connector tool that changes something
+Only that Chat gets the `orchestrator_show` tool (`assistant.tools`, through the wiring's `tools`). It puts the items an
+answer is about (issues, events, messages, PRs, files, pages) under the reply as `cards`, one row each with a title, a
+detail, a status and a link, so the answer itself stays a sentence. The links in the answer become `sources`, chips
+under the reply, while the text keeps only their words (`plainAnswer`). Both are normalized in
+`@milagre/shared/orchestrator-cards`.
+
+The Chat runs in the task permission mode (Starting tasks › Permission mode), so a Connector tool that changes something
 runs without asking in Auto or Full. In Ask mode an approval or a question in it posts "I need your OK…" as the reply,
-once per message; the answer still lands in the conversation after the owner answers in the Chat. Open the Orchestrator's
+once per message; the answer still lands in the conversation after the owner answers in the Chat. Open Angelo's
 Chat (the header button on desktop, the ⋯ menu on the phone; `orchestrator:assistant:open`) shows its transcript.
+
+## Running things in a Project
+
+A request to run something in a Project without changing its code is `intent: "run"`: builds and betas, tests,
+linters, type checks and analyzers, deploys and release scripts, CLIs and shell commands ("build a beta of happiergym",
+"run the tests in milagre-ade", "roda o lint no milagre"). It starts no task: Angelo runs it at once in that
+Project's own Chat (`assistant.run`), one per Project, made in its main Worktree the first time and kept in
+`orchestrator.json` as `runners[projectPath]`. Unlike the assistant Chat it is not hidden: it sits in the Project's
+sidebar under Angelo's name, where the owner reads the full output and answers its approvals on desktop and
+phone. It carries `ASSISTANT_TASK_ID`, so sweeps and autopilot leave it alone, and it gets `orchestrator_show` and
+`orchestrator_recall` too.
+
+Running in the Project's folder is what keeps each Project's safety rules: the provider loads that Project's CLAUDE.md,
+AGENTS.md and settings exactly as for any Chat there, and the prompt (`runPrompt`) tells it to follow them, to refuse
+and say which rule when one forbids the request (milagre-ade forbids starting an EAS build, for instance), and to treat
+the owner's message as their OK for exactly what it asks, so another deploy, a merge or a push to main still waits. It
+doesn't change code, commit or push: a request that also asks for a fix ("run the tests and fix what fails") is a task.
+The Chat runs in the task permission mode (Starting tasks › Permission mode); in Ask mode an approval posts "I need your OK…
+Open the Angelo Chat in <Project> to reply." as the reply. The owner's message stays `pending` with the router's line ("Running the tests
+in milagre-ade…") and then the Chat's steps, and the Chat's answer (what ran, whether it worked, the failure's cause)
+becomes the reply.
+
+A run needs a Project on this computer. With no Project that fits, the router's run becomes a task, which asks for the
+Project. Explicit `run on <provider>: …` requests keep the [direct path](providers.md#direct-requests).
+
+## What a call says
+
+On a call the host speaks the router's reply as it is written (`draftReply` in `task-flow.cjs`): `speakableDraft` hands
+over its first clause once that is 20 characters long, then whole sentences, and `speakAhead` has Kokoro make each piece
+while the app is still waiting for it. The apps read the same `replyDraft` and speak what it added (`speakReply` in
+`voice-turns.ts`), so both sides must cut it with the shared `speakableDraft`, or the app asks for lines the host never
+made. An answer over 600 characters is said as its first sentences up to about 350, then "The rest is in the chat"
+(`spokenAnswer`); the thread keeps all of it.
+
+The thread folds a call into one "Call with Angelo" line and hides it while the call is live, so a task started on the
+call would leave nothing on screen until hang-up. `threadRows` also gives each task message of the call (its brief,
+Started, failed, cancelled) a row of its own after the call's line: the task card with its countdown and Start now shows
+the moment the router places it, on desktop and phone, while the call's transcript still holds every line.
 
 ## Task Chats are hidden Chats, not Subchats
 
-A Subchat's parent must be in its own Project, and the Orchestrator spans every Project, so a task Chat is a normal Chat
+A Subchat's parent must be in its own Project, and Angelo spans every Project, so a task Chat is a normal Chat
 marked `session.orchestrator = { taskId, hidden }`. `isHiddenTaskChat` keeps it out of every Chat list while `hidden`;
 Move to sidebar clears the flag. It is the Run Chat pattern, with no "shown while waiting" exception: a task that needs
 the owner shows in Needs you on the board instead.
@@ -95,22 +165,74 @@ The role sets provider, model and effort. The account is the least used one unde
 instead of the Project's account, and the limit-resume check compares against it too. Every task gets its own Worktree; when
 making one fails it runs in the Project folder.
 
+## Choosing an analysis agent
+
+An explicit analysis request selects its own provider and model in the same message, on desktop, phone or a call:
+
+- `/analyze codex/gpt-6.2-astra: review authentication in milagre`
+- "Use Codex 6.2 Astra to analyze authentication in milagre."
+- "Can you analyze authentication in milagre using Codex six point two Astra, please?"
+
+The model must be offered by that provider on the receiving computer. A provider alone (`/analyze codex: ...`) selects
+its reported recommended model once. Spoken names match the reported name or id without punctuation, including version numbers such as "six point two".
+"Can you", "could you", "would you" and "please" are accepted around the request, and "using" works like "with".
+Ambiguous or unavailable names fail before a task is created. The syntax applies only to the current request. Ordinary messages
+keep the existing routing behavior. Agents use `orchestrator_send` with `analysis: { provider, model? }`; the same
+options are available on `orchestrator:send` through the shared dispatcher and CLI. This selects an agent provider,
+not a particular MCP tool or skill.
+
+The router still finds the Project, but cannot turn an explicit analysis into an assistant lookup, a follow-up or a
+coding task. The analysis runs in its own task Chat with findings-only instructions and the Agent finished outcome,
+without changing the owner's default outcome or roles. These instructions are not a permission sandbox: the task
+keeps the owner's configured permission mode. A later request for implementation should start a new task. Replies
+within the analysis keep its findings-only instructions. A reply carrying a new analysis choice starts a new task.
+
+The selection is stored on the task, separate from the router's role. Project selection, rerouting, restarts and
+handoff to another computer preserve it. Models are checked again on the destination before creating a Chat.
+Computers that don't advertise `analysisSelection` cannot receive these requests; they stay on a compatible computer.
+A usage limit leaves the analysis failed or limited for the owner to resolve, without falling back to another model.
+
+## Routines
+
+An Angelo Routine is a Routine whose target is `{ kind: "orchestrator" }` instead of a Project: each Run becomes a
+new task, so Angelo picks the Project, role, model, account and computer the way it does for the owner's own
+messages. It uses the same store, scheduler and Linear poller as Project Routines (docs/routines.md): a schedule, a Linear
+event (assigned, label added, state change, comment) or a webhook starts a Run. The owner makes them in Angelo's
+Routines view on desktop (Chat | Board | Routines) and from its ⋯ menu on the phone; both open the Routines page filtered
+to these Routines, and Settings › Routines lists them with the rest. In the Routine form they are Each Run › Angelo
+task; agents pass `projectWorkspace: "orchestrator"` to `routine_create`.
+
+A Run calls `sendFromRoutine` (`task-send.cjs`), never `send`: the prompt, filled in like a Project Run's first message
+(`routines/orchestrator-runs.cjs`), always becomes a task. When the router answers with a chat, a lookup, a run or a
+follow-up, `routineTask` in `task-flow.cjs` turns it into a task in the Project it named, so a scheduled prompt never ends
+as a reply nobody reads. The message and the task keep `routine` (its id and name; the task also its Run), the thread
+shows "Routine · name" over the message, and the owner's memory doesn't learn from it. The Run finishes Acted with the
+task's id as soon as the task exists; the task's own Chat does the work, and the Run row shows the task's title and opens
+its Chat. A Run fails while Angelo is off, and three failed Runs in a row pause the Routine.
+
+A comment Routine for Angelo starts a task for every new comment the filters match, linked Chat or not; a
+Project comment Routine still only reaches an issue that has a Chat. Angelo chooses the model from its roles,
+so these Routines keep only a permission mode, which the task runs in, and never retry on a fallback model.
+
+The Routines are this computer's: Angelo registers with Routines once it starts (`useOrchestrator`). On the
+phone, the Routines view lists the connected computer's, even when Angelo's home is another computer.
+
 ## Computers
 
 With Use other computers on and Drive other computers on (Settings › Phone & sharing), the host asks each paired computer
 for `orchestrator:capacity` (CPU, free memory, busy Chats, Projects by Git origin) and, when another computer has the same
 Project with more room, starts it there with `orchestrator:start-here`. The local task keeps `remoteComputerId` and
-`remoteTaskId`; Move to sidebar and Undo go to that computer. That computer's own Orchestrator settings decide its autopilot.
+`remoteTaskId`; Move to sidebar and Undo go to that computer. That computer's own Angelo settings decide its autopilot.
 
 ## Completion
 
-Settings › Church › Orchestrator › Completion sets the required outcome for new tasks: **PR created** (the default),
+Settings › Church › Angelo › Starting tasks sets the required outcome for new tasks: **PR created** (the default),
 **PR merged**, or **Agent finished** for requests that need no PR. Each task records the selection when sent, before
 routing, so later settings edits, rerouting, account fallback and placement on another computer cannot change its
 requirement. The receiving computer keeps the sender's outcome while using its own autopilot settings. Agents can
 change the default through `orchestrator_outcome`, backed by `orchestrator:settings:save` like both Settings screens.
 
-Completion › Permission mode sets the mode new task Chats run in: Ask, Auto or Full, or **Same as new Chats** (the
+Starting tasks › Permission mode sets the mode new task Chats run in: Ask, Auto or Full, or **Same as new Chats** (the
 default), which takes the sending device's default and Auto when an agent sends. `send` resolves it once, so a task
 placed on another computer keeps the sender's mode. There is no MCP tool for it: an agent must not raise the mode of
 the tasks it starts.
@@ -126,7 +248,7 @@ A turn that ends in prose can't say whether the work is finished, so a task's ag
 `task_blocked` milagre tool, which only task Chats get (every provider; the task prompt tells it when). It stores
 `session.orchestrator.blocked = { reason, at }` on the task Chat, not on the task, so a board reading the Chat from another
 computer sees it too. While it is set the task waits in Needs you with "Blocked: reason" on its card and in the sidebar's
-Orchestrator row (tooltip on desktop, subtitle on the phone), and the Done sweep leaves it alone. The next turn's
+Angelo row (tooltip on desktop, subtitle on the phone), and the Done sweep leaves it alone. The next turn's
 `turn-started` clears it; marking the Chat Done accepts the task as it is. Pending approvals, questions and secrets
 (questions with `secret`) already hold a task in Needs you without the tool.
 
@@ -151,7 +273,7 @@ model keep durable notes; without a model it keeps bullet rules that say always,
 delete, read again or forget. Memory syncs across paired computers by `orchestrator:memory:merge`: the copy with the newer
 `updatedAt` wins on both sides, so two computers editing at once keep the later one.
 
-It also learns as the owner talks to it (`memory-learn.cjs`, Settings › Orchestrator › Memory › Learn from the
+It also learns as the owner talks to it (`memory-learn.cjs`, Settings › Angelo › Memory › Learn from the
 conversation, on by default). After each message has been answered, the router model reads it with the last lines of the
 conversation and the notes, and adds, rewrites or drops notes: preferences, decisions, conventions and facts about a
 Project, never requests, bug reports, answers to one task's question or secrets. A note said about one Project carries that
@@ -162,19 +284,19 @@ router reads the newest 60 notes, each tagged with its Project, and a task's age
 global ones in `<developer_memory>`. A message that only states a preference is a chat ("I'll keep that in mind"), not a
 task. `scripts/orchestrator-eval --learn` grades what it keeps; change the learning prompt only with it.
 
-## Orchestrator or a Worktree Chat
+## Angelo or a Worktree Chat
 
 ```mermaid
 flowchart TD
   start([Something to do]) --> mid{Did it come up inside another Chat?}
-  mid -- yes --> mention["Type @Orchestrator in that Chat"]
+  mid -- yes --> mention["Type @Angelo in that Chat"]
   mid -- no --> steer{Will you steer it turn by turn?<br/>design, review, exploring}
   steer -- yes --> chat["Worktree Chat"]
   steer -- no --> branch{Does it continue a branch<br/>you're already on?}
   branch -- yes --> chat
   branch -- no --> careful{Does it touch production data,<br/>credentials or money?}
   careful -- yes --> chat
-  careful -- no --> orch["Orchestrator box"]
+  careful -- no --> orch["Angelo box"]
   mention --> orch
   orch --> board["Board: autopilot takes the safe asks,<br/>anything irreversible waits in Needs you"]
   board --> grows{Turned into long work?}
@@ -182,5 +304,5 @@ flowchart TD
   grows -- no --> done([Done when its outcome is met; In review while awaiting merge])
 ```
 
-Use the Orchestrator for self-contained work you hand off and check later; open a Chat in the Project's Worktree for work
+Use Angelo for self-contained work you hand off and check later; open a Chat in the Project's Worktree for work
 you steer, that builds on a branch, or that you want to approve step by step.

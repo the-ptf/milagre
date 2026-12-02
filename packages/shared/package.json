@@ -257,6 +257,10 @@
       "types": "./src/orchestrator-thread.d.mts",
       "default": "./src/orchestrator-thread.mjs"
     },
+    "./orchestrator-cards": {
+      "types": "./src/orchestrator-cards.d.mts",
+      "default": "./src/orchestrator-cards.mjs"
+    },
     "./done": {
       "types": "./src/done.d.mts",
       "default": "./src/done.mjs"
@@ -380,6 +384,10 @@
     "./peer-frames": {
       "types": "./src/peer-frames.d.mts",
       "default": "./src/peer-frames.mjs"
+    },
+    "./chat-link": {
+      "types": "./src/chat-link.d.mts",
+      "default": "./src/chat-link.mjs"
     },
     "./pairing-link": {
       "types": "./src/pairing-link.d.mts",
@@ -561,6 +569,7 @@
     "./voice-dictation": "./src/voice-dictation.ts",
     "./voice-turns": "./src/voice-turns.ts",
     "./call-mascot": "./src/call-mascot.ts",
+    "./mascot-avatars": "./src/mascot-avatars.ts",
     "./project-origin": {
       "types": "./src/project-origin.d.mts",
       "default": "./src/project-origin.mjs"
@@ -598,6 +607,10 @@
     "./branch-policy": {
       "types": "./src/branch-policy.d.mts",
       "default": "./src/branch-policy.mjs"
+    },
+    "./direct-run": {
+      "types": "./src/direct-run.d.mts",
+      "default": "./src/direct-run.mjs"
     }
   },
   "scripts": {

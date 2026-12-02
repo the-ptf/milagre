@@ -40,9 +40,11 @@ export function OrchestratorThread({
   color,
   onOpen,
   onReply,
+  onAtEndChange,
   activeCall = null,
-  name = "the Orchestrator",
+  name = "Angelo",
 }: {
+  onAtEndChange?: (atEnd: boolean) => void;
   activeCall?: string | null;
   name?: string;
   messages: readonly OrchestratorMessage[];
@@ -88,6 +90,16 @@ export function OrchestratorThread({
     const node = scroller.current;
     if (node && stick.current) node.scrollTop = node.scrollHeight;
   });
+  useEffect(() => {
+    const node = scroller.current;
+    const log = node?.firstElementChild;
+    if (!node || !log) return;
+    const observer = new ResizeObserver(() => {
+      if (stick.current) node.scrollTop = node.scrollHeight;
+    });
+    observer.observe(log);
+    return () => observer.disconnect();
+  }, []);
 
   return (
     <ScrollArea
@@ -95,11 +107,13 @@ export function OrchestratorThread({
       data-orchestrator-thread
       onScroll={(event) => {
         const node = event.currentTarget;
-        stick.current = node.scrollHeight - node.scrollTop - node.clientHeight < STICK_PX;
+        const left = node.scrollHeight - node.scrollTop - node.clientHeight;
+        stick.current = left < STICK_PX;
+        onAtEndChange?.(left < 1);
       }}
       className="flex-1 px-8"
     >
-      <div role="log" aria-label="Conversation" className="mx-auto flex max-w-[680px] flex-col gap-1.5 pt-3 pb-6">
+      <div role="log" aria-label="Conversation" className="mx-auto flex max-w-[680px] flex-col gap-1.5 pt-3 pb-[calc(var(--composer-dock,0px)+24px)]">
         {cheersAfter(null)}
         {rows.map((row, index) => {
           if (row.type === "time")
@@ -117,6 +131,7 @@ export function OrchestratorThread({
               key={row.key}
               message={message}
               card={message.taskId ? byTask.get(message.taskId) : undefined}
+              listed={(message.taskIds ?? []).flatMap((id) => byTask.get(id) ?? [])}
               env={env}
               color={color}
               spaced={before?.type === "message" && before.message.role !== message.role}

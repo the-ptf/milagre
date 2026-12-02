@@ -4,18 +4,8 @@ import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
 import { chrome, lineHeight, type } from "../design-tokens";
 import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
 import { useContextSettings } from "../context-settings";
-import { COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
-import {
-  ArrowDown01Icon,
-  Globe02Icon,
-  GitPullRequestIcon,
-  Cancel01Icon,
-  CleanIcon,
-  LaptopIcon,
-  Link04Icon,
-  MoreHorizontalIcon,
-  UnfoldMoreIcon,
-} from "@hugeicons/core-free-icons";
+import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
+import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "@hugeicons/core-free-icons";
 import { outbox, outboxAttachments, hasQueuedChat } from "../outbox";
 import { LINK_CHAT_WORKTREES_TEXT, isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
 import { GenerativeUIProvider } from "../genui/GenerativeUI";
@@ -72,7 +62,7 @@ import {
 } from "../attachments";
 import { BackgroundRing } from "../status-indicators";
 import { ChatHeaderSubtitle } from "../chat-header-subtitle";
-import { NewTabPage, TabCountAction, terminalRequested, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
+import { NewTabPage, terminalRequested, useTabCount, useWorkspaceTabSync, WorkspaceTabStrip, type TabActions } from "../workspace-tabs-panel";
 import { tabsAt } from "../workspace-tabs-kinds";
 import { useWorkspaceTabs } from "../workspace-tabs-store";
 import { openPrPage, openPullRequest } from "../pr-nav";
@@ -121,8 +111,8 @@ import { useSplitLayout } from "../split-context";
 import { useReadOpenChat } from "../read-open-chat";
 import { LoadingLogo } from "../loading-logo";
 import { useOpenProject } from "../use-open-project";
-import { HeaderAction, HeaderActionGroup } from "../primitives/header-action-group";
-import { ErrorNotice, GlassIconButton, PillButton, PullDown, pressStyle, useStyles } from "../ui";
+import { ChatHeaderPlace, chatHeaderActions, OPEN_BROWSER, OPEN_TABS, chatHeaderSlots, chatInfoSection, isPhoneHeader } from "../chat-phone-header";
+import { ErrorNotice, GlassIconButton, PillButton, pressStyle, useStyles } from "../ui";
 import { clearSentDraft } from "../draft-clear";
 import { createKnownFiles, mentionPaths } from "../file-mentions";
 import { PlanPanel, usePlanPanel } from "../plan-pill";
@@ -131,7 +121,7 @@ import { useTheme } from "../theme";
 import { TopToast } from "../primitives/toast";
 import { useOpenActivity } from "../panel-page";
 import { useHistoryToast } from "../undo-history";
-import { leaveToList, markChatDone, settleActions, SettleFlight } from "../settle-flight";
+import { leaveArchived, leaveToList, markChatDone, settleActions, SettleFlight } from "../settle-flight";
 import { archiveFromPhone, showArchiveNotice } from "../archive";
 import { randomUUID } from "expo-crypto";
 import { runChatAction } from "../chat-actions";
@@ -162,7 +152,7 @@ import { openLinearIssue } from "../issue-card";
 import {
   ChatStackOptions,
   ChatToolbar,
-  FamilyTitleMenu,
+  chatHeaderTitle,
   HeaderTitleBox,
   HiddenHeaderOptions,
   SidebarButton,
@@ -656,6 +646,7 @@ function ChatPane({
   const tabsProject = targetMatches ? session.snapshot?.project : undefined;
   const tabsWhere = workspaceTabsOn && !secondary ? tabsAt(targetHost, tabsProject, params.id ? Number(params.id) : undefined, params.worktreeId) : null;
   const shownTabs = useWorkspaceTabSync(workspaceTabsOn, tabsWhere, tabsProject?.state.sessions, params.id ? Number(params.id) : undefined);
+  const tabCount = useTabCount(shownTabs);
   const panels = useSidePanels({
     chatId: pending ? (pendingCanonicalId ?? pending.preview.session.id) : params.id ? Number(params.id) : undefined,
     worktreeId: targetMatches && worktreeOf ? panelWorktree(session.snapshot?.project, worktreeOf.id) : undefined,
@@ -943,7 +934,7 @@ function ChatPane({
   const branchDisabled = targetDisabled || (newWorktree && !branches?.items.length);
   const branchName = newWorktree ? base || "Choose branch" : worktree?.name || "Choose branch";
   const unavailable = session.cliStatus?.[actualProvider]?.state !== undefined && session.cliStatus[actualProvider].state !== "ready";
-  const supportsCompact = Boolean(chat) && providerCapabilities(chat?.provider ?? "claude").compact;
+  const supportsCompact = canCompact(chat);
   const quietContext = supportsCompact && contextSettings.autoCompact;
   const compactState = compactButtonState(compactButtonDisplay, contextUsage, supportsCompact, contextSettings.buttonThreshold, quietContext);
   const compactQueued = chat?.queued?.find((item) => compactionContext(item));
@@ -1543,7 +1534,7 @@ function ChatPane({
     else if (id === "archive" && chat?.archived) void action(() => client.call("chat:patch", [project.path, chat.id, { archived: false }]));
     else if (id === "archive" && chat) void archive(chat);
   }
-  const leaveChat = () => (secondary ? closeBeside() : leaveToList(split.dockable, () => panels.show("left")));
+  const leaveChat = () => (secondary ? closeBeside() : leaveToList(split.dockable, () => panels.show("left"), !!params.back));
   const markDone = (finished: NonNullable<typeof chat>) => markChatDone({ client, projectPath: project.path, chat: finished, action, leave: leaveChat });
   const settle = settleActions({ chat, messages, busy: { run, pending, offline } }, { client, projectPath: project.path, action, leave: leaveChat });
   async function archive(target: NonNullable<typeof chat>) {
@@ -1553,8 +1544,7 @@ function ChatPane({
     const leave = () => {
       left = true;
       if (secondary) closeBeside();
-      else if (split.dockable) router.replace("/projects");
-      else panels.show("left");
+      else leaveArchived(!!params.back, split.dockable, () => panels.show("left"));
     };
     const refresh = () => Promise.all([session.refresh(), session.previewProject(project.path)]);
     setError("");
@@ -1651,18 +1641,6 @@ function ChatPane({
     }
     openFamilyChat(id);
   }
-  const titleRow = (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 4, maxWidth: "100%" }}>
-      <Text
-        numberOfLines={1}
-        ellipsizeMode="tail"
-        style={{ color: colors.ink, fontSize: type.callout, lineHeight: lineHeight.callout, fontWeight: "600", flexShrink: 1 }}
-      >
-        {title}
-      </Text>
-      {family && <Icon icon={UnfoldMoreIcon} tone="ink3" size={12} />}
-    </View>
-  );
   const tabsInHeader = !!shownTabs && split.widthClass !== "compact";
   const tabActions: TabActions = {
     openInPanel,
@@ -1671,65 +1649,74 @@ function ChatPane({
     beside: { browser: browserBeside, terminal: terminalFor === chatId },
   };
   const tabChat = chat?.id;
+  const phone = isPhoneHeader(split.widthClass, paired);
+  const slots = chatHeaderSlots({ phone, pr: !!pr, pages, browser: !!browserShortcut, tabs: !!shownTabs && !tabsInHeader, tabCount });
+  const branch = chatBranchLabel(chat, worktree?.name) ?? "";
+  const info = chatInfoSection({ phone, hasChat: !!chat, home: chatsHomeOpen, diff, branch, pr });
   const header = tabsInHeader ? (
-    <WorkspaceTabStrip where={shownTabs} activeChatId={tabChat} actionCount={1 + Number(!!browserShortcut) + Number(!!pr)} actions={tabActions} />
+    <WorkspaceTabStrip where={shownTabs} activeChatId={tabChat} actionCount={slots.shown.length + 1} actions={tabActions} />
   ) : (
     <>
-      <HeaderTitleBox actionCount={1 + Number(!!browserShortcut) + Number(!!pr) + Number(!!shownTabs)}>
-        {family && chat ? (
-          <FamilyTitleMenu
-            sessions={project.state.sessions}
-            chatKey={`${project.path}#${chat.id}`}
-            members={family.children}
-            routines={routines}
-            routinesOn={routinesOn === true}
-            now={now}
-            canOpenBeside={besideParent !== undefined}
-            label={`${title}, ${family.children.length} Subchat${family.children.length === 1 ? "" : "s"} in this family`}
-            title={title}
-            onSelect={selectFamilyItem}
-          >
-            {titleRow}
-          </FamilyTitleMenu>
+      <HeaderTitleBox leading={phone} actionCount={slots.shown.length + 1}>
+        {chatHeaderTitle({
+          title,
+          family:
+            family && chat
+              ? {
+                  sessions: project.state.sessions,
+                  chatKey: `${project.path}#${chat.id}`,
+                  members: family.children,
+                  routines,
+                  routinesOn: routinesOn === true,
+                  now,
+                  canOpenBeside: besideParent !== undefined,
+                }
+              : null,
+          info,
+          colors,
+          onInfo: headerAction,
+          onFamily: selectFamilyItem,
+        })}
+        {phone ? (
+          <ChatHeaderPlace project={projectName} computer={computerName} />
         ) : (
-          titleRow
+          <ChatHeaderSubtitle
+            paired={paired}
+            linked={!!project.link}
+            home={chatsHomeOpen}
+            hasChat={!!chat}
+            place={{
+              label: otherComputer ? `${projectName} · ${hostName}` : projectName,
+              spoken: otherComputer ? `${projectName} on ${hostName}` : projectName,
+            }}
+            branch={branch}
+            worktreeShown={!!worktree}
+            diff={diff}
+            pr={pr}
+            onPr={(number) => openPr(number)}
+          />
         )}
-        <ChatHeaderSubtitle
-          paired={paired}
-          linked={!!project.link}
-          home={chatsHomeOpen}
-          hasChat={!!chat}
-          place={{ label: otherComputer ? `${projectName} · ${hostName}` : projectName, spoken: otherComputer ? `${projectName} on ${hostName}` : projectName }}
-          branch={chatBranchLabel(chat, worktree?.name) ?? ""}
-          worktreeShown={!!worktree}
-          diff={diff}
-          pr={pr}
-          onPr={(number) => openPr(number)}
-        />
       </HeaderTitleBox>
     </>
   );
   const paneMenu = chatPaneMenu({ chatsHomeOpen, diff, chat, run, ownRoutine, ownHeartbeat, linearIssue, linkHint, agents, busy, canLink, storedIssue, pages });
-  const headerActions = (
-    <HeaderActionGroup>
-      {shownTabs && !tabsInHeader && <TabCountAction where={shownTabs} onPress={panels.showTabs} />}
-      {browserShortcut && (
-        <HeaderAction
-          label={browserShortcut.accessibilityLabel}
-          icon={Globe02Icon}
-          onPress={() => {
-            touchPane(secondary ? "beside" : "routed");
-            browserShortcut.onPress();
-          }}
-        />
-      )}
-      {pr && <HeaderAction label={`Pull request #${pr.number}`} icon={GitPullRequestIcon} iconSize={24} onPress={() => headerAction("pr")} />}
-      <PullDown label="Chat actions" sections={paneMenu} onSelect={(id) => void (openPage(id) || headerAction(id))}>
-        <HeaderAction label="Chat actions" icon={MoreHorizontalIcon} />
-      </PullDown>
-    </HeaderActionGroup>
-  );
-  const more = <ChatToolbar shape={`${!!browserShortcut}|${!!pr}|${!!shownTabs}`}>{headerActions}</ChatToolbar>;
+  function selectHeaderItem(id: string) {
+    touchPane(secondary ? "beside" : "routed");
+    if (id === OPEN_BROWSER) browserShortcut?.onPress();
+    else if (id === OPEN_TABS) panels.showTabs();
+    else void (openPage(id) || headerAction(id));
+  }
+  const headerActions = chatHeaderActions({
+    slots,
+    pr,
+    pages,
+    browser: browserShortcut,
+    tabs: shownTabs,
+    tabCount,
+    menu: paneMenu,
+    onSelect: selectHeaderItem,
+  });
+  const more = <ChatToolbar shape={slots.shown.join("|")}>{headerActions}</ChatToolbar>;
   const paneHeader = paired ? (
     <View
       pointerEvents="box-none"

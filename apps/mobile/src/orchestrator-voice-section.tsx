@@ -40,7 +40,7 @@ export function OrchestratorVoiceSection({
     <Group title="Voice calls" inset={0}>
       <MenuRow
         title="Language"
-        subtitle="The one language calls are held in: what you speak and what it answers"
+        subtitle="What you speak and what it answers"
         value={CALL_LANGUAGES.find((entry) => entry.value === language)?.label ?? "English"}
         sections={[{ items: CALL_LANGUAGES.map((entry) => ({ id: entry.value, title: entry.label, checked: entry.value === language })) }]}
         onSelect={(id) => save({ callLanguage: normalizeCallLanguage(id) })}

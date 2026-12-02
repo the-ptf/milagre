@@ -29,7 +29,7 @@ export function OrchestratorProfile() {
     return (
       <View style={styles.screen}>
         <Stack.Screen options={{ title: "" }} />
-        {error ? <ErrorNotice message={error} /> : <EmptyState title="Loading…">{"Reading the Orchestrator from your computer."}</EmptyState>}
+        {error ? <ErrorNotice message={error} /> : <EmptyState title="Loading…">{"Reading Angelo from your computer."}</EmptyState>}
       </View>
     );
   const rename = () =>

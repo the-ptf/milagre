@@ -91,10 +91,13 @@ export function parseDotenv(text) {
     if (!match) continue;
     let value = match[2];
     const quote = value[0];
-    if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote)) {
-      value = value.slice(1, -1);
-      if (quote === '"') value = value.replace(/\\n/g, "\n").replace(/\\"/g, '"');
-    } else value = value.replace(/\s+#.*$/, "");
+    const quoted =
+      quote === '"' || quote === "'" ? new RegExp(quote === '"' ? '^"((?:[^"\\\\]|\\\\.)*)"(?:\\s+#.*)?$' : "^'([^']*)'(?:\\s+#.*)?$").exec(value) : null;
+    if (quoted) {
+      value = quoted[1];
+      if (quote === '"') value = value.replace(/\\(["n\\])/g, (_, char) => (char === "n" ? "\n" : char));
+    } else if ((quote === '"' || quote === "'") && value.length > 1 && value.endsWith(quote)) value = value.slice(1, -1);
+    else value = value.replace(/\s+#.*$/, "");
     entries.push({ name: match[1], value });
   }
   return entries;
@@ -111,6 +114,14 @@ function needles(secret) {
   const encoded = base64(value).replace(/=+$/, "");
   add(encoded);
   add(encoded.replaceAll("+", "-").replaceAll("/", "_"));
+  const size = new TextEncoder().encode(value).length;
+  for (let shift = 0; shift < 3; shift += 1) {
+    let inner = base64(String.fromCharCode(0).repeat(shift) + value).replace(/=+$/, "");
+    inner = inner.slice(shift === 0 ? 0 : shift + 1);
+    if ((shift + size) % 3 !== 0) inner = inner.slice(0, -1);
+    add(inner);
+    add(inner.replaceAll("+", "-").replaceAll("/", "_"));
+  }
   add(encodeURIComponent(value));
   add(JSON.stringify(value).slice(1, -1));
   add([...new TextEncoder().encode(value)].map((byte) => byte.toString(16).padStart(2, "0")).join(""));
@@ -186,7 +197,7 @@ export const SECRETS_COPY = Object.freeze({
   askEachUse: { label: "Ask before each use", help: "You allow or deny each command, on desktop or phone." },
   unattended: {
     label: "Allow unattended runs",
-    help: "Routines, Heartbeats, babysitting and Orchestrator tasks can use it with nobody watching. They read issues, PRs and web pages, so allow only what they need.",
+    help: "Routines, Heartbeats, babysitting and Angelo tasks can use it with nobody watching. They read issues, PRs and web pages, so allow only what they need.",
   },
   log: "Recent uses",
   noUses: "Not used in the last 30 days.",

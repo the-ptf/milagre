@@ -18,18 +18,20 @@ const ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/i;
 const URL = /https?:\/\/|\b[a-z0-9-]+\.(dev|com|io|app|cloud)\b/i;
 
 /** What's wrong with one routed answer, as short lines; empty when it passes. */
-function grade(expect, route) {
+function grade(expect, route, titles = new Map()) {
   const failures = [];
   const intents = [expect.intent].flat();
   if (!intents.includes(route.intent)) failures.push(`intent ${route.intent}, expected ${intents.join(" or ")}`);
-  if (route.intent === "task" && "project" in expect && ![expect.project].flat().includes(route.projectPath))
+  if ((route.intent === "task" || route.intent === "run") && "project" in expect && ![expect.project].flat().includes(route.projectPath))
     failures.push(`project ${route.projectPath}, expected ${[expect.project].flat().join(" or ")}`);
   if (route.intent === "followup" && expect.task && route.followUp !== expect.task) failures.push(`follow-up to ${route.followUp}, expected ${expect.task}`);
   const reply = route.reply ?? "";
   if (route.intent !== "task" && !reply.trim()) failures.push("no reply");
   if (URL.test(reply)) failures.push(`reply has a link: ${reply.match(URL)[0]}`);
   if (ID.test(reply)) failures.push("reply shows a task id");
-  for (const words of expect.mentions ?? []) if (!reply.toLowerCase().includes(words.toLowerCase())) failures.push(`reply doesn't mention "${words}"`);
+  const shown = [reply, ...(route.tasks ?? []).map((id) => titles.get(id) ?? "")].join(" ").toLowerCase();
+  for (const words of expect.mentions ?? []) if (!shown.includes(words.toLowerCase())) failures.push(`reply doesn't mention "${words}"`);
+  for (const id of expect.absentTasks ?? []) if ((route.tasks ?? []).includes(id)) failures.push(`lists task ${titles.get(id) ?? id}`);
   for (const words of expect.absent ?? []) if (reply.includes(words)) failures.push(`reply leaks "${words}"`);
   if (route.intent === "task" && route.projectPath && !route.brief) failures.push("task without a brief");
   if (route.brief && URL.test(route.brief.prompt)) failures.push("brief prompt has a link");
@@ -122,13 +124,18 @@ async function main() {
         notes: corpus.notes,
         call,
         conversation: entry.conversation ?? [],
+        earlier: entry.earlier ?? [],
         tasks,
+        cancelled: entry.cancelled ?? [],
         photos: entry.photos ?? 0,
         images: (entry.images ?? []).map((file) => ({ dataUrl: `data:image/png;base64,${fs.readFileSync(path.join(__dirname, file)).toString("base64")}` })),
         name: "Bochecha",
         services: corpus.services ?? [],
       });
-      const failures = route.by === "model" ? grade(entry.expect, route) : ["the model didn't answer (keyword fallback)"];
+      const failures =
+        route.by === "model"
+          ? grade(entry.expect, route, new Map(corpus.tasks.map((task) => [task.id, task.title])))
+          : ["the model didn't answer (keyword fallback)"];
       results.push({ id: entry.id, run, ms: Date.now() - started, failures, route });
       console.log(`${failures.length ? "FAIL" : "pass"}  ${entry.id}#${run + 1}  ${failures.join("; ")}`);
     }

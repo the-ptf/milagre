@@ -10,3 +10,5 @@ export function currentModelId<T>(model: T): T;
 export function installableProviders(status: AgentCliStatus | null | undefined): ModelProvider[];
 export const INSTALL_OFFERS: Readonly<Partial<Record<ModelProvider, { title: string; detail: string; command: string; after: string }>>>;
 export function startingProvider(saved: ModelProvider, status: AgentCliStatus | null | undefined): ModelProvider;
+export type ProviderSetup = { state: "logged-out" | "missing"; title: string; detail: string; accounts: boolean };
+export function providerSetup(provider: ModelProvider, status: AgentCliStatus | null | undefined): ProviderSetup | null;

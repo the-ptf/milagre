@@ -10,6 +10,7 @@ import { accountName, openTaskChat, taskChatKey, taskHost, useAccountNames } fro
 import { BOARD_TABS, modelAndEffort, projectName, type BoardItem } from "./orchestrator-board";
 import { TaskMark } from "./orchestrator-cards";
 import type { OrchestratorStore } from "./orchestrator-store";
+import { DELETE_MESSAGE } from "./orchestrator-task-actions";
 import { confirm } from "./confirm-store";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
@@ -18,8 +19,6 @@ import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient } from "./use-orchestrator-client";
 import { useOrchestratorBoard } from "./use-orchestrator-board";
 import { useOrchestratorProjects } from "./use-orchestrator-lists";
-
-const DELETE_MESSAGE = "This stops its agent and deletes its Chat. Its Worktree and branch stay.";
 
 type Projects = readonly { path: string; name?: string }[];
 

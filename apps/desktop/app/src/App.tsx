@@ -5,7 +5,7 @@ import { OfflineTray, useOfflineTray } from "./components/OfflineTray";
 import { preferenceStorage as localStorage } from "./lib/preference-storage.ts";
 import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { prepareImageUploads, prepareLocalFileUploads } from "./lib/attachment-uploads";
-import { PersistenceNotices, SaveFailure, type UnsavedScope } from "./components/PersistenceNotice";
+import { PersistenceNotices, SaveFailure, unsavedScopesOf } from "./components/PersistenceNotice";
 import { UpdateShell, useAppUpdates } from "./components/UpdateNotice";
 import { ComputerAllowPrompt } from "./components/ComputerAllowPrompt";
 import { LinkWorkspace } from "./components/LinkWorkspace";
@@ -27,7 +27,7 @@ import { ProjectChangesPanel } from "./app/ProjectChangesPanel";
 import { ProjectPalette } from "./app/ProjectPalette";
 import { composerBlock } from "./lib/composer-block";
 import { LinkProjectDialog } from "./components/LinkProjectDialog";
-import { onOpenRequests } from "./lib/design-library-page";
+import { useOpenRequests } from "./lib/open-requests";
 import { DeleteLinkDialog, linkDeletesInFlight } from "./components/DeleteLinkDialog";
 import { createScopeDrafts } from "./lib/link-scope";
 import type { LinkState, NamedLinkDeleted, NamedProjectLink, OpenLink } from "@milagre/shared/model";
@@ -89,7 +89,7 @@ import {
 import { attachmentPrompt } from "./lib/media";
 import { BLOCKERS, pullRequestAction, rowPullRequests } from "@milagre/shared/pr-blockers";
 import { pullRequestActionBody, pullRequestActionContext, pullRequestActionPrompt } from "@milagre/shared/pr-action";
-import { COMPACT_COMMAND } from "@milagre/shared/compaction";
+import { canCompact, COMPACT_COMMAND } from "@milagre/shared/compaction";
 import { providerForId, resolveModel } from "./lib/models";
 import { chatMark, chatTitle, isChatListed, orderChats } from "./lib/chat-list";
 import { deleteUndoWindow, worktreeShared, type ArchiveMode, type ArchivePlan } from "@milagre/shared/archive";
@@ -171,7 +171,6 @@ import { TerminalPanel } from "./components/terminal/TerminalPanel";
 import { Onboarding, firstChatStarters } from "./components/Onboarding";
 import { newTerminal, useTerminalSync } from "./lib/terminal-actions";
 import { playNotificationChime } from "./lib/notification-chime";
-import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import type { SidebarRecent } from "./components/sidebar/ChatRow";
 import { openStorage } from "./lib/storage-open";
 
@@ -921,7 +920,7 @@ function App() {
     handlers: { archiveChat, markChatDone: settleChat },
   });
   function settleChat(sessionId: number, path: string | undefined, snoozeUntil?: number) {
-    if (!selectedLinkRef.current && selectedSessionRef.current === sessionId) startNewChat();
+    if (!selectedLinkRef.current && selectedSessionRef.current === sessionId) leaveOpenChat(sessionId);
     patchChat(sessionId, snoozeUntil ? { snoozed_until: snoozeUntil } : { done: true, unread: false }, path);
   }
 
@@ -953,7 +952,7 @@ function App() {
       void reportChatAction(bridgeForKey(current.path).archiveFinishedSubagents(current.path, parentId), "Could not archive finished subagents", setNotice);
   }
 
-  function openChat(sessionId: number) {
+  function openChat(sessionId: number, { keepView = false }: { keepView?: boolean } = {}) {
     const shownProject = projectRef.current;
     if (shownProject) prefetchLeanChat(shownProject.path, sessionId, openState());
     const failed = failedSends.find((send) => send.projectPath === projectRef.current?.path && send.session.id === sessionId);
@@ -962,7 +961,7 @@ function App() {
       setChatView(failed.view);
       setSelectedSessionId(failed.originSessionId);
       setSelectedWorktreeId(failed.originWorktreeId);
-      setView("chat");
+      if (!keepView) setView("chat");
       setDraft([failed.draft, draftStore.get()].filter(Boolean).join("\n\n"));
       setNewChatError(failed.error);
       preparedTarget.current = failed.target;
@@ -979,7 +978,7 @@ function App() {
       setChatView(chatView.current);
       setSelectedSessionId(pendingSend.originSessionId);
       setSelectedWorktreeId(pendingSend.originWorktreeId);
-      setView("chat");
+      if (!keepView) setView("chat");
       return;
     }
     if (sessionId !== selectedSessionRef.current) {
@@ -996,7 +995,7 @@ function App() {
       patchChat(sessionId, { unread: false }, openProjectPath());
     setSelectedSessionId(sessionId);
     setSelectedWorktreeId(openState()?.sessions[sessionId]?.worktree_id ?? null);
-    if (!keepsRoutinesView(holdRoutinesView.current, projectRef.current?.path, sessionId)) setView("chat");
+    if (!keepView && !keepsRoutinesView(holdRoutinesView.current, projectRef.current?.path, sessionId)) setView("chat");
   }
 
   useEffect(() => {
@@ -1025,7 +1024,7 @@ function App() {
     const key = chatKey(projectPath, sessionId);
     const wasOpen = open && selectedSessionId === sessionId;
     setArchivingChats((current) => new Set(current).add(key));
-    if (wasOpen) startNewChat();
+    if (wasOpen) leaveOpenChat(sessionId);
     void runArchive(
       {
         projectPath,
@@ -1039,7 +1038,7 @@ function App() {
         destroy: () => bridgeForKey(projectPath).deleteChat(projectPath, sessionId),
         restore: async () => {
           await bridgeForKey(projectPath).patchChat(projectPath, sessionId, { archived: false });
-          if (wasOpen && selectedSessionRef.current === null) openChat(sessionId);
+          if (wasOpen && selectedSessionRef.current === null) openChat(sessionId, { keepView: viewRef.current !== "chat" });
         },
         remove: (worktree, options) => bridgeForKey(options.projectPath).removeWorktree(worktree.path, options),
         applyRemoval: (removed) => {
@@ -1254,7 +1253,6 @@ function App() {
     pendingNotificationChat.current = chatId;
     void switchProject(chatId.slice(0, separator));
   });
-  useEffect(() => onOpenRequests(window.milagre.onOpenChat, openChatByKey, (id) => void editLink(id), newChatWithoutProject), []);
 
   useEffect(
     () =>
@@ -1265,7 +1263,14 @@ function App() {
     [],
   );
 
-  function startNewChat(draftText = "") {
+  function leaveOpenChat(sessionId: number) {
+    if (viewRef.current === "chat") return startNewChat();
+    const saved = runPaneReturn.current;
+    if (saved?.sessionId === sessionId) saved.sessionId = null;
+    closeRunPane();
+    if (!saved) startNewChat("", { keepView: true });
+  }
+  function startNewChat(draftText = "", { keepView = false }: { keepView?: boolean } = {}) {
     advanceChatView();
     const latest = openState();
     if (latest && projectRef.current) restoreProjectChoices(latest, projectRef.current.path);
@@ -1273,6 +1278,7 @@ function App() {
     changes.hide();
     if (draftText) setDraft(draftText);
     setNewChatError(null);
+    if (keepView) return;
     setView("chat");
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-prompt-editor]")?.focus());
   }
@@ -1388,9 +1394,10 @@ function App() {
     replaceProject(() => requestProject(projectPath), projectPath, adopt);
   const onProjectRemoved = useEvent((event: Event) => {
     const removed = (event as CustomEvent<string>).detail;
+    const keepView = viewRef.current === "orchestrator";
     if (settingsProject?.path === removed) {
       setSettingsProject(null);
-      setView("chat");
+      if (!keepView) setView("chat");
     }
     if (projectRef.current?.path !== removed || selectedLinkRef.current) return;
     const navigation = ++projectNavigation.current;
@@ -1401,12 +1408,12 @@ function App() {
     setSelectedSessionId(null);
     setSelectedWorktreeId(null);
     setOnboarding(false);
-    setView("chat");
+    if (!keepView) setView("chat");
     void window.milagre
       .listRecentProjects()
       .then((list) => {
         const next = list.find((entry) => !entry.hidden && entry.path !== removed);
-        if (next && navigation === projectNavigation.current && !projectRef.current) return switchProject(next.path);
+        if (next && navigation === projectNavigation.current && !projectRef.current) return switchProject(next.path, { keepView });
         return undefined;
       })
       .catch(() => {});
@@ -1491,7 +1498,7 @@ function App() {
       return;
     }
     if (!selectedLinkRef.current && projectRef.current?.path === projectPath) {
-      openChat(sessionId);
+      openChat(sessionId, adopt);
       return;
     }
     const cachedState = statesRef.current[projectPath];
@@ -1510,7 +1517,7 @@ function App() {
     if (instant) {
       noteMissingChat(projectPath, sessionId, cachedState && seen ? "the window's copy" : "the sidebar's copy", instant.state);
       adoptProject(instant, { ...adopt, sessionId });
-      openChat(sessionId);
+      openChat(sessionId, adopt);
     }
     const adopted = statesRef.current[projectPath];
     try {
@@ -1519,7 +1526,7 @@ function App() {
       noteMissingChat(projectPath, sessionId, "version" in next ? `the host's read (state ${next.version})` : "a copy without a number", next.state);
       if (!instant || next.path !== projectRef.current?.path || selectedLinkRef.current) {
         adoptProject(next, { ...adopt, sessionId });
-        openChat(sessionId);
+        openChat(sessionId, adopt);
         return;
       }
       refreshOpenProject(next, adopted);
@@ -1977,6 +1984,7 @@ function App() {
   const openScopeChat = useEvent((scopeKey: string, id: string) => void openCanvasChat(scopeKey, Number(id)));
   const switchLinkFromSidebar = useEvent((id: string) => void selectLink(id));
   const editLinkFromSidebar = useEvent((id: string) => void editLink(id));
+  useOpenRequests(openChatByKey, editLinkFromSidebar, newChatWithoutProject, setNotice);
   const deleteLinkFromSidebar = useEvent((id: string) => void deleteLink(id));
   const hoverChat = useEvent((scopeKey: string, id: string) => {
     const state = isLinkScopeKey(scopeKey)
@@ -2176,29 +2184,19 @@ function App() {
       linkMissing(link.id, error);
     }
   }
-  const unsavedScopes: UnsavedScope[] = Object.entries({
-    ...gridStates,
-    ...Object.fromEntries(
-      Object.entries({ ...(selectedLink ? { [selectedLink.link.id]: selectedLink.state } : {}), ...linkStates }).map(([id, state]) => [
-        `milagre-link:${id}`,
-        state,
-      ]),
-    ),
-  }).flatMap(([scope, saved]) =>
-    saved.persistence
-      ? [
-          {
-            scope,
-            name: isLinkScopeKey(scope)
-              ? selectedLink && `milagre-link:${selectedLink.link.id}` === scope
-                ? selectedLink.link.name
-                : "Shared Chats"
-              : projectName(scope),
-            failure: saved.persistence,
-            offline: isRemoteKey(scope) ? isReadOnly(pairedComputers.find((computer) => computer.id === computerOfKey(scope))) : !hostConnection.connected,
-          },
-        ]
-      : [],
+  const unsavedScopes = unsavedScopesOf(
+    {
+      ...gridStates,
+      ...Object.fromEntries(
+        Object.entries({ ...(selectedLink ? { [selectedLink.link.id]: selectedLink.state } : {}), ...linkStates }).map(([id, saved]) => [
+          `milagre-link:${id}`,
+          saved,
+        ]),
+      ),
+    },
+    (scope) =>
+      !isLinkScopeKey(scope) ? projectName(scope) : selectedLink && scope === `milagre-link:${selectedLink.link.id}` ? selectedLink.link.name : "Shared Chats",
+    (scope) => (isRemoteKey(scope) ? isReadOnly(pairedComputers.find((computer) => computer.id === computerOfKey(scope))) : !hostConnection.connected),
   );
   const openSaveScope = selectedLink ? `milagre-link:${selectedLink.link.id}` : project?.path;
   const openFailure = unsavedScopes.find((entry) => entry.scope === openSaveScope);
@@ -2577,7 +2575,7 @@ function App() {
                       onCloseRunChat={closeRunPane}
                     />
                   )}
-                  {view === "orchestrator" && <OrchestratorPage pane={runPaneOpen ? runPane : null} onOpen={openRunChat} />}
+                  {view === "orchestrator" && <OrchestratorPage pane={runPaneOpen ? runPane : null} corner={cornerButtons} onOpen={openRunChat} />}
                 </div>
                 <div
                   data-chat-pane
@@ -2635,11 +2633,7 @@ function App() {
                         earlier={earlierMessages}
                         trimHistory={lean && !(pendingHere && pendingCanonicalId !== null) ? chatWindow.trim : undefined}
                         onSend={(delivery, background) => void sendMessage(delivery, background)}
-                        onCompact={
-                          selectedSession && providerCapabilities(selectedSession.provider ?? "claude").compact && !readOnly
-                            ? () => void compactContext()
-                            : undefined
-                        }
+                        onCompact={canCompact(selectedSession) && !readOnly ? () => void compactContext() : undefined}
                         onSendDesignMessage={(text, images = []) => executeSend(text, permissionMode, images, [], true)}
                         onSendPageComments={(text, images) => executeSend(text, permissionMode, images, [], true)}
                         linearActive={linear.active}
