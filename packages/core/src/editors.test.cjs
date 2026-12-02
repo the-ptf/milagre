@@ -3,7 +3,7 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { requireWorktreeRoot, detectEditors, openCommand, openInEditor, resolveInside } = require("./editors.cjs");
+const { requireWorktreeRoot, detectEditors, openCommand, openInEditor, resolveInside, runProgram } = require("./editors.cjs");
 
 test("a validated shared workspace opens member aliases but refuses unrelated symlink targets", async (t) => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-editor-owned-")));
@@ -250,4 +250,26 @@ test("editor:open only accepts the top folder of a checkout", async (t) => {
     assert.equal(await openInEditor({ root, path: "etc/passwd" }, deps), "That folder isn't a project", String(root));
   }
   assert.equal(calls.length, 1);
+});
+
+test("Windows VS Code runs its CLI script as Node so the opened window outlives the launch", async (t) => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "milagre-editor-run-"));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  await fs.mkdir(path.join(root, "bin"));
+  await fs.mkdir(path.join(root, "resources/app/out"), { recursive: true });
+  await fs.writeFile(path.join(root, "bin/code.cmd"), "wrapper");
+  await fs.writeFile(path.join(root, "Code.exe"), "exe");
+  await fs.writeFile(path.join(root, "resources/app/out/cli.js"), "cli");
+  const previous = process.env.ELECTRON_RUN_AS_NODE;
+  delete process.env.ELECTRON_RUN_AS_NODE;
+  t.after(() => (previous === undefined ? delete process.env.ELECTRON_RUN_AS_NODE : (process.env.ELECTRON_RUN_AS_NODE = previous)));
+  let call;
+  const execFileImpl = (file, args, options, callback) => {
+    call = { file, args, options };
+    queueMicrotask(() => callback(null, "", ""));
+  };
+  await runProgram(path.join(root, "bin/code.cmd"), ["C:\\My Project\\a.md"], { platform: "win32", execFileImpl });
+  assert.equal(call.file, path.join(root, "Code.exe"));
+  assert.deepEqual(call.args, [path.join(root, "resources/app/out/cli.js"), "C:\\My Project\\a.md"]);
+  assert.equal(call.options.env.ELECTRON_RUN_AS_NODE, "1");
 });
