@@ -86,6 +86,9 @@ function pause(ms: number, signal: AbortSignal) {
 const MEDIA_AT_ONCE = 4;
 const LINK_DELETE_MS = 30 * 60 * 1000;
 const LONG_CALLS = new Set([
+  "computer:free",
+  "computer:disk:check",
+  "computer:disk:clean",
   "worktree:create",
   "worktree:remove",
   "storage:worktrees",

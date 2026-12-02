@@ -1,12 +1,23 @@
 import { CONTEXT_GRADIENT, type ContextSettings } from "@milagre/shared/context-settings";
-export function ContextBar({ percent = 100, settings, editable = false }: { percent?: number; settings: ContextSettings; editable?: boolean }) {
+const CONTEXT_NAMES = { noun: "Context", first: "Compact", second: "automatic" };
+export function ContextBar({
+  percent = 100,
+  settings,
+  editable = false,
+  names = CONTEXT_NAMES,
+}: {
+  percent?: number;
+  settings: Pick<ContextSettings, "buttonThreshold" | "autoThreshold">;
+  editable?: boolean;
+  names?: { noun: string; first: string; second: string };
+}) {
   const close = settings.autoThreshold - settings.buttonThreshold < 12;
   return (
     <div
       className={`relative w-full ${close ? "h-16" : "h-12"}`}
       data-context-bar
       role="img"
-      aria-label={`Context ${Math.round(percent)}% used; Compact at ${settings.buttonThreshold}%; automatic at ${settings.autoThreshold}%`}
+      aria-label={`${names.noun} ${Math.round(percent)}% used; ${names.first} at ${settings.buttonThreshold}%; ${names.second} at ${settings.autoThreshold}%`}
     >
       <div className="absolute inset-x-0 top-7 h-1.5 overflow-hidden rounded-full bg-line-strong">
         <div

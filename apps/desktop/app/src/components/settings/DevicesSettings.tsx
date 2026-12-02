@@ -18,6 +18,8 @@ import { ComputerResourceList, type ResourceComputer } from "./ComputerResources
 import { SimlockSettings } from "./SimlockSettings";
 import { BaguetteSettings } from "./BaguetteSettings";
 import { ComputerUseRow, ComputerUseSettings } from "./ComputerUseSettings";
+import { ComputerPage } from "../computers/ComputerPage";
+import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { RemoteDelegationSetting } from "./RemoteDelegationSetting";
 import { thisComputer } from "../../lib/shortcut-hints";
 import { Icon, SECONDARY_BUTTON, DANGER_BUTTON } from "./settings-parts";
@@ -57,10 +59,12 @@ export function PhoneSharingPage({ title }: { title?: string }) {
 /** This computer's own page: its memory and disk, the other computers it drives, and Computer use. */
 export function ThisMacPage({ title, onAddComputer }: { title?: string; onAddComputer?: () => void }) {
   const [page, setPage] = useState<"this-mac" | "computer-use">("this-mac");
+  const { thisMac } = useComputers();
   if (page === "computer-use") return <ComputerUseSettings parent={title} onBack={() => setPage("this-mac")} />;
   return (
     <div data-this-mac-settings>
       <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
+      <ComputerPage bridge={window.milagre} computerId={LOCAL_COMPUTER} name={thisMac} />
       <DeviceResources />
       <OtherComputersSetting onAddComputer={onAddComputer} />
       <Group title="Automation">

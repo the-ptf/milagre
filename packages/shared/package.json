@@ -45,6 +45,7 @@
     "src/browser-sign-ins.ts",
     "src/app-update.ts",
     "src/computer-resources.ts",
+    "src/computer-items.ts",
     "src/storage.ts",
     "src/mcp.ts",
     "src/local-mcp.ts",
@@ -432,6 +433,7 @@
     "./browser-sign-ins": "./src/browser-sign-ins.ts",
     "./app-update": "./src/app-update.ts",
     "./computer-resources": "./src/computer-resources.ts",
+    "./computer-items": "./src/computer-items.ts",
     "./storage": "./src/storage.ts",
     "./ade-import": "./src/ade-import.ts",
     "./mcp": "./src/mcp.ts",
@@ -583,6 +585,10 @@
     "./page-picker": {
       "types": "./src/page-picker.d.mts",
       "default": "./src/page-picker.mjs"
+    },
+    "./computer-settings": {
+      "types": "./src/computer-settings.d.mts",
+      "default": "./src/computer-settings.mjs"
     },
     "./context-settings": {
       "types": "./src/context-settings.d.mts",

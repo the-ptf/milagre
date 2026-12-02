@@ -4,6 +4,8 @@ import type { GitChatContext } from "../lib/git-dialog";
 import type { RecentProject } from "../lib/project-list";
 import { useEvent } from "../lib/stable";
 import { onDraftChatRequest } from "../lib/draft-chat-request";
+import { onComputersPage } from "../lib/computers-page";
+import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
 import { OPEN_STORAGE } from "../lib/storage-open";
 import type { ModelProvider } from "../model";
 
@@ -84,6 +86,11 @@ export function useAppDialogs(place: string) {
     }
     setSettingsOpen(true);
   });
+  useEffect(
+    () =>
+      onComputersPage((computer) => (computer === null ? openSettingsAt("computers") : openComputerSettings(computer === LOCAL_COMPUTER ? null : computer))),
+    [],
+  );
   const selectSettingsComputer = (id: string) => {
     setSettingsComputer(id);
     setSettingsSection("computer");

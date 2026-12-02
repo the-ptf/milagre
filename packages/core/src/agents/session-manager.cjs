@@ -35,10 +35,16 @@ class SessionManager {
     idleMs = IDLE_MS,
     batchMs = BATCH_MS,
   }) {
+    this.activeAt = new Map();
+    send = ((forward) => (chatId, event) => (this.touch(chatId), forward(chatId, event)))(send);
     Object.assign(this, { createSession, send, linkedFor, onSessionClosed, onTurnStarted, hostInstructions, idleMs, batchMs });
     this.sessions = new Map();
     this.buffers = new Map();
     this.queues = new Map();
+  }
+
+  touch(chatId) {
+    this.activeAt.set(chatId, Date.now());
   }
 
   async startTurn(request) {

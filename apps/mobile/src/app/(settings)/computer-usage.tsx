@@ -7,6 +7,9 @@ import { BREAKDOWN_TITLE, MEASURING_TOOLTIP, UNREADABLE, partOpacity, resourceGa
 import { useSession } from "../../session";
 import { useComputerStatus } from "../../use-computer-status";
 import { useComputerResources } from "../../computer-resources-group";
+import { ComputerIdleCard } from "../../computer-idle-card";
+import { ComputerDiskCard } from "../../computer-disk-card";
+import { ComputerAutomaticCard, useHostClient, useHostComputerSettings } from "../../computer-automatic-card";
 import { Icon } from "../../icons";
 import { ErrorNotice, PageScroll, PillButton, useStyles } from "../../ui";
 import { useTheme } from "../../theme";
@@ -68,6 +71,7 @@ export default function ComputerUsageScreen() {
   const online = host ? status[host.id] !== "offline" : false;
   const { resources, error } = useComputerResources(host, online);
   const gauges = resources && online ? resourceGauges(resources) : null;
+  const on = useHostComputerSettings(useHostClient(host), online).settings?.enabled === true;
   return (
     <>
       <Stack.Screen options={{ title: BREAKDOWN_TITLE }} />
@@ -76,9 +80,16 @@ export default function ComputerUsageScreen() {
           <Text style={{ color: colors.ink3, fontSize: type.subheadline, paddingVertical: 16 }}>Offline</Text>
         ) : gauges ? (
           <View style={{ gap: space.section }}>
+            {on ? <ComputerIdleCard host={host} online={online} /> : null}
             <PartsCard gauge={gauges.memory} />
             {gauges.disk ? (
               <PartsCard gauge={gauges.disk} onCleanup={host ? () => router.push({ pathname: "/computer-cleanup", params: { id: host.id } }) : undefined} />
+            ) : null}
+            {on ? (
+              <>
+                <ComputerDiskCard host={host} online={online} />
+                <ComputerAutomaticCard host={host} online={online} />
+              </>
             ) : null}
           </View>
         ) : error || resources ? (

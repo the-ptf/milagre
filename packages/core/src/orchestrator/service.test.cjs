@@ -735,6 +735,37 @@ test("a question that needs a look elsewhere goes to the Orchestrator's own Chat
   assert.equal(store.read().messages.find((message) => message.answers === said.id).text, "Two meetings, the first at 10.");
 });
 
+test("with Start new Chats where there is room on, a task stays on this computer until it passes its warning", async (t) => {
+  for (const crowded of [false, true]) {
+    const invoked = [];
+    const remote = {
+      enabled: () => true,
+      list: () => [{ id: "studio-id", name: "Studio" }],
+      invoke: async (id, method) => {
+        invoked.push(method);
+        if (method === "orchestrator:capacity")
+          return {
+            cpu: 0.1,
+            memoryFree: 0.8,
+            agents: 0,
+            projects: [{ path: "/Users/s/happiergym", name: "happiergym", origin: "git@github.com:me/happiergym" }],
+          };
+        return { id: "remote-task", state: "routing" };
+      },
+    };
+    const { orchestrator, store } = setup(t, {
+      remote,
+      extraPorts: { roomPolicy: async () => ({ on: true, crowded }) },
+      reply: { project: "/p/happiergym", role: "build", title: "Fix it", reason: "x", confidence: 0.9 },
+    });
+    const task = await orchestrator.send("the rest timer in my gym app skips");
+    if (crowded) await until(() => invoked.includes("orchestrator:start-here"));
+    else await settled(orchestrator, task.id);
+    assert.equal(invoked.includes("orchestrator:start-here"), crowded, crowded ? "past its warning, it goes where there is room" : "with room, it stays here");
+    if (!crowded) assert.equal(store.task(task.id).computer ?? null, null);
+  }
+});
+
 test("a request to run something runs in that Project's own Chat, under its rules, without a task", async (t) => {
   const call = async () => JSON.stringify({ intent: "run", reply: "Running the tests in rdfood.", project: "/p/rdfood" });
   const sent = [];

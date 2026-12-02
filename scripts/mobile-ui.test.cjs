@@ -720,6 +720,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "runs-reply" && !(id in modules)) return load("runs-reply.ts", modules, "", cache);
       // A streaming turn's shape (run-shape.ts) is plain logic over the turn.
       if (base === "run-shape" && !(id in modules)) return require("../apps/mobile/src/run-shape.ts");
+      // Telling the computer which Chat is on screen is a network heartbeat; UI tests send none.
+      if (base === "report-chat-in-view" && !(id in modules)) return { useChatInView() {} };
       if (base === "visible-run-chats" && !(id in modules))
         return {
           useVisibleRunChatKeys() {},

@@ -59,6 +59,8 @@ window.milagre = {
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   onPhoneStatus: () => () => {},
   readComputerResources: async () => ({ memory: { total: 16 * 1024 ** 3, available: 8 * 1024 ** 3, milagre: 1024 ** 3 }, disk: null }),
+  readComputerSettings: async () => ({ enabled: false }),
+  onComputerSettings: () => () => {},
   listDevices: async () => [],
   acknowledgeDevices: async () => {},
   listRecentProjects: async () => [],
@@ -259,7 +261,7 @@ async function browserChecks() {
     await delay(300);
     assert.deepEqual(
       [...(await switches())].sort(),
-      ["Chats on the canvas", "Floating inbox", "Review agent", "Workspace tabs"],
+      ["Chats on the canvas", "Computers", "Floating inbox", "Review agent", "Workspace tabs"],
       "Church lists only the betas still in it",
     );
     await waitFor(`${reviewAgent}?.getAttribute("aria-checked") === "false" && !${reviewAgent}.disabled`);
@@ -575,7 +577,7 @@ async function browserChecks() {
     console.log("PASS: Worktrees cleanup contains idle and busy Escape; Stop prevents the next removal; Settings still closes on its own Escape");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: Church lists Floating inbox, Canvas Chats, Review agent and Workspace tabs; Chat holds Device notes; Worktrees' Babysit PRs row opens a page that saves each change and goes Back; Phone & sharing holds Published pages; Notifications holds the chime picker, which starts on the system sound, and picking one saves and plays it; This Mac holds Drive other computers, off by default, telling main each time it flips, and Delegate to other computers; ⌘F focuses Search settings, whose results name the section and card and open the row lit up",
+      "PASS: Church lists Floating inbox, Canvas Chats, Computers, Review agent and Workspace tabs; Chat holds Device notes; Worktrees' Babysit PRs row opens a page that saves each change and goes Back; Phone & sharing holds Published pages; Notifications holds the chime picker, which starts on the system sound, and picking one saves and plays it; This Mac holds Drive other computers, off by default, telling main each time it flips, and Delegate to other computers; ⌘F focuses Search settings, whose results name the section and card and open the row lit up",
     );
     app.exit(0);
   } catch (error) {

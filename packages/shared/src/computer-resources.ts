@@ -33,11 +33,55 @@ export function computerPlatformLabel(platform?: string): string {
   }
 }
 
+export type ComputerItemKind = "agent" | "browser" | "terminal" | "server" | "app";
+
+/** One owner's processes on a computer: a Chat's agent, one of its browsers or Terminals, a server on its port, or Milagre. */
+export type ComputerItem = {
+  id: string;
+  kind: ComputerItemKind;
+  /** The Chat that owns it; null for Milagre itself. */
+  chatId: string | null;
+  title: string;
+  /** The Chat's title and its Project's name; missing when the Chat is archived or gone (`orphan`). */
+  chatTitle?: string;
+  project?: string;
+  orphan?: boolean;
+  /** A server's command. */
+  detail?: string;
+  port?: number;
+  /** A server's full command line, to start it again. */
+  command?: string;
+  /** The command can be typed again as it is, so Restart is offered after a stop. */
+  restartable?: boolean;
+  pid: number;
+  pids: number[];
+  bytes: number;
+  /** Percent of one core, summed over its processes. */
+  cpu: number;
+  /** Memory it gained over the last 10 minutes, when that is 400 MB or more. */
+  grow?: { bytes: number; ms: number };
+  /** The Chat has a turn running. */
+  running: boolean;
+  paused: boolean;
+  /** Milliseconds since the Chat last did anything. */
+  idleFor: number;
+  /** No turn, not in view, quiet for the asked time. Only idle items are cleaned up on their own. */
+  idle: boolean;
+  stoppable: boolean;
+};
+
 export type ComputerResources = {
   /** Missing on older hosts. Never infer a remote computer's OS from the viewing device. */
   platform?: string;
   /** `parts` is missing from a host that predates the breakdown. */
   memory: { total: number; available: number; milagre: number | null; parts?: ResourcePart[] | null };
+  /** Present when read with `items: true`: what runs on this computer, largest memory first. */
+  items?: ComputerItem[];
+  /** Apps outside Milagre by memory, largest first, and what the smaller ones add up to. Read only. */
+  others?: Array<{ name: string; bytes: number }>;
+  othersRest?: number;
+  /** Share of the CPU in use since the last read, 0 to 1; null before two reads, missing on older hosts. */
+  cpu?: number | null;
   /** Null when the host couldn't read its disk. `milagre` and `parts` are null until the first measure of its folders ends. */
   disk: {
     total: number;
