@@ -822,7 +822,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 315,
+            "max": 313,
             "skipBlankLines": true,
             "skipComments": true
           }
