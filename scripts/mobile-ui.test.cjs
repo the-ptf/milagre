@@ -16073,6 +16073,7 @@ test("mobile Babysit PRs page shows the four groups and saves each change to the
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, key) => key }),
     "@milagre/shared/babysit": babysit,
+    "@milagre/shared/babysit-autosave": load("../../../packages/shared/src/babysit-autosave.ts", { react, "./babysit.mjs": babysit }),
     "./babysit-settings": store,
     "./icons": { Icon: "Icon" },
     "./session": { useSession: () => ({ client }) },
