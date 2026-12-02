@@ -8075,6 +8075,17 @@
         "followUps": {
           "enum": ["now", "queue"],
           "description": "A message sent while a turn runs: steer it, or wait for the turn to end."
+        },
+        "compactWindow": {
+          "anyOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "description": "Tokens at which Claude Code compacts its Chats on this computer; null keeps Claude Code's own default."
         }
       },
       "additionalProperties": false

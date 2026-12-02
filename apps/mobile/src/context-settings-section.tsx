@@ -1,8 +1,15 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { CONTEXT_DEFAULTS, type ContextSettings } from "@milagre/shared/context-settings";
+import {
+  COMPACT_WINDOW_DESCRIPTION,
+  COMPACT_WINDOW_TITLE,
+  CONTEXT_DEFAULTS,
+  compactWindowChoices,
+  compactWindowLabel,
+  type ContextSettings,
+} from "@milagre/shared/context-settings";
 import { useTheme } from "./theme";
-import { Field, Toggle, pressStyle, tap, useStyles } from "./ui";
+import { Field, ListRow, Toggle, pressStyle, showActions, tap, useStyles } from "./ui";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useContextSettings } from "./context-settings";
 import { useCompactButtonDisplay, useShowContextSize } from "./chat-display-setting";
@@ -151,6 +158,25 @@ export function ContextSettingsSection() {
         <Toggle title="Auto compact quietly" selected={value.autoCompact} disabled={disabled} onPress={() => save({ autoCompact: !value.autoCompact })} />
         <Text style={styles.muted}>Compacts at your limit. No context size, button or notifications.</Text>
       </View>
+      <View style={[styles.card, { paddingVertical: 0, borderRadius: radius.card }]}>
+        <ListRow
+          inlineSubtitle
+          title={COMPACT_WINDOW_TITLE}
+          subtitle={compactWindowLabel(value.compactWindow)}
+          disabled={disabled}
+          onPress={() =>
+            showActions({
+              title: COMPACT_WINDOW_TITLE,
+              actions: compactWindowChoices(value.compactWindow).map((tokens) => {
+                const label = compactWindowLabel(tokens);
+                return { id: String(tokens ?? "default"), title: tokens === value.compactWindow ? `${label} ✓` : label };
+              }),
+              onSelect: (choice) => save({ compactWindow: choice === "default" ? null : Number(choice) }),
+            })
+          }
+        />
+      </View>
+      <Text style={styles.muted}>{COMPACT_WINDOW_DESCRIPTION}</Text>
       <Text style={styles.section}>Thresholds on this computer</Text>
       <View style={[styles.card, { gap: 12 }]}>
         <ContextBar settings={value} disabled={disabled} onChange={save} />

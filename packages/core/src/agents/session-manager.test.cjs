@@ -129,6 +129,7 @@ test("creates one session per chat and reuses it", async (t) => {
     effort: undefined,
     ultracode: undefined,
     fastMode: undefined,
+    compactWindow: null,
     replies: undefined,
   });
 });
@@ -145,6 +146,13 @@ test("a turn carries fast mode to its session", async (t) => {
   t.after(() => manager.closeAll());
   await manager.startTurn(request("1", { provider: "claude", model: "claude-opus-5-5", fastMode: true }));
   assert.equal(created[0].turns[0].fastMode, true);
+});
+
+test("a turn carries the compaction window to its session", async (t) => {
+  const { manager, created } = harness();
+  t.after(() => manager.closeAll());
+  await manager.startTurn(request("1", { provider: "claude", model: "claude-opus-5-5", compactWindow: 400_000 }));
+  assert.equal(created[0].turns[0].compactWindow, 400_000);
 });
 
 test("liftGuard clears the guard of a chat's running babysit turn only", async (t) => {

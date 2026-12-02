@@ -439,7 +439,8 @@ function mapClaudeMessage(message, state) {
 
 function claudeContextUsage(state, used) {
   state.contextUsed = used;
-  return state.contextWindow ? [{ type: "context-usage", used, size: state.contextWindow }] : [];
+  const size = Math.min(...[state.contextWindow, state.compactWindow].filter((tokens) => tokens > 0));
+  return Number.isFinite(size) ? [{ type: "context-usage", used, size }] : [];
 }
 
 function claudeReadImages(call, result) {

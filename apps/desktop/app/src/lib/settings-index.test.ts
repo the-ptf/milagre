@@ -53,6 +53,7 @@ const pageSources = [
     "browser-sign-ins.ts",
     "canvas.ts",
     "chat-display.ts",
+    "context-settings.mjs",
     "device-notes.mjs",
     "linear.ts",
     "main-sync.ts",

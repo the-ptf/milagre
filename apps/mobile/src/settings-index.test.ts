@@ -30,7 +30,7 @@ const SOURCES: Record<keyof typeof SETTINGS_PAGES, string[]> = {
   notifications: ["app/(settings)/notifications.tsx", "notification-schedule-setting.tsx"],
   "browser-settings": ["app/(settings)/browser-settings.tsx", "browser-sign-ins-section.tsx"],
   archived: ["app/(settings)/archived.tsx"],
-  models: ["app/(settings)/models.tsx", "context-settings-section.tsx"],
+  models: ["app/(settings)/models.tsx", "context-settings-section.tsx", shared("context-settings.mjs")],
   accounts: ["app/(settings)/accounts.tsx", "accounts-section.tsx", "limit-switch-section.tsx", "project-accounts-section.tsx"],
   usage: ["app/(settings)/usage.tsx", "usage-section.tsx"],
   "token-usage": ["app/(settings)/token-usage.tsx", "token-usage-section.tsx"],

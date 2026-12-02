@@ -1,6 +1,7 @@
 import { AUTO_UPDATE_HINT, AUTO_UPDATE_TITLE } from "@milagre/shared/auto-update";
 import { IMPORTED_TITLE, SIGN_IN_IMPORT_INTRO, SIGN_IN_IMPORT_ROW, SIGN_INS_TITLE, SIGN_OUT } from "@milagre/shared/browser-sign-ins";
 import { TOOL_CALL_DISPLAYS } from "@milagre/shared/chat-display";
+import { COMPACT_WINDOW_DESCRIPTION, COMPACT_WINDOW_TITLE } from "@milagre/shared/context-settings";
 import { DEVICE_NOTES_DESCRIPTION, DEVICE_NOTES_LABEL } from "@milagre/shared/device-notes";
 import {
   LINEAR_ADD_WORKSPACE,
@@ -428,6 +429,13 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     group: "Context",
     description: "Compacts at your limit without context controls or notifications.",
     keywords: "compact context summarize",
+  },
+  {
+    page: "models",
+    title: COMPACT_WINDOW_TITLE,
+    group: "Context",
+    description: COMPACT_WINDOW_DESCRIPTION,
+    keywords: "compact context window autocompact 400k 1m tokens claude",
   },
   {
     page: "models",
