@@ -6,6 +6,8 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const config = settings();
     const remote = ports.remote;
     if (!config.useOtherComputers || !remote?.enabled?.()) return null;
+    const room = await ports.roomPolicy?.().catch(() => null);
+    if (room?.on && !room.crowded) return null;
     const origin = await ports.originOf(route.projectPath).catch(() => null);
     if (!origin) return null;
     const here = await ports.capacity();

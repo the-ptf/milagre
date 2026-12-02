@@ -60,13 +60,14 @@ export function PhoneSharingPage({ title }: { title?: string }) {
 
 /** This computer's own page: its memory and disk, the other computers it drives, and Computer use. */
 export function ThisMacPage({ title }: { title?: string }) {
+  const { thisMac } = useComputers();
   const [page, setPage] = useState<"this-mac" | "computer-use">("this-mac");
   if (page === "computer-use") return <ComputerUseSettings parent={title} onBack={() => setPage("this-mac")} />;
   return (
     <div data-this-mac-settings>
       <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
       <p className="mt-1 text-13 text-ink-3">This computer</p>
-      <ComputerPage bridge={window.milagre} computerId={LOCAL_COMPUTER} name="This Mac" />
+      <ComputerPage bridge={window.milagre} computerId={LOCAL_COMPUTER} name={thisMac} />
       <Group title="Automation">
         <ComputerUseRow onOpen={() => setPage("computer-use")} />
       </Group>
@@ -91,7 +92,7 @@ export function AllComputersPage({
       <Group title="Every computer">
         <Row
           label="Start new Chats where there is room"
-          description="When a computer passes its warning, new Chats and Orchestrator tasks start on the one with the most free memory."
+          description="When this computer passes its warning, new Orchestrator tasks start on the computer with the most free memory. Chats you start yourself stay where you start them."
         >
           <SettingCheckbox
             label="Start new Chats where there is room"

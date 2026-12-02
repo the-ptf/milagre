@@ -26,7 +26,7 @@ function setup({ items, ignoreTerm = new Set(), busy = new Set() }) {
       return;
     }
     calls.push([pid, signal]);
-    if (signal === "SIGKILL" || (signal === "SIGTERM" && !ignoreTerm.has(pid))) dead.add(pid);
+    if (signal === "SIGKILL" || ((signal === "SIGTERM" || signal === "SIGHUP") && !ignoreTerm.has(pid))) dead.add(pid);
   };
   const closed = [];
   const events = [];
@@ -83,7 +83,7 @@ test("the agent of a Chat with a turn running is never stopped; its Terminal can
     results.map((r) => r.state),
     ["busy", "ok"],
   );
-  assert.deepEqual(calls, [[30, "SIGTERM"]]);
+  assert.deepEqual(calls, [[30, "SIGHUP"]]);
   assert.deepEqual(closed, []);
 });
 
@@ -142,4 +142,35 @@ test("a stopped dev server can be started again from its id only, in its Chat's 
   await actions.restart({ id: "server:c:10" });
   assert.deepEqual(started, [{ chatId: "c", command: "node vite", cwd: "/work/web" }]);
   await assert.rejects(actions.restart({ id: "server:c:10" }), /wasn't stopped from here/, "once");
+});
+
+test("a Terminal is asked to close with SIGHUP, which an interactive shell obeys, and a server whose command a shell would misread is not offered a restart", async () => {
+  const { actions, calls } = setup({ items: [item("terminal:c:10", "terminal", { pids: [10], pid: 10 })] });
+  await actions.free({ ids: ["terminal:c:10"] });
+  assert.deepEqual(calls, [[10, "SIGHUP"]]);
+  let clock = 0;
+  const alive = new Set([10]);
+  const risky = createComputerActions({
+    items: async () => [
+      {
+        id: "server:c:10",
+        kind: "server",
+        chatId: "c",
+        title: ":1",
+        pid: 10,
+        pids: [10],
+        bytes: 1,
+        stoppable: true,
+        command: 'node "a b.js" --t "x; rm -rf ~"',
+      },
+    ],
+    closeAgent: async () => {},
+    kill: (pid, signal) => {
+      if (signal === 0 && !alive.has(pid)) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      if (signal === "SIGTERM") alive.delete(pid);
+    },
+    now: () => clock,
+    sleep: async (ms) => (clock += ms),
+  });
+  assert.equal((await risky.free({ ids: ["server:c:10"] })).results[0].restartable, undefined);
 });

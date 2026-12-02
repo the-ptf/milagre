@@ -51,6 +51,8 @@ export type ComputersBridge = {
   cleanComputerDisk: (request: { ids: string[] }) => Promise<
     DiskCheck & {
       freed: number;
+      /** Bytes moved to the Trash: not free until it is emptied. */
+      trashed: number;
       results: Array<{ id: string; state: "done" | "partial" | "locked"; bytes?: number; trashed?: boolean; reason?: string; error?: string }>;
     }
   >;

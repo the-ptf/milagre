@@ -80,3 +80,25 @@ test("other apps are listed by app name beside Milagre's items, and growth shows
   clock = 30 * 60_000;
   assert.equal((await manager.read()).items.find((item) => item.id === "agent:p#1").grow, undefined, "the old sample fell out of the window");
 });
+
+test("one client's idea of what is in view never replaces another's, and a Chat that leaves view starts its idle clock", async () => {
+  let clock = 1_000_000;
+  const activity = new Map();
+  const manager = createComputerManager({
+    resources: { read: async () => ({}) },
+    roots: () => new Map([["p#1", { pid: 103 }]]),
+    exec: async () => PS,
+    platform: "darwin",
+    self: { pid: 102, execPath: APP },
+    now: () => clock,
+    startedAt: 0,
+    describe: () => ({ chatTitle: "x", project: "p" }),
+    activity,
+  });
+  const idle = async (options) => (await manager.read({ idleMinutes: 30, ...options })).items.find((item) => item.id === "agent:p#1").idle;
+  assert.equal(await idle({ focused: ["p#1"], client: "laptop" }), false);
+  assert.equal(await idle({ focused: [], client: "desktop" }), false, "another client saying nothing doesn't unfocus it");
+  assert.equal(await idle({ focused: [], client: "laptop" }), false, "it just left view: quiet counts from now");
+  clock += 31 * 60_000;
+  assert.equal(await idle({ focused: [], client: "laptop" }), true);
+});

@@ -50,7 +50,8 @@ export const COMPUTER_SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   {
     page: "computers",
     title: "Start new Chats where there is room",
-    description: "When a computer passes its warning, new Chats and Orchestrator tasks start on the one with the most free memory.",
+    description:
+      "When this computer passes its warning, new Orchestrator tasks start on the computer with the most free memory. Chats you start yourself stay where you start them.",
     keywords: "balance load free memory computers new chat",
   },
 ];

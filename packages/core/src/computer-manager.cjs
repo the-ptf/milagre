@@ -31,8 +31,17 @@ function createComputerManager({
     return exec("ps", PS).then(parseRows, () => []);
   }
 
-  let inView = [];
+  const views = new Map();
   const history = new Map();
+  const FOCUS_TTL_MS = 30_000;
+  const inView = () => [...new Set([...views.values()].filter((view) => now() - view.at < FOCUS_TTL_MS).flatMap((view) => view.chats))];
+
+  /** What each client says it is looking at; one client's list never replaces another's, and a Chat that leaves view starts its idle clock then. */
+  function setFocus(client, chats) {
+    const before = views.get(client)?.chats ?? [];
+    for (const chatId of before) if (!chats.includes(chatId)) activity.set(chatId, now());
+    views.set(client, { chats, at: now() });
+  }
 
   /** Memory that grew 400 MB or more over the last 10 minutes, once there are samples a minute apart. */
   function growth(item, at) {
@@ -43,8 +52,8 @@ function createComputerManager({
     return at - first.at >= GROW_MIN_AGE_MS && item.bytes - first.bytes >= GROW_BYTES ? { bytes: item.bytes - first.bytes, ms: at - first.at } : null;
   }
 
-  async function scan({ focused, idleMinutes } = {}) {
-    if (Array.isArray(focused)) inView = focused;
+  async function scan({ focused, idleMinutes, client = "local" } = {}) {
+    if (Array.isArray(focused)) setFocus(client, focused);
     const rows = await table();
     const at = now();
     const found = collectConsumers({
@@ -54,7 +63,7 @@ function createComputerManager({
       browsers: await browsers.owned().catch(() => []),
       shells: terminals.shells(),
       busy: busy(),
-      focused: new Set(inView),
+      focused: new Set(inView()),
       activeAt: activity,
       selfRoots: rows.length ? milagreRoots(rows, self) : [],
       now: at,
@@ -71,7 +80,7 @@ function createComputerManager({
 
   return {
     items: async (options) => (await scan(options)).items,
-    focused: () => inView,
+    focused: inView,
     async read(options = {}) {
       const [snapshot, { items, others, rest }] = await Promise.all([resources.read(options), scan(options)]);
       return { ...snapshot, items, others, othersRest: rest };

@@ -43,8 +43,10 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   const settings = createComputerSettings({ file: path.join(dataDir, "computer-settings.json"), emit });
   commands.handle("computer:settings:read", () => settings.read());
   commands.handle("computer:settings:save", (_event, patch) => settings.save(patch));
-  commands.handle("computer:resources:read", (_event, options) =>
-    options?.items ? manager.read({ idleMinutes: settings.read().idleMinutes, ...options }) : computerResources.read(options),
+  commands.handle("computer:resources:read", (context, options) =>
+    options?.items
+      ? manager.read({ idleMinutes: settings.read().idleMinutes, ...options, client: context?.clientId ?? "local" })
+      : computerResources.read(options),
   );
   const actions = createComputerActions({
     items: (options) => manager.items({ idleMinutes: settings.read().idleMinutes, ...options }),
@@ -59,7 +61,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
       await host.terminals.input({ chatId, id, data: `${quoted}${command}\r` });
     },
   });
-  commands.handle("computer:free", (_event, request) => actions.free(request));
+  commands.handle("computer:free", (context, request) => actions.free({ ...request, client: context?.clientId ?? "local" }));
   commands.handle("computer:restart", (_event, request) => actions.restart(request));
   commands.handle("computer:pause", (_event, request) => actions.pause(request));
 

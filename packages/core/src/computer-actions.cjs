@@ -2,6 +2,8 @@ const { idleItems } = require("./computer-consumers.cjs");
 
 const GRACE_MS = 5000;
 const POLL_MS = 100;
+/** A command line whose words survive being typed again: no quotes, no characters a shell would act on. */
+const SAFE_COMMAND = /^[\w@%+=:,./-]+( [\w@%+=:,./-]+)*$/;
 const PAUSABLE = new Set(["terminal", "server"]);
 
 const alive = (kill, pid) => {
@@ -47,7 +49,8 @@ function createComputerActions({
       await closeAgent(item.chatId);
       return "ok";
     }
-    signal(item.pids, "SIGTERM");
+    // An interactive shell ignores SIGTERM but exits on SIGHUP, so a Terminal is asked the way a closing window would.
+    signal(item.pids, item.kind === "terminal" ? "SIGHUP" : "SIGTERM");
     const deadline = now() + graceMs;
     while (item.pids.some((pid) => alive(kill, pid)) && now() < deadline) await sleep(POLL_MS);
     const left = item.pids.filter((pid) => alive(kill, pid));
@@ -61,8 +64,8 @@ function createComputerActions({
     for (const key of [...stopped.keys()].slice(0, Math.max(0, stopped.size - 20))) stopped.delete(key);
   };
 
-  async function free({ ids, focused, idleMinutes } = {}) {
-    const list = await items({ focused, idleMinutes });
+  async function free({ ids, focused, idleMinutes, client } = {}) {
+    const list = await items({ focused, idleMinutes, client });
     const wanted = Array.isArray(ids) ? ids : null;
     const targets = wanted ? list.filter((item) => wanted.includes(item.id)) : idleItems(list);
     const before = await memoryPercent();
@@ -85,7 +88,7 @@ function createComputerActions({
         const cwd = item.kind === "server" ? await cwdOf(item.pid).catch(() => null) : null;
         try {
           const state = await terminate(item);
-          if (item.kind === "server" && item.command) stopped.set(item.id, { chatId: item.chatId, command: item.command, cwd });
+          if (item.kind === "server" && SAFE_COMMAND.test(item.command ?? "")) stopped.set(item.id, { chatId: item.chatId, command: item.command, cwd });
           results.push({ ...summary, state, ...(stopped.has(item.id) ? { restartable: true } : {}) });
         } catch (error) {
           results.push({ ...summary, state: "failed", error: error.message });

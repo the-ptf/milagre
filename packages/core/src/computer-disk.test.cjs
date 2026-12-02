@@ -40,6 +40,7 @@ test("caches and logs are offered checked, emptied on clean, the folder itself s
   );
   const done = await service.clean(["safe:xcode", "safe:packages"]);
   assert.equal(done.freed, 2000 * 1024);
+  assert.equal(done.trashed, 0);
   assert.deepEqual(fs.readdirSync(path.join(dir, "Library/Developer/Xcode/DerivedData")), []);
   assert.equal((await service.history()).thisMonth, 2000 * 1024);
 });
@@ -99,6 +100,8 @@ test("installers older than 90 days go to the Trash, not deleted, and Undo puts 
   assert.deepEqual([items[0].id, items[0].group, items[0].on, items[0].title], ["review:installers", "review", false, "1 installer in Downloads"]);
   const done = await service.clean(["review:installers"]);
   assert.equal(done.results[0].trashed, true);
+  assert.equal(done.freed, 0, "a file in the Trash frees no space");
+  assert.equal(done.trashed > 0, true);
   assert.equal(fs.existsSync(path.join(dir, "Downloads/Old.dmg")), false);
   assert.equal(fs.readFileSync(path.join(dir, ".Trash/Old.dmg"), "utf8"), "old");
   assert.equal(fs.existsSync(path.join(dir, "Downloads/New.dmg")), true);
@@ -163,4 +166,28 @@ test("a target folder counts only beside a Cargo.toml", async (t) => {
   put(path.join(root, "Cargo.toml"), "[package]", 60);
   const [offered] = (await service.check()).items;
   assert.equal(offered.detail, "target · untouched 60 days");
+});
+
+test("what was offered hours ago is checked again at clean time, so a project edited since is locked", async (t) => {
+  const dir = home(t);
+  const made = project(dir, "app", { age: 48 });
+  let status = "";
+  const service = disk(dir, { projects: async () => [made.root], git: (cwd, args) => (args[0] === "status" ? Promise.resolve(status) : made.git(cwd, args)) });
+  const { items } = await service.check();
+  assert.equal(items[0].lock, null);
+  status = " M src/index.js";
+  const { results } = await service.clean([items[0].id]);
+  assert.deepEqual([results[0].state, results[0].reason], ["locked", "Has local edits"]);
+  assert.equal(fs.existsSync(path.join(made.root, "node_modules")), true);
+});
+
+test("without a Trash to move to (Windows), only caches are offered", async (t) => {
+  const dir = home(t);
+  put(path.join(dir, ".npm/_cacache/x"));
+  put(path.join(dir, "Downloads/Old.dmg"), "old", 200);
+  const { items } = await disk(dir, { platform: "win32" }).check();
+  assert.deepEqual(
+    items.map((item) => item.id),
+    ["safe:packages"],
+  );
 });

@@ -55,6 +55,7 @@ export function UsingDisk({
   const chosen = useMemo(() => items.filter((item) => picked[item.id] && !item.lock), [items, picked]);
   const bytes = chosen.reduce((sum, item) => sum + item.bytes, 0);
   const trash = chosen.filter((item) => item.group === "review").length;
+  const deleted = chosen.filter((item) => item.group === "safe").reduce((sum, item) => sum + item.bytes, 0);
 
   async function clean() {
     setBusy(true);
@@ -63,7 +64,7 @@ export function UsingDisk({
       show(result);
       const moved = result.results.filter((entry) => entry.trashed).map((entry) => entry.id);
       setNotice({
-        text: `Freed ${formatDisk(result.freed)}.${moved.length ? ` ${moved.length} moved to Trash.` : ""}`,
+        text: `Freed ${formatDisk(result.freed)}.${moved.length ? ` ${formatDisk(result.trashed)} moved to Trash; that frees space once it is emptied.` : ""}`,
         undo: moved.length ? moved : undefined,
       });
     } catch (error) {
@@ -143,7 +144,7 @@ export function UsingDisk({
               )}
             </>
           ) : chosen.length ? (
-            `${formatDisk(bytes)} selected${trash ? ` · ${trash} to Trash` : ""}${freeBytes !== null ? ` · ${formatDisk(freeBytes)} free now, ${formatDisk(freeBytes + bytes)} after` : ""}`
+            `${formatDisk(bytes)} selected${trash ? ` · ${trash} to Trash` : ""}${freeBytes !== null ? ` · ${formatDisk(freeBytes)} free now, ${formatDisk(freeBytes + deleted)} after` : ""}`
           ) : (
             "Nothing selected"
           )}

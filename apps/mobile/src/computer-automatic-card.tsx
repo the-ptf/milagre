@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Text, View } from "react-native";
+import { COMPUTER_DEFAULTS, type ComputerSettings } from "@milagre/shared/computer-settings";
+import { createClient } from "./client";
+import { relayRuntime } from "./relay-native";
+import { CheckRow, PillButton, useStyles } from "./ui";
+import { useTheme } from "./theme";
+import { type } from "./design-tokens";
+import type { SavedHost } from "./hosts-store";
+
+const FLAGS: { key: "autoClean" | "notifyMemory" | "diskAuto" | "notifyDisk" | "backgroundPriority"; title: string; subtitle: string }[] = [
+  {
+    key: "autoClean",
+    title: "Clean up automatically",
+    subtitle: "Stops idle Chats and processes with no Chat, 30 s past Clean up. A running turn is never stopped.",
+  },
+  { key: "notifyMemory", title: "Notify me when memory passes Warn", subtitle: "One notification. Not again until it drops back." },
+  { key: "diskAuto", title: "Clear caches when disk is low", subtitle: "Only items that come back on their own." },
+  { key: "notifyDisk", title: "Notify me when 20 GB or more can go", subtitle: "Checked once a day. Nothing is removed without you." },
+  { key: "backgroundPriority", title: "Background priority for Chats you aren't viewing", subtitle: "Where the computer supports it." },
+];
+
+function Stepper({ label, value, onChange }: { label: string; value: number; onChange: (next: number) => void }) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <Text style={{ flex: 1, color: colors.ink, fontSize: type.body }}>{label}</Text>
+      <PillButton title="−" size="small" variant="secondary" accessibilityLabel={`Lower ${label}`} onPress={() => onChange(value - 5)} />
+      <Text style={{ width: 48, textAlign: "center", color: colors.ink, fontSize: type.body, fontVariant: ["tabular-nums"] }}>{value}%</Text>
+      <PillButton title="+" size="small" variant="secondary" accessibilityLabel={`Raise ${label}`} onPress={() => onChange(value + 5)} />
+    </View>
+  );
+}
+
+/** Automatic on the phone: Warn and Clean up, and the checkboxes. Kept per computer, on that computer's host. */
+export function ComputerAutomaticCard({ host, online }: { host: SavedHost | undefined; online: boolean }) {
+  const styles = useStyles();
+  const { colors } = useTheme();
+  const client = useMemo(() => (host ? createClient(host, fetch, 5000, relayRuntime) : null), [host]);
+  const [settings, setSettings] = useState<ComputerSettings | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (!online || !client) return;
+    void client.call<ComputerSettings>("computer:settings:read", []).then(setSettings, (failure: Error) => setError(failure.message));
+  }, [client, online]);
+  const save = useCallback(
+    (patch: Partial<ComputerSettings>) => {
+      if (!client) return;
+      setSettings((current) => (current ? { ...current, ...patch } : current));
+      void client.call<ComputerSettings>("computer:settings:save", [patch]).then(setSettings, (failure: Error) => setError(failure.message));
+    },
+    [client],
+  );
+  if (!online || !settings) return null;
+  return (
+    <View style={[styles.card, { gap: 12, paddingVertical: 16 }]}>
+      <Text style={{ color: colors.ink, fontSize: type.title3, fontWeight: "600" }}>Automatic</Text>
+      <Stepper label="Warn at" value={settings.warn} onChange={(warn) => save({ warn })} />
+      <Stepper label="Clean up at" value={settings.cleanup} onChange={(cleanup) => save({ cleanup })} />
+      {FLAGS.map((flag) => (
+        <CheckRow
+          key={flag.key}
+          kind="checkbox"
+          compact
+          title={flag.title}
+          subtitle={flag.subtitle}
+          checked={settings[flag.key]}
+          onPress={() => save({ [flag.key]: !settings[flag.key] })}
+        />
+      ))}
+      <PillButton title="Reset thresholds" variant="plain" onPress={() => save({ warn: COMPUTER_DEFAULTS.warn, cleanup: COMPUTER_DEFAULTS.cleanup })} />
+      {error ? <Text style={{ color: colors.red, fontSize: type.footnote }}>{error}</Text> : null}
+    </View>
+  );
+}

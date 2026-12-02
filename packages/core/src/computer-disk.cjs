@@ -55,7 +55,7 @@ function createComputerDisk({
   git = (cwd, args) => run("git", ["-C", cwd, ...args], { allowFailure: true }),
   now = Date.now,
   historyFile = null,
-  trashDir = path.join(homeDir, ".Trash"),
+  trashDir = platform === "darwin" ? path.join(homeDir, ".Trash") : platform === "linux" ? path.join(homeDir, ".local/share/Trash/files") : null,
   files = fs,
 }) {
   let checked = { items: [], at: null };
@@ -141,8 +141,9 @@ function createComputerDisk({
   }
 
   async function check() {
-    const list = [...(await safeItems()), ...(await installers())];
-    for (const project of await projects().catch(() => [])) {
+    const list = await safeItems();
+    if (trashDir) list.push(...(await installers()));
+    for (const project of trashDir ? await projects().catch(() => []) : []) {
       const found = await projectItem(project).catch(() => null);
       if (found && found.bytes > 0) list.push(found);
     }
@@ -189,6 +190,9 @@ function createComputerDisk({
     const wanted = new Set(Array.isArray(ids) ? ids : []);
     const results = [];
     let freed = 0;
+    let trashed = 0;
+    // What was offered may be hours old: the rules run again now, so a project edited since is locked by the time it is asked for.
+    await check();
     for (const entry of checked.items.filter((candidate) => wanted.has(candidate.id))) {
       if (entry.lock) {
         results.push({ id: entry.id, state: "locked", reason: entry.lock });
@@ -208,17 +212,18 @@ function createComputerDisk({
           if (entry.mode === "empty") for (const name of await files.readdir(real)) await files.rm(path.join(real, name), { recursive: true, force: true });
           else moved.push({ from: real, to: await toTrash(real) });
           bytes += before;
+          if (entry.mode === "remove") trashed += before;
+          else freed += before;
         } catch (error) {
           failed = error.message;
         }
       }
-      freed += bytes;
       if (moved.length) undoable.set(entry.id, moved);
       results.push({ id: entry.id, state: failed ? "partial" : "done", bytes, trashed: moved.length > 0, ...(failed ? { error: failed } : {}) });
     }
     await record(freed);
     await check();
-    return { results, freed, ...view() };
+    return { results, freed, trashed, ...view() };
   }
 
   async function undo(ids) {
