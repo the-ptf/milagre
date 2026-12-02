@@ -26,7 +26,7 @@ export function Row({
   preview,
   children,
 }: {
-  label: string;
+  label: ReactNode;
   description?: string;
   /** On Appearance: the row tells the window preview while the pointer is over it. */
   preview?: { onEnter: () => void; onLeave: () => void };

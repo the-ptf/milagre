@@ -20,7 +20,6 @@ import { SpinnerRing } from "./primitives/SpinnerRing";
 const Updates = createContext<UpdateState | null>(null);
 const SlotRegistry = createContext<((slot: HTMLElement) => () => void) | null>(null);
 export const useAppUpdates = () => useContext(Updates);
-export const showUpdateNotice = () => window.dispatchEvent(new Event("milagre:show-update"));
 /** Fired after a provider CLI update installs, so the model picker reads the CLIs again. */
 export const PROVIDERS_UPDATED = "milagre:providers-updated";
 const DONE_LINGER_MS = 4000;
@@ -28,9 +27,11 @@ const DONE_CLOSE_MS = 1600;
 
 type Providers = ReturnType<typeof useProviderUpdates>;
 
+/** A Milagre update is on its way or waiting: the gear and Settings › About carry a dot until it installs. */
+export const updatePending = (state: UpdateState | null) => !!state?.version && ["downloaded", "downloading", "error"].includes(state.status);
+
 export function UpdateSettingsBadge() {
-  const state = useAppUpdates();
-  if (!state?.version || !["downloaded", "downloading", "error"].includes(state.status)) return null;
+  if (!updatePending(useAppUpdates())) return null;
   return <span role="status" aria-label="Update available" className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" />;
 }
 
@@ -354,14 +355,6 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
     () => close(),
     (target) => !!root.current?.contains(target),
   );
-  useEffect(() => {
-    const show = () => {
-      setPresentation((previous) => ({ ...previous, open: true, app: true, dismissed: false }));
-      requestAnimationFrame(() => root.current?.querySelector<HTMLButtonElement>("[role=dialog] button")?.focus());
-    };
-    window.addEventListener("milagre:show-update", show);
-    return () => window.removeEventListener("milagre:show-update", show);
-  }, []);
   const { clearDone } = providers;
   const closeAfterDone = open && mode === "cli";
   useEffect(() => {

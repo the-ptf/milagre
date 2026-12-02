@@ -127,10 +127,13 @@ export function useUpdatePresentation(state: UpdateState) {
   return { presented: presentation.presented, dismiss };
 }
 
+/** An update is on its way or waiting: the gear and Settings › App update carry a dot until it installs. */
+export const updatePending = (state: UpdateState) => state.status === "ready" || state.status === "downloading" || state.status === "error";
+
 export function UpdateSettingsBadge() {
   const { state } = useAppUpdates();
   const { colors } = useTheme();
-  if (!["ready", "downloading", "error"].includes(state.status)) return null;
+  if (!updatePending(state)) return null;
   return (
     <View
       accessibilityLabel="Update available"

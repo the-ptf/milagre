@@ -40,13 +40,10 @@ export const updateBusy = (update: AppUpdateState | null) =>
 export const updateAvailable = (update: AppUpdateState | null) =>
   (update?.status === "downloading" || update?.status === "downloaded") && update.version ? `Update available: v${update.version}` : null;
 
-export function installQuestion(computer: string, version: string | null) {
-  return {
-    title: `Restart Milagre on ${computer} to install ${version ? `v${version}` : "the update"}?`,
-    message: "Running Chats are saved and resume after the restart.",
-    action: "Install & restart",
-  };
-}
+const RESUME_NOTE = "Running Chats are saved and resume after the restart.";
+
+/** Said beside Install & restart, which restarts at once: no confirmation step follows it. */
+export const installNote = (update: AppUpdateState) => (update.status === "downloaded" && !update.auto && !update.error ? RESUME_NOTE : "");
 
 export const noDesktopUpdate = (computer: string) => `Open Milagre on ${computer} to check for updates.`;
 
