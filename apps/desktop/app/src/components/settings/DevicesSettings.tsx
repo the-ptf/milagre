@@ -109,7 +109,7 @@ export function AllComputersPage({
 }
 
 /** A paired computer as a memory and disk row: its route while it answers, else when it was last seen. */
-export function resourceComputer(computer: ComputerView, now: number): ResourceComputer {
+function resourceComputer(computer: ComputerView, now: number): ResourceComputer {
   const online = computer.state === "online";
   const seen = seenAgo(computer.lastSeen, now);
   return {
@@ -123,7 +123,7 @@ export function resourceComputer(computer: ComputerView, now: number): ResourceC
 }
 
 /** Settings › This Mac: this Mac and every computer and phone around it, as a map or as memory and disk rows. */
-export function DeviceResources() {
+function DeviceResources() {
   const { otherComputers } = useSettings();
   const [view, setView] = useComputersView();
   const { thisMac, computers } = useComputers();
@@ -164,7 +164,7 @@ export function DeviceResources() {
   );
 }
 
-export function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () => void }) {
+function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () => void }) {
   const { otherComputers } = useSettings();
   return (
     <>
