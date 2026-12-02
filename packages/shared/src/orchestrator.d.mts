@@ -71,6 +71,7 @@ export interface OrchestratorAnalysis {
 }
 
 export interface OrchestratorSendOptions {
+  execution?: boolean;
   analysis?: { provider: OrchestratorProvider; model?: string };
   permissionMode?: "ask" | "auto" | "full";
   images?: { id: string; name: string; dataUrl: string }[];
@@ -85,6 +86,7 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  execution?: boolean;
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;

@@ -15,11 +15,12 @@ function orchestratorMcpMethods({ send, read, saveSettings, answer, runDirect })
       assertActive();
       return answer(taskId, text);
     },
-    orchestratorSend: ({ prompt, replyTo, analysis }, assertActive) => {
+    orchestratorSend: ({ prompt, replyTo, analysis, execution }, assertActive) => {
       assertActive();
       return send(prompt, {
         ...(replyTo ? { replyTo } : {}),
         ...(analysis ? { analysis } : {}),
+        ...(execution ? { execution } : {}),
         ...(isDirectRun(prompt) ? { permissionMode: "ask" } : {}),
       });
     },
@@ -79,10 +80,11 @@ function orchestratorTools({ read, act, host, assertActive }) {
     ),
     act(
       "orchestrator_send",
-      "Hand a request to Angelo: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. Use it when work belongs to another Project or the right one is unclear. For analysis only, pass analysis to choose the provider and model for this request; it reports findings without code changes or a PR. Fails while Angelo is off in Settings › Church.",
+      "Hand a request to Angelo: it picks the Project, role, model, account and computer, then starts it as a task Chat that stays off the sidebar until the user moves it there. Use execution: true to dispatch concrete, actionable analysis findings as a new execution task, including in the same Project; omit analysis and replyTo. Pure questions and explicit report-only requests must not dispatch execution. Pass analysis to choose the analysis provider and model: that Chat reports findings and dispatches actionable work to separate execution tasks. Fails while Angelo is off in Settings › Church.",
       "create",
       {
         prompt: z.string().min(1).max(20000),
+        execution: z.boolean().optional().describe("Always create a new execution task, never an answer or a follow-up to the analysis Chat"),
         analysis: z
           .object({ provider: z.enum(["claude", "codex", "antigravity", "kiro", "grok", "opencode", "pi"]), model: z.string().min(1).max(120).optional() })
           .optional(),

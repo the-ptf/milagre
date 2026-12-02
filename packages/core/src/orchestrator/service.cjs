@@ -154,12 +154,13 @@ function createOrchestrator({ store, ports, now = () => Date.now() }) {
       });
   }
 
-  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, routine = null) {
+  function addTask(prompt, permissionMode, images = [], outcome = settings().outcome, request = null, analysis = null, routine = null, execution = false) {
     const task = {
       id: randomUUID(),
       prompt,
       request,
       analysis,
+      execution,
       ...(routine ? { routine } : {}),
       outcome: normalizeTaskOutcome(outcome),
       title: titleFromPrompt(prompt),

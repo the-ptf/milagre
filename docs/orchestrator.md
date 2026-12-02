@@ -110,7 +110,9 @@ Running in the Project's folder is what keeps each Project's safety rules: the p
 AGENTS.md and settings exactly as for any Chat there, and the prompt (`runPrompt`) tells it to follow them, to refuse
 and say which rule when one forbids the request (milagre-ade forbids starting an EAS build, for instance), and to treat
 the owner's message as their OK for exactly what it asks, so another deploy, a merge or a push to main still waits. It
-doesn't change code, commit or push: a request that also asks for a fix ("run the tests and fix what fails") is a task.
+doesn't change code, commit or push in the runner Chat. Concrete, actionable findings from an analysis, audit or
+analyzer run dispatch small execution tasks through `orchestrator_send` with `execution: true`, without waiting for
+another request. A request that already asks for a fix ("run the tests and fix what fails") is a task from the start.
 The Chat runs in the task permission mode (Starting tasks › Permission mode); in Ask mode an approval posts "I need your OK…
 Open the Angelo Chat in <Project> to reply." as the reply. The owner's message stays `pending` with the router's line ("Running the tests
 in milagre-ade…") and then the Chat's steps, and the Chat's answer (what ran, whether it worked, the failure's cause)
@@ -182,10 +184,22 @@ options are available on `orchestrator:send` through the shared dispatcher and C
 not a particular MCP tool or skill.
 
 The router still finds the Project, but cannot turn an explicit analysis into an assistant lookup, a follow-up or a
-coding task. The analysis runs in its own task Chat with findings-only instructions and the Agent finished outcome,
-without changing the owner's default outcome or roles. These instructions are not a permission sandbox: the task
-keeps the owner's configured permission mode. A later request for implementation should start a new task. Replies
-within the analysis keep its findings-only instructions. A reply carrying a new analysis choice starts a new task.
+coding task. The analysis runs in its own task Chat with the Agent finished outcome, without changing the owner's
+default outcome or roles. It reads and reports there; concrete, actionable findings within the requested scope go to
+small execution tasks through `orchestrator_send({ prompt, execution: true })`, omitting `analysis` and `replyTo`.
+Each prompt carries the Project, exact locations, proposed change, verification and small PR scope. The agent checks
+existing tasks first to avoid dispatching the same work again. Pure questions (including "how does X work?" and "what
+is missing?") and explicit report-only requests stay answer-only, even when the answer suggests improvements. The
+assistant and analyzer runner share this handoff policy; no completion-text heuristic starts tasks.
+
+`execution: true` forces a new task even if the router proposes an answer, a run or a follow-up to the analysis Chat.
+It cannot be combined with an analysis selection, a direct-provider command or `replyTo`. The option is shared by MCP,
+the dispatcher and CLI; desktop and phone receive ordinary task cards and Chat status updates. Execution tasks keep
+the owner's normal outcome, permission mode, start delay and manual-start setting. The execution flag survives saved
+state and placement on another computer. Merging, deploying and publishing still need approval.
+
+These instructions are not a permission sandbox: the analysis keeps the owner's configured permission mode. Replies
+within it keep the analysis and handoff instructions. A reply carrying a new analysis choice starts a new task.
 
 The selection is stored on the task, separate from the router's role. Project selection, rerouting, restarts and
 handoff to another computer preserve it. Models are checked again on the destination before creating a Chat.

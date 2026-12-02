@@ -44,6 +44,7 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
         permissionMode: task.permissionMode,
         outcome: task.outcome,
         analysis: task.analysis,
+        execution: task.execution,
         images: imagesOf(task),
       },
     ]);
@@ -104,14 +105,14 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
       projects: projects.map((project, index) => ({ path: project.path, name: project.name, origin: origins[index] })).filter((entry) => entry.origin),
     };
   }
-  async function startHere({ prompt, title, origin, role, reason, permissionMode, images, outcome, analysis = null }) {
+  async function startHere({ prompt, title, origin, role, reason, permissionMode, images, outcome, analysis = null, execution = false }) {
     const checked = checkedImages(images);
     const projects = await projectList();
     const origins = await Promise.all(projects.map((project) => ports.originOf(project.path).catch(() => null)));
     const project = projects.find((_, index) => origins[index] === origin);
     if (!project) throw new Error("That Project isn't on this computer.");
     if (analysis) await resolveAnalysis(analysis, ports.models, project.path, true);
-    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis);
+    const taskId = addTask(String(prompt), permissionMode, checked, analysis ? "reply" : outcome, null, analysis, null, execution);
     void start(taskId, { projectPath: project.path, role, title, reason }).catch((error) =>
       store.updateTask(taskId, () => ({ state: "failed", error: String(error?.message ?? error).slice(0, 300) })),
     );
