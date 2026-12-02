@@ -87,13 +87,15 @@ test("quotes stay beside the typed text per Chat and go out as blockquotes befor
 
 test("a whole message set back (a failed send, a Project switch) turns its quotes into chips with their sources", () => {
   const store = createDraftStore("a");
-  store.setQuotes([{ id: "q", text: "kept", source: "Codex reply" }]);
-  store.setText("question");
+  store.addQuotes([{ id: "q", text: "kept", source: "Codex reply" }]);
+  assert.equal(store.text(), "[Quote #1] ");
+  store.setText(`${store.text()}question`);
   const sent = store.get();
+  assert.equal(sent, "> kept\n\nquestion");
   store.set("");
   assert.deepEqual([store.text(), store.quotes()], ["", []]);
   store.set([sent, "typed meanwhile"].join("\n\n"));
-  assert.equal(store.text(), "question\n\ntyped meanwhile");
+  assert.equal(store.text(), "[Quote #1] question\n\ntyped meanwhile");
   assert.deepEqual(
     store.quotes().map(({ text, source }) => ({ text, source })),
     [{ text: "kept", source: "Codex reply" }],

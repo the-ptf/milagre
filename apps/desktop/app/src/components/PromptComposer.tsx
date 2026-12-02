@@ -19,10 +19,9 @@ import { useSettings } from "../lib/settings";
 import { shortcutCommand } from "../lib/keybindings";
 import { ProviderLogo } from "./ProviderLogo";
 import { Attachments } from "./Attachments";
-import { QuotedField } from "./QuoteChips";
 import { useProjectFiles } from "./useProjectFiles";
 import { promptToken, fileMentionPath, insertImageMentions, insertPromptToken } from "../lib/file-mentions";
-import { mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
+import { dropUnmentionedQuotes, mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
 import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
@@ -58,7 +57,7 @@ interface PromptComposerProps {
   draft: string;
   onDraftChange: (draft: string) => void;
   quotes?: readonly ComposerQuote[];
-  onRemoveQuote?: (id: string) => void;
+  onQuotesChange?: (quotes: readonly ComposerQuote[]) => void;
   history?: string[];
   onSend: (delivery?: MessageDelivery, background?: boolean) => void;
   onStop?: () => void;
@@ -101,6 +100,19 @@ function promptContent(draft: string, quotes: readonly ComposerQuote[], imageDra
   return { typed: draft.trim().length > 0, attached: quotes.length > 0 || imageDraft.images.length > 0 || imageDraft.files.length > 0 };
 }
 
+function keepMentionedQuotes(previous: string, next: string, quotes: readonly ComposerQuote[], onQuotesChange?: (quotes: readonly ComposerQuote[]) => void) {
+  const kept = dropUnmentionedQuotes(previous, next, quotes);
+  if (kept.quotes !== quotes) onQuotesChange?.(kept.quotes);
+  return kept.value;
+}
+
+type PlaceholderState = Pick<PromptComposerProps, "offlineName" | "reconnectingName" | "placeholder"> & { running: boolean; queuesFollowUp: boolean };
+function promptPlaceholder({ offlineName, reconnectingName, running, queuesFollowUp, placeholder }: PlaceholderState) {
+  if (offlineName) return offlinePlaceholder(offlineName);
+  const typed = running ? (queuesFollowUp ? "Queue a message for the next turn…" : "Steer the agent…") : (placeholder ?? PROMPT_PLACEHOLDER);
+  return typed + (reconnectingName ? reconnectingPlaceholder(reconnectingName) : "");
+}
+
 const POPOVER_GAP = 12;
 const POPOVER_EDGE = 8;
 
@@ -126,7 +138,7 @@ export function PromptComposer({
   draft,
   onDraftChange,
   quotes = NO_QUOTES,
-  onRemoveQuote,
+  onQuotesChange,
   history = NO_HISTORY,
   onSend,
   onStop,
@@ -258,11 +270,12 @@ export function PromptComposer({
         skills: skillKey ? skillKey.split("\n") : [],
         files: (path) => known.has(path),
         images: imageCount,
+        quotes: quotes.length,
         chats: (id) => mentions.chats.some((chat) => chat.id === id && chat.available),
         computers: (name) => mentionComputers.some((computer) => computer.name.toLowerCase() === name.toLowerCase()),
       }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is a Set that grows in place; `knownVersion` counts its growth.
-    [draft, skillKey, known, knownVersion, imageCount, mentions.chats, mentionComputers],
+    [draft, skillKey, known, knownVersion, imageCount, quotes.length, mentions.chats, mentionComputers],
   );
   const typedFound = typing !== null && fileSearch.files.includes(typing) ? typing : null;
   useEffect(() => {
@@ -559,14 +572,6 @@ export function PromptComposer({
         return;
       }
     }
-    if (event.key === "Backspace" && onRemoveQuote && quotes.length && !event.metaKey && !event.altKey && !event.ctrlKey) {
-      const selection = inputRef.current?.getSelection();
-      if (selection?.start === 0 && selection.end === 0) {
-        event.preventDefault();
-        onRemoveQuote(quotes.at(-1)!.id);
-        return;
-      }
-    }
     if (recall(event)) return;
     const stay = shortcutCommand(event.nativeEvent) === "chat.sendStay";
     if (stay || (event.key === "Enter" && !event.shiftKey)) {
@@ -772,50 +777,38 @@ export function PromptComposer({
           ) : null}
 
           <div className="grid grid-cols-[28px_minmax(0,1fr)_minmax(0,max-content)_auto] items-end gap-x-1 gap-y-1.5">
-            <QuotedField
-              quotes={onRemoveQuote ? quotes : NO_QUOTES}
-              onRemove={(id) => {
-                onRemoveQuote?.(id);
-                inputRef.current?.focus();
-              }}
-            >
-              {(spacer) => (
-                <PromptEditor
-                  ref={inputRef}
-                  resetKey={imageDraft.scope}
-                  value={draft}
-                  parts={parts}
-                  skillDescriptions={skillDescriptions}
-                  onOpenImage={(index) => setPreviewId(imageDraft.images[index - 1]?.id ?? null)}
-                  onPaste={(event) => {
-                    const selection = inputRef.current?.getSelection() ?? {
-                      start: caret,
-                      end: caret,
-                    };
-                    const promise = imageDraft.onPaste(event);
-                    if (event.defaultPrevented) insertImages(promise, selection);
-                  }}
-                  provisional={provisional}
-                  onSelect={setCaret}
-                  onChange={(value, position) => {
-                    setCaret(position);
-                    onDraftChange(dropUnmentionedImages(draftLatest.current, value));
-                    setDismissed(false);
-                  }}
-                  onKeyDown={handleKeyDown}
-                  disabled={false}
-                  maxHeight={100}
-                  suggestion={visibleSuggestion}
-                  placeholder={
-                    offlineName
-                      ? offlinePlaceholder(offlineName)
-                      : (running ? (queuesFollowUp ? "Queue a message for the next turn…" : "Steer the agent…") : (placeholder ?? PROMPT_PLACEHOLDER)) +
-                        (reconnectingName ? reconnectingPlaceholder(reconnectingName) : "")
-                  }
-                  className={`min-h-[68px] px-2 py-2 text-[length:calc(var(--chat-size)+1px)] leading-5 ${spacer}`}
-                />
-              )}
-            </QuotedField>
+            <div className="relative col-span-full row-start-1 min-w-0">
+              <PromptEditor
+                ref={inputRef}
+                resetKey={imageDraft.scope}
+                value={draft}
+                parts={parts}
+                quotes={quotes}
+                skillDescriptions={skillDescriptions}
+                onOpenImage={(index) => setPreviewId(imageDraft.images[index - 1]?.id ?? null)}
+                onPaste={(event) => {
+                  const selection = inputRef.current?.getSelection() ?? {
+                    start: caret,
+                    end: caret,
+                  };
+                  const promise = imageDraft.onPaste(event);
+                  if (event.defaultPrevented) insertImages(promise, selection);
+                }}
+                provisional={provisional}
+                onSelect={setCaret}
+                onChange={(value, position) => {
+                  setCaret(position);
+                  onDraftChange(keepMentionedQuotes(draftLatest.current, dropUnmentionedImages(draftLatest.current, value), quotes, onQuotesChange));
+                  setDismissed(false);
+                }}
+                onKeyDown={handleKeyDown}
+                disabled={false}
+                maxHeight={100}
+                suggestion={visibleSuggestion}
+                placeholder={promptPlaceholder({ offlineName, reconnectingName, running, queuesFollowUp, placeholder })}
+                className="min-h-[68px] px-2 py-2 text-[length:calc(var(--chat-size)+1px)] leading-5"
+              />
+            </div>
             <Tooltip label="Attach files" asChild>
               <button
                 type="button"

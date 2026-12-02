@@ -4,7 +4,7 @@ import { PromptComposer } from "./PromptComposer";
 import { QuestionPromptComposer, type ComposerQuestionProps } from "./agents/ComposerQuestion";
 import { ProviderSetupBar } from "./composer/ProviderSetupBar";
 
-type DraftProps = Omit<ComponentProps<typeof PromptComposer>, "draft" | "onDraftChange" | "quotes" | "onRemoveQuote" | "header" | "sendReady"> & {
+type DraftProps = Omit<ComponentProps<typeof PromptComposer>, "draft" | "onDraftChange" | "quotes" | "onQuotesChange" | "header" | "sendReady"> & {
   store: DraftStore;
   question?: ComposerQuestionProps;
   /** Opens Settings › Accounts; without it (a read-only Chat) the prompt says nothing about the provider's sign-in. */
@@ -38,13 +38,5 @@ export function DraftPromptComposer({ store, question, onOpenAccounts, ...props 
 function StoredPromptComposer({ store, ...props }: Omit<DraftProps, "question" | "onOpenAccounts">) {
   const draft = useDraftText(store);
   const quotes = useDraftQuotes(store);
-  return (
-    <PromptComposer
-      {...props}
-      draft={draft}
-      onDraftChange={store.setText}
-      quotes={quotes}
-      onRemoveQuote={(id) => store.setQuotes(quotes.filter((quote) => quote.id !== id))}
-    />
-  );
+  return <PromptComposer {...props} draft={draft} onDraftChange={store.setText} quotes={quotes} onQuotesChange={store.setQuotes} />;
 }

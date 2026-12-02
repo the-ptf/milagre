@@ -232,7 +232,7 @@ export function ChatComposer({
   const { userMessages, promptHistory } = history;
 
   const addQuotes = useEvent((added: readonly ComposerQuote[]) => {
-    store.setQuotes([...store.quotes(), ...added]);
+    store.addQuotes(added);
     focusPrompt(true);
   });
   useQuoteInbox(runtimeChat, addQuotes);
