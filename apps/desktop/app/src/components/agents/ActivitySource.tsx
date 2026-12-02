@@ -10,7 +10,7 @@ import {
 } from "@hugeicons/core-free-icons";
 import type { StepKind, ChatStep } from "../../model";
 import { activitySources, stepSource, type ActivitySource as Source } from "@milagre/shared/tool-activity";
-import { LinearLogo } from "../ProviderLogo";
+import { LinearLogo, MilagreLogo } from "../ProviderLogo";
 import { Icon, type IconSize } from "../primitives/Icon";
 import Tooltip from "../primitives/Tooltip";
 
@@ -27,6 +27,7 @@ const ICONS = {
 };
 
 function ActivityIcon({ source, size = 14 }: { source: Source; size?: IconSize }) {
+  if (source.milagre) return <MilagreLogo size={size} />;
   return source.linear ? <LinearLogo size={size} /> : <Icon icon={ICONS[source.kind as StepKind] ?? Wrench01Icon} size={size} />;
 }
 

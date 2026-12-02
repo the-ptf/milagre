@@ -7,7 +7,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { killTree } = require("./process-tree.cjs");
-const { bundledAgents } = require("../bundled-skills.cjs");
+const { bundledAgents, CLAUDE_PLUGIN } = require("../bundled-skills.cjs");
 const {
   sessionInstructions,
   SUBAGENT_DESIGN_INSTRUCTIONS,
@@ -406,6 +406,7 @@ class ClaudeSession {
         promptSuggestions: this.promptSuggestions,
         pathToClaudeCodeExecutable: this.command,
         settingSources: ["user", "project", "local"],
+        plugins: [CLAUDE_PLUGIN],
         systemPrompt: {
           type: "preset",
           preset: "claude_code",
@@ -492,6 +493,8 @@ class ClaudeSession {
   // Claude Code waits on this promise until the user answers in Milagre, the turn stops, or the SDK
   askPermission(toolName, input, options = {}) {
     if (!this.turnActive || this.cancelRequested || this.closed) return Promise.resolve(claudeResult("cancelled", input));
+    if (toolName === "Skill" && typeof input?.skill === "string" && input.skill.startsWith("milagre:"))
+      return Promise.resolve({ behavior: "allow", updatedInput: input });
     if (this.escalation) return Promise.resolve({ behavior: "deny", message: ONLY_READS });
     const request = claudeRequest(toolName, input, options);
     // The hook refused it already; this covers a Claude Code that skipped the hook.

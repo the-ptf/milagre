@@ -42,3 +42,31 @@ test("the design skill lists exactly the bundled catalog fonts", () => {
   assert.ok(list, "the Fonts section has its list of families");
   assert.deepEqual(list.split(", "), DESIGN_CATALOG_FAMILIES);
 });
+
+test("the Claude plugin lists bundled skills an agent may load on its own, and none a user or PR action starts", () => {
+  const { bundledSkillNames } = require("./bundled-skills.cjs");
+  const { skills } = JSON.parse(fs.readFileSync(path.join(BUNDLED_SKILLS_DIRECTORY, ".claude-plugin", "plugin.json"), "utf8"));
+  const listed = skills.map((entry) => entry.replace(/^\.\//, ""));
+  for (const name of listed) assert.ok(bundledSkillNames().includes(name), `${name} is a bundled skill`);
+  for (const name of ["tldr", "milagre-fix-ci", "milagre-address-review", "milagre-resolve-conflicts", "milagre-update-branch"])
+    assert.ok(!listed.includes(name), `${name} stays out of the plugin`);
+  for (const name of ["artifacts", "design", "browser", "simulator", "genui", "desktop", "qa-fleet"])
+    assert.ok(listed.includes(name), `${name} is in the plugin`);
+});
+
+test("skill_read returns a skill and the files it links to, and nothing outside its folder", async () => {
+  const [tool] = require("./bundled-skills.cjs").skillReadToolDefinitions();
+  assert.match(await tool.run({ name: "artifacts" }), /^Skill artifacts\. .*\n\n---\nname: artifacts/s);
+  await assert.rejects(tool.run({ name: "nope" }), /no skill named nope/);
+  await assert.rejects(tool.run({ name: "design", file: "../artifacts/SKILL.md" }), /inside the skill's folder/);
+  await assert.rejects(tool.run({ name: "design", file: "missing.md" }), /has no file missing\.md/);
+});
+
+test("a file read or read command of a bundled SKILL.md counts as loading that skill; an edit does not", () => {
+  const { bundledSkillRead } = require("./bundled-skills.cjs");
+  const file = path.join(BUNDLED_SKILLS_DIRECTORY, "artifacts", "SKILL.md");
+  assert.equal(bundledSkillRead({ file }), "artifacts");
+  assert.equal(bundledSkillRead({ command: `cat "${file}" | tail -40` }), "artifacts");
+  assert.equal(bundledSkillRead({ command: `sed -i '' s/a/b/ "${file}"` }), null);
+  assert.equal(bundledSkillRead({ file: "/elsewhere/bundled-skills/artifacts/SKILL.md" }), null);
+});

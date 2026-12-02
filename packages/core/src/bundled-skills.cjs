@@ -1,5 +1,6 @@
 const fs = require("node:fs");
 const path = require("node:path");
+const { z } = require("zod");
 
 // Agents need real filesystem paths to read a skill's references outside Electron.
 const BUNDLED_SKILLS_DIRECTORY = path.join(__dirname, "bundled-skills").replace(/([\\/])app\.asar([\\/])/, "$1app.asar.unpacked$2");
@@ -34,4 +35,73 @@ function bundledAgents() {
   );
 }
 
-module.exports = { BUNDLED_SKILLS_DIRECTORY, bundledAgents, bundledWritingInstructions, personaAgent };
+/** How the system prompt and tool descriptions name one of these skills; SKILLS_INSTRUCTIONS says how to load one. */
+const skillRef = (name) => `Milagre's ${name} skill`;
+const SKILLS_INSTRUCTIONS =
+  "Milagre's skills: load one with your Skill tool as milagre:<name> when it lists them, otherwise with milagre skill_read. Never look for their files.";
+
+const CLAUDE_PLUGIN = { type: "local", path: BUNDLED_SKILLS_DIRECTORY, skipMcpDiscovery: true };
+
+function bundledSkillNames() {
+  return fs
+    .readdirSync(BUNDLED_SKILLS_DIRECTORY, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && fs.existsSync(path.join(BUNDLED_SKILLS_DIRECTORY, entry.name, "SKILL.md")))
+    .map((entry) => entry.name)
+    .sort();
+}
+
+function readBundledSkill({ name, file = "SKILL.md" }) {
+  if (!bundledSkillNames().includes(name)) throw new Error(`Milagre has no skill named ${name}. Its skills: ${bundledSkillNames().join(", ")}.`);
+  const folder = path.join(BUNDLED_SKILLS_DIRECTORY, name);
+  const target = path.resolve(folder, file);
+  const relative = path.relative(folder, target);
+  if (!relative || relative.startsWith("..") || path.isAbsolute(relative))
+    throw new Error("file must be a path inside the skill's folder, such as references/layers.md.");
+  if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) throw new Error(`The ${name} skill has no file ${relative}.`);
+  const text = fs.readFileSync(target, "utf8");
+  return file === "SKILL.md" ? `Skill ${name}. Its relative references resolve from ${folder}; read them with skill_read and file.\n\n${text}` : text;
+}
+
+const SKILL_FILE = new RegExp(`${BUNDLED_SKILLS_DIRECTORY.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}[\\\\/]([\\w-]+)[\\\\/]SKILL\\.md`);
+const READS = /^\s*(?:cat|head|tail|less|bat|sed -n)\b/;
+
+/** The bundled skill an agent loaded by reading its SKILL.md from a file read or a plain read command, like `cat`. */
+function bundledSkillRead({ file, command } = {}) {
+  if (typeof file === "string") return SKILL_FILE.exec(file)?.[1] ?? null;
+  return typeof command === "string" && READS.test(command) ? (SKILL_FILE.exec(command)?.[1] ?? null) : null;
+}
+
+function skillReadToolDefinitions() {
+  return [
+    {
+      name: "skill_read",
+      description:
+        "Read one of Milagre's own skills before you first use that part of Milagre in a Chat: artifacts, design, browser, simulator, genui, desktop, qa-fleet and the others the system prompt names. Returns its SKILL.md; pass file to read one of the references it links to. Where your Skill tool lists milagre:<name>, loading it there is the same.",
+      input: {
+        name: z.string().min(1).max(64).describe("The skill's name, such as artifacts or design."),
+        file: z
+          .string()
+          .min(1)
+          .max(200)
+          .optional()
+          .describe("A file the skill links to, relative to its folder, such as references/layers.md. Leave out for SKILL.md."),
+      },
+      readOnly: true,
+      run: async (args) => readBundledSkill(args),
+    },
+  ];
+}
+
+module.exports = {
+  BUNDLED_SKILLS_DIRECTORY,
+  CLAUDE_PLUGIN,
+  bundledAgents,
+  bundledSkillNames,
+  bundledSkillRead,
+  bundledWritingInstructions,
+  personaAgent,
+  readBundledSkill,
+  skillReadToolDefinitions,
+  skillRef,
+  SKILLS_INSTRUCTIONS,
+};

@@ -1,6 +1,7 @@
 const path = require("node:path");
 const { capText } = require("./permissions.cjs");
-const { capOutput, code, routineRef, thinkingEnd, thinkingStep } = require("./steps.cjs");
+const { capOutput, code, routineRef, skillStep, thinkingEnd, thinkingStep } = require("./steps.cjs");
+const { bundledSkillRead } = require("../bundled-skills.cjs");
 const { acpPlanTasks } = require("./tasks.cjs");
 const { toolMetadata } = require("@milagre/shared/tool-activity");
 
@@ -117,6 +118,7 @@ function acpStep(call, diffs = diffsOf(call)) {
       return step("shell", command ? `Ran ${code(command)}` : "Ran a command", capOutput(`$ ${command}\n`));
     }
     case "read":
+      if (file && bundledSkillRead({ file })) return skillStep(id, bundledSkillRead({ file }));
       return step("read", file ? `Read ${code(path.basename(file))}` : text(call.title) || "Read a file", undefined, file);
     case "edit":
     case "delete":
