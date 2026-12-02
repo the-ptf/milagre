@@ -2,8 +2,8 @@ import type { ComputerSettings } from "@milagre/shared/computer-settings";
 import { RadioGroup, RadioGroupItem } from "../primitives/RadioGroup";
 
 const CHOICES = [
-  { value: "pause", title: "Pause, then resume", detail: "Frozen until the processor calms down, then it carries on where it was." },
-  { value: "stop", title: "Stop for good", detail: "Closed. A preview site can be opened again from the list." },
+  { value: "pause", title: "Pause, then resume", detail: "Frozen until the processor calms down." },
+  { value: "stop", title: "Stop for good", detail: "Closed. Preview sites can be opened again." },
 ] as const;
 
 /** What the automatic pause does to the busy thing it picks. */

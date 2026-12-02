@@ -37,9 +37,7 @@ export function PopoverAutoPause({ settings, save }: { settings: ComputerSetting
         />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="text-13 text-ink">Handle busy things automatically</span>
-          <span className="text-12 text-ink-3">
-            When the processor stays above {settings.pauseCpu}%, one Terminal or preview site you are not looking at is dealt with.
-          </span>
+          <span className="text-12 text-ink-3">Starts at {settings.pauseCpu}%. Drag the marker on the bar.</span>
         </span>
       </div>
       {settings.autoPause && (
