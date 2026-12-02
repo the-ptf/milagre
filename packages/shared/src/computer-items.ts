@@ -16,7 +16,8 @@ const KIND_NAME = { agent: "Agent", browser: "Browser", terminal: "Terminal", se
 /** What an idle item is called in a list: "Agent of Rate-limit new trips", ":5173", with its reason beneath. */
 export function idleRow(item: ComputerItem): PopoverRow {
   const chat = item.chatTitle ?? "a Chat";
-  const wakes = item.kind === "agent" ? "wakes on your next message" : item.kind === "server" ? "Restart brings it back" : "";
+  const wakes =
+    item.kind === "agent" ? "wakes on your next message" : item.kind === "server" ? (item.restartable ? "Restart brings it back" : "frees its port") : "";
   const quiet = `idle ${idleFor(item.idleFor)}`;
   const where = item.orphan ? "Chat archived or deleted" : item.project;
   return {

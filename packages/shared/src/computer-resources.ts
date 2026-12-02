@@ -51,6 +51,8 @@ export type ComputerItem = {
   port?: number;
   /** A server's full command line, to start it again. */
   command?: string;
+  /** The command can be typed again as it is, so Restart is offered after a stop. */
+  restartable?: boolean;
   pid: number;
   pids: number[];
   bytes: number;

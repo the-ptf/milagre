@@ -1,5 +1,8 @@
 const IDLE_MS = 30 * 60_000;
 
+/** A command line whose words survive being typed again: no quotes, no characters a shell would act on. */
+const SAFE_COMMAND = /^[\w@%+=:,./-]+( [\w@%+=:,./-]+)*$/;
+
 function parseRows(text) {
   const rows = [];
   for (const line of text.split("\n")) {
@@ -107,6 +110,7 @@ function collectConsumers({
           title: `:${port.port}`,
           detail: port.command,
           command: byPid.get(port.pid).args,
+          restartable: SAFE_COMMAND.test(byPid.get(port.pid).args),
           port: port.port,
           stoppable: true,
         },

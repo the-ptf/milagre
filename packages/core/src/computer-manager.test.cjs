@@ -122,3 +122,21 @@ test("a view that expires without being replaced starts its Chats' idle clock at
   clock += 31 * 60_000;
   assert.equal(await idle(), true);
 });
+
+test("the saved idle time applies when a caller doesn't name one, even when it passes the key as undefined", async () => {
+  const manager = createComputerManager({
+    resources: { read: async () => ({}) },
+    roots: () => new Map([["p#1", { pid: 103 }]]),
+    exec: async () => PS,
+    platform: "darwin",
+    self: { pid: 102, execPath: APP },
+    now: () => 5 * 60_000,
+    startedAt: 0,
+    describe: () => ({ chatTitle: "x", project: "p" }),
+    idleMinutes: () => 2,
+  });
+  const idle = async (options) => (await manager.items(options)).find((item) => item.id === "agent:p#1").idle;
+  assert.equal(await idle({}), true, "5 minutes quiet, saved wait 2");
+  assert.equal(await idle({ idleMinutes: undefined }), true);
+  assert.equal(await idle({ idleMinutes: 10 }), false, "a caller's own wait wins");
+});

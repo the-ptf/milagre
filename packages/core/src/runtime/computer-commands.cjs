@@ -34,6 +34,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     browsers: host.browsers,
     terminals: host.terminals,
     busy: () => chats.busyChats(),
+    idleMinutes: () => settings.read().idleMinutes,
     describe: (chatId) => {
       const session = host.states.states.get(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)];
       return session && !session.archived ? { chatTitle: chatTitle(session), project: path.basename(projectOfKey(chatId)) } : null;
@@ -44,12 +45,10 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   commands.handle("computer:settings:read", () => settings.read());
   commands.handle("computer:settings:save", (_event, patch) => settings.save(patch));
   commands.handle("computer:resources:read", (context, options) =>
-    options?.items
-      ? manager.read({ idleMinutes: settings.read().idleMinutes, ...options, client: context?.clientId ?? "local" })
-      : computerResources.read(options),
+    options?.items ? manager.read({ ...options, client: context?.clientId ?? "local" }) : computerResources.read(options),
   );
   const actions = createComputerActions({
-    items: (options) => manager.items({ idleMinutes: settings.read().idleMinutes, ...options }),
+    items: (options) => manager.items(options),
     isBusy: (chatId) => chats.isBusy(chatId),
     closeAgent: (chatId) => host.agents.closeChat(chatId),
     memoryPercent: percent,
@@ -58,7 +57,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     startServer: async ({ chatId, cwd, command }) => {
       const { id } = await host.terminals.open({ chatId });
       const quoted = cwd ? `cd '${cwd.replaceAll("'", "'\\''")}' && ` : "";
-      await host.terminals.input({ chatId, id, data: `${quoted}${command}\r` });
+      await host.terminals.input({ chatId, terminalId: id, data: `${quoted}${command}\r` });
     },
   });
   commands.handle("computer:free", (context, request) => actions.free({ ...request, client: context?.clientId ?? "local" }));

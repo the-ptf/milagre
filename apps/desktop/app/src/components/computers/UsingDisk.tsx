@@ -104,10 +104,9 @@ export function UsingDisk({
 
   return (
     <Group
-      title="Using disk"
+      title={`Checked ${check?.checkedAt ? ago(check.checkedAt, now) : "never"}`}
       action={
         <span className="flex items-center gap-2 text-12 tabular-nums text-ink-3">
-          Checked {check?.checkedAt ? ago(check.checkedAt, now) : "never"}
           <button
             type="button"
             data-check-again

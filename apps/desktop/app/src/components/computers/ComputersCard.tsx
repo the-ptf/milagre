@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckmarkCircle02Icon, Globe02Icon, ServerStack01Icon, SourceCodeSquareIcon, Tick02Icon, UnavailableIcon, BotIcon } from "@hugeicons/core-free-icons";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
+import { ipcErrorMessage } from "@milagre/shared/result";
 import { formatMemory, type ComputerResources } from "@milagre/shared/computer-resources";
 import { idleList, idleRow, sizeOf, usageLine, type PopoverRow } from "@milagre/shared/computer-items";
 import { memoryPercent, type ComputerSettings } from "@milagre/shared/computer-settings";
@@ -98,6 +99,7 @@ export function ComputersCard({
 }) {
   const bridge = window.milagre as MilagreBridge;
   const [restarted, setRestarted] = useState<Set<string>>(new Set());
+  const [restartError, setRestartError] = useState<string | null>(null);
   const { computers } = useComputers();
   const [phase, setPhase] = useState<Phase>("pick");
   const [picks, setPicks] = useState<Set<string> | null>(null);
@@ -175,7 +177,7 @@ export function ComputersCard({
                   onClick={() =>
                     void bridge.restartComputerItem({ id: run.row.id }).then(
                       () => setRestarted((current) => new Set(current).add(run.row.id)),
-                      () => {},
+                      (error) => setRestartError(ipcErrorMessage(error)),
                     )
                   }
                 >
@@ -241,6 +243,11 @@ export function ComputersCard({
         </>
       )}
       {phase === "work" && <p className="text-11 text-ink-3">Each process gets 5 s to quit on its own before it is forced.</p>}
+      {restartError && (
+        <p role="alert" className="text-11 text-red-ink">
+          {restartError}
+        </p>
+      )}
       {phase === "done" && (
         <>
           <p className="text-11 text-ink-3">Agents come back on your next message in their Chat.</p>

@@ -50,6 +50,7 @@ const pageSources = [
     "computers/UsingMemory",
     "computers/ComputerAutomatic",
     "computers/UsingDisk",
+    "computers/ComputerPage",
     "computers/AllComputers",
   ].map((name) => `${COMPONENTS}${name}.tsx`),
   ...[

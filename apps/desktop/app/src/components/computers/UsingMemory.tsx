@@ -168,7 +168,7 @@ export function UsingMemory({
       (error) => setNotice(ipcErrorMessage(error)),
     );
   return (
-    <Group title="Using memory">
+    <Group>
       <div className={`${COLUMNS} h-8 text-11 font-medium text-ink-3`}>
         <span>Grouped by Chat</span>
         <span className="text-right">CPU</span>

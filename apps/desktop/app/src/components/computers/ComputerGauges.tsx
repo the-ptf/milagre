@@ -64,7 +64,7 @@ export function ComputerGauges({ resources, settings, canGo }: { resources: Comp
   const used = memory ? memory.total - memory.available : 0;
   const milagre = memory?.milagre ?? 0;
   return (
-    <div className="mt-6 grid grid-cols-1 gap-3 @min-[560px]:grid-cols-2">
+    <div className="mt-6 grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
       <Gauge
         icon={RamMemoryIcon}
         label="Memory"

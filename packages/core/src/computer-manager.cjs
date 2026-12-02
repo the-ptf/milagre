@@ -20,6 +20,7 @@ function createComputerManager({
   terminals = { shells: () => new Map() },
   busy = () => new Set(),
   describe = () => null,
+  idleMinutes: savedIdleMinutes = () => IDLE_MS / 60_000,
   activity = new Map(),
   now = Date.now,
   exec = run,
@@ -63,7 +64,7 @@ function createComputerManager({
     return at - first.at >= GROW_MIN_AGE_MS && item.bytes - first.bytes >= GROW_BYTES ? { bytes: item.bytes - first.bytes, ms: at - first.at } : null;
   }
 
-  async function scan({ focused, idleMinutes, client = "local" } = {}) {
+  async function scan({ focused, idleMinutes = savedIdleMinutes(), client = "local" } = {}) {
     if (Array.isArray(focused)) setFocus(client, focused);
     const rows = await table();
     const at = now();

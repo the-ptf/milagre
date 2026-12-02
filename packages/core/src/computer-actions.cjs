@@ -2,8 +2,6 @@ const { idleItems } = require("./computer-consumers.cjs");
 
 const GRACE_MS = 5000;
 const POLL_MS = 100;
-/** A command line whose words survive being typed again: no quotes, no characters a shell would act on. */
-const SAFE_COMMAND = /^[\w@%+=:,./-]+( [\w@%+=:,./-]+)*$/;
 const PAUSABLE = new Set(["terminal", "server"]);
 
 const alive = (kill, pid) => {
@@ -88,7 +86,7 @@ function createComputerActions({
         const cwd = item.kind === "server" ? await cwdOf(item.pid).catch(() => null) : null;
         try {
           const state = await terminate(item);
-          if (item.kind === "server" && SAFE_COMMAND.test(item.command ?? "")) stopped.set(item.id, { chatId: item.chatId, command: item.command, cwd });
+          if (item.kind === "server" && item.restartable) stopped.set(item.id, { chatId: item.chatId, command: item.command, cwd });
           results.push({ ...summary, state, ...(stopped.has(item.id) ? { restartable: true } : {}) });
         } catch (error) {
           results.push({ ...summary, state: "failed", error: error.message });

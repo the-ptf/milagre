@@ -85,3 +85,16 @@ test("a server whose process group is the agent's own is not taken with the grou
   assert.deepEqual(items["server:a:104"].pids, [104]);
   assert.deepEqual(items["agent:a"].pids.sort(), [103, 105]);
 });
+
+test("a server is restartable only when its command line has no quotes or shell characters", () => {
+  const server = (args) =>
+    collectConsumers({
+      rows: parseRows(["  100 1 100 1 0.0 S milagre", "  103 100 103 1 0.0 S claude", `  104 103 104 1 0.0 S ${args}`].join("\n")),
+      roots: new Map([["a", { pid: 103 }]]),
+      ports: { a: [{ port: 1, pid: 104, command: "node" }] },
+      now: 0,
+    }).find((item) => item.kind === "server");
+  assert.equal(server("node /work/web/server.js --port 3000").restartable, true);
+  assert.equal(server(`node -e require('http').createServer()`).restartable, false);
+  assert.equal(server("node server.js; rm -rf ~").restartable, false);
+});

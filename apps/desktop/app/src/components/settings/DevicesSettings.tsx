@@ -101,8 +101,8 @@ export function AllComputersPage({
             onChange={(startWhereRoom) => void save({ startWhereRoom })}
           />
         </Row>
+        <OtherComputersSetting onAddComputer={onAddComputer} />
       </Group>
-      <OtherComputersSetting onAddComputer={onAddComputer} />
       <DeviceResources />
     </div>
   );
@@ -167,7 +167,7 @@ export function DeviceResources() {
 export function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () => void }) {
   const { otherComputers } = useSettings();
   return (
-    <Group>
+    <>
       <Row label="Drive other computers" description="Drive the chats of other computers running Milagre from this window. Their Projects join the sidebar.">
         <SettingCheckbox label="Drive other computers" checked={otherComputers} onChange={(next) => updateSettings({ otherComputers: next })} />
       </Row>
@@ -182,7 +182,7 @@ export function OtherComputersSetting({ onAddComputer }: { onAddComputer?: () =>
         </Row>
       )}
       <RemoteDelegationSetting />
-    </Group>
+    </>
   );
 }
 
