@@ -74,6 +74,7 @@ import { useInternalBrowser } from "../browser-setting";
 import { openBrowserLink } from "../browser-link";
 import { useChatPorts } from "../ports";
 import { TerminalDock, terminalPlaces } from "../terminal";
+import { openModelSheet } from "../model-sheet-route";
 import { KeyboardChatScrollView, KeyboardStickyView, useKeyboardState, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { ChatReply, ChatRow, type ReplyChat } from "../chat-reply";
 import { onSendDesignMessageNow, sendWaitingDesign, type DesignMessage } from "../design-outbox";
@@ -1945,17 +1946,7 @@ function ChatPane({
         compactButton,
         model,
         preferences,
-        onModel: () =>
-          router.push({
-            pathname: "/model-sheet",
-            params: {
-              chatId,
-              model: model.id,
-              provider: actualProvider,
-              ...(chat?.provider ? { on: chat.provider } : {}),
-              ...(run ? { busy: "1" } : {}),
-            },
-          }),
+        onModel: () => openModelSheet({ chatId, model: model.id, provider: actualProvider, on: chat?.provider, busy: Boolean(run) }),
         quietContext,
         compactionFeedback,
         contextUsage,
