@@ -38,7 +38,58 @@ function alive(pid) {
   }
 }
 
-function staleOwner(lockPath) {
+function run(command, args, execFileSyncImpl) {
+  try {
+    return execFileSyncImpl(command, args, { encoding: "utf8", timeout: 5000, windowsHide: true, stdio: ["ignore", "pipe", "ignore"] });
+  } catch {
+    return "";
+  }
+}
+
+function readMachineId({ platform = process.platform, execFileSyncImpl = execFileSync, readFileSyncImpl = fs.readFileSync } = {}) {
+  if (platform === "darwin") return run("ioreg", ["-rd1", "-c", "IOPlatformExpertDevice"], execFileSyncImpl).match(/"IOPlatformUUID" = "([^"]+)"/)?.[1] ?? null;
+  if (platform === "win32")
+    return (
+      run("reg", ["query", "HKLM\\SOFTWARE\\Microsoft\\Cryptography", "/v", "MachineGuid"], execFileSyncImpl).match(/MachineGuid\s+REG_SZ\s+(\S+)/)?.[1] ?? null
+    );
+  for (const file of ["/etc/machine-id", "/var/lib/dbus/machine-id"]) {
+    try {
+      const id = String(readFileSyncImpl(file, "utf8")).trim();
+      if (id) return id;
+    } catch {}
+  }
+  return null;
+}
+
+const MAC = /^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$/;
+const PLACEHOLDER_MACS = new Set(["00:00:00:00:00:00", "02:00:00:00:00:00"]);
+function normalName(name) {
+  const trimmed = String(name).trim().toLowerCase();
+  return MAC.test(trimmed) ? trimmed.replaceAll("-", ":") : trimmed.replace(/\.$/, "").replace(/\.local$/, "");
+}
+
+/** This computer's hardware id and every name an older owner record may carry for it: hostnames, which change with the network, and interface addresses. */
+function readMachine({ platform = process.platform, execFileSyncImpl = execFileSync, networkInterfaces = os.networkInterfaces, hostname = os.hostname } = {}) {
+  const names = new Set([normalName(hostname())]);
+  if (platform === "darwin")
+    for (const key of ["LocalHostName", "ComputerName", "HostName"]) {
+      const name = run("scutil", ["--get", key], execFileSyncImpl).trim();
+      if (name) names.add(normalName(name));
+    }
+  for (const address of Object.values(networkInterfaces()).flat()) if (address?.mac && !PLACEHOLDER_MACS.has(address.mac)) names.add(normalName(address.mac));
+  return { id: readMachineId({ platform, execFileSyncImpl }), names };
+}
+
+let machine;
+const thisMachine = () => (machine ??= readMachine());
+
+function sameMachine(owner, current = thisMachine()) {
+  if (owner.host === undefined && owner.machine === undefined) return true;
+  if (owner.machine && current.id) return owner.machine === current.id;
+  return owner.host !== undefined && current.names.has(normalName(owner.host));
+}
+
+function staleOwner(lockPath, { machine: current } = {}) {
   let owner;
   try {
     owner = JSON.parse(fs.readFileSync(path.join(lockPath, "owner.json"), "utf8"));
@@ -46,7 +97,7 @@ function staleOwner(lockPath) {
     return null;
   }
   if (!owner || !Number.isSafeInteger(owner.pid) || owner.pid <= 0) return null;
-  if (owner.host !== undefined && owner.host !== os.hostname()) return null;
+  if (!sameMachine(owner, current)) return null;
   const startedAt = Date.parse(owner.processStartedAt ?? owner.startedAt);
   if (Number.isNaN(startedAt)) return null;
   if (alive(owner.pid)) {
@@ -105,6 +156,7 @@ function acquireOwnership(lockPath) {
     startedAt: new Date().toISOString(),
     processStartedAt: new Date(performance.timeOrigin).toISOString(),
     host: os.hostname(),
+    ...(thisMachine().id ? { machine: thisMachine().id } : {}),
   };
   const file = path.join(lockPath, "owner.json");
   try {
@@ -134,4 +186,4 @@ function acquireOwnership(lockPath) {
   };
 }
 
-module.exports = { acquireOwnership, staleOwner, processStartTime };
+module.exports = { acquireOwnership, staleOwner, processStartTime, readMachine };
