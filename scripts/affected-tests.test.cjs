@@ -91,6 +91,26 @@ test("paths a test names rather than imports count: fixtures, folders it scans, 
   assert.deepEqual(select(tree, ["apps/site/src/index.astro"]), ["scripts/test-site.cjs"]);
 });
 
+test("ESM tests that find their own folder through import.meta.url scan it like import.meta.dirname", () => {
+  const tree = {
+    "apps/desktop/app/src/lib/bridge.test.ts": `const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");\nfor (const file of sources(SRC)) check(file);`,
+    "apps/desktop/app/src/components/Row.tsx": `export default 1;`,
+    "packages/shared/src/owners.test.ts": `const shared = fileURLToPath(new URL("..", import.meta.url));\nscan(shared);`,
+    "packages/shared/package.json": "{}",
+    "apps/mobile/src/tokens.test.ts": `const here = dirname(fileURLToPath(import.meta.url));\nfor (const file of sources(here)) check(file);`,
+    "apps/mobile/src/theme.ts": `export default 1;`,
+    "apps/design-share/src/viewer.test.mjs": `build({ resolveDir: fileURLToPath(new URL(".", import.meta.url)) });`,
+    "apps/design-share/src/viewer.mjs": `export default 1;`,
+    "apps/mobile/src/read.test.ts": `const source = readFileSync(new URL("./read.ts", import.meta.url), "utf8");`,
+    "apps/mobile/src/read.ts": `export default 1;`,
+  };
+  assert.deepEqual(select(tree, ["apps/desktop/app/src/components/Row.tsx"]), ["apps/desktop/app/src/lib/bridge.test.ts"], 'a lone ".." is the parent folder');
+  assert.deepEqual(select(tree, ["packages/shared/src/x.ts"]), ["packages/shared/src/owners.test.ts"]);
+  assert.deepEqual(select(tree, ["apps/mobile/src/theme.ts"]), ["apps/mobile/src/tokens.test.ts"]);
+  assert.deepEqual(select(tree, ["apps/design-share/src/viewer.mjs"]), ["apps/design-share/src/viewer.test.mjs"]);
+  assert.deepEqual(select(tree, ["apps/mobile/src/read.ts"]), ["apps/mobile/src/read.test.ts", "apps/mobile/src/tokens.test.ts"]);
+});
+
 test("tests naming other tests, a bare file name and a temporary folder do not depend on them", () => {
   const tree = {
     "README.md": "# Milagre",
@@ -244,6 +264,10 @@ test("on this repository: mobile, core, renderer and runner changes reach the te
   const renderer = reach(["apps/desktop/app/src/components/SidebarNav.tsx"]).tests;
   assert.ok(renderer.has("scripts/test-chat-pins.cjs"), "its fixture imports /src/components/SidebarNav");
   assert.ok(renderer.has("scripts/test-desktop.cjs"), "a check that loads the built renderer depends on all of it");
+
+  const scanned = reach(["apps/desktop/app/src/components/Sidebar.tsx", "apps/mobile/src/theme.ts"]).tests;
+  for (const test of ["apps/desktop/app/src/lib/routed-bridge.test.ts", "apps/mobile/src/design-tokens.test.ts"])
+    assert.ok(scanned.has(test), `${test} scans the folder`);
 
   assert.match(reach(["scripts/test-runner.cjs"]).full, /the test runner/);
   for (const file of NATIVE_TESTS) assert.ok(unit.includes(file), `${file} exists`);
