@@ -1,7 +1,7 @@
 import { radius, space } from "./design-tokens";
 import { ChatSwipeRow } from "./chat-swipe-row";
 import { type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { GitBranchIcon, Link04Icon, MoreHorizontalIcon, PinIcon } from "@hugeicons/core-free-icons";
 import { chatMarkTone } from "@milagre/shared/chats";
 import type { PullRequest } from "@milagre/shared/model";
@@ -182,10 +182,12 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
     selectedFill,
     clientOf,
     enter,
+    act,
     foldSubchats,
     offline,
     selected,
     linked,
+    menu,
     archiving,
     diff,
     lastAt,
@@ -276,6 +278,10 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
   );
   const computerTag = grouped && item.shared ? <ComputerTag name={item.hostName} offline={offline} /> : null;
   const secondLine = !!computerTag || !!branchLine || !!diff || lastAt !== undefined || !!item.chat.pinned || !!linkedIcon || !!markWord;
+  const rowSections = item.pending || archiving ? [] : menu;
+  const selectRowAction = (action: string) => {
+    if (!item.pending && !archiving) void act(item, action);
+  };
   return {
     facts,
     linkedIcon,
@@ -287,6 +293,8 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
     rowProjectIcon,
     computerTag,
     secondLine,
+    rowSections,
+    selectRowAction,
   };
 }
 
@@ -309,28 +317,9 @@ export function NavigationChatRow(props: RowProps<"chat">) {
   return groupedChatRow(parts);
 }
 
-function homeChatRow(p: ChatRowParts) {
-  const {
-    item,
-    copy,
-    s,
-    colors,
-    offline,
-    now,
-    selectedFill,
-    background,
-    enter,
-    act,
-    title,
-    selected,
-    markLabel,
-    markWord,
-    markColor,
-    doneable,
-    menu,
-    archiving,
-  } = p;
-  const detail = chatsRowDetail(item.hostName + (offline ? ", offline" : ""), item.chat.summary?.lastAt, now);
+/** The swipe row, hover fill, selection and archiving overlay every chat row shares; `nested` rows indent under their parent. */
+function chatRowFrame(p: ChatRowParts, base: StyleProp<ViewStyle>[], content: ReactNode, nested = true) {
+  const { item, copy, colors, offline, selectedFill, background, act, selected, doneable, archiving, title, subchatGuide, subchatIndent } = p;
   return (
     <ChatSwipeRow
       unread={!!item.chat.unread}
@@ -339,78 +328,110 @@ function homeChatRow(p: ChatRowParts) {
       background={background}
       onAction={(action) => act(item, action)}
     >
-      <View pointerEvents={archiving ? "none" : "auto"} style={{ opacity: offline ? DISABLED_OPACITY.row : 1 }}>
+      <View
+        pointerEvents={archiving ? "none" : "auto"}
+        style={{
+          opacity: offline ? DISABLED_OPACITY.row : 1,
+          ...(nested ? subchatIndent : null),
+        }}
+      >
+        {nested && subchatGuide}
         <HoverView
           style={[
-            s.chat,
-            s.grouped,
+            ...base,
             {
               backgroundColor: selected && !archiving ? selectedFill : "transparent",
             },
           ]}
           hoverStyle={!selected && !archiving ? { backgroundColor: colors.hover } : undefined}
         >
-          <View
-            style={{ flex: 1, opacity: archiving ? DISABLED_OPACITY.row : 1 }}
-            accessibilityElementsHidden={archiving}
-            importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
-          >
-            <PullDown
-              label={`${title}${item.chat.pinned ? ", pinned" : ""}, ${NO_PROJECT_LABEL}, ${detail}${markLabel ? `, ${markLabel}` : ""}`}
-              title={title}
-              sections={item.pending || archiving ? [] : menu}
-              onSelect={(action) => {
-                if (!item.pending && !archiving) void act(item, action);
-              }}
-              onPress={() => {
-                if (!archiving) void enter(item.hostId, item.path, item.chat.id, item.pending);
-              }}
-              style={{ flex: 1 }}
-            >
-              <View style={s.chatBody}>
-                <ChatMarkIcon mark={item.mark} background={item.background} />
-                <View style={{ flex: 1, gap: space.xs }}>
-                  <Text
-                    numberOfLines={2}
-                    style={[
-                      s.chatTitle,
-                      {
-                        color: item.chat.unread || selected ? colors.ink : colors.ink2,
-                        fontWeight: item.chat.unread ? "600" : "500",
-                      },
-                    ]}
-                  >
-                    {title}
-                  </Text>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      gap: space.xs,
-                      alignItems: "center",
-                    }}
-                  >
-                    {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}
-                    <Text numberOfLines={1} style={[s.detail, { flexShrink: 1, fontVariant: ["tabular-nums"] }]}>
-                      {detail}
-                    </Text>
-                    {!!markWord && <Text style={[s.detail, { color: markColor }]}>{markWord}</Text>}
-                    <WaitingLabel computerId={item.hostId} owner={item.path} sessionId={item.chat.id} style={s.detail} />
-                  </View>
-                </View>
-              </View>
-            </PullDown>
-          </View>
-          {!item.pending && !archiving && (
-            <PullDown label={`Actions for ${title}`} title={title} sections={menu} onSelect={(action) => void act(item, action)}>
-              <View style={s.rowMore}>
-                <Icon icon={MoreHorizontalIcon} tone="ink3" size={18} />
-              </View>
-            </PullDown>
-          )}
+          {content}
           {archiving && <ArchivingOverlay title={title} />}
         </HoverView>
       </View>
     </ChatSwipeRow>
+  );
+}
+
+function chatRowTitle(p: ChatRowParts, lines: number) {
+  const { item, s, colors, selected, title } = p;
+  return (
+    <Text
+      numberOfLines={lines}
+      style={[
+        s.chatTitle,
+        {
+          color: item.chat.unread || selected ? colors.ink : colors.ink2,
+          fontWeight: item.chat.unread ? "600" : "500",
+        },
+      ]}
+    >
+      {title}
+    </Text>
+  );
+}
+
+function chatRowMore(p: ChatRowParts) {
+  const { item, s, act, title, menu, archiving } = p;
+  return (
+    !item.pending &&
+    !archiving && (
+      <PullDown label={`Actions for ${title}`} title={title} sections={menu} onSelect={(action) => void act(item, action)}>
+        <View style={s.rowMore}>
+          <Icon icon={MoreHorizontalIcon} tone="ink3" size={18} />
+        </View>
+      </PullDown>
+    )
+  );
+}
+
+function homeChatRow(p: ChatRowParts) {
+  const { item, s, offline, now, enter, title, markLabel, markWord, markColor, archiving, rowSections, selectRowAction } = p;
+  const detail = chatsRowDetail(item.hostName + (offline ? ", offline" : ""), item.chat.summary?.lastAt, now);
+  return chatRowFrame(
+    p,
+    [s.chat, s.grouped],
+    <>
+      <View
+        style={{ flex: 1, opacity: archiving ? DISABLED_OPACITY.row : 1 }}
+        accessibilityElementsHidden={archiving}
+        importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
+      >
+        <PullDown
+          label={`${title}${item.chat.pinned ? ", pinned" : ""}, ${NO_PROJECT_LABEL}, ${detail}${markLabel ? `, ${markLabel}` : ""}`}
+          title={title}
+          sections={rowSections}
+          onSelect={selectRowAction}
+          onPress={() => {
+            if (!archiving) void enter(item.hostId, item.path, item.chat.id, item.pending);
+          }}
+          style={{ flex: 1 }}
+        >
+          <View style={s.chatBody}>
+            <ChatMarkIcon mark={item.mark} background={item.background} />
+            <View style={{ flex: 1, gap: space.xs }}>
+              {chatRowTitle(p, 2)}
+              <View
+                style={{
+                  flexDirection: "row",
+                  gap: space.xs,
+                  alignItems: "center",
+                }}
+              >
+                {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}
+                <Text numberOfLines={1} style={[s.detail, { flexShrink: 1, fontVariant: ["tabular-nums"] }]}>
+                  {detail}
+                </Text>
+                {!!markWord && <Text style={[s.detail, { color: markColor }]}>{markWord}</Text>}
+                <WaitingLabel computerId={item.hostId} owner={item.path} sessionId={item.chat.id} style={s.detail} />
+              </View>
+            </View>
+          </View>
+        </PullDown>
+      </View>
+      {chatRowMore(p)}
+    </>,
+    false,
   );
 }
 
@@ -422,11 +443,7 @@ function inboxChatRow(p: ChatRowParts) {
     colors,
     offline,
     now,
-    selectedFill,
-    background,
-    act,
     title,
-    selected,
     pullRequests,
     linearIssue,
     hasChips,
@@ -438,13 +455,11 @@ function inboxChatRow(p: ChatRowParts) {
     markWord,
     markColor,
     openPullRequest,
-    doneable,
     openRow,
-    subchatGuide,
-    subchatIndent,
-    menu,
     archiving,
     rowProjectIcon,
+    rowSections,
+    selectRowAction,
   } = p;
   const running = item.mark === "running" || item.mark === "background";
   const word = item.mark === "unread" ? "" : markLabel;
@@ -520,108 +535,74 @@ function inboxChatRow(p: ChatRowParts) {
         ]
       : []),
   ];
-  return (
-    <ChatSwipeRow
-      unread={!!item.chat.unread}
-      disabled={offline || !!item.pending || archiving || !!item.chat.archived || !copy}
-      doneable={doneable}
-      background={background}
-      onAction={(action) => act(item, action)}
-    >
+  return chatRowFrame(
+    p,
+    [s.inbox],
+    <>
+      <PullDown label={inboxLabel} title={title} sections={rowSections} onSelect={selectRowAction} onPress={openRow} style={StyleSheet.absoluteFill} fill>
+        <View style={{ flex: 1 }} />
+      </PullDown>
       <View
-        pointerEvents={archiving ? "none" : "auto"}
-        style={{
-          opacity: offline ? DISABLED_OPACITY.row : 1,
-          ...subchatIndent,
-        }}
+        pointerEvents="box-none"
+        style={[s.inboxContent, { opacity: archiving ? DISABLED_OPACITY.row : 1 }]}
+        accessibilityElementsHidden={archiving}
+        importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
       >
-        {subchatGuide}
-        <HoverView
-          style={[
-            s.inbox,
-            {
-              backgroundColor: selected && !archiving ? selectedFill : "transparent",
-            },
-          ]}
-          hoverStyle={!selected && !archiving ? { backgroundColor: colors.hover } : undefined}
-        >
-          <PullDown
-            label={inboxLabel}
-            title={title}
-            sections={item.pending || archiving ? [] : menu}
-            onSelect={(action) => {
-              if (!item.pending && !archiving) void act(item, action);
-            }}
-            onPress={openRow}
-            style={StyleSheet.absoluteFill}
-            fill
-          >
-            <View style={{ flex: 1 }} />
-          </PullDown>
-          <View
-            pointerEvents="box-none"
-            style={[s.inboxContent, { opacity: archiving ? DISABLED_OPACITY.row : 1 }]}
-            accessibilityElementsHidden={archiving}
-            importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
-          >
-            {rowProjectIcon}
-            <View pointerEvents="box-none" style={{ flex: 1, gap: space.xs }}>
-              <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.inboxLine}>
-                {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}
-                {linkedIcon}
-                <Text
-                  numberOfLines={1}
-                  style={[
-                    s.inboxTitle,
-                    {
-                      color: colors.ink,
-                      fontWeight: item.chat.unread ? "600" : "500",
-                    },
-                  ]}
-                >
-                  {title}
-                </Text>
-                {running ? (
-                  <SpinnerRing size={12} tone="accent" />
-                ) : (
-                  <>
-                    {lastAt !== undefined && (
-                      <Text
-                        style={[
-                          s.inboxTime,
-                          item.chat.unread && {
-                            color: colors.ink,
-                            fontWeight: "500",
-                          },
-                        ]}
-                      >
-                        {activityAgo(lastAt, now)}
-                      </Text>
-                    )}
-                    {item.chat.unread && <View style={[s.unread, { backgroundColor: unreadColor }]} />}
-                  </>
-                )}
-              </View>
-              <View pointerEvents="box-none" style={s.inboxLine}>
-                {parts.map((part, at) => (
-                  <View
-                    key={part.key}
-                    pointerEvents={part.links ? "box-none" : "none"}
-                    accessibilityElementsHidden={!part.links}
-                    importantForAccessibility={part.links ? "auto" : "no-hide-descendants"}
-                    style={[s.inboxPart, !part.links && { flexShrink: 1 }]}
+        {rowProjectIcon}
+        <View pointerEvents="box-none" style={{ flex: 1, gap: space.xs }}>
+          <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={s.inboxLine}>
+            {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}
+            {linkedIcon}
+            <Text
+              numberOfLines={1}
+              style={[
+                s.inboxTitle,
+                {
+                  color: colors.ink,
+                  fontWeight: item.chat.unread ? "600" : "500",
+                },
+              ]}
+            >
+              {title}
+            </Text>
+            {running ? (
+              <SpinnerRing size={12} tone="accent" />
+            ) : (
+              <>
+                {lastAt !== undefined && (
+                  <Text
+                    style={[
+                      s.inboxTime,
+                      item.chat.unread && {
+                        color: colors.ink,
+                        fontWeight: "500",
+                      },
+                    ]}
                   >
-                    {at > 0 && <View pointerEvents="none">{separator}</View>}
-                    {part.node}
-                  </View>
-                ))}
-              </View>
-            </View>
+                    {activityAgo(lastAt, now)}
+                  </Text>
+                )}
+                {item.chat.unread && <View style={[s.unread, { backgroundColor: unreadColor }]} />}
+              </>
+            )}
           </View>
-          {archiving && <ArchivingOverlay title={title} />}
-        </HoverView>
+          <View pointerEvents="box-none" style={s.inboxLine}>
+            {parts.map((part, at) => (
+              <View
+                key={part.key}
+                pointerEvents={part.links ? "box-none" : "none"}
+                accessibilityElementsHidden={!part.links}
+                importantForAccessibility={part.links ? "auto" : "no-hide-descendants"}
+                style={[s.inboxPart, !part.links && { flexShrink: 1 }]}
+              >
+                {at > 0 && <View pointerEvents="none">{separator}</View>}
+                {part.node}
+              </View>
+            ))}
+          </View>
+        </View>
       </View>
-    </ChatSwipeRow>
+    </>,
   );
 }
 
@@ -630,13 +611,6 @@ function groupedChatRow(p: ChatRowParts) {
     item,
     copy,
     s,
-    colors,
-    offline,
-    selectedFill,
-    background,
-    act,
-    title,
-    selected,
     pullRequests,
     linearIssue,
     hasChips,
@@ -646,136 +620,84 @@ function groupedChatRow(p: ChatRowParts) {
     markWord,
     markColor,
     openPullRequest,
-    doneable,
     openRow,
     family,
-    subchatGuide,
-    subchatIndent,
-    menu,
     archiving,
     rowProjectIcon,
     label,
+    title,
     computerTag,
     secondLine,
+    rowSections,
+    selectRowAction,
   } = p;
-  return (
-    <ChatSwipeRow
-      unread={!!item.chat.unread}
-      disabled={offline || !!item.pending || archiving || !!item.chat.archived || !copy}
-      doneable={doneable}
-      background={background}
-      onAction={(action) => act(item, action)}
-    >
+  return chatRowFrame(
+    p,
+    [s.chat, s.grouped],
+    <>
+      {family && <View style={{ marginLeft: 12, opacity: archiving ? DISABLED_OPACITY.row : 1 }}>{rowProjectIcon}</View>}
       <View
-        pointerEvents={archiving ? "none" : "auto"}
-        style={{
-          opacity: offline ? DISABLED_OPACITY.row : 1,
-          ...subchatIndent,
-        }}
+        style={{ flex: 1, opacity: archiving ? DISABLED_OPACITY.row : 1 }}
+        accessibilityElementsHidden={archiving}
+        importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
       >
-        {subchatGuide}
-        <HoverView
-          style={[
-            s.chat,
-            s.grouped,
-            {
-              backgroundColor: selected && !archiving ? selectedFill : "transparent",
-            },
-          ]}
-          hoverStyle={!selected && !archiving ? { backgroundColor: colors.hover } : undefined}
-        >
-          {family && <View style={{ marginLeft: 12, opacity: archiving ? DISABLED_OPACITY.row : 1 }}>{rowProjectIcon}</View>}
+        <PullDown label={label} title={title} sections={rowSections} onSelect={selectRowAction} onPress={openRow} style={{ flex: 1 }}>
           <View
-            style={{ flex: 1, opacity: archiving ? DISABLED_OPACITY.row : 1 }}
-            accessibilityElementsHidden={archiving}
-            importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
+            style={[
+              s.chatBody,
+              hasChips && {
+                minHeight: 28,
+                paddingTop: 6,
+                paddingBottom: 0,
+              },
+            ]}
           >
-            <PullDown
-              label={label}
-              title={title}
-              sections={item.pending || archiving ? [] : menu}
-              onSelect={(action) => {
-                if (!item.pending && !archiving) void act(item, action);
-              }}
-              onPress={openRow}
-              style={{ flex: 1 }}
-            >
-              <View
-                style={[
-                  s.chatBody,
-                  hasChips && {
-                    minHeight: 28,
-                    paddingTop: 6,
-                    paddingBottom: 0,
-                  },
-                ]}
-              >
-                <ChatMarkIcon mark={item.mark} background={item.background} />
-                <View style={{ flex: 1, gap: space.xs }}>
-                  <Text
-                    numberOfLines={hasChips ? 1 : 2}
-                    style={[
-                      s.chatTitle,
-                      {
-                        color: item.chat.unread || selected ? colors.ink : colors.ink2,
-                        fontWeight: item.chat.unread ? "600" : "500",
-                      },
-                    ]}
-                  >
-                    {title}
-                  </Text>
-                  {!hasChips && secondLine && (
-                    <View
-                      style={{
-                        flexDirection: "row",
-                        gap: space.xs,
-                        alignItems: "center",
-                      }}
-                    >
-                      {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}
-                      {linkedIcon}
-                      {computerTag}
-                      {!copy?.project.link && !!branchLine && <Icon icon={GitBranchIcon} tone="ink3" size={12} />}
-                      {!!branchLine && (
-                        <Text numberOfLines={1} style={[s.detail, { flexShrink: 1 }]}>
-                          {branchLine}
-                        </Text>
-                      )}
-                      {facts}
-                      {!!markWord && <Text style={[s.detail, { color: markColor }]}>{markWord}</Text>}
-                      <WaitingLabel computerId={item.hostId} owner={item.path} sessionId={item.chat.id} style={s.detail} />
-                    </View>
-                  )}
-                </View>
-              </View>
-            </PullDown>
-            {hasChips && (
-              <View>
-                <ChatPullRequestChips pullRequests={pullRequests} linearIssue={linearIssue} onOpenPullRequest={openPullRequest}>
+            <ChatMarkIcon mark={item.mark} background={item.background} />
+            <View style={{ flex: 1, gap: space.xs }}>
+              {chatRowTitle(p, hasChips ? 1 : 2)}
+              {!hasChips && secondLine && (
+                <View
+                  style={{
+                    flexDirection: "row",
+                    gap: space.xs,
+                    alignItems: "center",
+                  }}
+                >
                   {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}
                   {linkedIcon}
                   {computerTag}
-                  {facts}
-                  {!!markWord && (
-                    <Text numberOfLines={1} style={[s.detail, { flexShrink: 1, color: markColor }]}>
-                      {markWord}
+                  {!copy?.project.link && !!branchLine && <Icon icon={GitBranchIcon} tone="ink3" size={12} />}
+                  {!!branchLine && (
+                    <Text numberOfLines={1} style={[s.detail, { flexShrink: 1 }]}>
+                      {branchLine}
                     </Text>
                   )}
+                  {facts}
+                  {!!markWord && <Text style={[s.detail, { color: markColor }]}>{markWord}</Text>}
                   <WaitingLabel computerId={item.hostId} owner={item.path} sessionId={item.chat.id} style={s.detail} />
-                </ChatPullRequestChips>
-              </View>
-            )}
+                </View>
+              )}
+            </View>
           </View>
-          {!item.pending && !archiving && (
-            <PullDown label={`Actions for ${title}`} title={title} sections={menu} onSelect={(action) => void act(item, action)}>
-              <View style={s.rowMore}>
-                <Icon icon={MoreHorizontalIcon} tone="ink3" size={18} />
-              </View>
-            </PullDown>
-          )}
-          {archiving && <ArchivingOverlay title={title} />}
-        </HoverView>
+        </PullDown>
+        {hasChips && (
+          <View>
+            <ChatPullRequestChips pullRequests={pullRequests} linearIssue={linearIssue} onOpenPullRequest={openPullRequest}>
+              {item.chat.pinned && <Icon icon={PinIcon} tone="ink3" size={12} />}
+              {linkedIcon}
+              {computerTag}
+              {facts}
+              {!!markWord && (
+                <Text numberOfLines={1} style={[s.detail, { flexShrink: 1, color: markColor }]}>
+                  {markWord}
+                </Text>
+              )}
+              <WaitingLabel computerId={item.hostId} owner={item.path} sessionId={item.chat.id} style={s.detail} />
+            </ChatPullRequestChips>
+          </View>
+        )}
       </View>
-    </ChatSwipeRow>
+      {chatRowMore(p)}
+    </>,
   );
 }
