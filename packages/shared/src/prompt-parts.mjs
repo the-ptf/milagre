@@ -146,8 +146,11 @@ export const formatComputerMention = (name) => formatNamedMention("computer", na
 /** Computer references in prose, complete tokens only (never code). Names keep the case they were written in. */
 export const computerMentionTokens = (prompt) => namedMentionTokens(prompt, "computer");
 
-/** A reference to a Project by its name, for Angelo: `@project:milagre-ade`, quoted when the name has a space. */
-export const formatProjectMention = (name) => formatNamedMention("project", name);
+/** A reference to a Project for Angelo, by its path so two Projects with one name stay apart; quoted when it has a space. */
+export const formatProjectMention = (path) => formatNamedMention("project", path);
+
+/** What a Project mention reads as: the folder of a path, or a typed name as written. */
+export const projectMentionLabel = (name) => name.split("/").findLast(Boolean) ?? name;
 
 /** Project references in prose, complete tokens only (never code). */
 export const projectMentionTokens = (prompt) => namedMentionTokens(prompt, "project");

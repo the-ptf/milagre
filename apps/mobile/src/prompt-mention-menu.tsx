@@ -32,7 +32,7 @@ function MentionRows({
           leading={<MentionIcon kind="project" />}
           title={project.name}
           subtitle="Send the work here"
-          onPress={() => choose(formatProjectMention(project.name))}
+          onPress={() => choose(formatProjectMention(project.path))}
         />
       ))}
       {files.slice(0, chats.length || computers.length ? 1 : 40).map((path) => (

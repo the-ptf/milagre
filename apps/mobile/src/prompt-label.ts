@@ -1,4 +1,4 @@
-import { imageLabel, skillLabel, type PromptPart } from "@milagre/shared/prompt-parts";
+import { imageLabel, projectMentionLabel, skillLabel, type PromptPart } from "@milagre/shared/prompt-parts";
 
 /**
  * What VoiceOver reads for a sent prompt. The chips are inline Views, which the native text reads as U+FFFC, so the
@@ -13,7 +13,7 @@ export function promptAccessibilityLabel(parts: readonly PromptPart[], chatTitle
       if (part.kind === "file") return `file ${part.path.split("/").findLast(Boolean) ?? part.path}`;
       if (part.kind === "chat") return `Chat ${chatTitle(part.id)}`;
       if (part.kind === "computer") return `computer ${part.name}`;
-      if (part.kind === "project") return `Project ${part.name}`;
+      if (part.kind === "project") return `Project ${projectMentionLabel(part.name)}`;
       if (part.kind === "image") return imageLabel(part.index);
       return part.text;
     })

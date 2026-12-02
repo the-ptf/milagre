@@ -49,5 +49,6 @@ export function mentionsParadise(prompt: string): boolean;
 export function chatMentionTokens(prompt: string): { id: number; start: number; end: number }[];
 export function formatComputerMention(name: string): string;
 export function computerMentionTokens(prompt: string): { name: string; start: number; end: number }[];
-export function formatProjectMention(name: string): string;
+export function formatProjectMention(path: string): string;
+export function projectMentionLabel(name: string): string;
 export function projectMentionTokens(prompt: string): { name: string; start: number; end: number }[];

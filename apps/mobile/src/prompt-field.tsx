@@ -6,13 +6,14 @@ import * as Font from "expo-font";
 import { Pressable, Text, View } from "react-native";
 import Animated, { Easing, FadeInDown, ReduceMotion } from "react-native-reanimated";
 import type { SkillCatalog } from "@milagre/shared/model";
-import { promptParts, type PromptPart } from "@milagre/shared/prompt-parts";
+import { projectMentionLabel, promptParts, type PromptPart } from "@milagre/shared/prompt-parts";
 import { MentionMenu } from "./prompt-mention-menu";
 import {
   PROMPT_PLACEHOLDER,
   matchingMentionChats,
   matchingMentionComputers,
   matchingMentionProjects,
+  projectsNamed,
   type MentionChat,
   type MentionComputer,
   type MentionProject,
@@ -77,6 +78,7 @@ function draftEdit(draft: string, shown: ShownPrompt, text: string, images: numb
 }
 
 function shownPart(shown: ShownPrompt, part: PromptPart) {
+  if (part.kind === "project") return `@${projectMentionLabel(part.name)}`;
   const span = part.kind === "chat" ? shown.spans.find((item) => item.start === part.start) : undefined;
   return span ? shown.text.slice(span.shownStart, span.shownEnd) : part.text;
 }
@@ -219,7 +221,7 @@ export function PromptField({
           images,
           chats: (id) => chats.some((chat) => chat.id === id && chat.available),
           computers: (name) => computers.some((computer) => computer.name.toLowerCase() === name.toLowerCase()),
-          projects: (name) => mentionProjects.some((project) => project.name.toLowerCase() === name.toLowerCase()),
+          projects: (name) => projectsNamed(name, mentionProjects).length > 0,
         },
         lookups,
       ),

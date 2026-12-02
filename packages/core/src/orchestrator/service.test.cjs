@@ -370,6 +370,33 @@ test("a named computer that can't take the task leaves it here and says why; a b
   assert.match(store.task(task.id).reason.computer, /^Studio couldn't take it/);
 });
 
+test("a lookup that names another computer becomes a reply-only task placed there, not a look at this computer's copy", async (t) => {
+  const invoked = [];
+  const remote = {
+    enabled: () => true,
+    thisMac: () => "victor",
+    list: () => [{ id: "studio-id", name: "Studio" }],
+    invoke: async (id, method, args) => {
+      invoked.push([method, args]);
+      if (method === "orchestrator:capacity")
+        return {
+          cpu: 0.9,
+          memoryFree: 0.1,
+          agents: 5,
+          projects: [{ path: "/Users/s/happiergym", name: "happiergym", origin: "git@github.com:me/happiergym" }],
+        };
+      if (method === "orchestrator:read") return { tasks: [] };
+      return { id: "remote-task", state: "routing" };
+    },
+  };
+  const { orchestrator, store } = setup(t, { remote, reply: { intent: "assist", reply: "Checking." } });
+  const task = await orchestrator.send("what does the rest timer default to in @project:happiergym on @computer:Studio?");
+  await until(() => invoked.some(([method]) => method === "orchestrator:start-here"));
+  const [, [sent]] = invoked.find(([method]) => method === "orchestrator:start-here");
+  assert.equal(sent.outcome, "reply");
+  assert.equal(store.task(task.id).computer, "Studio");
+});
+
 test("with a single Project it starts there instead of asking", async (t) => {
   const { orchestrator, store, calls } = setup(t, {
     reply: { project: null, role: "build", title: "Explain notes", reason: "Nothing matched", confidence: 0.2 },

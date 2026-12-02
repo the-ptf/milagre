@@ -2,7 +2,7 @@ const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@mila
 const { leadStatus } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
-const { keepLeadingSkill, withoutRoutingMentions } = require("./mentions.cjs");
+const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
@@ -244,7 +244,8 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
             question: null,
             reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
           }
-        : requiredTask(routed, task);
+        : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, ports.remote?.thisMac?.() ?? null);
+      if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
       settle(messageId);
       const brief = route.brief;

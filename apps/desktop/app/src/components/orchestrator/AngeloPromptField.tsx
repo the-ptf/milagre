@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 import { ANGELO_COMMANDS } from "@milagre/shared/orchestrator";
-import { matchingMentionComputers, matchingMentionProjects, mentionedProject } from "@milagre/shared/prompt-mentions";
+import { matchingMentionComputers, matchingMentionProjects, mentionedProject, projectsNamed } from "@milagre/shared/prompt-mentions";
 import { formatComputerMention, formatFileMention, formatProjectMention, promptParts } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
 import { insertPromptToken, promptToken } from "../../lib/file-mentions";
@@ -80,7 +80,7 @@ export function AngeloPromptField({
         skills: skills.map((skill) => skill.name),
         files: (path) => known.known.has(path),
         computers: (name) => computers.some((computer) => computer.name.toLowerCase() === name.toLowerCase()),
-        projects: (name) => projects.some((entry) => entry.name.toLowerCase() === name.toLowerCase()),
+        projects: (name) => projectsNamed(name, projects).length > 0,
       }),
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is a Set that grows in place; `version` counts its growth.
     [value, skills, known.known, known.version, computers, projects],
@@ -98,7 +98,7 @@ export function AngeloPromptField({
               key: `project:${entry.path}`,
               name: entry.name,
               desc: "Send the work here",
-              project: entry.name,
+              project: entry.path,
             })),
             ...(computers.length > 1 ? matchingMentionComputers(computers, query) : []).map((computer) => ({
               key: `computer:${computer.id}`,

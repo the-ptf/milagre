@@ -12,7 +12,7 @@ import {
   ReactIcon,
 } from "@hugeicons/core-free-icons";
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
-import { imageLabel, skillLabel } from "@milagre/shared/prompt-parts";
+import { imageLabel, projectMentionLabel, skillLabel } from "@milagre/shared/prompt-parts";
 import { withAlpha } from "@milagre/shared/themes";
 import { Icon, type IconData } from "./icons";
 import { lineHeight, radius, type } from "./design-tokens";
@@ -140,10 +140,10 @@ export function ComputerMentionChip({ name }: { name: string }) {
 export function ProjectMentionChip({ name }: { name: string }) {
   const { colors, textPx } = useTheme();
   return (
-    <Box px={textPx} color={colors.lineStrong} fill={colors.hover} label={`Project ${name}`}>
+    <Box px={textPx} color={colors.lineStrong} fill={colors.hover} label={`Project ${projectMentionLabel(name)}`}>
       <Icon icon={Folder01Icon} size={chipIcon(textPx)} color={colors.ink2} />
       <Text numberOfLines={1} style={{ color: colors.ink, ...chipLabel(textPx), flexShrink: 1 }}>
-        {name}
+        {projectMentionLabel(name)}
       </Text>
     </Box>
   );

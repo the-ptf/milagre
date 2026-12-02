@@ -1,4 +1,4 @@
-import { formatImageMention, projectMentionTokens, promptParts } from "./prompt-parts.mjs";
+import { formatImageMention, projectMentionLabel, projectMentionTokens, promptParts } from "./prompt-parts.mjs";
 import { chatTitle, isListedChat } from "./chats.mjs";
 import { prosePrompt } from "./prompt-skills.mjs";
 
@@ -188,13 +188,23 @@ export function matchingMentionProjects(projects, query) {
     .slice(0, needle ? 8 : 3);
 }
 
-/** The one Project a prompt names with `@project:`, or null when it names none, an unknown one or several. */
+/** The Projects a `@project:` token can mean: the one at its path, or every Project with that name typed by hand. */
+export function projectsNamed(name, projects) {
+  const at = projects.find((project) => project.path === name);
+  return at ? [at] : projects.filter((project) => project.name.toLowerCase() === name.toLowerCase());
+}
+
+/**
+ * The one Project a prompt names with `@project:`, or null when it names none, several, or a name two Projects share:
+ * a guess there could send the work to the wrong checkout.
+ */
 export function mentionedProject(prompt, projects) {
-  const named = new Set(
-    projectMentionTokens(prompt ?? "")
-      .map((token) => projects.find((project) => project.name.toLowerCase() === token.name.toLowerCase()))
-      .filter(Boolean),
-  );
+  const named = new Set();
+  for (const token of projectMentionTokens(prompt ?? "")) {
+    const matches = projectsNamed(token.name, projects);
+    if (matches.length > 1) return null;
+    if (matches[0]) named.add(matches[0]);
+  }
   return named.size === 1 ? [...named][0] : null;
 }
 
@@ -207,11 +217,13 @@ export function shownPrompt(parts, title) {
   let offset = 0;
   const spans = [];
   for (const part of parts) {
-    if (part.kind === "chat") {
+    if (part.kind === "chat" || part.kind === "project") {
       const label = `@${
-        String(title(part.id) ?? "")
-          .replace(/\s+/g, " ")
-          .trim() || "Chat"
+        part.kind === "project"
+          ? projectMentionLabel(part.name)
+          : String(title(part.id) ?? "")
+              .replace(/\s+/g, " ")
+              .trim() || "Chat"
       }`;
       spans.push({ start: offset, end: offset + part.text.length, shownStart: text.length, shownEnd: text.length + label.length });
       text += label;

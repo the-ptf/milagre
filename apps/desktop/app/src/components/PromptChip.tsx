@@ -13,7 +13,7 @@ import {
   ReactIcon,
 } from "@hugeicons/core-free-icons";
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
-import { imageLabel, skillLabel } from "@milagre/shared/prompt-parts";
+import { imageLabel, projectMentionLabel, skillLabel } from "@milagre/shared/prompt-parts";
 import { TOOLTIP_SHOW_DELAY, TooltipBubble } from "./primitives/Tooltip";
 
 export const CHIP =
@@ -160,7 +160,7 @@ export function ProjectChip({ name }: { name: string }) {
   return (
     <span data-chip="project" className={`${CHIP} border-line-strong bg-hover text-ink`} title={name}>
       <HugeiconsIcon icon={Folder01Icon} size={ICON_SIZE} strokeWidth={1.8} aria-hidden />
-      <span className={LABEL}>{name}</span>
+      <span className={LABEL}>{projectMentionLabel(name)}</span>
     </span>
   );
 }

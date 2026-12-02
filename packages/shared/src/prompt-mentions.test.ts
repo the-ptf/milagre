@@ -10,6 +10,7 @@ import {
   mentionedFile,
   mentionedFiles,
   mentionedProject,
+  projectsNamed,
 } from "./prompt-mentions.mjs";
 import { promptParts } from "./prompt-parts.mjs";
 
@@ -129,4 +130,22 @@ test("a prompt names a Project only when one known Project is mentioned", () => 
   assert.equal(mentionedProject("@project:milagre-ade or @project:happiergym", projects), null);
   assert.equal(mentionedProject("@project:unknown", projects), null);
   assert.equal(mentionedProject("milagre-ade without a mention", projects), null);
+});
+
+test("a Project mention picked from the menu carries its path, so two Projects with one name stay apart; a typed shared name names none", () => {
+  const projects = [
+    { path: "/work/app", name: "app" },
+    { path: "/home/app", name: "app" },
+    { path: "/p/milagre-ade", name: "milagre-ade" },
+  ];
+  assert.equal(mentionedProject('fix it in @project:"/home/app"', projects)?.path, "/home/app");
+  assert.equal(mentionedProject("fix it in @project:/work/app", projects)?.path, "/work/app");
+  assert.equal(mentionedProject("fix it in @project:app", projects), null, "a name two Projects share is too ambiguous to route on");
+  assert.equal(mentionedProject("@project:app and @project:milagre-ade", projects), null);
+  assert.deepEqual(
+    projectsNamed("app", projects).map((project) => project.path),
+    ["/work/app", "/home/app"],
+  );
+  const parts = promptParts("in @project:/home/app now", { skills: [], files: () => false, projects: (name) => projectsNamed(name, projects).length > 0 });
+  assert.equal(shownPrompt(parts, () => undefined).text, "in @app now", "the field reads the folder, not the path");
 });

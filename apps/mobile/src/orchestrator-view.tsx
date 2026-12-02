@@ -328,6 +328,7 @@ function Conversation({
           {sendError || call.error ? <ErrorNotice message={sendError || call.error?.text || ""} /> : null}
           {home.client ? (
             <OrchestratorPrompt
+              key={home.hostId ?? "home"}
               client={home.client}
               draftKey={home.hostId ?? "home"}
               projects={mentionProjects}
