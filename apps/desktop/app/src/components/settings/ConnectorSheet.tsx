@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { Cancel01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
 import { CONNECTOR_CATEGORIES, EMAIL_PRESET, searchConnectorPresets, type ConnectorCategory, type ConnectorPreset } from "@milagre/shared/connectors";
 import { Icon } from "../primitives/Icon";
 import { ConnectorGallery } from "./ConnectorGallery";
+import { useModalDialog } from "./ConnectorFields";
 import { ConnectorSetup, type SetupHandlers } from "./ConnectorSetup";
 
 const NONE: ReadonlySet<string> = new Set();
@@ -70,23 +71,15 @@ export function ConnectorSheet({
   added?: ReadonlySet<string>;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useModalDialog(onClose);
   const [step, setStep] = useState<Step>(email ? { kind: "setup", preset: EMAIL_PRESET } : { kind: "gallery" });
   const [category, setCategory] = useState<ConnectorCategory | null>(null);
   const [query, setQuery] = useState("");
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
   const title = step.kind === "gallery" ? "Add connector" : step.preset ? `Add ${step.preset.name}` : "Custom connector";
   return createPortal(
     <dialog
-      ref={dialog}
+      {...dialog}
       aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onMouseDown={(event) => event.target === dialog.current && onClose()}
       className="m-auto h-[620px] max-h-[calc(100dvh-64px)] w-[860px] max-w-[calc(100vw-32px)] overflow-hidden rounded-window bg-surface p-0 text-ink shadow-overlay backdrop:bg-black/20 backdrop:backdrop-blur-overlay"
     >
       <div data-connector-sheet className="flex h-full">
