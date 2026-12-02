@@ -1123,7 +1123,7 @@ test("project:recent names each Project's Git origin, so other computers can sho
   assert.equal(entry.origin, "github.com/the-ptf/milagre-ade");
 });
 
-test("project:known offers every Project the Mac knows, past the recent list's ten, newest first with its origin", async (t) => {
+test("project:recent and project:known keep every Project the Mac opened, newest first with its origin", async (t) => {
   const { project, make } = await fixture(t);
   execFileSync("git", ["-C", project, "remote", "add", "origin", "git@github.com:The-PTF/milagre-ade.git"], { stdio: "ignore" });
   const runtime = make();
@@ -1137,8 +1137,10 @@ test("project:known offers every Project the Mac knows, past the recent list's t
     others.push(folder);
   }
   const recent = await runtime.invoke("project:recent");
-  assert.equal(recent.length, 10);
-  assert.ok(!recent.some((item) => item.path === project), "the first Project fell off the recent list");
+  assert.deepEqual(
+    recent.map((item) => item.path),
+    [...others.toReversed(), project],
+  );
   const known = await runtime.invoke("project:known");
   assert.deepEqual(
     known.map((item) => item.path),
@@ -1148,16 +1150,15 @@ test("project:known offers every Project the Mac knows, past the recent list's t
   assert.equal(known.at(-1).name, path.basename(project));
 });
 
-test("project:read opens a registered Project past the recent list's ten, as a paired computer picking it does", async (t) => {
+test("project:read opens a registered Project that left the recent list, as a paired computer picking it does", async (t) => {
   const { project, make } = await fixture(t);
   const first = make();
   await first.openProject(project);
-  for (let index = 0; index < 10; index++) {
-    const folder = path.join(path.dirname(project), `other-${index}`);
-    await fs.mkdir(folder);
-    execFileSync("git", ["init", "-q", folder], { stdio: "ignore" });
-    await first.openProject(folder);
-  }
+  const other = path.join(path.dirname(project), "other");
+  await fs.mkdir(other);
+  execFileSync("git", ["init", "-q", other], { stdio: "ignore" });
+  await first.openProject(other);
+  await first.invoke("project:forget", [project]);
   await first.close();
   const runtime = make();
   assert.ok(!(await runtime.invoke("project:recent")).some((item) => item.path === project));
