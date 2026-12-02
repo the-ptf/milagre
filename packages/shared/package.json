@@ -29,6 +29,7 @@
     "src/streaming-markdown.ts",
     "src/streaming-blocks.ts",
     "src/markdown-fence.ts",
+    "src/terminal-command.ts",
     "src/ordered-list.ts",
     "src/github-markdown.ts",
     "src/pr-blockers.ts",
@@ -415,6 +416,7 @@
     "./streaming-markdown": "./src/streaming-markdown.ts",
     "./streaming-blocks": "./src/streaming-blocks.ts",
     "./markdown-fence": "./src/markdown-fence.ts",
+    "./terminal-command": "./src/terminal-command.ts",
     "./ordered-list": "./src/ordered-list.ts",
     "./github-markdown": "./src/github-markdown.ts",
     "./github-image": {
