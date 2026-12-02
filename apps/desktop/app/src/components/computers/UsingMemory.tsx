@@ -20,7 +20,7 @@ import { SpinnerRing } from "../primitives/SpinnerRing";
 import { Group } from "../settings/SettingsGroup";
 
 const KIND_ICON = { agent: BotIcon, browser: Globe02Icon, terminal: SourceCodeSquareIcon, server: ServerStack01Icon, app: BotIcon } as const;
-const KIND_NAME = { agent: "Agent", browser: "Chat browser", terminal: "Terminal", server: "Dev server", app: "Milagre" } as const;
+const KIND_NAME = { agent: "Assistant", browser: "Web page", terminal: "Terminal", server: "Preview site", app: "Milagre" } as const;
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_56px_72px_72px] items-center gap-3 px-4";
 const NO_APPS: Array<{ name: string; bytes: number }> = [];
 const mem = (bytes: number) => formatMemory(bytes);
@@ -30,13 +30,9 @@ type Bridge = Pick<MilagreBridge, "freeComputerItems" | "pauseComputerItem" | "r
 function ProcessRow({ item, bridge, run }: { item: ComputerItem; bridge: Bridge; run: (work: () => Promise<unknown>) => void }) {
   const acts = item.kind === "terminal" || item.kind === "server";
   const label =
-    item.kind === "server"
-      ? `${item.detail ?? "Dev server"}${item.port ? ` :${item.port}` : ""}`
-      : item.kind === "terminal"
-        ? "Terminal"
-        : KIND_NAME[item.kind];
-  const detail = item.paused ? "Paused" : item.kind === "server" ? "Dev server" : KIND_NAME[item.kind];
-  const grow = item.grow && !item.paused ? `+${mem(item.grow.bytes)} in ${Math.round(item.grow.ms / 60_000)} min` : null;
+    item.kind === "server" ? `Preview site${item.port ? ` (:${item.port})` : ""}` : item.kind === "terminal" ? KIND_NAME.terminal : KIND_NAME[item.kind];
+  const detail = item.paused ? "Paused" : KIND_NAME[item.kind];
+  const grow = item.grow && !item.paused ? `Growing: +${mem(item.grow.bytes)} in ${Math.round(item.grow.ms / 60_000)} min` : null;
   return (
     <div data-process-row={item.id} className={`group ${COLUMNS} min-h-10 py-1.5 pl-11`}>
       <div className="flex min-w-0 items-center gap-2.5">
@@ -61,7 +57,7 @@ function ProcessRow({ item, bridge, run }: { item: ComputerItem; bridge: Bridge;
         )}
         <IconButton
           size={24}
-          label={`Stop ${label}`}
+          label={`Close ${label}`}
           icon={StopIcon}
           onClick={() => run(() => bridge.freeComputerItems({ ids: [item.id] }))}
           variant="danger-ghost"
@@ -75,7 +71,7 @@ function ChatRow({ chat, bridge, run }: { chat: ChatGroup; bridge: Bridge; run: 
   const [open, setOpen] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const stoppable = chat.items.filter((item) => item.stoppable);
-  const detail = chat.running ? "Turn running" : `Idle ${idleFor(chat.idleFor)} · agent wakes on your next message`;
+  const detail = chat.running ? "Working now" : `Unused for ${idleFor(chat.idleFor)} · opens again when you message it`;
   return (
     <>
       <div data-chat-row={chat.chatId} className={`${COLUMNS} min-h-12 py-2`}>
@@ -83,7 +79,7 @@ function ChatRow({ chat, bridge, run }: { chat: ChatGroup; bridge: Bridge; run: 
           <button
             type="button"
             aria-expanded={open}
-            aria-label={`${open ? "Hide" : "Show"} processes of ${chat.title}`}
+            aria-label={`${open ? "Hide" : "Show"} what is open for ${chat.title}`}
             onClick={() => setOpen(!open)}
             className="flex size-6 shrink-0 items-center justify-center rounded-control text-ink-3 hover:bg-hover"
           >
@@ -95,7 +91,7 @@ function ChatRow({ chat, bridge, run }: { chat: ChatGroup; bridge: Bridge; run: 
               <span className="truncate">{chat.title}</span>
             </span>
             <span className="truncate text-12 text-ink-3">
-              {[chat.project, detail, `${chat.items.length} ${chat.items.length === 1 ? "process" : "processes"}`].filter(Boolean).join(" · ")}
+              {[chat.project, detail, `${chat.items.length} ${chat.items.length === 1 ? "thing" : "things"} open`].filter(Boolean).join(" · ")}
             </span>
           </span>
         </div>
@@ -109,12 +105,12 @@ function ChatRow({ chat, bridge, run }: { chat: ChatGroup; bridge: Bridge; run: 
                 className={buttonClass({ variant: "danger-ghost", size: 28 })}
                 onClick={() => (setConfirm(false), run(() => bridge.interruptAgent(chat.chatId)))}
               >
-                Stop turn
+                Stop its work
               </button>
             ) : (
               <IconButton
                 size={24}
-                label={`Stop the turn in ${chat.title}`}
+                label={`Stop the work in ${chat.title}`}
                 icon={StopIcon}
                 onClick={() => setConfirm(true)}
                 onBlur={() => setConfirm(false)}
@@ -127,7 +123,7 @@ function ChatRow({ chat, bridge, run }: { chat: ChatGroup; bridge: Bridge; run: 
               className={buttonClass({ variant: "ghost", size: 28 })}
               onClick={() => run(() => bridge.freeComputerItems({ ids: stoppable.map((item) => item.id) }))}
             >
-              Stop
+              Close
             </button>
           )}
         </span>
@@ -170,19 +166,19 @@ export function UsingMemory({
   return (
     <Group>
       <div className={`${COLUMNS} h-8 text-11 font-medium text-ink-3`}>
-        <span>Grouped by Chat</span>
-        <span className="text-right">CPU</span>
+        <span>By Chat</span>
+        <span className="text-right">Busy</span>
         <span className="text-right">Memory</span>
         <span />
       </div>
-      {chats.length === 0 && orphans.length === 0 && <p className="px-4 py-3 text-12 text-ink-3">Nothing started by Milagre is running.</p>}
+      {chats.length === 0 && orphans.length === 0 && <p className="px-4 py-3 text-12 text-ink-3">Nothing opened by Milagre is running.</p>}
       {chats.map((chat) => (
         <ChatRow key={chat.chatId} chat={chat} bridge={bridge} run={run} />
       ))}
       {orphans.length > 0 && (
         <>
           <div className={`${COLUMNS} h-8 text-11 font-medium text-ink-3`}>
-            <span>No Chat · {orphans.length}</span>
+            <span>Left over from closed Chats · {orphans.length}</span>
             <span />
             <span />
             <span className="flex justify-end">
@@ -191,7 +187,7 @@ export function UsingMemory({
                 className={buttonClass({ variant: "ghost", size: 24 })}
                 onClick={() => run(() => bridge.freeComputerItems({ ids: orphans.map((item) => item.id) }))}
               >
-                Stop all
+                Close all
               </button>
             </span>
           </div>
@@ -212,7 +208,7 @@ export function UsingMemory({
               <Icon icon={othersOpen ? ArrowDown01Icon : ArrowRight01Icon} size={12} />
               Other apps · {mem(sizeOf(others) + othersRest)}
             </span>
-            <span className="col-span-3 text-right font-normal">Milagre never stops these</span>
+            <span className="col-span-3 text-right font-normal">Milagre never closes these</span>
           </button>
           {othersOpen && (
             <>
@@ -232,7 +228,9 @@ export function UsingMemory({
       <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2">
         <span className="text-12 tabular-nums text-ink-2" role="status">
           {notice ??
-            (idle.length ? `${mem(sizeOf(idle))} held by idle Chats and processes with no Chat. Stopping frees it; files stay.` : "Nothing idle to stop.")}
+            (idle.length
+              ? `${mem(sizeOf(idle))} is held by things nobody is using. Closing them frees it; your files stay safe.`
+              : "Nothing to close. Everything open is being used.")}
         </span>
         {restart.length > 0 && (
           <button
@@ -241,12 +239,12 @@ export function UsingMemory({
             className={buttonClass({ variant: "secondary", size: 28 })}
             onClick={() =>
               void Promise.all(restart.map((id) => bridge.restartComputerItem({ id }))).then(
-                () => (setRestart([]), setNotice("Restarted.")),
+                () => (setRestart([]), setNotice("Opened again.")),
                 (error) => setNotice(ipcErrorMessage(error)),
               )
             }
           >
-            Restart
+            Open again
           </button>
         )}
         <button
@@ -256,7 +254,7 @@ export function UsingMemory({
           className={buttonClass({ variant: idle.length ? "danger" : "secondary", size: 28 })}
           onClick={() => run(() => bridge.freeComputerItems({ ids: idle.map((item) => item.id) }))}
         >
-          {idle.length ? `Stop ${idle.length} idle` : "Stop idle"}
+          {idle.length ? `Close ${idle.length} unused` : "Close unused"}
         </button>
       </div>
     </Group>

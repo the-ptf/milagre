@@ -31,13 +31,13 @@ test("an idle row says whose it is and why it can go; a server of an archived Ch
   assert.deepEqual(idleRow(item({})), {
     id: "agent:a",
     icon: "agent",
-    title: "Agent of Rate-limit new trips",
-    detail: "api · idle 1 h · wakes on your next message",
+    title: "Rate-limit new trips",
+    detail: "Assistant · unused for 1 h",
     bytes: 600 * MB,
   });
   const server = idleRow(item({ id: "server:x", kind: "server", detail: "vite", port: 5173, orphan: true, chatTitle: undefined }));
-  assert.equal(server.title, "vite :5173");
-  assert.equal(server.detail, "Chat archived or deleted");
+  assert.equal(server.title, "Preview site (:5173)");
+  assert.equal(server.detail, "Preview · its Chat was closed");
 });
 
 test("only idle items are offered, and what is selected adds up", () => {

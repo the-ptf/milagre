@@ -71,7 +71,7 @@ export function ComputerGauges({ resources, settings, canGo }: { resources: Comp
         hot={percent !== null && percent >= settings.warn}
         big={percent === null ? "–" : `${percent}%`}
         small={memory ? `${formatMemory(used)} of ${formatMemory(memory.total)}` : "Reading…"}
-        right={typeof resources?.cpu === "number" ? `CPU ${Math.round(resources.cpu * 100)}%` : ""}
+        right={typeof resources?.cpu === "number" ? `Busy ${Math.round(resources.cpu * 100)}%` : ""}
         parts={
           memory
             ? [

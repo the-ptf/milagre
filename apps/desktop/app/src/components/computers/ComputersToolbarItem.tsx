@@ -27,7 +27,10 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
     if (percent < settings.warn - 3) warned.current = false;
     else if (percent >= settings.warn && !warned.current && settings.notifyMemory) {
       warned.current = true;
-      void new Notification("Memory is high", { body: `${percent}% of this Mac's memory is in use. Open Computers to free what is idle.`, silent: true });
+      void new Notification("Memory is high", {
+        body: `${percent}% of this computer's memory is in use. Open Computers to close what is not in use.`,
+        silent: true,
+      });
     }
   }, [percent, shown, settings.warn, settings.notifyMemory]);
 

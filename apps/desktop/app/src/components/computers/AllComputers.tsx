@@ -79,7 +79,7 @@ function Row({
       </span>
       {online && percent !== null ? (
         <>
-          <Cell percent={percent} hot={percent >= settings.warn} top={`${percent}% memory`} bottom={idle ? `${formatMemory(idle)} idle` : "Nothing idle"} />
+          <Cell percent={percent} hot={percent >= settings.warn} top={`${percent}% memory`} bottom={idle ? `${formatMemory(idle)} not in use` : "All in use"} />
           {disk ? (
             <Cell
               percent={diskPercent}
@@ -127,8 +127,8 @@ export function AllComputers({ onOpenThisMac, onOpenComputer }: { onOpenThisMac:
           />
         ))}
         <p className="px-4 py-3 text-12 tabular-nums text-ink-2">
-          Across computers: <b className="font-semibold text-ink">{formatMemory(sum("idle"))}</b> idle in memory,{" "}
-          <b className="font-semibold text-ink">{formatDisk(sum("canGo"))}</b> can go from disk. Open a computer to review and clean.
+          Across computers: <b className="font-semibold text-ink">{formatMemory(sum("idle"))}</b> of memory is not in use,{" "}
+          <b className="font-semibold text-ink">{formatDisk(sum("canGo"))}</b> of disk can be cleaned. Open a computer to see what.
         </p>
       </Group>
     </div>

@@ -11,25 +11,16 @@ export function idleFor(ms: number): string {
   return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} days`;
 }
 
-const KIND_NAME = { agent: "Agent", browser: "Browser", terminal: "Terminal", server: "Dev server", app: "Milagre" } as const;
+const KIND_NAME = { agent: "Assistant", browser: "Web page", terminal: "Terminal", server: "Preview", app: "Milagre" } as const;
 
-/** What an idle item is called in a list: "Agent of Rate-limit new trips", ":5173", with its reason beneath. */
+/** What an unused item is called in a list, in plain words: the Chat's title, or "Preview site (:5173)", with what it is and how long it was unused beneath. */
 export function idleRow(item: ComputerItem): PopoverRow {
-  const chat = item.chatTitle ?? "a Chat";
-  const wakes =
-    item.kind === "agent" ? "wakes on your next message" : item.kind === "server" ? (item.restartable ? "Restart brings it back" : "frees its port") : "";
-  const quiet = `idle ${idleFor(item.idleFor)}`;
-  const where = item.orphan ? "Chat archived or deleted" : item.project;
+  const quiet = item.orphan ? "its Chat was closed" : `unused for ${idleFor(item.idleFor)}`;
   return {
     id: item.id,
     icon: item.kind === "app" ? "agent" : item.kind,
-    title:
-      item.kind === "agent" || item.kind === "browser"
-        ? `${KIND_NAME[item.kind]} of ${chat}`
-        : item.kind === "server"
-          ? `${item.detail ?? "Dev server"} :${item.port ?? ""}`
-          : `Terminal of ${chat}`,
-    detail: [where, item.orphan ? null : quiet, item.orphan ? null : wakes].filter(Boolean).join(" · "),
+    title: item.kind === "server" ? `Preview site${item.port ? ` (:${item.port})` : ""}` : (item.chatTitle ?? "a Chat"),
+    detail: `${KIND_NAME[item.kind]} · ${quiet}`,
     bytes: item.bytes,
   };
 }

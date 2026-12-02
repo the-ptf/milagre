@@ -39,7 +39,7 @@ function OtherComputer({ id, name, online, warn, onOpen }: { id: string; name: s
           <span className={`w-8 shrink-0 text-right tabular-nums ${hot ? "text-orange-ink" : "text-ink-2"}`}>{percent}%</span>
         </>
       ) : (
-        <span className="text-ink-3">{online ? "Reading…" : "Offline"}</span>
+        <span className="text-ink-3">{online ? "Checking…" : "Not connected"}</span>
       )}
     </button>
   );
@@ -64,21 +64,22 @@ function RunMark({ state }: { state: Run["state"] }) {
 }
 
 function runDetail(run: Run): string {
+  const kind = run.row.detail.split(" · ")[0];
   switch (run.state) {
     case "quitting":
-      return "Asking it to quit…";
+      return "Closing…";
     case "forcing":
-      return "Didn't quit in 5 s · forcing";
+      return "Taking a while, closing it now…";
     case "ok":
-      return `Quit on request · PID ${run.pid}`;
+      return `${kind} · closed`;
     case "forced":
-      return `Forced after 5 s · PID ${run.pid}`;
+      return `${kind} · closed (it needed a push)`;
     case "busy":
-      return "A turn started, left alone";
+      return "Working right now, left open";
     case "refused":
-      return "Not stopped";
+      return "Left open";
     case "failed":
-      return "Couldn't stop it";
+      return "Couldn't close it";
     default:
       return run.row.detail;
   }
@@ -135,7 +136,7 @@ export function ComputersCard({
   const stopped = runs.filter((run) => run.state === "ok" || run.state === "forced");
   const doneCount = runs.filter((run) => run.state !== "wait" && run.state !== "quitting" && run.state !== "forcing").length;
   const list = (
-    <ScrollArea as="ul" className="max-h-56">
+    <ScrollArea as="ul" className="max-h-60">
       {(phase === "pick" ? rows.map((row): Run => ({ row, pid: 0, state: "wait" })) : runs).map((run) => (
         <li key={run.row.id}>
           {phase === "pick" ? (
@@ -181,11 +182,11 @@ export function ComputersCard({
                     )
                   }
                 >
-                  Restart
+                  Open again
                 </button>
               ) : (
                 <span className="text-12 tabular-nums text-ink-2">
-                  {restarted.has(run.row.id) ? "Restarted" : run.state === "ok" || run.state === "forced" ? `−${size(run.row.bytes)}` : size(run.row.bytes)}
+                  {restarted.has(run.row.id) ? "Opened again" : run.state === "ok" || run.state === "forced" ? `−${size(run.row.bytes)}` : size(run.row.bytes)}
                 </span>
               )}
             </div>
@@ -200,34 +201,34 @@ export function ComputersCard({
       <div className="flex items-baseline justify-between">
         <div className="flex items-baseline gap-2">
           <span className={`text-20 font-semibold tabular-nums ${hot ? "text-orange-ink" : "text-ink"}`}>{usage?.percent ?? "–"}%</span>
-          <span className="text-12 tabular-nums text-ink-2">{usage ? `${usage.used}${usage.cpu !== null ? ` · CPU ${usage.cpu}%` : ""}` : "Reading…"}</span>
+          <span className="text-12 tabular-nums text-ink-2">{usage ? `${usage.used} in use` : "Checking…"}</span>
         </div>
-        <span className="text-12 text-ink-3">This Mac</span>
+        <span className="text-12 text-ink-3">This computer</span>
       </div>
       <MemoryBar percent={usage?.percent ?? 0} warn={settings.warn} cleanup={settings.cleanup} />
       {phase === "done" && outcome && (
         <p className="flex items-start gap-2 text-13 tabular-nums">
           <Icon icon={CheckmarkCircle02Icon} className="mt-0.5 shrink-0 text-green-ink" />
           <span>
-            Stopped <b>{stopped.length}</b> {stopped.length === 1 ? "process" : "processes"}, freed{" "}
+            Closed <b>{stopped.length}</b> {stopped.length === 1 ? "thing" : "things"}, freed{" "}
             <b>{size(sizeOf(stopped.map((run) => ({ bytes: run.row.bytes }))))}</b>.
-            {outcome.before !== null && outcome.after !== null ? ` Memory ${outcome.before}% → ${outcome.after}%.` : ""}
+            {outcome.before !== null && outcome.after !== null ? ` Memory went from ${outcome.before}% to ${outcome.after}%.` : ""}
           </span>
         </p>
       )}
       <div className="flex items-center justify-between text-11 font-medium text-ink-3">
         <span>
           {phase === "pick"
-            ? "Idle on this Mac"
+            ? "Not in use right now"
             : phase === "work"
-              ? `Stopping ${Math.min(doneCount + 1, runs.length)} of ${runs.length}…`
-              : "What was stopped"}
+              ? `Closing ${Math.min(doneCount + 1, runs.length)} of ${runs.length}…`
+              : "What was closed"}
         </span>
         <span className="tabular-nums">
           {phase === "pick" ? rows.length : phase === "work" ? `${size(sizeOf(stopped.map((run) => ({ bytes: run.row.bytes }))))} freed` : ""}
         </span>
       </div>
-      {phase === "pick" && rows.length === 0 ? <p className="py-2 text-12 text-ink-3">Nothing idle on this Mac.</p> : list}
+      {phase === "pick" && rows.length === 0 ? <p className="py-2 text-12 text-ink-3">Nothing to close. Everything open is being used.</p> : list}
       {phase === "pick" && (
         <>
           <button
@@ -237,12 +238,14 @@ export function ComputersCard({
             onClick={() => void stop()}
             className={`${buttonClass({ variant: "ghost", size: 32 })} w-full ${hot ? "bg-orange/15 text-orange-ink" : "bg-hover text-ink"}`}
           >
-            {selected.length ? `Stop ${selected.length} · free ${size(sizeOf(selected))}` : "Nothing selected"}
+            {selected.length ? `Free up ${size(sizeOf(selected))}` : "Nothing selected"}
           </button>
-          <p className="text-11 text-ink-3">Running turns are never touched. Files stay; only the processes end.</p>
+          <p className="text-11 text-ink-3">
+            Anything your assistant is working on is left alone. Your files stay safe, and assistants open again when you message them.
+          </p>
         </>
       )}
-      {phase === "work" && <p className="text-11 text-ink-3">Each process gets 5 s to quit on its own before it is forced.</p>}
+      {phase === "work" && <p className="text-11 text-ink-3">Each one gets a few seconds to close by itself first.</p>}
       {restartError && (
         <p role="alert" className="text-11 text-red-ink">
           {restartError}
@@ -250,7 +253,7 @@ export function ComputersCard({
       )}
       {phase === "done" && (
         <>
-          <p className="text-11 text-ink-3">Agents come back on your next message in their Chat.</p>
+          <p className="text-11 text-ink-3">Assistants open again by themselves when you message them.</p>
           <div className="flex gap-2">
             <button
               type="button"
@@ -269,21 +272,25 @@ export function ComputersCard({
         </>
       )}
       <div className="-mx-4 border-t border-line" />
-      <p className="text-11 font-medium text-ink-3">Other computers</p>
+      <p className="text-11 font-medium text-ink-3">Other computers{computers.length > 1 ? ` · ${computers.length}` : ""}</p>
       {computers.length === 0 && <p className="text-12 text-ink-3">No other computers.</p>}
-      {computers.map((computer) => (
-        <OtherComputer
-          key={computer.id}
-          id={computer.id}
-          name={computer.name}
-          online={computer.state === "online"}
-          warn={settings.warn}
-          onOpen={() => {
-            onClose();
-            onOpenSettings(computer.id);
-          }}
-        />
-      ))}
+      <ScrollArea as="div" className="-mx-2 max-h-40">
+        {[...computers]
+          .sort((a, b) => Number(b.state === "online") - Number(a.state === "online"))
+          .map((computer) => (
+            <OtherComputer
+              key={computer.id}
+              id={computer.id}
+              name={computer.name}
+              online={computer.state === "online"}
+              warn={settings.warn}
+              onOpen={() => {
+                onClose();
+                onOpenSettings(computer.id);
+              }}
+            />
+          ))}
+      </ScrollArea>
       <button
         type="button"
         onClick={() => {
@@ -292,7 +299,7 @@ export function ComputersCard({
         }}
         className={`${buttonClass({ variant: "secondary", size: 28 })} w-full`}
       >
-        Open Computers
+        See all computers
       </button>
     </div>
   );

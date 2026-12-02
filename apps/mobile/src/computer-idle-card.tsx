@@ -12,7 +12,7 @@ import type { SavedHost } from "./hosts-store";
 
 const REFRESH_MS = 5000;
 
-/** What runs on a computer and what is idle there, with Stop idle. The computer's own host stops it; running turns are never touched. */
+/** What runs on a computer and what is idle there, with a button to close what is unused. The computer's own host closes it; running turns are never touched. */
 export function ComputerIdleCard({ host, online }: { host: SavedHost | undefined; online: boolean }) {
   const styles = useStyles();
   const { colors } = useTheme();
@@ -57,7 +57,7 @@ export function ComputerIdleCard({ host, online }: { host: SavedHost | undefined
       <Text style={{ color: colors.ink, fontSize: type.title3, fontWeight: "600", fontVariant: ["tabular-nums"] }}>{usage.percent ?? "–"}% memory in use</Text>
       <Text style={{ color: colors.ink3, fontSize: type.subheadline, fontVariant: ["tabular-nums"] }}>
         {usage.used}
-        {usage.cpu !== null ? ` · CPU ${usage.cpu}%` : ""}
+        {" in use"}
       </Text>
       {idle.map((item) => {
         const row = idleRow(item);
@@ -81,14 +81,16 @@ export function ComputerIdleCard({ host, online }: { host: SavedHost | undefined
         );
       })}
       <PillButton
-        title={idle.length ? `Stop ${idle.length} idle · free ${formatMemory(sizeOf(idle))}` : "Nothing idle to stop"}
+        title={idle.length ? `Free up ${formatMemory(sizeOf(idle))}` : "Nothing to close"}
         variant="secondary"
         destructive
         disabled={!idle.length || busy}
         loading={busy}
         onPress={() => void stopIdle()}
       />
-      <Text style={{ color: colors.ink3, fontSize: type.footnote }}>{notice || "Running turns are never touched. Files stay; only the processes end."}</Text>
+      <Text style={{ color: colors.ink3, fontSize: type.footnote }}>
+        {notice || "Anything your assistant is working on is left alone. Your files stay safe, and assistants open again when you message them."}
+      </Text>
     </View>
   );
 }

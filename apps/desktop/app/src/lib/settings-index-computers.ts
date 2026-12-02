@@ -31,8 +31,8 @@ export const COMPUTER_SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
   {
     page: "this-mac",
     title: "Using memory",
-    description: "What runs on this computer by Chat, with Pause and Stop, and Stop idle.",
-    keywords: "memory ram cpu idle stop free up processes",
+    description: "What runs on this computer by Chat, with Pause and Close, and Close unused.",
+    keywords: "memory ram cpu idle stop close free up processes unused",
   },
   {
     page: "this-mac",
