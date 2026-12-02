@@ -182,7 +182,7 @@ export function ComputerSettings({ id, onRemoved }: { id: string; onRemoved: () 
           </div>
         )}
       </Group>
-      <ComputerManager key={`manager-${id}`} bridge={bridgeFor(id)} computerId={id} online={computer.state === "online"} />
+      <ComputerManager key={`manager-${id}`} bridge={bridgeFor(id)} computerId={id} name={computer.name} online={computer.state === "online"} />
       {computer.state === "online" && (
         <section data-computer-connectors className="mt-6 space-y-2">
           <h2 className="px-1 text-12 font-medium text-ink-3">Connectors</h2>

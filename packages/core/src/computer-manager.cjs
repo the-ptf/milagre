@@ -27,7 +27,9 @@ function createComputerManager({
     return exec("ps", PS).then(parseRows, () => []);
   }
 
-  async function items({ focused = [], idleMinutes } = {}) {
+  let inView = [];
+  async function items({ focused, idleMinutes } = {}) {
+    if (Array.isArray(focused)) inView = focused;
     const rows = await table();
     const found = collectConsumers({
       rows,
@@ -36,7 +38,7 @@ function createComputerManager({
       browsers: await browsers.owned().catch(() => []),
       shells: terminals.shells(),
       busy: busy(),
-      focused: new Set(focused),
+      focused: new Set(inView),
       activeAt: activity,
       selfRoots: rows.length ? milagreRoots(rows, self) : [],
       now: now(),
@@ -48,6 +50,7 @@ function createComputerManager({
 
   return {
     items,
+    focused: () => inView,
     async read(options = {}) {
       const [snapshot, list] = await Promise.all([resources.read(options), items(options)]);
       return { ...snapshot, items: list };

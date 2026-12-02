@@ -64,7 +64,7 @@ export function ThisMacPage({ title, onAddComputer }: { title?: string; onAddCom
     <div data-this-mac-settings>
       <h1 className="text-22 font-semibold tracking-[-0.01em] text-ink">{title}</h1>
       <DeviceResources />
-      <ComputerManager bridge={window.milagre} computerId={LOCAL_COMPUTER} />
+      <ComputerManager bridge={window.milagre} computerId={LOCAL_COMPUTER} name="This Mac" />
       <OtherComputersSetting onAddComputer={onAddComputer} />
       <Group title="Automation">
         <ComputerUseRow onOpen={() => setPage("computer-use")} />

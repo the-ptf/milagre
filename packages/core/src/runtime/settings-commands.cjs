@@ -4,6 +4,8 @@ const { createComputerResources } = require("../computer-resources.cjs");
 const { createComputerManager } = require("../computer-manager.cjs");
 const { createComputerActions } = require("../computer-actions.cjs");
 const { createComputerSettings } = require("../computer-settings.cjs");
+const { createComputerPolicy } = require("../computer-policy.cjs");
+const { createComputerPriority } = require("../computer-priority.cjs");
 const { memoryPercent } = require("@milagre/shared/computer-settings");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { chatTitle } = require("@milagre/shared/chats");
@@ -51,6 +53,24 @@ function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chats
       ),
     progress: (event) => emit("computer:progress", event),
   });
+  const computerPolicy = createComputerPolicy({
+    settings: () => computerSettings.read(),
+    percent: () =>
+      computerResources.read().then(
+        (snapshot) => memoryPercent(snapshot.memory),
+        () => null,
+      ),
+    free: () => computerActions.free({ focused: computerManager.focused() }),
+  });
+  const computerPriority = createComputerPriority({
+    items: () => computerManager.items(),
+    enabled: () => computerSettings.read().backgroundPriority,
+    focused: () => computerManager.focused(),
+  });
+  const loop = setInterval(() => void Promise.allSettled([computerPolicy.tick(), computerPriority.apply()]), 5000);
+  loop.unref();
+  const stopResources = computerResources.close;
+  computerResources.close = () => (clearInterval(loop), stopResources());
   commands.handle("computer:free", (_event, request) => computerActions.free(request));
   commands.handle("computer:pause", (_event, request) => computerActions.pause(request));
   const keybindings = createKeybindings({ file: path.join(dataDir, "keybindings.json"), emit });

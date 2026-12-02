@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { RamMemoryIcon } from "@hugeicons/core-free-icons";
 import { memoryPercent } from "@milagre/shared/computer-settings";
@@ -20,6 +20,16 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const percent = resources ? memoryPercent(resources.memory) : null;
   const hot = settings.toolbar === "full" && percent !== null && percent >= settings.warn;
+
+  const warned = useRef(false);
+  useEffect(() => {
+    if (percent === null || !shown) return;
+    if (percent < settings.warn - 3) warned.current = false;
+    else if (percent >= settings.warn && !warned.current && settings.notifyMemory) {
+      warned.current = true;
+      void new Notification("Memory is high", { body: `${percent}% of this Mac's memory is in use. Open Computers to free what is idle.`, silent: true });
+    }
+  }, [percent, shown, settings.warn, settings.notifyMemory]);
 
   const place = () => {
     const rect = trigger.current?.getBoundingClientRect();
