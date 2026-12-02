@@ -24,7 +24,7 @@ import { confirmSheet } from "./confirm-store";
 import { duration, easing, hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";
 import { createTerminalHtml, scriptValue, xtermTheme, type TerminalTheme, type TerminalViewMessage } from "./terminal-receiver";
 import { KeyRow, TerminalHeader } from "./terminal-key-row";
-import { useTerminalRuns } from "./terminal-run";
+import { useTerminalRuns, type TerminalRun } from "./terminal-run";
 import { useTerminalProfiles } from "./terminal-profiles";
 
 export type TerminalPlace = { path: string; label: string };
@@ -179,7 +179,7 @@ export function TerminalSheet({
   hostId?: string;
   chatId?: string;
   places?: TerminalPlace[];
-  run?: string;
+  run?: TerminalRun;
   onClose?: () => void;
   onCount?: (count: number) => void;
 }) {

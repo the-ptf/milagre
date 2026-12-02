@@ -1441,12 +1441,14 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   runner("computer")("npm test");
   await settle();
   assert.deepEqual(opened(), [undefined, "npm test"]);
-  runner("other computer", false)("rm -rf build");
-  assert.deepEqual({ ...pushed.at(-1).params }, { hostId: "other computer", chatId: "/p#1", command: "rm -rf build" });
   runner("computer", false)("git status");
   await settle();
-  assert.equal(pushed.at(-1).params.command, "git status");
-  assert.deepEqual(opened(), [undefined, "npm test"], "a command for a sheet waits in no queue, so a Terminal opened later never runs it");
+  const { run, ...route } = pushed.at(-1).params;
+  assert.deepEqual({ ...route }, { hostId: "computer", chatId: "/p#1" }, "the Terminal sheet's route carries no command");
+  assert.deepEqual(opened(), [undefined, "npm test"], "a Run for a sheet waits in no queue, so a Terminal opened later never runs it");
+  assert.equal(runs.takeSheetRun("made-up"), undefined, "a link can't make up a Run");
+  assert.deepEqual({ ...runs.takeSheetRun(run) }, { hostId: "computer", chatId: "/p#1", command: "git status" });
+  assert.equal(runs.takeSheetRun(run), undefined, "a Run is used once");
 });
 
 test("the floating inbox defaults off and its switch updates and persists the phone preference", async () => {
