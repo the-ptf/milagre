@@ -24,7 +24,7 @@ import { confirmSheet } from "./confirm-store";
 import { duration, easing, hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";
 import { createTerminalHtml, scriptValue, xtermTheme, type TerminalTheme, type TerminalViewMessage } from "./terminal-receiver";
 import { KeyRow, TerminalHeader } from "./terminal-key-row";
-import { onTerminalRun, takeTerminalRuns } from "./terminal-run";
+import { useTerminalRuns } from "./terminal-run";
 import { useTerminalProfiles } from "./terminal-profiles";
 
 export type TerminalPlace = { path: string; label: string };
@@ -172,12 +172,14 @@ export function TerminalSheet({
   hostId,
   chatId,
   places,
+  run,
   onClose,
   onCount,
 }: {
   hostId?: string;
   chatId?: string;
   places?: TerminalPlace[];
+  run?: string;
   onClose?: () => void;
   onCount?: (count: number) => void;
 }) {
@@ -262,17 +264,14 @@ export function TerminalSheet({
     if (count !== undefined) onCount?.(count);
   }, [count, onCount]);
 
-  useEffect(() => {
-    if (!source || !chatId) return;
-    const target = { hostId: source.url, chatId };
-    const drain = () => {
-      const commands = takeTerminalRuns(target);
-      if (commands.length) openedFirst.current = true;
-      for (const command of commands) void open(undefined, command);
-    };
-    drain();
-    return onTerminalRun(target, drain);
-  }, [source, chatId, open]);
+  const runCommand = useCallback(
+    (command: string) => {
+      openedFirst.current = true;
+      void open(undefined, command);
+    },
+    [open],
+  );
+  useTerminalRuns(source?.url, chatId, run, runCommand);
 
   useEffect(() => {
     if (openedFirst.current || !terminals || terminals.length) return;

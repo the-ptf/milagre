@@ -1347,10 +1347,11 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     },
   };
   const runs = load("terminal-run.ts", {
-    react: { createContext: () => ({}) },
-    "expo-router": { router: {} },
+    react: { ...react, createContext: () => ({}), useEffect: (fn, deps) => react.effect(fn, deps) },
+    "expo-router": { router: { push: (route) => pushed.push(route) } },
     "./terminal": { terminalPlaces: () => undefined },
   });
+  const pushed = [];
   const { TerminalSheet } = load("terminal.tsx", {
     "./terminal-run": runs,
     react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
@@ -1432,7 +1433,7 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   find(render(), (node) => node.type === "PullDown").props.onSelect("automatic");
   await settle();
   assert.equal(find(render(), (node) => node.type === "PullDown").props.nativeTrigger.title, "Automatic");
-  const runner = (hostId) => runs.terminalRunner({ chatId: "/p#1", chat: {}, offline: false, docked: true, dock() {}, hostId });
+  const runner = (hostId, docked = true) => runs.terminalRunner({ chatId: "/p#1", chat: {}, offline: false, docked, dock() {}, hostId });
   const opened = () => calls.filter((call) => call.method === "terminal:open").map((call) => call.args[0].command);
   runner("other computer")("rm -rf build");
   await settle();
@@ -1440,6 +1441,12 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   runner("computer")("npm test");
   await settle();
   assert.deepEqual(opened(), [undefined, "npm test"]);
+  runner("other computer", false)("rm -rf build");
+  assert.deepEqual({ ...pushed.at(-1).params }, { hostId: "other computer", chatId: "/p#1", command: "rm -rf build" });
+  runner("computer", false)("git status");
+  await settle();
+  assert.equal(pushed.at(-1).params.command, "git status");
+  assert.deepEqual(opened(), [undefined, "npm test"], "a command for a sheet waits in no queue, so a Terminal opened later never runs it");
 });
 
 test("the floating inbox defaults off and its switch updates and persists the phone preference", async () => {

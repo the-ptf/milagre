@@ -1,4 +1,4 @@
-import { createContext } from "react";
+import { createContext, useEffect, useRef } from "react";
 import { router } from "expo-router";
 import { terminalPlaces } from "./terminal";
 
@@ -17,19 +17,34 @@ function queueTerminalRun(target: RunTarget, command: string) {
   for (const listener of listeners) listener(target);
 }
 
-export function takeTerminalRuns(target: RunTarget): string[] {
+function takeTerminalRuns(target: RunTarget): string[] {
   const key = runKey(target);
   const commands = pending.get(key) ?? [];
   pending.delete(key);
   return commands;
 }
 
-export function onTerminalRun(target: RunTarget, listener: () => void) {
+function onTerminalRun(target: RunTarget, listener: () => void) {
   const forTarget = (run: RunTarget) => {
     if (run.hostId === target.hostId && run.chatId === target.chatId) listener();
   };
   listeners.add(forTarget);
   return () => void listeners.delete(forTarget);
+}
+
+export function useTerminalRuns(hostId: string | undefined, chatId: string | undefined, first: string | undefined, run: (command: string) => void) {
+  const pendingFirst = useRef(first);
+  useEffect(() => {
+    if (!hostId || !chatId) return;
+    const target = { hostId, chatId };
+    const drain = () => {
+      const commands = [...(pendingFirst.current ? [pendingFirst.current] : []), ...takeTerminalRuns(target)];
+      pendingFirst.current = undefined;
+      for (const command of commands) run(command);
+    };
+    drain();
+    return onTerminalRun(target, drain);
+  }, [hostId, chatId, run]);
 }
 
 export function terminalRunner(target: {
@@ -43,9 +58,11 @@ export function terminalRunner(target: {
   const { chatId, chat, hostId } = target;
   if (!chat || chat.archived || target.offline) return undefined;
   return (command: string) => {
-    queueTerminalRun({ hostId, chatId }, command);
-    if (target.docked) return target.dock(chatId);
+    if (target.docked) {
+      queueTerminalRun({ hostId, chatId }, command);
+      return target.dock(chatId);
+    }
     const places = terminalPlaces(chat);
-    router.push({ pathname: "/terminal-sheet", params: { hostId, chatId, ...(places?.length ? { places: JSON.stringify(places) } : {}) } });
+    router.push({ pathname: "/terminal-sheet", params: { hostId, chatId, command, ...(places?.length ? { places: JSON.stringify(places) } : {}) } });
   };
 }
