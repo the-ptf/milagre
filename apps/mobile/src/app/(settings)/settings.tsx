@@ -365,16 +365,19 @@ function AppUpdateRow() {
                 : status === "error" || status === "check-error"
                   ? "Could not check"
                   : "Check now";
-  // Ready installs on the tap; anything else checks in place, the row's value saying how it went.
+  // Ready installs on the tap; anything else checks in place, the row saying how it went.
   return (
     <Row
       title="App update"
       icon={Download04Icon}
+      subtitle={updates.state.error || undefined}
+      subtitleLines={2}
+      subtitleTone="redInk"
       value={update}
       badge={updatePending(updates.state) ? { label: "Update available", color: colors.green } : undefined}
       chevron={false}
       disabled={status === "disabled" || status === "restarting"}
-      onPress={() => void (status === "ready" ? updates.install() : updates.check(true))}
+      onPress={() => void (status === "ready" ? updates.install() : updates.checkHere())}
     />
   );
 }

@@ -10,9 +10,14 @@ import { SpinnerRing } from "./icons";
 import { useTheme } from "./theme";
 import { PillButton, useAnnounce } from "./ui";
 
-const AppUpdates = createContext<{ state: UpdateState; check: (force?: boolean) => Promise<void>; install: () => Promise<void>; dismiss: () => void } | null>(
-  null,
-);
+const AppUpdates = createContext<{
+  state: UpdateState;
+  check: (force?: boolean) => Promise<void>;
+  /** A check asked for from Settings: its row shows the outcome, so an update it finds opens no sheet. */
+  checkHere: () => Promise<void>;
+  install: () => Promise<void>;
+  dismiss: () => void;
+} | null>(null);
 export function useAppUpdates() {
   const updates = useContext(AppUpdates);
   if (!updates) throw new Error("App updates need UpdateShell.");
@@ -51,7 +56,7 @@ export function UpdateShell({ children }: { children: ReactNode }) {
       }),
     [controller],
   );
-  const { presented, dismiss } = useUpdatePresentation(state);
+  const { presented, dismiss, hold } = useUpdatePresentation(state);
   const navigationRef = useNavigationContainerRef();
   const pushed = useRef(false);
   const showing = useRef(presented);
@@ -85,7 +90,14 @@ export function UpdateShell({ children }: { children: ReactNode }) {
     present();
     return unsubscribe;
   }, [presented, navigationRef]);
-  const value = useMemo(() => ({ state, check: controller.check, install: controller.install, dismiss: defer }), [state, controller, defer]);
+  const checkHere = useCallback(() => {
+    hold();
+    return controller.check(true);
+  }, [hold, controller]);
+  const value = useMemo(
+    () => ({ state, check: controller.check, checkHere, install: controller.install, dismiss: defer }),
+    [state, controller, checkHere, defer],
+  );
   return <AppUpdates.Provider value={value}>{children}</AppUpdates.Provider>;
 }
 
@@ -106,25 +118,29 @@ export function useUpdatePresentation(state: UpdateState) {
     updateId: state.updateId,
     presented: actionable && AppState.currentState === "active",
     dismissed: false,
+    held: false,
   });
   if (presentation.status !== state.status || presentation.updateId !== state.updateId) {
-    const dismissed = presentation.dismissed && (!state.updateId || state.updateId === presentation.updateId);
+    const settled = actionable || state.status === "up-to-date" || state.status === "idle" || state.status === "check-error";
+    const dismissed = (presentation.held && actionable) || (presentation.dismissed && (!state.updateId || state.updateId === presentation.updateId));
     setPresentation({
       ...presentation,
       status: state.status,
       updateId: state.updateId,
       dismissed,
+      held: presentation.held && !settled,
       presented: presentation.presented || (!dismissed && actionable && AppState.currentState === "active"),
     });
   }
   const dismiss = useCallback(() => setPresentation((previous) => ({ ...previous, presented: false, dismissed: true })), []);
+  const hold = useCallback(() => setPresentation((previous) => ({ ...previous, held: true })), []);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
       if (next === "active") setPresentation((previous) => ({ ...previous, presented: previous.presented || (!previous.dismissed && actionable) }));
     });
     return () => subscription.remove();
   }, [actionable]);
-  return { presented: presentation.presented, dismiss };
+  return { presented: presentation.presented, dismiss, hold };
 }
 
 /** An update is on its way or waiting: the gear and Settings › App update carry a dot until it installs. */

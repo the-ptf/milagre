@@ -9624,6 +9624,34 @@ test("closing the update keeps a Settings dot and only a newer update prompts ag
   host.cleanup();
 });
 
+test("a check started from Settings finds and downloads an update without opening the sheet over the row", async () => {
+  const host = updatesHost();
+  let next = "found";
+  const { createUpdateController } = load("update-controller.ts", {});
+  const controller = createUpdateController({
+    enabled: true,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    reload: async () => {},
+  });
+  const seen = [];
+  controller.subscribe(() => {
+    const { status, error, updateId } = controller.get();
+    seen.push(status);
+    host.set(status, error, updateId);
+    assert.equal(host.render().presented, false, `${status} stays in the Settings row`);
+  });
+  host.render().hold();
+  await controller.check(true);
+  assert.deepEqual(seen, ["checking", "downloading", "ready"]);
+  assert.ok(host.render().badge, "the gear still says an update waits");
+  // The hold covers that one check: an update found later by the app's own checks prompts as before.
+  next = "later";
+  await controller.check(true);
+  assert.equal(host.render().presented, true);
+  host.cleanup();
+});
+
 test("an update downloaded in the background waits until foreground entry to present", () => {
   const host = updatesHost();
   host.render();
@@ -15272,8 +15300,8 @@ function loadSettings(state) {
     "../push": { usePush: () => ({ state: { enabled: true } }) },
     "../update-sheet": {
       useAppUpdates: () => ({
-        state: { status: state.updateStatus ?? "up-to-date" },
-        check: async () => void (state.updateCalls ??= []).push("check"),
+        state: { status: state.updateStatus ?? "up-to-date", error: state.updateError ?? "" },
+        checkHere: async () => void (state.updateCalls ??= []).push("check"),
         install: async () => void (state.updateCalls ??= []).push("install"),
       }),
       updatePending: (update) => ["ready", "downloading", "error"].includes(update.status),
@@ -15425,7 +15453,15 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
   assert.deepEqual({ ...waiting[0].elements[0].props.badge }, { label: "Update available", color: "green" });
   waiting[0].elements[0].props.onPress();
   assert.deepEqual(state.updateCalls, ["check", "install"]);
+  // A restart that failed stays ready: the row says why, and the next tap tries again.
+  state.updateError = "Could not apply the update. Try again.";
+  const failed = settingsGroups(SettingsView({ onOpen() {} }))[0].elements[0];
+  assert.equal(failed.props.subtitle, "Could not apply the update. Try again.");
+  assert.equal(failed.props.value, "Install & restart");
+  failed.props.onPress();
+  assert.deepEqual(state.updateCalls, ["check", "install", "install"]);
   state.updateStatus = undefined;
+  state.updateError = undefined;
   // The tiles: the green dot and counts follow the computers' answers; Routines counts what is on once the Mac has them.
   state.reachability = { a: "online", b: "online", c: "offline" };
   assert.equal(tile(SettingsView({ onOpen() {} }), "Computers").props.value, "2 online · 1 offline");
