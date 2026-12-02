@@ -28,6 +28,7 @@ const textModel = (server, catalog) =>
 test("helper text runs on a Go Flash model at its lowest effort, else on Big Pickle", () => {
   assert.deepEqual(helperModel([PICKLE, GO]), { providerID: "opencode-go", id: "glm-5.3-flash", variant: "low" });
   assert.deepEqual(helperModel([PICKLE]), { providerID: "opencode", id: "big-pickle" });
+  assert.equal(helperModel([{ providerID: "anthropic", id: "claude-haiku", variants: [] }]), null, "never a provider outside Go and Zen");
 });
 
 test("with Go, helper text is one generate call with the system prompt and schema", async () => {

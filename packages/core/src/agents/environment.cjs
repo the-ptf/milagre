@@ -112,8 +112,6 @@ function installDirs(
     return [
       path.join(home, ".local/bin"), // Claude Code's native installer
       path.join(home, ".grok/bin"), // Grok Build's installer
-      path.join(home, ".opencode/bin"), // OpenCode's installer
-      path.join(home, ".opencode/bin"), // OpenCode's installer
       path.join(env.LOCALAPPDATA || path.join(home, "AppData/Local"), "Programs/OpenAI/Codex/bin"), // Codex's installer
       path.join(env.APPDATA || path.join(home, "AppData/Roaming"), "npm"),
       path.join(env.LOCALAPPDATA || path.join(home, "AppData/Local"), "Microsoft/WinGet/Links"),
@@ -125,6 +123,7 @@ function installDirs(
   return [
     path.join(home, ".local/bin"), // Claude Code's native installer
     path.join(home, ".grok/bin"), // Grok Build's installer
+    path.join(home, ".opencode/bin"), // OpenCode's installer
     path.join(home, ".claude/local"), // Claude Code's older local npm install
     "/opt/homebrew/bin",
     "/usr/local/bin",

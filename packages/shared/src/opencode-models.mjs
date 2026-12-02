@@ -33,8 +33,11 @@ const providerOf = (value) => value.slice(0, value.indexOf("/"));
  * Go subscription is there, else Big Pickle, so a Go user's text stays on Go rather than on a free model.
  */
 export function openCodeHelperModel(values) {
-  const offered = (Array.isArray(values) ? values : []).filter((value) => typeof value === "string");
-  return offered.find((value) => value.startsWith("opencode-go/") && /flash/i.test(value)) ?? (offered.includes(FALLBACK) ? FALLBACK : offered[0]);
+  const offered = (Array.isArray(values) ? values : []).filter((value) => typeof value === "string" && Object.hasOwn(OPENCODE_GROUPS, providerOf(value)));
+  return (
+    offered.find((value) => value.startsWith("opencode-go/") && /flash/i.test(value)) ??
+    (offered.includes(FALLBACK) ? FALLBACK : (offered.find((value) => value.startsWith("opencode-go/")) ?? offered[0]))
+  );
 }
 
 /** OpenCode's Go and Zen models as Milagre's models: Go first, each under its provider's heading. */
