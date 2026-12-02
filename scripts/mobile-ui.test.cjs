@@ -9624,6 +9624,34 @@ test("closing the update keeps a Settings dot and only a newer update prompts ag
   host.cleanup();
 });
 
+test("a check started from Settings finds and downloads an update without opening the sheet over the row", async () => {
+  const host = updatesHost();
+  let next = "found";
+  const { createUpdateController } = load("update-controller.ts", {});
+  const controller = createUpdateController({
+    enabled: true,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    reload: async () => {},
+  });
+  const seen = [];
+  controller.subscribe(() => {
+    const { status, error, updateId } = controller.get();
+    seen.push(status);
+    host.set(status, error, updateId);
+    assert.equal(host.render().presented, false, `${status} stays in the Settings row`);
+  });
+  host.render().hold();
+  await controller.check(true);
+  assert.deepEqual(seen, ["checking", "downloading", "ready"]);
+  assert.ok(host.render().badge, "the gear still says an update waits");
+  // The hold covers that one check: an update found later by the app's own checks prompts as before.
+  next = "later";
+  await controller.check(true);
+  assert.equal(host.render().presented, true);
+  host.cleanup();
+});
+
 test("an update downloaded in the background waits until foreground entry to present", () => {
   const host = updatesHost();
   host.render();
@@ -9964,7 +9992,7 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     navigationVersion: () => 0,
   };
   const { default: Screen } = load("app/index.tsx", {
-    "../update-sheet": { UpdateSettingsBadge: "UpdateSettingsBadge", useAppUpdates: () => ({ state: { status: "idle" } }) },
+    "../update-sheet": { UpdateSettingsBadge: "UpdateSettingsBadge", useAppUpdates: () => ({ state: { status: "idle" } }), updatePending: () => false },
     "../onboarding-intro": { OnboardingIntro: "OnboardingIntro" },
     "../onboarding-intro-seen": { useFirstLaunchIntro: () => ({ show: false, done() {} }) },
     "../pair-walkthrough": { PairWalkthrough: "PairWalkthrough" },
@@ -14954,8 +14982,6 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
   const react = hookHost();
   const focused = [];
   const calls = [];
-  const asked = [];
-  let answer = true;
   // What the Mac answers: its desktop app's update (app-update:state), null with no desktop app open, or an older Mac's 403.
   let state = { status: "downloaded", version: "0.233.0", progress: 100, current: "0.232.0" };
   let older = false;
@@ -14979,7 +15005,6 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
     "react-native": { View: "View", Text: "Text" },
     "expo-router": { router: { push() {} }, useFocusEffect: (fn) => focused.push(fn) },
     "@milagre/shared/app-update": require("@milagre/shared/app-update"),
-    "./confirm-store": { confirm: async (...question) => (asked.push(question), answer) },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./ui": ui,
     "./theme": themeHooks,
@@ -15017,17 +15042,13 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
   };
   assert.equal(rows(), null, "nothing shows before the Mac answers");
   await focus();
-  assert.deepEqual(texts(), ["Milagre on Santo", "0.232.0", "Update available: v0.233.0", "Milagre 0.233.0 is ready to install."]);
-  // Installing asks first: it restarts Milagre on the Mac. Cancel starts nothing.
-  answer = false;
-  await button("Install & restart").props.onPress();
-  await settle();
-  assert.deepEqual(asked, [["Restart Milagre on Santo to install v0.233.0?", "Running Chats are saved and resume after the restart.", "Install & restart"]]);
-  assert.equal(
-    calls.some(([method]) => method === "app-update:install"),
-    false,
-  );
-  answer = true;
+  assert.deepEqual(texts(), [
+    "Milagre on Santo",
+    "0.232.0",
+    "Update available: v0.233.0",
+    "Milagre 0.233.0 is ready to install. Running Chats are saved and resume after the restart.",
+  ]);
+  // Install & restart restarts Milagre on the Mac on the first tap: the row already said what a restart does.
   button("Install & restart").props.onPress();
   await settle();
   assert.deepEqual(calls.at(-1), ["app-update:install"]);
@@ -15085,7 +15106,6 @@ test("mobile General says why a Mac's install failed, and stops saying Restartin
     "react-native": { View: "View", Text: "Text" },
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
     "@milagre/shared/app-update": appUpdate,
-    "./confirm-store": { confirm: async () => true },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./ui": { Button: "Button", ErrorNotice: "ErrorNotice", useStyles: () => fakeStyles },
     "./theme": themeHooks,
@@ -15278,7 +15298,14 @@ function loadSettings(state) {
     },
     "../project-icon": { ProjectIcon: "ProjectIcon" },
     "../push": { usePush: () => ({ state: { enabled: true } }) },
-    "../update-sheet": { useAppUpdates: () => ({ state: { status: "up-to-date" }, check: async () => {} }) },
+    "../update-sheet": {
+      useAppUpdates: () => ({
+        state: { status: state.updateStatus ?? "up-to-date", error: state.updateError ?? "" },
+        checkHere: async () => void (state.updateCalls ??= []).push("check"),
+        install: async () => void (state.updateCalls ??= []).push("install"),
+      }),
+      updatePending: (update) => ["ready", "downloading", "error"].includes(update.status),
+    },
     "../icons": { Icon: "Icon" },
     "../milagre-mark": { MilagreMark: "MilagreMark" },
     // Group and Row are drawn by settings-list; the test reads their props.
@@ -15301,7 +15328,11 @@ function settingsGroups(tree) {
   const visit = (node) => {
     if (!node || typeof node !== "object") return;
     if (typeof node.type === "function" && node.type.name === "Group") {
-      const rows = [node.props.children].flat(Infinity).filter((row) => row && typeof row === "object");
+      // A row drawn by its own component (App update) is rendered here, the way React would.
+      const rows = [node.props.children]
+        .flat(Infinity)
+        .filter((row) => row && typeof row === "object")
+        .map((row) => (typeof row.type === "function" && row.type.name.endsWith("Row") ? row.type(row.props) : row));
       groups.push({ title: node.props.title, rows: rows.map((row) => [row.props.title, row.props.value ?? ""]), elements: rows });
       return;
     }
@@ -15402,6 +15433,35 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
   groups[5].elements[3].props.onPress();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(state.urls, ["https://milagre.cloud/privacy", "https://milagre.cloud/support"]);
+  // App update checks in place, without a sheet; a waiting update moves to the top with a dot and installs on the tap.
+  groups[5].elements[4].props.onPress();
+  assert.deepEqual(state.updateCalls, ["check"]);
+  state.updateStatus = "ready";
+  const waiting = settingsGroups(SettingsView({ onOpen() {} }));
+  assert.deepEqual(
+    waiting.map(({ title, rows }) => [title, rows.at(-1)]),
+    [
+      [undefined, ["App update", "Install & restart"]],
+      ["On this iPhone", ["Archived Chats", ""]],
+      ["Agents on Studio", ["Secrets", ""]],
+      ["Code on Studio", ["Worktrees", ""]],
+      ["Studio", ["This computer", ""]],
+      ["Projects", ["milagre", ""]],
+      [undefined, ["Support", ""]],
+    ],
+  );
+  assert.deepEqual({ ...waiting[0].elements[0].props.badge }, { label: "Update available", color: "green" });
+  waiting[0].elements[0].props.onPress();
+  assert.deepEqual(state.updateCalls, ["check", "install"]);
+  // A restart that failed stays ready: the row says why, and the next tap tries again.
+  state.updateError = "Could not apply the update. Try again.";
+  const failed = settingsGroups(SettingsView({ onOpen() {} }))[0].elements[0];
+  assert.equal(failed.props.subtitle, "Could not apply the update. Try again.");
+  assert.equal(failed.props.value, "Install & restart");
+  failed.props.onPress();
+  assert.deepEqual(state.updateCalls, ["check", "install", "install"]);
+  state.updateStatus = undefined;
+  state.updateError = undefined;
   // The tiles: the green dot and counts follow the computers' answers; Routines counts what is on once the Mac has them.
   state.reachability = { a: "online", b: "online", c: "offline" };
   assert.equal(tile(SettingsView({ onOpen() {} }), "Computers").props.value, "2 online · 1 offline");
