@@ -11,15 +11,13 @@ export function PopoverAutomatic({ settings, save }: { settings: ComputerSetting
     <div className="flex items-start gap-2.5">
       <Checkbox
         checked={settings.autoClean}
-        aria-label="Close what nobody uses, by itself"
+        aria-label="Close unused things automatically"
         onCheckedChange={(on) => void save({ autoClean: on === true })}
         className="mt-0.5"
       />
       <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="text-13 text-ink">Close what nobody uses, by itself</span>
-        <span className="text-12 text-ink-3">
-          Starts at {settings.cleanup}%, the dark marker on the bar. Drag it to change. Anything being worked on is left alone.
-        </span>
+        <span className="text-13 text-ink">Close unused things automatically</span>
+        <span className="text-12 text-ink-3">Starts at {settings.cleanup}%. Drag the dark marker on the bar.</span>
       </span>
     </div>
   );

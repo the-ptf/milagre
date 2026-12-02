@@ -113,7 +113,7 @@ export function ComputerAutomatic({
     <Group title={`Automatic on ${name}`}>
       <Block
         title="Memory thresholds"
-        description="Drag either marker. The checkbox turns automatic clean up on or off."
+        description="Drag either marker."
         action={
           <SettingCheckbox label="Automatic clean up" disabled={!ready} checked={settings.autoClean} onChange={(autoClean) => void save({ autoClean })} />
         }
@@ -196,7 +196,7 @@ export function ComputerAutomatic({
       </Row>
       <Row
         label="Background priority for Chats you aren't viewing"
-        description={mac ? "Their agents run at background priority so the Chat in view keeps the CPU." : "Not supported on this computer's system yet."}
+        description={mac ? "Their agents run at background priority so the Chat in view keeps the processor." : "Not supported on this computer's system yet."}
       >
         <SettingCheckbox
           label="Background priority"
@@ -208,7 +208,7 @@ export function ComputerAutomatic({
       {here && (
         <Block
           title="Memory in the toolbar"
-          description="Beside Routines. Click it to see every computer and free up memory."
+          description="Beside Routines."
           action={<SettingCheckbox label="Show memory in the toolbar" checked={show} onChange={(on) => void save({ toolbar: on ? "full" : "off" })} />}
         >
           <div role="radiogroup" aria-label="Style" className={`mt-2 grid grid-cols-2 gap-3 ${show ? "" : "pointer-events-none opacity-50"}`}>

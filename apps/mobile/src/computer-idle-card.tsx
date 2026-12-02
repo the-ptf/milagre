@@ -89,7 +89,7 @@ export function ComputerIdleCard({ host, online }: { host: SavedHost | undefined
         onPress={() => void stopIdle()}
       />
       <Text style={{ color: colors.ink3, fontSize: type.footnote }}>
-        {notice || "Anything your assistant is working on is left alone. Your files stay safe, and assistants open again when you message them."}
+        {notice || "Work in progress is left alone. Files stay safe. Assistants reopen when you message them."}
       </Text>
     </View>
   );

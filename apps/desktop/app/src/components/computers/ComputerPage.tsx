@@ -30,7 +30,7 @@ export function ComputerPage({ bridge, computerId, name, online = true }: { brid
           label="Using"
           value={tab}
           options={[
-            { value: "memory", label: `Using memory${idle.length ? ` · ${formatMemory(sizeOf(idle))} idle` : ""}` },
+            { value: "memory", label: `Using memory${idle.length ? ` · ${formatMemory(sizeOf(idle))} unused` : ""}` },
             { value: "disk", label: `Using disk${canGo ? ` · ${formatDisk(canGo)} can go` : ""}` },
           ]}
           onChange={setTab}

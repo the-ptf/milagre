@@ -134,7 +134,7 @@ export function ComputersCard({
       {onBusy && <PopoverInUse items={resources?.items} bridge={bridge} refresh={refresh} />}
       {!onBusy && (
         <>
-          {phase === "pick" && rows.length === 0 ? <p className="py-2 text-12 text-ink-3">Nothing to close. Everything open is being used.</p> : list}
+          {phase === "pick" && rows.length === 0 ? <p className="py-2 text-12 text-ink-3">Nothing to close.</p> : list}
           {phase === "pick" && (
             <>
               <button
@@ -146,14 +146,11 @@ export function ComputersCard({
               >
                 {selected.length ? `Free up ${size(sizeOf(selected))}` : "Nothing selected"}
               </button>
-              <p className="text-11 text-ink-3">
-                Anything your assistant is working on is left alone. Your files stay safe, and assistants open again when you message them.
-              </p>
+              <p className="text-11 text-ink-3">Work in progress is left alone. Files stay safe. Assistants reopen when you message them.</p>
             </>
           )}
         </>
       )}
-      {phase === "work" && <p className="text-11 text-ink-3">Each one gets a few seconds to close by itself first.</p>}
       {restartError && (
         <p role="alert" className="text-11 text-red-ink">
           {restartError}
@@ -161,7 +158,6 @@ export function ComputersCard({
       )}
       {phase === "done" && (
         <>
-          <p className="text-11 text-ink-3">Assistants open again by themselves when you message them.</p>
           <div className="flex gap-2">
             <button
               type="button"
