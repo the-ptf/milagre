@@ -10,6 +10,7 @@ import { RemoteConnectors } from "./ConnectorsSettings";
 import { setComputerHidden } from "../../lib/hidden-projects";
 import { Group, Row } from "./SettingsGroup";
 import { ComputerResourceList } from "./ComputerResources";
+import { ComputerManager } from "../computers/ComputerManager";
 import { HostUpdateRow } from "./HostUpdateRow";
 import { thisComputer } from "../../lib/shortcut-hints";
 import { SECONDARY_BUTTON, DANGER_BUTTON } from "./settings-parts";
@@ -181,6 +182,7 @@ export function ComputerSettings({ id, onRemoved }: { id: string; onRemoved: () 
           </div>
         )}
       </Group>
+      <ComputerManager key={`manager-${id}`} bridge={bridgeFor(id)} computerId={id} online={computer.state === "online"} />
       {computer.state === "online" && (
         <section data-computer-connectors className="mt-6 space-y-2">
           <h2 className="px-1 text-12 font-medium text-ink-3">Connectors</h2>

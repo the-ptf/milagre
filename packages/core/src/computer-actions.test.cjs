@@ -73,17 +73,17 @@ test("a process that ignores SIGTERM is killed after 5 seconds and reported as f
   );
 });
 
-test("a Chat with a turn running is never stopped, even when its item is asked for by id", async () => {
+test("the agent of a Chat with a turn running is never stopped; its Terminal can be, when asked for by id", async () => {
   const { actions, calls, closed } = setup({
-    items: [item("agent:c", "agent", { running: true }), item("terminal:d:30", "terminal", { chatId: "d", pids: [30] })],
+    items: [item("agent:c", "agent", { running: true }), item("terminal:d:30", "terminal", { chatId: "d", pids: [30], pid: 30, running: true })],
     busy: new Set(["d"]),
   });
   const { results } = await actions.free({ ids: ["agent:c", "terminal:d:30"] });
   assert.deepEqual(
     results.map((r) => r.state),
-    ["busy", "busy"],
+    ["busy", "ok"],
   );
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, [[30, "SIGTERM"]]);
   assert.deepEqual(closed, []);
 });
 

@@ -16,8 +16,9 @@ const alive = (kill, pid) => {
 /**
  * Stops and pauses what computer-consumers.cjs lists, and nothing else: a pid is only ever signalled while it is part of
  * a listed item, which is only ever built from processes Milagre started. A Chat's agent is closed through its session
- * (it resumes on the next message); everything else gets SIGTERM, then SIGKILL after the grace period. An item whose Chat
- * has a turn running is never stopped, however it was asked for.
+ * (it resumes on the next message); everything else gets SIGTERM, then SIGKILL after the grace period. The agent of a Chat
+ * with a turn running is never stopped, however it was asked for; its Terminals, browsers and servers can be, when the
+ * person asks for them by id (the idle list never holds them).
  */
 function createComputerActions({
   items,
@@ -71,7 +72,7 @@ function createComputerActions({
         bytes: item.bytes,
       };
       if (!item.stoppable) results.push({ ...summary, state: "refused" });
-      else if (item.running || (item.chatId && isBusy(item.chatId))) results.push({ ...summary, state: "busy" });
+      else if (item.kind === "agent" && (item.running || isBusy(item.chatId))) results.push({ ...summary, state: "busy" });
       else {
         progress({ id: item.id, state: "quitting" });
         try {
