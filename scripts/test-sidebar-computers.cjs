@@ -244,6 +244,10 @@ async function browserChecks() {
     await waitFor(
       `document.querySelector('dialog[data-settings-modal] h1')?.textContent === 'victor-mbp' && !!document.querySelector('[data-this-mac-settings]')`,
     );
+    await evaluate(
+      `[...document.querySelectorAll('dialog[data-settings-modal] nav button, dialog[data-settings-modal] [role="tab"], dialog[data-settings-modal] button')].find((button) => button.textContent.trim() === 'All computers').click()`,
+    );
+    await waitFor(`!!document.querySelector('[data-all-computers-page]') && !!document.querySelector('[data-settings-add-computer]')`);
     await evaluate(`document.querySelector('[data-settings-add-computer]').click()`);
     await waitFor(`!!document.querySelector('dialog[data-add-computer]')?.open`);
     await screenshot("devices-add-computer");
