@@ -146,7 +146,7 @@ import { BESIDE_PARENT } from "../subchat-family";
 import { BesideSession, touchPane } from "../beside-session";
 import { SENT_FROM } from "../sent-from";
 import { promptText } from "../text-prompt";
-import { useVisibleRunChatKeys } from "../visible-run-chats";
+import { useChatInView } from "../report-chat-in-view";
 import { useArtifactShortcuts } from "../chat-artifact-shortcuts";
 import { openLinearIssue } from "../issue-card";
 import {
@@ -442,7 +442,7 @@ function ChatPane({
   const mentionLink = session.snapshot?.project.link;
   const liveRun = useRunShape(params.id && projectPath ? `${projectPath}#${params.id}` : undefined);
   const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id);
-  useVisibleRunChatKeys(session.client, params.id && projectPath ? [`${projectPath}#${params.id}`] : []);
+  useChatInView(session.client, params.id && projectPath ? `${projectPath}#${params.id}` : undefined);
   const mentionKey = JSON.stringify(mentionState && !mentionLink ? chatMentionChoices(mentionState) : []);
   const mentionChats = useMemo(() => JSON.parse(mentionKey) as ReturnType<typeof chatMentionChoices>, [mentionKey]);
   const replyChatsKey = JSON.stringify(mentionChats.map(({ id, title, available }) => ({ id, title, available })));

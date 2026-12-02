@@ -65,6 +65,7 @@ const METHODS = new Set([
   "secrets:sharing",
   "secrets:share",
   "computer:resources:read",
+  "computer:focus",
   "computer:free",
   "computer:pause",
   "computer:disk:check",

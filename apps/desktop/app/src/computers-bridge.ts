@@ -43,6 +43,7 @@ export type ComputersBridge = {
   }) => Promise<{ results: FreeResult[]; freed: number; before: number | null; after: number | null }>;
   /** SIGSTOP or SIGCONT for a Terminal or dev server: frees CPU, keeps memory. */
   pauseComputerItem: (request: { id: string; paused: boolean }) => Promise<{ id: string; paused: boolean }>;
+  reportComputerFocus: (request: { focused: string[] }) => Promise<null>;
   /** Starts a dev server stopped from here again, in a new Terminal of its Chat. */
   restartComputerItem: (request: { id: string }) => Promise<{ id: string }>;
   /** Milagre Clean: what can leave the disk, from rules alone. `fresh` checks again instead of answering the last check. */

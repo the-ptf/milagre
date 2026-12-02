@@ -53,6 +53,11 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   commands.handle("computer:resources:read", (context, options) =>
     options?.items ? manager.read({ ...options, client: context?.clientId ?? "local" }) : computerResources.read(options),
   );
+  commands.handle("computer:focus", (context, request) => {
+    const chats = Array.isArray(request?.focused) ? request.focused.filter((chat) => typeof chat === "string").slice(0, 50) : [];
+    manager.focus(context?.clientId ?? "local", chats);
+    return null;
+  });
   const actions = createComputerActions({
     items: (options) => manager.items(options),
     isBusy: (chatId) => chats.isBusy(chatId),

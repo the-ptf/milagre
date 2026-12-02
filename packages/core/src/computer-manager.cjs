@@ -93,6 +93,7 @@ function createComputerManager({
   return {
     items: async (options) => (await scan(options)).items,
     focused: inView,
+    focus: setFocus,
     async read(options = {}) {
       const [snapshot, { items, others, rest }] = await Promise.all([resources.read(options), scan(options)]);
       return { ...snapshot, items, others, othersRest: rest };

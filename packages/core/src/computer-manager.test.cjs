@@ -123,6 +123,31 @@ test("a view that expires without being replaced starts its Chats' idle clock at
   assert.equal(await idle(), true);
 });
 
+test("a client that only reports focus keeps its Chat in view without a scan, and clearing it starts the idle clock", async () => {
+  let clock = 0;
+  const manager = createComputerManager({
+    resources: { read: async () => ({}) },
+    roots: () => new Map([["p#1", { pid: 103 }]]),
+    exec: async () => PS,
+    platform: "darwin",
+    self: { pid: 102, execPath: APP },
+    now: () => clock,
+    startedAt: 0,
+    describe: () => ({ chatTitle: "x", project: "p" }),
+  });
+  const idle = async () => (await manager.read({ idleMinutes: 30 })).items.find((item) => item.id === "agent:p#1").idle;
+  manager.focus("phone", ["p#1"]);
+  assert.deepEqual(manager.focused(), ["p#1"]);
+  clock += 29_000;
+  manager.focus("phone", ["p#1"]);
+  clock += 29_000;
+  assert.deepEqual(manager.focused(), ["p#1"], "each beat renews the view");
+  manager.focus("phone", []);
+  assert.deepEqual(manager.focused(), []);
+  clock += 31 * 60_000;
+  assert.equal(await idle(), true);
+});
+
 test("the saved idle time applies when a caller doesn't name one, even when it passes the key as undefined", async () => {
   const manager = createComputerManager({
     resources: { read: async () => ({}) },

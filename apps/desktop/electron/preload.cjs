@@ -183,6 +183,7 @@ function computersBridge(invoke, listen) {
     readComputerResources: (options) => invoke("computer:resources:read", options),
     freeComputerItems: (request) => invoke("computer:free", request),
     pauseComputerItem: (request) => invoke("computer:pause", request),
+    reportComputerFocus: (request) => invoke("computer:focus", request),
     restartComputerItem: (request) => invoke("computer:restart", request),
     checkComputerDisk: (options) => invoke("computer:disk:check", options),
     cleanComputerDisk: (request) => invoke("computer:disk:clean", request),
