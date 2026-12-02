@@ -52,7 +52,7 @@ function createComputerDisk({
   projects = async () => [],
   protectedPaths = () => [],
   exec = run,
-  git = (cwd, args) => run("git", ["-C", cwd, ...args], { allowFailure: true }),
+  git = (cwd, args) => run("git", ["-C", cwd, ...args], { allowFailure: true }).catch(() => null),
   now = Date.now,
   historyFile = null,
   trashDir = platform === "darwin" ? path.join(homeDir, ".Trash") : platform === "linux" ? path.join(homeDir, ".local/share/Trash/files") : null,
@@ -146,7 +146,19 @@ function createComputerDisk({
     ];
   }
 
-  async function check() {
+  let running = null;
+  /** One check at a time: whoever asks while it runs gets the same answer. */
+  function check() {
+    running ??= scan().finally(() => (running = null));
+    return running;
+  }
+
+  /** The last check when it is younger than `maxAgeMs`, else a new one. Opening the page and the background loop both come through here. */
+  async function current(maxAgeMs) {
+    return checked.at !== null && now() - checked.at <= maxAgeMs ? view() : check();
+  }
+
+  async function scan() {
     const list = await safeItems();
     if (trashDir) list.push(...(await installers()));
     for (const project of trashDir ? await projects().catch(() => []) : []) {
@@ -251,6 +263,7 @@ function createComputerDisk({
 
   return {
     check,
+    current,
     clean,
     undo,
     reveal,
@@ -266,4 +279,21 @@ function createComputerDisk({
   };
 }
 
-module.exports = { createComputerDisk };
+/**
+ * When the host checks the disk by itself: once `firstAfterMs` after it started, then every `everyMs`. `tick` is called on
+ * the host's loop; it asks for a check when one is due and says nothing otherwise.
+ */
+function createBackgroundCheck({ check, now = Date.now, firstAfterMs, everyMs }) {
+  const bornAt = now();
+  let last = -Infinity;
+  return {
+    async tick() {
+      if (now() - bornAt < firstAfterMs || now() - last < everyMs) return false;
+      last = now();
+      await check();
+      return true;
+    },
+  };
+}
+
+module.exports = { createComputerDisk, createBackgroundCheck };

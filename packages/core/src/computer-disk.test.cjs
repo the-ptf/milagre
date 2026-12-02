@@ -3,7 +3,7 @@ const test = require("node:test");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { createComputerDisk } = require("./computer-disk.cjs");
+const { createComputerDisk, createBackgroundCheck } = require("./computer-disk.cjs");
 
 const DAY = 86_400_000;
 const NOW = Date.UTC(2026, 11, 2);
@@ -205,4 +205,45 @@ test("a symlink never stands for what it points to: a linked node_modules, insta
   assert.deepEqual(items, [], "nothing is offered through a link");
   assert.equal((await service.clean(["review:installers", "safe:packages"])).results.length, 0);
   assert.equal(fs.readFileSync(path.join(dir, "Documents/thesis.docx"), "utf8"), "mine");
+});
+
+test("a project whose git can't answer is not dropped: no upstream is locked as unsent work, and a folder that isn't a repository is not offered", async (t) => {
+  const dir = home(t);
+  const local = project(dir, "local-only", { age: 48 });
+  const plain = project(dir, "not-a-repo", { age: 48 });
+  const git = async (cwd, args) => (cwd === plain.root ? null : args[0] === "rev-list" ? null : local.git(cwd, args));
+  const { items } = await disk(dir, { projects: async () => [local.root, plain.root], git }).check();
+  assert.deepEqual(
+    items.map((item) => [item.title, item.lock]),
+    [["local-only", "Has commits that were not sent"]],
+  );
+});
+
+test("the last check is reused while it is young, and two askers at once share one check", async (t) => {
+  const dir = home(t);
+  put(path.join(dir, ".npm/_cacache/x"));
+  let clock = NOW;
+  let runs = 0;
+  const service = disk(dir, { now: () => clock, exec: async (...args) => (runs++, du(...args)) });
+  const [a, b] = await Promise.all([service.check(), service.check()]);
+  assert.equal(a.checkedAt, b.checkedAt);
+  const afterFirst = runs;
+  await service.current(30 * 60_000);
+  assert.equal(runs, afterFirst, "a check from a moment ago answers");
+  clock += 31 * 60_000;
+  await service.current(30 * 60_000);
+  assert.equal(runs > afterFirst, true, "an old check is made again");
+});
+
+test("the host checks the disk by itself: first a minute after it starts, then every 6 hours, never more often", async () => {
+  let clock = 0;
+  const checks = [];
+  const background = createBackgroundCheck({ check: async () => checks.push(clock), now: () => clock, firstAfterMs: 60_000, everyMs: 6 * 3_600_000 });
+  const ticks = [];
+  for (const at of [0, 30_000, 61_000, 3_600_000, 6 * 3_600_000, 6 * 3_600_000 + 61_000, 12 * 3_600_000 + 100_000]) {
+    clock = at;
+    ticks.push(await background.tick());
+  }
+  assert.deepEqual(ticks, [false, false, true, false, false, true, true]);
+  assert.deepEqual(checks, [61_000, 6 * 3_600_000 + 61_000, 12 * 3_600_000 + 100_000]);
 });

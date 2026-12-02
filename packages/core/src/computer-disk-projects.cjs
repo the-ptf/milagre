@@ -26,8 +26,8 @@ function createProjectRules({ files, git, size, now }) {
     );
 
   /** The newest change in a project's tracked files; an even sample of at most 3000 files, across all paths, is enough to tell it is in use. */
-  async function newestChange(project) {
-    const all = (await git(project, ["ls-files", "-z"])).split("\0").filter(Boolean);
+  async function newestChange(project, listed) {
+    const all = listed.split("\0").filter(Boolean);
     const step = Math.max(1, Math.ceil(all.length / MAX_STATS));
     const names = all.filter((_, index) => index % step === 0);
     let newest = 0;
@@ -67,11 +67,16 @@ function createProjectRules({ files, git, size, now }) {
       if (belongs && (await isDirectory(folder))) folders.push(folder);
     }
     if (!folders.length) return null;
-    const age = (now() - (await newestChange(project))) / DAY;
+    const listed = await git(project, ["ls-files", "-z"]);
+    if (listed === null) return null;
+    const age = (now() - (await newestChange(project, listed))) / DAY;
     if (age < RECENT_DAYS) return item(project, folders, "Edited this week");
     if (age < DORMANT_DAYS) return null;
-    if ((await git(project, ["status", "--porcelain"])).trim()) return item(project, folders, "Has local edits", age);
-    if ((await git(project, ["rev-list", "--count", "@{upstream}..HEAD"])).trim() !== "0") return item(project, folders, "Has commits that were not sent", age);
+    const status = await git(project, ["status", "--porcelain"]);
+    if (status === null || status.trim()) return item(project, folders, status === null ? "Can't read its git status" : "Has local edits", age);
+    // No upstream, or no answer, counts as work that was not sent: a repository only on this computer is the one to keep.
+    if (((await git(project, ["rev-list", "--count", "@{upstream}..HEAD"])) ?? "").trim() !== "0")
+      return item(project, folders, "Has commits that were not sent", age);
     return item(project, folders, null, age);
   }
 

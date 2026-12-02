@@ -5,13 +5,18 @@ const { createComputerActions } = require("../computer-actions.cjs");
 const { createComputerSettings } = require("../computer-settings.cjs");
 const { createComputerPolicy } = require("../computer-policy.cjs");
 const { createComputerPriority } = require("../computer-priority.cjs");
-const { createComputerDisk } = require("../computer-disk.cjs");
+const { createComputerDisk, createBackgroundCheck } = require("../computer-disk.cjs");
 const { memoryPercent } = require("@milagre/shared/computer-settings");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { chatTitle } = require("@milagre/shared/chats");
 
 const LOOP_MS = 5000;
 const NOTICE_EVERY_MS = 24 * 3_600_000;
+/** Using disk shows the last check when it is under 30 minutes old. */
+const DISK_STALE_MS = 30 * 60_000;
+/** The host checks the disk by itself, a minute after it starts and every 6 hours, so nobody has to open the page to know what can go. */
+const DISK_FIRST_CHECK_MS = 60_000;
+const DISK_CHECK_EVERY_MS = 6 * 3_600_000;
 const GB = 1024 ** 3;
 
 /** Memory, processes and disk on this computer: what runs, what is idle, stop and pause, the automatic part, and Milagre Clean. */
@@ -71,9 +76,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     historyFile: path.join(dataDir, "computer-disk-history.json"),
   });
   const withDisk = async (result) => ({ ...result, canGo: disk.canGo(), history: await disk.history() });
-  commands.handle("computer:disk:check", async (_event, options) =>
-    withDisk(options?.fresh === true || !disk.view().checkedAt ? await disk.check() : disk.view()),
-  );
+  commands.handle("computer:disk:check", async (_event, options) => withDisk(options?.fresh === true ? await disk.check() : await disk.current(DISK_STALE_MS)));
   commands.handle("computer:disk:clean", async (_event, request) => withDisk(await disk.clean(request?.ids)));
   commands.handle("computer:disk:undo", async (_event, request) => withDisk(await disk.undo(request?.ids)));
   commands.handle("computer:disk:reveal", (_event, request) => disk.reveal(request?.id));
@@ -95,13 +98,13 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     focused: () => manager.focused(),
   });
   let noticedAt = -Infinity;
-  const dailyNotice = async () => {
-    if (!settings.read().notifyDisk || Date.now() - noticedAt < NOTICE_EVERY_MS) return;
+  const backgroundCheck = createBackgroundCheck({ check: () => disk.check(), firstAfterMs: DISK_FIRST_CHECK_MS, everyMs: DISK_CHECK_EVERY_MS });
+  const diskInBackground = async () => {
+    if (!(await backgroundCheck.tick()) || !settings.read().notifyDisk || disk.canGo() < 20 * GB || Date.now() - noticedAt < NOTICE_EVERY_MS) return;
     noticedAt = Date.now();
-    await disk.check();
-    if (disk.canGo() >= 20 * GB) emit("computer:notice", { kind: "disk", bytes: disk.canGo() });
+    emit("computer:notice", { kind: "disk", bytes: disk.canGo() });
   };
-  const loop = setInterval(() => void Promise.allSettled([policy.tick(), priority.apply(), dailyNotice()]), LOOP_MS);
+  const loop = setInterval(() => void Promise.allSettled([policy.tick(), priority.apply(), diskInBackground()]), LOOP_MS);
   loop.unref();
   const stopResources = computerResources.close;
   computerResources.close = () => (clearInterval(loop), stopResources());
