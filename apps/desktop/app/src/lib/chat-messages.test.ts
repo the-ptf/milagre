@@ -32,8 +32,19 @@ test("removed messages go, other Chats' changes are ignored, and nothing changin
 test("a message after one before the window stays out of it until older messages are read", () => {
   const window = held([5, 6], true);
   const next = applyChanges(window, 1, { changed: [{ message: message(3), after: 2 }], removed: [] });
+  assert.ok(!("unplaced" in next));
   assert.deepEqual(ids(next), [5, 6]);
   assert.equal(next.total, window.total + 1);
+  const first = applyChanges(window, 1, { changed: [{ message: message(1, 1, "edited"), after: null }], removed: [] });
+  assert.ok(!("unplaced" in first));
+  assert.deepEqual(ids(first), [5, 6], "the Chat's first message changing stays above a window that starts later");
+});
+
+test("a message whose neighbour the window lost is never put at the end: the window reads the Chat again", () => {
+  const whole = applyChanges(held([15, 21, 23, 43]), 1, { changed: [{ message: message(18), after: 17 }], removed: [] });
+  assert.deepEqual(whole, { unplaced: 18, after: 17, window: [15, 21, 23, 43] });
+  const recent = applyChanges(held([5, 9, 10], true), 1, { changed: [{ message: message(8), after: 7 }], removed: [] });
+  assert.ok("unplaced" in recent, "a neighbour newer than the window's first message was in the window, so it was lost");
 });
 
 test("a page read that reaches the host before its Project's open waits for the open, then reads again", async () => {
