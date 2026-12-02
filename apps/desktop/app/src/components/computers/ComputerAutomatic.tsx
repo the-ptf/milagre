@@ -9,6 +9,7 @@ import { SettingCheckbox } from "../primitives/Checkbox";
 import { Icon } from "../primitives/Icon";
 import { RangeSlider } from "../primitives/RangeSlider";
 import { MemoryThresholds } from "./MemoryThresholds";
+import { PauseActionChoice } from "./PauseActionChoice";
 import { ProcessorLimit } from "./ProcessorLimit";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "../settings/SettingsGroup";
@@ -133,16 +134,19 @@ export function ComputerAutomatic({
         </div>
       </Block>
       <Block
-        title="Pause busy things"
+        title="Busy things"
         description="Drag the marker."
         action={<SettingCheckbox label="Automatic pause" disabled={!ready} checked={settings.autoPause} onChange={(autoPause) => void save({ autoPause })} />}
       >
         <div className="mt-2">
           <ProcessorLimit percent={cpu} settings={settings} ready={ready} save={save} />
         </div>
+        <PauseActionChoice settings={settings} disabled={!ready || !settings.autoPause} save={save} />
         <span className="text-12 text-ink-3">
-          When the processor stays above {settings.pauseCpu}% for 30 s, the busiest Terminal or preview site you are not looking at is paused, one every 30 s.
-          It resumes when the processor is 10 points lower for 30 s, or when you open its Chat. A running turn is never paused.
+          When the processor stays above {settings.pauseCpu}% for 30 s, the busiest Terminal or preview site you are not looking at is{" "}
+          {settings.pauseAction === "stop"
+            ? "closed, one every 30 s. A running turn is never touched."
+            : "paused, one every 30 s. It resumes when the processor is 10 points lower for 30 s, or when you open its Chat. A running turn is never paused."}
         </span>
       </Block>
       <Block

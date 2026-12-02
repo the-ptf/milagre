@@ -4,6 +4,7 @@ import type { ComputerSettings } from "@milagre/shared/computer-settings";
 import type { MilagreBridge } from "../../electron";
 import { buttonClass } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
+import { PauseActionChoice } from "./PauseActionChoice";
 
 /** The automatic close, as a checkbox. Where it starts is the dark marker on the memory bar above. */
 export function PopoverAutomatic({ settings, save }: { settings: ComputerSettings; save: (patch: Partial<ComputerSettings>) => Promise<unknown> }) {
@@ -23,22 +24,29 @@ export function PopoverAutomatic({ settings, save }: { settings: ComputerSetting
   );
 }
 
-/** The automatic pause, as a checkbox. Where it starts is the marker on the Processor bar above. */
+/** The automatic pause, as a checkbox with what it does underneath. Where it starts is the marker on the Processor bar above. */
 export function PopoverAutoPause({ settings, save }: { settings: ComputerSettings; save: (patch: Partial<ComputerSettings>) => Promise<unknown> }) {
   return (
-    <div className="flex items-start gap-2.5">
-      <Checkbox
-        checked={settings.autoPause}
-        aria-label="Pause busy things automatically"
-        onCheckedChange={(on) => void save({ autoPause: on === true })}
-        className="mt-0.5"
-      />
-      <span className="grid min-w-0 flex-1 gap-0.5">
-        <span className="text-13 text-ink">Pause busy things automatically</span>
-        <span className="text-12 text-ink-3">
-          When the processor stays above {settings.pauseCpu}%, a Terminal or preview site you are not looking at is paused. It resumes when things calm down.
+    <div className="grid gap-1.5">
+      <div className="flex items-start gap-2.5">
+        <Checkbox
+          checked={settings.autoPause}
+          aria-label="Handle busy things automatically"
+          onCheckedChange={(on) => void save({ autoPause: on === true })}
+          className="mt-0.5"
+        />
+        <span className="grid min-w-0 flex-1 gap-0.5">
+          <span className="text-13 text-ink">Handle busy things automatically</span>
+          <span className="text-12 text-ink-3">
+            When the processor stays above {settings.pauseCpu}%, one Terminal or preview site you are not looking at is dealt with.
+          </span>
         </span>
-      </span>
+      </div>
+      {settings.autoPause && (
+        <div className="pl-[26px]">
+          <PauseActionChoice settings={settings} save={save} />
+        </div>
+      )}
     </div>
   );
 }

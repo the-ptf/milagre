@@ -16,8 +16,8 @@ const FLAGS: { key: "autoClean" | "autoPause" | "notifyMemory" | "diskAuto" | "n
   },
   {
     key: "autoPause",
-    title: "Pause busy things automatically",
-    subtitle: "A Terminal or preview site nobody is looking at is paused when the processor stays high. It resumes when things calm down.",
+    title: "Handle busy things automatically",
+    subtitle: "A Terminal or preview site nobody is looking at is dealt with when the processor stays high.",
   },
   { key: "notifyMemory", title: "Notify me when memory passes Warn", subtitle: "One notification. Not again until it drops back." },
   { key: "diskAuto", title: "Clear caches when disk is low", subtitle: "Only items that come back on their own." },
@@ -63,6 +63,26 @@ export function ComputerAutomaticCard({ host, online }: { host: SavedHost | unde
       <Stepper label="Warn at" value={settings.warn} onChange={(warn) => save({ warn })} />
       <Stepper label="Clean up at" value={settings.cleanup} onChange={(cleanup) => save({ cleanup })} />
       <Stepper label="Pause at (processor)" value={settings.pauseCpu} onChange={(pauseCpu) => save({ pauseCpu: Math.min(95, Math.max(50, pauseCpu)) })} />
+      {settings.autoPause ? (
+        <>
+          <CheckRow
+            kind="radio"
+            compact
+            title="Pause, then resume"
+            subtitle="Frozen until the processor calms down."
+            checked={settings.pauseAction === "pause"}
+            onPress={() => save({ pauseAction: "pause" })}
+          />
+          <CheckRow
+            kind="radio"
+            compact
+            title="Stop for good"
+            subtitle="Closed. A preview site can be opened again."
+            checked={settings.pauseAction === "stop"}
+            onPress={() => save({ pauseAction: "stop" })}
+          />
+        </>
+      ) : null}
       {FLAGS.map((flag) => (
         <CheckRow
           key={flag.key}

@@ -50,4 +50,8 @@ test("the automatic pause starts off, at 85, and its limit is a multiple of 5 be
     [20, 87, 99, "x"].map((pauseCpu) => normalizeComputerSettings({ pauseCpu }).pauseCpu),
     [50, 85, 95, 85],
   );
+  assert.deepEqual(
+    ["stop", "pause", "kill", undefined].map((pauseAction) => normalizeComputerSettings({ pauseAction }).pauseAction),
+    ["stop", "pause", "pause", "pause"],
+  );
 });

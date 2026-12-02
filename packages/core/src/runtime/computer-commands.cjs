@@ -107,6 +107,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
       ),
     items: () => manager.items(),
     pause: (request) => actions.pause(request),
+    stop: (request) => actions.free({ ...request, focused: manager.focused() }),
     focused: () => manager.focused(),
   });
   let noticedAt = -Infinity;

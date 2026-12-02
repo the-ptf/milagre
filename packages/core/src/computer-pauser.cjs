@@ -5,11 +5,11 @@ const PAUSABLE = new Set(["terminal", "server"]);
 
 /**
  * The automatic pause: when the processor averages at or above `pauseCpu` over 30 s, the busiest Terminal or dev server
- * that is not in view is paused (SIGSTOP), one every 30 s while it stays there. What it paused resumes once the average
+ * that is not in view is paused (SIGSTOP), or with `pauseAction: "stop"` closed for good through `stop`, one every 30 s while it stays there. What it paused resumes once the average
  * is 10 points under the limit for 30 s, when the setting goes off, or as soon as its Chat comes into view. Only what it
  * paused itself is resumed; one the person paused by hand stays paused. A Chat with a turn running is never touched.
  */
-function createComputerPauser({ settings, cpu, items, pause, focused = () => [], now = Date.now, windowMs = WINDOW_MS }) {
+function createComputerPauser({ settings, cpu, items, pause, stop, focused = () => [], now = Date.now, windowMs = WINDOW_MS }) {
   const ours = new Set();
   let samples = [];
   let lastPause = -Infinity;
@@ -26,7 +26,7 @@ function createComputerPauser({ settings, cpu, items, pause, focused = () => [],
 
   return {
     async tick() {
-      const { autoPause, pauseCpu } = settings();
+      const { autoPause, pauseCpu, pauseAction } = settings();
       if (!autoPause) {
         samples = [];
         easedSince = null;
@@ -54,6 +54,11 @@ function createComputerPauser({ settings, cpu, items, pause, focused = () => [],
           .sort((a, b) => b.cpu - a.cpu)[0];
         if (!target) return back.length ? { resumed: back } : null;
         lastPause = now();
+        if (pauseAction === "stop") {
+          const [result] = (await stop({ ids: [target.id] }))?.results ?? [];
+          const done = result?.state === "ok" || result?.state === "forced";
+          return done ? { stopped: [target.id], ...(back.length ? { resumed: back } : {}) } : back.length ? { resumed: back } : null;
+        }
         await pause({ id: target.id, paused: true });
         ours.add(target.id);
         return { paused: [target.id], ...(back.length ? { resumed: back } : {}) };

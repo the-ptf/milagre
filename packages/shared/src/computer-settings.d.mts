@@ -11,10 +11,12 @@ export interface ComputerSettings {
   startWhereRoom: boolean;
   /** Chats you aren't viewing run at background priority (macOS). */
   backgroundPriority: boolean;
-  /** Pause the busiest Terminal or dev server that is not in view when the processor averages `pauseCpu` percent or more for 30 s; resume when it eases. */
+  /** Pause the busiest Terminal or dev server that is not in view when the processor averages `pauseCpu` percent or more for 30 s; resume when it eases, or stop it, per `pauseAction`. */
   autoPause: boolean;
   /** Processor use, 50 to 95 in steps of 5, where the automatic pause starts. */
   pauseCpu: number;
+  /** What the automatic pause does to what it picks: `pause` freezes it and resumes it when the processor eases; `stop` closes it for good (a dev server can be opened again). */
+  pauseAction: "pause" | "stop";
   /** Minutes (1 to 1440) a Chat must be quiet before its processes count as idle. Settings offers 30, 60 and 120; others only come from a hand-edited file or a test. */
   idleMinutes: number;
   /** Clear "Comes back on its own" caches when free disk falls under `diskFloor` GB. */

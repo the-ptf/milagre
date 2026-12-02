@@ -2717,7 +2717,7 @@
           "name": "action",
           "optional": false,
           "schema": {
-            "enum": ["end", "approve", "reject", "pause", "resume", "retry"]
+            "enum": ["end", "pause", "approve", "reject", "resume", "retry"]
           }
         },
         {
@@ -5978,11 +5978,15 @@
         },
         "autoPause": {
           "enum": [false, true],
-          "description": "Pause the busiest Terminal or dev server that is not in view when the processor averages `pauseCpu` percent or more for 30 s; resume when it eases."
+          "description": "Pause the busiest Terminal or dev server that is not in view when the processor averages `pauseCpu` percent or more for 30 s; resume when it eases, or stop it, per `pauseAction`."
         },
         "pauseCpu": {
           "type": "number",
           "description": "Processor use, 50 to 95 in steps of 5, where the automatic pause starts."
+        },
+        "pauseAction": {
+          "enum": ["pause", "stop"],
+          "description": "What the automatic pause does to what it picks: `pause` freezes it and resumes it when the processor eases; `stop` closes it for good (a dev server can be opened again)."
         },
         "idleMinutes": {
           "type": "number",
@@ -8674,7 +8678,7 @@
           "type": "number"
         },
         "onInvalid": {
-          "enum": ["ask-once", "stop"]
+          "enum": ["stop", "ask-once"]
         }
       },
       "required": ["id", "name", "kind", "prompt", "chat", "output", "retries", "onInvalid"],
