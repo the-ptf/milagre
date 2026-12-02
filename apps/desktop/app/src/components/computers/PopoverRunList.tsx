@@ -48,6 +48,8 @@ function runDetail(run: Run): string {
       return "Working right now, left open";
     case "refused":
       return "Left open";
+    case "skipped":
+      return "In use again, left open";
     case "failed":
       return "Couldn't close it";
     default:

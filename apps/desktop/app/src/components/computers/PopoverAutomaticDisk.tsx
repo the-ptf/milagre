@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatDisk, tracksProcesses } from "@milagre/shared/computer-resources";
+import { formatDisk, pausesBusyProcesses } from "@milagre/shared/computer-resources";
 import type { ComputerSettings } from "@milagre/shared/computer-settings";
 import type { MilagreBridge } from "../../electron";
 import { buttonClass } from "../primitives/Button";
@@ -34,7 +34,7 @@ export function PopoverAutoPause({
   save: (patch: Partial<ComputerSettings>) => Promise<unknown>;
   platform?: string;
 }) {
-  if (!tracksProcesses(platform)) return null;
+  if (!pausesBusyProcesses(platform)) return null;
   return (
     <div className="grid gap-1.5">
       <div className="flex items-start gap-2.5">

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, RamMemoryIcon, Search01Icon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
 import { COMPUTER_DEFAULTS, memoryPercent } from "@milagre/shared/computer-settings";
-import { formatDisk, tracksProcesses, type ComputerResources } from "@milagre/shared/computer-resources";
+import { formatDisk, pausesBusyProcesses, type ComputerResources } from "@milagre/shared/computer-resources";
 import { useComputerSettings } from "../../lib/use-computer";
 import type { MilagreBridge } from "../../electron";
 import { SettingCheckbox } from "../primitives/Checkbox";
@@ -104,8 +104,7 @@ export function ComputerAutomatic({
     void save({ diskFloor: floorDraft });
     setFloorDraft(null);
   };
-  const mac = (resources?.platform ?? "darwin") === "darwin";
-  const tracked = tracksProcesses(resources?.platform);
+  const mac = pausesBusyProcesses(resources?.platform);
   const show = settings.toolbar !== "off";
   const addPath = () => {
     const entry = adding.trim();
@@ -135,14 +134,12 @@ export function ComputerAutomatic({
       </Block>
       <Block
         title="Busy things"
-        description={
-          tracked ? "Pause or stop the busiest Terminal or preview site when the processor stays high." : "Not supported on this computer's system yet."
-        }
+        description={mac ? "Pause or stop the busiest Terminal or preview site when the processor stays high." : "Not supported on this computer's system yet."}
         action={
           <SettingCheckbox
             label="Pause or stop busy things automatically"
-            disabled={!ready || !tracked}
-            checked={settings.autoPause && tracked}
+            disabled={!ready || !mac}
+            checked={settings.autoPause && mac}
             onChange={(autoPause) => void save({ autoPause })}
           />
         }

@@ -61,7 +61,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   });
   const actions = createComputerActions({
     items: (options) => manager.items(options),
-    isBusy: (chatId) => chats.isBusy(chatId),
+    isBusy: (chatId) => chats.busyChats().has(chatId),
     closeAgent: (chatId) => host.agents.closeChat(chatId),
     memoryPercent: percent,
     progress: (event) => emit("computer:progress", event),
@@ -90,7 +90,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
 
   const OFF = { autoClean: false, diskAuto: false, autoPause: false, backgroundPriority: false, notifyDisk: false };
   let current = settings.read();
-  const live = () => (current.enabled ? current : { ...current, ...OFF });
+  const live = () => (!current.enabled ? { ...current, ...OFF } : process.platform === "darwin" ? current : { ...current, autoPause: false });
   const policy = createComputerPolicy({
     settings: live,
     percent,
@@ -116,7 +116,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     },
     items: () => manager.items(),
     pause: (request) => actions.pause(request),
-    stop: (request) => actions.free(request),
+    stop: (request) => actions.free({ ...request, eligible: (item) => !manager.focused().includes(item.chatId) && !chats.busyChats().has(item.chatId) }),
     focused: () => manager.focused(),
   });
   const announce = (result) => {
@@ -133,9 +133,21 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     noticedAt = Date.now();
     emit("computer:notice", { kind: "disk", bytes: disk.canGo() });
   };
+  const pausedItems = async () => (await manager.items()).filter((item) => item.paused && (item.kind === "terminal" || item.kind === "server"));
+  const resumePaused = async () => {
+    for (const item of await pausedItems()) await actions.pause({ id: item.id, paused: false }).catch(() => {});
+  };
+  let wasEnabled = null;
+  const switched = () => {
+    const before = wasEnabled;
+    wasEnabled = current.enabled;
+    if (before === null && current.enabled) return pausedItems().then((list) => pauser.adopt(list.map((item) => item.id)));
+    if (current.enabled || before === false || (before === null && !settings.saved())) return null;
+    return resumePaused();
+  };
   const loop = setInterval(() => {
     current = settings.read();
-    void Promise.allSettled([policy.tick(), priority.apply(), pauser.tick().then(announce), diskInBackground()]);
+    void Promise.allSettled([switched(), policy.tick(), priority.apply(), pauser.tick().then(announce), diskInBackground()]);
   }, LOOP_MS);
   loop.unref();
   const stopResources = computerResources.close;

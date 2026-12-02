@@ -64,9 +64,16 @@ export function ComputerDiskCard({ host, online }: { host: SavedHost | undefined
   }
   async function putBack() {
     if (!client) return;
-    show(await client.call<Check & { restored: string[] }>("computer:disk:undo", [{ ids: undo }]));
-    setUndo([]);
-    setNotice("Put back.");
+    setBusy(true);
+    try {
+      show(await client.call<Check & { restored: string[] }>("computer:disk:undo", [{ ids: undo }]));
+      setUndo([]);
+      setNotice("Put back.");
+    } catch (failure) {
+      setNotice((failure as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <View style={[styles.card, { gap: 12, paddingVertical: 16 }]}>

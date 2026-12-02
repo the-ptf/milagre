@@ -21,7 +21,7 @@ export type ResourcePartKind =
 export type ResourcePart = { kind: ResourcePartKind; bytes: number; count: number };
 
 /** Windows has no process table here, so nothing busy can be found to pause or stop. */
-export const tracksProcesses = (platform?: string) => platform !== "win32";
+export const pausesBusyProcesses = (platform?: string) => platform === undefined || platform === "darwin";
 
 /** Label uses the computer's OS, including when viewed from a phone. */
 export function computerPlatformLabel(platform?: string): string {

@@ -45,6 +45,17 @@ test("caches and logs are offered checked, emptied on clean, the folder itself s
   assert.equal((await service.history()).thisMonth, 2000 * 1024);
 });
 
+test("a damaged history file is started over instead of failing every disk command", async (t) => {
+  const dir = home(t);
+  put(path.join(dir, ".npm/_cacache/index/y"));
+  put(path.join(dir, "data", "history.json"), '{"months":');
+  const service = disk(dir);
+  await service.check();
+  assert.equal((await service.clean(["safe:packages"])).freed, 1000 * 1024);
+  assert.equal((await service.history()).thisMonth, 1000 * 1024);
+  assert.deepEqual(fs.readdirSync(path.join(dir, "data")), ["history.json"]);
+});
+
 test("protected places can never be selected: Photos, Keychains, Application Support, a parent that holds them, the home folder and the user's own list", async (t) => {
   const dir = home(t);
   const service = disk(dir, { protectedPaths: () => ["~/Work/keep"] });

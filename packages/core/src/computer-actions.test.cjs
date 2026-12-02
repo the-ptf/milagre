@@ -176,3 +176,37 @@ test("a Terminal is asked to close with SIGHUP, which an interactive shell obeys
   });
   assert.equal((await risky.free({ ids: ["server:c:10"] })).results[0].restartable, undefined);
 });
+
+test("an automatic stop checks the item again right before it signals, so a Chat opened meanwhile keeps its Terminal", async () => {
+  let inView = false;
+  const calls = [];
+  const actions = createComputerActions({
+    items: async () => [item("terminal:c:1", "terminal")],
+    closeAgent: async () => {},
+    kill: (pid, signal) => calls.push([pid, signal]),
+    memoryPercent: async () => {
+      inView = true;
+      return 80;
+    },
+  });
+  const result = await actions.free({ ids: ["terminal:c:1"], eligible: () => !inView });
+  assert.deepEqual(
+    result.results.map((r) => [r.id, r.state]),
+    [["terminal:c:1", "skipped"]],
+  );
+  assert.deepEqual(calls, []);
+  assert.equal(result.freed, 0);
+});
+
+test("a bulk idle stop leaves alone what is no longer idle when it runs", async () => {
+  const { actions, calls } = setup({ items: [item("terminal:c:1", "terminal", { idle: false }), item("browser:c:20", "browser", { pids: [20], pid: 20 })] });
+  const result = await actions.free({ ids: ["terminal:c:1", "browser:c:20"], idleOnly: true });
+  assert.deepEqual(
+    result.results.map((r) => [r.id, r.state]),
+    [
+      ["terminal:c:1", "skipped"],
+      ["browser:c:20", "ok"],
+    ],
+  );
+  assert.deepEqual(calls, [[20, "SIGTERM"]]);
+});

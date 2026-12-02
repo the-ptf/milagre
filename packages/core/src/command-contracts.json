@@ -5886,6 +5886,9 @@
         },
         "idleMinutes": {
           "type": "number"
+        },
+        "idleOnly": {
+          "enum": [false, true]
         }
       },
       "additionalProperties": false

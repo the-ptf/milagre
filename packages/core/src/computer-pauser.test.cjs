@@ -111,6 +111,15 @@ test("turning it off, or the Chat coming into view, resumes what it paused", asy
   assert.deepEqual(second.calls.at(-1), { id: "server:3000", paused: false });
 });
 
+test("what it paused before a host restart is handed back with adopt and resumes when its Chat comes into view", async () => {
+  const { pauser, setList, look, calls } = setup({ autoPause: true });
+  setList([item({ id: "server:3000", kind: "server", chatId: "p#2", paused: true })]);
+  pauser.adopt(["server:3000"]);
+  look(["p#2"]);
+  assert.deepEqual(await pauser.tick(), { resumed: ["server:3000"] });
+  assert.deepEqual(calls, [{ id: "server:3000", paused: false }]);
+});
+
 test("a process the person paused by hand is never resumed by it", async () => {
   const { run, calls, setList } = setup();
   setList([item({ paused: true })]);

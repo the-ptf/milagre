@@ -44,6 +44,8 @@ function subtree(roots, children, claimed) {
   return pids;
 }
 
+const repeated = (values) => new Set(values.filter((value, index) => value && values.indexOf(value) !== index));
+
 /**
  * What runs because of Milagre, grouped by owner: a Chat's agent, its browsers, its Terminal shells and the servers
  * listening on its ports, plus Milagre's own processes. Each process belongs to one item: servers first, then browsers,
@@ -69,6 +71,8 @@ function collectConsumers({
   const byPid = new Map(rows.map((row) => [row.pid, row]));
   const children = childrenOf(rows);
   const claimed = new Set();
+  const sharedRoots = repeated([...roots.values()].map((root) => root.pid));
+  const sharedPorts = repeated(Object.values(ports).flatMap((list) => list.map((port) => port.pid)));
   const items = [];
   const add = (item, pids) => {
     const live = pids.filter((pid) => byPid.has(pid));
@@ -100,7 +104,7 @@ function collectConsumers({
   for (const [chatId, list] of Object.entries(ports)) {
     for (const port of list) {
       const row = byPid.get(port.pid);
-      if (!row) continue;
+      if (!row || sharedPorts.has(port.pid)) continue;
       const group = ownGroups.has(row.pgid) ? [] : rows.filter((other) => other.pgid === row.pgid && !claimed.has(other.pid)).map((other) => other.pid);
       add(
         {
@@ -129,7 +133,7 @@ function collectConsumers({
   for (const [chatId, root] of roots)
     add(
       { id: `agent:${chatId}`, kind: "agent", chatId, title: "Agent", stoppable: true },
-      subtree([root.pid, ...(root.agents ?? [])].filter(Boolean), children, claimed),
+      subtree([sharedRoots.has(root.pid) ? null : root.pid, ...(root.agents ?? [])].filter(Boolean), children, claimed),
     );
   add({ id: "app", kind: "app", chatId: null, title: "Milagre", stoppable: false }, subtree(selfRoots, children, claimed));
   return items.sort((a, b) => b.bytes - a.bytes);

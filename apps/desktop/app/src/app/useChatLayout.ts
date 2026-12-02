@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { setFocusedChats } from "../lib/focused-chat";
+import { useReportComputerFocus } from "../lib/use-report-computer-focus";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
 import type { TileMenuControls } from "../components/agents/TileFamilyMenu";
 import { projectOfKey, sessionIdFromKey, type RunStatuses } from "../lib/agent-runs";
@@ -216,7 +216,7 @@ export function useChatLayout(inputs: ChatLayoutInputs) {
   shownTilesRef.current = shownTiles;
   const focusedChatKeyRef = useRef(focusedChatKey);
   focusedChatKeyRef.current = focusedChatKey;
-  useEffect(() => setFocusedChats([focusedChatKey, ...shownTiles]), [focusedChatKey, shownTiles]);
+  useReportComputerFocus([focusedChatKey, ...shownTiles]);
   const gridFocusKeyRef = useRef(gridFocusKey);
   gridFocusKeyRef.current = gridFocusKey;
   const dropOnGrid = useEvent((key: string, target: GridDropTarget) => {

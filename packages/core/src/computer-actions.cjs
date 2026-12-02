@@ -62,7 +62,7 @@ function createComputerActions({
     for (const key of [...stopped.keys()].slice(0, Math.max(0, stopped.size - 20))) stopped.delete(key);
   };
 
-  async function free({ ids, focused, idleMinutes, client } = {}) {
+  async function free({ ids, focused, idleMinutes, client, idleOnly = false, eligible = () => true } = {}) {
     const list = await items({ focused, idleMinutes, client });
     const wanted = Array.isArray(ids) ? ids : null;
     const targets = wanted ? list.filter((item) => wanted.includes(item.id)) : idleItems(list);
@@ -82,8 +82,12 @@ function createComputerActions({
       if (!item.stoppable) results.push({ ...summary, state: "refused" });
       else if (item.kind === "agent" && (item.running || isBusy(item.chatId))) results.push({ ...summary, state: "busy" });
       else {
-        progress({ id: item.id, state: "quitting" });
         const cwd = item.kind === "server" ? await cwdOf(item.pid).catch(() => null) : null;
+        if ((idleOnly && !item.idle) || !eligible(item)) {
+          results.push({ ...summary, state: "skipped" });
+          continue;
+        }
+        progress({ id: item.id, state: "quitting" });
         try {
           const state = await terminate(item);
           if (item.kind === "server" && item.restartable) stopped.set(item.id, { chatId: item.chatId, command: item.command, cwd });

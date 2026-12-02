@@ -98,3 +98,20 @@ test("a server is restartable only when its command line has no quotes or shell 
   assert.equal(server(`node -e require('http').createServer()`).restartable, false);
   assert.equal(server("node server.js; rm -rf ~").restartable, false);
 });
+
+test("a process several Chats share, like one OpenCode server, belongs to none of them", () => {
+  const items = byId(
+    collectConsumers({
+      ...base,
+      roots: new Map([
+        ["a", { pid: 103 }],
+        ["b", { pid: 103 }],
+      ]),
+      ports: { a: [{ port: 5181, pid: 104, command: "node" }], b: [{ port: 5181, pid: 104, command: "node" }] },
+    }),
+  );
+  assert.equal(items["server:a:104"], undefined);
+  assert.equal(items["server:b:104"], undefined);
+  assert.equal(items["agent:a"], undefined);
+  assert.ok(items.app.pids.includes(103) && items.app.pids.includes(104), "the shared server stays with Milagre, which is never stopped");
+});

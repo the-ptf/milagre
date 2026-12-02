@@ -15,6 +15,7 @@ const SLOW_METHODS = Object.freeze({
   "computer:free": 330000,
   "computer:disk:check": 330000,
   "computer:disk:clean": 330000,
+  "computer:disk:undo": 330000,
   "worktree:create": 330000,
   "worktree:remove": 330000,
   "storage:remove-worktree": 330000,

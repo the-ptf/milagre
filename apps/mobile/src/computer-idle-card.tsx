@@ -43,7 +43,7 @@ export function ComputerIdleCard({ host, online }: { host: SavedHost | undefined
     if (!client) return;
     setBusy(true);
     try {
-      const { freed } = await client.call<{ freed: number }>("computer:free", [{ ids: idle.map((item) => item.id) }]);
+      const { freed } = await client.call<{ freed: number }>("computer:free", [{ ids: idle.map((item) => item.id), idleOnly: true }]);
       setNotice(`Freed ${formatMemory(freed)}.`);
       await read();
     } catch (failure) {

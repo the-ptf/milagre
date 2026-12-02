@@ -62,7 +62,7 @@ export function ComputersCard({
     setRuns(asked.map((item) => ({ row: idleRow(item), pid: item.pid, state: "wait" })));
     setPhase("work");
     try {
-      const result = await bridge.freeComputerItems({ ids: asked.map((item) => item.id), focused: focusedOn(LOCAL_COMPUTER) });
+      const result = await bridge.freeComputerItems({ ids: asked.map((item) => item.id), focused: focusedOn(LOCAL_COMPUTER), idleOnly: true });
       setRuns((current) => current.map((run) => ({ ...run, state: result.results.find((entry) => entry.id === run.row.id)?.state ?? run.state })));
       setOutcome(result);
     } catch {

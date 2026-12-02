@@ -89,6 +89,7 @@ const LONG_CALLS = new Set([
   "computer:free",
   "computer:disk:check",
   "computer:disk:clean",
+  "computer:disk:undo",
   "worktree:create",
   "worktree:remove",
   "storage:worktrees",

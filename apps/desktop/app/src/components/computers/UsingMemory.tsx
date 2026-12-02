@@ -252,7 +252,7 @@ export function UsingMemory({
           data-stop-idle
           disabled={idle.length === 0}
           className={buttonClass({ variant: idle.length ? "danger" : "secondary", size: 28 })}
-          onClick={() => run(() => bridge.freeComputerItems({ ids: idle.map((item) => item.id) }))}
+          onClick={() => run(() => bridge.freeComputerItems({ ids: idle.map((item) => item.id), idleOnly: true }))}
         >
           {idle.length ? `Close ${idle.length} unused` : "Close unused"}
         </button>

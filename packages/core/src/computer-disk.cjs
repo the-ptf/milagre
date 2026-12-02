@@ -180,8 +180,14 @@ function createComputerDisk({
   const view = () => ({ items: checked.items.map(({ paths: _paths, mode: _mode, ...shown }) => shown), checkedAt: checked.at });
 
   async function readHistory() {
-    if (!historyFile) return { months: {}, lastClean: null };
-    return JSON.parse(await files.readFile(historyFile, "utf8").catch(() => "null")) ?? { months: {}, lastClean: null };
+    const empty = { months: {}, lastClean: null };
+    if (!historyFile) return empty;
+    try {
+      const saved = JSON.parse(await files.readFile(historyFile, "utf8"));
+      return saved && typeof saved.months === "object" && saved.months !== null ? saved : empty;
+    } catch {
+      return empty;
+    }
   }
 
   async function record(bytes) {
@@ -191,7 +197,9 @@ function createComputerDisk({
     history.months[month] = (history.months[month] ?? 0) + bytes;
     history.lastClean = now();
     await files.mkdir(path.dirname(historyFile), { recursive: true });
-    await files.writeFile(historyFile, JSON.stringify(history));
+    const temp = `${historyFile}.${process.pid}.tmp`;
+    await files.writeFile(temp, JSON.stringify(history));
+    await files.rename(temp, historyFile);
   }
 
   async function toTrash(file) {

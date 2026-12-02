@@ -1,7 +1,7 @@
 import type { ComputerItemKind, ComputerResources } from "@milagre/shared/computer-resources";
 import type { ComputerSettings } from "@milagre/shared/computer-settings";
 
-export type FreeState = "quitting" | "forcing" | "ok" | "forced" | "busy" | "refused" | "failed";
+export type FreeState = "quitting" | "forcing" | "ok" | "forced" | "busy" | "refused" | "skipped" | "failed";
 export type FreeResult = {
   id: string;
   kind: ComputerItemKind;
@@ -42,6 +42,7 @@ export type ComputersBridge = {
     ids?: string[];
     focused?: string[];
     idleMinutes?: number;
+    idleOnly?: boolean;
   }) => Promise<{ results: FreeResult[]; freed: number; before: number | null; after: number | null }>;
   /** SIGSTOP or SIGCONT for a Terminal or dev server: frees CPU, keeps memory. */
   pauseComputerItem: (request: { id: string; paused: boolean }) => Promise<{ id: string; paused: boolean }>;

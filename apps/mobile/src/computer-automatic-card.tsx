@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { COMPUTER_DEFAULTS, type ComputerSettings } from "@milagre/shared/computer-settings";
-import { tracksProcesses } from "@milagre/shared/computer-resources";
+import { pausesBusyProcesses } from "@milagre/shared/computer-resources";
 import { createClient } from "./client";
 import { relayRuntime } from "./relay-native";
 import { CheckRow, PillButton, useStyles } from "./ui";
@@ -67,7 +67,7 @@ export function ComputerAutomaticCard({ host, online, platform }: { host: SavedH
   const { colors } = useTheme();
   const { settings, error, save } = useHostComputerSettings(useHostClient(host), online);
   if (!online || !settings) return null;
-  const tracked = tracksProcesses(platform);
+  const tracked = pausesBusyProcesses(platform);
   return (
     <View style={[styles.card, { gap: 12, paddingVertical: 16 }]}>
       <Text style={{ color: colors.ink, fontSize: type.title3, fontWeight: "600" }}>Automatic</Text>
