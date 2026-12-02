@@ -33,6 +33,10 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
       (snapshot) => memoryPercent(snapshot.memory),
       () => null,
     );
+  const describe = (chatId) => {
+    const session = host.states.states.get(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)];
+    return session && !session.archived ? { chatTitle: chatTitle(session), project: path.basename(projectOfKey(chatId)) } : null;
+  };
   const manager = createComputerManager({
     resources: computerResources,
     roots: () => host.ports.roots(),
@@ -41,10 +45,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     terminals: host.terminals,
     busy: () => chats.busyChats(),
     idleMinutes: () => settings.read().idleMinutes,
-    describe: (chatId) => {
-      const session = host.states.states.get(projectOfKey(chatId))?.sessions?.[sessionIdFromKey(chatId)];
-      return session && !session.archived ? { chatTitle: chatTitle(session), project: path.basename(projectOfKey(chatId)) } : null;
-    },
+    describe,
     activity: host.agents.activeAt,
   });
   const settings = createComputerSettings({ file: path.join(dataDir, "computer-settings.json"), emit });
@@ -54,8 +55,8 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     options?.items ? manager.read({ ...options, client: context?.clientId ?? "local" }) : computerResources.read(options),
   );
   commands.handle("computer:focus", (context, request) => {
-    const chats = Array.isArray(request?.focused) ? request.focused.filter((chat) => typeof chat === "string").slice(0, 50) : [];
-    manager.focus(context?.clientId ?? "local", chats);
+    const inView = Array.isArray(request?.focused) ? request.focused.filter((chat) => typeof chat === "string").slice(0, 50) : [];
+    manager.focus(context?.clientId ?? "local", inView);
     return null;
   });
   const actions = createComputerActions({
@@ -115,6 +116,13 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     stop: (request) => actions.free({ ...request, focused: manager.focused() }),
     focused: () => manager.focused(),
   });
+  const announce = (result) => {
+    for (const action of ["paused", "stopped"])
+      for (const id of result?.[action] ?? []) {
+        const chatId = id.slice(id.indexOf(":") + 1, id.lastIndexOf(":"));
+        emit("computer:notice", { kind: "busy", action, what: id.split(":", 1)[0], chat: describe(chatId)?.chatTitle ?? null });
+      }
+  };
   let noticedAt = -Infinity;
   const backgroundCheck = createBackgroundCheck({ check: () => disk.check(), firstAfterMs: DISK_FIRST_CHECK_MS, everyMs: DISK_CHECK_EVERY_MS });
   const diskInBackground = async () => {
@@ -122,7 +130,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     noticedAt = Date.now();
     emit("computer:notice", { kind: "disk", bytes: disk.canGo() });
   };
-  const loop = setInterval(() => void Promise.allSettled([policy.tick(), priority.apply(), pauser.tick(), diskInBackground()]), LOOP_MS);
+  const loop = setInterval(() => void Promise.allSettled([policy.tick(), priority.apply(), pauser.tick().then(announce), diskInBackground()]), LOOP_MS);
   loop.unref();
   const stopResources = computerResources.close;
   computerResources.close = () => (clearInterval(loop), stopResources());

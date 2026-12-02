@@ -151,7 +151,10 @@ export function ComputerAutomatic({
         <PauseActionChoice settings={settings} disabled={!ready || !settings.autoPause} save={save} />
         <span className="text-12 text-ink-3">
           Above {settings.pauseCpu}% for 30 s, one at a time, never one in view or with a turn running.
-          {settings.pauseAction === "pause" ? " It resumes when the processor is 10 points lower for 30 s, or when you open its Chat." : ""}
+          {settings.pauseAction === "pause"
+            ? " It resumes when the processor is 10 points lower for 30 s, or when you open its Chat."
+            : " It closes for good."}{" "}
+          You get a notification each time.
         </span>
       </Block>
       <Block

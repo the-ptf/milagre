@@ -32,6 +32,8 @@ export type DiskItem = {
 export type DiskCheck = { items: DiskItem[]; checkedAt: number | null; canGo: number; history: { thisMonth: number; lastClean: number | null } };
 
 /** Settings › Computers: what runs on a computer, and the actions on it. A paired computer's bridge acts on that computer. */
+type ComputerNotice = { kind: "disk"; bytes: number } | { kind: "busy"; action: "paused" | "stopped"; what: string; chat: string | null };
+
 export type ComputersBridge = {
   /** Memory, CPU and disk. `items` adds what runs on the computer by owner; `focused` Chats are never idle; `idleMinutes` is how quiet an item must be to count as idle (the saved setting by default). */
   readComputerResources: (options?: { fresh?: boolean; items?: boolean; focused?: string[]; idleMinutes?: number }) => Promise<ComputerResources>;
@@ -61,8 +63,8 @@ export type ComputersBridge = {
   undoComputerDisk: (request: { ids: string[] }) => Promise<DiskCheck & { restored: string[] }>;
   /** Shows an item in Finder (Files elsewhere) on that computer. */
   revealComputerDisk: (request: { id: string }) => Promise<{ id: string }>;
-  /** Once a day when 20 GB or more can go and the notice is on. */
-  onComputerNotice: (callback: (notice: { kind: "disk"; bytes: number }) => void) => () => void;
+  /** Disk: once a day when 20 GB or more can go and the notice is on. Busy: each time the automatic pause pauses or stops something. */
+  onComputerNotice: (callback: (notice: ComputerNotice) => void) => () => void;
   /** One item at a time while `freeComputerItems` runs. */
   onComputerProgress: (callback: (event: { id: string; state: FreeState }) => void) => () => void;
   readComputerSettings: () => Promise<ComputerSettings>;

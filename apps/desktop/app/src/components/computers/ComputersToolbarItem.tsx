@@ -37,10 +37,16 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
   useEffect(
     () =>
       window.milagre.onComputerNotice?.((notice) => {
-        if (settings.notifyDisk)
+        if (notice.kind === "busy") {
+          const what = notice.what === "server" ? "preview site" : "Terminal";
+          void new Notification(`${notice.action === "paused" ? "Paused" : "Stopped"} a busy ${what}`, {
+            body: `${notice.chat ?? "A Chat"}: the processor stayed at ${settings.pauseCpu}% or more.${notice.action === "paused" ? " It resumes when you open the Chat." : ""}`,
+            silent: true,
+          });
+        } else if (settings.notifyDisk)
           void new Notification("Disk space can be freed", { body: `${Math.round(notice.bytes / 1e9)} GB can go. Open Computers to review it.`, silent: true });
       }),
-    [settings.notifyDisk],
+    [settings.notifyDisk, settings.pauseCpu],
   );
 
   const place = () => {

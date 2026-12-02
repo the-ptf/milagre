@@ -80,17 +80,23 @@ export function ComputerIdleCard({ host, online }: { host: SavedHost | undefined
           </View>
         );
       })}
-      <PillButton
-        title={idle.length ? `Free up ${formatMemory(sizeOf(idle))}` : "Nothing to close"}
-        variant="secondary"
-        destructive
-        disabled={!idle.length || busy}
-        loading={busy}
-        onPress={() => void stopIdle()}
-      />
-      <Text style={{ color: colors.ink3, fontSize: type.footnote }}>
-        {notice || "Work in progress is left alone. Files stay safe. Assistants reopen when you message them."}
-      </Text>
+      {idle.length > 0 ? (
+        <>
+          <PillButton
+            title={`Free up ${formatMemory(sizeOf(idle))}`}
+            variant="secondary"
+            destructive
+            disabled={busy}
+            loading={busy}
+            onPress={() => void stopIdle()}
+          />
+          <Text style={{ color: colors.ink3, fontSize: type.footnote }}>
+            {notice || "Work in progress is left alone. Files stay safe. Assistants reopen when you message them."}
+          </Text>
+        </>
+      ) : (
+        <Text style={{ color: colors.ink3, fontSize: type.footnote }}>{notice || "Nothing to close right now."}</Text>
+      )}
     </View>
   );
 }

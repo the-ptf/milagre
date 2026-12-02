@@ -36,8 +36,7 @@ export function PopoverOthers({ warn, onClose, onOpenSettings }: { warn: number;
   };
   return (
     <>
-      <p className="text-11 font-medium text-ink-3">Other computers{computers.length > 1 ? ` · ${computers.length}` : ""}</p>
-      {computers.length === 0 && <p className="text-12 text-ink-3">No other computers.</p>}
+      {computers.length > 0 && <p className="text-11 font-medium text-ink-3">Other computers{computers.length > 1 ? ` · ${computers.length}` : ""}</p>}
       <ScrollArea as="div" className="-mx-2 max-h-40">
         {[...computers]
           .sort((a, b) => Number(b.state === "online") - Number(a.state === "online"))

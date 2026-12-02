@@ -6,7 +6,7 @@ import { buttonClass } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
 import { PauseActionChoice } from "./PauseActionChoice";
 
-/** The automatic close, as a checkbox. Where it starts is the dark marker on the memory bar above. */
+/** The automatic close, as a checkbox. Where it starts is the Clean up marker on the memory bar above. */
 export function PopoverAutomatic({ settings, save }: { settings: ComputerSettings; save: (patch: Partial<ComputerSettings>) => Promise<unknown> }) {
   return (
     <div className="flex items-start gap-2.5">
@@ -18,7 +18,7 @@ export function PopoverAutomatic({ settings, save }: { settings: ComputerSetting
       />
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="text-13 text-ink">Close unused things automatically</span>
-        <span className="text-12 text-ink-3">Starts at {settings.cleanup}%. Drag the dark marker on the bar.</span>
+        <span className="text-12 text-ink-3">Starts at {settings.cleanup}% memory.</span>
       </span>
     </div>
   );
@@ -37,7 +37,7 @@ export function PopoverAutoPause({ settings, save }: { settings: ComputerSetting
         />
         <span className="grid min-w-0 flex-1 gap-0.5">
           <span className="text-13 text-ink">Pause or stop busy things automatically</span>
-          <span className="text-12 text-ink-3">Starts at {settings.pauseCpu}%. Drag the marker on the bar.</span>
+          <span className="text-12 text-ink-3">Starts at {settings.pauseCpu}% processor.</span>
         </span>
       </div>
       {settings.autoPause && (

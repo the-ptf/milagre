@@ -121,21 +121,23 @@ export function ComputersCard({
         <div className="flex items-center justify-between text-11 font-medium text-ink-3">
           <span>
             {phase === "pick"
-              ? "Not in use right now"
+              ? rows.length
+                ? "Not in use right now"
+                : "Nothing to close right now"
               : phase === "work"
                 ? `Closing ${Math.min(doneCount + 1, runs.length)} of ${runs.length}…`
                 : "What was closed"}
           </span>
           <span className="tabular-nums">
-            {phase === "pick" ? rows.length : phase === "work" ? `${size(sizeOf(stopped.map((run) => ({ bytes: run.row.bytes }))))} freed` : ""}
+            {phase === "pick" ? rows.length || "" : phase === "work" ? `${size(sizeOf(stopped.map((run) => ({ bytes: run.row.bytes }))))} freed` : ""}
           </span>
         </div>
       )}
       {onBusy && <PopoverInUse items={resources?.items} bridge={bridge} refresh={refresh} />}
       {!onBusy && (
         <>
-          {phase === "pick" && rows.length === 0 ? <p className="py-2 text-12 text-ink-3">Nothing to close.</p> : list}
-          {phase === "pick" && (
+          {(phase !== "pick" || rows.length > 0) && list}
+          {phase === "pick" && rows.length > 0 && (
             <>
               <button
                 type="button"
