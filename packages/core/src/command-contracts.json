@@ -7621,6 +7621,9 @@
         },
         "rows": {
           "type": "number"
+        },
+        "command": {
+          "type": "string"
         }
       },
       "required": ["chatId"],

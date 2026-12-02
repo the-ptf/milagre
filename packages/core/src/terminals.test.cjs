@@ -17,7 +17,10 @@ function fakePty(file, args, options) {
     written: [],
     sizes: [],
     killed: false,
-    onData: (listener) => data.add(listener),
+    onData: (listener) => {
+      data.add(listener);
+      return { dispose: () => data.delete(listener) };
+    },
     onExit: (listener) => exits.add(listener),
     write: (text) => pty.written.push(text),
     resize: (cols, rows) => pty.sizes.push([cols, rows]),
@@ -173,6 +176,17 @@ test("input, resize and close reach the shell", async (t) => {
   assert.deepEqual((await f.terminals.list({ chatId: "/p#1" })).terminals, []);
   await assert.rejects(f.terminals.input({ terminalId: id, data: "x" }), /ended/);
   assert.equal((await f.terminals.read({ terminalId: id, after: 0 })).ended, true);
+});
+
+test("a Terminal opened with a command types it once the shell's startup output settles", async (t) => {
+  const f = fixture(t);
+  await f.terminals.open({ chatId: "/p#1", command: "npm install\nnpm test" });
+  assert.deepEqual(f.ptys[0].written, []);
+  f.ptys[0].emit("PS C:\\repo> ");
+  while (!f.ptys[0].written.length) await new Promise((resolve) => setImmediate(resolve));
+  f.ptys[0].emit("npm install");
+  assert.deepEqual(f.ptys[0].written, ["npm install\rnpm test\r"]);
+  await assert.rejects(f.terminals.open({ chatId: "/p#1", command: 5 }), /Invalid Terminal command/);
 });
 
 test("a shell that exits ends its Terminal and answers a waiting read", async (t) => {
