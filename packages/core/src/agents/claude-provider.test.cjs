@@ -256,6 +256,11 @@ function fakeSdk(script) {
       stopTask: async (taskId) => {
         (calls.stoppedTasks ??= []).push(taskId);
       },
+      getContextUsage: async (opts) => {
+        (calls.contextReads ??= []).push(opts);
+        if (!calls.compactWindow) throw new Error("Unknown control request: get_context_usage");
+        return { rawMaxTokens: calls.compactWindow };
+      },
       getTaskOutput: async (taskId) => {
         if (taskId !== "b1") throw new Error("get_task_output: no shell or Monitor task with that task_id in this session");
         return { output: "building…\n", total_bytes: 9000, truncated: true };
@@ -416,6 +421,38 @@ test("fast mode starts on and can be turned off in the same Claude session", asy
   await ended(events, 2);
   assert.equal(calls.queries, 1);
   assert.deepEqual(calls.flags, [{ fastMode: false }]);
+});
+
+test("the compaction window starts Claude Code, and the context meter measures against the window Claude Code reports", async (t) => {
+  const usage = async function* () {
+    yield init;
+    yield { type: "assistant", parent_tool_use_id: null, message: { content: [], usage: { input_tokens: 200_000, output_tokens: 0 } } };
+    yield { ...success, modelUsage: { "claude-opus-5-5": { contextWindow: 1_000_000 } } };
+  };
+  const meter = (events) => events.findLast((event) => event.type === "context-usage");
+
+  const chosen = claude(t, { script: usage });
+  await chosen.session.startTurn({ ...TURN, compactWindow: 600_000 });
+  await ended(chosen.events);
+  assert.deepEqual(chosen.calls.options.settings, { fastMode: false, autoCompactWindow: 600_000 });
+  assert.deepEqual(
+    meter(chosen.events),
+    { type: "context-usage", used: 200_000, size: 600_000 },
+    "a Claude Code that can't report its window uses the setting",
+  );
+
+  const lowered = claude(t, { script: usage });
+  lowered.calls.compactWindow = 400_000;
+  await lowered.session.startTurn(TURN);
+  await ended(lowered.events);
+  assert.deepEqual(lowered.calls.options.settings, { fastMode: false }, "without a setting Claude Code keeps its own default");
+  assert.deepEqual(lowered.calls.contextReads, [{ detail: "summary" }]);
+  assert.deepEqual(meter(lowered.events), { type: "context-usage", used: 200_000, size: 400_000 });
+
+  const full = claude(t, { script: usage });
+  await full.session.startTurn(TURN);
+  await ended(full.events);
+  assert.deepEqual(meter(full.events), { type: "context-usage", used: 200_000, size: 1_000_000 });
 });
 
 test("Concise replies apply Claude Code's Concise output style before the first message, and Milagre's own prompt is unchanged", async (t) => {

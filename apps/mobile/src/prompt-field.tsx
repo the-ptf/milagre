@@ -1,6 +1,6 @@
 import { saveLastDictation } from "./last-dictation";
 import { useDictationShortcut } from "./dictation-shortcut";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useFocusEffect } from "expo-router";
 import * as Font from "expo-font";
 import { Pressable, Text, View } from "react-native";
@@ -208,7 +208,17 @@ const openSkills = (scale: number) =>
 const FIELD_BOX = { minHeight: 44, paddingHorizontal: 12, paddingVertical: 6 } as const;
 /** In the round composer the field sits in a 40 pt row with its text centred. */
 const PILL_FIELD_BOX = { minHeight: 40, paddingHorizontal: space.sm, paddingVertical: space.md, textAlignVertical: "center" } as const;
-const fieldBox = (pill: boolean) => (pill ? PILL_FIELD_BOX : FIELD_BOX);
+/**
+ * Fabric measures a focused input by the text native last reported, and clearing a draft in code (a send that keeps
+ * the keyboard up) is synced only after that measure, so the empty pill kept the sent message's height. Empty, it
+ * holds one line: its short placeholder.
+ */
+function fieldStyle(fontSize: number, pill: boolean, empty: boolean) {
+  const lineHeight = Math.round(fontSize * 1.375);
+  const box = pill ? PILL_FIELD_BOX : FIELD_BOX;
+  const maxHeight = pill && empty ? Math.max(box.minHeight, lineHeight + 2 * box.paddingVertical) : 140;
+  return { fontSize, lineHeight, maxHeight, ...box };
+}
 
 /** Native attributed text keeps skill colors in the editable input, including wrapped/scrolled lines. */
 export function PromptField({
@@ -675,12 +685,7 @@ export function PromptField({
             setFocused(false);
             onBlur?.();
           }}
-          style={{
-            fontSize: inputSize,
-            lineHeight: Math.round(inputSize * 1.375),
-            maxHeight: 140,
-            ...fieldBox(Boolean(pill)),
-          }}
+          style={fieldStyle(inputSize, Boolean(pill), !draft)}
         >
           <Text style={{ fontSize: inputSize, color: colors.ink }}>{fieldMarks({ marks, provisional, shown, glyphs }, colors)}</Text>
         </Field>
@@ -723,19 +728,22 @@ type Pill = {
 
 function FieldRow({ pill, mic, dictate, dictating, children }: { pill?: Pill; mic: ReactNode; dictate: () => void; dictating: boolean; children: ReactNode }) {
   if (!pill) return <View>{children}</View>;
-  const field = (
-    <View key="field" style={pill.stacked ? { width: "100%", paddingHorizontal: space.sm } : { flex: 1, minWidth: 0 }}>
-      {children}
-    </View>
-  );
-  const leading = <Fragment key="leading">{pill.leading}</Fragment>;
-  const trailing = <Fragment key="trailing">{pill.renderTrailing(mic, dictate, dictating)}</Fragment>;
+  const leading = pill.leading;
+  const trailing = pill.renderTrailing(mic, dictate, dictating);
+  const row = { flexDirection: "row", alignItems: "flex-end", gap: space.sm } as const;
   return (
-    <View
-      onLayout={(event) => pill.onRowHeight?.(event.nativeEvent.layout.height)}
-      style={{ flexDirection: "row", flexWrap: pill.stacked ? "wrap" : "nowrap", alignItems: "flex-end", justifyContent: "space-between", gap: space.sm }}
-    >
-      {pill.stacked ? [field, leading, trailing] : [leading, field, trailing]}
+    <View style={{ gap: space.sm }}>
+      <View onLayout={(event) => pill.onRowHeight?.(event.nativeEvent.layout.height)} style={row}>
+        {pill.stacked ? null : leading}
+        <View style={{ flex: 1, minWidth: 0, paddingHorizontal: pill.stacked ? space.sm : 0 }}>{children}</View>
+        {pill.stacked ? null : trailing}
+      </View>
+      {pill.stacked ? (
+        <View style={[row, { justifyContent: "space-between" }]}>
+          {leading}
+          {trailing}
+        </View>
+      ) : null}
     </View>
   );
 }

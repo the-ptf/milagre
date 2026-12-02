@@ -19,9 +19,10 @@ export function toolMetadata(server, name, input) {
 
 export function stepSource(step) {
   const server = step.source?.server ?? /^Used `[^`]+` from ([\w .:-]+)$/.exec(step.title)?.[1];
+  if (server === "milagre") return { id: "server:milagre", label: "Milagre", kind: "other", linear: false, milagre: true };
   if (server) {
     const linear = /(?:^|[_\s-])linear(?:$|[_\s-])/i.test(server);
-    return { id: `server:${server.toLowerCase()}`, label: linear ? "Linear" : server, kind: "other", linear };
+    return { id: `server:${server.toLowerCase()}`, label: linear ? "Linear" : server, kind: "other", linear, milagre: false };
   }
   return {
     id: step.kind,
@@ -39,6 +40,7 @@ export function stepSource(step) {
       }[step.kind] ?? "Tool",
     kind: step.kind,
     linear: false,
+    milagre: false,
   };
 }
 
@@ -139,6 +141,28 @@ function thinkingHeading(detail = "") {
     : "";
 }
 
+const MILAGRE_VERBS = new Set(
+  "show apply read list set update create delete remove start stop run send open close attach detach lease release link unlink fork edit respond answer reply resolve render preview inspect export validate search connect correct add rename".split(
+    " ",
+  ),
+);
+const MILAGRE_NOUN_FIRST = new Set(["browser", "desktop", "simulator"]);
+
+/** A Milagre tool as T3 shows one: "Milagre show artifact", "Milagre start chat", "Milagre browser click", "Milagre design skill". */
+function milagreTitle(name, input) {
+  if (name === "skill_read") {
+    let skill;
+    try {
+      skill = JSON.parse(input ?? "").name;
+    } catch {}
+    return typeof skill === "string" && skill ? `Milagre ${skill} skill` : "Milagre skill";
+  }
+  const words = name.split(/[_-]+/).filter(Boolean);
+  const verb = words.at(-1);
+  if (words.length > 1 && MILAGRE_VERBS.has(verb) && !MILAGRE_NOUN_FIRST.has(words[0])) words.unshift(words.pop());
+  return `Milagre ${words.join(" ")}`;
+}
+
 /**
  * Past tense once done ("Wrote a.txt"), "-ing" while it runs ("Writing a.txt"), the plain verb while it waits for
  * approval ("Write a.txt").
@@ -149,6 +173,7 @@ export function stepDisplayTitle(step, running = false, waiting = false) {
   let title = step.kind === "thinking" && Number.isFinite(step.durationMs) && step.title.startsWith("Thought for ") ? "Thought" : step.title;
   const project = linkWorktreeProject(step);
   if (project !== null) title = project ? `Created Worktree in ${project}` : "Created Worktree";
+  else if (step.source?.server === "milagre" && title.startsWith("Used `")) return milagreTitle(step.source.name, step.input);
   else if (step.source && /^Used (?:`|\w)/.test(title)) {
     const verbs = {
       get_issue: "Read issue",

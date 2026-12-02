@@ -3,8 +3,10 @@
  * same canvas markup with `#canvas[data-present]`; this takes over its `figure`s. Interactive designs take clicks
  * directly, so moving between screens is the arrows, the keyboard and a swipe outside the screen.
  *
- * Like `viewer.mjs`, the browser runs these functions from their source, so they use only browser globals and each other.
+ * Only the screen on show and its neighbours run (`mvMount`). Like `viewer.mjs`, the browser runs these functions from their source, so they use only browser globals and each other.
  */
+
+import { mvMount } from "./lazy.mjs";
 
 export const PRESENT_STYLE = `
 body.mv-present{background:#0d141c}
@@ -69,7 +71,7 @@ export function mvPresent(config) {
     }
     slide.append(screen);
     slides.append(slide);
-    return { slide, screen, caption, width, height };
+    return { slide, screen, media, caption, width, height };
   });
   const dock = document.createElement("nav");
   dock.className = "mvp-dock";
@@ -91,7 +93,10 @@ export function mvPresent(config) {
     const target = Math.max(0, Math.min(frames.length - 1, index));
     if (target === current) return;
     current = target;
-    frames.forEach((frame, at) => (frame.slide.hidden = at !== target));
+    frames.forEach((frame, at) => {
+      frame.slide.hidden = at !== target;
+      mvMount(frame.media, Math.abs(at - target) <= 1);
+    });
     screenName.textContent = frames[target].caption;
     count.textContent = `${target + 1} of ${frames.length}`;
     prev.disabled = target === 0;

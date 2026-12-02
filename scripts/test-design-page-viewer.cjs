@@ -536,6 +536,13 @@ async function checkTouch({ window, evaluate, ready, screenshot, send, url }) {
   await window.loadURL(url + "/large");
   await ready();
   await delay(100);
+  const opening = await evaluate(
+    "(() => {const r=document.querySelector('.mv-surface').getBoundingClientRect();return {left:r.left,width:r.width,loaded:document.querySelectorAll('#mv-canvas img[src]').length}})()",
+  );
+  assert.ok(opening.left >= 0 && opening.left < 32 && opening.width > 280, "a page too big to read whole opens on its first design");
+  assert.ok(opening.loaded > 0 && opening.loaded < 4, "only the designs near the screen load");
+  await evaluate("document.getElementById('mv-fit').click()");
+  await settled(evaluate);
   const bounds = await evaluate(
     "(() => {const r=document.getElementById('mv-canvas').getBoundingClientRect();return {left:r.left,right:r.right,viewport:innerWidth,overflow:document.documentElement.scrollWidth>innerWidth,fit:document.getElementById('mv-fit').getBoundingClientRect().right}})()",
   );
@@ -643,7 +650,8 @@ async function check() {
     failedLoads,
     downloads,
     evaluate: (code) => window.webContents.executeJavaScript(code),
-    ready: () => window.webContents.executeJavaScript("Promise.all([...document.images].map(image => image.decode()))"),
+    ready: () =>
+      window.webContents.executeJavaScript("Promise.all([...document.images].filter(image => image.hasAttribute('src')).map(image => image.decode()))"),
     send: (method, params) => window.webContents.debugger.sendCommand(method, params),
     screenshot: async (name) => {
       if (!process.env.MILAGRE_SCREENSHOT_DIR) return;

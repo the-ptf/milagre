@@ -3,6 +3,7 @@ const { hasToken } = require("./antigravity-install.cjs");
 const { queryAntigravityModels } = require("./antigravity-model-list.cjs");
 const { listKiroModels } = require("./kiro-model-list.cjs");
 const { listGrokModels } = require("./grok-model-list.cjs");
+const { listOpenCodeModels } = require("./opencode-model-list.cjs");
 const { listPiModels } = require("./pi-profile.cjs");
 const { ANTIGRAVITY_AGENT_OPTIONS, ANTIGRAVITY_FAMILY_COPY, antigravityFamilies } = require("@milagre/shared/antigravity-models");
 const { agentEnvironment } = require("./command.cjs");
@@ -168,6 +169,7 @@ function createModelCache({
     antigravity: listAntigravityModels,
     kiro: listKiroModels,
     grok: listGrokModels,
+    opencode: listOpenCodeModels,
     pi: listPiCliModels,
   },
 }) {
@@ -205,15 +207,16 @@ function createModelCache({
     return models?.length ? models : null;
   };
   const read = async () => {
-    const [claude, codex, antigravityList, kiro, grok, pi] = await Promise.all([
+    const [claude, codex, antigravityList, kiro, grok, opencode, pi] = await Promise.all([
       lookup("claude"),
       lookup("codex"),
       antigravity(),
       list.kiro ? lookup("kiro") : null,
       list.grok ? lookup("grok") : null,
+      list.opencode ? lookup("opencode") : null,
       list.pi ? piList() : null,
     ]);
-    return { claude, codex, antigravity: antigravityList, kiro, grok, pi };
+    return { claude, codex, antigravity: antigravityList, kiro, grok, opencode, pi };
   };
   read.invalidate = (provider) => {
     cache.delete(provider);

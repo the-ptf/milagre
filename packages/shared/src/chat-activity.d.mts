@@ -1,5 +1,5 @@
 import type { AgentRun } from "./agent-runs.mjs";
-import type { AgentEvent, AgentPort, BackgroundTask, ChatSummary, ModelProvider, Subagent } from "./model.ts";
+import type { AgentEvent, AgentPort, BackgroundTask, ChatSummary, ModelProvider, PermissionRequest, Subagent } from "./model.ts";
 
 export type ChatActivityState = "waiting" | "working" | "failed" | "background" | "idle";
 
@@ -25,6 +25,8 @@ export function backgroundTasks(session: ActivitySession | undefined): Backgroun
 export function processWork(session: ActivitySession | undefined): Array<Subagent | BackgroundTask>;
 export function outlivesTurn(agent: Pick<Subagent, "background" | "source"> | undefined): boolean;
 export function backgroundWork(session: ActivitySession | undefined): Array<Subagent | BackgroundTask>;
+export function advisorApprovals(session: ActivitySession | undefined): PermissionRequest[];
+export function chatApprovals(session: ActivitySession | undefined, run: Pick<AgentRun, "approvals"> | undefined): PermissionRequest[];
 
 export type BackgroundItemType = "subagent" | "advisor" | "command" | "workflow" | "task";
 export const BACKGROUND_ITEM_LABELS: Readonly<Record<BackgroundItemType, string>>;

@@ -1,10 +1,10 @@
 const { isLinkScopeKey, scopeFromKey, computerOfKey, LOCAL_COMPUTER } = require("@milagre/shared/chat-scopes");
 const path = require("node:path");
-const { chatKey, lastUserModel, projectOfKey, runStatus, sessionIdFromKey } = require("@milagre/shared/agent-runs");
+const { chatKey, projectOfKey, runStatus, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { activeWorktrees } = require("./project-identity.cjs");
 const { linkedWorktrees } = require("./project-links.cjs");
 const { Delegations, jsonFileStore } = require("./delegations.cjs");
-const { callerMode, modeRank } = require("./agents/permissions.cjs");
+const { createDelegationDelivery } = require("./delegation-delivery.cjs");
 const { chatLabel, createLinkedReads, delegationReply, linkedToolDefinitions } = require("./linked-tools.cjs");
 const { chatTitle } = require("@milagre/shared/chats");
 const { createLinkedMcpServer } = require("./linked-mcp-server.cjs");
@@ -28,6 +28,7 @@ function createLinkedWorktrees({
   agents,
   emit,
   pendingAdvisorResults = async () => false,
+  models = async () => ({}),
   extraTools = () => [],
   chatTools = (_chatId, tools) => tools,
   remote = null,
@@ -204,45 +205,7 @@ function createLinkedWorktrees({
     };
   }
 
-  function turnOptions(key, state, requester, mode) {
-    const latest = chats.turnSettings(key);
-    if (latest) return latest;
-    const session = state.sessions[sessionIdFromKey(key)];
-    const lastUsed = state.messages.findLast((message) => message.role === "user" && message.model && state.sessions[message.session_id]?.provider);
-    const fallback = chats.turnSettings(requester) ?? {};
-    return {
-      provider: session?.provider ?? (lastUsed ? state.sessions[lastUsed.session_id].provider : (fallback.provider ?? "claude")),
-      model: lastUserModel(state, session.id) || lastUsed?.model || fallback.model,
-      permissionMode: callerMode(mode ?? agents.permissionMode(requester)),
-      tldrEnabled: fallback.tldrEnabled,
-      replies: fallback.replies,
-    };
-  }
-
-  function deliveryMode(key, requester) {
-    const modes = [agents.permissionMode(key, null), chats.turnSettings(key)?.permissionMode].filter(Boolean);
-    return modes.length ? modes.reduce((most, mode) => (modeRank(mode) > modeRank(most) ? mode : most)) : callerMode(agents.permissionMode(requester));
-  }
-
-  async function deliver(key, { body, prompt, context, mode }) {
-    const projectPath = projectOfKey(key);
-    let state = await project(projectPath);
-    const session = state.sessions[sessionIdFromKey(key)];
-    if (!session) throw new Error("that Chat is no longer in its Project");
-    if (!chats.turnSettings(key)) state = { ...state, messages: await messages(projectPath) };
-    const { started, queued } = await chats.send({
-      body,
-      prompt,
-      context,
-      images: [],
-      files: [],
-      ...turnOptions(key, state, context.from, mode),
-      projectPath,
-      sessionId: session.id,
-      worktreeId: session.worktree_id,
-    });
-    return { started, queued: Boolean(queued) };
-  }
+  const delivery = createDelegationDelivery({ chats, agents, project, messages, models });
 
   function setToolsAvailable(chatId, available) {
     if (available === !receiveOnly.has(chatId)) return;
@@ -291,11 +254,12 @@ function createLinkedWorktrees({
           (await pendingAdvisorResults(key)),
         );
       },
-      deliver,
+      deliver: delivery.deliver,
+      agentModel: delivery.agentModel,
       note: (key, note) => chats.addNote(key, note),
       reply: async (key, delegationId) => delegationReply(await messages(projectOfKey(key), [sessionIdFromKey(key)]), sessionIdFromKey(key), delegationId),
       permissionMode: (key) => agents.permissionMode(key),
-      deliveryMode: (key, requester) => deliveryMode(key, requester),
+      deliveryMode: delivery.deliveryMode,
       approve: (key, request) => agents.askApproval(key, request),
       changed: () => emit("linked:changed", snapshot()),
       remote,

@@ -198,6 +198,11 @@ function createRuntime(options) {
     terminals,
   } = toolServices;
   const searchFiles = createFileSearch();
+  const worktreePaths = (chatId) =>
+    chatWorktrees(chatId).then(
+      (worktrees) => worktrees.map((worktree) => worktree.path),
+      () => [],
+    );
   const environmentReady =
     options.environmentReady ??
     loadLoginEnvironment().then(
@@ -528,8 +533,7 @@ function createRuntime(options) {
       (request.expectedAccountId !== undefined && taskAccounts.selected(request.chatId, request.provider) !== request.expectedAccountId);
     if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const permissionMode = request.permissionMode ?? agents.permissionMode(request.chatId, "ask");
-    if (permissionMode !== "full") await advisors?.stopExecution(request.chatId);
-    else advisors?.resumeExecution(request.chatId);
+    await advisors?.setMode(request.chatId, permissionMode);
     const linkedContext = agents.isTurnActive(request.chatId) ? Promise.resolve("") : linked.context(request.chatId);
     const images = decodeImages(request.images);
     const prompt =
@@ -1185,10 +1189,8 @@ function createRuntime(options) {
     },
     project: linkedState,
     messages: linkedMessages,
-    bodies: async (projectPath, chatIds) => {
-      await linkedState(projectPath);
-      return scopeStates.searchableMessages(projectPath, chatIds);
-    },
+    bodies: (projectPath, chatIds) => linkedState(projectPath).then(() => scopeStates.searchableMessages(projectPath, chatIds)),
+    models: (scope) => handlers.get("agent:models")(null, scope),
     chats,
     agents,
     emit,
@@ -1229,27 +1231,16 @@ function createRuntime(options) {
           closePage: async (target, id) => emit("browser-panel:close-page", { chatId: target, pageId: id }),
           closeAll: async (target) => emit("browser-panel:close-chat-pages", { chatId: target }),
         },
-        {
-          roots: () =>
-            chatWorktrees(chatId).then(
-              (worktrees) => [...worktrees.map((worktree) => worktree.path), path.join(require("node:os").homedir(), "Downloads")],
-              () => [path.join(require("node:os").homedir(), "Downloads")],
-            ),
-        },
+        { roots: () => worktreePaths(chatId).then((paths) => [...paths, path.join(require("node:os").homedir(), "Downloads")]) },
       ),
       ...(existsSync(path.join(__dirname, "design-mcp-tools.cjs"))
         ? []
         : artifactToolDefinitions(chatId, artifacts).filter((tool) => !require("./artifact-comments.cjs").COMMENT_TOOLS.includes(tool.name))),
       ...designToolDefinitions(chatId),
       ...localMcp.agentTools(chatId).filter((tool) => !require("./artifact-comments.cjs").COMMENT_TOOLS.includes(tool.name)),
-      ...htmlArtifactToolDefinitions(chatId, artifacts, undefined, {
-        roots: () =>
-          chatWorktrees(chatId).then(
-            (worktrees) => worktrees.map((worktree) => worktree.path),
-            () => [],
-          ),
-      }),
+      ...htmlArtifactToolDefinitions(chatId, artifacts, undefined, { roots: () => worktreePaths(chatId) }),
       ...require("./html-render.cjs").htmlRenderToolDefinitions(chatId, artifacts),
+      ...require("./bundled-skills.cjs").skillReadToolDefinitions(),
       ...require("./artifact-comments.cjs").artifactCommentToolDefinitions(chatId, artifacts),
       ...require("./advisor-tools.cjs").advisorToolDefinitions(chatId, advisors),
       ...require("./link-worktree-tools.cjs").linkWorktreeToolDefinitions(chatId, createLinkWorktree),
@@ -1298,6 +1289,7 @@ function createRuntime(options) {
     browsers,
     simulators,
     simulatorToolDefinitions,
+    claudeConfigDir: () => accounts.directory("claude", "default"),
     isClosing: () => closing,
   });
   btw = require("./runtime/btw-wiring.cjs").createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, turnDefaults, emit });

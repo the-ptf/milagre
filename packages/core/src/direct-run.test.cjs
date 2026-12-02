@@ -59,6 +59,7 @@ test("model resolution keeps explicit choices and rejects incompatible choices i
     ultracode: false,
   });
   assert.equal(resolveDirectModel({ provider: "codex" }, catalog).model, "test-model");
+  assert.equal(resolveDirectModel({ provider: "antigravity", model: "Gemini" }, catalog).model, "antigravity:gemini", "the id without its provider prefix");
   for (const request of [
     { provider: "claude" },
     { provider: "codex", model: "antigravity:gemini" },

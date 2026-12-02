@@ -117,6 +117,7 @@ function registerChatControls({
 
   async function respondPermission({ chatId, requestId, decision }) {
     if (typeof requestId === "string" && requestId.startsWith("setup-review-")) return setupReview.respond(chatId, requestId, decision);
+    if (typeof requestId === "string" && requestId.startsWith("advisor:")) return advisors()?.respondPermission(chatId, requestId, decision) ?? false;
     return agents.respondToPermission(chatId, requestId, decision);
   }
   commands.handle("agent:respond-permission", async (_event, request) => {
@@ -198,9 +199,8 @@ function registerChatControls({
     const state = await scopeStates.get(scope);
     const session = state.sessions[sessionIdFromKey(chatId)];
     canvasChatModes().assertWritable(scope, state, session, state.worktrees?.[session?.worktree_id]);
-    if (mode !== "full") await advisors()?.stopExecution(chatId);
     const result = await chats.setPermissionMode(chatId, mode, (id, picked) => agents.setPermissionMode(id, picked));
-    if (mode === "full") advisors()?.resumeExecution(chatId);
+    await advisors()?.setMode(chatId, mode);
     return result;
   }
   commands.handle("agent:set-permission-mode", (_event, { chatId, mode }) => setPermissionMode(chatId, mode));

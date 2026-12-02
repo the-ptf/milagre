@@ -80,6 +80,15 @@ A Browser page belongs to a Chat on evidence, never on a name, title or URL.
 - On macOS a release signed with the provisioning profile ([release.md](agents/release.md)) lets desktop Browser panel pages create and use Touch ID passkeys. They stay on that Mac, in that session (one per computer a page belongs to), and are not iCloud Keychain passkeys: Electron can't reach those for arbitrary sites. The phone's WebView has none: iOS gives a WebView passkeys only for the app's own associated domains or in a browser Apple entitles.
 - Phones reach a page over a LAN or Tailscale address, else an authenticated Cloudflare Quick Tunnel to a per-origin proxy.
 
+## Milagre's skills
+
+The guides agents follow for Milagre's own features (artifacts, designs, browsers, simulators, native UI, computer use, QA, advisors) live in `packages/core/src/bundled-skills/`, which ships unpacked from the asar. The system prompt names a skill through `skillRef`, never a file path, and an agent loads it one of two ways:
+
+- Claude gets the folder as a local plugin (`.claude-plugin/plugin.json`, `CLAUDE_PLUGIN`), so its Skill tool lists `milagre:<name>` and loads it without asking. The manifest leaves out the skills only a user or a PR action starts (`milagre-fix-ci` and the others) and `tldr`, so Claude never invokes them on its own.
+- Every provider with the `milagre` tools gets `skill_read`. Codex has no per-session skill folder, so this is its only way.
+
+However it is loaded (Skill tool, `skill_read`, or a file read or `cat` of the `SKILL.md`), the step is recorded as `skill_read` from `milagre`, and every Milagre tool row shows the Milagre icon with a plain title: "Milagre design skill", "Milagre show artifact".
+
 ## Window decoration
 
 macOS draws traffic lights inside the content; Linux and Windows use an external native frame by default. The sidebar reserves space only when controls sit in the content. A Linux window manager that hides the frame doesn't move controls into the content, so no reservation is needed there.

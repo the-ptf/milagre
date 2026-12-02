@@ -8,7 +8,7 @@ const prompt = z.string().trim().min(1).max(40_000);
 const createInput = z.strictObject({
   title,
   prompt,
-  provider: z.enum(ADVISOR_PROVIDERS).optional(),
+  provider: z.enum(/** @type {[string, ...string[]]} */ ([...PROVIDERS])).optional(),
   model: z.string().min(1).max(200).optional(),
   effort: z.string().min(1).max(40).optional(),
   mode: z.enum(["analysis", "execution"]).optional(),
@@ -29,7 +29,7 @@ function advisorToolDefinitions(chatId, manager) {
     ),
     tool(
       "create_advisor",
-      "Start an asynchronous advisor. mode defaults to analysis (read-only); execution runs commands and browser work in this Chat's prepared Worktrees and requires the Chat's Full permissions. Default is the other provider. At most two active advisors per Chat. Completion returns as labeled context.",
+      "Start an asynchronous advisor. mode defaults to analysis (read-only, on providers advisor_providers marks analysis: true); execution edits files, runs commands and drives browsers in this Chat's prepared Worktrees like a subagent, on any provider, under this Chat's permission mode: actions that need approval wait for the person in this Chat. Default is the other provider. At most two active advisors per Chat. Completion returns as labeled context.",
       createInput.shape,
       false,
       (args) => manager.create(chatId, args),

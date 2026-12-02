@@ -329,6 +329,10 @@
       "types": "./src/grok-models.d.mts",
       "default": "./src/grok-models.mjs"
     },
+    "./opencode-models": {
+      "types": "./src/opencode-models.d.mts",
+      "default": "./src/opencode-models.mjs"
+    },
     "./pi-models": {
       "types": "./src/pi-models.d.mts",
       "default": "./src/pi-models.mjs"
