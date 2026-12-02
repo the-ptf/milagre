@@ -183,6 +183,7 @@ function computersBridge(invoke, listen) {
     readComputerResources: (options) => invoke("computer:resources:read", options),
     freeComputerItems: (request) => invoke("computer:free", request),
     pauseComputerItem: (request) => invoke("computer:pause", request),
+    restartComputerItem: (request) => invoke("computer:restart", request),
     onComputerProgress: (callback) => listen("computer:progress", callback),
     readComputerSettings: () => invoke("computer:settings:read"),
     saveComputerSettings: (patch) => invoke("computer:settings:save", patch),

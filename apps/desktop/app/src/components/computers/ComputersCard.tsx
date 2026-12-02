@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CheckmarkCircle02Icon, Globe02Icon, ServerStack01Icon, SourceCodeSquareIcon, Tick02Icon, UnavailableIcon, BotIcon } from "@hugeicons/core-free-icons";
 import { LOCAL_COMPUTER } from "@milagre/shared/chat-scopes";
-import { formatMemory } from "@milagre/shared/computer-resources";
+import { formatMemory, type ComputerResources } from "@milagre/shared/computer-resources";
 import { idleList, idleRow, sizeOf, usageLine, type PopoverRow } from "@milagre/shared/computer-items";
 import { memoryPercent, type ComputerSettings } from "@milagre/shared/computer-settings";
 import type { FreeResult, FreeState } from "../../computers-bridge";
@@ -85,15 +85,19 @@ function runDetail(run: Run): string {
 
 export function ComputersCard({
   settings,
+  resources,
+  refresh,
   onClose,
   onOpenSettings,
 }: {
   settings: ComputerSettings;
+  resources: ComputerResources | null;
+  refresh: () => void;
   onClose: () => void;
   onOpenSettings: (id: string | null) => void;
 }) {
   const bridge = window.milagre as MilagreBridge;
-  const { resources, refresh } = useComputerItems(bridge, true);
+  const [restarted, setRestarted] = useState<Set<string>>(new Set());
   const { computers } = useComputers();
   const [phase, setPhase] = useState<Phase>("pick");
   const [picks, setPicks] = useState<Set<string> | null>(null);
@@ -164,9 +168,24 @@ export function ComputersCard({
                   {runDetail(run)}
                 </span>
               </span>
-              <span className="text-12 tabular-nums text-ink-2">
-                {run.state === "ok" || run.state === "forced" ? `−${size(run.row.bytes)}` : size(run.row.bytes)}
-              </span>
+              {phase === "done" && outcome?.results.find((result) => result.id === run.row.id)?.restartable && !restarted.has(run.row.id) ? (
+                <button
+                  type="button"
+                  className={buttonClass({ variant: "secondary", size: 24 })}
+                  onClick={() =>
+                    void bridge.restartComputerItem({ id: run.row.id }).then(
+                      () => setRestarted((current) => new Set(current).add(run.row.id)),
+                      () => {},
+                    )
+                  }
+                >
+                  Restart
+                </button>
+              ) : (
+                <span className="text-12 tabular-nums text-ink-2">
+                  {restarted.has(run.row.id) ? "Restarted" : run.state === "ok" || run.state === "forced" ? `−${size(run.row.bytes)}` : size(run.row.bytes)}
+                </span>
+              )}
             </div>
           )}
         </li>

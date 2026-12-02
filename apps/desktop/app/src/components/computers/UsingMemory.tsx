@@ -24,7 +24,7 @@ const KIND_NAME = { agent: "Agent", browser: "Chat browser", terminal: "Terminal
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_56px_72px_72px] items-center gap-3 px-4";
 const mem = (bytes: number) => formatMemory(bytes);
 
-type Bridge = Pick<MilagreBridge, "freeComputerItems" | "pauseComputerItem" | "interruptAgent">;
+type Bridge = Pick<MilagreBridge, "freeComputerItems" | "pauseComputerItem" | "restartComputerItem" | "interruptAgent">;
 
 function ProcessRow({ item, bridge, run }: { item: ComputerItem; bridge: Bridge; run: (work: () => Promise<unknown>) => void }) {
   const acts = item.kind === "terminal" || item.kind === "server";
@@ -138,13 +138,15 @@ function ChatRow({ chat, bridge, run }: { chat: ChatGroup; bridge: Bridge; run: 
 /** Settings › a computer › Using memory: what runs there by Chat, with Pause and Stop; Milagre only lists what it started. */
 export function UsingMemory({ items, bridge, refresh }: { items: ComputerItem[]; bridge: Bridge; refresh: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
+  const [restart, setRestart] = useState<string[]>([]);
   const { chats, orphans } = groupByChat(items);
   const idle = idleList(items);
   const run = (work: () => Promise<unknown>) =>
     void work().then(
       (result) => {
-        const freed = (result as { freed?: number } | null)?.freed;
-        setNotice(freed ? `Freed ${mem(freed)}.` : null);
+        const done = result as { freed?: number; results?: Array<{ id: string; restartable?: boolean }> } | null;
+        setNotice(done?.freed ? `Freed ${mem(done.freed)}.` : null);
+        setRestart(done?.results?.filter((entry) => entry.restartable).map((entry) => entry.id) ?? []);
         refresh();
         return result;
       },
@@ -188,11 +190,26 @@ export function UsingMemory({ items, bridge, refresh }: { items: ComputerItem[];
           {notice ??
             (idle.length ? `${mem(sizeOf(idle))} held by idle Chats and processes with no Chat. Stopping frees it; files stay.` : "Nothing idle to stop.")}
         </span>
+        {restart.length > 0 && (
+          <button
+            type="button"
+            data-restart
+            className={buttonClass({ variant: "secondary", size: 28 })}
+            onClick={() =>
+              void Promise.all(restart.map((id) => bridge.restartComputerItem({ id }))).then(
+                () => (setRestart([]), setNotice("Restarted.")),
+                (error) => setNotice(ipcErrorMessage(error)),
+              )
+            }
+          >
+            Restart
+          </button>
+        )}
         <button
           type="button"
           data-stop-idle
           disabled={idle.length === 0}
-          className={buttonClass({ variant: "danger", size: 28 })}
+          className={buttonClass({ variant: idle.length ? "danger" : "secondary", size: 28 })}
           onClick={() => run(() => bridge.freeComputerItems({ ids: idle.map((item) => item.id) }))}
         >
           {idle.length ? `Stop ${idle.length} idle` : "Stop idle"}

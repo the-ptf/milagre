@@ -105,3 +105,41 @@ test("pause stops a Terminal or server's processes without freeing memory, resum
   ]);
   await assert.rejects(actions.pause({ id: "agent:c", paused: true }), /can't be paused/);
 });
+
+test("a stopped dev server can be started again from its id only, in its Chat's Terminal with the folder it ran in", async () => {
+  let clock = 0;
+  const started = [];
+  const alive = new Set([10]);
+  const actions = createComputerActions({
+    items: async () => [
+      {
+        id: "server:c:10",
+        kind: "server",
+        chatId: "c",
+        title: ":5173",
+        pid: 10,
+        pids: [10],
+        bytes: 5,
+        stoppable: true,
+        running: false,
+        idle: true,
+        command: "node vite",
+      },
+    ],
+    closeAgent: async () => {},
+    kill: (pid, signal) => {
+      if (signal === 0 && !alive.has(pid)) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      if (signal === "SIGTERM") alive.delete(pid);
+    },
+    now: () => clock,
+    sleep: async (ms) => (clock += ms),
+    cwdOf: async () => "/work/web",
+    startServer: async (server) => started.push(server),
+  });
+  const { results } = await actions.free({ ids: ["server:c:10"] });
+  assert.equal(results[0].restartable, true);
+  await assert.rejects(actions.restart({ id: "server:other" }), /wasn't stopped from here/);
+  await actions.restart({ id: "server:c:10" });
+  assert.deepEqual(started, [{ chatId: "c", command: "node vite", cwd: "/work/web" }]);
+  await assert.rejects(actions.restart({ id: "server:c:10" }), /wasn't stopped from here/, "once");
+});

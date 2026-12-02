@@ -15,7 +15,7 @@ const MARGIN = 12;
 export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: string | null) => void }) {
   const { settings, ready } = useComputerSettings(window.milagre);
   const shown = ready && settings.toolbar !== "off";
-  const { resources } = useComputerItems(window.milagre, shown);
+  const { resources, refresh } = useComputerItems(window.milagre, shown);
   const trigger = useRef<HTMLButtonElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const percent = resources ? memoryPercent(resources.memory) : null;
@@ -78,7 +78,7 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
               transformOrigin: "top left",
             }}
           >
-            <ComputersCard settings={settings} onClose={hide} onOpenSettings={onOpenSettings} />
+            <ComputersCard settings={settings} resources={resources} refresh={refresh} onClose={hide} onOpenSettings={onOpenSettings} />
           </div>,
           document.body,
         )}

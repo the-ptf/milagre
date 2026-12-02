@@ -12,6 +12,8 @@ export type FreeResult = {
   pid: number;
   bytes: number;
   state: FreeState;
+  /** A dev server that can be started again with `restartComputerItem`. */
+  restartable?: boolean;
   error?: string;
 };
 
@@ -27,6 +29,8 @@ export type ComputersBridge = {
   }) => Promise<{ results: FreeResult[]; freed: number; before: number | null; after: number | null }>;
   /** SIGSTOP or SIGCONT for a Terminal or dev server: frees CPU, keeps memory. */
   pauseComputerItem: (request: { id: string; paused: boolean }) => Promise<{ id: string; paused: boolean }>;
+  /** Starts a dev server stopped from here again, in a new Terminal of its Chat. */
+  restartComputerItem: (request: { id: string }) => Promise<{ id: string }>;
   /** One item at a time while `freeComputerItems` runs. */
   onComputerProgress: (callback: (event: { id: string; state: FreeState }) => void) => () => void;
   readComputerSettings: () => Promise<ComputerSettings>;

@@ -170,6 +170,7 @@ const PATHS = Object.freeze({
   "computer:resources:read": none,
   "computer:free": denied,
   "computer:pause": denied,
+  "computer:restart": denied,
   "computer:settings:read": none,
   "computer:settings:save": denied,
   "storage:worktrees": denied,

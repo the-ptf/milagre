@@ -2,6 +2,7 @@ const path = require("node:path");
 const { createAutoUpdate, hostActivity } = require("../app-auto-update.cjs");
 const { createComputerResources } = require("../computer-resources.cjs");
 const { createComputerManager } = require("../computer-manager.cjs");
+const { run } = require("../computer-resources.cjs");
 const { createComputerActions } = require("../computer-actions.cjs");
 const { createComputerSettings } = require("../computer-settings.cjs");
 const { createComputerPolicy } = require("../computer-policy.cjs");
@@ -52,6 +53,12 @@ function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chats
         () => null,
       ),
     progress: (event) => emit("computer:progress", event),
+    cwdOf: (pid) => run("lsof", ["-a", "-p", String(pid), "-d", "cwd", "-Fn"], { allowFailure: true }).then((text) => /^n(.+)$/m.exec(text)?.[1] ?? null),
+    startServer: async ({ chatId, cwd, command }) => {
+      const { id } = await host.terminals.open({ chatId });
+      const quoted = cwd ? `cd '${cwd.replaceAll("'", "'\\''")}' && ` : "";
+      await host.terminals.input({ chatId, id, data: `${quoted}${command}\r` });
+    },
   });
   const computerPolicy = createComputerPolicy({
     settings: () => computerSettings.read(),
@@ -72,6 +79,7 @@ function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chats
   const stopResources = computerResources.close;
   computerResources.close = () => (clearInterval(loop), stopResources());
   commands.handle("computer:free", (_event, request) => computerActions.free(request));
+  commands.handle("computer:restart", (_event, request) => computerActions.restart(request));
   commands.handle("computer:pause", (_event, request) => computerActions.pause(request));
   const keybindings = createKeybindings({ file: path.join(dataDir, "keybindings.json"), emit });
   commands.handle("keybindings:read", () => keybindings.read());
