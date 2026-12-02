@@ -8,6 +8,8 @@
  * The browser runs these functions from their source (`Function.prototype.toString`), so they use only browser
  * globals and each other, never module bindings. Wrangler must not wrap them in `__name` (`keep_names = false`).
  */
+import { mvActions } from "./actions.mjs";
+import { mvHold, mvLazy, mvMount, mvWatch } from "./lazy.mjs";
 import { mvPresent, PRESENT_ICONS, PRESENT_STYLE } from "./presentation.mjs";
 
 const icon = (size, paths) =>
@@ -50,12 +52,19 @@ body.mv{overflow:hidden;overscroll-behavior:none;-webkit-user-select:none;user-s
 .mv-cap .tag{flex-shrink:0;padding:3px 6px;border-radius:5px;background:rgb(145 189 255/.14);color:#91bdff;font-size:11px}
 .mv-cap button{flex-shrink:0;display:flex;align-items:center;justify-content:center;height:22px;min-width:22px;margin-left:auto;padding:0 6px;border:0;border-radius:6px;background:none;color:#9199a4;font:500 12px/1 system-ui,sans-serif;cursor:pointer;opacity:0;transition:opacity .15s,color .15s,background-color .15s}
 .mv-cap button+button{margin-left:0}
+.mv-cap button[hidden]{display:none}
 figure:hover .mv-cap button,figure:focus-within .mv-cap button,figure.menu .mv-cap button,figure.on .mv-cap button{opacity:1}
 .mv-cap button:hover{color:#e9eff7;background:rgb(255 255 255/.08)}
 .mv-cap button:focus-visible{opacity:1;outline:2px solid #91bdff}
 @media (hover:none){.mv-cap button{opacity:1}}
 .mv-surface{position:relative;box-shadow:0 4px 24px #0005;background:white}
 .mv-surface>img,.mv-surface>iframe{display:block;border:0;pointer-events:none}
+.mv-surface.idle{background:#1a2431;box-shadow:inset 0 0 0 calc(1px*var(--inv,1)) #273242}
+.mv-surface.idle>img,.mv-surface.idle>iframe{visibility:hidden}
+figure.tiny .mv-cap{visibility:hidden}
+html.mv-wait body>*{display:none!important}
+html.mv-wait body::before{content:"";position:fixed;left:50%;top:50%;width:20px;height:20px;margin:-12px;border:2px solid #273242;border-top-color:#91bdff;border-radius:50%;animation:mv-spin .8s linear infinite}
+@keyframes mv-spin{to{transform:rotate(1turn)}}
 figure.on .mv-surface>iframe{pointer-events:auto}
 figure:hover .mv-surface,figure:focus-visible .mv-surface,figure.menu .mv-surface{box-shadow:0 4px 24px #0005,0 0 0 calc(1.5px*var(--inv,1)) rgb(145 189 255/.7)}
 figure.on .mv-surface{box-shadow:0 4px 24px #0005,0 0 0 calc(2px*var(--inv,1)) #91bdff}
@@ -93,22 +102,30 @@ body.mv-artifact main iframe{display:block;width:100%;height:100%;border:0}
 `;
 
 function mvStart(config) {
+  document.documentElement.classList.add("mv-wait");
+  const settle = mvWatch();
   const run = () => {
-    const legacy = [...document.querySelectorAll("header, footer, .dock, style:not(#mv-style)")];
-    for (const element of legacy) element.remove();
-    if (!document.querySelector("h1")) {
-      const heading = document.createElement("h1");
-      heading.className = "sr";
-      heading.textContent = document.title.replace(/ \| Milagre (Designs|Artifact)$/, "");
-      document.body.prepend(heading);
-    } else document.querySelector("h1").className = "sr";
-    document.body.classList.add("mv");
-    if (document.querySelector("#canvas[data-present]")) mvPresent(config);
-    else if (document.querySelector("#canvas")) mvDesigns(config);
-    else mvArtifact(config);
+    settle();
+    document.documentElement.classList.remove("mv-wait");
+    mvTakeOver(config);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run, { once: true });
   else run();
+}
+
+function mvTakeOver(config) {
+  const legacy = [...document.querySelectorAll("header, footer, .dock, style:not(#mv-style)")];
+  for (const element of legacy) element.remove();
+  if (!document.querySelector("h1")) {
+    const heading = document.createElement("h1");
+    heading.className = "sr";
+    heading.textContent = document.title.replace(/ \| Milagre (Designs|Artifact)$/, "");
+    document.body.prepend(heading);
+  } else document.querySelector("h1").className = "sr";
+  document.body.classList.add("mv");
+  if (document.querySelector("#canvas[data-present]")) mvPresent(config);
+  else if (document.querySelector("#canvas")) mvDesigns(config);
+  else mvArtifact(config);
 }
 
 function mvArtifact(config) {
@@ -134,6 +151,7 @@ function mvDesigns(config) {
   const view = { config, port, canvas, x: 0, y: 0, scale: 1, moved: false, active: null, menu: null };
   view.frames = mvFrames(view);
   mvCamera(view);
+  mvLazy(view);
   mvActions(view);
   mvMenu(view);
   mvDock(view);
@@ -141,9 +159,10 @@ function mvDesigns(config) {
   mvKeys(view);
   const target = view.frameFromHash();
   if (target) view.zoomToFrame(target, false);
-  else view.fit(false);
+  else view.start(false);
+  view.refresh();
   new ResizeObserver(() => {
-    if (!view.moved) view.fit(false);
+    if (!view.moved) view.rest(false);
   }).observe(port);
   window.addEventListener("hashchange", () => {
     const frame = view.frameFromHash();
@@ -239,6 +258,7 @@ function mvCamera(view) {
     }
     const text = label();
     if (text) text.textContent = `${view.scale < 0.1 ? Math.round(view.scale * 1000) / 10 : Math.round(view.scale * 100)}%`;
+    view.painted?.();
   };
   view.moving = () => {
     canvas.classList.add("moving");
@@ -306,20 +326,40 @@ function mvCamera(view) {
     const pad = port.clientWidth < 600 ? 16 : 48;
     return { left: pad, top: pad, width: Math.max(1, port.clientWidth - 2 * pad), height: Math.max(1, port.clientHeight - pad - 64) };
   };
+  const everything = () => ({ x: 0, y: 0, w: canvas.offsetWidth, h: canvas.offsetHeight });
   view.fit = (animate = true) => {
     const space = room();
-    const { scale, size } = solve(() => ({ x: 0, y: 0, w: canvas.offsetWidth, h: canvas.offsetHeight }), space, 1);
+    const { scale, size } = solve(everything, space, 1);
     view.moved = false;
+    view.rest = view.fit;
     view.set({ scale, x: space.left + (space.width - size.w * scale) / 2, y: space.top + (space.height - size.h * scale) / 2 }, animate);
   };
-  const frameBox = (frame) => () => {
+  const offset = (element) => {
     let x = 0;
     let y = 0;
-    for (let node = frame.surface; node && node !== canvas; node = node.offsetParent) {
+    for (let node = element; node && node !== canvas; node = node.offsetParent) {
       x += node.offsetLeft;
       y += node.offsetTop;
     }
-    return { x, y, w: frame.surface.offsetWidth, h: frame.surface.offsetHeight };
+    return { x, y };
+  };
+  const frameBox = (frame) => () => ({ ...offset(frame.surface), w: frame.surface.offsetWidth, h: frame.surface.offsetHeight });
+  view.box = (frame) => frameBox(frame)();
+  view.start = (animate = true) => {
+    const first = view.frames[0];
+    if (!first) return view.fit(animate);
+    const space = room();
+    const anchor = first.fig.closest("section") ?? first.fig;
+    const opening = () => {
+      const from = offset(anchor);
+      const frame = view.box(first);
+      return { ...from, w: frame.x + frame.w - from.x, h: frame.y + frame.h - from.y };
+    };
+    const { scale, size } = solve(opening, space, 1);
+    if (solve(everything, space, 1).scale >= scale * 0.75) return view.fit(animate);
+    view.moved = false;
+    view.rest = view.start;
+    view.set({ scale, x: space.left - size.x * scale, y: space.top - size.y * scale }, animate);
   };
   view.zoomToFrame = (frame, animate = true) => {
     const space = room();
@@ -336,129 +376,6 @@ function mvCamera(view) {
     const slug = decodeURIComponent(/^#frame=(.+)$/.exec(location.hash)?.[1] ?? "");
     return slug ? view.frames.find((frame) => frame.slug === slug) : undefined;
   };
-}
-
-function mvActions(view) {
-  const toast = document.createElement("div");
-  toast.id = "mv-toast";
-  toast.setAttribute("role", "status");
-  document.body.append(toast);
-  let hide = 0;
-  view.toast = (text, long = false) => {
-    toast.textContent = text;
-    toast.classList.add("shown");
-    clearTimeout(hide);
-    hide = setTimeout(() => toast.classList.remove("shown"), long ? 4200 : 1800);
-  };
-  const file = (frame, extension) => `${frame.slug}.${extension}`;
-  const save = (blob, name) => {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = name;
-    link.style.display = "none";
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 30000);
-  };
-  const png = (frame) =>
-    new Promise((resolve, reject) => {
-      const image = frame.element;
-      const width = image.naturalWidth || Number(image.getAttribute("width"));
-      const height = image.naturalHeight || Number(image.getAttribute("height"));
-      const density = Math.max(0.1, Math.min(2, Math.sqrt(16_000_000 / Math.max(1, width * height))));
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(width * density);
-      canvas.height = Math.round(height * density);
-      const context = canvas.getContext("2d");
-      if (!context) return reject(Error("No canvas"));
-      try {
-        context.drawImage(image, 0, 0, canvas.width, canvas.height);
-        canvas.toBlob((blob) => (blob ? resolve(blob) : reject(Error("Empty image"))), "image/png");
-      } catch (error) {
-        reject(error);
-      }
-    });
-  const svg = (frame) => {
-    const source = frame.element.getAttribute("src") ?? "";
-    const comma = source.indexOf(",");
-    const data = source.slice(comma + 1);
-    const text = /;base64,/.test(source.slice(0, comma + 1)) ? atob(data) : decodeURIComponent(data);
-    return new Blob([text], { type: "image/svg+xml" });
-  };
-  const link = (frame) => {
-    const url = new URL(location.href);
-    url.hash = frame ? `frame=${encodeURIComponent(frame.slug)}` : "";
-    return url.href;
-  };
-  const copyText = async (text) => {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      const field = document.createElement("textarea");
-      field.value = text;
-      field.style.position = "fixed";
-      field.style.opacity = "0";
-      document.body.append(field);
-      field.select();
-      const copied = document.execCommand("copy");
-      field.remove();
-      return copied;
-    }
-  };
-  view.actions = {
-    async downloadPng(frame) {
-      try {
-        save(await png(frame), file(frame, "png"));
-      } catch {
-        view.toast("This browser can't make a PNG of this frame. Download the SVG instead.", true);
-      }
-    },
-    downloadSvg(frame) {
-      save(svg(frame), file(frame, "svg"));
-    },
-    downloadHtml(frame) {
-      save(new Blob([frame.element.getAttribute("srcdoc") ?? ""], { type: "text/html" }), file(frame, "html"));
-    },
-    async copyImage(frame) {
-      try {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": png(frame) })]);
-        view.toast("Image copied");
-      } catch {
-        view.toast("This browser can't copy images. Download the PNG instead.", true);
-      }
-    },
-    async copyLink(frame) {
-      view.toast((await copyText(link(frame))) ? "Link copied" : "Couldn't copy the link");
-    },
-  };
-  view.activate = (frame) => {
-    if (view.active === frame) return;
-    view.deactivate();
-    view.active = frame;
-    frame.fig.classList.add("on");
-    frame.done.hidden = false;
-    frame.element.removeAttribute("tabindex");
-    frame.element.focus();
-  };
-  view.deactivate = () => {
-    const frame = view.active;
-    if (!frame) return;
-    view.active = null;
-    frame.fig.classList.remove("on");
-    frame.done.hidden = true;
-    frame.element.setAttribute("tabindex", "-1");
-  };
-  for (const frame of view.frames) {
-    if (!frame.done) continue;
-    frame.done.addEventListener("click", (event) => {
-      event.stopPropagation();
-      view.deactivate();
-      frame.fig.focus({ preventScroll: true });
-    });
-  }
 }
 
 function mvMenu(view) {
@@ -783,7 +700,25 @@ function mvHint(view) {
   setTimeout(() => view.toast(touch ? "Press and hold a frame to download it" : "Right-click a frame to download it", true), 600);
 }
 
-const FUNCTIONS = [mvStart, mvArtifact, mvDesigns, mvFrames, mvCamera, mvActions, mvMenu, mvDock, mvGestures, mvKeys, mvHint, mvPresent];
+const FUNCTIONS = [
+  mvStart,
+  mvTakeOver,
+  mvWatch,
+  mvHold,
+  mvMount,
+  mvLazy,
+  mvArtifact,
+  mvDesigns,
+  mvFrames,
+  mvCamera,
+  mvActions,
+  mvMenu,
+  mvDock,
+  mvGestures,
+  mvKeys,
+  mvHint,
+  mvPresent,
+];
 
 const SCRIPT = `(()=>{${FUNCTIONS.map(String).join("\n")}\n${mvStart.name}(${JSON.stringify({ icons: ICONS, present: PRESENT_ICONS })})})()`.replaceAll(
   "</",
