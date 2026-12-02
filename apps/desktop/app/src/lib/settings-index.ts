@@ -678,6 +678,18 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
       "A Chat's agent can hand work to a Project on another paired computer. That computer runs the turn, and this Chat shows it as it runs. Needs Drive other computers on.",
     keywords: "remote agents delegation hand off",
   },
+  {
+    page: "this-mac",
+    title: "Using memory",
+    description: "What runs on this computer by Chat, with Pause and Stop, and Stop idle.",
+    keywords: "memory ram cpu idle stop free up processes",
+  },
+  {
+    page: "this-mac",
+    title: "Memory thresholds",
+    description: "Warn, Clean up and the toolbar item for memory.",
+    keywords: "memory warn clean up automatic notify toolbar priority",
+  },
   { page: "this-mac", title: "Automation" },
   {
     page: "this-mac",

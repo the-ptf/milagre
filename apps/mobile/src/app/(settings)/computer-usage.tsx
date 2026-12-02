@@ -7,6 +7,7 @@ import { BREAKDOWN_TITLE, MEASURING_TOOLTIP, UNREADABLE, partOpacity, resourceGa
 import { useSession } from "../../session";
 import { useComputerStatus } from "../../use-computer-status";
 import { useComputerResources } from "../../computer-resources-group";
+import { ComputerIdleCard } from "../../computer-idle-card";
 import { Icon } from "../../icons";
 import { ErrorNotice, PageScroll, PillButton, useStyles } from "../../ui";
 import { useTheme } from "../../theme";
@@ -76,6 +77,7 @@ export default function ComputerUsageScreen() {
           <Text style={{ color: colors.ink3, fontSize: type.subheadline, paddingVertical: 16 }}>Offline</Text>
         ) : gauges ? (
           <View style={{ gap: space.section }}>
+            <ComputerIdleCard host={host} online={online} />
             <PartsCard gauge={gauges.memory} />
             {gauges.disk ? (
               <PartsCard gauge={gauges.disk} onCleanup={host ? () => router.push({ pathname: "/computer-cleanup", params: { id: host.id } }) : undefined} />

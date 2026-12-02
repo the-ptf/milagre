@@ -46,6 +46,8 @@ const pageSources = [
     "SkillsSettings",
     "NotificationScheduleSetting",
     "token-usage/TokenUsagePage",
+    "computers/UsingMemory",
+    "computers/ComputerAutomatic",
   ].map((name) => `${COMPONENTS}${name}.tsx`),
   ...[
     "ade-import.ts",
