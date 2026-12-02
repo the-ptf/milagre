@@ -112,13 +112,21 @@ async function linkedProjects(t, { link = true, agentCli = async () => ({ comman
     registryRoots: [],
     titleModels: {},
     agentCli,
-    agentCliStatus: async () => ({ claude: { state: "ready" }, codex: { state: "ready" } }),
-    agentModels: async () => ({ claude: [{ id: "claude-test", efforts: [] }], codex: [{ id: "codex-test", efforts: [] }] }),
+    agentCliStatus: async () => ({ claude: { state: "ready" }, codex: { state: "ready" }, opencode: { state: "ready" } }),
+    agentModels: async () => ({
+      claude: [{ id: "claude-test", efforts: [] }],
+      codex: [{ id: "codex-test", efforts: [] }],
+      opencode: [
+        { id: "opencode:opencode-go/glm-5.3", name: "GLM-5.3", efforts: [], recommended: true },
+        { id: "opencode:opencode-go/kimi-k3", name: "Kimi K3", efforts: [] },
+      ],
+    }),
     emit: (channel, payload) => events.push({ channel, payload }),
-    createSession: (_provider, options) => {
+    createSession: (provider, options) => {
       const name = Object.keys(folders).find((key) => options.cwd === folders[key]);
       const session = new FakeSession(options, (...args) => scripts[name](...args));
       session.name = name;
+      session.provider = provider;
       sessions.push(session);
       return session;
     },
@@ -435,6 +443,46 @@ test('"new" opens a Chat in the linked Worktree on the Project\'s last used agen
   assert.equal(`${fixture.folders.web}#${received.session_id}`, target);
   assert.equal(received.model, "claude-test");
   assert.equal(project.state.sessions[received.session_id].parent, undefined, "a Chat across a Link is no subchat");
+});
+
+test("a Delegation to a new Chat can name its provider: the new Chat runs on OpenCode's recommended model", async (t) => {
+  const fixture = await linkedProjects(t);
+  fixture.scripts.api = async (session) => {
+    await session.call("delegate", delegation(fixture, { chat: "new", provider: "opencode" }));
+    session.finish("sent");
+  };
+  await fixture.send("api", "Ask OpenCode in web");
+  const report = await findMessage(fixture, "api", "delegation-report");
+  assert.equal(report.body, "web done");
+  const project = await fixture.runtime.invoke("project:snapshot", [fixture.folders.web]);
+  const received = project.state.messages.find((message) => message.context?.kind === "delegation");
+  assert.equal(project.state.sessions[received.session_id].provider, "opencode");
+  assert.equal(received.model, "opencode:opencode-go/glm-5.3");
+  assert.equal(fixture.sessionOf("web").provider, "opencode");
+});
+
+test("a Delegation's model must be one the provider offers, and an existing Chat keeps its own provider", async (t) => {
+  const fixture = await linkedProjects(t);
+  const replies = [];
+  fixture.scripts.api = async (session) => {
+    replies.push(await session.call("delegate", delegation(fixture, { chat: "new", provider: "opencode", model: "Kimi K3" })));
+    replies.push(await session.call("delegate", delegation(fixture, { chat: "new", provider: "opencode", model: "gpt-9" })));
+    replies.push(await session.call("delegate", delegation(fixture, { provider: "opencode" })));
+    replies.push(await session.call("delegate", delegation(fixture, { chat: "new", model: "codex-test" })));
+    session.finish("sent");
+  };
+  await fixture.send("api", "Try several agents");
+  await findMessage(fixture, "api", "delegation-report");
+  assert.equal(replies[0].isError, false);
+  assert.equal(replies[1].isError, true);
+  assert.match(replies[2].text, /an existing Chat keeps its own/);
+  assert.match(replies[3].text, /Name the provider/);
+  const project = await fixture.runtime.invoke("project:snapshot", [fixture.folders.web]);
+  const received = project.state.messages.filter((message) => message.context?.kind === "delegation");
+  assert.deepEqual(
+    received.map((message) => message.model),
+    ["opencode:opencode-go/kimi-k3"],
+  );
 });
 
 test("approval follows the requesting Chat's mode: Ask shows the card, Always allow covers the Link, Deny refuses", async (t) => {
