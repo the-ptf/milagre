@@ -7,6 +7,8 @@ import type { MilagreBridge } from "../electron";
 import { focusedOn } from "./focused-chat";
 
 const ITEMS_REFRESH_MS = 5000;
+/** A paired computer answers over the network, so six of them are asked less often than this one. */
+const REMOTE_REFRESH_MS = 15_000;
 
 export type ComputerItemsState = { resources: ComputerResources | null; error: string | null; refresh: () => void };
 
@@ -27,7 +29,7 @@ export function useComputerItems(
         (error) => live && setState((current) => ({ resources: current.resources, error: ipcErrorMessage(error) })),
       );
     void read();
-    const timer = window.setInterval(() => void read(), ITEMS_REFRESH_MS);
+    const timer = window.setInterval(() => void read(), computerId === LOCAL_COMPUTER ? ITEMS_REFRESH_MS : REMOTE_REFRESH_MS);
     return () => {
       live = false;
       window.clearInterval(timer);
