@@ -43,11 +43,6 @@ export const outlivesTurn = (agent) => Boolean(agent?.background) || agent?.sour
 
 const activeAdvisors = (session) => (session?.subagents ?? []).filter((agent) => agent.source === "milagre-advisor" && subagentActive(agent));
 
-/** Every approval the Chat waits on: its own turn's first, then its editing advisors'. */
-export function chatApprovals(session, run) {
-  return [...(run?.approvals ?? []), ...advisorApprovals(session)];
-}
-
 /** What the Chat's editing advisors wait on the person to approve, oldest advisor first, each naming its advisor. */
 export function advisorApprovals(session) {
   return oldestFirst(activeAdvisors(session).filter((agent) => agent.approvals?.length)).flatMap((agent) =>

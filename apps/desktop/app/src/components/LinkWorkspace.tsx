@@ -8,7 +8,7 @@ import { archiveLinkChat } from "@milagre/shared/archive";
 import { shortcutCommand } from "../lib/keybindings";
 import { prepareImageUploads, prepareLocalFileUploads } from "../lib/attachment-uploads";
 import { PersistenceNotices, type UnsavedScope } from "./PersistenceNotice";
-import { chatActivity, chatApprovals } from "@milagre/shared/chat-activity";
+import { chatActivity } from "@milagre/shared/chat-activity";
 import { useChanges } from "./changes/useChanges";
 import { useLocalChanges, usePullRequest } from "./changes/usePullRequest";
 import { useLinkPullRequests } from "./changes/useLinkPullRequests";
@@ -50,6 +50,7 @@ import { runKeys, scopeChats } from "../lib/sidebar-scopes";
 import { ChatComposer } from "./ChatComposer";
 import { useComposerPreferences } from "../lib/use-composer-preferences";
 import { effortFor, type ChatMessage, type CoordinatorState, type ImageAttachment, type ModelOption, type ModelProvider } from "../model";
+import type { PermissionDecision } from "@milagre/shared/model";
 import { createDraftStore, draftKey } from "../lib/draft-store";
 import { createScopeDrafts, memberWorktreeForAction } from "../lib/link-scope";
 import { usePastedImages } from "./usePastedImages";
@@ -58,8 +59,7 @@ import { useRunShell, useRunStatuses } from "../lib/agent-runs-store";
 import { attachmentPrompt } from "../lib/media";
 import { sentDecision } from "../lib/agent-runs";
 import { PermissionCard } from "./agents/PermissionCard";
-import { cardQuestion, composerQuestionFor, questionAnswerer, questionCardProps } from "../app/ChatApproval";
-import { useStepApprovalScope } from "./agents/step-approval";
+import { cardQuestion, composerQuestionFor, questionAnswerer, questionCardProps, useChatApproval } from "../app/ChatApproval";
 import { EditorLinks } from "./editor-links";
 import { openInEditor } from "../lib/editors";
 import { appShortcutsBlocked, isModalOpen } from "../lib/modal";
@@ -564,13 +564,13 @@ export function LinkWorkspace({
   }
   const recents = scopeChats(owner, state, chatOrder, runMarks, { pins }).filter((row) => !archivingChats?.has(chatKeyForScope(scope, Number(row.id))));
   const recentTitles = new Map(recents.map((row) => [Number(row.id), row.label]));
-  const [approval, ...approvalsWaiting] = chatApprovals(session, run),
-    question = approval ? undefined : run?.questions[0],
-    card = cardQuestion(question);
+  const { pendingApproval, approvalsWaiting, stepApproval, approvalCard } = useChatApproval(run, answerApproval);
+  const question = pendingApproval ? undefined : run?.questions[0];
+  const card = cardQuestion(question);
   const answerQuestion = questionAnswerer(agents, chatId, question, setError);
-  const stepApproval = useStepApprovalScope(approval, approvalsWaiting.length, approval ? sentDecision(run, approval.requestId) : null, (decision) => {
-    if (approval && chatId) void agents.respond(chatId, approval.requestId, decision).catch((failure) => setError(ipcErrorMessage(failure)));
-  });
+  function answerApproval(decision: PermissionDecision) {
+    if (pendingApproval && chatId) void agents.respond(chatId, pendingApproval.requestId, decision).catch((failure) => setError(ipcErrorMessage(failure)));
+  }
   async function refreshChanges() {
     if (prShown) prLocal.refresh();
     await Promise.all([uncommittedLists.refresh(), committedLists.refresh(), ...(chosen ? [changes.refresh()] : []), ...(prShown ? [prReview.refresh()] : [])]);
@@ -758,7 +758,7 @@ export function LinkWorkspace({
                         onSendDesignMessage={(text, images) => send(text, true, false, undefined, undefined, images)}
                         onSendPageComments={(text, images) => send(text, true, false, undefined, undefined, images)}
                         onStop={chatId && run ? () => void agents.interrupt(chatId) : undefined}
-                        isSending={Boolean(run && !approval && !question) || (pendingHere && !run)}
+                        isSending={Boolean(run && !pendingApproval && !question) || (pendingHere && !run)}
                         readOnlyHistory={!!session?.readOnlyReason}
                         sendBlocked={preparing || block.blocked}
                         composerNote={block.note}
@@ -844,14 +844,12 @@ export function LinkWorkspace({
                         onFindClose={() => setFindOpen(false)}
                         stepApproval={chatId ? stepApproval.value : null}
                         approval={
-                          approval && chatId && !stepApproval.inline ? (
+                          approvalCard && chatId ? (
                             <PermissionCard
-                              request={approval}
-                              waiting={approvalsWaiting.length}
-                              answering={sentDecision(run, approval.requestId)}
-                              onAnswer={(decision) =>
-                                void agents.respond(chatId, approval.requestId, decision).catch((failure) => setError(ipcErrorMessage(failure)))
-                              }
+                              request={approvalCard}
+                              waiting={approvalsWaiting}
+                              answering={sentDecision(run, approvalCard.requestId)}
+                              onAnswer={answerApproval}
                             />
                           ) : card && chatId ? (
                             <QuestionCard {...questionCardProps(run, card, answerQuestion)} />

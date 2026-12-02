@@ -11,7 +11,6 @@ import { pendingWaitingNote } from "../lib/subchat-transcript";
 import type { ChatMessage, OpenDelegation, PermissionDecision, QuestionAnswers, QuestionImages, QuestionRequest } from "../model";
 import type { useAgentRuns } from "../components/useAgentRuns";
 import { ipcErrorMessage } from "@milagre/shared/result";
-import { chatApprovals, type ActivitySession } from "@milagre/shared/chat-activity";
 import { useStepApprovalScope } from "../components/agents/step-approval";
 
 type AgentRuns = ReturnType<typeof useAgentRuns>;
@@ -28,7 +27,6 @@ export type ChatApprovalProps = {
   messages: ChatMessage[];
   pendingApproval: PermissionRequest | undefined;
   approvalCard: PermissionRequest | undefined;
-  /** Approvals queued behind the card, the Chat's editing advisors' included. */
   approvalsWaiting: number;
   pendingQuestion: QuestionProps["request"] | undefined;
   questionSent: boolean;
@@ -77,9 +75,9 @@ export function questionAnswerer(
   };
 }
 
-/** The approval the open Chat shows first, its own turn's before its editing advisors', and how many wait behind it. */
-export function useChatApproval(session: ActivitySession | undefined, run: RunShell | undefined, onAnswer: (decision: PermissionDecision) => void) {
-  const [pendingApproval, ...waiting] = chatApprovals(session, run);
+/** The approval the open Chat shows first and how many from its turn wait behind it. */
+export function useChatApproval(run: RunShell | undefined, onAnswer: (decision: PermissionDecision) => void) {
+  const [pendingApproval, ...waiting] = run?.approvals ?? [];
   const stepApproval = useStepApprovalScope(pendingApproval, waiting.length, pendingApproval ? sentDecision(run, pendingApproval.requestId) : null, onAnswer);
   return { pendingApproval, approvalsWaiting: waiting.length, stepApproval, approvalCard: stepApproval.inline ? undefined : pendingApproval };
 }

@@ -2,16 +2,7 @@ import { chatSummary } from "@milagre/shared/chat-summary";
 import { chatActivity } from "@milagre/shared/chat-activity";
 import { chatMarkPresentation } from "@milagre/shared/chats";
 import type { AgentRun } from "@milagre/shared/agent-runs";
-import type { AgentSession, ChatMessage, Subagent } from "@milagre/shared/model";
-export function agentCounts(agents: Subagent[]) {
-  const visible = agents.filter((agent) => !agent.archived);
-  return {
-    running: visible.filter((agent) => ["running", "initializing"].includes(agent.status)).length,
-    waiting: visible.filter((agent) => agent.status === "waiting").length,
-    failed: visible.filter((agent) => agent.status === "failed").length,
-    total: visible.length,
-  };
-}
+import type { AgentSession, ChatMessage } from "@milagre/shared/model";
 export type ChatMark = "question" | "waiting" | "interrupted" | "running" | "background" | "failed" | "unread" | "idle";
 export function chatMark(chat: AgentSession | undefined, run?: AgentRun, messages: ChatMessage[] = []): ChatMark {
   if (run?.questions.length) return "question";

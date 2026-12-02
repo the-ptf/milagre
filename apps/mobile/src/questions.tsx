@@ -519,15 +519,18 @@ export function Approval({
   busy,
   respond,
   variant = "card",
+  collapseDetails = false,
 }: {
   approval: PermissionRequest;
   busy: boolean;
   respond: (decision: PermissionDecision) => void;
   variant?: "card" | "inline";
+  collapseDetails?: boolean;
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
   const inline = variant === "inline";
+  const [detailsOpen, setDetailsOpen] = useState(!collapseDetails);
   const parameters = [
     ["Advisor", advisorLabel(approval)],
     ["To", approval.delegation?.target],
@@ -579,21 +582,27 @@ export function Approval({
         {!!approval.description && <Text style={styles.muted}>{approval.description}</Text>}
         {approval.delegation?.negotiation && <Text style={styles.caption}>Negotiation, up to {NEGOTIATION_ROUNDS} rounds.</Text>}
       </View>
-      {parameters.map(([label, text]) => (
-        <View key={label} style={{ gap: 4 }}>
-          <Text style={styles.caption}>{label}</Text>
-          <Text
-            selectable
-            style={
-              label === "Command" || label === "Changes" || label === "Details"
-                ? [styles.code, { fontSize: type.caption1, lineHeight: lineHeight.caption1 }]
-                : styles.muted
-            }
-          >
-            {text}
-          </Text>
-        </View>
-      ))}
+      {collapseDetails && parameters.length > 0 && (
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: detailsOpen }} onPress={() => setDetailsOpen(!detailsOpen)}>
+          <Text style={styles.caption}>{detailsOpen ? "Hide details" : "View details"}</Text>
+        </Pressable>
+      )}
+      {detailsOpen &&
+        parameters.map(([label, text]) => (
+          <View key={label} style={{ gap: 4 }}>
+            <Text style={styles.caption}>{label}</Text>
+            <Text
+              selectable
+              style={
+                label === "Command" || label === "Changes" || label === "Details"
+                  ? [styles.code, { fontSize: type.caption1, lineHeight: lineHeight.caption1 }]
+                  : styles.muted
+              }
+            >
+              {text}
+            </Text>
+          </View>
+        ))}
       <View style={{ flexDirection: "row", gap: 8 }}>
         <PillButton
           title={approval.kind === "setup" ? SETUP_APPROVAL_COPY.deny : "Deny"}

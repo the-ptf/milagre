@@ -68,7 +68,7 @@ import { useWorkspaceTabs } from "../workspace-tabs-store";
 import { openPrPage, openPullRequest } from "../pr-nav";
 import { onPullRequestRequest, prChoiceKey, registerPrChat, type PrChoice } from "../pr-chat";
 import { READING_WIDTH, widthClass } from "../split-width";
-import { backgroundItems, chatActivity, chatApprovals } from "@milagre/shared/chat-activity";
+import { backgroundItems, chatActivity } from "@milagre/shared/chat-activity";
 import { useBrowserShortcut } from "../browser";
 import { useInternalBrowser } from "../browser-setting";
 import { openBrowserLink } from "../browser-link";
@@ -1857,7 +1857,7 @@ function ChatPane({
       onQueueSend={(id) => void action(() => client.call("chat:queue-send", [chatId, id]), true)}
       onQueueRemove={(id) => void action(() => client.call("chat:queue-remove", [chatId, id]), true)}
       waiting={notes.waiting}
-      approvals={chatApprovals(chat ?? undefined, run).map(renderToolApproval)}
+      approvals={run?.approvals.map(renderToolApproval)}
       sessionId={Number(params.id)}
       dictationChat={
         worktree?.path || !project.link
@@ -1969,7 +1969,7 @@ function ChatPane({
   );
   return (
     <GenerativeUIProvider send={genuiSend}>
-      <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps}>
+      <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} chat={chat}>
         <PanelTabsContext value={openInPanel}>
           <View style={[styles.screen, dots]}>
             {!paired && <ChatStackOptions title={title} starting={startingChat} header={header} />}
