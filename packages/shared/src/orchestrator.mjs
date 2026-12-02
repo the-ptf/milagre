@@ -513,12 +513,14 @@ export function taskBlockedText(session, running = false) {
   return reason ? `Blocked: ${reason}` : null;
 }
 
-/** A Chat's pull requests as one state for the board: an open one wins, then a merged one. */
-export function pullRequestState(states) {
+/** A Chat's pull requests as one state for the board: an open one wins, then a merged one. `recorded` counts the PRs
+ * its Chat recorded: while none of them has been read yet they count as open, so a finished task doesn't flash in
+ * Needs you as "no pull request" before its PRs load. */
+export function pullRequestState(states, recorded = 0) {
   if (states.includes("OPEN")) return "open";
   if (states.includes("MERGED")) return "merged";
   if (states.includes("CLOSED")) return "closed";
-  return null;
+  return states.length === 0 && recorded > 0 ? "open" : null;
 }
 
 export function taskOutcomeDetail(outcome, pullRequest) {

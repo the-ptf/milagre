@@ -100,7 +100,10 @@ export function useOrchestratorBoard(tasks: readonly OrchestratorTask[], homeHos
         return boardItem(
           entry.task,
           entry.chat,
-          pullRequestState(prs.map((pr) => pr.state)),
+          pullRequestState(
+            prs.map((pr) => pr.state),
+            entry.prRefs.length,
+          ),
           now,
           entry.at ? retentionOf(doneHours, entry.at) : undefined,
           boardPullRequestMark(prs),

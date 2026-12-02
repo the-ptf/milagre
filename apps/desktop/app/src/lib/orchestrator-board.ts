@@ -100,7 +100,10 @@ function taskPullRequest(
   const owned = session ? ownsWorktree(scope ? states[scope] : undefined, session.id, task.projectPath) : false;
   const prs = path && snapshot ? chatPullRequests(refs, snapshot.chats[path] ?? {}, owned ? (snapshot.worktrees[path] ?? undefined) : undefined) : [];
   return {
-    pullRequest: prs.length ? pullRequestState(prs.map((pr) => pr.state)) : refs.length ? "open" : null,
+    pullRequest: pullRequestState(
+      prs.map((pr) => pr.state),
+      refs.length,
+    ),
     pullRequestMark: boardPullRequestMark(prs),
     pullRequestKnown: !refs.length || Boolean(path && snapshot),
     mergeTarget: boardMergeTarget(prs, path),
