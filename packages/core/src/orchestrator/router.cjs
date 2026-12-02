@@ -323,7 +323,9 @@ async function routeTask({
   });
   const pinned = mentionedProject(prompt, projects);
   const pin = (route) =>
-    pinned && (route.intent === "task" || route.intent === "run") ? { ...route, projectPath: pinned.path, reason: "You named it", confidence: 1 } : route;
+    pinned && ["task", "run", "assist"].includes(route.intent)
+      ? { ...route, intent: route.intent === "assist" ? "run" : route.intent, projectPath: pinned.path, reason: "You named it", confidence: 1 }
+      : route;
   if (!call || projects.length === 0) return pin(byKeywords());
   try {
     const seen = images.length > 0 && call.seesImages === true;

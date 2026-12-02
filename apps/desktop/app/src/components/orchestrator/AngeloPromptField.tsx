@@ -9,8 +9,11 @@ import { useOrchestratorNames } from "../../lib/orchestrator-names";
 import { useMentionComputers } from "../ChatMentions";
 import { PromptMenu, type PromptMenuRow } from "../composer/PromptMenu";
 import { PromptEditor, type PromptEditorHandle } from "../PromptEditor";
+import { useKnownFiles } from "../useKnownFiles";
 import { useProjectFiles } from "../useProjectFiles";
 import { useSkills } from "../useSkills";
+
+const SCOPE_ORDER = ["workspace", "bundled", "user"];
 
 /**
  * Angelo's prompt: the main composer's editor with `/` for its commands and skills, and `@` for a Project, a computer,
@@ -56,6 +59,7 @@ export function AngeloPromptField({
   const menu = token?.kind ?? null;
   const query = token?.query ?? "";
   const files = useProjectFiles(project?.path ?? "", query, menu === "at" && Boolean(project));
+  const known = useKnownFiles(project?.path ?? "", project ? value : "", menu === "at" ? value.slice(token!.start + 1, token!.end) : null);
   const catalog = useSkills(project?.path ?? null, menu === "slash" || /(^|\s)\//.test(value));
   const skills = useMemo(
     () => [
@@ -65,7 +69,7 @@ export function AngeloPromptField({
           ...skill,
           group: skill.scope === "workspace" ? `${project?.name ?? "Project"} skills` : skill.scope === "bundled" ? "Milagre skills" : "Your skills",
         }))
-        .sort((a, b) => Number(b.scope === "workspace") - Number(a.scope === "workspace")),
+        .sort((a, b) => SCOPE_ORDER.indexOf(a.scope) - SCOPE_ORDER.indexOf(b.scope)),
     ],
     [project?.name, catalog.skills],
   );
@@ -74,11 +78,12 @@ export function AngeloPromptField({
     () =>
       promptParts(value, {
         skills: skills.map((skill) => skill.name),
-        files: (path) => files.files.includes(path),
+        files: (path) => known.known.has(path),
         computers: (name) => computers.some((computer) => computer.name.toLowerCase() === name.toLowerCase()),
         projects: (name) => projects.some((entry) => entry.name.toLowerCase() === name.toLowerCase()),
       }),
-    [value, skills, files.files, computers, projects],
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `known` is a Set that grows in place; `version` counts its growth.
+    [value, skills, known.known, known.version, computers, projects],
   );
   const rows: PromptMenuRow[] =
     menu === "slash"
@@ -130,6 +135,7 @@ export function AngeloPromptField({
               ? formatFileMention(row.path)
               : milagreMention(row);
     if (!mention) return;
+    if (row.path) known.markKnown(row.path);
     onChange(insertPromptToken(value, token, mention));
     editor.current?.setSelection(token.start + mention.length + 1);
     setDismissed(true);

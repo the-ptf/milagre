@@ -210,6 +210,7 @@ export function QuickPromptBox<Result>({
     const from = node.getBoundingClientRect();
     setSending(true);
     setError(null);
+    if (draftKey) drafts.delete(draftKey);
     try {
       const result = await submit(text.trim(), attached.images, withMod);
       setText("");
@@ -218,6 +219,7 @@ export function QuickPromptBox<Result>({
       if (!withMod) node.blur();
       onSent?.(result, from, withMod);
     } catch (cause) {
+      if (draftKey) drafts.set(draftKey, text);
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
       setSending(false);
