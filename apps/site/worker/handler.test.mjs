@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { RECENT_RELEASES_API, RELEASES_API, RELEASES_PAGE, REPO_API, handleRequest, latestDownload, repoStars, withRange } from "./handler.mjs";
+import { RECENT_RELEASES_API, RELEASES_API, RELEASES_PAGE, REPO_API, handleRequest, latestDownload, latestRelease, repoStars, withRange } from "./handler.mjs";
 
 const release = {
   tag_name: "v0.92.0",
@@ -181,6 +181,32 @@ test("finds the Android APK in the newest recent release that has one, skipping 
   assert.equal(await latestDownload("android", fetchImpl), "https://example.test/0.91.0.apk");
   assert.equal(calls[0].url, RECENT_RELEASES_API);
   assert.equal(await latestDownload("android", github([{ draft: false, assets: release.assets }]).fetchImpl), RELEASES_PAGE);
+});
+
+test("the beta channel takes the installer from the newest release, prerelease or not", async () => {
+  const exe = { name: "Milagre-Setup-0.93.0-beta.2-x64.exe", browser_download_url: "https://example.test/beta.exe" };
+  const { fetchImpl, calls } = github([
+    { draft: true, assets: [] },
+    { draft: false, prerelease: true, assets: [exe] },
+    { draft: false, assets: release.assets },
+  ]);
+  const response = await handleRequest(new Request("https://milagre.cloud/download/windows?channel=beta"), { assets, fetchImpl });
+  assert.equal(response.headers.get("location"), "https://example.test/beta.exe");
+  assert.equal(calls[0].url, RECENT_RELEASES_API);
+});
+
+test("/api/release names the stable release, or the newest one on the beta channel", async () => {
+  const stable = { tag_name: "v0.92.0", html_url: "https://example.test/v0.92.0" };
+  const beta = { tag_name: "v0.93.0-beta.2", html_url: "https://example.test/v0.93.0-beta.2", draft: false };
+  assert.deepEqual(await latestRelease(null, github(stable).fetchImpl), { version: "0.92.0", url: stable.html_url });
+  const { fetchImpl, calls } = github([{ ...beta, tag_name: "v0.93.0-beta.3", draft: true }, beta, { ...stable, draft: false }]);
+  const response = await handleRequest(new Request("https://milagre.cloud/api/release?channel=beta"), { assets, fetchImpl });
+  assert.deepEqual(await response.json(), { version: "0.93.0-beta.2", url: beta.html_url });
+  assert.equal(response.headers.get("cache-control"), "public, max-age=300");
+  assert.equal(calls[0].url, RECENT_RELEASES_API);
+  const failed = await handleRequest(new Request("https://milagre.cloud/api/release"), { assets, fetchImpl: github({}, 403).fetchImpl });
+  assert.equal(await failed.json(), null);
+  assert.equal(failed.headers.get("cache-control"), "no-store");
 });
 
 test("an agent asking for Markdown gets the home page as Markdown; browsers keep HTML, and both vary on Accept", async () => {

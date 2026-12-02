@@ -22,22 +22,35 @@ function githubInit(token, timeoutMs) {
   return { headers, signal: AbortSignal.timeout(timeoutMs) };
 }
 
-export async function latestDownload(target, fetchImpl, { token, timeoutMs = 3000 } = {}) {
+async function releases(recent, fetchImpl, token, timeoutMs) {
+  const response = await fetchImpl(recent ? RECENT_RELEASES_API : RELEASES_API, githubInit(token, timeoutMs));
+  if (!response.ok) return null;
+  const body = await response.json();
+  return recent ? (Array.isArray(body) ? body.filter((release) => !release.draft) : []) : [body];
+}
+
+export async function latestDownload(target, fetchImpl, { token, timeoutMs = 3000, channel } = {}) {
   const pattern = TARGETS[target];
   if (!pattern) return null;
   try {
-    const recent = SEARCH_RECENT.has(target);
-    const response = await fetchImpl(recent ? RECENT_RELEASES_API : RELEASES_API, githubInit(token, timeoutMs));
-    if (!response.ok) return RELEASES_PAGE;
-    const body = await response.json();
-    const releases = recent ? (Array.isArray(body) ? body.filter((release) => !release.draft) : []) : [body];
-    for (const release of releases) {
+    const found = await releases(channel === "beta" || SEARCH_RECENT.has(target), fetchImpl, token, timeoutMs);
+    for (const release of found || []) {
       const asset = (release.assets || []).find((item) => pattern.test(item.name));
       if (asset) return asset.browser_download_url;
     }
     return RELEASES_PAGE;
   } catch {
     return RELEASES_PAGE;
+  }
+}
+
+export async function latestRelease(channel, fetchImpl, { token, timeoutMs = 3000 } = {}) {
+  try {
+    const [release] = (await releases(channel === "beta", fetchImpl, token, timeoutMs)) || [];
+    if (typeof release?.tag_name !== "string") return null;
+    return { version: release.tag_name.replace(/^v/, ""), url: release.html_url || RELEASES_PAGE };
+  } catch {
+    return null;
   }
 }
 
@@ -60,13 +73,17 @@ export async function handleRequest(request, { assets, fetchImpl, token }) {
   }
   const download = url.pathname.match(/^\/download\/([a-z0-9-]+)\/?$/);
   if (download) {
-    const location = await latestDownload(download[1], fetchImpl, { token });
+    const location = await latestDownload(download[1], fetchImpl, { token, channel: url.searchParams.get("channel") });
     if (!location) return new Response("Unknown download", { status: 404 });
     return new Response(null, { status: 302, headers: { location, "cache-control": "no-store" } });
   }
   if (url.pathname === "/api/stars") {
     const stars = await repoStars(fetchImpl, { token });
     return Response.json({ stars }, { headers: { "cache-control": stars === null ? "no-store" : "public, max-age=600" } });
+  }
+  if (url.pathname === "/api/release") {
+    const release = await latestRelease(url.searchParams.get("channel"), fetchImpl, { token });
+    return Response.json(release, { headers: { "cache-control": release ? "public, max-age=300" : "no-store" } });
   }
   if (url.pathname === "/" && wantsMarkdown(request)) return markdownHome(request, assets);
   const response = withRange(request, await assets.fetch(request));
