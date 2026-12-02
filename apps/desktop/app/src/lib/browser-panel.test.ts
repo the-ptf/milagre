@@ -6,6 +6,8 @@ import {
   chatBrowser,
   closeBrowserTab,
   closeBrowserTabs,
+  dismissedTargets,
+  dismissTargets,
   navigateBrowserTab,
   openBrowserTab,
   openInBrowserPanel,
@@ -102,4 +104,15 @@ test("a reply's localhost link opens in the panel of the Chat that mounted last,
   assert.equal(chatBrowser("/p#a").tabs.at(-1)!.url, "http://localhost:3/");
   offA();
   assert.equal(openInBrowserPanel("http://localhost:4/"), false);
+});
+
+test("a dismissed page of the agent's browser stays off the tab bar, per Chat", () => {
+  const chat = "/p#dismiss";
+  dismissTargets(chat, ["a:1"]);
+  const once = dismissedTargets(chat);
+  dismissTargets(chat, ["a:1"]);
+  assert.equal(dismissedTargets(chat), once);
+  dismissTargets(chat, ["b:2"]);
+  assert.deepEqual([...dismissedTargets(chat)], ["a:1", "b:2"]);
+  assert.equal(dismissedTargets("/p#other").size, 0);
 });
