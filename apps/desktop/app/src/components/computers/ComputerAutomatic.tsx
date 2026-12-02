@@ -135,18 +135,23 @@ export function ComputerAutomatic({
       </Block>
       <Block
         title="Busy things"
-        description="Drag the marker."
-        action={<SettingCheckbox label="Automatic pause" disabled={!ready} checked={settings.autoPause} onChange={(autoPause) => void save({ autoPause })} />}
+        description="Pause or stop the busiest Terminal or preview site when the processor stays high."
+        action={
+          <SettingCheckbox
+            label="Pause or stop busy things automatically"
+            disabled={!ready}
+            checked={settings.autoPause}
+            onChange={(autoPause) => void save({ autoPause })}
+          />
+        }
       >
         <div className="mt-2">
           <ProcessorLimit percent={cpu} settings={settings} ready={ready} save={save} />
         </div>
         <PauseActionChoice settings={settings} disabled={!ready || !settings.autoPause} save={save} />
         <span className="text-12 text-ink-3">
-          When the processor stays above {settings.pauseCpu}% for 30 s, the busiest Terminal or preview site you are not looking at is{" "}
-          {settings.pauseAction === "stop"
-            ? "closed, one every 30 s. A running turn is never touched."
-            : "paused, one every 30 s. It resumes when the processor is 10 points lower for 30 s, or when you open its Chat. A running turn is never paused."}
+          Above {settings.pauseCpu}% for 30 s, one at a time, never one in view or with a turn running.
+          {settings.pauseAction === "pause" ? " It resumes when the processor is 10 points lower for 30 s, or when you open its Chat." : ""}
         </span>
       </Block>
       <Block

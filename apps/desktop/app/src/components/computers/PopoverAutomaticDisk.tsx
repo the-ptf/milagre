@@ -31,12 +31,12 @@ export function PopoverAutoPause({ settings, save }: { settings: ComputerSetting
       <div className="flex items-start gap-2.5">
         <Checkbox
           checked={settings.autoPause}
-          aria-label="Handle busy things automatically"
+          aria-label="Pause or stop busy things automatically"
           onCheckedChange={(on) => void save({ autoPause: on === true })}
           className="mt-0.5"
         />
         <span className="grid min-w-0 flex-1 gap-0.5">
-          <span className="text-13 text-ink">Handle busy things automatically</span>
+          <span className="text-13 text-ink">Pause or stop busy things automatically</span>
           <span className="text-12 text-ink-3">Starts at {settings.pauseCpu}%. Drag the marker on the bar.</span>
         </span>
       </div>

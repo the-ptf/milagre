@@ -2,8 +2,8 @@ import type { ComputerSettings } from "@milagre/shared/computer-settings";
 import { RadioGroup, RadioGroupItem } from "../primitives/RadioGroup";
 
 const CHOICES = [
-  { value: "pause", title: "Pause, then resume", detail: "Frozen until the processor calms down." },
-  { value: "stop", title: "Stop for good", detail: "Closed. Preview sites can be opened again." },
+  { value: "pause", title: "Pause, then resume" },
+  { value: "stop", title: "Stop for good" },
 ] as const;
 
 /** What the automatic pause does to the busy thing it picks. */
@@ -23,15 +23,12 @@ export function PauseActionChoice({
       value={settings.pauseAction}
       disabled={disabled}
       onValueChange={(pauseAction) => void save({ pauseAction: pauseAction === "stop" ? "stop" : "pause" })}
-      className="gap-1"
+      className="grid-flow-col auto-cols-max gap-x-5"
     >
       {CHOICES.map((choice) => (
-        <label key={choice.value} className="flex cursor-pointer items-start gap-2.5 rounded-inline py-1 hover:bg-hover">
-          <RadioGroupItem value={choice.value} className="mt-0.5" />
-          <span className="grid min-w-0 flex-1 gap-0.5">
-            <span className="text-13 text-ink">{choice.title}</span>
-            <span className="text-12 text-ink-3">{choice.detail}</span>
-          </span>
+        <label key={choice.value} className="flex min-h-7 cursor-pointer items-center gap-2 rounded-inline pr-1 text-13 text-ink hover:bg-hover">
+          <RadioGroupItem value={choice.value} />
+          {choice.title}
         </label>
       ))}
     </RadioGroup>
