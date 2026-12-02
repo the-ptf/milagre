@@ -1,6 +1,6 @@
 import type { AgentEvent, ChatMessage, CoordinatorState, ModelOption, ModelProvider, PermissionDecision } from "../model";
 import { applyRunEvent, chatInProject, chatKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
-import { chatActivity } from "@milagre/shared/chat-activity";
+import { advisorApprovals, chatActivity } from "@milagre/shared/chat-activity";
 import { LOCAL_COMPUTER, computerOfKey } from "@milagre/shared/chat-scopes";
 import type { AgentRun, AgentRuns, SentAnswer } from "@milagre/shared/agent-runs";
 
@@ -9,11 +9,12 @@ export { chatInProject, chatKey, lastUserModel, projectOfKey, sessionIdFromKey }
 
 export type RunStatuses = Readonly<Record<string, Pick<AgentRun, "approvals" | "questions">>>;
 
-export function chatsWaitingForUser(runs: RunStatuses, projectPath: string): Set<number> {
+export function chatsWaitingForUser(runs: RunStatuses, projectPath: string, sessions: CoordinatorState["sessions"] = {}): Set<number> {
   const waiting = new Set<number>();
   for (const [key, run] of Object.entries(runs)) {
     if ((run.approvals.length > 0 || run.questions.length > 0) && chatInProject(projectPath, key)) waiting.add(sessionIdFromKey(key));
   }
+  for (const session of Object.values(sessions)) if (advisorApprovals(session).length) waiting.add(session.id);
   return waiting;
 }
 

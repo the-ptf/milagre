@@ -8,6 +8,7 @@ import {
   backgroundSubagents,
   backgroundTasks,
   chatActivity,
+  chatApprovals,
   createActivityTracker,
   plainTaskOutput,
   processWork,
@@ -46,6 +47,30 @@ test("chatActivity counts the background subagents still at work, oldest first",
   assert.deepEqual(chatActivity(chat, run()), { activity: "working", background: 2, since: 20 });
   assert.deepEqual(chatActivity(chat, run({ questions: [{ requestId: "q" }] })).activity, "waiting");
   assert.deepEqual(chatActivity(session(), undefined), { activity: "idle", background: 0 });
+});
+
+test("an idle Chat waits on its editing advisor's approvals, which follow the turn's own and name their advisor", () => {
+  const edit = { requestId: "advisor:a/edit", kind: "edit", tool: "Edit", title: "Edit a.txt", allowForChat: true, stepId: "s1" };
+  const chat = session({
+    subagents: [
+      agent("advisor:a", { source: "milagre-advisor", mode: "execution", status: "waiting", title: "Fix", provider: "pi", approvals: [edit] }),
+      agent("advisor:b", { source: "milagre-advisor", status: "completed", approvals: [{ ...edit, requestId: "advisor:b/old" }] }),
+    ],
+  });
+  assert.equal(chatActivity(chat, undefined).activity, "waiting");
+  const own = { requestId: "own", kind: "command", tool: "Bash", title: "ls", allowForChat: true };
+  assert.deepEqual(chatApprovals(chat, run({ approvals: [own] })), [
+    own,
+    {
+      requestId: "advisor:a/edit",
+      kind: "edit",
+      tool: "Edit",
+      title: "Edit a.txt",
+      allowForChat: true,
+      advisor: { id: "advisor:a", title: "Fix", provider: "pi" },
+    },
+  ]);
+  assert.deepEqual(chatApprovals(session(), undefined), []);
 });
 
 test("chatActivity: a failed last turn wins over background work", () => {
