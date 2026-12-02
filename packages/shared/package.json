@@ -384,6 +384,10 @@
       "types": "./src/peer-frames.d.mts",
       "default": "./src/peer-frames.mjs"
     },
+    "./chat-link": {
+      "types": "./src/chat-link.d.mts",
+      "default": "./src/chat-link.mjs"
+    },
     "./pairing-link": {
       "types": "./src/pairing-link.d.mts",
       "default": "./src/pairing-link.mjs"

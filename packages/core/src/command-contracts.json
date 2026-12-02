@@ -4709,6 +4709,9 @@
         }
       ]
     },
+    "deep-link:ready": {
+      "parameters": []
+    },
     "computers:list": {
       "parameters": []
     },
@@ -4845,6 +4848,17 @@
         }
       ]
     },
+    "chat:locate": {
+      "parameters": [
+        {
+          "name": "request",
+          "optional": false,
+          "schema": {
+            "$ref": "#/$defs/T257"
+          }
+        }
+      ]
+    },
     "app:dictation-status": {
       "parameters": []
     },
@@ -4898,7 +4912,7 @@
           "name": "request",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T257"
+            "$ref": "#/$defs/T258"
           }
         }
       ]
@@ -4917,7 +4931,7 @@
           "schema": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/T263"
+              "$ref": "#/$defs/T264"
             }
           }
         }
@@ -4932,7 +4946,7 @@
           "name": "audio",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T263"
+            "$ref": "#/$defs/T264"
           }
         }
       ]
@@ -4945,7 +4959,7 @@
           "schema": {
             "type": "array",
             "items": {
-              "$ref": "#/$defs/T299"
+              "$ref": "#/$defs/T300"
             }
           }
         }
@@ -4964,7 +4978,7 @@
           "name": "rect",
           "optional": false,
           "schema": {
-            "$ref": "#/$defs/T300"
+            "$ref": "#/$defs/T301"
           }
         }
       ]
@@ -5091,6 +5105,7 @@
     "browser-panel:imported-sites",
     "browser-panel:pages",
     "browser-panel:remote-partition",
+    "deep-link:ready",
     "editor:list",
     "editor:open",
     "file:reveal",
@@ -10376,8 +10391,21 @@
     "T257": {
       "type": "object",
       "properties": {
+        "path": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "number"
+        }
+      },
+      "required": ["path", "sessionId"],
+      "additionalProperties": false
+    },
+    "T258": {
+      "type": "object",
+      "properties": {
         "audio": {
-          "$ref": "#/$defs/T258"
+          "$ref": "#/$defs/T259"
         },
         "language": {
           "type": "string"
@@ -10392,7 +10420,7 @@
       "required": ["audio", "language", "prompt", "model"],
       "additionalProperties": false
     },
-    "T258": {
+    "T259": {
       "type": "object",
       "properties": {
         "byteLength": {
@@ -10400,7 +10428,7 @@
           "description": "Read-only. The length of the ArrayBuffer (in bytes)."
         },
         "slice": {
-          "$ref": "#/$defs/T259",
+          "$ref": "#/$defs/T260",
           "description": "Returns a section of an ArrayBuffer."
         },
         "maxByteLength": {
@@ -10412,7 +10440,7 @@
           "description": "Returns true if this ArrayBuffer can be resized.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/resizable)"
         },
         "resize": {
-          "$ref": "#/$defs/T260",
+          "$ref": "#/$defs/T261",
           "description": "Resizes the ArrayBuffer to the specified size (in bytes).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/resize)"
         },
         "detached": {
@@ -10420,20 +10448,15 @@
           "description": "Returns a boolean indicating whether or not this buffer has been detached (transferred).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/detached)"
         },
         "transfer": {
-          "$ref": "#/$defs/T261",
+          "$ref": "#/$defs/T262",
           "description": "Creates a new ArrayBuffer with the same byte content as this buffer, then detaches this buffer.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/transfer)"
         },
         "transferToFixedLength": {
-          "$ref": "#/$defs/T262",
+          "$ref": "#/$defs/T263",
           "description": "Creates a new non-resizable ArrayBuffer with the same byte content as this buffer, then detaches this buffer.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/ArrayBuffer/transferToFixedLength)"
         }
       },
       "required": ["byteLength", "slice", "maxByteLength", "resizable", "resize", "detached", "transfer", "transferToFixedLength"],
-      "additionalProperties": false
-    },
-    "T259": {
-      "type": "object",
-      "properties": {},
       "additionalProperties": false
     },
     "T260": {
@@ -10453,6 +10476,11 @@
     },
     "T263": {
       "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T264": {
+      "type": "object",
       "properties": {
         "BYTES_PER_ELEMENT": {
           "type": "number",
@@ -10461,10 +10489,10 @@
         "buffer": {
           "anyOf": [
             {
-              "$ref": "#/$defs/T258"
+              "$ref": "#/$defs/T259"
             },
             {
-              "$ref": "#/$defs/T264"
+              "$ref": "#/$defs/T265"
             }
           ],
           "description": "The ArrayBuffer instance referenced by the array."
@@ -10478,43 +10506,43 @@
           "description": "The offset in bytes of the array."
         },
         "copyWithin": {
-          "$ref": "#/$defs/T267",
+          "$ref": "#/$defs/T268",
           "description": "Returns the this object after copying a section of the array identified by start and end\nto the same array starting at position target"
         },
         "every": {
-          "$ref": "#/$defs/T268",
+          "$ref": "#/$defs/T269",
           "description": "Determines whether all the members of an array satisfy the specified test."
         },
         "fill": {
-          "$ref": "#/$defs/T269",
+          "$ref": "#/$defs/T270",
           "description": "Changes all array elements from `start` to `end` index to a static `value` and returns the modified array"
         },
         "filter": {
-          "$ref": "#/$defs/T270",
+          "$ref": "#/$defs/T271",
           "description": "Returns the elements of an array that meet the condition specified in a callback function."
         },
         "find": {
-          "$ref": "#/$defs/T271",
+          "$ref": "#/$defs/T272",
           "description": "Returns the value of the first element in the array where predicate is true, and undefined\notherwise."
         },
         "findIndex": {
-          "$ref": "#/$defs/T272",
+          "$ref": "#/$defs/T273",
           "description": "Returns the index of the first element in the array where predicate is true, and -1\notherwise."
         },
         "forEach": {
-          "$ref": "#/$defs/T273",
+          "$ref": "#/$defs/T274",
           "description": "Performs the specified action for each element in an array."
         },
         "indexOf": {
-          "$ref": "#/$defs/T274",
+          "$ref": "#/$defs/T275",
           "description": "Returns the index of the first occurrence of a value in an array, or -1 if it is not present."
         },
         "join": {
-          "$ref": "#/$defs/T275",
+          "$ref": "#/$defs/T276",
           "description": "Adds all the elements of an array separated by the specified separator string."
         },
         "lastIndexOf": {
-          "$ref": "#/$defs/T276",
+          "$ref": "#/$defs/T277",
           "description": "Returns the index of the last occurrence of a value in an array, or -1 if it is not present."
         },
         "length": {
@@ -10522,91 +10550,91 @@
           "description": "The length of the array."
         },
         "map": {
-          "$ref": "#/$defs/T277",
+          "$ref": "#/$defs/T278",
           "description": "Calls a defined callback function on each element of an array, and returns an array that\ncontains the results."
         },
         "reduce": {
-          "$ref": "#/$defs/T278",
+          "$ref": "#/$defs/T279",
           "description": "Calls the specified callback function for all the elements in an array. The return value of\nthe callback function is the accumulated result, and is provided as an argument in the next\ncall to the callback function."
         },
         "reduceRight": {
-          "$ref": "#/$defs/T279",
+          "$ref": "#/$defs/T280",
           "description": "Calls the specified callback function for all the elements in an array, in descending order.\nThe return value of the callback function is the accumulated result, and is provided as an\nargument in the next call to the callback function."
         },
         "reverse": {
-          "$ref": "#/$defs/T280",
+          "$ref": "#/$defs/T281",
           "description": "Reverses the elements in an Array."
         },
         "set": {
-          "$ref": "#/$defs/T281",
+          "$ref": "#/$defs/T282",
           "description": "Sets a value or an array of values."
         },
         "slice": {
-          "$ref": "#/$defs/T282",
+          "$ref": "#/$defs/T283",
           "description": "Returns a section of an array."
         },
         "some": {
-          "$ref": "#/$defs/T283",
+          "$ref": "#/$defs/T284",
           "description": "Determines whether the specified callback function returns true for any element of an array."
         },
         "sort": {
-          "$ref": "#/$defs/T284",
+          "$ref": "#/$defs/T285",
           "description": "Sorts an array."
         },
         "subarray": {
-          "$ref": "#/$defs/T285",
+          "$ref": "#/$defs/T286",
           "description": "Gets a new Float32Array view of the ArrayBuffer store for this array, referencing the elements\nat begin, inclusive, up to end, exclusive."
         },
         "toLocaleString": {
-          "$ref": "#/$defs/T286",
+          "$ref": "#/$defs/T287",
           "description": "Converts a number to a string by using the current locale."
         },
         "toString": {
-          "$ref": "#/$defs/T287",
+          "$ref": "#/$defs/T288",
           "description": "Returns a string representation of an array."
         },
         "valueOf": {
-          "$ref": "#/$defs/T288",
+          "$ref": "#/$defs/T289",
           "description": "Returns the primitive value of the specified object."
         },
         "entries": {
-          "$ref": "#/$defs/T289",
+          "$ref": "#/$defs/T290",
           "description": "Returns an array of key, value pairs for every entry in the array"
         },
         "keys": {
-          "$ref": "#/$defs/T290",
+          "$ref": "#/$defs/T291",
           "description": "Returns an list of keys in the array"
         },
         "values": {
-          "$ref": "#/$defs/T291",
+          "$ref": "#/$defs/T292",
           "description": "Returns an list of values in the array"
         },
         "includes": {
-          "$ref": "#/$defs/T292",
+          "$ref": "#/$defs/T293",
           "description": "Determines whether an array includes a certain element, returning true or false as appropriate."
         },
         "at": {
-          "$ref": "#/$defs/T293",
+          "$ref": "#/$defs/T294",
           "description": "Returns the item located at the specified index."
         },
         "findLast": {
-          "$ref": "#/$defs/T294",
+          "$ref": "#/$defs/T295",
           "description": "Returns the value of the last element in the array where predicate is true, and undefined\notherwise."
         },
         "findLastIndex": {
-          "$ref": "#/$defs/T295",
+          "$ref": "#/$defs/T296",
           "description": "Returns the index of the last element in the array where predicate is true, and -1\notherwise."
         },
         "toReversed": {
-          "$ref": "#/$defs/T296",
+          "$ref": "#/$defs/T297",
           "description": "Copies the array and returns the copy with the elements in reverse order."
         },
         "toSorted": {
-          "$ref": "#/$defs/T297",
+          "$ref": "#/$defs/T298",
           "description": "Copies and sorts the array."
         },
         "with": {
-          "$ref": "#/$defs/T298",
+          "$ref": "#/$defs/T299",
           "description": "Copies the array and inserts the given number at the provided index."
         }
       },
@@ -10651,7 +10679,7 @@
       ],
       "additionalProperties": false
     },
-    "T264": {
+    "T265": {
       "type": "object",
       "properties": {
         "byteLength": {
@@ -10659,7 +10687,7 @@
           "description": "Read-only. The length of the ArrayBuffer (in bytes)."
         },
         "slice": {
-          "$ref": "#/$defs/T265",
+          "$ref": "#/$defs/T266",
           "description": "Returns a section of an SharedArrayBuffer."
         },
         "growable": {
@@ -10671,16 +10699,11 @@
           "description": "If this SharedArrayBuffer is growable, returns the maximum byte length given during construction; returns the byte length if not.\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer/maxByteLength)"
         },
         "grow": {
-          "$ref": "#/$defs/T266",
+          "$ref": "#/$defs/T267",
           "description": "Grows the SharedArrayBuffer to the specified size (in bytes).\n\n[MDN](https://developer.mozilla.org/docs/Web/JavaScript/Reference/Global_Objects/SharedArrayBuffer/grow)"
         }
       },
       "required": ["byteLength", "slice", "growable", "maxByteLength", "grow"],
-      "additionalProperties": false
-    },
-    "T265": {
-      "type": "object",
-      "properties": {},
       "additionalProperties": false
     },
     "T266": {
@@ -10850,6 +10873,11 @@
     },
     "T299": {
       "type": "object",
+      "properties": {},
+      "additionalProperties": false
+    },
+    "T300": {
+      "type": "object",
       "properties": {
         "contentsId": {
           "type": "number"
@@ -10861,7 +10889,7 @@
       "required": ["contentsId", "chatKey"],
       "additionalProperties": false
     },
-    "T300": {
+    "T301": {
       "type": "object",
       "properties": {
         "x": {

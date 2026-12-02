@@ -11,6 +11,7 @@ const { scanFolder } = require("../folder-scan.cjs");
 const { switchTarget } = require("../recent-projects.cjs");
 const { agentFolders } = require("../agent-folders.cjs");
 const { createOnboardingProjects } = require("../onboarding-projects.cjs");
+const { createChatLocator } = require("./chat-locate.cjs");
 
 function registerProjectLists({ options, commands, withoutHomes, knownFolder, openProject, projectRegistry, projectSettings, recentProjects, git }) {
   async function withHidden(list) {
@@ -172,6 +173,7 @@ function registerChatReads({
   scopeStates,
   states,
   withKind,
+  git,
 }) {
   const listed = async (projectPath) =>
     (await recentProjects().list()).some((item) => item.path === projectPath) || (await projectRegistry().list()).some((item) => item.path === projectPath);
@@ -234,6 +236,13 @@ function registerChatReads({
     if (await chatsHome.exists()) paths.push(chatsHome.path);
     return [...new Set(paths)];
   };
+  const locateChat = createChatLocator({
+    knownProjects,
+    loadedWorktreeProject: (folder) => states.worktreeProject(folder),
+    commonDir: (folder) => git.commonDir(folder),
+    sessions: async (projectPath) => (await states.get(projectPath)).sessions,
+  });
+  commands.handle("chat:locate", (_event, request) => locateChat(request));
   const search = createChatSearch({
     scopeStates,
     knownProjects,
@@ -361,6 +370,7 @@ function registerProjects({
     scopeStates,
     states,
     withKind,
+    git,
   });
   const { assertRegistrableProject } = registerProjectFinder({ options, dataDir, commands, chatsHome, projectSettings, recentProjects, localMcp, withHidden });
   return { projectOrigin, addLink, removeLink, canvasChatModes, assertRegistrableProject };

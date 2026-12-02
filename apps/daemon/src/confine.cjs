@@ -245,6 +245,7 @@ const PATHS = Object.freeze({
   "validation:stop": ([value]) => [chatProject(value?.chatId)],
   "validation:log": ([value]) => [chatProject(value?.chatId)],
   "chat:ports": ([chatId]) => [chatProject(chatId)],
+  "chat:locate": ([value]) => [typeof value?.path === "string" ? value.path : null],
   "agent:stop-port": ([chatId]) => [chatProject(chatId)],
   "chat:send": ([request]) => [
     request?.projectPath,
