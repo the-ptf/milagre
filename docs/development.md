@@ -18,7 +18,7 @@ npm test -- --only <name>
 npm run release:preview
 ```
 
-CI runs the whole unit suite and the Electron checks on every PR. Don't run them all before opening one: several agents doing that at once freezes a laptop.
+CI runs the unit tests and Electron checks a PR's change can reach, and the nightly run covers the rest. Don't run them all before opening one: several agents doing that at once freezes a laptop.
 
 `npm test -- --changed origin/main` runs only the unit tests and Electron checks that import, directly or through other files, something your branch changed (committed, uncommitted or untracked); CI compares PRs with their merge base and pushes to main with the previous tip. Site-only and mobile-only changes also run that workspace's unit tests. PRs and pushes to main run only what the change filter selects; the merge queue is off, so the nightly run is the only one that runs the whole suite, and its failure opens a GitHub issue. A test the graph misses therefore breaks main until that night, so a test that reads or scans files must name them in a form the graph follows: an import, a path literal, or a `path.join`/`resolve` from `__dirname`, `import.meta.dirname`, `path.dirname(fileURLToPath(import.meta.url))` or `new URL(..., import.meta.url)`. A change to a package manifest, the lockfile, a build or TypeScript config, the test runner or `ci.yml` runs everything. `node scripts/affected-tests.cjs --base origin/main` prints what a PR would run.
 
