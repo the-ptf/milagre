@@ -10,6 +10,7 @@ import { showSlot, trimSlots, type TranscriptSlot } from "../../lib/transcript-s
 import type { ChatStep } from "../../model";
 import { ChatMentionsContext, EMPTY_CHAT_MENTIONS, type ChatMentionScope } from "../ChatMentions";
 import { StepApprovalProvider, type StepApproval } from "../agents/step-approval";
+import { TerminalRunContext } from "../../lib/terminal-actions";
 import { ChatFiles } from "../editor-links";
 import { RunIndicator } from "../ThinkingIndicator";
 import { MessageScroller, TRANSCRIPT_END_EVENT, TRANSCRIPT_SHOWN_EVENT } from "../agents/message-scroller";
@@ -130,15 +131,21 @@ const MESSAGE_PLACEHOLDER_HEIGHT = 160;
 export function TranscriptContexts({
   mentions,
   stepApproval,
+  terminalChat = null,
+  readOnly = false,
   children,
 }: {
   mentions: ChatMentionScope;
   stepApproval: StepApproval | null;
+  terminalChat?: string | null;
+  readOnly?: boolean;
   children: ReactNode;
 }) {
   return (
     <ChatMentionsContext value={mentions}>
-      <StepApprovalProvider value={stepApproval}>{children}</StepApprovalProvider>
+      <TerminalRunContext value={readOnly ? null : terminalChat}>
+        <StepApprovalProvider value={stepApproval}>{children}</StepApprovalProvider>
+      </TerminalRunContext>
     </ChatMentionsContext>
   );
 }
