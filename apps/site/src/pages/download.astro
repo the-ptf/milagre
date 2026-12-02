@@ -1,7 +1,6 @@
 ---
 import {
   ArrowUpRight01Icon,
-  CommandLineIcon,
   Copy01Icon,
   Download01Icon,
   Tick02Icon,
@@ -21,7 +20,7 @@ type Build = {
   betaTag?: boolean;
   external?: boolean;
 };
-type Platform = { os: string; name: string; glyph: string; size: number; builds: Build[]; note?: string };
+type Platform = { os: string; name: string; builds: Build[]; note?: string };
 
 const OS_ICON = { apple: 18, windows: 17, linux: 20, android: 20 } as const;
 const BREW = "brew install --cask the-ptf/tap/milagre";
@@ -29,8 +28,6 @@ const PLATFORMS: Platform[] = [
   {
     os: "mac",
     name: "macOS",
-    glyph: "apple",
-    size: 16,
     builds: [
       { label: "Apple Silicon", format: ".dmg", href: DOWNLOAD_ARM64, channel: "follow", os: "apple" },
       { label: "Intel", format: ".dmg", href: DOWNLOAD_X64, channel: "follow", os: "apple" },
@@ -39,8 +36,6 @@ const PLATFORMS: Platform[] = [
   {
     os: "windows",
     name: "Windows",
-    glyph: "windows",
-    size: 14,
     builds: [
       {
         label: "Windows 10, 11",
@@ -56,8 +51,6 @@ const PLATFORMS: Platform[] = [
   {
     os: "linux",
     name: "Linux",
-    glyph: "linux",
-    size: 17,
     builds: [
       { label: "Debian, Ubuntu", format: ".deb", href: DOWNLOAD_LINUX_DEB, channel: "follow", os: "linux" },
       { label: "Fedora, RHEL", format: ".rpm", href: DOWNLOAD_LINUX_RPM, channel: "follow", os: "linux" },
@@ -67,8 +60,6 @@ const PLATFORMS: Platform[] = [
   {
     os: "phone",
     name: "Phone",
-    glyph: "android",
-    size: 17,
     builds: [
       { label: "iPhone & iPad", format: "App Store", href: DOWNLOAD_IOS, external: true, os: "apple" },
       { label: "Android", format: "Google Play", href: DOWNLOAD_PLAY, external: true, os: "android" },
@@ -109,16 +100,6 @@ const description = "Download Milagre, the free and open-source app that runs Cl
           PLATFORMS.map((platform) => (
             <section class="platform" data-os={platform.os} aria-labelledby={`os-${platform.os}`}>
               <div class="platform-head">
-                <span class="os-badge" aria-hidden="true">
-                  {platform.os === "phone" ? (
-                    <span class="glyphs">
-                      <svg width="13" height="13"><use href="/icons.svg#apple" /></svg>
-                      <svg width="15" height="15"><use href="/icons.svg#android" /></svg>
-                    </span>
-                  ) : (
-                    <svg width={platform.size} height={platform.size}><use href={`/icons.svg#${platform.glyph}`} /></svg>
-                  )}
-                </span>
                 <h2 id={`os-${platform.os}`}>{platform.name}</h2>
                 <span class="here"><span class="here-dot" aria-hidden="true"></span>This device</span>
               </div>
@@ -152,7 +133,6 @@ const description = "Download Milagre, the free and open-source app that runs Cl
 
         <section class="platform platform-terminal" data-os="terminal" aria-labelledby="os-terminal">
           <div class="platform-head">
-            <span class="os-badge" aria-hidden="true"><Fragment set:html={icon(CommandLineIcon, 16)} /></span>
             <h2 id="os-terminal">Homebrew</h2>
           </div>
           <div class="command app-scope">
@@ -166,10 +146,6 @@ const description = "Download Milagre, the free and open-source app that runs Cl
         </section>
       </div>
 
-      <div class="all">
-        <svg aria-hidden="true" width="15" height="15"><use href="/icons.svg#github" /></svg>
-        <p>Every build, with release notes and checksums, is on <a href={`${REPO_URL}/releases`}>GitHub releases</a>.</p>
-      </div>
 
       <footer>
         <a class="footer-brand" href="/">
@@ -467,6 +443,11 @@ const description = "Download Milagre, the free and open-source app that runs Cl
     color: var(--ink);
   }
 
+  [data-channel="beta"] .version:hover {
+    background: rgb(255 255 255 / 0.14);
+    color: #fff;
+  }
+
   .version-dot {
     width: 6px;
     height: 6px;
@@ -517,19 +498,6 @@ const description = "Download Milagre, the free and open-source app that runs Cl
     margin-bottom: 14px;
   }
 
-  .os-badge {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 30px;
-    height: 30px;
-    padding: 0 7px;
-    border-radius: var(--radius-control);
-    background: var(--surface);
-    box-shadow: var(--shadow-btn);
-    color: var(--ink);
-    flex: none;
-  }
 
   .platform h2 {
     font-size: 18px;
@@ -537,11 +505,6 @@ const description = "Download Milagre, the free and open-source app that runs Cl
     letter-spacing: -0.015em;
   }
 
-  .glyphs {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
-  }
 
   .here {
     display: none;
@@ -792,31 +755,9 @@ const description = "Download Milagre, the free and open-source app that runs Cl
     color: var(--green);
   }
 
-  .all {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    margin-top: 36px;
-    color: var(--ink-2);
-    font-size: 14px;
-    text-align: center;
-  }
 
-  .all svg {
-    flex: none;
-    color: var(--ink-3);
-  }
 
-  .all a {
-    color: var(--ink);
-    font-weight: 500;
-    text-underline-offset: 4px;
-  }
 
-  .all a:hover {
-    color: var(--accent-ink);
-  }
 
   footer {
     display: flex;
@@ -874,14 +815,7 @@ const description = "Download Milagre, the free and open-source app that runs Cl
       padding: 16px;
     }
 
-    .all {
-      align-items: flex-start;
-      text-align: left;
-    }
 
-    .all svg {
-      margin-top: 4px;
-    }
   }
 
   @media (max-width: 560px) {
