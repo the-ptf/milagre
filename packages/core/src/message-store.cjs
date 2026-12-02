@@ -16,7 +16,7 @@ const stores = new Map();
 
 function storeOf(directory) {
   let store = stores.get(directory);
-  if (!store) stores.set(directory, (store = { saved: null, rest: new Map(), restUsedAt: 0, wholes: new WeakMap() }));
+  if (!store) stores.set(directory, (store = { saved: null, rest: new Map(), restUsedAt: 0, wholes: new WeakMap(), skipped: new Set() }));
   return store;
 }
 
@@ -43,6 +43,9 @@ function tag(messages, directory, unloaded) {
 }
 
 const isFromDisk = (message) => fromDisk.has(message);
+
+/** Chats an open left on disk that nothing has loaded since. */
+const skippedChats = (directory) => stores.get(directory)?.skipped ?? NONE;
 
 const savedRows = (directory) => stores.get(directory)?.saved ?? null;
 
@@ -107,7 +110,10 @@ function loadChats(directory, state, chats) {
   if (!wanted.size) return state;
   const store = storeOf(directory);
   const rows = rowsOf(directory, wanted);
-  for (const chat of wanted) store.rest.delete(chat);
+  for (const chat of wanted) {
+    store.rest.delete(chat);
+    store.skipped.delete(chat);
+  }
   const saved = store.saved;
   const present = new Set(state.messages.map((message) => message.id));
   const fresh = rows.filter((row) => !present.has(row.message.id));
@@ -121,7 +127,9 @@ function loadChats(directory, state, chats) {
 
 /** Marks `chats`, whose rows an open left on disk, unloaded in `messages`, as unloadChats would after reading them. */
 function openUnloaded(directory, messages, chats) {
-  storeOf(directory).unloaded = true;
+  const store = storeOf(directory);
+  store.unloaded = true;
+  for (const chat of chats) store.skipped.add(Number(chat));
   return tag(messages, directory, new Set([...unloadedChats(messages), ...[...chats].map(Number)]));
 }
 
@@ -302,6 +310,7 @@ module.exports = {
   tag,
   retag,
   savedRows,
+  skippedChats,
   setSavedRows,
   resetStore,
   forgetStore,

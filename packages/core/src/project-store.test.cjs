@@ -197,10 +197,10 @@ test("a saved state from before sidecars reads back with its long tool output mo
 test("a details sidecar no saved message points at is removed by the next save that writes one", async (t) => {
   const { readProjectState, saveProjectState } = require("./project-store.cjs");
   const projectPath = await tempProject(t);
-  await saveProjectState(projectPath, { next_id: 3, sessions: {}, messages: [withOutput(1, "one"), withOutput(2, "two")] }, { sweepMinAgeMs: 0 });
+  await saveProjectState(projectPath, { next_id: 3, sessions: { 1: { id: 1 } }, messages: [withOutput(1, "one"), withOutput(2, "two")] }, { sweepMinAgeMs: 0 });
   const saved = await readProjectState(projectPath);
   assert.equal((await detailFiles(projectPath)).length, 2);
-  // The first chat's worktree went away, and its messages with it; the other chat replied again.
+  // The first message was removed (an edit), and the Chat replied again.
   await saveProjectState(projectPath, { ...saved, messages: [saved.messages[1], withOutput(3, "three")] }, { sweepMinAgeMs: 0 });
   const kept = (await readProjectState(projectPath)).messages.map((message) => message.detailFile).sort();
   assert.deepEqual(await detailFiles(projectPath), kept);
@@ -285,4 +285,83 @@ test("Chats saved under Ollama's provider id load as Pi Chats", async (t) => {
   const { sessions } = await require("./project-store.cjs").readProjectState(projectPath);
   assert.equal(sessions[1].provider, "pi");
   assert.equal(sessions[2].provider, "claude");
+});
+
+function storedRows(projectPath, table = "messages") {
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(path.join(projectPath, ".milagre", "chats.db"));
+  try {
+    return db
+      .prepare(`SELECT id, session_id FROM ${table} ORDER BY id`)
+      .all()
+      .map((row) => [row.id, row.session_id]);
+  } finally {
+    db.close();
+  }
+}
+const marker = { storedIn: "chats.db", format: 2 };
+const twoChats = { next_id: 4, sessions: { 1: { id: 1 }, 2: { id: 2 } }, messages: [reply(1, 1), reply(2, 2), reply(3, 2)] };
+
+test("a coordination.json rebuilt without some Chats leaves their rows in chats.db", async (t) => {
+  const { readProjectState, saveProjectState } = require("./project-store.cjs");
+  const projectPath = await tempProject(t);
+  await saveProjectState(projectPath, twoChats, NOW);
+  await fs.writeFile(stateFile(projectPath), JSON.stringify({ next_id: 4, sessions: { 1: { id: 1 } }, messages: marker }));
+  const read = await readProjectState(projectPath);
+  await saveProjectState(projectPath, { ...read, messages: read.messages.filter((message) => message.session_id === 1) }, NOW);
+  assert.deepEqual(storedRows(projectPath), [
+    [1, 1],
+    [2, 2],
+    [3, 2],
+  ]);
+  assert.deepEqual(storedRows(projectPath, "dropped_messages"), []);
+});
+
+test("a Chat an open left on disk keeps its rows when it leaves the state", async (t) => {
+  const { readProjectState, saveProjectState } = require("./project-store.cjs");
+  const { openUnloaded } = require("./message-store.cjs");
+  const projectPath = await tempProject(t);
+  await saveProjectState(projectPath, twoChats, NOW);
+  const read = await readProjectState(projectPath, { skipChats: () => new Set([2]) });
+  openUnloaded(projectPath, read.messages, [2]);
+  await saveProjectState(projectPath, { ...read, sessions: { 1: { id: 1 } } }, NOW);
+  assert.deepEqual(storedRows(projectPath), [
+    [1, 1],
+    [2, 2],
+    [3, 2],
+  ]);
+});
+
+test("a missing coordination.json starts past every id chats.db holds and deletes none of its rows", async (t) => {
+  const { readProjectState, saveProjectState, isMissingState, missingState } = require("./project-store.cjs");
+  const projectPath = await tempProject(t);
+  await saveProjectState(projectPath, twoChats, NOW);
+  await fs.rm(stateFile(projectPath));
+  await assert.rejects(readProjectState(projectPath), (error) => isMissingState(error, projectPath));
+  const warnings = [];
+  const fresh = await missingState(projectPath, { next_id: 1, sessions: {}, messages: [] }, { warn: (line) => warnings.push(line) });
+  assert.equal(fresh.next_id, 4);
+  assert.match(warnings.join("\n"), /3 messages from 2 Chats/);
+  await saveProjectState(projectPath, { next_id: 6, sessions: { 4: { id: 4 } }, messages: [reply(5, 4)] }, NOW);
+  assert.deepEqual(storedRows(projectPath), [
+    [1, 1],
+    [2, 2],
+    [3, 2],
+    [5, 4],
+  ]);
+});
+
+test("a Chat this runtime loaded and then removed moves its rows to dropped_messages beside a copy of the state before", async (t) => {
+  const { readProjectState, saveProjectState } = require("./project-store.cjs");
+  const projectPath = await tempProject(t);
+  await saveProjectState(projectPath, twoChats, NOW);
+  const read = await readProjectState(projectPath);
+  await saveProjectState(projectPath, { ...read, sessions: { 1: { id: 1 } }, messages: read.messages.filter((message) => message.session_id === 1) }, NOW);
+  assert.deepEqual(storedRows(projectPath), [[1, 1]]);
+  assert.deepEqual(storedRows(projectPath, "dropped_messages"), [
+    [2, 2],
+    [3, 2],
+  ]);
+  const before = JSON.parse(await fs.readFile(`${stateFile(projectPath)}.before-chats-db-drop`, "utf8"));
+  assert.deepEqual(Object.keys(before.sessions), ["1", "2"]);
 });
