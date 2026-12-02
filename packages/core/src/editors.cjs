@@ -1,4 +1,6 @@
 const { execCommand } = require("./agents/command.cjs");
+const { execFile } = require("node:child_process");
+const { withoutHostVariables } = require("./host-env.cjs");
 const { editorInvocation } = require("./editor-command.cjs");
 const { createGit } = require("./git/client.cjs");
 const fsp = require("node:fs/promises");
@@ -100,15 +102,13 @@ async function gitTopLevel(directory) {
   return (await createGit().read.text(directory, ["rev-parse", "--show-toplevel"])).trim();
 }
 
-function runProgram(file, args) {
+function runProgram(file, args, { platform = process.platform, execFileImpl = execFile } = {}) {
   return new Promise((resolve, reject) => {
-    const invocation = editorInvocation(file, args);
-    execCommand(
-      invocation?.file ?? file,
-      invocation?.args ?? args,
-      { timeout: 10_000, windowsHide: true, ...(invocation && { env: { ...process.env, ...invocation.env } }) },
-      (error) => (error ? reject(error) : resolve()),
-    );
+    const done = (error) => (error ? reject(error) : resolve());
+    const options = { timeout: 10_000, windowsHide: true };
+    const invocation = editorInvocation(file, args, { platform });
+    if (!invocation) return execCommand(file, args, options, done, execFileImpl);
+    execFileImpl(invocation.file, invocation.args, { ...options, env: { ...withoutHostVariables(), ...invocation.env } }, done);
   });
 }
 
@@ -148,4 +148,4 @@ async function openInEditor({ root, path: requested, line, editor: editorId, fal
   }
 }
 
-module.exports = { requireWorktreeRoot, gitTopLevel, EDITORS, detectEditors, openCommand, openInEditor, resolveInside };
+module.exports = { requireWorktreeRoot, gitTopLevel, EDITORS, detectEditors, openCommand, openInEditor, resolveInside, runProgram };

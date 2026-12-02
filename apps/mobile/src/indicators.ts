@@ -19,6 +19,7 @@ export function chatMark(chat: AgentSession | undefined, run?: AgentRun, message
   if (run) return "running";
   if (chat?.resumeTurn) return "interrupted";
   const { activity } = chatActivity(chat, run, chatSummary(chat, messages).lastOutcome);
+  if (activity === "waiting") return "waiting";
   if (activity === "background") return "background";
   if (chat?.unread) return "unread";
   if (activity === "failed") return "failed";

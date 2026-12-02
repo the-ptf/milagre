@@ -1,7 +1,7 @@
 import { providerName } from "./providers.mjs";
 import { chatTitle } from "./chats.mjs";
 import { projectOfKey } from "./agent-runs.mjs";
-import { activityBusy, chatActivity } from "./chat-activity.mjs";
+import { activityBusy, advisorApprovals, chatActivity } from "./chat-activity.mjs";
 import { computerOfKey, isLinkScopeKey } from "./chat-scopes.mjs";
 import { ancestorChats } from "./subchat-escalation.mjs";
 
@@ -108,6 +108,8 @@ export function waitingFor(run) {
   return run?.questions?.[0]?.questions?.[0]?.question;
 }
 
+const unansweredApproval = (session, run) => run?.approvals?.find((request) => !run.answered?.[request.requestId]) ?? advisorApprovals(session)[0];
+
 const inboxPriority = (item) => (item.status === "approval" || item.status === "question" ? 0 : 1);
 
 export function inboxSnapshot(scopes, runs = {}) {
@@ -117,7 +119,7 @@ export function inboxSnapshot(scopes, runs = {}) {
       if (session.archived) continue;
       const key = `${path}#${session.id}`;
       const run = runs[key];
-      const permission = run?.approvals?.find((request) => !run.answered?.[request.requestId]);
+      const permission = unansweredApproval(session, run);
       const question = permission ? undefined : run?.questions?.find((request) => !run.answered?.[request.requestId]);
       const { activity } = chatActivity(session, run);
       const background = activity === "background";

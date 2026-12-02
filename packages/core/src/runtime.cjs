@@ -533,8 +533,7 @@ function createRuntime(options) {
       (request.expectedAccountId !== undefined && taskAccounts.selected(request.chatId, request.provider) !== request.expectedAccountId);
     if (cancelled()) return { turnId: null, steered: false, cancelled: true };
     const permissionMode = request.permissionMode ?? agents.permissionMode(request.chatId, "ask");
-    if (permissionMode !== "full") await advisors?.stopExecution(request.chatId);
-    else advisors?.resumeExecution(request.chatId);
+    await advisors?.setMode(request.chatId, permissionMode);
     const linkedContext = agents.isTurnActive(request.chatId) ? Promise.resolve("") : linked.context(request.chatId);
     const images = decodeImages(request.images);
     const prompt =
@@ -1190,10 +1189,8 @@ function createRuntime(options) {
     },
     project: linkedState,
     messages: linkedMessages,
-    bodies: async (projectPath, chatIds) => {
-      await linkedState(projectPath);
-      return scopeStates.searchableMessages(projectPath, chatIds);
-    },
+    bodies: (projectPath, chatIds) => linkedState(projectPath).then(() => scopeStates.searchableMessages(projectPath, chatIds)),
+    models: (scope) => handlers.get("agent:models")(null, scope),
     chats,
     agents,
     emit,
@@ -1292,6 +1289,7 @@ function createRuntime(options) {
     browsers,
     simulators,
     simulatorToolDefinitions,
+    claudeConfigDir: () => accounts.directory("claude", "default"),
     isClosing: () => closing,
   });
   btw = require("./runtime/btw-wiring.cjs").createBtwWiring({ commands, existingChat, scopeStates, chats, agents, routing, linked, turnDefaults, emit });

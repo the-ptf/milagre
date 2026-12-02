@@ -16,6 +16,7 @@ import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnsw
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";
 import { SETUP_APPROVAL_COPY } from "@milagre/shared/model-copy";
+import { advisorLabel } from "@milagre/shared/approval-copy";
 import { takeActivityDraft } from "./activity-drafts";
 import { pickAttachments } from "./attachment-picker";
 import type { Attachment } from "./attachments";
@@ -528,6 +529,7 @@ export function Approval({
   const styles = useStyles();
   const inline = variant === "inline";
   const parameters = [
+    ["Advisor", advisorLabel(approval)],
     ["To", approval.delegation?.target],
     ["Message", approval.delegation?.message],
     ["Project", approval.setup?.projectPath],
