@@ -770,6 +770,22 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "pi-stats" && !(id in modules)) return { PiStats: () => null };
       // The signed-out provider notice above the composer reads the session's CLI status; its copy is tested in providers.test.mjs.
       if (base === "provider-setup-notice" && !(id in modules)) return { ProviderSetupNotice: () => null };
+      // Run in Terminal: which fences run is plain logic, and the queue between a reply and the Terminal loads for real.
+      if (id === "@milagre/shared/terminal-command" && !(id in modules)) return require("../packages/shared/src/terminal-command.ts");
+      if (base === "terminal-run" && !(id in modules))
+        return load(
+          "terminal-run.ts",
+          {
+            react: modules.react,
+            "expo-router": modules["expo-router"] ?? { router: {} },
+            "./terminal": modules["./terminal"] ?? modules["../terminal"] ?? { terminalPlaces: () => undefined },
+          },
+          "",
+          cache,
+        );
+      if (base === "terminal-profiles" && !(id in modules)) return load("terminal-profiles.ts", modules, "", cache);
+      if (base === "model-sheet-route" && !(id in modules))
+        return load("model-sheet-route.ts", { "expo-router": modules["expo-router"] ?? { router: {} } }, "", cache);
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
