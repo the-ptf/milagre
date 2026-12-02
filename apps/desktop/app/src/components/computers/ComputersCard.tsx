@@ -181,7 +181,7 @@ export function ComputersCard({
         <>
           <div className="-mx-4 mt-1 border-t border-line" />
           <PopoverAutomatic settings={settings} save={save} />
-          <PopoverAutoPause settings={settings} save={save} />
+          <PopoverAutoPause settings={settings} save={save} platform={resources?.platform} />
           <PopoverDisk
             bridge={bridge}
             free={resources?.disk?.available ?? null}

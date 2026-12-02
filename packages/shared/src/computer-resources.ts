@@ -19,6 +19,9 @@ export type ResourcePartKind =
 /** `count`: agents or terminals running, or worktrees on disk; 0 where nothing is counted. */
 export type ResourcePart = { kind: ResourcePartKind; bytes: number; count: number };
 
+/** Windows has no process table here, so nothing busy can be found to pause or stop. */
+export const tracksProcesses = (platform?: string) => platform !== "win32";
+
 /** Label uses the computer's OS, including when viewed from a phone. */
 export function computerPlatformLabel(platform?: string): string {
   switch (platform) {

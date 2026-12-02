@@ -203,8 +203,18 @@ function createComputerResources({
   let closed = false;
   const stop = new AbortController();
   const ticks = () => cpus().reduce((sum, cpu) => [sum[0] + cpu.times.idle, sum[1] + Object.values(cpu.times).reduce((a, b) => a + b, 0)], [0, 0]);
-  let lastTicks = ticks();
-  let lastCpu = null;
+  const cpuMeter = () => {
+    let last = ticks();
+    let value = null;
+    return () => {
+      const next = ticks();
+      const total = next[1] - last[1];
+      if (total > 0) value = Math.min(1, Math.max(0, 1 - (next[0] - last[0]) / total));
+      last = next;
+      return value;
+    };
+  };
+  const cpu = cpuMeter();
 
   const exists = (folder) =>
     access(folder).then(
@@ -280,14 +290,6 @@ function createComputerResources({
     return sampling;
   }
 
-  function cpu() {
-    const next = ticks();
-    const total = next[1] - lastTicks[1];
-    if (total > 0) lastCpu = Math.min(1, Math.max(0, 1 - (next[0] - lastTicks[0]) / total));
-    lastTicks = next;
-    return lastCpu;
-  }
-
   async function space() {
     const stats = await statfs(homeDir);
     return { total: stats.blocks * stats.bsize, available: stats.bavail * stats.bsize };
@@ -305,6 +307,7 @@ function createComputerResources({
         disk: spaceNow && { ...spaceNow, milagre: disk.bytes, parts: disk.parts, measuredAt: disk.measuredAt, measuring: measuring !== null },
       };
     },
+    cpuMeter,
     measureDisk,
     remeasure,
     worktreeBytes: (folder) => disk.sizes[path.resolve(folder)] ?? null,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { formatDisk } from "@milagre/shared/computer-resources";
+import { formatDisk, tracksProcesses } from "@milagre/shared/computer-resources";
 import type { ComputerSettings } from "@milagre/shared/computer-settings";
 import type { MilagreBridge } from "../../electron";
 import { buttonClass } from "../primitives/Button";
@@ -24,8 +24,17 @@ export function PopoverAutomatic({ settings, save }: { settings: ComputerSetting
   );
 }
 
-/** The automatic pause, as a checkbox with what it does underneath. Where it starts is the marker on the Processor bar above. */
-export function PopoverAutoPause({ settings, save }: { settings: ComputerSettings; save: (patch: Partial<ComputerSettings>) => Promise<unknown> }) {
+/** The automatic pause, as a checkbox with what it does underneath, on a computer whose processes can be tracked. Where it starts is the marker on the Processor bar above. */
+export function PopoverAutoPause({
+  settings,
+  save,
+  platform,
+}: {
+  settings: ComputerSettings;
+  save: (patch: Partial<ComputerSettings>) => Promise<unknown>;
+  platform?: string;
+}) {
+  if (!tracksProcesses(platform)) return null;
   return (
     <div className="grid gap-1.5">
       <div className="flex items-start gap-2.5">

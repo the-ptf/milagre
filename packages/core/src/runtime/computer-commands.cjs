@@ -18,7 +18,7 @@ const DISK_STALE_MS = 30 * 60_000;
 /** The host checks the disk by itself, a minute after it starts and every 6 hours, so nobody has to open the page to know what can go. */
 const DISK_FIRST_CHECK_MS = 60_000;
 const DISK_CHECK_EVERY_MS = 6 * 3_600_000;
-const GB = 1024 ** 3;
+const GB = 1e9;
 
 /** Memory, processes and disk on this computer: what runs, what is idle, stop and pause, the automatic part, and Milagre Clean. */
 function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chatsHome, projectRegistry, chats, host }) {
@@ -89,7 +89,8 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   commands.handle("computer:disk:reveal", (_event, request) => disk.reveal(request?.id));
 
   const OFF = { autoClean: false, diskAuto: false, autoPause: false, backgroundPriority: false, notifyDisk: false };
-  const live = () => (settings.read().enabled ? settings.read() : { ...settings.read(), ...OFF });
+  let current = settings.read();
+  const live = () => (current.enabled ? current : { ...current, ...OFF });
   const policy = createComputerPolicy({
     settings: live,
     percent,
@@ -106,16 +107,16 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     enabled: () => live().backgroundPriority,
     focused: () => manager.focused(),
   });
+  const loopCpu = computerResources.cpuMeter();
   const pauser = createComputerPauser({
     settings: live,
-    cpu: () =>
-      computerResources.read().then(
-        (snapshot) => (typeof snapshot.cpu === "number" ? snapshot.cpu * 100 : null),
-        () => null,
-      ),
+    cpu: async () => {
+      const value = loopCpu();
+      return typeof value === "number" ? value * 100 : null;
+    },
     items: () => manager.items(),
     pause: (request) => actions.pause(request),
-    stop: (request) => actions.free({ ...request, focused: manager.focused() }),
+    stop: (request) => actions.free(request),
     focused: () => manager.focused(),
   });
   const announce = (result) => {
@@ -128,12 +129,14 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
   let noticedAt = -Infinity;
   const backgroundCheck = createBackgroundCheck({ check: () => disk.check(), firstAfterMs: DISK_FIRST_CHECK_MS, everyMs: DISK_CHECK_EVERY_MS });
   const diskInBackground = async () => {
-    if (!settings.read().enabled || !(await backgroundCheck.tick()) || !live().notifyDisk || disk.canGo() < 20 * GB || Date.now() - noticedAt < NOTICE_EVERY_MS)
-      return;
+    if (!current.enabled || !(await backgroundCheck.tick()) || !live().notifyDisk || disk.canGo() < 20 * GB || Date.now() - noticedAt < NOTICE_EVERY_MS) return;
     noticedAt = Date.now();
     emit("computer:notice", { kind: "disk", bytes: disk.canGo() });
   };
-  const loop = setInterval(() => void Promise.allSettled([policy.tick(), priority.apply(), pauser.tick().then(announce), diskInBackground()]), LOOP_MS);
+  const loop = setInterval(() => {
+    current = settings.read();
+    void Promise.allSettled([policy.tick(), priority.apply(), pauser.tick().then(announce), diskInBackground()]);
+  }, LOOP_MS);
   loop.unref();
   const stopResources = computerResources.close;
   computerResources.close = () => (clearInterval(loop), stopResources());

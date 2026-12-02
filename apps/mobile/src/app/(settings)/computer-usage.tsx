@@ -88,7 +88,7 @@ export default function ComputerUsageScreen() {
             {on ? (
               <>
                 <ComputerDiskCard host={host} online={online} />
-                <ComputerAutomaticCard host={host} online={online} />
+                <ComputerAutomaticCard host={host} online={online} platform={resources?.platform} />
               </>
             ) : null}
           </View>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Text, View } from "react-native";
 import { COMPUTER_DEFAULTS, type ComputerSettings } from "@milagre/shared/computer-settings";
+import { tracksProcesses } from "@milagre/shared/computer-resources";
 import { createClient } from "./client";
 import { relayRuntime } from "./relay-native";
 import { CheckRow, PillButton, useStyles } from "./ui";
@@ -61,24 +62,27 @@ export function useHostComputerSettings(client: SettingsClient | null, online: b
 export const useHostClient = (host: SavedHost | undefined) => useMemo(() => (host ? createClient(host, fetch, 5000, relayRuntime) : null), [host]);
 
 /** Automatic on the phone: Warn and Clean up, and the checkboxes. Kept per computer, on that computer's host. */
-export function ComputerAutomaticCard({ host, online }: { host: SavedHost | undefined; online: boolean }) {
+export function ComputerAutomaticCard({ host, online, platform }: { host: SavedHost | undefined; online: boolean; platform?: string }) {
   const styles = useStyles();
   const { colors } = useTheme();
   const { settings, error, save } = useHostComputerSettings(useHostClient(host), online);
   if (!online || !settings) return null;
+  const tracked = tracksProcesses(platform);
   return (
     <View style={[styles.card, { gap: 12, paddingVertical: 16 }]}>
       <Text style={{ color: colors.ink, fontSize: type.title3, fontWeight: "600" }}>Automatic</Text>
       <Stepper label="Warn at" value={settings.warn} onChange={(warn) => save({ warn })} />
       <Stepper label="Clean up at" value={settings.cleanup} onChange={(cleanup) => save({ cleanup })} />
-      <Stepper label="Pause at (processor)" value={settings.pauseCpu} onChange={(pauseCpu) => save({ pauseCpu: Math.min(95, Math.max(50, pauseCpu)) })} />
-      {settings.autoPause ? (
+      {tracked ? (
+        <Stepper label="Pause at (processor)" value={settings.pauseCpu} onChange={(pauseCpu) => save({ pauseCpu: Math.min(95, Math.max(50, pauseCpu)) })} />
+      ) : null}
+      {settings.autoPause && tracked ? (
         <>
           <CheckRow kind="radio" compact title="Pause, then resume" checked={settings.pauseAction === "pause"} onPress={() => save({ pauseAction: "pause" })} />
           <CheckRow kind="radio" compact title="Stop for good" checked={settings.pauseAction === "stop"} onPress={() => save({ pauseAction: "stop" })} />
         </>
       ) : null}
-      {FLAGS.map((flag) => (
+      {FLAGS.filter((flag) => tracked || flag.key !== "autoPause").map((flag) => (
         <CheckRow
           key={flag.key}
           kind="checkbox"

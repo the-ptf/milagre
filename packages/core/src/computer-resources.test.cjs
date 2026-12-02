@@ -325,9 +325,12 @@ test("CPU is the share of ticks not idle since the last read, and stays at its l
     access: async () => {},
     cpus: () => [{ times }],
   });
+  const loop = resources.cpuMeter();
   assert.equal((await resources.read()).cpu, null, "nothing measured before two reads");
   times = { idle: 150, user: 30, sys: 20 };
   assert.equal((await resources.read()).cpu, 0.5);
   assert.equal((await resources.read()).cpu, 0.5);
+  times = { idle: 150, user: 130, sys: 20 };
+  assert.equal(loop(), 0.75, "a meter measures since its own last call, whoever else reads");
   resources.close();
 });
