@@ -4,6 +4,7 @@
 
 ## Download
 
+- [All downloads](https://milagre.cloud/download): stable and beta builds for macOS, Windows, Linux, iPhone and Android, plus Homebrew
 - [macOS (Apple Silicon)](https://milagre.cloud/download/mac-arm64): DMG of the latest release
 - [macOS (Intel)](https://milagre.cloud/download/mac-x64): DMG of the latest release
 - [Linux AppImage](https://milagre.cloud/download/linux-appimage), [.deb](https://milagre.cloud/download/linux-deb), [.rpm](https://milagre.cloud/download/linux-rpm)

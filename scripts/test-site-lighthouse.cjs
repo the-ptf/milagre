@@ -15,6 +15,7 @@ const PAGES = [
   ["/docs/", 1],
   ["/docs/cli/", 1],
   ["/design/", 1],
+  ["/download/", 1],
 ];
 const types = {
   ".html": "text/html; charset=utf-8",
@@ -37,6 +38,10 @@ function serve() {
     if (pathname === "/api/stars") {
       res.writeHead(200, { "Content-Type": "application/json" });
       return res.end(JSON.stringify({ stars: 1234 }));
+    }
+    if (pathname === "/api/release") {
+      res.writeHead(200, { "Content-Type": "application/json" });
+      return res.end(JSON.stringify({ version: "1.2.3", url: "https://github.com/the-ptf/milagre/releases/tag/v1.2.3" }));
     }
     let file = path.join(dist, pathname);
     if (!file.startsWith(dist)) return res.writeHead(403).end();
