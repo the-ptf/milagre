@@ -74,6 +74,7 @@ import { useInternalBrowser } from "../browser-setting";
 import { openBrowserLink } from "../browser-link";
 import { useChatPorts } from "../ports";
 import { TerminalDock, terminalPlaces } from "../terminal";
+import { terminalRunner } from "../terminal-run";
 import { openModelSheet } from "../model-sheet-route";
 import { KeyboardChatScrollView, KeyboardStickyView, useKeyboardState, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { ChatReply, ChatRow, type ReplyChat } from "../chat-reply";
@@ -1958,9 +1959,10 @@ function ChatPane({
       }}
     />
   );
+  const terminal = terminalRunner({ chatId, chat, offline, docked: terminalDocks, dock: setTerminalFor, hostId: client.url });
   return (
     <GenerativeUIProvider send={genuiSend}>
-      <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps}>
+      <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} terminal={terminal}>
         <PanelTabsContext value={openInPanel}>
           <View style={[styles.screen, dots]}>
             {!paired && <ChatStackOptions title={title} starting={startingChat} header={header} />}

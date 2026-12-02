@@ -24,6 +24,7 @@ import { confirmSheet } from "./confirm-store";
 import { duration, easing, hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";
 import { createTerminalHtml, scriptValue, xtermTheme, type TerminalTheme, type TerminalViewMessage } from "./terminal-receiver";
 import { KeyRow, TerminalHeader } from "./terminal-key-row";
+import { onTerminalRun, takeTerminalRuns } from "./terminal-run";
 import { useTerminalProfiles } from "./terminal-profiles";
 
 export type TerminalPlace = { path: string; label: string };
@@ -224,14 +225,15 @@ export function TerminalSheet({
   const openingNow = useRef(false);
   const openedAt = useRef(0);
   const open = useCallback(
-    async (cwd?: string) => {
-      if (!source || !chatId || openingNow.current || Date.now() - openedAt.current < DOUBLE_TAP_MS) return;
+    async (cwd?: string, command?: string) => {
+      if (!source || !chatId) return;
+      if (command === undefined && (openingNow.current || Date.now() - openedAt.current < DOUBLE_TAP_MS)) return;
       openingNow.current = true;
       openedAt.current = Date.now();
       setOpening(true);
       setError("");
       try {
-        const terminal = await source.call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}) }]);
+        const terminal = await source.call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) }]);
         setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
         setActive(terminal.id);
       } catch (failure) {
@@ -259,6 +261,19 @@ export function TerminalSheet({
   useEffect(() => {
     if (count !== undefined) onCount?.(count);
   }, [count, onCount]);
+
+  useEffect(() => {
+    if (!source || !chatId) return;
+    const drain = () => {
+      const commands = takeTerminalRuns(chatId);
+      if (commands.length) openedFirst.current = true;
+      for (const command of commands) void open(undefined, command);
+    };
+    drain();
+    return onTerminalRun((id) => {
+      if (id === chatId) drain();
+    });
+  }, [source, chatId, open]);
 
   useEffect(() => {
     if (openedFirst.current || !terminals || terminals.length) return;
