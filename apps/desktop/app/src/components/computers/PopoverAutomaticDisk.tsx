@@ -5,16 +5,8 @@ import type { MilagreBridge } from "../../electron";
 import { buttonClass } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
 
-/** The automatic close, as a checkbox with where it starts. The thresholds themselves stay in Settings. */
-export function PopoverAutomatic({
-  settings,
-  save,
-  onOpenSettings,
-}: {
-  settings: ComputerSettings;
-  save: (patch: Partial<ComputerSettings>) => Promise<unknown>;
-  onOpenSettings: () => void;
-}) {
+/** The automatic close, as a checkbox. Where it starts is the dark marker on the memory bar above. */
+export function PopoverAutomatic({ settings, save }: { settings: ComputerSettings; save: (patch: Partial<ComputerSettings>) => Promise<unknown> }) {
   return (
     <div className="flex items-start gap-2.5">
       <Checkbox
@@ -26,10 +18,7 @@ export function PopoverAutomatic({
       <span className="grid min-w-0 flex-1 gap-0.5">
         <span className="text-13 text-ink">Close what nobody uses, by itself</span>
         <span className="text-12 text-ink-3">
-          Starts when memory passes {settings.cleanup}%. Anything being worked on is left alone.{" "}
-          <button type="button" onClick={onOpenSettings} className="text-ink-2 underline underline-offset-2 hover:text-ink">
-            Change
-          </button>
+          Starts at {settings.cleanup}%, the dark marker on the bar. Drag it to change. Anything being worked on is left alone.
         </span>
       </span>
     </div>

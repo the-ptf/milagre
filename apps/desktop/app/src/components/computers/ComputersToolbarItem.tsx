@@ -90,7 +90,15 @@ export function ComputersToolbarItem({ onOpenSettings }: { onOpenSettings: (id: 
               transformOrigin: "top left",
             }}
           >
-            <ComputersCard settings={settings} resources={resources} refresh={refresh} save={save} onClose={hide} onOpenSettings={onOpenSettings} />
+            <ComputersCard
+              settings={settings}
+              resources={resources}
+              refresh={refresh}
+              save={save}
+              ready={ready}
+              onClose={hide}
+              onOpenSettings={onOpenSettings}
+            />
           </div>,
           document.body,
         )}

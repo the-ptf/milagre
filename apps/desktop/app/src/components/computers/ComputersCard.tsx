@@ -24,10 +24,12 @@ export function ComputersCard({
   resources,
   refresh,
   save,
+  ready,
   onClose,
   onOpenSettings,
 }: {
   save: (patch: Partial<ComputerSettings>) => Promise<unknown>;
+  ready: boolean;
   settings: ComputerSettings;
   resources: ComputerResources | null;
   refresh: () => void;
@@ -94,7 +96,7 @@ export function ComputersCard({
 
   return (
     <div className="flex flex-col gap-2 px-4 py-3">
-      <PopoverHeader usage={usage} warn={settings.warn} cleanup={settings.cleanup} />
+      <PopoverHeader usage={usage} settings={settings} ready={ready} save={save} />
       {phase === "done" && outcome && (
         <p className="flex items-start gap-2 text-13 tabular-nums">
           <Icon icon={CheckmarkCircle02Icon} className="mt-0.5 shrink-0 text-green-ink" />
@@ -180,7 +182,7 @@ export function ComputersCard({
       {phase === "pick" && (
         <>
           <div className="-mx-4 mt-1 border-t border-line" />
-          <PopoverAutomatic settings={settings} save={save} onOpenSettings={() => (onClose(), onOpenSettings(null))} />
+          <PopoverAutomatic settings={settings} save={save} />
           <PopoverDisk
             bridge={bridge}
             free={resources?.disk?.available ?? null}

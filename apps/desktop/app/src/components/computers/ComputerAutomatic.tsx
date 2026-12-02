@@ -1,18 +1,17 @@
 import { useState } from "react";
 import { ArrowDown01Icon, ArrowUp01Icon, Cancel01Icon, RamMemoryIcon, Search01Icon, TimeScheduleIcon } from "@hugeicons/core-free-icons";
-import { COMPUTER_DEFAULTS, memoryPercent, normalizeComputerSettings, type ComputerSettings } from "@milagre/shared/computer-settings";
+import { COMPUTER_DEFAULTS, memoryPercent } from "@milagre/shared/computer-settings";
 import type { ComputerResources } from "@milagre/shared/computer-resources";
 import { formatDisk } from "@milagre/shared/computer-resources";
 import { useComputerSettings } from "../../lib/use-computer";
 import type { MilagreBridge } from "../../electron";
-import { ContextBar } from "../ContextBar";
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { Icon } from "../primitives/Icon";
 import { RangeSlider } from "../primitives/RangeSlider";
+import { MemoryThresholds } from "./MemoryThresholds";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "../settings/SettingsGroup";
 
-const NAMES = { noun: "Memory", first: "Warn", second: "Clean up" };
 const IDLE_OPTIONS = [
   { value: "30", label: "30 minutes" },
   { value: "60", label: "1 hour" },
@@ -93,18 +92,11 @@ export function ComputerAutomatic({
   resources: ComputerResources | null;
 }) {
   const { settings, ready, error, save } = useComputerSettings(bridge);
-  const [draft, setDraft] = useState<ComputerSettings | null>(null);
   const [floorDraft, setFloorDraft] = useState<number | null>(null);
   const [protectedOpen, setProtectedOpen] = useState(false);
   const [adding, setAdding] = useState("");
-  const shown = draft ?? settings;
   const used = resources ? (memoryPercent(resources.memory) ?? 0) : 0;
   const freeGb = resources?.disk ? Math.round(resources.disk.available / 1e9) : null;
-  const commit = () => {
-    if (!draft) return;
-    void save({ warn: draft.warn, cleanup: draft.cleanup });
-    setDraft(null);
-  };
   const commitFloor = () => {
     if (floorDraft === null) return;
     void save({ diskFloor: floorDraft });
@@ -126,27 +118,8 @@ export function ComputerAutomatic({
           <SettingCheckbox label="Automatic clean up" disabled={!ready} checked={settings.autoClean} onChange={(autoClean) => void save({ autoClean })} />
         }
       >
-        <div data-computer-thresholds className="relative mt-2" onPointerUp={commit} onBlur={commit}>
-          <ContextBar percent={used} settings={{ buttonThreshold: shown.warn, autoThreshold: shown.cleanup }} names={NAMES} editable />
-          <div className="absolute inset-0">
-            <RangeSlider
-              variant="context"
-              label="Warn at"
-              value={shown.warn}
-              min={0}
-              max={100}
-              disabled={!ready}
-              onValueChange={(warn) => setDraft(normalizeComputerSettings({ ...shown, warn: Math.min(warn, 90) }))}
-              secondary={{
-                label: "Clean up at",
-                value: shown.cleanup,
-                min: 0,
-                max: 100,
-                disabled: !ready,
-                onValueChange: (cleanup) => setDraft(normalizeComputerSettings({ ...shown, cleanup })),
-              }}
-            />
-          </div>
+        <div className="mt-2">
+          <MemoryThresholds percent={used} settings={settings} ready={ready} save={save} />
         </div>
         <div className="mt-1 grid grid-cols-2 gap-4 text-12 text-ink-3">
           <span>
