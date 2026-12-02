@@ -1,3 +1,4 @@
+import { createViewerBridge } from "./viewer-bridge.mjs";
 import { SIMULATOR_RECEIVER_SCRIPT } from "./simulator-browser.mjs";
 import { avcCodecString, avccEnvelopes, simulatorAvcConfig, simulatorFrameRequest, simulatorImage, simulatorVideo } from "./simulator-avc.mjs";
 import { SIMULATOR_HANDHELD_STYLE, simulatorHandheldControls } from "./simulator-handheld.mjs";
@@ -129,83 +130,13 @@ export function createSimulatorInputQueue(send, failed, limit = 32) {
   };
 }
 
-/** The wrapper is capability-scoped too: a receiver cannot address another viewer or call arbitrary RPC. */
-export function createSimulatorBridge(call, respond, transform = (_method, result) => result) {
-  const viewers = new Set();
-  const openings = new Map();
-  let disposed = false;
-  const close = (viewerId) =>
-    Promise.resolve()
-      .then(() => call("close", { viewerId }))
-      .catch(() => {});
-  return {
-    async receive(message) {
-      if (disposed || !message || message.channel !== "milagre-simulator" || !Number.isSafeInteger(message.id)) return;
-      const { id, method, args } = message;
-      if (message.event === "cancel") {
-        const opening = openings.get(id);
-        if (opening) {
-          opening.cancelled = true;
-          if (opening.viewerId) {
-            viewers.delete(opening.viewerId);
-            await close(opening.viewerId);
-            openings.delete(id);
-          }
-        }
-        return;
-      }
-      const reply = (value) => {
-        if (!disposed) respond({ channel: "milagre-simulator", id, ...value });
-      };
-      try {
-        if (!["open", "offer", "frame", "status", "control", "input", "repair", "close"].includes(method)) throw new Error("Unknown simulator command.");
-        if (!args || typeof args !== "object") throw new Error("Invalid simulator request.");
-        if (method === "open") {
-          if ([...openings.values()].some((value) => !value.cancelled) || viewers.size) throw new Error("Close the current viewer before opening another.");
-          const opening = { cancelled: false, viewerId: null };
-          openings.set(id, opening);
-          let result;
-          try {
-            result = await call(method, args);
-          } catch (error) {
-            openings.delete(id);
-            throw error;
-          }
-          if (disposed || opening.cancelled) {
-            if (result?.viewerId) await close(result.viewerId);
-            openings.delete(id);
-            return;
-          }
-          opening.viewerId = result.viewerId;
-          viewers.add(result.viewerId);
-          reply({ result });
-        } else {
-          if (!viewers.has(args.viewerId)) throw new Error("This simulator viewer is closed.");
-          // Keep ownership until close finishes, so disposal can still close an in-flight request.
-          let result;
-          try {
-            result = await call(method, args);
-          } finally {
-            // A network failure must not bind Retry to a dead capability. The host also expires disconnected viewers.
-            if (method === "close") {
-              viewers.delete(args.viewerId);
-              for (const [requestId, item] of openings) if (item.viewerId === args.viewerId) openings.delete(requestId);
-            }
-          }
-          if (!disposed) reply({ result: transform(method, result) });
-        }
-      } catch (error) {
-        reply({ error: error instanceof Error ? error.message : "Simulator request failed." });
-      }
-    },
-    dispose() {
-      disposed = true;
-      for (const viewerId of viewers) void close(viewerId);
-      viewers.clear();
-      openings.clear();
-    },
-  };
-}
+const SIMULATOR_BRIDGE = {
+  channel: "milagre-simulator",
+  noun: "simulator",
+  methods: ["open", "offer", "frame", "status", "control", "input", "repair", "close"],
+};
+
+export const createSimulatorBridge = (call, respond, transform) => createViewerBridge(SIMULATOR_BRIDGE, call, respond, transform);
 
 // This function is serialized with its dependencies as arguments. It must not close over module state.
 function receiver(config, geometryFor, pointFor, inputQueue, appearanceFor, videoFor, imageFor, requestFor, usageFor, typingFor, handheldFor, hiddenFor) {

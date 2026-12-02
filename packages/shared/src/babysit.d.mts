@@ -29,6 +29,9 @@ export interface BabysitLevelInfo {
 export const INTERVAL_OPTIONS: readonly number[];
 export const DAYS_OPTIONS: readonly number[];
 export const FAILURE_OPTIONS: readonly number[];
+export const BABYSIT_WAKE_OPTIONS: readonly { kind: BabysitWake; label: string }[];
+export function toggleBabysitWake(wake: readonly BabysitWake[], kind: BabysitWake): BabysitWake[];
+export const BABYSIT_STEP_NAMES: Readonly<Record<BabysitStep, string>>;
 export const BABYSIT_LEVELS: readonly BabysitLevelInfo[];
 export const BABYSIT_DEFAULTS: Readonly<BabysitSettings>;
 

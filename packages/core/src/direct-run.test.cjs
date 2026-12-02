@@ -161,5 +161,5 @@ test("the Orchestrator agent tool cannot bypass direct-run Ask permissions", asy
   const calls = [];
   const methods = orchestratorMcpMethods({ send: async (...args) => calls.push(args) });
   await methods.orchestratorSend({ prompt: "run on Codex: Review" }, () => {});
-  assert.deepEqual(calls, [["run on Codex: Review", { permissionMode: "ask" }]]);
+  assert.deepEqual(calls, [["run on Codex: Review", { permissionMode: "ask" }, null]]);
 });

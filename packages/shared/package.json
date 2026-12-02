@@ -24,6 +24,8 @@
     "src/question-composer.ts",
     "src/project-list.ts",
     "src/provider-logos.ts",
+    "src/babysit-autosave.ts",
+    "src/provider-logo-marks.tsx",
     "src/reply-parts.ts",
     "src/desktop-steps.ts",
     "src/streaming-markdown.ts",
@@ -410,6 +412,8 @@
     "./question-composer": "./src/question-composer.ts",
     "./project-list": "./src/project-list.ts",
     "./provider-logos": "./src/provider-logos.ts",
+    "./babysit-autosave": "./src/babysit-autosave.ts",
+    "./provider-logo-marks": "./src/provider-logo-marks.tsx",
     "./reconcile": {
       "types": "./src/reconcile.d.mts",
       "default": "./src/reconcile.mjs"

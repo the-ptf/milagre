@@ -6070,6 +6070,9 @@
     "T46": {
       "type": "object",
       "properties": {
+        "execution": {
+          "enum": [false, true]
+        },
         "analysis": {
           "$ref": "#/$defs/T47"
         },

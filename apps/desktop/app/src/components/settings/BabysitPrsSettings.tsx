@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import type { ReactNode, RefObject } from "react";
+import { useRef } from "react";
+import type { ReactNode } from "react";
 import type { IconSvgElement } from "@hugeicons/react";
 import {
   Add01Icon,
@@ -15,15 +15,19 @@ import {
 import {
   BABYSIT_DEFAULTS,
   BABYSIT_LEVELS,
+  BABYSIT_STEP_NAMES,
+  BABYSIT_WAKE_OPTIONS,
   DAYS_OPTIONS,
   FAILURE_OPTIONS,
   INTERVAL_OPTIONS,
+  toggleBabysitWake,
   type BabysitLevel,
   type BabysitSettings,
   type BabysitStep,
   type BabysitWake,
 } from "@milagre/shared/babysit";
-import { createDebouncedSave, useBabysitSettings, type BabysitChange, type SaveState } from "../../lib/babysit-settings";
+import { useBabysitAutosave, type SaveState } from "@milagre/shared/babysit-autosave";
+import { useBabysitSettings, type BabysitChange } from "../../lib/babysit-settings";
 import { Button, IconButton } from "../primitives/Button";
 import { Checkbox } from "../primitives/Checkbox";
 import { FIELD, FIELD_AREA } from "../primitives/Field";
@@ -37,19 +41,12 @@ import { Group, Row } from "./SettingsGroup";
 
 type Save = (change: BabysitChange) => Promise<void>;
 
-const WAKE: Array<{ kind: BabysitWake; label: string }> = [
-  { kind: "comments", label: "Review comments" },
-  { kind: "checks", label: "Failed checks" },
-  { kind: "conflicts", label: "Merge conflicts" },
-  { kind: "behind", label: "Branch behind base" },
-];
-
-const STEPS: Record<BabysitStep, { icon: IconSvgElement; name: string }> = {
-  report: { icon: File01Icon, name: "Report" },
-  fix: { icon: Wrench01Icon, name: "Fix" },
-  push: { icon: Upload01Icon, name: "Push" },
-  reply: { icon: Message01Icon, name: "Reply" },
-  rerequest: { icon: UserCheck01Icon, name: "Re-request review" },
+const STEP_ICONS: Record<BabysitStep, IconSvgElement> = {
+  report: File01Icon,
+  fix: Wrench01Icon,
+  push: Upload01Icon,
+  reply: Message01Icon,
+  rerequest: UserCheck01Icon,
 };
 
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
@@ -78,53 +75,11 @@ export function BabysitPrsRow({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-function useAutosave(saved: string, key: "instructions" | "ownRuleText", save: Save, input: RefObject<HTMLElement | null>) {
-  const [value, setValue] = useState(saved);
-  const [state, setState] = useState<SaveState>(saved ? "saved" : "idle");
-  const focused = useRef(false);
-  const dirty = useRef(false);
-  const [saver] = useState(() => createDebouncedSave(save, 500, setState));
-  useEffect(() => {
-    if (state === "saved") dirty.current = false;
-  }, [state]);
-  useEffect(() => {
-    if (focused.current || dirty.current) return;
-    setValue(saved);
-    setState((current) => (current === "saving" ? current : saved ? "saved" : "idle"));
-  }, [saved]);
-  useEffect(() => () => void saver.flush(), [saver]);
-  return {
-    value,
-    state,
-    reset: () => {
-      saver.cancel();
-      dirty.current = false;
-      focused.current = false;
-      setValue(BABYSIT_DEFAULTS[key]);
-      setState("idle");
-      input.current?.blur();
-    },
-    onChange: (next: string) => {
-      setValue(next);
-      setState("idle");
-      dirty.current = true;
-      saver.edit({ [key]: next });
-    },
-    onFocus: () => {
-      focused.current = true;
-    },
-    onBlur: () => {
-      focused.current = false;
-      void saver.flush();
-    },
-  };
-}
-
 const WAKE_CHIP =
   "flex h-7 items-center gap-1.5 rounded-full bg-surface pr-2.5 pl-2 text-12 font-medium text-ink-2 shadow-btn transition-colors hover:text-ink aria-pressed:bg-ink aria-pressed:font-semibold aria-pressed:text-on-ink aria-pressed:shadow-none";
 
 function StepPill({ steps, selected }: { steps: readonly BabysitStep[]; selected: boolean }) {
-  const names = steps.map((step) => STEPS[step].name).join(" → ");
+  const names = steps.map((step) => BABYSIT_STEP_NAMES[step]).join(" → ");
   return (
     <Tooltip label={names} align="end" className="shrink-0">
       <span
@@ -139,7 +94,7 @@ function StepPill({ steps, selected }: { steps: readonly BabysitStep[]; selected
                 <Icon icon={ArrowRight01Icon} size={12} />
               </span>
             )}
-            <Icon icon={STEPS[step].icon} size={14} />
+            <Icon icon={STEP_ICONS[step]} size={14} />
           </span>
         ))}
       </span>
@@ -202,18 +157,14 @@ function BabysitForm({ settings, save }: { settings: BabysitSettings; save: Save
   const change = (patch: BabysitChange) => void save(patch).catch(() => {});
   const ownRuleInput = useRef<HTMLInputElement>(null);
   const instructionsInput = useRef<HTMLTextAreaElement>(null);
-  const ownRule = useAutosave(settings.ownRuleText, "ownRuleText", save, ownRuleInput);
-  const instructions = useAutosave(settings.instructions, "instructions", save, instructionsInput);
+  const ownRule = useBabysitAutosave(settings.ownRuleText, "ownRuleText", save, ownRuleInput);
+  const instructions = useBabysitAutosave(settings.instructions, "instructions", save, instructionsInput);
   const reset = () => {
     ownRule.reset();
     instructions.reset();
     change(BABYSIT_DEFAULTS);
   };
-  const toggleWake = (kind: BabysitWake) =>
-    change((current) => {
-      const on = current.wake.includes(kind) ? current.wake.filter((item) => item !== kind) : [...current.wake, kind];
-      return { wake: WAKE.map((item) => item.kind).filter((item) => on.includes(item)) };
-    });
+  const toggleWake = (kind: BabysitWake) => change((current) => ({ wake: toggleBabysitWake(current.wake, kind) }));
   return (
     <>
       <Group
@@ -247,7 +198,7 @@ function BabysitForm({ settings, save }: { settings: BabysitSettings; save: Save
             Wake the agent for
           </span>
           <div role="group" aria-labelledby="babysit-wake" className="flex flex-wrap gap-1.5">
-            {WAKE.map(({ kind, label }) => {
+            {BABYSIT_WAKE_OPTIONS.map(({ kind, label }) => {
               const on = settings.wake.includes(kind);
               return (
                 <button key={kind} type="button" aria-pressed={on} onClick={() => toggleWake(kind)} className={WAKE_CHIP}>

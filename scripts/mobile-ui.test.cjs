@@ -16075,6 +16075,7 @@ test("mobile Babysit PRs page shows the four groups and saves each change to the
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, key) => key }),
     "@milagre/shared/babysit": babysit,
+    "@milagre/shared/babysit-autosave": load("../../../packages/shared/src/babysit-autosave.ts", { react, "./babysit.mjs": babysit }),
     "./babysit-settings": store,
     "./icons": { Icon: "Icon" },
     "./session": { useSession: () => ({ client }) },
@@ -20434,12 +20435,20 @@ test("provider logos preserve their shapes and use white or black in Simplified 
       name === "default" ? "Svg" : name,
     ]),
   );
+  // The marks are shared with desktop (provider-logo-marks.tsx); draw them in place, as React would.
+  const draw = (type, props, key) => (typeof type === "function" ? type(props) : jsx(type, props, key));
+  const marks = load("../../../packages/shared/src/provider-logo-marks.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "./provider-logos.ts": shapes,
+  });
   const { ProviderLogo } = load("icons.tsx", {
     react,
-    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react/jsx-runtime": { jsx: draw, jsxs: draw },
     "react-native": {},
     "react-native-svg": { ...svg, __esModule: true },
     "@milagre/shared/provider-logos": shapes,
+    "@milagre/shared/provider-logo-marks": marks,
     "@hugeicons/react-native": {},
     // Ink is white in dark mode and black in light; onInk is its opposite.
     "./theme": {

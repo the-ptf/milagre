@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import {
   connectorAccessGroups,
@@ -16,6 +16,7 @@ import { Icon } from "../primitives/Icon";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { SectionLabel } from "../primitives/SectionLabel";
 import { connectorIcon, isBuiltIn, toolPrefix } from "./connector-look";
+import { useModalDialog } from "./ConnectorFields";
 import { ConnectorTile } from "./ConnectorTile";
 import { EmailMailboxes } from "./EmailMailboxes";
 import { LinearSettings } from "./LinearSettings";
@@ -172,20 +173,12 @@ export function ConnectorDrawer({
   onAddMailbox?: () => void;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+  const dialog = useModalDialog(onClose);
   return (
     <dialog
-      ref={dialog}
+      {...dialog}
       aria-label={connector.name}
       data-connector-drawer={connector.id}
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onMouseDown={(event) => event.target === dialog.current && onClose()}
       className="m-0 mt-3 mr-3 ml-auto h-[calc(100dvh-24px)] max-h-none w-[440px] max-w-[calc(100vw-24px)] overflow-hidden rounded-window bg-surface p-0 text-ink shadow-overlay backdrop:bg-black/10"
     >
       <div className="flex h-full flex-col">
