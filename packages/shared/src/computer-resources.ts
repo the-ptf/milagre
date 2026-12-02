@@ -56,6 +56,8 @@ export type ComputerItem = {
   bytes: number;
   /** Percent of one core, summed over its processes. */
   cpu: number;
+  /** Memory it gained over the last 10 minutes, when that is 400 MB or more. */
+  grow?: { bytes: number; ms: number };
   /** The Chat has a turn running. */
   running: boolean;
   paused: boolean;
@@ -73,6 +75,9 @@ export type ComputerResources = {
   memory: { total: number; available: number; milagre: number | null; parts?: ResourcePart[] | null };
   /** Present when read with `items: true`: what runs on this computer, largest memory first. */
   items?: ComputerItem[];
+  /** Apps outside Milagre by memory, largest first, and what the smaller ones add up to. Read only. */
+  others?: Array<{ name: string; bytes: number }>;
+  othersRest?: number;
   /** Share of the CPU in use since the last read, 0 to 1; null before two reads, missing on older hosts. */
   cpu?: number | null;
   /** Null when the host couldn't read its disk. `milagre` and `parts` are null until the first measure of its folders ends. */

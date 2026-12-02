@@ -10,7 +10,9 @@ export function ComputerManager({ bridge, computerId, name, online = true }: { b
   if (!online) return null;
   return (
     <>
-      {resources?.items && <UsingMemory items={resources.items} bridge={bridge} refresh={refresh} />}
+      {resources?.items && (
+        <UsingMemory items={resources.items} others={resources.others} othersRest={resources.othersRest} bridge={bridge} refresh={refresh} />
+      )}
       <ComputerAutomatic bridge={bridge} name={name} here={computerId === LOCAL_COMPUTER} resources={resources} />
     </>
   );

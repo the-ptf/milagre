@@ -49,3 +49,34 @@ test("items carry their Chat's title and Project, and a Chat that is gone is mar
   assert.equal(items.find((item) => item.id === "agent:p#1").chatTitle, "Rate limit");
   assert.equal(items.find((item) => item.id === "agent:p#2").orphan, true);
 });
+
+test("other apps are listed by app name beside Milagre's items, and growth shows after 400 MB in 10 minutes", async () => {
+  let clock = 0;
+  let agent = 5000;
+  const table = () =>
+    [
+      `  102     1   102  4000  1.0 S ${APP} daemon serve`,
+      `  103   102   103  ${agent}  12.0 S /Users/me/.local/bin/claude`,
+      "  300     1   300  900000 3.0 S /Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+      "  301   300   300  300000 1.0 S /Applications/Google Chrome.app/Contents/Frameworks/Helper (Renderer)",
+      "  400     1   400  2000 0.0 S /usr/sbin/cfprefsd",
+    ].join("\n");
+  const manager = createComputerManager({
+    resources: { read: async () => ({}) },
+    roots: () => new Map([["p#1", { pid: 103 }]]),
+    exec: async () => table(),
+    platform: "darwin",
+    self: { pid: 102, execPath: APP },
+    now: () => clock,
+    describe: () => ({ chatTitle: "x", project: "p" }),
+  });
+  const first = await manager.read();
+  assert.deepEqual(first.others[0], { name: "Google Chrome", bytes: (900000 + 300000) * 1024 });
+  assert.equal(first.items.find((item) => item.id === "agent:p#1").grow, undefined);
+  clock = 5 * 60_000;
+  agent = 5000 + 500 * 1024;
+  const later = await manager.read();
+  assert.equal(later.items.find((item) => item.id === "agent:p#1").grow.bytes, 500 * 1024 * 1024);
+  clock = 30 * 60_000;
+  assert.equal((await manager.read()).items.find((item) => item.id === "agent:p#1").grow, undefined, "the old sample fell out of the window");
+});

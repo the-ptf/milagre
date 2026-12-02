@@ -131,6 +131,18 @@ function collectConsumers({
   return items.sort((a, b) => b.bytes - a.bytes);
 }
 
+const APP_NAME = /([^/]+)\.app\//;
+const nameOf = (args) => APP_NAME.exec(args)?.[1] ?? args.split(/\s/, 1)[0].split("/").pop();
+
+/** Everything else, by app, largest first: what no item above owns. Read only; Milagre never stops these. */
+function otherApps(rows, items, { top = 6 } = {}) {
+  const claimed = new Set(items.flatMap((item) => item.pids));
+  const byName = new Map();
+  for (const row of rows) if (!claimed.has(row.pid) && row.rss > 0) byName.set(nameOf(row.args), (byName.get(nameOf(row.args)) ?? 0) + row.rss);
+  const sorted = [...byName].map(([name, bytes]) => ({ name, bytes })).sort((a, b) => b.bytes - a.bytes);
+  return { others: sorted.slice(0, top), rest: sorted.slice(top).reduce((sum, app) => sum + app.bytes, 0) };
+}
+
 const STOP_ORDER = ["browser", "server", "terminal", "agent"];
 
 /** Idle items, cheapest to lose first: browsers, dev servers, Terminals, agents. */
@@ -138,4 +150,4 @@ function idleItems(items) {
   return items.filter((item) => item.idle).sort((a, b) => STOP_ORDER.indexOf(a.kind) - STOP_ORDER.indexOf(b.kind) || b.bytes - a.bytes);
 }
 
-module.exports = { IDLE_MS, parseRows, collectConsumers, idleItems };
+module.exports = { IDLE_MS, parseRows, collectConsumers, idleItems, otherApps };

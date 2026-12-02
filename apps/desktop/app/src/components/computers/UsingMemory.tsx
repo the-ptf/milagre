@@ -22,6 +22,7 @@ import { Group } from "../settings/SettingsGroup";
 const KIND_ICON = { agent: BotIcon, browser: Globe02Icon, terminal: SourceCodeSquareIcon, server: ServerStack01Icon, app: BotIcon } as const;
 const KIND_NAME = { agent: "Agent", browser: "Chat browser", terminal: "Terminal", server: "Dev server", app: "Milagre" } as const;
 const COLUMNS = "grid grid-cols-[minmax(0,1fr)_56px_72px_72px] items-center gap-3 px-4";
+const NO_APPS: Array<{ name: string; bytes: number }> = [];
 const mem = (bytes: number) => formatMemory(bytes);
 
 type Bridge = Pick<MilagreBridge, "freeComputerItems" | "pauseComputerItem" | "restartComputerItem" | "interruptAgent">;
@@ -35,13 +36,14 @@ function ProcessRow({ item, bridge, run }: { item: ComputerItem; bridge: Bridge;
         ? "Terminal"
         : KIND_NAME[item.kind];
   const detail = item.paused ? "Paused" : item.kind === "server" ? "Dev server" : KIND_NAME[item.kind];
+  const grow = item.grow && !item.paused ? `+${mem(item.grow.bytes)} in ${Math.round(item.grow.ms / 60_000)} min` : null;
   return (
     <div data-process-row={item.id} className={`group ${COLUMNS} min-h-10 py-1.5 pl-11`}>
       <div className="flex min-w-0 items-center gap-2.5">
         <Icon icon={KIND_ICON[item.kind]} size={14} className="shrink-0 text-ink-3" />
         <span className="grid min-w-0">
           <span className="truncate text-13 text-ink">{label}</span>
-          <span className="truncate text-12 text-ink-3">{detail}</span>
+          <span className={`truncate text-12 ${grow ? "text-orange-ink" : "text-ink-3"}`}>{grow ?? detail}</span>
         </span>
       </div>
       <span className={`text-right text-12 tabular-nums ${!item.paused && item.cpu > 100 ? "text-orange-ink" : "text-ink-2"}`}>
@@ -136,7 +138,20 @@ function ChatRow({ chat, bridge, run }: { chat: ChatGroup; bridge: Bridge; run: 
 }
 
 /** Settings › a computer › Using memory: what runs there by Chat, with Pause and Stop; Milagre only lists what it started. */
-export function UsingMemory({ items, bridge, refresh }: { items: ComputerItem[]; bridge: Bridge; refresh: () => void }) {
+export function UsingMemory({
+  items,
+  others = NO_APPS,
+  othersRest = 0,
+  bridge,
+  refresh,
+}: {
+  items: ComputerItem[];
+  others?: Array<{ name: string; bytes: number }>;
+  othersRest?: number;
+  bridge: Bridge;
+  refresh: () => void;
+}) {
+  const [othersOpen, setOthersOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [restart, setRestart] = useState<string[]>([]);
   const { chats, orphans } = groupByChat(items);
@@ -183,6 +198,37 @@ export function UsingMemory({ items, bridge, refresh }: { items: ComputerItem[];
           {orphans.map((item) => (
             <ProcessRow key={item.id} item={item} bridge={bridge} run={run} />
           ))}
+        </>
+      )}
+      {others.length > 0 && (
+        <>
+          <button
+            type="button"
+            aria-expanded={othersOpen}
+            onClick={() => setOthersOpen(!othersOpen)}
+            className={`${COLUMNS} h-8 w-full text-left text-11 font-medium text-ink-3 hover:bg-hover`}
+          >
+            <span className="flex items-center gap-1.5">
+              <Icon icon={othersOpen ? ArrowDown01Icon : ArrowRight01Icon} size={12} />
+              Other apps · {mem(sizeOf(others) + othersRest)}
+            </span>
+            <span />
+            <span />
+            <span className="text-right font-normal">Milagre never stops these</span>
+          </button>
+          {othersOpen && (
+            <>
+              {others.map((app) => (
+                <div key={app.name} className={`${COLUMNS} min-h-8 py-1 pl-11`}>
+                  <span className="truncate text-13 text-ink-2">{app.name}</span>
+                  <span />
+                  <span className="text-right text-12 tabular-nums text-ink-2">{mem(app.bytes)}</span>
+                  <span />
+                </div>
+              ))}
+              <p className="px-4 py-2 pl-11 text-12 tabular-nums text-ink-3">Everything else: {mem(othersRest)}</p>
+            </>
+          )}
         </>
       )}
       <div className="flex min-h-12 items-center justify-between gap-4 px-4 py-2">
