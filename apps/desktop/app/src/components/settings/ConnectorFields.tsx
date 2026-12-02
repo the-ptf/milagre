@@ -1,3 +1,4 @@
+import { useEffect, useRef, type MouseEvent, type SyntheticEvent } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { PlusSignIcon } from "@hugeicons/core-free-icons";
 
@@ -9,12 +10,25 @@ export const label = "block space-y-1.5 text-12 font-medium text-ink-2";
 export const headersOf = (pairs: Pair[]) =>
   Object.fromEntries(pairs.filter((pair) => pair.key.trim() && pair.value).map((pair) => [pair.key.trim(), pair.value]));
 
-export function Secret({ name, value, onChange }: { name: string; value: string; onChange: (value: string) => void }) {
+function TextField({
+  name,
+  value,
+  onChange,
+  password,
+  autoFocus,
+}: {
+  name: string;
+  value: string;
+  onChange: (value: string) => void;
+  password?: boolean;
+  autoFocus?: boolean;
+}) {
   return (
     <label className={label}>
       {name}
       <input
-        type="password"
+        type={password ? "password" : undefined}
+        autoFocus={autoFocus}
         aria-label={name}
         autoComplete="off"
         spellCheck={false}
@@ -24,6 +38,78 @@ export function Secret({ name, value, onChange }: { name: string; value: string;
       />
     </label>
   );
+}
+
+export const Secret = (props: { name: string; value: string; onChange: (value: string) => void }) => <TextField {...props} password />;
+export const ClientId = (props: { value: string; onChange: (value: string) => void; autoFocus?: boolean }) => <TextField name="Client ID" {...props} />;
+
+/** Name and secret value rows, always with one empty row to type in; the last row's + adds another. */
+function PairRows({
+  heading,
+  name,
+  add,
+  pairs,
+  onPairs,
+  className = "",
+}: {
+  heading: string;
+  name: string;
+  add: string;
+  pairs: Pair[];
+  onPairs: (pairs: Pair[]) => void;
+  className?: string;
+}) {
+  const shown = pairs.length ? pairs : [{ key: "", value: "" }];
+  return (
+    <div className={className ? `space-y-1 ${className}` : "space-y-1"}>
+      <span className="block text-12 font-medium text-ink-2">{heading}</span>
+      {shown.map((pair, index) => (
+        <div key={index} className="flex gap-2">
+          <input
+            aria-label={name}
+            className={`${pairField} w-[170px] shrink-0`}
+            placeholder={name}
+            value={pair.key}
+            onChange={(event) => onPairs(Object.assign([...shown], { [index]: { ...pair, key: event.target.value } }))}
+          />
+          <input
+            aria-label="Value"
+            type="password"
+            className={`${pairField} flex-1`}
+            placeholder="Value"
+            value={pair.value}
+            onChange={(event) => onPairs(Object.assign([...shown], { [index]: { ...pair, value: event.target.value } }))}
+          />
+          <button
+            type="button"
+            aria-label={add}
+            className={`flex size-9 shrink-0 items-center justify-center rounded-control border border-line-strong bg-surface text-ink-2 hover:bg-hover ${index === shown.length - 1 ? "" : "invisible"}`}
+            onClick={() => onPairs([...shown, { key: "", value: "" }])}
+          >
+            <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.75} color="currentColor" />
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Opens a native dialog as a modal on mount; Esc and a press on its backdrop close it unless `locked`. */
+export function useModalDialog(onClose: () => void, locked = false) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return {
+    ref,
+    onCancel: (event: SyntheticEvent) => {
+      event.preventDefault();
+      if (!locked) onClose();
+    },
+    onMouseDown: (event: MouseEvent) => {
+      if (!locked && event.target === ref.current) onClose();
+    },
+  };
 }
 
 export function CommandFields({
@@ -41,7 +127,6 @@ export function CommandFields({
   onArgs: (value: string) => void;
   onPairs: (pairs: Pair[]) => void;
 }) {
-  const shown = pairs.length ? pairs : [{ key: "", value: "" }];
   return (
     <>
       <label className={label}>
@@ -61,36 +146,7 @@ export function CommandFields({
         />
         <span className="block font-normal text-ink-3">One per line.</span>
       </label>
-      <div className="space-y-1">
-        <span className="block text-12 font-medium text-ink-2">Environment (optional)</span>
-        {shown.map((pair, index) => (
-          <div key={index} className="flex gap-2">
-            <input
-              aria-label="Variable"
-              className={`${pairField} w-[170px] shrink-0`}
-              placeholder="Variable"
-              value={pair.key}
-              onChange={(event) => onPairs(Object.assign([...shown], { [index]: { ...pair, key: event.target.value } }))}
-            />
-            <input
-              aria-label="Value"
-              type="password"
-              className={`${pairField} flex-1`}
-              placeholder="Value"
-              value={pair.value}
-              onChange={(event) => onPairs(Object.assign([...shown], { [index]: { ...pair, value: event.target.value } }))}
-            />
-            <button
-              type="button"
-              aria-label="Add a variable"
-              className={`flex size-9 shrink-0 items-center justify-center rounded-control border border-line-strong bg-surface text-ink-2 hover:bg-hover ${index === shown.length - 1 ? "" : "invisible"}`}
-              onClick={() => onPairs([...shown, { key: "", value: "" }])}
-            >
-              <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.75} color="currentColor" />
-            </button>
-          </div>
-        ))}
-      </div>
+      <PairRows heading="Environment (optional)" name="Variable" add="Add a variable" pairs={pairs} onPairs={onPairs} />
     </>
   );
 }
@@ -110,52 +166,12 @@ export function UrlExtras({
   clientSecret: string;
   onClientSecret: (value: string) => void;
 }) {
-  const shown = pairs.length ? pairs : [{ key: "", value: "" }];
   return (
     <details className="space-y-3">
       <summary className="cursor-pointer text-12 font-medium text-ink-2">Headers and OAuth app (optional)</summary>
-      <div className="space-y-1 pt-3">
-        <span className="block text-12 font-medium text-ink-2">Headers, for servers that take an API key</span>
-        {shown.map((pair, index) => (
-          <div key={index} className="flex gap-2">
-            <input
-              aria-label="Header"
-              className={`${pairField} w-[170px] shrink-0`}
-              placeholder="Header"
-              value={pair.key}
-              onChange={(event) => onPairs(Object.assign([...shown], { [index]: { ...pair, key: event.target.value } }))}
-            />
-            <input
-              aria-label="Value"
-              type="password"
-              className={`${pairField} flex-1`}
-              placeholder="Value"
-              value={pair.value}
-              onChange={(event) => onPairs(Object.assign([...shown], { [index]: { ...pair, value: event.target.value } }))}
-            />
-            <button
-              type="button"
-              aria-label="Add a header"
-              className={`flex size-9 shrink-0 items-center justify-center rounded-control border border-line-strong bg-surface text-ink-2 hover:bg-hover ${index === shown.length - 1 ? "" : "invisible"}`}
-              onClick={() => onPairs([...shown, { key: "", value: "" }])}
-            >
-              <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.75} color="currentColor" />
-            </button>
-          </div>
-        ))}
-      </div>
+      <PairRows heading="Headers, for servers that take an API key" name="Header" add="Add a header" pairs={pairs} onPairs={onPairs} className="pt-3" />
       <p className="text-12 text-ink-3">Only for a server that can't register Milagre by itself: the client ID and secret of the app you made for it.</p>
-      <label className={label}>
-        Client ID
-        <input
-          aria-label="Client ID"
-          autoComplete="off"
-          spellCheck={false}
-          className={field}
-          value={clientId}
-          onChange={(event) => onClientId(event.target.value)}
-        />
-      </label>
+      <ClientId value={clientId} onChange={onClientId} />
       <Secret name="Client Secret" value={clientSecret} onChange={onClientSecret} />
     </details>
   );
