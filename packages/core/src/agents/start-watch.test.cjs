@@ -32,3 +32,15 @@ test("a start past the limit fails with a notice, and its own failure after that
   );
   assert.equal(events[1].status, "failed");
 });
+
+test("the step's time counts the whole wait, not only the part on screen", async () => {
+  const events = [];
+  const started = Promise.withResolvers();
+  const before = Date.now();
+  const watching = watchStart(started.promise, { emit: (event) => events.push(event), name: "Codex", resuming: true, slowMs: 40 });
+  await waitUntil(() => events.length === 1);
+  started.resolve();
+  await watching;
+  assert.ok(events[0].step.startedAt <= before + 5);
+  assert.ok(events[1].durationMs >= 40);
+});

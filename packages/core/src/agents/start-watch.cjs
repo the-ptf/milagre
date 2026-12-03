@@ -21,9 +21,10 @@ function startTimedOut(name, resuming, limitMs) {
  */
 function watchStart(starting, { emit, name, resuming, slowMs = SLOW_START_MS, limitMs = START_LIMIT_MS }) {
   const id = `agent-start-${randomUUID()}`;
-  let startedAt = null;
+  const startedAt = Date.now();
+  let visible = false;
   const shown = setTimeout(() => {
-    startedAt = Date.now();
+    visible = true;
     const title = resuming ? `Waiting for ${name} to load this conversation` : `Waiting for ${name} to start`;
     emit({ type: "step-started", step: { id, kind: "other", title, startedAt } });
   }, slowMs);
@@ -34,7 +35,7 @@ function watchStart(starting, { emit, name, resuming, slowMs = SLOW_START_MS, li
   const settle = (status) => {
     clearTimeout(shown);
     clearTimeout(expired);
-    if (startedAt === null) return;
+    if (!visible) return;
     const endedAt = Date.now();
     const title = status === "done" ? (resuming ? `Loaded this conversation in ${name}` : `Started ${name}`) : undefined;
     emit({ type: "step-completed", id, status, ...(title ? { title } : {}), endedAt, durationMs: endedAt - startedAt });
