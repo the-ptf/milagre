@@ -259,6 +259,7 @@ const PATHS = Object.freeze({
   "chat:limit-resume:cancel": ([projectPath]) => [projectPath],
   "advisor:stop": ([chatId]) => [chatProject(chatId)],
   "advisor:retry": ([chatId]) => [chatProject(chatId)],
+  "subagent:stop": ([chatId]) => [chatProject(chatId)],
   "agent:interrupt": ([chatId]) => [chatProject(chatId)],
   "chat:reload": ([chatId]) => [chatProject(chatId)],
   "chat:queue-send": ([chatId]) => [chatProject(chatId)],
