@@ -45,6 +45,24 @@ export function planPanelFrame({
   };
 }
 
+/**
+ * Where a panel grows from when its pill isn't on screen yet (the first agent, started from the ⋯ menu): the bottom
+ * right of the composer's column, so an iPad pane's panel stays in that pane. Window coordinates.
+ */
+export function pillAnchor({
+  window,
+  insets,
+  room = { x: 0, width: window.width },
+  height,
+}: {
+  window: { width: number; height: number };
+  insets: { bottom: number };
+  room?: { x: number; width: number };
+  height: number;
+}): Box {
+  return { x: room.x + room.width - 80, y: window.height - insets.bottom - 96, width: 48, height };
+}
+
 export function morphRect(from: MorphRect, to: MorphRect, progress: number): MorphRect {
   "worklet";
   const mix = (a: number, b: number) => a + (b - a) * progress;
