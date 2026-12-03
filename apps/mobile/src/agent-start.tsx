@@ -105,7 +105,7 @@ function AgentStartForm({
               label={providerName(each)}
               selected={each === provider}
               disabled={busy}
-              leading={<ProviderLogo provider={each} size={14} inverted={each === provider} />}
+              leading={<ProviderLogo provider={each} size={12} inverted={each === provider} />}
               onPress={() => setPicked(each)}
             />
           ))}
