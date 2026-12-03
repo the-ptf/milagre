@@ -1,27 +1,20 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Subagent } from "./model.ts";
-import {
-  subagentsStarted,
-  stepSubagent,
-  subagentByline,
-  subagentIdentity,
-  subagentModel,
-  subagentPillLabel,
-  subagentState,
-  subagentTally,
-} from "./subagent-identity.ts";
+import { agentByline, subagentKind } from "./agents-pill.ts";
+import { subagentsStarted, stepSubagent, subagentIdentity, subagentModel, subagentState, subagentTally } from "./subagent-identity.ts";
 
 const agent = (change: Partial<Subagent>): Subagent => ({ id: "a", title: "a", status: "running", startedAt: 0, updatedAt: 0, transcript: [], ...change });
 
 test("a native subagent wears the Chat's provider and its agent type as the role", () => {
   const identity = subagentIdentity(agent({ agentType: "Explore", model: "claude-opus-5-5" }), "claude");
-  assert.equal(subagentByline(identity), "Claude · Explore · Opus 5.5");
+  assert.deepEqual([identity.name, identity.role, identity.model], ["Claude", "Explore", "Opus 5.5"]);
   assert.equal(identity.provider, "claude");
 });
 
 test("an advisor names its own provider and mode", () => {
-  assert.equal(subagentByline(subagentIdentity(agent({ source: "milagre-advisor", provider: "codex", mode: "analysis" }), "claude")), "Codex · Advisor");
+  const advisor = agent({ source: "milagre-advisor", provider: "codex", mode: "analysis" });
+  assert.equal(agentByline({ type: "subagent", key: "a", kind: subagentKind(advisor), agent: advisor }, "claude"), "Advisor · Codex");
   assert.equal(subagentIdentity(agent({ source: "milagre-advisor", provider: "antigravity", mode: "execution" })).role, "Execution");
 });
 
@@ -43,13 +36,11 @@ test("a general-purpose subagent has no role", () => {
   assert.equal(subagentIdentity(agent({ agentType: "general-purpose" }), "claude").role, undefined);
 });
 
-test("a pending approval outranks running, and the pill says what's left", () => {
+test("a pending approval outranks running", () => {
   const approval = { requestId: "r" } as NonNullable<Subagent["approvals"]>[number];
   assert.equal(subagentState(agent({ status: "waiting", approvals: [approval] })), "needs");
   const tally = subagentTally([agent({ approvals: [approval] }), agent({}), agent({}), agent({ status: "completed" }), agent({ status: "failed" })]);
   assert.deepEqual(tally, { needs: 1, running: 2, failed: 1, done: 1 });
-  assert.equal(subagentPillLabel(tally), "1 needs you · 2 running");
-  assert.equal(subagentPillLabel({ needs: 0, running: 0, failed: 1, done: 3 }), "1 failed · 3 done");
 });
 
 test("launch rows match the actual subagent by ID", () => {

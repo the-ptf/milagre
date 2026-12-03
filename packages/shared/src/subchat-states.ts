@@ -1,5 +1,5 @@
 import { formatElapsed } from "./display-clock.ts";
-import type { AgentQuestion, PermissionRequest } from "./model.ts";
+import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnswers } from "./model.ts";
 
 /** In the order the pill counts them: what needs the user first, then live work, then what ended. */
 export const SUBCHAT_KINDS = ["needs-you", "failed", "working", "holding", "queued", "stopped", "done"] as const;
@@ -204,4 +204,37 @@ export function deeperSubchats(sessions: Record<string, { id: number; parent?: n
   };
   for (const at of direct) walk(at);
   return deeper.sort((a, b) => Number(a.slice(a.lastIndexOf("#") + 1)) - Number(b.slice(b.lastIndexOf("#") + 1)));
+}
+
+export const KIND_TONE: Record<SubchatKind, "orange" | "red" | "accent" | "purple" | "green" | "ink3"> = {
+  "needs-you": "orange",
+  failed: "red",
+  working: "accent",
+  holding: "purple",
+  queued: "ink3",
+  stopped: "ink3",
+  done: "green",
+};
+
+const RECOMMENDED = /\s*\((recommended)\)\s*$/i;
+
+export function isRecommended(label: string): boolean {
+  return RECOMMENDED.test(label);
+}
+
+export function inlineQuestion(request: SubchatRequest | undefined): { question: AgentQuestion; options: string[] } | null {
+  if (request?.kind !== "question" || request.questions.length !== 1) return null;
+  const question = request.questions[0];
+  if (!question || question.multiSelect || question.secret || !question.options.length) return null;
+  const labels = question.options.map((option) => option.label);
+  return { question, options: [...labels.filter(isRecommended), ...labels.filter((label) => !isRecommended(label))] };
+}
+
+export function answerArguments(chatId: string, request: Extract<SubchatRequest, { kind: "question" }>, question: AgentQuestion, label: string) {
+  const answers: QuestionAnswers = { [question.id]: [label] };
+  return { chatId, requestId: request.requestId, answers, summary: `${question.header || question.question}: ${label}` };
+}
+
+export function approvalArguments(chatId: string, request: Extract<SubchatRequest, { kind: "approval" }>, decision: PermissionDecision) {
+  return { chatId, requestId: request.request.requestId, decision };
 }

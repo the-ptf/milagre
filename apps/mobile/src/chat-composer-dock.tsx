@@ -3,7 +3,7 @@ import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
 import { ArrowUp01Icon, Attachment01Icon, Cancel01Icon, File01Icon, StopIcon, Video01Icon } from "@hugeicons/core-free-icons";
-import type { ChatMessage, ContextUsage } from "@milagre/shared/model";
+import type { ChatMessage, ContextUsage, Subagent } from "@milagre/shared/model";
 import { compactionContext } from "@milagre/shared/compaction";
 import { NO_PROJECT_LABEL } from "@milagre/shared/chats-home";
 import type { ComposerQuote } from "@milagre/shared/prompt-parts";
@@ -26,9 +26,9 @@ import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { PersistenceNotice } from "./persistence-notice";
 import { ProviderUpdatePill } from "./provider-update-notice";
-import { SubchatAsk, SubchatPill, type SubchatPanelState } from "./subchat-pill";
+import { AgentsPill, SubchatAsk, type AgentsPanelState } from "./agents-pill";
 import { PlanPill, type PlanPanelState } from "./plan-pill";
-import { PullRequestAction, PullRequestMerge, PullRequestReview, SubagentChip } from "./status-indicators";
+import { PullRequestAction, PullRequestMerge, PullRequestReview } from "./status-indicators";
 import { TerminalChip, terminalPlaces } from "./terminal";
 import { PortsChip } from "./ports";
 import { SimulatorChip } from "./simulator";
@@ -56,7 +56,7 @@ type DockChipsProps = {
   chatId: string;
   savedId?: string;
   chatsHomeOpen: boolean;
-  subchatPanel: SubchatPanelState;
+  agentsPanel: AgentsPanelState;
   messages: ChatMessage[];
   actionPr?: PullRequest;
   actionDisabled: boolean;
@@ -71,8 +71,7 @@ type DockChipsProps = {
   onTerminal: () => void;
   ports: Parameters<typeof PortsChip>[0]["ports"];
   planPanel: PlanPanelState;
-  agents: Parameters<typeof SubagentChip>[0]["agents"];
-  onAgents: () => void;
+  agents: readonly Subagent[];
 };
 
 function DockChips(props: DockChipsProps) {
@@ -88,7 +87,6 @@ function DockChips(props: DockChipsProps) {
       contentContainerStyle={{ flexGrow: 1, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 8 }}
     >
       <ProviderUpdatePill />
-      {own && <SubchatPill panel={props.subchatPanel} messages={props.messages} />}
       {props.actionPr && own && <PullRequestAction pr={props.actionPr} disabled={props.actionDisabled} onRun={props.onAction} />}
       {props.mergeable && own && pr && <PullRequestMerge pr={pr} onOpen={() => props.onOpenPr()} />}
       {own && pr && props.openThreads > 0 && <PullRequestReview count={props.openThreads} onOpen={() => props.onOpenPr("threads")} />}
@@ -106,7 +104,7 @@ function DockChips(props: DockChipsProps) {
       {saved && <PortsChip key={`ports-${chatId}`} chatId={chatId} ports={props.ports} />}
       <PlanPill panel={props.planPanel} />
       {saved && <SimulatorChip key={chatId} chatId={chatId} />}
-      {props.agents.length > 0 && <SubagentChip agents={props.agents} provider={chat?.provider} onPress={props.onAgents} />}
+      {own && <AgentsPill panel={props.agentsPanel} messages={props.messages} agents={props.agents} provider={chat?.provider} />}
     </ScrollView>
   );
 }
@@ -439,12 +437,12 @@ type ChatComposerDockProps = {
   chatId: string;
   chatsHomeOpen: boolean;
   disconnected: boolean;
-  subchatPanel: SubchatPanelState;
+  agentsPanel: AgentsPanelState;
   messages: ChatMessage[];
   onOpenChat: (chatKey: string) => void;
   question?: Question;
   answering: boolean;
-  chips: Omit<DockChipsProps, "chat" | "chatId" | "chatsHomeOpen" | "subchatPanel" | "messages">;
+  chips: Omit<DockChipsProps, "chat" | "chatId" | "chatsHomeOpen" | "agentsPanel" | "messages">;
   running: boolean;
   canSteer: boolean;
   actionBusy: boolean;
@@ -525,9 +523,11 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
         failure={project.state.persistence}
         offline={props.disconnected}
       />
-      {chat && !chatsHomeOpen && asking && <SubchatAsk panel={props.subchatPanel} messages={props.messages} onOpenChat={props.onOpenChat} />}
+      {chat && !chatsHomeOpen && asking && (
+        <SubchatAsk panel={props.agentsPanel} messages={props.messages} agents={props.chips.agents} onOpenChat={props.onOpenChat} />
+      )}
       {asking && (
-        <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} subchatPanel={props.subchatPanel} messages={props.messages} />
+        <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} agentsPanel={props.agentsPanel} messages={props.messages} />
       )}
       {chat?.queued?.length ? (
         <QueuedMessages

@@ -1,5 +1,6 @@
-import type { Subagent } from "./model.ts";
-import { subagentIdentity, subagentState } from "./subagent-identity.ts";
+import type { ModelProvider, Subagent } from "./model.ts";
+import { providerName } from "./providers.mjs";
+import { subagentIdentity, subagentModel, subagentState } from "./subagent-identity.ts";
 import { SUBCHAT_KINDS, SUBCHAT_LABELS, type SubchatKind, type SubchatState } from "./subchat-states.ts";
 
 /** One state word for every agent the Agents pill lists, Subchats and subagents alike, loudest first. */
@@ -65,9 +66,9 @@ export function agentsPillLabel(summary: AgentsSummary): string {
 }
 
 /** Up to three faces for the collapsed pill: what is still live, loudest first; else the first entries. */
+/** The collapsed pill's faces: only what is still live, loudest first. Once everything has ended there are none. */
 export function agentsPillFaces(entries: readonly AgentEntry[], max = 3): AgentEntry[] {
-  const live = entries.filter((entry) => LIVE.includes(entry.kind));
-  return (live.length ? sortAgents(live) : entries).slice(0, max);
+  return sortAgents(entries.filter((entry) => LIVE.includes(entry.kind))).slice(0, max);
 }
 
 export function sortAgents(entries: readonly AgentEntry[]): AgentEntry[] {
@@ -82,12 +83,31 @@ export function sortAgents(entries: readonly AgentEntry[]): AgentEntry[] {
  * Subagents heading. `rest` holds top-level entries only; a subagent started by another listed one is drawn under it.
  */
 export function agentsList(entries: readonly AgentEntry[]): { needsYou: AgentEntry[]; rest: AgentEntry[] } {
-  const listed = new Set(entries.flatMap((entry) => (entry.type === "subagent" && entry.kind !== "needs-you" ? [entry.key] : [])));
-  const nested = (entry: AgentEntry) =>
-    entry.type === "subagent" && !!entry.agent.parentId && entry.agent.parentId !== entry.key && listed.has(entry.agent.parentId);
+  const parent = nestedParent(entries);
   return {
     needsYou: entries.filter((entry) => entry.kind === "needs-you"),
-    rest: sortAgents(entries.filter((entry) => entry.kind !== "needs-you" && !nested(entry))),
+    rest: sortAgents(entries.filter((entry) => entry.kind !== "needs-you" && !parent(entry))),
+  };
+}
+
+/** The subagents drawn under each listed subagent in the open pill, by the parent's key, sorted by state. */
+export function agentChildren(entries: readonly AgentEntry[]): Map<string, AgentEntry[]> {
+  const parent = nestedParent(entries);
+  const children = new Map<string, AgentEntry[]>();
+  for (const entry of entries) {
+    const key = entry.kind === "needs-you" ? undefined : parent(entry);
+    if (key) children.set(key, [...(children.get(key) ?? []), entry]);
+  }
+  for (const [key, list] of children) children.set(key, sortAgents(list));
+  return children;
+}
+
+function nestedParent(entries: readonly AgentEntry[]): (entry: AgentEntry) => string | undefined {
+  const listed = new Set(entries.flatMap((entry) => (entry.type === "subagent" && entry.kind !== "needs-you" ? [entry.key] : [])));
+  return (entry) => {
+    if (entry.type !== "subagent") return undefined;
+    const id = entry.agent.parentId;
+    return id && id !== entry.key && listed.has(id) ? id : undefined;
   };
 }
 
@@ -95,4 +115,22 @@ export function agentsList(entries: readonly AgentEntry[]): { needsYou: AgentEnt
 export function agentKindWord(entry: AgentEntry): string {
   if (entry.type === "subchat") return "Subchat";
   return subagentIdentity(entry.agent).role ?? "Subagent";
+}
+
+/**
+ * A row's subtitle, naming what it is first: "Subchat · Codex · GPT-5.5", "Explore · Claude · Haiku 4.5",
+ * "Advisor · Codex", "Subagent · Claude". `chat` is the Subchat's own session, for its provider and last model.
+ */
+export function agentByline(entry: AgentEntry, provider?: ModelProvider, chat?: { provider?: ModelProvider; summary?: { lastModel?: string } }): string {
+  const word = agentKindWord(entry);
+  if (entry.type === "subchat")
+    return [word, chat?.provider && providerName(chat.provider), subagentModel(chat?.summary?.lastModel).model].filter(Boolean).join(" · ");
+  const identity = subagentIdentity(entry.agent, provider);
+  const model = identity.model && (identity.host ? `${identity.model} on ${identity.host}` : identity.model);
+  return [word, identity.name !== word && identity.name, model].filter(Boolean).join(" · ");
+}
+
+/** The pill's spoken label: "Agents, 2 need you, 3 working". */
+export function agentsSpoken(summary: AgentsSummary): string {
+  return `Agents, ${summary.parts.map((part) => part.text).join(", ")}`;
 }
