@@ -4,6 +4,7 @@ version = "0.0.1"
 edition = "2024"
 publish = false
 description = "Milagre's desktop UI drawn with Rune, on the shared Rust daemon client"
+build = "build.rs"
 
 [workspace]
 
@@ -11,8 +12,13 @@ description = "Milagre's desktop UI drawn with Rune, on the shared Rust daemon c
 name = "milagre-rune"
 path = "src/main.rs"
 
+[features]
+default = []
+tooling = ["rune/tooling"]
+
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db" }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db", default-features = false }
 anyhow = "1"
 serde_json = "1"
 unicode-segmentation = "1.10"

@@ -1618,6 +1618,7 @@ dependencies = [
  "anyhow",
  "libc",
  "rune",
+ "rune-kit",
  "serde_json",
  "unicode-segmentation",
 ]
@@ -2814,6 +2815,17 @@ dependencies = [
  "wasm-bindgen",
  "wasm-bindgen-futures",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "rune-kit"
+version = "0.0.1"
+source = "git+https://github.com/anomalyco/rune?rev=c56b9816d8d158be506981168018cf5421a5a4db#c56b9816d8d158be506981168018cf5421a5a4db"
+dependencies = [
+ "icu_normalizer",
+ "rune",
+ "rune-motion",
+ "unicode-segmentation",
 ]
 
 [[package]]

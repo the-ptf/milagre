@@ -3,4 +3,6 @@
 //! fixture. Neither depends on a UI framework.
 
 pub mod data;
+pub mod icons;
 pub mod logic;
+pub mod theme;
