@@ -140,6 +140,9 @@ and tests to port.
 | WP-04 fixture half          | `src/data/` (data agent)                                                                 |
 | WP-18 shell, partly         | `src/workspace/`: design A, collapse, panel toggle, ⌘B, ⌘⇧T; menus and the full keymap left |
 | WP-16 selection             | `El::selection_group` on the transcript column; collapses into Rune                     |
+| WP-18 menus and keymap      | `src/platform/{menu,keys,commands}.rs`: Electron's menu bar plus every catalogue command, the keymap routed to commands |
+| WP-17 native host           | `src/platform/`: notify and badge, clipboard, panels, openers, links, window frame; daemon-backed calls left |
+| WP-56 updates and packaging | `src/platform/updates.rs` (no feed), `packaging/`, `scripts/bundle-macos.sh`, `scripts/live-macos.sh` |
 
 ### Collapsed into Rune or rune-kit
 

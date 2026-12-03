@@ -42,6 +42,19 @@ cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size
 | `appearance-large`  | Chat text 16, sidebar text +2, Chat width 904                  |
 | `panel-designs`     | The Designs tab                                                |
 
+## Bundle
+
+```sh
+scripts/bundle-macos.sh                     # /tmp/milagre-rune-bundle/Milagre Rune.app from HEAD
+scripts/bundle-macos.sh --install           # into ~/Applications, relaunching a running copy
+scripts/live-macos.sh                       # rebuild and reopen on every new commit
+```
+
+The bundle is `com.milagre.rune-poc` with a violet icon (`scripts/make-icon.sh`) and claims `milagre-rune://`, never
+`milagre://`, so it can't take Milagre's links. `MILAGRE_BACKGROUND=1` starts it with no Dock icon, window in front,
+notifications or panels. Its own files (the window frame) go in `~/Library/Application Support/Milagre Rune`, or
+`MILAGRE_RUNE_STATE_DIR`.
+
 ## Compared with the GPUI crate
 
 Rendered with the commands above and the GPUI crate's headless snapshot, both at 1440x900 @2x. The geometry matches:
