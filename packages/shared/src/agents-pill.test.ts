@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   agentChildren,
+  agentRowAction,
+  stopAgents,
   agentEntries,
   agentByline,
   agentKindWord,
@@ -118,4 +120,34 @@ test("a row names what it is", () => {
   assert.equal(agentByline(explore!, "claude"), "Explore · Claude");
   assert.equal(agentByline(plain!, "claude"), "Subagent · Claude");
   assert.equal(agentByline(advisor!, "codex"), "Advisor · Codex");
+});
+
+test("a row stops what is live, archives a finished subagent, and Stop all asks once before stopping the turn", async () => {
+  const entries = agentEntries(
+    [subchat("p#2", "working"), subchat("p#3", "done")],
+    [agent("a", "running"), agent("b", "running"), agent("v", "running", { source: "milagre-advisor", mode: "analysis" }), agent("d", "completed")],
+  );
+  assert.deepEqual(
+    entries.map((entry) => agentRowAction(entry)),
+    ["stop", null, "stop", "stop", "stop", "archive"],
+  );
+  const calls: string[] = [];
+  await stopAgents(entries, {
+    interrupt: async (key) => calls.push(`interrupt ${key}`),
+    stopAdvisor: async (id) => calls.push(`advisor ${id}`),
+    stopSubagent: async (id, session) => {
+      calls.push(`subagent ${id}${session ? " session" : ""}`);
+      return { requiresSessionStop: !session };
+    },
+    confirmSessionStop: async () => (calls.push("confirm"), true),
+  });
+  assert.deepEqual(calls, ["interrupt p#2", "subagent a", "subagent b", "advisor v", "confirm", "subagent a session"]);
+  const declined: string[] = [];
+  await stopAgents(entries.slice(2, 3), {
+    interrupt: async () => undefined,
+    stopAdvisor: async () => undefined,
+    stopSubagent: async (id, session) => (declined.push(`${id}${session ? " session" : ""}`), { requiresSessionStop: true }),
+    confirmSessionStop: async () => false,
+  });
+  assert.deepEqual(declined, ["a"]);
 });

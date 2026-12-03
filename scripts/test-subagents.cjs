@@ -675,6 +675,13 @@ async function browserChecks() {
     await evaluate('[...document.querySelectorAll("dialog button")].find(b => b.textContent === "Stop all work").click()');
     await waitFor("window.stopCalls.length === 3");
     assert.deepEqual(await evaluate("window.stopCalls[2]"), ["/fixture#1", "live", true]);
+    assert.equal(await evaluate('document.querySelector("[data-agents-stop-all]").textContent.trim()'), "Stop all 1");
+    await evaluate('document.querySelector("[data-agents-stop-all]").click()');
+    await waitFor('document.querySelector("dialog[open]")?.textContent.includes("cannot stop its subagents on their own")');
+    assert.deepEqual(await evaluate("window.stopCalls[3]"), ["/fixture#1", "live", false]);
+    await evaluate('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Stop all work").click()');
+    await waitFor("window.stopCalls.length === 5");
+    assert.deepEqual(await evaluate("window.stopCalls[4]"), ["/fixture#1", "live", true]);
     await evaluate(
       `window.answers = []; window.milagre = { ...window.milagre, respondToPermission: async (...args) => { window.answers.push(args); if (window.answers.length === 1) throw new Error("Computer disconnected"); return true; } }; window.setChildren([{ id: "advisor:exec", source: "milagre-advisor", mode: "execution", provider: "codex", title: "Run the tests", status: "waiting", startedAt: Date.now(), updatedAt: Date.now(), transcript: [], approvals: [{ requestId: "advisor:exec/1", kind: "command", title: "Run the auth suite", tool: "Bash", command: "npm test", allowForChat: true }] }]);`,
     );

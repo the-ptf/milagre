@@ -5,6 +5,7 @@ import {
   agentByline,
   agentChildren,
   agentEntries,
+  agentRowAction,
   agentsList,
   agentsPillFaces,
   agentsSpoken,
@@ -24,6 +25,8 @@ import {
   subchatSummary,
   type SubchatState,
 } from "@milagre/shared/subchat-states";
+import { AgentsFooter, useAgentActions } from "./agent-actions";
+import { AgentSwipeRow } from "./agent-swipe-row";
 import { useDisplayNow } from "./display-clock";
 import { lineHeight, radius, type } from "./design-tokens";
 import { pressStyle } from "./primitives/press-style";
@@ -316,6 +319,7 @@ export function AgentsPanel({
   const now = useClock(open);
   const [sent, setSent] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ requestId: string; message: string } | null>(null);
+  const actions = useAgentActions(panel.chatKey, chat);
   if (!entries.length) return null;
   const client = session.client;
   const sessions = session.snapshot?.project.state.sessions;
@@ -365,15 +369,29 @@ export function AgentsPanel({
     );
   };
   const children = agentChildren(entries);
+  const swipe = (entry: AgentEntry, title: string, body: ReactNode) => (
+    <AgentSwipeRow
+      key={entry.key}
+      action={agentRowAction(entry)}
+      title={title}
+      onAction={() => void (agentRowAction(entry) === "stop" ? actions.stop([entry]) : actions.archive(entry.key))}
+    >
+      {body}
+    </AgentSwipeRow>
+  );
   const row = (entry: AgentEntry, depth = 0): ReactNode =>
     entry.type === "subchat" ? (
-      subchatRow(entry.subchat)
+      swipe(entry, entry.subchat.title, subchatRow(entry.subchat))
     ) : (
       <View key={entry.key} style={{ gap: 4 }}>
-        <View style={{ flexDirection: "row", paddingLeft: 12 + depth * 24, paddingRight: 12 }}>
-          {/* A subagent that waits on an approval opens the subagent list, where its Allow and Deny sit. */}
-          <SubagentRow agent={entry.agent} provider={provider} now={now} onPress={() => openAgent(entry.kind === "needs-you" ? undefined : entry.key)} />
-        </View>
+        {swipe(
+          entry,
+          entry.agent.title,
+          <View style={{ flexDirection: "row", paddingLeft: 12 + depth * 24, paddingRight: 12 }}>
+            {/* A subagent that waits on an approval opens the subagent list, where its Allow and Deny sit. */}
+            <SubagentRow agent={entry.agent} provider={provider} now={now} onPress={() => openAgent(entry.kind === "needs-you" ? undefined : entry.key)} />
+          </View>,
+        )}
         {depth < 4 && children.get(entry.key)?.map((child) => row(child, depth + 1))}
       </View>
     );
@@ -402,6 +420,7 @@ export function AgentsPanel({
       <View style={{ gap: 4 }}>
         {needsYou.map((entry) => row(entry))}
         {rest.map((entry) => row(entry))}
+        <AgentsFooter entries={entries} actions={actions} />
       </View>
     </PillPanel>
   );
