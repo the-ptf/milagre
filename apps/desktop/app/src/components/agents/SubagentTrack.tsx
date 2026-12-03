@@ -643,7 +643,7 @@ export function SubagentTrack({
                   ),
                 )}
               </ScrollArea>
-              {!rows.length && !(subchats.length && !archived) && (
+              {!rows.length && !(subchats.length && !archived) && !start.mode && (
                 <EmptyState size="compact" title={archived ? "No archived subagents" : "No agents to show"} />
               )}
               {stops.notices}

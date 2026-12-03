@@ -144,6 +144,7 @@ function AgentStartForm({
     >
       <textarea
         autoFocus
+        data-autofocus
         rows={3}
         aria-label={copy.placeholder}
         placeholder={copy.placeholder}

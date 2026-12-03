@@ -14,7 +14,7 @@ const VIEWPORT_SHARE = 0.7;
  * faces of one surface hung from the pill's bottom-right corner, so the panel opens up and to the left over the
  * transcript without moving the row. The slot grows in when `shown` turns on and shrinks out when it turns off.
  *
- * Opening focuses the panel's first button; Escape, a press outside and the window losing focus close it, and a close
+ * Opening focuses the panel's `[data-autofocus]` element, else its first button; Escape, a press outside and the window losing focus close it, and a close
  * from the keyboard hands focus back to the pill.
  */
 export function PillMorph({
@@ -119,7 +119,9 @@ function Morph({
   }, [opened, preferredWidth, preferredHeight]);
   useEffect(() => {
     if (!opened) return;
-    const frame = requestAnimationFrame(() => (panel.current?.querySelector<HTMLButtonElement>("button") ?? panel.current)?.focus());
+    const frame = requestAnimationFrame(() =>
+      (panel.current?.querySelector<HTMLElement>("[data-autofocus]") ?? panel.current?.querySelector("button") ?? panel.current)?.focus(),
+    );
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
       event.preventDefault();
