@@ -534,6 +534,7 @@
       "types": "./src/subchat-escalation.d.mts",
       "default": "./src/subchat-escalation.mjs"
     },
+    "./agents-pill": "./src/agents-pill.ts",
     "./subchat-states": "./src/subchat-states.ts",
     "./chats-home": {
       "types": "./src/chats-home.d.mts",
