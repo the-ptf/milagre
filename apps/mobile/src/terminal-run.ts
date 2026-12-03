@@ -1,5 +1,6 @@
 import { createContext, useEffect, useRef } from "react";
 import { router } from "expo-router";
+import { touchPane } from "./beside-session";
 import { terminalPlaces } from "./terminal";
 
 export const TerminalRunContext = createContext<((command: string) => void) | null>(null);
@@ -63,6 +64,7 @@ export function terminalRunner(target: {
   docked: boolean;
   dock: (chatId: string) => void;
   hostId: string;
+  secondary: boolean;
 }) {
   const { chatId, chat, hostId } = target;
   if (!chat || chat.archived || target.offline) return undefined;
@@ -74,6 +76,7 @@ export function terminalRunner(target: {
     const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
     sheetRun = { id, run: { hostId, chatId, command } };
     const places = terminalPlaces(chat);
+    touchPane(target.secondary ? "beside" : "routed");
     router.push({ pathname: "/terminal-sheet", params: { hostId, chatId, run: id, ...(places?.length ? { places: JSON.stringify(places) } : {}) } });
   };
 }
