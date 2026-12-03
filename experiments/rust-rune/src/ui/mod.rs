@@ -13,7 +13,10 @@ use crate::theme::{Look, Theme};
 pub mod button;
 pub mod chip;
 pub mod choice;
+pub mod field;
 pub mod motion;
+pub mod scroll;
+pub mod slider;
 
 #[cfg(test)]
 mod tests;
