@@ -12,6 +12,68 @@ function fixture(t) {
 }
 const config = { label: "Editor", grants: { designs: { chatId: "/project#1", designIds: ["one"], capabilities: ["read", "write"] } } };
 
+test("execution handoff scope and mode come from the MCP registry and host, never tool arguments", async (t) => {
+  const { createLocalMcpRegistry } = require("./local-mcp-registry.cjs");
+  const { managementToolGroups } = require("./local-mcp-tools.cjs");
+  const { orchestratorMcpMethods } = require("./orchestrator/mcp.cjs");
+  const { host, projectPath, caller, modes } = steeringHost(t);
+  const sends = [];
+  Object.assign(host, orchestratorMcpMethods({ send: async (...args) => sends.push(args), callerMode: host.callerMode }));
+  const scope = { projectPaths: [projectPath], capabilities: ["create"] };
+  const registry = createLocalMcpRegistry({ connection: () => ({ revision: 1, grants: { projects: scope } }) });
+  for (const group of managementToolGroups({ host })) registry.registerToolGroup(group);
+  const tool = registry.toolsFor(`agent:${caller}`).find((entry) => entry.name === "orchestrator_send");
+  const args = { prompt: "Remove duplicates", execution: true };
+  await assert.rejects(tool.run({ ...args, executionGrant: { projectPaths: "*", permissionMode: "full" } }), /Unrecognized key/);
+  await assert.rejects(tool.run({ ...args, permissionMode: "full" }), /Unrecognized key/);
+  for (const mode of ["ask", "auto", "full"]) {
+    modes[caller] = mode;
+    await tool.run(args);
+    assert.deepEqual(sends.at(-1)[2], { projectPaths: [projectPath], permissionMode: mode });
+  }
+  await registry
+    .toolsFor("outside")
+    .find((entry) => entry.name === "orchestrator_send")
+    .run(args);
+  assert.equal(sends.at(-1)[2].permissionMode, "ask");
+  scope.projectPaths.push("/later-grant");
+  assert.deepEqual(sends[0][2].projectPaths, [projectPath]);
+});
+
+test("an execution handoff fails closed without a grant or after the connection is revoked", async () => {
+  const { orchestratorMcpMethods } = require("./orchestrator/mcp.cjs");
+  let sent = false;
+  let active = true;
+  const mcp = orchestratorMcpMethods({
+    send: async () => {
+      sent = true;
+    },
+    callerMode: async () => {
+      active = false;
+      return "full";
+    },
+  });
+  const args = { prompt: "Remove duplicates", execution: true };
+  await assert.rejects(
+    mcp.orchestratorSend(args, () => {}),
+    /caller's MCP grant/,
+  );
+  await assert.rejects(
+    mcp.orchestratorSend(
+      args,
+      () => {
+        if (!active) throw new Error("Connection revoked");
+      },
+      {
+        caller: "/project#1",
+        currentScope: () => ({ projectPaths: "*", capabilities: ["create"] }),
+      },
+    ),
+    /Connection revoked/,
+  );
+  assert.equal(sent, false);
+});
+
 test("revoking an MCP connection fences an account assignment waiting in the host queue", async (t) => {
   const { createLocalMcpRegistry } = require("./local-mcp-registry.cjs");
   const { managementToolGroups } = require("./local-mcp-tools.cjs");

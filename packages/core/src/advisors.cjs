@@ -58,6 +58,50 @@ function answerApproval(sessions, chatId, requestId, decision) {
   return entry.session?.respondToPermission(inner, decision) ?? false;
 }
 
+function finishedRecord(r, type, captured, timestamp) {
+  const status = type === "turn-completed" ? "completed" : type === "turn-failed" ? "failed" : "cancelled";
+  const output =
+    (typeof captured === "string" ? captured : captured.output) || (status === "completed" ? "The advisor returned no text." : "The advisor was stopped.");
+  const completionId = `${r.id}:${r.turnNumber}`;
+  const result = {
+    id: completionId,
+    advisorId: r.id,
+    title: r.title,
+    provider: r.provider,
+    mode: r.mode ?? "analysis",
+    outcome: status,
+    output,
+    ...(captured.images?.length ? { images: captured.images } : {}),
+    delivery: "pending",
+  };
+  return {
+    ...r,
+    status,
+    output,
+    completionId,
+    delivery: "pending",
+    updatedAt: timestamp,
+    endedAt: timestamp,
+    retryable: status !== "completed",
+    transcript: [...r.transcript.filter((item) => item.id !== `stream:${r.turnNumber}`), { id: completionId, kind: "message", text: output }].slice(-100),
+    completions: [...(r.completions ?? []), result],
+  };
+}
+function activeRecord(r, event, streamText, timestamp) {
+  const stream = `stream:${r.turnNumber}`;
+  const transcript =
+    streamText === null ? r.transcript : [...r.transcript.filter((item) => item.id !== stream), { id: stream, kind: "message", text: streamText }].slice(-100);
+  return {
+    ...r,
+    transcript:
+      r.mode === "execution" && event.type === "step-started" && event.step
+        ? [...transcript, { id: event.step.id, kind: "tool", text: event.step.title, tool: event.step.kind }].slice(-100)
+        : transcript,
+    status: "running",
+    updatedAt: timestamp,
+    latestActivity: event.type === "step-started" ? (event.step?.title ?? event.title) : r.latestActivity,
+  };
+}
 function createAdvisors({
   store,
   contextFor,
@@ -67,6 +111,7 @@ function createAdvisors({
   completed = async () => {},
   captureOutput = async (_record, output) => output,
   now = Date.now,
+  streamDelay = 250,
 }) {
   const sessions = new Map();
   const queues = new Map();
@@ -150,13 +195,15 @@ function createAdvisors({
     const active = (await store.read(chatId)).filter((r) => ACTIVE.has(r.status) || r.queuedPrompts.length);
     if (mode === "execution" && active.some((r) => r.mode === "execution"))
       throw new Error("An execution advisor is already active in this Chat. Stop it or wait for it to finish.");
-    if (active.length >= 2) throw new Error("Two advisors are already active in this Chat. Stop one or wait for it to finish.");
   }
   function prepare(record, stamp, existing) {
     const entry = existing ?? { alive: true, session: null, events: Promise.resolve() };
     entry.busy = true;
     entry.approvals = new Map();
     entry.output = "";
+    entry.saved = "";
+    clearTimeout(entry.streamTimer);
+    entry.streamTimer = null;
     entry.images = new Set();
     entry.chatId = record.chatId;
     entry.mode = record.mode ?? "analysis";
@@ -171,6 +218,22 @@ function createAdvisors({
     const current = () => entry.alive && entry.generation === generation && admitted(record.chatId, record.id, stamp);
     const emit = (event) => {
       if (!current()) return;
+      if (event.type === "text-delta") {
+        entry.output = (entry.output + event.text).slice(0, 40_000);
+        if (!entry.streamTimer) {
+          entry.streamTimer = setTimeout(() => {
+            entry.streamTimer = null;
+            queue({ type: "stream-flush" });
+          }, streamDelay);
+          entry.streamTimer.unref?.();
+        }
+        return;
+      }
+      clearTimeout(entry.streamTimer);
+      entry.streamTimer = null;
+      queue(event);
+    };
+    const queue = (event) => {
       entry.events = entry.events
         .then(async () => {
           if (!current()) return;
@@ -189,7 +252,6 @@ function createAdvisors({
             await save(record.chatId, record.id, (r) => ({ ...r, nativeId: event.nativeId }));
             return;
           }
-          if (event.type === "text-delta") entry.output = (entry.output + event.text).slice(0, 40_000);
           if (record.mode === "execution" && event.step?.kind === "image" && event.step.file && entry.images.size < 16) entry.images.add(event.step.file);
           if (record.mode === "execution" && event.type === "step-completed" && event.file && entry.images.size < 16) entry.images.add(event.file);
           const terminal = ["turn-completed", "turn-failed", "turn-cancelled"].includes(event.type);
@@ -204,57 +266,12 @@ function createAdvisors({
             if (record.mode === "execution") await closeEntry(entry);
           }
           if (!current()) return;
+          if (event.type === "stream-flush" && entry.output === entry.saved) return;
           let next = await save(record.chatId, record.id, (r) => {
-            const timestamp = now();
-            if (terminal) {
-              const status = event.type === "turn-completed" ? "completed" : event.type === "turn-failed" ? "failed" : "cancelled";
-              const output =
-                (typeof captured === "string" ? captured : captured.output) ||
-                (status === "completed" ? "The advisor returned no text." : "The advisor was stopped.");
-              const completionId = `${r.id}:${r.turnNumber}`;
-              const result = {
-                id: completionId,
-                advisorId: r.id,
-                title: r.title,
-                provider: r.provider,
-                mode: r.mode ?? "analysis",
-                outcome: status,
-                output,
-                ...(captured.images?.length ? { images: captured.images } : {}),
-                delivery: "pending",
-              };
-              return {
-                ...r,
-                status,
-                output,
-                completionId,
-                delivery: "pending",
-                updatedAt: timestamp,
-                endedAt: timestamp,
-                retryable: status !== "completed",
-                transcript: [...r.transcript.filter((item) => item.id !== `stream:${r.turnNumber}`), { id: completionId, kind: "message", text: output }].slice(
-                  -100,
-                ),
-                completions: [...(r.completions ?? []), result],
-              };
-            }
-            const transcript =
-              event.type === "text-delta"
-                ? [
-                    ...r.transcript.filter((item) => item.id !== `stream:${r.turnNumber}`),
-                    { id: `stream:${r.turnNumber}`, kind: "message", text: entry.output },
-                  ].slice(-100)
-                : r.transcript;
-            return {
-              ...r,
-              transcript:
-                record.mode === "execution" && event.type === "step-started" && event.step
-                  ? [...transcript, { id: event.step.id, kind: "tool", text: event.step.title, tool: event.step.kind }].slice(-100)
-                  : transcript,
-              status: "running",
-              updatedAt: timestamp,
-              latestActivity: event.type === "step-started" ? (event.step?.title ?? event.title) : r.latestActivity,
-            };
+            if (terminal) return finishedRecord(r, event.type, captured, now());
+            const streamed = entry.output && entry.output !== entry.saved;
+            if (streamed) entry.saved = entry.output;
+            return activeRecord(r, event, streamed ? entry.output : null, now());
           });
           if (!current()) return;
           // eslint-disable-next-line promise/no-callback-in-promise -- this is a host port, not a Node callback

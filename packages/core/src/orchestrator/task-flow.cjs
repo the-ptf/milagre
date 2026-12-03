@@ -2,6 +2,7 @@ const { speakableDraft, speechSentences, spokenAnswer, unsaid } = require("@mila
 const { leadStatus } = require("@milagre/shared/orchestrator-thread");
 const { prepareRoute, routeTask } = require("./router.cjs");
 const { cancelledLines, conversationLines, earlierLines, notesFor } = require("./recall.cjs");
+const { keepLeadingSkill, placeableRoute, withoutRoutingMentions } = require("./mentions.cjs");
 
 const ROUTED_TASKS = 20;
 const WARM_MS = 20_000;
@@ -39,10 +40,13 @@ function dropRouted({ store, ports }, taskId, messageId, targetId) {
 }
 
 /** The conversation side of a task: the reply and brief for each message, the question before starting, the wait-before-start window, and the events it leaves in the conversation. */
-/** A Routine's Run always starts a task: a reply, a lookup, a run or a follow-up the router chose becomes one, in the Project it named. */
-function routineTask(routed, task) {
-  if (!task.routine || routed.intent === "task") return routed;
-  return { ...routed, intent: "task", title: routed.title || task.title, reply: null, brief: null, question: null };
+/** A Routine Run or explicit execution request always becomes a task, even when the router chose an answer or follow-up. */
+function requiredTask(routed, task) {
+  if (!task.routine && !task.execution) return routed;
+  if (routed.intent === "task" && (!task.execution || routed.brief)) return routed;
+  const title = routed.intent === "task" || !task.execution ? routed.title || task.title : task.title;
+  const brief = task.execution ? { title, summary: task.prompt.slice(0, 600), assumptions: [], prompt: task.prompt } : null;
+  return { ...routed, intent: "task", title, reply: null, brief, question: routed.intent === "task" ? routed.question : null };
 }
 
 /** On a call, the reply's finished sentences as the router writes them, so the voice can start before it is done. */
@@ -240,7 +244,8 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
             question: null,
             reply: routed.projectPath || projects.length === 1 ? `Analyzing with ${task.analysis.provider} (${task.analysis.model}).` : null,
           }
-        : routineTask(routed, task);
+        : placeableRoute(requiredTask(routed, task), task.request ?? task.prompt, ports.remote?.thisMac?.() ?? null);
+      if (route.replyOnly) store.updateTask(taskId, () => ({ outcome: "reply" }));
       if (await answered(route, { taskId, messageId, task, said, drafting, history, reply, config, projects, decided })) return null;
       settle(messageId);
       const brief = route.brief;
@@ -248,7 +253,7 @@ function createTaskFlow({ store, ports, settings, now, starting, projectList, st
         title: route.title,
         role: route.role,
         reason: { ...task.reason, project: route.reason },
-        ...(brief ? { prompt: brief.prompt } : {}),
+        ...(brief ? { prompt: keepLeadingSkill(task.request, withoutRoutingMentions(brief.prompt)) } : {}),
       };
       if (!route.projectPath && projects.length !== 1 && config.whenUnsure === "ask") {
         store.updateTask(taskId, () => ({ ...base, state: "needs-project" }));

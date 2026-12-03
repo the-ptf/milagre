@@ -86,6 +86,24 @@ export function useAllChatBrowsers(): ReadonlyMap<string, ChatBrowser> {
 
 export const chatBrowser = (chatKey: string): ChatBrowser => chats.get(chatKey) ?? EMPTY;
 
+const NO_TARGETS: ReadonlySet<string> = new Set();
+let dismissed = new Map<string, ReadonlySet<string>>();
+
+/** The agent's or attached browser's pages the user closed in this Chat's panel; they stay off its tab bar. */
+export const dismissedTargets = (chatKey: string): ReadonlySet<string> => dismissed.get(chatKey) ?? NO_TARGETS;
+
+export function useDismissedTargets(chatKey: string): ReadonlySet<string> {
+  return useSyncExternalStore(subscribe, () => dismissedTargets(chatKey));
+}
+
+export function dismissTargets(chatKey: string, targetIds: readonly string[]) {
+  const before = dismissedTargets(chatKey);
+  const added = targetIds.filter((id) => !before.has(id));
+  if (!added.length) return;
+  dismissed = new Map(dismissed).set(chatKey, new Set([...before, ...added]));
+  for (const listener of listeners) listener();
+}
+
 export function setBrowserOpen(chatKey: string, open: boolean) {
   update(chatKey, (chat) => {
     if (chat.open === open) return chat;
@@ -153,10 +171,29 @@ export function selectBrowserTab(chatKey: string, tabId: string) {
   update(chatKey, (chat) => (chat.active === tabId || !chat.tabs.some((tab) => tab.id === tabId) ? chat : { ...chat, active: tabId }));
 }
 
+const REOPENABLE_TABS = 10;
+const closedTabs = new Map<string, string[]>();
+
+/** Opens the page the Chat's panel closed last again, as Chrome's ⌘⇧T does; false when none is left. */
+export function reopenClosedBrowserTab(chatKey: string): boolean {
+  const url = closedTabs.get(chatKey)?.pop();
+  if (!url) return false;
+  openBrowserTab(chatKey, url);
+  return true;
+}
+
+/** Reopens in the Chat whose panel mounted last, the one a reply's link opens in. */
+export function reopenClosedBrowserTabInPanel(): boolean {
+  const chatKey = hosts.at(-1);
+  return chatKey ? reopenClosedBrowserTab(chatKey) : false;
+}
+
 export function closeBrowserTab(chatKey: string, tabId: string) {
   update(chatKey, (chat) => {
     const index = chat.tabs.findIndex((tab) => tab.id === tabId);
     if (index < 0) return chat;
+    const closing = chat.tabs[index]!;
+    if (closing.url !== "about:blank") closedTabs.set(chatKey, [...(closedTabs.get(chatKey) ?? []), closing.url].slice(-REOPENABLE_TABS));
     const tabs = chat.tabs.filter((tab) => tab.id !== tabId);
     if (!tabs.length) return { open: false, tabs: [], active: null };
     const active = chat.active === tabId ? (tabs[index] ?? tabs[index - 1])!.id : chat.active;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useDisplayNow } from "./display-clock";
 import { formatElapsed } from "@milagre/shared/display-clock";
+import { isSubagentSummary } from "@milagre/shared/subagent-transcript";
 import { Pressable, Text, View } from "react-native";
 import { withAlpha } from "@milagre/shared/themes";
 import {
@@ -16,12 +17,14 @@ import {
   Tick02Icon,
   WrenchIcon,
 } from "@hugeicons/core-free-icons";
-import { subagentActivityLabel, subagentRoleLabel } from "@milagre/shared/agent-activity";
+import { subagentActivityLabel } from "@milagre/shared/agent-activity";
+import { subagentByline, subagentIdentity, subagentState } from "@milagre/shared/subagent-identity";
+import { SubagentFace } from "./subagent-face";
 import type { AgentTask, ModelProvider, Subagent, ToolCategory } from "@milagre/shared/model";
 import { qaPersona, qaPersonaMood, type QaPersona } from "@milagre/shared/qa-personas";
 import { PersonaAvatar } from "./persona-avatar";
 import { lastSaid, planCounts, plainTitle, subagentOutcome, subagentSteps, toolChips, toolSummary, type SubagentStep } from "@milagre/shared/subagent-glance";
-import { Icon, ProviderLogo, SpinnerRing, type IconData } from "./icons";
+import { Icon, SpinnerRing, type IconData } from "./icons";
 import { hitSlopFor, lineHeight, radius, type } from "./design-tokens";
 import { fonts, useTheme } from "./theme";
 import { pressStyle, SectionLabel, useStyles } from "./ui";
@@ -45,7 +48,8 @@ export function elapsed(agent: Subagent, now: number) {
 
 function useWholeSubagent(agent: Subagent, read: () => Promise<Subagent>): Subagent {
   const [whole, setWhole] = useState<Subagent | null>(null);
-  const partial = typeof agent.transcriptLength === "number" && agent.transcriptLength > agent.transcript.length;
+  const summary = isSubagentSummary(agent);
+  const partial = summary || (typeof agent.transcriptLength === "number" && agent.transcriptLength > agent.transcript.length);
   const length = agent.transcriptLength ?? agent.transcript.length;
   const reading = useRef({ last: 0, read });
   useEffect(() => {
@@ -68,6 +72,7 @@ function useWholeSubagent(agent: Subagent, read: () => Promise<Subagent>): Subag
     };
   }, [partial, length, agent.id]);
   if (!partial || !whole || whole.id !== agent.id) return agent;
+  if (summary) return { ...whole, archived: agent.archived };
   return { ...agent, transcript: whole.transcript.length >= agent.transcript.length ? whole.transcript : agent.transcript, transcriptLength: undefined };
 }
 
@@ -126,12 +131,6 @@ function PersonaCard({ persona }: { persona: QaPersona }) {
   );
 }
 
-function StatusIcon({ agent, provider }: { agent: Subagent; provider: ModelProvider }) {
-  if (subagentRunning(agent)) return <SpinnerRing size={16} />;
-  if (agent.status === "failed") return <Icon icon={AlertCircleIcon} tone="red" size={16} />;
-  return <ProviderLogo provider={agent.provider ?? provider} size={16} />;
-}
-
 /** The subagents a row's agent started: how many, whether they're folded away and what's going on inside. */
 export type SubagentBranch = { count: number; folded: boolean; hidden?: "running" | "failed"; onToggle: () => void };
 
@@ -180,19 +179,21 @@ export function SubagentRow({
   const running = subagentRunning(agent);
   const counts = planCounts(agent.tasks);
   const said = agent.progress?.said ?? lastSaid(subagentSteps(agent.transcript));
-  const line = running ? (said ?? subagentActivityLabel(agent)) : (subagentOutcome(agent.transcript) ?? said ?? subagentActivityLabel(agent));
-  const meta = [
-    counts ? `${counts.done} of ${counts.total}` : agent.progress?.steps ? `Step ${agent.progress.steps}` : "",
-    toolSummary(agent.progress?.tools),
-    subagentRoleLabel(agent),
-  ]
+  const needs = subagentState(agent) === "needs";
+  const line = needs
+    ? "Waiting for your approval"
+    : running
+      ? (said ?? subagentActivityLabel(agent))
+      : (subagentOutcome(agent.transcript) ?? said ?? subagentActivityLabel(agent));
+  const meta = [counts ? `${counts.done} of ${counts.total}` : agent.progress?.steps ? `Step ${agent.progress.steps}` : "", toolSummary(agent.progress?.tools)]
     .filter(Boolean)
     .join(" · ");
   const persona = qaPersona(agent);
+  const byline = persona ? undefined : subagentByline(subagentIdentity(agent, provider));
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${persona ? `${persona.name} QA persona, ${agent.title}` : agent.title}. ${subagentActivityLabel(agent)}. ${line}`}
+      accessibilityLabel={`${persona ? `${persona.name} QA persona, ${agent.title}` : `${agent.title}, ${byline}`}. ${subagentActivityLabel(agent)}. ${line}`}
       accessibilityHint="Opens what this subagent is doing"
       accessibilityState={branch ? { expanded: !branch.folded } : undefined}
       accessibilityActions={branch ? [{ name: "toggle", label: branch.folded ? "Show the subagents it started" : "Hide the subagents it started" }] : undefined}
@@ -203,8 +204,8 @@ export function SubagentRow({
       {persona ? (
         <PersonaAvatar persona={persona} size={36} mood={qaPersonaMood(agent)} />
       ) : (
-        <View style={{ width: 18, height: 22, alignItems: "center", justifyContent: "center" }}>
-          <StatusIcon agent={agent} provider={provider} />
+        <View style={{ paddingTop: 2 }}>
+          <SubagentFace agent={agent} provider={provider} />
         </View>
       )}
       <View style={{ flex: 1, gap: 2 }}>
@@ -231,8 +232,13 @@ export function SubagentRow({
           )}
           <Text style={{ color: colors.ink3, ...FOOTNOTE, fontVariant: ["tabular-nums"] }}>{elapsed(agent, now)}</Text>
         </View>
+        {!!byline && (
+          <Text numberOfLines={1} style={{ color: colors.ink3, ...FOOTNOTE }}>
+            {byline}
+          </Text>
+        )}
         {!!line && (
-          <Text numberOfLines={2} style={{ color: running ? colors.ink2 : colors.ink3, ...BODY }}>
+          <Text numberOfLines={2} style={{ color: needs ? colors.orangeInk : running ? colors.ink2 : colors.ink3, ...BODY }}>
             {line}
           </Text>
         )}

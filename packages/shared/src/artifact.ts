@@ -525,13 +525,12 @@ export type ArtifactPageMessage =
   | { t: "ready" }
   | { t: "download"; href: string; name: string }
   | { t: "size"; sw: number; cw: number }
-  | { t: "press"; x: number; y: number; a: string; near: string; q?: string; sx: number; sy: number }
+  /** `sb`, a highlight's first line bottom on screen, comes with `q`; a comment on a highlight opens under its line. */
+  | { t: "press"; x: number; y: number; a: string; near: string; q?: string; sx: number; sy: number; sb?: number }
   /** Text the user selected on the page (desktop), with its top centre on screen; an empty `q` when the selection went. */
   | { t: "select"; q: string; x: number; y: number; a: string; near: string; sx: number; sy: number; sb: number }
-  /** Where every shown pin and highlight sits on screen, for comments laid out beside the page. */
-  | { t: "anchors"; list: { k: string; sy: number }[] }
-  | { t: "pin"; k: string; sx: number; sy: number }
-  | { t: "anchor"; k: string; sx: number; sy: number; shown: boolean }
+  | { t: "pin"; k: string; sx: number; sy: number; sb?: number }
+  | { t: "anchor"; k: string; sx: number; sy: number; sb?: number; shown: boolean }
   | { t: "zoom"; dy: number; cx: number; cy: number }
   | { t: "fit" }
   | { t: "key"; key: string };
@@ -552,15 +551,6 @@ export function artifactDownload(
  * A message from an Artifact page's helper, by its shape, or null. The page runs the agent's code too, so anything
  * else it posts (or a message that only looks like the helper's) gets no further than this.
  */
-function anchorList(list: unknown[]): { k: string; sy: number }[] {
-  return list.slice(0, 500).flatMap((item) => {
-    const entry = item as { k?: unknown; sy?: unknown } | null;
-    return entry && typeof entry.k === "string" && entry.k.length <= 64 && typeof entry.sy === "number" && Number.isFinite(entry.sy)
-      ? [{ k: entry.k, sy: entry.sy }]
-      : [];
-  });
-}
-
 export function readPageMessage(data: unknown): ArtifactPageMessage | null {
   if (!data || typeof data !== "object") return null;
   const value = data as Record<string, unknown>;
@@ -589,8 +579,9 @@ export function readPageMessage(data: unknown): ArtifactPageMessage | null {
         sx = number("sx"),
         sy = number("sy");
       if (x === null || y === null || sx === null || sy === null) return null;
-      const q = text("q", 400);
-      return { t: "press", x, y, a: text("a") ?? "", near: nearText(text("near")), ...(q ? { q } : {}), sx, sy };
+      const q = text("q", 400),
+        sb = number("sb");
+      return { t: "press", x, y, a: text("a") ?? "", near: nearText(text("near")), ...(q ? { q } : {}), sx, sy, ...(q && sb !== null ? { sb } : {}) };
     }
     case "select": {
       const q = text("q", 400);
@@ -598,15 +589,15 @@ export function readPageMessage(data: unknown): ArtifactPageMessage | null {
       const at = readPageMessage({ ...value, t: "press" });
       return at?.t === "press" ? { t: "select", q, x: at.x, y: at.y, a: at.a, near: at.near, sx: at.sx, sy: at.sy, sb: number("sb") ?? at.sy } : null;
     }
-    case "anchors":
-      return Array.isArray(value.list) ? { t: "anchors", list: anchorList(value.list) } : null;
     case "pin":
     case "anchor": {
       const k = text("k", 64),
         sx = number("sx"),
-        sy = number("sy");
+        sy = number("sy"),
+        sb = number("sb");
       if (!k || sx === null || sy === null) return null;
-      return value.t === "pin" ? { t: "pin", k, sx, sy } : { t: "anchor", k, sx, sy, shown: value.shown !== false };
+      const line = sb === null ? {} : { sb };
+      return value.t === "pin" ? { t: "pin", k, sx, sy, ...line } : { t: "anchor", k, sx, sy, ...line, shown: value.shown !== false };
     }
     case "zoom": {
       const dy = number("dy"),

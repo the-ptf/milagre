@@ -5,8 +5,11 @@ import { PopoverFrame } from "../popover-frame";
 import { Archive02Icon, ArrowLeft01Icon, Cancel01Icon, RefreshIcon, SquareIcon, UserMultipleIcon } from "@hugeicons/core-free-icons";
 import { advisorAction, subagentActivityLabel } from "@milagre/shared/agent-activity";
 import { subagentFinished } from "@milagre/shared/project-edits";
-import type { Subagent } from "@milagre/shared/model";
-import { subagentCounts, subagentTree, type SubagentTreeRow } from "@milagre/shared/subagent-tree";
+import type { ModelProvider, PermissionDecision, Subagent } from "@milagre/shared/model";
+import { subagentTree, type SubagentTreeRow } from "@milagre/shared/subagent-tree";
+import { subagentIdentity, subagentTally } from "@milagre/shared/subagent-identity";
+import { SubagentFace } from "../subagent-face";
+import { Approval } from "../questions";
 import { useSession } from "../session";
 import { qaFleetFirst, qaPersona } from "@milagre/shared/qa-personas";
 import { WholeSubagentDetail, SubagentRow, elapsed, subagentRunning, useClock } from "../subagent-glance";
@@ -14,7 +17,7 @@ import { PersonaAvatar } from "../persona-avatar";
 import { Icon } from "../icons";
 import { CircleButton, EmptyState, ErrorNotice, IconButton, ListRow, PageScroll, SheetHeader, useStyles } from "../ui";
 import { useTheme } from "../theme";
-import { lineHeight, type } from "../design-tokens";
+import { lineHeight, radius, space, type } from "../design-tokens";
 
 const INDENT = 28;
 const ICON_CENTER_X = 9;
@@ -43,25 +46,60 @@ function BranchLines({ row }: { row: SubagentTreeRow }) {
   );
 }
 
+/** What the subagents wait on you for, each with its own Deny and Allow, above the list. */
+function ApprovalStrip({
+  agents,
+  provider,
+  disabled,
+  onAnswer,
+}: {
+  agents: Subagent[];
+  provider: ModelProvider;
+  disabled: boolean;
+  onAnswer: (requestId: string, decision: PermissionDecision) => void;
+}) {
+  const { colors } = useTheme();
+  const asks = agents.flatMap((agent) => (agent.approvals?.[0] ? [{ agent, request: agent.approvals[0] }] : []));
+  if (!asks.length) return null;
+  return (
+    <View style={{ gap: 8, paddingBottom: 8 }}>
+      {asks.map(({ agent, request }) => (
+        <View
+          key={request.requestId}
+          style={{ gap: space.lg, padding: 12, borderRadius: radius.card, borderCurve: "continuous", backgroundColor: colors.orangeTint }}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center", gap: space.lg }}>
+            <SubagentFace agent={agent} provider={provider} size={24} mark={false} />
+            <Text style={{ flex: 1, color: colors.orangeInk, fontSize: type.footnote, lineHeight: lineHeight.footnote, fontWeight: "600" }}>
+              {agent.title} · {subagentIdentity(agent, provider).name}
+            </Text>
+          </View>
+          <Approval approval={request} busy={disabled} respond={(decision) => onAnswer(request.requestId, decision)} variant="inline" collapseDetails />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 export default function AgentsSheet() {
   const { colors } = useTheme();
   const styles = useStyles();
-  const { id } = usePageParams<{ id: string }>();
+  const { id, agent: opened } = usePageParams<{ id: string; agent?: string }>();
   const close = usePageClose();
   const session = useSession();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(opened ?? null);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
   const pending = useRef(false);
   const project = session.snapshot?.project;
   const chat = project?.state.sessions[Number(id)];
   const agents = chat?.subagents || [];
   const visible = agents.filter((agent) => !agent.archived);
-  const child = visible.find((agent) => agent.id === selected);
+  const child = agents.find((agent) => agent.id === selected);
   const disabled = busy || !session.client || !chat;
   const provider = chat?.provider ?? "claude";
-  const { running, failed, done } = subagentCounts(visible);
+  const tally = subagentTally(visible);
   const now = useClock(visible.some(subagentRunning));
   const { fleet, others } = qaFleetFirst(visible);
   const tree = subagentTree(others, folded);
@@ -84,6 +122,23 @@ export default function AgentsSheet() {
     try {
       session.expectActivity();
       await session.client.call(`advisor:${action}`, [`${project.path}#${chat.id}`, agentId]);
+      await session.refresh();
+    } catch (error) {
+      setError((error as Error).message);
+    } finally {
+      pending.current = false;
+      setBusy(false);
+    }
+  }
+  async function answer(requestId: string, decision: PermissionDecision) {
+    if (pending.current || !session.client || !project || !chat) return;
+    pending.current = true;
+    setBusy(true);
+    setError("");
+    try {
+      session.expectActivity();
+      const accepted = await session.client.call("agent:respond-permission", [{ chatId: `${project.path}#${chat.id}`, requestId, decision }]);
+      if (!accepted) throw new Error("This approval is no longer pending. Refresh the Chat.");
       await session.refresh();
     } catch (error) {
       setError((error as Error).message);
@@ -119,7 +174,14 @@ export default function AgentsSheet() {
           subtitle={
             (child
               ? [subagentActivityLabel(child), elapsed(child, now), child.model].filter(Boolean).join(" · ")
-              : [running && `${running} running`, failed && `${failed} failed`, done && `${done} done`].filter(Boolean).join(" · ")) || undefined
+              : [
+                  tally.needs && `${tally.needs} needs you`,
+                  tally.running && `${tally.running} running`,
+                  tally.failed && `${tally.failed} failed`,
+                  tally.done && `${tally.done} done`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")) || undefined
           }
           leading={
             child ? (
@@ -147,19 +209,22 @@ export default function AgentsSheet() {
         {child ? (
           <View style={{ paddingHorizontal: 16, paddingTop: 12 }}>
             <WholeSubagentDetail agent={child} read={() => session.client!.call("chat:subagent", [project!.path, chat!.id, child.id]) as Promise<Subagent>} />
-            <ListRow
-              title="Archive subagent"
-              leading={<Icon icon={Archive02Icon} tone="ink2" size={20} />}
-              chevron={false}
-              disabled={disabled || action === "stop"}
-              onPress={() => {
-                setSelected(null);
-                void archive(child.id);
-              }}
-            />
+            {!child.archived && (
+              <ListRow
+                title="Archive subagent"
+                leading={<Icon icon={Archive02Icon} tone="ink2" size={20} />}
+                chevron={false}
+                disabled={disabled || action === "stop"}
+                onPress={() => {
+                  setSelected(null);
+                  void archive(child.id);
+                }}
+              />
+            )}
           </View>
         ) : (
           <View style={{ paddingHorizontal: 16, paddingTop: 4 }}>
+            <ApprovalStrip agents={visible} provider={provider} disabled={disabled} onAnswer={(requestId, decision) => void answer(requestId, decision)} />
             {!visible.length && <EmptyState icon={UserMultipleIcon} title="No subagents to show" />}
             {fleet.length > 0 && (
               <View accessibilityRole="header" style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingTop: 8, paddingBottom: 2 }}>

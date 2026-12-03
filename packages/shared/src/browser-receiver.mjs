@@ -1,3 +1,4 @@
+import { createViewerBridge } from "./viewer-bridge.mjs";
 export { BROWSER_RECEIVER_SCRIPT } from "./browser-script.mjs";
 
 /** Letterboxes the page's CSS viewport inside the stage. */
@@ -160,81 +161,9 @@ export function browserKey(event) {
   return null;
 }
 
-/** The wrapper is capability-scoped: a receiver cannot address another viewer or call arbitrary RPC. `transform` may rewrite results (mobile swaps frame bytes for a local file). */
-export function createBrowserBridge(call, respond, transform = (_method, result) => result) {
-  const viewers = new Set();
-  const openings = new Map();
-  let disposed = false;
-  const close = (viewerId) =>
-    Promise.resolve()
-      .then(() => call("close", { viewerId }))
-      .catch(() => {});
-  return {
-    async receive(message) {
-      if (disposed || !message || message.channel !== "milagre-browser" || !Number.isSafeInteger(message.id)) return;
-      const { id, method, args } = message;
-      if (message.event === "cancel") {
-        const opening = openings.get(id);
-        if (opening) {
-          opening.cancelled = true;
-          if (opening.viewerId) {
-            viewers.delete(opening.viewerId);
-            await close(opening.viewerId);
-            openings.delete(id);
-          }
-        }
-        return;
-      }
-      const reply = (value) => {
-        if (!disposed) respond({ channel: "milagre-browser", id, ...value });
-      };
-      try {
-        if (!["open", "frame", "status", "control", "input", "close"].includes(method)) throw new Error("Unknown browser command.");
-        if (!args || typeof args !== "object") throw new Error("Invalid browser request.");
-        if (method === "open") {
-          if ([...openings.values()].some((value) => !value.cancelled) || viewers.size) throw new Error("Close the current viewer before opening another.");
-          const opening = { cancelled: false, viewerId: null };
-          openings.set(id, opening);
-          let result;
-          try {
-            result = await call(method, args);
-          } catch (error) {
-            openings.delete(id);
-            throw error;
-          }
-          if (disposed || opening.cancelled) {
-            if (result?.viewerId) await close(result.viewerId);
-            openings.delete(id);
-            return;
-          }
-          opening.viewerId = result.viewerId;
-          viewers.add(result.viewerId);
-          reply({ result });
-        } else {
-          if (!viewers.has(args.viewerId)) throw new Error("This browser viewer is closed.");
-          let result;
-          try {
-            result = await transform(method, await call(method, args));
-          } finally {
-            if (method === "close") {
-              viewers.delete(args.viewerId);
-              for (const [requestId, item] of openings) if (item.viewerId === args.viewerId) openings.delete(requestId);
-            }
-          }
-          reply({ result });
-        }
-      } catch (error) {
-        reply({ error: error instanceof Error ? error.message : "Browser request failed." });
-      }
-    },
-    dispose() {
-      disposed = true;
-      for (const viewerId of viewers) void close(viewerId);
-      viewers.clear();
-      openings.clear();
-    },
-  };
-}
+const BROWSER_BRIDGE = { channel: "milagre-browser", noun: "browser", methods: ["open", "frame", "status", "control", "input", "close"] };
+
+export const createBrowserBridge = (call, respond, transform) => createViewerBridge(BROWSER_BRIDGE, call, respond, transform);
 
 // This function is serialized with its dependencies as arguments. It must not close over module state.
 function receiver(config, geometryFor, pointFor, inputQueue, touchGesture, keyFor) {

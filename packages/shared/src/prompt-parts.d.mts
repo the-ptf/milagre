@@ -4,6 +4,7 @@ export type PromptPart =
   | { kind: "file"; text: string; path: string }
   | { kind: "chat"; text: string; id: number; start: number }
   | { kind: "computer"; text: string; name: string }
+  | { kind: "project"; text: string; name: string }
   | { kind: "image"; text: string; index: number };
 export type PromptImageBlock<T> = { type: "text"; text: string } | { type: "image"; index: number; image: T };
 export function promptParts(
@@ -14,6 +15,7 @@ export function promptParts(
     images?: number | ((index: number) => boolean);
     chats?: (id: number) => boolean;
     computers?: (name: string) => boolean;
+    projects?: (name: string) => boolean;
   },
 ): PromptPart[];
 export function promptImageBlocks<T>(prompt: string, images?: readonly T[]): PromptImageBlock<T>[];
@@ -47,3 +49,6 @@ export function mentionsParadise(prompt: string): boolean;
 export function chatMentionTokens(prompt: string): { id: number; start: number; end: number }[];
 export function formatComputerMention(name: string): string;
 export function computerMentionTokens(prompt: string): { name: string; start: number; end: number }[];
+export function formatProjectMention(path: string): string;
+export function projectMentionLabel(name: string): string;
+export function projectMentionTokens(prompt: string): { name: string; start: number; end: number }[];

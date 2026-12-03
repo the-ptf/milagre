@@ -20,6 +20,7 @@ const {
   mapClaudeMessage,
   missingCliMessage,
 } = require("./events.cjs");
+const { watchStart } = require("./start-watch.cjs");
 const { claudeLoggedOut } = require("./status.cjs");
 const { claudeRewindPoint, REWIND_REJECTED } = require("./claude-rewind.cjs");
 const { PendingPermissions, WorkspaceAccess, claudeAccessRequest, claudeRequest, claudeResult, isUngatedMilagreTool } = require("./permissions.cjs");
@@ -247,8 +248,10 @@ class ClaudeSession {
     const turnId = randomUUID();
     Object.assign(this.state, { turnId, hasText: false, suggestionTurnId: null, localCommandError: null });
     this.permissions.setMode(permissionMode);
-    try {
-      if (!this.query) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind, compactWindow);
+    const fresh = !this.query;
+    const expired = fresh ? this.watchFirstMessage(turnId) : null;
+    const setup = (async () => {
+      if (fresh) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind, compactWindow);
       if (!this.closed) {
         if (model !== this.model) {
           await this.query.setModel(model);
@@ -272,7 +275,11 @@ class ClaudeSession {
         }
         await this.applyReplyStyle(replies);
       }
+    })();
+    try {
+      await (expired ? Promise.race([setup, expired]) : setup);
     } catch (error) {
+      if (error.startTimedOut) return { turnId: null, steered: false };
       this.finishTurn({ type: "turn-failed", message: error.message, ...(error.rewindFailed ? { rewindFailed: true } : {}) });
       return { turnId: null, steered: false };
     }
@@ -294,6 +301,26 @@ class ClaudeSession {
     this.inbox.push(message);
     this.emit({ type: "turn-started", turnId });
     return { turnId, steered: false, promptId: message.uuid };
+  }
+
+  // A new Claude Code process reads the prompt once it has started and loaded the conversation; its first message says so.
+  // One budget covers starting it, the control requests before the prompt and that first message. The returned promise
+  // rejects only when the budget runs out.
+  watchFirstMessage(turnId) {
+    const heard = Promise.withResolvers();
+    this.firstMessage = heard;
+    const never = () => new Promise(() => {});
+    return watchStart(heard.promise, { emit: (event) => this.emit(event), name: "Claude Code", resuming: Boolean(this.resumeId), ...this.startLimits }).then(
+      never,
+      (error) => {
+        if (!error.startTimedOut) return never();
+        if (this.turnActive && this.state.turnId === turnId) {
+          this.finishTurn(failedWith(error.message));
+          void this.close();
+        }
+        throw error;
+      },
+    );
   }
 
   // Claude Code's mode for Milagre's. A wake's turn runs in the strictest one that still reads: `permissions` keeps the
@@ -586,6 +613,8 @@ class ClaudeSession {
   async readMessages(query) {
     try {
       for await (const message of query) {
+        this.firstMessage?.resolve();
+        this.firstMessage = null;
         if (message.type === "prompt_suggestion") {
           if (this.promptSuggestions && !this.closed && !this.turnActive && !this.cancelRequested && !this.implicitTurn)
             for (const event of mapClaudeMessage(message, this.state)) this.emit(event);
@@ -659,6 +688,8 @@ class ClaudeSession {
 
   finishTurn(event) {
     if (!this.turnActive) return;
+    this.firstMessage?.reject(new Error("The turn ended."));
+    this.firstMessage = null;
     this.state.suggestionTurnId = event?.type === "turn-completed" && !this.steeredTurn ? this.state.turnId : null;
     this.turnActive = false;
     this.escalation = null;

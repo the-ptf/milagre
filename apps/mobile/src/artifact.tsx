@@ -1,7 +1,7 @@
 import { commentActivity } from "./comment-activity";
 import { HtmlReply } from "./html-reply";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
-import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
@@ -9,7 +9,6 @@ import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CommentAdd01Icon
 import {
   artifactShell,
   artifactTab,
-  designFeedbackMessage,
   designFeedbackText,
   newCommentId,
   onArtifactTab,
@@ -40,7 +39,8 @@ import { useDesignLibrary } from "./design-library";
 import { artifactPageActions } from "./artifact-page-actions";
 import { readArtifactEvent, rememberPage, rememberedTab } from "./artifact-pages";
 import { pageWithFiles, usePageFiles } from "./artifact-files";
-import { CommentSheet } from "./comment-sheet";
+import { designFeedback } from "./design-comment-images";
+import { PageCommentOverlay, type PageComposer, type PageNote } from "./page-comment-overlay";
 import { useCommentThreads } from "./comment-threads";
 import { CommentNumber } from "./feedback-comment-number";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
@@ -388,8 +388,9 @@ function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: Artifac
   );
 }
 
-type Note = DesignComment & { key: string };
-type Composer = { key: string; kind: "new" | "edit" | "read" };
+type Note = PageNote;
+const isWritten = (note: Note) => !!note.text.trim() || !!note.photos?.length;
+type Composer = PageComposer;
 
 const unsent = new Map<string, Note[]>();
 
@@ -645,17 +646,16 @@ export function ArtifactSheet({
   const closeComposer = () => {
     if (!composer) return;
     const { key } = composer;
-    setNotes((current) => current.filter((note) => note.key !== key || note.text.trim()));
+    setNotes((current) => current.filter((note) => note.key !== key || isWritten(note)));
     setComposer(null);
   };
   const sendNote = (key: string, text: string) => {
     const note = notes.find((item) => item.key === key);
-    if (!note || !text.trim()) return;
-    const { key: _key, ...rest } = note;
-    const comment: DesignComment = { ...rest, text: text.trim(), id: newCommentId() };
-    threads.post([comment], { kind: "artifacts", text: designFeedbackMessage({ comments: [comment] }) });
+    if (!note || (!text.trim() && !note.photos?.length)) return;
+    const { comments, message } = designFeedback([{ ...note, text }], null, "artifacts");
+    threads.post(comments, message);
     setNotes((current) => current.filter((item) => item.key !== key));
-    setComposer({ key: `sent:${comment.id}`, kind: "read" });
+    setComposer(comments[0]?.id ? { key: `sent:${comments[0].id}`, kind: "read" } : null);
   };
   const pages = artifactPageMenu({
     hostId,
@@ -671,8 +671,6 @@ export function ArtifactSheet({
     },
   });
 
-  const openNote = composer && composer.kind !== "read" ? notes.find((note) => note.key === composer.key) : undefined;
-  const openSent = composer?.kind === "read" ? sent.find((comment) => `sent:${comment.id}` === composer.key) : undefined;
   return (
     <View style={{ flex: 1, paddingTop: insets.top, backgroundColor: colors.surface }}>
       <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, height: 52, gap: 8 }}>
@@ -736,27 +734,16 @@ export function ArtifactSheet({
         ) : (
           <Text style={[styles.muted, { padding: space.xl }]}>Loading page…</Text>
         )}
-        {composer && (
-          <>
-            <Pressable accessibilityRole="button" accessibilityLabel="Close the comment" style={StyleSheet.absoluteFill} onPress={() => closeComposer()} />
-            {(openNote || openSent) && (
-              <CommentSheet
-                key={composer.key}
-                comment={openSent}
-                draft={openNote}
-                onDraft={(text) => setNotes((current) => current.map((note) => (note.key === composer.key ? { ...note, text } : note)))}
-                onSend={(text) => (openSent ? threads.reply(openSent, text, "artifacts") : sendNote(composer.key, text))}
-                onResolve={(resolved) => openSent && threads.resolve(openSent, resolved)}
-                onEdit={(text) => openSent && threads.edit(openSent, text)}
-                onDelete={() => {
-                  if (openSent) threads.remove(openSent);
-                  setComposer(null);
-                }}
-                onClose={() => closeComposer()}
-              />
-            )}
-          </>
-        )}
+        <PageCommentOverlay
+          commenting={commenting}
+          composer={composer}
+          notes={notes}
+          threads={threads}
+          onNotes={setNotes}
+          onComposer={setComposer}
+          onSendNote={sendNote}
+          onClose={closeComposer}
+        />
       </View>
     </View>
   );

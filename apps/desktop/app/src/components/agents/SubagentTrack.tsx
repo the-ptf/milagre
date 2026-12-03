@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { Dialog } from "../primitives/Dialog";
@@ -24,13 +24,16 @@ import {
 import { advisorAction, subagentRoleLabel, subagentActivityLabel } from "@milagre/shared/agent-activity";
 import { lastSaid, planCounts, plainTitle, subagentOutcome, subagentSteps, toolChips, toolSummary, type SubagentStep } from "@milagre/shared/subagent-glance";
 import { qaFleetFirst, qaPersona, qaPersonaMood, type QaPersona } from "@milagre/shared/qa-personas";
-import { subagentCounts, subagentTree, type SubagentTreeRow } from "@milagre/shared/subagent-tree";
+import { subagentTree, type SubagentTreeRow } from "@milagre/shared/subagent-tree";
+import { subagentByline, subagentIdentity, subagentPillLabel, subagentState, subagentTally, type SubagentTally } from "@milagre/shared/subagent-identity";
+import { SubagentFace, SubagentFaces } from "./SubagentFace";
+import { useOpenSubagent } from "./SubagentStepRow";
+import { SubagentApprovals } from "./SubagentApprovals";
 import { PersonaAvatar } from "./PersonaAvatar";
 import type { AgentTask, ModelProvider, Subagent, ToolCategory } from "../../model";
 import { subagentActive, subagentFinished } from "../../lib/subagents";
 import { useSubagentDetails } from "../../lib/subagent-transcripts";
 import { Markdown } from "../markdown/Markdown";
-import { ProviderLogo } from "../ProviderLogo";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { ScrollArea } from "../primitives/ScrollArea";
 import Tooltip from "../primitives/Tooltip";
@@ -169,10 +172,22 @@ function PersonaCard({ persona }: { persona: QaPersona }) {
   );
 }
 
-function StatusIcon({ agent, provider }: { agent: Subagent; provider: ModelProvider }) {
-  if (subagentActive(agent)) return <SpinnerRing size={12} />;
-  if (agent.status === "failed") return <Icon icon={AlertCircleIcon} size={14} className="text-red" />;
-  return <ProviderLogo provider={agent.provider ?? provider} size={14} />;
+function TallyText({ tally }: { tally: SubagentTally }) {
+  const parts = [
+    tally.needs > 0 && (
+      <span key="needs" className="text-orange-ink">
+        {tally.needs} needs you
+      </span>
+    ),
+    tally.running > 0 && <span key="running">{tally.running} running</span>,
+    tally.failed > 0 && (
+      <span key="failed" className="text-red-ink">
+        {tally.failed} failed
+      </span>
+    ),
+    tally.done > 0 && <span key="done">{tally.done} done</span>,
+  ].filter(Boolean);
+  return <span className="tabular-nums">{parts.flatMap((part, index) => (index ? [" · ", part] : [part]))}</span>;
 }
 
 function StepNumber({ value, current }: { value: number; current?: boolean }) {
@@ -436,22 +451,23 @@ function SubagentRow({ agent, provider }: { agent: Subagent; provider: ModelProv
   const running = subagentActive(agent);
   const counts = planCounts(agent.tasks);
   const said = agent.progress?.said ?? lastSaid(subagentSteps(agent.transcript));
-  const line = running ? (said ?? subagentActivityLabel(agent)) : (subagentOutcome(agent.transcript) ?? said ?? subagentActivityLabel(agent));
-  const meta = [
-    counts ? `${counts.done} of ${counts.total}` : agent.progress?.steps ? `Step ${agent.progress.steps}` : "",
-    toolSummary(agent.progress?.tools),
-    subagentRoleLabel(agent),
-  ]
+  const needs = subagentState(agent) === "needs";
+  const line = needs
+    ? "Waiting for your approval"
+    : running
+      ? (said ?? subagentActivityLabel(agent))
+      : (subagentOutcome(agent.transcript) ?? said ?? subagentActivityLabel(agent));
+  const meta = [counts ? `${counts.done} of ${counts.total}` : agent.progress?.steps ? `Step ${agent.progress.steps}` : "", toolSummary(agent.progress?.tools)]
     .filter(Boolean)
     .join(" · ");
   const persona = qaPersona(agent);
   return (
-    <span className="flex min-w-0 flex-1 items-start gap-2">
+    <span className="flex min-w-0 flex-1 items-start gap-3">
       {persona ? (
         <PersonaAvatar persona={persona} size={28} mood={qaPersonaMood(agent)} />
       ) : (
-        <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-ink-3">
-          <StatusIcon agent={agent} provider={provider} />
+        <span className="mt-0.5 flex">
+          <SubagentFace agent={agent} provider={provider} />
         </span>
       )}
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -467,8 +483,13 @@ function SubagentRow({ agent, provider }: { agent: Subagent; provider: ModelProv
             </>
           )}
         </span>
+        {!persona && (
+          <span data-subagent-byline className="truncate text-12 text-ink-3">
+            {subagentByline(subagentIdentity(agent, provider))}
+          </span>
+        )}
         {line && (
-          <span className={`line-clamp-2 break-words ${running ? "text-ink-2" : "text-ink-3"}`} title={line}>
+          <span className={`line-clamp-2 break-words ${needs ? "text-orange-ink" : running ? "text-ink-2" : "text-ink-3"}`} title={line}>
             {line}
           </span>
         )}
@@ -549,11 +570,22 @@ export function SubagentTrack({
   const [selected, setSelected] = useState<string | null>(null);
   const [archived, setArchived] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  useOpenSubagent(
+    chatKey,
+    useCallback(
+      (id: string) => {
+        setArchived(!!agents.find((agent) => agent.id === id)?.archived);
+        setSelected(id);
+        setOpened(true);
+      },
+      [agents],
+    ),
+  );
   const visible = agents.filter((agent) => !agent.archived);
   const archivedCount = agents.length - visible.length;
   const rows = agents.filter((agent) => Boolean(agent.archived) === archived);
   const child = rows.find((agent) => agent.id === selected);
-  const { running, failed, done } = subagentCounts(visible);
+  const tally = subagentTally(visible);
   const now = useDisplayNow(1000, opened && rows.some(subagentActive));
   const { fleet, others } = qaFleetFirst(rows);
   const tree = subagentTree(others, folded);
@@ -625,11 +657,11 @@ export function SubagentTrack({
       width={child ? 440 : 420}
       height={child ? 600 : 460}
       pill={{
-        leading: running ? <SpinnerRing size={12} /> : undefined,
-        label: "Subagents",
-        count: visible.length,
+        leading: <SubagentFaces agents={visible} provider={provider} />,
+        label: subagentPillLabel(tally),
+        tone: tally.needs ? "orange" : "ink",
         className: "gap-2",
-        "aria-label": `Subagents, ${visible.length}${running ? `, ${running} running` : ""}`,
+        "aria-label": `Subagents, ${visible.length}: ${subagentPillLabel(tally)}`,
       }}
     >
       {(close) => (
@@ -677,22 +709,12 @@ export function SubagentTrack({
               <div className="flex shrink-0 items-center gap-2 px-2 pt-1 pb-1">
                 <SectionLabel as="h3" className="flex flex-1 items-center justify-between">
                   <span>{archived ? "Archived" : "Subagents"}</span>
-                  {!archived && (
-                    <span className="tabular-nums">
-                      {running > 0 && `${running} running`}
-                      {failed > 0 && (
-                        <>
-                          {running > 0 && " · "}
-                          <span className="text-red-ink">{failed} failed</span>
-                        </>
-                      )}
-                      {done > 0 && `${running || failed ? " · " : ""}${done} done`}
-                    </span>
-                  )}
+                  {!archived && <TallyText tally={tally} />}
                 </SectionLabel>
                 <IconButton label="Collapse subagents" icon={ArrowShrink02Icon} size={24} onClick={close} className="-my-1" />
               </div>
               <ScrollArea as="ul" className="flex flex-col gap-0.5">
+                {!archived && <SubagentApprovals chatKey={chatKey} agents={visible} provider={provider} />}
                 {fleet.length > 0 && (
                   <li data-qa-fleet className="flex items-center gap-2 px-2 pt-1 pb-0.5 text-12">
                     <span className="flex pl-1.5">

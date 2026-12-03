@@ -11,8 +11,8 @@ const {
   referencedDetails,
   sweepDetailContent,
 } = require("./project-content.cjs");
-const { MESSAGES_MARKER, isMarker, readRows, writeMessages } = require("./chat-db.cjs");
-const { unloadedChats, savedRows, setSavedRows, resetStore, forgetStore, unloadedDetailRefs, forgetRest, retag } = require("./message-store.cjs");
+const { MESSAGES_MARKER, isMarker, readRows, storedTop, storedCounts, retainedRefs, writeMessages } = require("./chat-db.cjs");
+const { unloadedChats, skippedChats, savedRows, setSavedRows, resetStore, forgetStore, unloadedDetailRefs, forgetRest, retag } = require("./message-store.cjs");
 const { withChatSummaries } = require("./chat-summaries.cjs");
 const { currentProvider } = require("@milagre/shared/providers");
 const stateFile = (projectPath) => path.join(projectPath, ".milagre", "coordination.json");
@@ -22,6 +22,9 @@ const MAX_PROJECTS = 50;
 const settled = new Map();
 const SWEEP_MIN_AGE_MS = 60_000;
 const swept = new Set();
+const seenChats = new Map();
+const chatIds = (sessions) => new Set(Object.keys(sessions ?? {}).map(Number));
+const isMissingState = (error, projectPath) => error?.code === "ENOENT" && error.path === stateFile(projectPath);
 
 // Chats saved under a provider's earlier id (Ollama's became Pi's) load under the current one.
 function withCurrentSessionProviders(state) {
@@ -56,15 +59,24 @@ async function saveProjectState(projectPath, state, { sweepMinAgeMs = SWEEP_MIN_
   const unloaded = unloadedChats(state);
   const keep = new Set([...unloaded].filter((chat) => Object.hasOwn(persisted.sessions ?? {}, String(chat))));
   const drop = new Set([...unloaded].filter((chat) => !keep.has(chat)));
+  const live = chatIds(persisted.sessions);
+  const seen = seenChats.get(projectPath) ?? new Set();
+  const skipped = skippedChats(projectPath);
   let rows;
   const written = { written: 0, removed: 0, renumbered: false };
   if (Array.isArray(persisted.messages)) {
     if (!savedRows(projectPath))
       await fs.copyFile(stateFile(projectPath), `${stateFile(projectPath)}.before-chats-db`, fs.constants.COPYFILE_EXCL).catch(() => {});
+    const leaving = [...seen].filter((chat) => !live.has(chat) && !skipped.has(chat));
+    const retiring = leaving.length ? await retiringChats(projectPath, leaving) : new Map();
+    const removable = (chat) => chat === null || chat === undefined || live.has(Number(chat)) || retiring.has(Number(chat));
     rows = await writeMessages(projectPath, persisted.messages, savedRows(projectPath), {
       durable,
       keep,
       drop,
+      removable,
+      live,
+      retiring,
       stats: written,
       commit: (saved, { renumbered }) => {
         setSavedRows(projectPath, saved);
@@ -92,18 +104,27 @@ async function saveProjectState(projectPath, state, { sweepMinAgeMs = SWEEP_MIN_
     await fs.rm(temporary, { force: true });
     throw error;
   }
+  seenChats.set(projectPath, live);
   if (!settled.has(projectPath) && settled.size >= MAX_PROJECTS) {
     const oldest = settled.keys().next().value;
     settled.delete(oldest);
     swept.delete(oldest);
+    seenChats.delete(oldest);
     forgetStore(oldest);
   }
   settled.set(projectPath, tracker.next);
   if (tracker.wrote || details.wrote || !swept.has(projectPath)) {
     swept.add(projectPath);
-    await sweepSubagentContent(projectPath, referencedSidecars(persisted), { minAgeMs: sweepMinAgeMs });
+    const retained = (rows && (await retainedRefs(projectPath, live))) || { details: new Set(), chats: [], orphans: false };
+    if (!retained.orphans) {
+      const sidecars = referencedSidecars(persisted);
+      for (const name of referencedSidecars({ sessions: Object.fromEntries(retained.chats.map(({ session }, index) => [index, session ?? {}])) }))
+        sidecars.add(name);
+      await sweepSubagentContent(projectPath, sidecars, { minAgeMs: sweepMinAgeMs });
+    }
     const kept = referencedDetails(persisted);
     for (const name of unloadedDetailRefs(projectPath, state)) kept.add(name);
+    for (const name of retained.details) kept.add(name);
     await sweepDetailContent(projectPath, kept, { minAgeMs: sweepMinAgeMs });
   }
   return {
@@ -113,10 +134,49 @@ async function saveProjectState(projectPath, state, { sweepMinAgeMs = SWEEP_MIN_
     stateBytes: Buffer.byteLength(contents),
   };
 }
+/** Each leaving Chat's session and Worktree as the last saved coordination.json has them, kept beside its dropped rows. */
+async function retiringChats(projectPath, chats) {
+  let saved;
+  try {
+    saved = JSON.parse(await fs.readFile(stateFile(projectPath), "utf8"));
+  } catch {
+    return new Map();
+  }
+  const retiring = new Map();
+  for (const chat of chats) {
+    const session = saved.sessions?.[chat];
+    if (session) retiring.set(chat, { session, worktree: saved.worktrees?.[session.worktree_id] ?? null });
+  }
+  return retiring;
+}
+
+async function pastStoredIds(projectPath, state) {
+  const top = await storedTop(projectPath);
+  return top && !(Number(state.next_id) > top) ? { ...state, next_id: top + 1 } : state;
+}
+
+/**
+ * For a Project whose coordination.json is missing: `empty`, starting at a `next_id` past every id `chats.db` still holds,
+ * or null when it holds nothing. Those rows stay, unread, for a restored coordination.json.
+ */
+async function missingState(projectPath, empty, { warn = console.warn } = {}) {
+  resetStore(projectPath);
+  seenChats.set(projectPath, new Set());
+  const state = await pastStoredIds(projectPath, empty);
+  if (state === empty) return null;
+  const stored = await storedCounts(projectPath);
+  if (stored?.count)
+    warn(
+      `${stateFile(projectPath)} is missing, but chats.db still holds ${stored.count} messages from ${stored.chats} Chats. Milagre keeps them; restore coordination.json from a backup to see them again.`,
+    );
+  return state;
+}
+
 /** `skipChats(sessions)`: the Chats whose messages stay on disk; the caller marks them unloaded. */
 async function readProjectState(projectPath, { unloadSubagents = false, skipChats } = {}) {
-  const raw = withoutSuggestions(JSON.parse(await fs.readFile(stateFile(projectPath), "utf8")));
+  const raw = await pastStoredIds(projectPath, withoutSuggestions(JSON.parse(await fs.readFile(stateFile(projectPath), "utf8"))));
   resetStore(projectPath);
+  seenChats.set(projectPath, chatIds(raw.sessions));
   if (isMarker(raw.messages)) {
     const rows = await readRows(projectPath, { except: skipChats?.(raw.sessions ?? {}) });
     if (!rows) throw new Error(`This Project's messages are kept in ${path.join(projectPath, ".milagre", "chats.db")}, which is missing.`);
@@ -148,4 +208,14 @@ async function syncDirectory(directory) {
     await handle?.close().catch(() => {});
   }
 }
-module.exports = { saveProjectState, readProjectState, unloadSavedSubagents, compactProjectDetails, compactProjectState, stateFile, syncDirectory };
+module.exports = {
+  saveProjectState,
+  readProjectState,
+  unloadSavedSubagents,
+  compactProjectDetails,
+  compactProjectState,
+  stateFile,
+  isMissingState,
+  missingState,
+  syncDirectory,
+};

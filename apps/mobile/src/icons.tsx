@@ -1,18 +1,8 @@
-import { use, useCallback, useEffect, useId, useMemo, useState, useSyncExternalStore, type Context } from "react";
+import { use, useCallback, useEffect, useMemo, useState, useSyncExternalStore, type Context } from "react";
 import { Animated, AppState, Easing, View } from "react-native";
 import Svg, { Circle, Defs, FeGaussianBlur, Filter, G, LinearGradient, Mask, Path, Stop } from "react-native-svg";
-import {
-  ANTIGRAVITY_LOGO,
-  CLAUDE_LOGO,
-  CODEX_LOGO,
-  GITHUB_LOGO,
-  GROK_LOGO,
-  KIRO_LOGO,
-  LINEAR_LOGO,
-  OPENCODE_LOGO,
-  PI_LOGO,
-  providerLogoPath,
-} from "@milagre/shared/provider-logos";
+import { GITHUB_LOGO, LINEAR_LOGO } from "@milagre/shared/provider-logos";
+import { ProviderLogoMarks, type LogoSvg } from "@milagre/shared/provider-logo-marks";
 import { HugeiconsIcon, type IconSvgElement } from "@hugeicons/react-native";
 import type { ModelProvider } from "@milagre/shared/model";
 import { useTheme, type Palette } from "./theme";
@@ -42,6 +32,8 @@ export function Icon({
   );
 }
 
+const SVG: LogoSvg = { Path, Defs, LinearGradient, Stop, Mask, Filter, FeGaussianBlur, G };
+
 export function ProviderLogo({
   provider,
   size = 16,
@@ -53,63 +45,12 @@ export function ProviderLogo({
   dim?: boolean;
   inverted?: boolean;
 }) {
-  const id = `logo${useId().replace(/[^\w-]/g, "")}`;
   const { settings, colors } = useTheme();
   const simplified = settings.providerIcons === "simplified";
   const monochrome = inverted ? colors.onInk : colors.ink;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" opacity={dim ? 0.6 : 1} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      {simplified ? (
-        <Path d={providerLogoPath(provider)} fill={monochrome} fillRule="evenodd" clipRule="evenodd" />
-      ) : (
-        <>
-          {provider === "claude" && <Path d={CLAUDE_LOGO.d} fill={CLAUDE_LOGO.fill} />}
-          {provider === "kiro" && <Path d={KIRO_LOGO.d} fill={KIRO_LOGO.fill} fillRule="evenodd" clipRule="evenodd" />}
-          {provider === "grok" && <Path d={GROK_LOGO.d} fill={monochrome} fillRule="evenodd" clipRule="evenodd" />}
-          {provider === "opencode" && <Path d={OPENCODE_LOGO.d} fill={monochrome} fillRule="evenodd" clipRule="evenodd" />}
-          {provider === "pi" && <Path d={PI_LOGO.d} fill={monochrome} />}
-          {provider === "codex" && (
-            <>
-              <Defs>
-                <LinearGradient id={`${id}-codex`} gradientUnits="userSpaceOnUse" x1="12" x2="12" y1="0" y2="24">
-                  {CODEX_LOGO.stops.map((stop) => (
-                    <Stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
-                  ))}
-                </LinearGradient>
-              </Defs>
-              <Path d={CODEX_LOGO.d} fill={`url(#${id}-codex)`} fillRule="evenodd" clipRule="evenodd" />
-            </>
-          )}
-          {provider === "antigravity" && (
-            <>
-              <Defs>
-                <Mask id={`${id}-arch`} maskUnits="userSpaceOnUse" x="0" y="1" width="24" height="23">
-                  {/* oxlint-disable-next-line milagre-design/no-raw-color -- SVG mask: white is "show", the same in every theme */}
-                  <Path d={ANTIGRAVITY_LOGO.d} fill="#fff" />
-                </Mask>
-                {ANTIGRAVITY_LOGO.blobs.map((blob) => (
-                  <Filter
-                    key={blob.id}
-                    id={`${id}-${blob.id}`}
-                    filterUnits="userSpaceOnUse"
-                    x={blob.region[0]}
-                    y={blob.region[1]}
-                    width={blob.region[2]}
-                    height={blob.region[3]}
-                  >
-                    <FeGaussianBlur stdDeviation={blob.blur} />
-                  </Filter>
-                ))}
-              </Defs>
-              <G mask={`url(#${id}-arch)`}>
-                {ANTIGRAVITY_LOGO.blobs.map((blob) => (
-                  <Path key={blob.id} d={blob.d} fill={blob.fill} filter={`url(#${id}-${blob.id})`} />
-                ))}
-              </G>
-            </>
-          )}
-        </>
-      )}
+      <ProviderLogoMarks provider={provider} simplified={simplified} color={monochrome} svg={SVG} />
     </Svg>
   );
 }
@@ -227,20 +168,16 @@ export function SpinnerRing({ size = 16, stroke = 2, tone = "ink3", color }: { s
   );
 }
 
-export function LinearLogo({ size = 12, tone = "ink2" }: { size?: number; tone?: Tone }) {
+type MarkProps = { size?: number; tone?: Tone };
+
+function MarkLogo({ d, size = 12, tone = "ink2" }: MarkProps & { d: string }) {
   const { colors } = useTheme();
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Path d={LINEAR_LOGO.d} fill={colors[tone]} />
+      <Path d={d} fill={colors[tone]} />
     </Svg>
   );
 }
 
-export function GithubLogo({ size = 12, tone = "ink2" }: { size?: number; tone?: Tone }) {
-  const { colors } = useTheme();
-  return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-      <Path d={GITHUB_LOGO.d} fill={colors[tone]} />
-    </Svg>
-  );
-}
+export const LinearLogo = (props: MarkProps) => <MarkLogo d={LINEAR_LOGO.d} {...props} />;
+export const GithubLogo = (props: MarkProps) => <MarkLogo d={GITHUB_LOGO.d} {...props} />;

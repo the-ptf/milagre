@@ -1,13 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { agentCounts } from "./indicators.ts";
 import type { AgentRun } from "@milagre/shared/agent-runs";
 import type { AgentSession, Subagent } from "@milagre/shared/model";
-test("agent counts exclude archived agents and preserve waiting and failure", () => {
-  const agents = ["running", "initializing", "waiting", "failed", "completed"].map((status) => ({ status })) as Subagent[];
-  agents.push({ status: "failed", archived: true } as Subagent);
-  assert.deepEqual(agentCounts(agents), { running: 2, waiting: 1, failed: 1, total: 5 });
-});
 test("chat marks follow the desktop sidebar precedence", async () => {
   const { chatMark } = await import("./indicators.ts");
   const run = { questions: [{}], approvals: [{}] } as AgentRun;

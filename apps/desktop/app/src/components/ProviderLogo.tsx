@@ -1,18 +1,19 @@
-import { useId } from "react";
-import {
-  ANTIGRAVITY_LOGO,
-  CLAUDE_LOGO,
-  CODEX_LOGO,
-  GITHUB_LOGO,
-  GROK_LOGO,
-  KIRO_LOGO,
-  LINEAR_LOGO,
-  OPENCODE_LOGO,
-  PI_LOGO,
-  providerLogoPath,
-} from "@milagre/shared/provider-logos";
+import type { ComponentProps } from "react";
+import { GITHUB_LOGO, LINEAR_LOGO } from "@milagre/shared/provider-logos";
+import { ProviderLogoMarks, type LogoSvg } from "@milagre/shared/provider-logo-marks";
 import type { ModelProvider } from "../model";
 import { useSettings } from "../lib/settings";
+
+const SVG: LogoSvg = {
+  Path: "path",
+  Defs: "defs",
+  LinearGradient: "linearGradient",
+  Stop: "stop",
+  Mask: "mask",
+  Filter: (props: ComponentProps<"filter">) => <filter {...props} colorInterpolationFilters="sRGB" />,
+  FeGaussianBlur: "feGaussianBlur",
+  G: "g",
+};
 
 const SOLID_MARK: Partial<Record<ModelProvider, number>> = { codex: 3.4, kiro: 2.4 };
 
@@ -29,7 +30,6 @@ export function ProviderLogo({
   optical?: boolean;
   className?: string;
 }) {
-  const id = `logo${useId().replace(/[^\w-]/g, "")}`;
   const { appearance } = useSettings();
   const simplified = mono || appearance.providerIcons === "simplified";
   const pad = optical ? (SOLID_MARK[provider] ?? 0) : 0;
@@ -43,57 +43,7 @@ export function ProviderLogo({
       data-provider-logo={provider}
       className={`shrink-0 ${className}`}
     >
-      {simplified ? (
-        <path d={providerLogoPath(provider)} fill="currentColor" fillRule="evenodd" clipRule="evenodd" />
-      ) : (
-        <>
-          {provider === "claude" && <path d={CLAUDE_LOGO.d} fill={CLAUDE_LOGO.fill} />}
-          {provider === "kiro" && <path d={KIRO_LOGO.d} fill={KIRO_LOGO.fill} fillRule="evenodd" clipRule="evenodd" />}
-          {provider === "grok" && <path d={GROK_LOGO.d} fill="currentColor" fillRule="evenodd" clipRule="evenodd" />}
-          {provider === "opencode" && <path d={OPENCODE_LOGO.d} fill="currentColor" fillRule="evenodd" clipRule="evenodd" />}
-          {provider === "pi" && <path d={PI_LOGO.d} fill="currentColor" />}
-          {provider === "codex" && (
-            <>
-              <defs>
-                <linearGradient id={`${id}-codex`} gradientUnits="userSpaceOnUse" x1="12" x2="12" y1="0" y2="24">
-                  {CODEX_LOGO.stops.map((stop) => (
-                    <stop key={stop.offset} offset={stop.offset} stopColor={stop.color} />
-                  ))}
-                </linearGradient>
-              </defs>
-              <path d={CODEX_LOGO.d} fill={`url(#${id}-codex)`} fillRule="evenodd" clipRule="evenodd" />
-            </>
-          )}
-          {provider === "antigravity" && (
-            <>
-              <defs>
-                <mask id={`${id}-arch`} maskUnits="userSpaceOnUse" x="0" y="1" width="24" height="23">
-                  <path d={ANTIGRAVITY_LOGO.d} fill="#fff" />
-                </mask>
-                {ANTIGRAVITY_LOGO.blobs.map((blob) => (
-                  <filter
-                    key={blob.id}
-                    id={`${id}-${blob.id}`}
-                    filterUnits="userSpaceOnUse"
-                    x={blob.region[0]}
-                    y={blob.region[1]}
-                    width={blob.region[2]}
-                    height={blob.region[3]}
-                    colorInterpolationFilters="sRGB"
-                  >
-                    <feGaussianBlur stdDeviation={blob.blur} />
-                  </filter>
-                ))}
-              </defs>
-              <g mask={`url(#${id}-arch)`}>
-                {ANTIGRAVITY_LOGO.blobs.map((blob) => (
-                  <path key={blob.id} d={blob.d} fill={blob.fill} filter={`url(#${id}-${blob.id})`} />
-                ))}
-              </g>
-            </>
-          )}
-        </>
-      )}
+      <ProviderLogoMarks provider={provider} simplified={simplified} color="currentColor" svg={SVG} />
     </svg>
   );
 }

@@ -187,16 +187,11 @@ async function browserChecks() {
     );
     assert.deepEqual(await evaluate("window.autoSaves"), [["c-atlas", true]]);
     await waitFor(`document.querySelector('[data-computer-update]')?.dataset.computerUpdate === 'downloaded'`);
-    assert.match(await text("[data-computer-update]"), /^Update available: v0\.122\.0atlas runs Milagre 0\.121\.0\. Milagre 0\.122\.0 is ready to install\./);
-    await evaluate(`document.querySelector('[data-computer-update-install]').click()`);
-    await waitFor(`!!document.querySelector('[data-computer-update-confirm]')`);
     assert.match(
       await text("[data-computer-update]"),
-      /Restart Milagre on atlas to install v0\.122\.0\? Running Chats are saved and resume after the restart\./,
+      /^Update available: v0\.122\.0atlas runs Milagre 0\.121\.0\. Milagre 0\.122\.0 is ready to install\. Running Chats are saved and resume after the restart\./,
     );
-    assert.deepEqual(await evaluate("window.installs"), [], "nothing restarts before the answer");
-    await screenshot("computer-update-confirm");
-    await evaluate(`document.querySelector('[data-computer-update-confirm]').click()`);
+    await evaluate(`document.querySelector('[data-computer-update-install]').click()`);
     await waitFor(`window.installs.length === 1 && document.querySelector('[data-computer-update]')?.dataset.computerUpdate === 'installing'`);
     assert.match(await text("[data-computer-update]"), /Restarting…$/);
     await screenshot("computer-settings");

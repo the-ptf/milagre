@@ -1538,17 +1538,18 @@ async function browserChecks() {
       await input.sendCommand("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
     await waitFor("!!window.savedReport");
     assert.deepEqual(await evaluate("window.savedReport"), { suggestedName: "Monthly report.xlsx", bytes: [80, 75, 0, 255] });
-    // In comment mode a click on the page pins a comment there; the panel is wide, so it opens in the rail beside the
-    // page, level with the pin.
+    // In comment mode a click on the page pins a comment there; it opens in a bubble at the pin, as on the canvas, and
+    // the page keeps the dock's full width: no comment rail beside it.
     await evaluate(`${dock}.querySelector('button[aria-label="Comment on the page"]').click()`);
     await waitFor(`${dock}.querySelector('button[aria-label="Stop commenting"]')?.getAttribute("aria-pressed") === "true"`);
     const heading = await evaluate(
       `(() => { const r = ${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect(); return { x: Math.round(r.left + 40), y: Math.round(r.top + 40) }; })()`,
     );
-    const railBox = `${dock}.querySelector("[data-slot=artifact-rail-card] [data-slot=artifact-comment-reply] textarea")`;
-    // The page's helper may still be starting: click until the card opens.
+    const pageWidth = await evaluate(`${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect().width`);
+    const bubbleBox = `${dock}.querySelector("[data-slot=artifact-comment-bubble] [data-slot=artifact-comment-reply] textarea")`;
+    // The page's helper may still be starting: click until the bubble opens.
     // sendInputEvent stops at the page's frame; input through the DevTools protocol is hit-tested into it, as a real click.
-    for (let attempt = 0; attempt < 20 && !(await evaluate(`!!${railBox}`)); attempt++) {
+    for (let attempt = 0; attempt < 20 && !(await evaluate(`!!${bubbleBox}`)); attempt++) {
       for (const type of ["mousePressed", "mouseReleased"])
         await input.sendCommand("Input.dispatchMouseEvent", {
           type,
@@ -1559,12 +1560,21 @@ async function browserChecks() {
         });
       await delay(250);
     }
-    const railCard = `${dock}.querySelector("[data-slot=artifact-rail-card]")`;
-    await waitFor(`!!${railBox} && Math.abs(${railCard}.getBoundingClientRect().top - ${heading.y - 8}) < 4`).catch(() => {});
-    const cardAt = await evaluate(`${railCard}.getBoundingClientRect().top`);
-    assert.ok(Math.abs(cardAt - (heading.y - 8)) < 4, `the card sits level with the pin: ${JSON.stringify({ cardAt, heading })}`);
+    const pageBubble = `${dock}.querySelector("[data-slot=artifact-comment-bubble]")`;
+    await waitFor(`!!${bubbleBox}`);
+    assert.equal(await evaluate(`!!${dock}.querySelector("[data-slot=artifact-comment-rail]")`), false, "no comment rail beside the page");
+    const bubbleAt = await evaluate(`(() => { const r = ${pageBubble}.getBoundingClientRect(); return { x: r.left, y: r.top }; })()`);
+    assert.ok(
+      Math.abs(bubbleAt.x - heading.x) < 4 && Math.abs(bubbleAt.y - heading.y) < 4,
+      `the bubble opens at the pin: ${JSON.stringify({ bubbleAt, heading })}`,
+    );
+    assert.equal(
+      await evaluate(`${dock}.querySelector("[data-slot=artifact-page] iframe").getBoundingClientRect().width`),
+      pageWidth,
+      "the page keeps its width while commenting",
+    );
     await evaluate(`(() => {
-      const input = ${railBox};
+      const input = ${bubbleBox};
       input.focus();
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Explain the next step");
       input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -1578,11 +1588,11 @@ async function browserChecks() {
     assert.doesNotMatch(htmlComment, /version|design_read|design_apply|I chose/);
     await waitFor('window.kept.at(-1).design.format === "html"');
     assert.match(await evaluate("window.kept.at(-1).anchor"), /^h1:1@/, "the host keeps where on the page it was left");
-    await waitFor(`/Explain the next step/.test(${dock}.querySelector("[data-slot=artifact-rail-card]")?.textContent ?? "")`);
-    await screenshot("artifact-rail-designs-off");
+    await waitFor(`/Explain the next step/.test(${pageBubble}?.textContent ?? "")`);
+    await screenshot("artifact-bubble-designs-off");
 
     // Out of comment mode, text selected on the page offers Highlight and Comment; Comment highlights it and opens a
-    // card for it, and the agent reads the highlighted text.
+    // bubble for it, and the agent reads the highlighted text.
     await evaluate(`${dock}.querySelector('button[aria-label="Stop commenting"]').click()`);
     await waitFor(`!!${dock}.querySelector('button[aria-label="Comment on the page"]')`);
     const words = { from: { x: heading.x - 30, y: heading.y }, to: { x: heading.x + 90, y: heading.y } };
@@ -1596,7 +1606,7 @@ async function browserChecks() {
     await waitFor(`!!${pill}`);
     await screenshot("artifact-selection-pill");
     await evaluate(`[...${pill}.querySelectorAll("button")].find((button) => /Comment/.test(button.textContent)).click()`);
-    await waitFor(`!${pill} && document.activeElement?.closest("[data-slot=artifact-rail-card]")`);
+    await waitFor(`!${pill} && document.activeElement?.closest("[data-slot=artifact-comment-bubble]")`);
     await evaluate(`(() => {
       const input = document.activeElement;
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(input, "Say what this means");

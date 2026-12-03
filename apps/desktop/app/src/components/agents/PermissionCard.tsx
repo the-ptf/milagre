@@ -45,12 +45,14 @@ export function PermissionCard({
   answering,
   onAnswer,
   variant = "card",
+  defaultOpen = true,
 }: {
   request: PermissionRequest;
   waiting: number;
   answering: PermissionDecision | null;
   onAnswer: (decision: PermissionDecision) => void;
   variant?: "card" | "inline";
+  defaultOpen?: boolean;
 }) {
   const description = approvalNote(request, waiting);
   return (
@@ -60,7 +62,7 @@ export function PermissionCard({
       title={request.title}
       description={description || undefined}
       status={answering === null ? "pending" : answering === "deny" ? "denied" : "approving"}
-      defaultOpen
+      defaultOpen={defaultOpen}
       parameters={approvalParameters(request, { title: request.title, plain: variant === "inline" })}
       onApprove={() => onAnswer("allow")}
       onAlwaysAllow={request.allowForChat ? () => onAnswer("allow-for-chat") : undefined}

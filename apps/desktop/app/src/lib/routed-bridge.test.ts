@@ -103,7 +103,7 @@ const ALLOWED: Record<string, string[]> = {
   ],
   "lib/inbox.ts": ["getInbox", "onProjectState", "onComputerEvent", "onLinkState"],
   "components/Settings.tsx": ["listRecentProjects"],
-  "components/settings/AboutSettings.tsx": ["getAppVersion", "getReleaseChannel", "setReleaseChannel", "checkForUpdates"],
+  "components/settings/AboutSettings.tsx": ["getAppVersion", "getReleaseChannel", "setReleaseChannel", "checkForUpdates", "installUpdate"],
   "components/settings/ComputerSettings.tsx": ["computers"],
   // This Mac's own notices (disk, automatic pause), shown as its notifications.
   "components/computers/ComputersToolbarItem.tsx": ["onComputerNotice"],

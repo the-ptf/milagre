@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { createPortal } from "react-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon } from "@hugeicons/core-free-icons";
 import { CONNECTOR_SECRET_MASK, connectorPreset, type ConnectorSummary, type ConnectorUpdate } from "@milagre/shared/connectors";
 import { ScrollArea } from "../primitives/ScrollArea";
-import { CommandFields, Secret, UrlExtras, field, footerButton, headersOf, label, type Pair } from "./ConnectorFields";
+import { ClientId, CommandFields, Secret, UrlExtras, field, footerButton, headersOf, label, useModalDialog, type Pair } from "./ConnectorFields";
 
 const masked = (names: string[] | undefined): Pair[] =>
   names?.length ? names.map((key) => ({ key, value: CONNECTOR_SECRET_MASK })) : [{ key: "", value: "" }];
@@ -36,7 +36,6 @@ export function ConnectorEditSheet({
   onSave: (patch: ConnectorUpdate, signIn: boolean) => Promise<void>;
   onClose: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const preset = connectorPreset(connector);
   const needsApp = connector.state === "needs-app";
   const [name, setName] = useState(connector.name);
@@ -47,9 +46,7 @@ export function ConnectorEditSheet({
   const [pairs, setPairs] = useState<Pair[]>(masked(connector.kind === "command" ? connector.env : connector.headers));
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    dialog.current?.showModal();
-  }, []);
+  const dialog = useModalDialog(onClose, busy);
   const set = (setter: (value: string) => void) => (value: string) => {
     setError("");
     setter(value);
@@ -72,13 +69,8 @@ export function ConnectorEditSheet({
   const title = needsApp ? `Add your ${preset?.name ?? connector.name} app` : `Edit ${connector.name}`;
   return createPortal(
     <dialog
-      ref={dialog}
+      {...dialog}
       aria-label={title}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
-      onMouseDown={(event) => !busy && event.target === dialog.current && onClose()}
       className="m-auto w-[520px] max-w-[calc(100vw-32px)] overflow-visible rounded-window bg-surface p-0 text-ink shadow-overlay backdrop:bg-black/20 backdrop:backdrop-blur-overlay"
     >
       <form
@@ -107,18 +99,7 @@ export function ConnectorEditSheet({
                   {preset.appLink ?? `Create a ${preset.name} app`}
                 </a>
               )}
-              <label className={label}>
-                Client ID
-                <input
-                  autoFocus
-                  aria-label="Client ID"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={field}
-                  value={clientId}
-                  onChange={(event) => set(setClientId)(event.target.value)}
-                />
-              </label>
+              <ClientId autoFocus value={clientId} onChange={set(setClientId)} />
               <Secret name="Client Secret" value={clientSecret} onChange={set(setClientSecret)} />
             </section>
           ) : (
