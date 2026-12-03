@@ -160,15 +160,14 @@ fn lifecycle_and_accounts_match_node_and_node_reopens_the_profile() {
     assert!(child.wait().unwrap().success());
     done.store(true, Ordering::Relaxed);
     canceller.join().unwrap();
+    let closed = claude.state.lock().unwrap().closed.clone();
     assert!(
-        claude
-            .state
-            .lock()
-            .unwrap()
-            .closed
-            .iter()
-            .any(|chat| chat.ends_with("#1")),
-        "reload closed no agent session"
+        closed.iter().any(|chat| chat.ends_with("#1")),
+        "reload closed no agent session: {closed:?}"
+    );
+    assert!(
+        closed.iter().any(|chat| chat.ends_with("#2")),
+        "stopping the subagent's session closed nothing: {closed:?}"
     );
     stop(owner.server.socket_path());
     owner.finish().unwrap();

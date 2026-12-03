@@ -794,11 +794,7 @@ impl Profile {
             Some(Value::String(key)) if !key.is_empty() => key.clone(),
             _ => return Err(failed("Choose a valid Project or Link.")),
         };
-        if core.settings.files.value("project-registry.json")["scanned"] != Value::Bool(true) {
-            return Err(store(milagre_owner_store::chat_host::gate(
-                "Discovering Projects for account scopes",
-            )));
-        }
+        Self::scope_gate(core)?;
         let snapshot = self.registry.snapshot().map_err(failed)?;
         let registered = snapshot.value()["projects"]
             .as_array()
@@ -826,7 +822,17 @@ impl Profile {
         ))
     }
 
+    fn scope_gate(core: &Core) -> Result<(), RpcError> {
+        if core.settings.files.value("project-registry.json")["scanned"] != Value::Bool(true) {
+            return Err(store(milagre_owner_store::chat_host::gate(
+                "Discovering Projects for account scopes",
+            )));
+        }
+        Ok(())
+    }
+
     /// accounts-wiring assignAccount: pending continuations on that provider end first, then the scope's account.
+    /// A scope this owner can't validate yet is refused before anything changes.
     fn assign_account(
         &self,
         core: &mut Core,
@@ -835,6 +841,7 @@ impl Profile {
         id: &Value,
         publication: &Publication<'_>,
     ) -> RpcResult {
+        Self::scope_gate(core)?;
         if let Some(project) = key
             .as_str()
             .filter(|k| core.loaded.contains_key(Path::new(k)))

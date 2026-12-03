@@ -348,6 +348,18 @@ fn normal_start_never_advertises_or_executes_chat_mutations() {
         "agent:interrupt",
         "chat:queue-send",
         "chat:queue-remove",
+        "chat:delete",
+        "chat:reload",
+        "chat:fork",
+        "chat:detach",
+        "subagent:stop",
+        "chat:limit-switch",
+        "chat:limit-resume",
+        "chat:limit-resume:cancel",
+        "accounts:list",
+        "accounts:scope",
+        "accounts:select",
+        "accounts:assign",
     ] {
         assert!(
             !methods.as_array().unwrap().contains(&json!(method)),
@@ -360,6 +372,17 @@ fn normal_start_never_advertises_or_executes_chat_mutations() {
     assert!(
         client.request("chat:send", send(p, "claude", "m", "refused", "no"))["error"].is_object()
     );
+    for (method, args) in [
+        ("chat:delete", json!([p, 1])),
+        ("chat:fork", json!([p, 1])),
+        ("accounts:select", json!(["claude", "default"])),
+    ] {
+        assert!(
+            client.request(method, args)["error"].is_object(),
+            "{method}"
+        );
+    }
+    assert!(!copy.options.data_dir.join("accounts").exists());
     stop(owner, client);
     assert_eq!(
         fs::read(p.join(".milagre/coordination.json")).unwrap(),
@@ -723,4 +746,75 @@ fn rejected_send_does_not_persist_reconciliation_or_initialize_fresh_project() {
         !empty.join(".milagre/coordination.json").exists(),
         "rejected send initialized a saved Project"
     );
+}
+
+#[test]
+fn lifecycle_gates_refuse_before_any_write() {
+    let copy = Copy::new();
+    let p = &copy.projects[0];
+    fs::write(
+        p.join(".milagre/coordination.json"),
+        serde_json::to_vec(&json!({
+            "next_id": 10,
+            "worktrees": {"1": {"id": 1, "path": p, "name": "alpha"}},
+            "sessions": {"1": {"id": 1, "worktree_id": 1, "provider": "claude",
+                "limitTurn": {"provider": "claude", "accountId": "default", "at": "2099-01-01T00:00:00.000Z", "sourceMessageId": 2}}},
+            "messages": [
+                {"id": 1, "session_id": 1, "role": "user", "body": "q"},
+                {"id": 2, "session_id": 1, "role": "assistant", "body": "Usage limit reached"}
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let delegations = copy.options.data_dir.join("delegations.json");
+    fs::write(
+        &delegations,
+        serde_json::to_vec(&json!({"delegations": [{"id": "d1", "status": "running", "from_chat": format!("{}#1", p.display()), "to_chat": "y#1"}], "negotiations": [], "grants": []})).unwrap(),
+    )
+    .unwrap();
+    let state_before = fs::read(p.join(".milagre/coordination.json")).unwrap();
+    let delegations_before = fs::read(&delegations).unwrap();
+    let claude = MockProvider::new("claude");
+    let owner = copy.start(&[claude.clone()]);
+    let mut client = Client::new(&owner);
+    client.call("project:read", json!([p]));
+    for (method, args, gate) in [
+        (
+            "chat:detach",
+            json!([p, 1]),
+            "Detaching while Delegations are open",
+        ),
+        (
+            "accounts:scope",
+            json!([p]),
+            "Discovering Projects for account scopes",
+        ),
+        (
+            "accounts:assign",
+            json!([p, "claude", "default"]),
+            "Discovering Projects for account scopes",
+        ),
+        (
+            "chat:limit-resume",
+            json!([p, 1, 2]),
+            "Continuing a usage-limited turn at its reset",
+        ),
+    ] {
+        let reply = client.request(method, args);
+        let message = reply["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.starts_with(gate)
+                && message.ends_with("isn't supported by the Rust owner yet."),
+            "{method}: {reply}"
+        );
+    }
+    assert!(claude.state.lock().unwrap().turns.is_empty());
+    stop(owner, client);
+    assert_eq!(
+        fs::read(p.join(".milagre/coordination.json")).unwrap(),
+        state_before
+    );
+    assert_eq!(fs::read(&delegations).unwrap(), delegations_before);
+    assert!(!copy.options.data_dir.join("accounts").exists());
 }
