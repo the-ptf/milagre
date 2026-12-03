@@ -89,6 +89,10 @@ Rejected: an Ollama provider of its own over Claude Code and Ollama's Anthropic-
 - **Helpers.** Commit text and handover briefs go through one `pi -p` call with no tools: the loaded local model (else the newest), else Pi's cheapest hosted model, and never another Milagre provider. A hosted Chat's title comes from the cheapest hosted model; a local Chat gets no generated title and keeps dictation uncleaned, so its words stay on the computer. Dictation in a hosted Chat is cleaned up like any other Chat's.
 - No usage limits: Pi's usage row is always unavailable and hidden. Spend is per Chat, above.
 
+## Slow starts
+
+Every provider, Claude and Codex included, starts its process and loads a resumed session before it reads the prompt, and none of those calls has a limit of its own: Codex answers `thread/start` and `thread/resume` only after watching every skill folder, which a busy fseventsd has stretched past a minute and, in one report, most of an hour. `start-watch.cjs` bounds that wait for all of them. After 10 seconds the turn shows a step, "Waiting for Codex to load this conversation" (or "to start"), so a stuck start doesn't look like a turn that is working; after 5 minutes the turn fails with a notice to send again or start a new Chat, and the process is stopped. The saved session id is kept, since a slow computer isn't a missing session. Claude has no separate resume call, so its wait runs from the prompt to Claude Code's first message.
+
 ## Accounts
 
 An Account is a saved provider sign-in on one computer. Each provider has a computer default. A Project or Named Link can pick an Account per provider or inherit the default; an omitted assignment inherits dynamically, an explicit `default` pins the connected CLI profile. Desktop and paired phones manage these host-local selections through the daemon.

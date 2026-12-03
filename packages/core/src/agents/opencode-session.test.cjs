@@ -284,3 +284,27 @@ test("an advisor's OpenCode session may use only its read-only Milagre tools, an
   assert.match(writer.events.at(-1).message, /only read-only host tools/);
   assert.equal(writer.server.sent("POST", "/api/session").length, 0);
 });
+
+test("a start that timed out while Milagre's tools load stays out of the retry's server", async (t) => {
+  let release;
+  let asked = 0;
+  const url = () => {
+    asked += 1;
+    if (asked > 1) return Promise.resolve("http://127.0.0.1:9/mcp");
+    return new Promise((resolve) => (release = () => resolve("http://127.0.0.1:8/old")));
+  };
+  const { session, server, events } = openCode(t, { linked: { tools: [], url, toolsAvailable() {} } });
+  session.startLimits = { slowMs: 20, limitMs: 100 };
+  await session.startTurn({ prompt: "hi", permissionMode: "ask" });
+  await waitUntil(() => ended(events));
+  assert.match(events.at(-1).message, /^OpenCode didn't start within /);
+  events.length = 0;
+  await session.startTurn({ prompt: "again", permissionMode: "ask" });
+  await started(server, events);
+  const milagre = session.milagre;
+  release();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(session.milagre, milagre);
+  assert.equal(server.sent("POST", "/api/session").length, 1);
+  assert.equal(server.calls.filter((call) => call.method === "PUT" && call.body?.config?.url === "http://127.0.0.1:8/old").length, 0);
+});

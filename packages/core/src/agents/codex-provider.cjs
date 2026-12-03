@@ -7,6 +7,7 @@ const { mkdirSync, writeFileSync } = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { CodexRpc } = require("./codex-rpc.cjs");
+const { watchStart } = require("./start-watch.cjs");
 const { toCodexConfig } = require("../mcp/definitions.cjs");
 const { CODEX_FAST_TIER } = require("./models.cjs");
 const { COMPACT_COMMAND } = require("@milagre/shared/compaction");
@@ -119,7 +120,7 @@ const samePolicy = (a, b) => a.approvalPolicy === b.approvalPolicy && isDeepStri
 // account/read answers in well under a second; a Codex that doesn't is not held up for the default RPC timeout.
 const ACCOUNT_TIMEOUT_MS = 8000;
 const TOOL_ITEMS = new Set(["commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch", "imageView", "collabAgentToolCall"]);
-// thread/start and thread/resume wait for Codex however long it takes (see requestThread).
+// thread/start and thread/resume have no limit of their own; watchStart bounds the whole start (see requestThread).
 const THREAD_TIMEOUT_MS = null;
 
 const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
@@ -243,7 +244,12 @@ class CodexSession {
     this.modeSwitch = null;
     this.turnSettings = { model, effort, fastMode };
     try {
-      this.starting ??= this.start(model, policy);
+      this.starting ??= watchStart(this.start(model, policy), {
+        emit: (event) => this.emit(event),
+        name: "Codex",
+        resuming: Boolean(this.resumeId),
+        ...this.startLimits,
+      });
       await this.starting;
       if (rewind?.beforeTurnId) await this.revert(rewind.beforeTurnId);
       if (this.cancelRequested) {
@@ -494,8 +500,8 @@ class CodexSession {
   }
 
   // Codex ignores a feature it doesn't know, but a Codex that rejects `config` outright would leave the
-  // Neither call has a time limit, as in T3 Code and Paseo: Codex answers only after watching every skill folder,
-  // which a busy fseventsd stretched past a minute. A Codex that exits fails the call, and Stop kills a stuck start.
+  // Neither call has a limit of its own: Codex answers only after watching every skill folder, which a busy fseventsd
+  // stretched past a minute. The Chat shows the wait after 10 s, and watchStart gives up after 5 minutes.
   async requestThread(method, params) {
     if (this.analysisOnly || this.executionAdvisor) return this.rpc.request(method, params, { timeoutMs: THREAD_TIMEOUT_MS });
     const { mcp_servers: servers, ...rest } = params.config ?? {};
