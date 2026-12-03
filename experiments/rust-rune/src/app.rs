@@ -39,6 +39,8 @@ pub struct State {
     pub source: Arc<dyn DataSource>,
     /// Whether the last frame drew dark, for handlers, which don't see the system's scheme.
     pub drawn_dark: Cell<bool>,
+    /// The menu bar, keys, notifications and the window's frame (`platform`).
+    pub host: crate::platform::Host,
 }
 
 impl State {
@@ -57,6 +59,7 @@ impl State {
             model: Rc::new(model),
             source,
             drawn_dark: Cell::new(true),
+            host: crate::platform::Host::default(),
         }
     }
 
@@ -93,16 +96,8 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     workspace::view(s, cx)
 }
 
-fn on_key(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
-    if key.is_command('b') && !key.mods.shift {
-        s.toggle_sidebar();
-        return true;
-    }
-    if key.is_command('t') && key.mods.shift {
-        s.toggle_theme();
-        return true;
-    }
-    false
+fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
+    crate::platform::keys::route(s, key, tx)
 }
 
 /// The window's spec, shared by the app and the headless runs (`--snap`, tests).
@@ -118,5 +113,6 @@ pub fn spec() -> AppSpec<State> {
 
 /// Opens the window and runs until it closes.
 pub fn run() {
-    App::new(spec()).chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true }).run();
+    let app = App::new(spec()).chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true });
+    crate::platform::launch::configure(app).run();
 }

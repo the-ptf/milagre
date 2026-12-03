@@ -1,0 +1,154 @@
+use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+
+use crate::app::{State, WINDOW_SIZE, spec};
+use crate::logic::keybindings::{KEYBINDING_COMMANDS, KeybindingRule, WhenContext};
+use crate::platform::commands::Command;
+use crate::platform::keys::Keymap;
+
+fn cmd(c: char) -> KeyEvent {
+    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ..Mods::default() } }
+}
+
+fn shift_cmd(c: char) -> KeyEvent {
+    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, shift: true, ..Mods::default() } }
+}
+
+#[cfg(target_os = "macos")]
+fn ctrl(c: char) -> KeyEvent {
+    KeyEvent { key: Key::Command(c), mods: Mods { ctrl: true, ..Mods::default() } }
+}
+
+fn plain(c: char) -> KeyEvent {
+    KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() }
+}
+
+fn context(editable: bool) -> WhenContext {
+    let mut context = WhenContext::new();
+    context.set("isMac", cfg!(target_os = "macos"));
+    context.set("editableFocus", editable);
+    context
+}
+
+fn runtime() -> Runtime<State> {
+    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, key: KeyEvent) {
+    rt.key(key);
+    rt.frame(1.0 / 60.0);
+}
+
+fn read<T>(rt: &mut Runtime<State>, f: impl FnOnce(&State) -> T) -> T {
+    let mut out = None;
+    rt.update(|s, _| out = Some(f(s)));
+    out.expect("update ran")
+}
+
+#[test]
+fn every_catalogue_command_is_an_app_command() {
+    for command in KEYBINDING_COMMANDS {
+        let app = Command::from_id(command.id).unwrap_or_else(|| panic!("{} has no app command", command.id));
+        assert_eq!(app.id().as_deref(), Some(command.id));
+    }
+    for host in [Command::CheckForUpdates, Command::Minimize, Command::Zoom, Command::ToggleFullScreen, Command::Quit, Command::Help] {
+        assert_eq!(host.id(), None);
+    }
+}
+
+#[test]
+fn default_keys_run_their_commands() {
+    let keymap = Keymap::default();
+    let typing = context(false);
+    let cases = [
+        (cmd('b'), Command::ToggleSidebar),
+        (shift_cmd('t'), Command::ToggleTheme),
+        (cmd('k'), Command::CommandPalette),
+        (cmd('n'), Command::NewChat),
+        (cmd(','), Command::OpenSettings),
+        (cmd('['), Command::ParentChat),
+        (cmd('1'), Command::JumpToChat(0)),
+        (cmd('9'), Command::JumpToChat(8)),
+        (shift_cmd('\''), Command::QuoteSelection),
+        (shift_cmd('d'), Command::ToggleChanges),
+        (cmd('j'), Command::ToggleTerminal),
+        (cmd('t'), Command::NewTerminal),
+        (shift_cmd('e'), Command::ToggleDesigns),
+    ];
+    for (key, command) in cases {
+        assert_eq!(keymap.command_for(&key, &typing), Some(command), "{key:?}");
+    }
+    assert_eq!(keymap.command_for(&cmd('q'), &typing), None);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn mod_rules_also_take_control_on_a_mac() {
+    let keymap = Keymap::default();
+    assert_eq!(keymap.command_for(&ctrl('b'), &context(false)), Some(Command::ToggleSidebar));
+}
+
+#[test]
+fn a_rule_without_a_command_key_stays_off_while_typing() {
+    let keymap = Keymap::new(&[KeybindingRule::new("j", "terminal.toggle")]);
+    assert_eq!(keymap.command_for(&plain('j'), &context(false)), Some(Command::ToggleTerminal));
+    assert_eq!(keymap.command_for(&plain('j'), &context(true)), None);
+    let with_cmd = Keymap::new(&[KeybindingRule::new("mod+j", "terminal.toggle")]);
+    assert_eq!(with_cmd.command_for(&cmd('j'), &context(true)), Some(Command::ToggleTerminal));
+}
+
+#[test]
+fn the_last_rule_wins_and_a_rebound_key_moves() {
+    let rules = [KeybindingRule::new("mod+b", "sidebar.toggle"), KeybindingRule::new("mod+b", "chat.find")];
+    let keymap = Keymap::new(&rules);
+    assert_eq!(keymap.command_for(&cmd('b'), &context(false)), Some(Command::FindInChat));
+    assert_eq!(keymap.menu_chord(Command::FindInChat), Some(if cfg!(target_os = "macos") { "super+b" } else { "ctrl+b" }));
+}
+
+#[test]
+fn menu_items_show_the_keymaps_chords() {
+    let keymap = Keymap::default();
+    for command in KEYBINDING_COMMANDS {
+        let app = Command::from_id(command.id).expect("app command");
+        assert!(keymap.menu_shortcut(app).is_some(), "{} shows no key", command.id);
+    }
+    assert!(keymap.menu_shortcut(Command::Help).is_none());
+    let rebound = Keymap::new(&[KeybindingRule::new("mod+shift+k", "commandPalette.toggle")]);
+    assert_eq!(rebound.menu_chord(Command::CommandPalette), Some(if cfg!(target_os = "macos") { "shift+super+k" } else { "ctrl+shift+k" }));
+    assert_eq!(rebound.menu_chord(Command::NewChat), None);
+}
+
+#[test]
+fn the_window_routes_keys_to_commands() {
+    let mut rt = runtime();
+    assert!(read(&mut rt, |s| s.sidebar_open));
+    press(&mut rt, cmd('b'));
+    assert!(!read(&mut rt, |s| s.sidebar_open));
+    press(&mut rt, cmd('b'));
+    assert!(read(&mut rt, |s| s.sidebar_open));
+
+    let before = read(&mut rt, |s| s.ap.mode);
+    press(&mut rt, shift_cmd('t'));
+    assert_ne!(read(&mut rt, |s| s.ap.mode), before);
+
+    let second = read(&mut rt, |s| s.model.rows.get(1).map(|row| row.key.clone()));
+    if let Some(second) = second {
+        press(&mut rt, cmd('2'));
+        assert_eq!(read(&mut rt, |s| s.open.clone()), Some(second));
+    }
+
+    press(&mut rt, cmd('k'));
+    assert_eq!(read(&mut rt, |s| s.host.pending.clone()), vec![Command::CommandPalette]);
+}
+
+#[test]
+fn panel_keys_open_and_close_their_tab() {
+    let mut rt = runtime();
+    press(&mut rt, shift_cmd('a'));
+    assert_eq!(read(&mut rt, |s| (s.panel_open, s.panel_tab)), (true, crate::app::PanelTab::Artifact));
+    press(&mut rt, shift_cmd('a'));
+    assert!(!read(&mut rt, |s| s.panel_open));
+    press(&mut rt, shift_cmd('e'));
+    assert_eq!(read(&mut rt, |s| (s.panel_open, s.panel_tab)), (true, crate::app::PanelTab::Designs));
+}

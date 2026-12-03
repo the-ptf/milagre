@@ -1,0 +1,61 @@
+//! The host's part of starting the window: the menu bar, links, the saved frame, the Dock badge and notification
+//! clicks, on top of the window's own [`crate::app::spec`].
+
+use rune::{App, Tx, WindowPlacement};
+
+use super::deep_link::BUNDLE_SCHEME;
+use super::keys::Keymap;
+use super::notify::{SystemSink, install_clicks};
+use super::window_state::{SavedWindow, WindowStateFile};
+use crate::app::{MIN_WINDOW, State};
+
+fn open_url(s: &mut State, url: &str, _: &mut Tx) {
+    s.open_link(url);
+}
+
+fn placed(s: &mut State, placement: WindowPlacement, _: &mut Tx) -> bool {
+    s.placed(placement);
+    false
+}
+
+/// `app` with the host's services. A saved frame that is too small isn't used; one that is off every display is
+/// centred once the window can see the displays.
+pub fn configure(app: App<State>) -> App<State> {
+    let background = super::background();
+    let keymap = Keymap::default();
+    let mut app =
+        super::menu::items(&keymap).into_iter().fold(app, App::menu_item).standard_menus().on_open_url(open_url).on_placement(placed);
+    if background {
+        app = app.accessory().open_inactive();
+    }
+    let handle = app.handle();
+    let file = WindowStateFile::default_path().map(WindowStateFile::new);
+    let saved = file.as_ref().and_then(WindowStateFile::load).filter(|saved| saved.fits(MIN_WINDOW));
+    if let Some(saved) = saved {
+        app = app.window_placement(saved.placement());
+    }
+    handle.update(move |s, _| {
+        s.host.window_file = file;
+        if let Some(saved) = saved {
+            s.sidebar_open = !saved.sidebar_collapsed;
+        }
+    });
+    let ready = handle.clone();
+    app.on_window(super::window::set).on_ready(move |_| {
+        if let Some(saved) = saved
+            && off_screen(&saved)
+        {
+            ready.update(|_, tx| tx.center_window());
+        }
+        if !background {
+            drop(ready.register_url_scheme(BUNDLE_SCHEME));
+            install_clicks(ready.clone());
+        }
+        ready.update(|s, _| s.sync_attention(&mut SystemSink));
+    })
+}
+
+fn off_screen(saved: &SavedWindow) -> bool {
+    let displays: Vec<_> = rune::displays().into_iter().map(|display| (display.position, display.size)).collect();
+    !displays.is_empty() && saved.restorable(&displays, MIN_WINDOW).is_none()
+}

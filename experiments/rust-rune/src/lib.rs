@@ -10,6 +10,7 @@ pub mod app;
 pub mod data;
 pub mod icons;
 pub mod logic;
+pub mod platform;
 pub mod snapshot;
 pub mod theme;
 pub mod ui;

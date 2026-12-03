@@ -1,0 +1,115 @@
+//! What the window does for a [`Command`], a link from outside, or a new window frame: the host's methods on
+//! [`State`].
+
+use rune::{Tx, WindowPlacement};
+
+use super::commands::{Command, HELP_URL};
+use super::deep_link::{parse_chat_link, row_key_for};
+use super::notify::Sink;
+use super::window_state::SavedWindow;
+use crate::app::{PanelTab, State};
+use crate::logic::marks::chat_mark::ChatMark;
+
+impl State {
+    /// Runs `command`. One whose surface isn't drawn yet waits in [`super::Host::pending`].
+    pub fn run_command(&mut self, command: Command, tx: &mut Tx) {
+        match command {
+            Command::ToggleSidebar => {
+                self.toggle_sidebar();
+                self.save_window();
+            }
+            Command::ToggleTheme => self.toggle_theme(),
+            Command::ToggleArtifacts => self.toggle_panel_tab(PanelTab::Artifact),
+            Command::ToggleDesigns => self.toggle_panel_tab(PanelTab::Designs),
+            Command::JumpToChat(index) => {
+                if let Some(key) = self.model.rows.get(usize::from(index)).map(|row| row.key.clone()) {
+                    self.open_chat(&key);
+                }
+            }
+            Command::AddProject => {
+                super::dialogs::choose_folder(tx, None, |s, folder, _| s.host.project_folders.extend(folder));
+                self.host.pending.push(command);
+            }
+            Command::CheckForUpdates => {
+                self.host.updates.check();
+                self.host.updates.unavailable();
+            }
+            Command::Minimize => tx.minimize(),
+            Command::Zoom => tx.toggle_maximized(),
+            Command::ToggleFullScreen => tx.toggle_full_screen(),
+            Command::CloseWindow => tx.close_window(),
+            Command::Quit => tx.quit(),
+            Command::Help => {
+                if !super::background()
+                    && let Err(error) = tx.open_url(HELP_URL)
+                {
+                    eprintln!("help: {error}");
+                }
+            }
+            _ => self.host.pending.push(command),
+        }
+    }
+
+    /// Shows the panel on `tab`, or closes it when it already shows `tab`.
+    pub fn toggle_panel_tab(&mut self, tab: PanelTab) {
+        if self.panel_open && self.panel_tab == tab {
+            self.panel_open = false;
+        } else {
+            self.panel_open = true;
+            self.panel_tab = tab;
+        }
+    }
+
+    /// `App::on_open_url`: opens the Chat a `milagre://chat` link names, or keeps why it can't.
+    pub fn open_link(&mut self, url: &str) {
+        self.host.link_error = match parse_chat_link(url) {
+            Ok(None) => None,
+            Err(reason) => Some(reason),
+            Ok(Some(link)) => {
+                let rows = self.model.rows.iter().map(|row| (row.key.as_str(), row.computer.as_str()));
+                match row_key_for(&link, rows) {
+                    Some(key) => {
+                        self.open_chat(&key);
+                        None
+                    }
+                    None => Some("Milagre couldn't find this Chat.".into()),
+                }
+            }
+        };
+    }
+
+    /// `App::on_placement`: remembers the frame and saves it when the window keeps one.
+    pub fn placed(&mut self, placement: WindowPlacement) {
+        self.host.placement = Some(placement);
+        self.save_window();
+    }
+
+    fn save_window(&self) {
+        let (Some(file), Some(placement)) = (&self.host.window_file, &self.host.placement) else { return };
+        if let Err(error) = file.save(&SavedWindow::from_placement(placement, !self.sidebar_open)) {
+            eprintln!("window state: {error}");
+        }
+    }
+
+    /// Tells the notifier which Chats are unread, Project by Project, so the Dock badge counts them.
+    pub fn sync_attention(&mut self, sink: &mut dyn Sink) {
+        let mut scopes: Vec<&str> = Vec::new();
+        for row in &self.model.rows {
+            let scope = row.key.rsplit_once('#').map_or(row.key.as_str(), |(scope, _)| scope);
+            if !scopes.contains(&scope) {
+                scopes.push(scope);
+            }
+        }
+        for scope in scopes {
+            let prefix = format!("{scope}#");
+            let unread: Vec<String> = self
+                .model
+                .rows
+                .iter()
+                .filter(|row| row.key.starts_with(&prefix) && matches!(row.mark, ChatMark::Unread | ChatMark::Question | ChatMark::Waiting))
+                .map(|row| row.key.clone())
+                .collect();
+            self.host.notifier.sync(Some(scope), self.open.as_deref(), &unread, sink);
+        }
+    }
+}
