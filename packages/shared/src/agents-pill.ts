@@ -1,5 +1,6 @@
-import type { Subagent } from "./model.ts";
-import { subagentIdentity, subagentState } from "./subagent-identity.ts";
+import type { ModelProvider, Subagent } from "./model.ts";
+import { providerName } from "./providers.mjs";
+import { subagentIdentity, subagentModel, subagentState } from "./subagent-identity.ts";
 import { SUBCHAT_KINDS, SUBCHAT_LABELS, type SubchatKind, type SubchatState } from "./subchat-states.ts";
 
 /** One state word for every agent the Agents pill lists, Subchats and subagents alike, loudest first. */
@@ -95,4 +96,22 @@ export function agentsList(entries: readonly AgentEntry[]): { needsYou: AgentEnt
 export function agentKindWord(entry: AgentEntry): string {
   if (entry.type === "subchat") return "Subchat";
   return subagentIdentity(entry.agent).role ?? "Subagent";
+}
+
+/**
+ * A row's subtitle, naming what it is first: "Subchat · Codex · GPT-5.5", "Explore · Claude · Haiku 4.5",
+ * "Advisor · Codex", "Subagent · Claude". `chat` is the Subchat's own session, for its provider and last model.
+ */
+export function agentByline(entry: AgentEntry, provider?: ModelProvider, chat?: { provider?: ModelProvider; summary?: { lastModel?: string } }): string {
+  const word = agentKindWord(entry);
+  if (entry.type === "subchat")
+    return [word, chat?.provider && providerName(chat.provider), subagentModel(chat?.summary?.lastModel).model].filter(Boolean).join(" · ");
+  const identity = subagentIdentity(entry.agent, provider);
+  const model = identity.model && (identity.host ? `${identity.model} on ${identity.host}` : identity.model);
+  return [word, identity.name !== word && identity.name, model].filter(Boolean).join(" · ");
+}
+
+/** The pill's spoken label: "Agents, 2 need you, 3 working". */
+export function agentsSpoken(summary: AgentsSummary): string {
+  return `Agents, ${summary.parts.map((part) => part.text).join(", ")}`;
 }

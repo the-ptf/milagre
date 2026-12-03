@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentEntries, agentKindWord, agentsList, agentsPillFaces, agentsPillLabel, agentsSummary, subagentKind } from "./agents-pill.ts";
+import { agentEntries, agentByline, agentKindWord, agentsList, agentsPillFaces, agentsPillLabel, agentsSummary, subagentKind } from "./agents-pill.ts";
 import type { Subagent } from "./model.ts";
 import type { SubchatState } from "./subchat-states.ts";
 
@@ -93,4 +93,15 @@ test("a row names what it is", () => {
   assert.equal(agentKindWord(explore!), "Explore");
   assert.equal(agentKindWord(plain!), "Subagent");
   assert.equal(agentKindWord(advisor!), "Advisor");
+  assert.equal(
+    agentByline(chat!, "claude", { provider: "codex", summary: { lastModel: "gpt-5.5" } })
+      .split(" · ")
+      .slice(0, 2)
+      .join(" · "),
+    "Subchat · Codex",
+  );
+  assert.equal(agentByline(chat!, "claude", {}), "Subchat");
+  assert.equal(agentByline(explore!, "claude"), "Explore · Claude");
+  assert.equal(agentByline(plain!, "claude"), "Subagent · Claude");
+  assert.equal(agentByline(advisor!, "codex"), "Advisor · Codex");
 });

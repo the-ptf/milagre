@@ -1,43 +1,69 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { CancelCircleIcon, CheckmarkCircle02Icon, Clock01Icon, HelpCircleIcon, Pulse01Icon, StopCircleIcon } from "@hugeicons/core-free-icons";
-import type { ChatMessage } from "@milagre/shared/model";
+import { router } from "expo-router";
 import {
+  agentByline,
+  agentEntries,
+  agentsList,
+  agentsPillFaces,
+  agentsSpoken,
+  agentsSummary,
+  type AgentEntry,
+  type AgentsSummary,
+} from "@milagre/shared/agents-pill";
+import type { AgentSession, ChatMessage, ModelProvider, Subagent } from "@milagre/shared/model";
+import {
+  answerArguments,
+  approvalArguments,
   deeperSubchats,
   directSubchats,
+  inlineQuestion,
+  isRecommended,
   latestReports,
   subchatSummary,
-  type SubchatKind,
   type SubchatState,
-  type SubchatSummary,
 } from "@milagre/shared/subchat-states";
 import { useDisplayNow } from "./display-clock";
 import { lineHeight, radius, type } from "./design-tokens";
 import { pressStyle } from "./primitives/press-style";
-import { Icon, SpinnerRing, type IconData } from "./icons";
 import { PillPanel, usePillPanel } from "./plan-pill";
 import { useSession } from "./session";
 import { STATUS_PILL, StatusPill } from "./status-pill";
 import { useTheme } from "./theme";
 import { useRoutines } from "./use-routines";
 import { SubchatAskCard } from "./subchat-ask-card";
-import { answerArguments, approvalArguments, askLines, inlineQuestion, isRecommended, KIND_TONE, pillSpoken, subchatStates } from "./subchat-view";
+import { askLines, subchatStates } from "./subchat-view";
+import { AgentFaces, SubchatFace } from "./subagent-face";
+import { SubagentRow, useClock } from "./subagent-glance";
 import { useVisibleRunChatKeys } from "./visible-run-chats";
 
 const NO_KEYS: string[] = [];
 
-export function useSubchatPanel(sessions: Parameters<typeof directSubchats>[0], chatKey: string | undefined) {
+const NO_AGENTS: Subagent[] = [];
+
+/** The Chat's subagents the pill lists: those not archived. */
+export function useListedAgents(chat: Pick<AgentSession, "subagents"> | null | undefined): Subagent[] {
+  const agents = chat?.subagents;
+  return useMemo(() => agents?.filter((agent) => !agent.archived) ?? NO_AGENTS, [agents]);
+}
+
+export function useAgentsPanel(
+  sessions: Parameters<typeof directSubchats>[0],
+  chatKey: string | undefined,
+  chat: Pick<AgentSession, "subagents"> | null | undefined,
+) {
+  const agents = useListedAgents(chat).length;
   const joined = (sessions && chatKey ? directSubchats(sessions, chatKey) : NO_KEYS).join("\n");
   const keys = useMemo(() => (joined ? joined.split("\n") : NO_KEYS), [joined]);
   const deeperJoined = (sessions && chatKey ? deeperSubchats(sessions, chatKey) : NO_KEYS).join("\n");
   const deeper = useMemo(() => (deeperJoined ? deeperJoined.split("\n") : NO_KEYS), [deeperJoined]);
-  const panel = usePillPanel(keys.length > 0, chatKey ?? "");
+  const panel = usePillPanel(keys.length > 0 || agents > 0, chatKey ?? "");
   return useMemo(() => ({ ...panel, keys, deeper, chatKey: chatKey ?? "" }), [panel, keys, deeper, chatKey]);
 }
 
-export type SubchatPanelState = ReturnType<typeof useSubchatPanel>;
+export type AgentsPanelState = ReturnType<typeof useAgentsPanel>;
 
-function useSubchats(panel: SubchatPanelState, messages: readonly ChatMessage[], live: boolean) {
+function useSubchats(panel: AgentsPanelState, messages: readonly ChatMessage[], live: boolean) {
   const session = useSession();
   const { routines, enabled } = useRoutines(session.client);
   const now = useDisplayNow(live ? 1000 : 60_000);
@@ -55,21 +81,17 @@ function useSubchats(panel: SubchatPanelState, messages: readonly ChatMessage[],
   );
 }
 
-function KindDot({ kind }: { kind: SubchatKind }) {
-  const { colors } = useTheme();
-  const tone = KIND_TONE[kind];
-  if (tone === "accent") return <SpinnerRing size={12} stroke={1.5} color={colors.accent} />;
-  return <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: tone === "ink3" ? colors.ink4 : colors[tone] }} />;
-}
+type Faces = { provider?: ModelProvider; sessions?: Record<number, AgentSession | undefined> };
 
-function SummaryContent({ summary }: { summary: SubchatSummary }) {
+function SummaryContent({ summary, entries, faces }: { summary: AgentsSummary; entries: readonly AgentEntry[]; faces: Faces }) {
   const { colors } = useTheme();
+  const lead = summary.lead === "needs-you" ? colors.orangeInk : summary.lead === "failed" ? colors.redInk : colors.ink;
   return (
     <>
-      {summary.lead && <KindDot kind={summary.lead} />}
+      <AgentFaces entries={agentsPillFaces(entries)} provider={faces.provider} sessions={faces.sessions} />
       <Text numberOfLines={1} style={{ fontSize: type.caption2, lineHeight: lineHeight.caption2, fontVariant: ["tabular-nums"] }}>
-        {summary.parts.map((part, index) => (
-          <Text key={part.kind} style={{ color: index === 0 ? colors.ink : colors.ink3 }}>
+        {summary.parts.slice(0, 2).map((part, index) => (
+          <Text key={part.kind} style={{ color: index === 0 ? lead : colors.ink3 }}>
             {index > 0 ? " · " : ""}
             {part.text}
           </Text>
@@ -79,23 +101,44 @@ function SummaryContent({ summary }: { summary: SubchatSummary }) {
   );
 }
 
-export const SubchatPill = memo(function SubchatPill({ panel, messages }: { panel: SubchatPanelState; messages: readonly ChatMessage[] }) {
+function useAgents(panel: AgentsPanelState, messages: readonly ChatMessage[], agents: readonly Subagent[], live: boolean) {
+  const states = useSubchats(panel, messages, live);
+  const entries = useMemo(() => agentEntries(states, agents), [states, agents]);
+  return { states, entries, summary: agentsSummary(entries) };
+}
+
+/** A lone Subchat question shows its ask card in place of the pill, unless subagents share the pill. */
+function lonelyAsk(states: readonly SubchatState[], agents: readonly Subagent[]) {
+  return agents.length ? null : askLines(subchatSummary(states));
+}
+
+export const AgentsPill = memo(function AgentsPill({
+  panel,
+  messages,
+  agents,
+  provider,
+}: {
+  panel: AgentsPanelState;
+  messages: readonly ChatMessage[];
+  agents: readonly Subagent[];
+  provider?: ModelProvider;
+}) {
   const { phase, show, close, attachChip, relayout } = panel;
-  const states = useSubchats(panel, messages, false);
+  const session = useSession();
+  const { states, entries, summary } = useAgents(panel, messages, agents, false);
   useEffect(() => close, [close]);
-  const summary = subchatSummary(states);
-  const asking = !!summary.asking;
+  const asking = !!lonelyAsk(states, agents);
   useEffect(() => {
     if (asking) close();
   }, [asking, close]);
-  if (!states.length || asking) return null;
+  if (!entries.length || asking) return null;
   const away = phase !== "closed";
   return (
     <StatusPill
       chipRef={attachChip}
-      leading={<SummaryContent summary={summary} />}
-      accessibilityLabel={pillSpoken(summary)}
-      accessibilityHint="Opens the list of Subchats"
+      leading={<SummaryContent summary={summary} entries={entries} faces={{ provider, sessions: session.snapshot?.project.state.sessions }} />}
+      accessibilityLabel={agentsSpoken(summary)}
+      accessibilityHint="Opens the list of Subchats and subagents"
       expanded={away}
       hidden={away}
       onPress={show}
@@ -107,44 +150,19 @@ export const SubchatPill = memo(function SubchatPill({ panel, messages }: { pane
 export const SubchatAsk = memo(function SubchatAsk({
   panel,
   messages,
+  agents,
   onOpenChat,
 }: {
-  panel: SubchatPanelState;
+  panel: AgentsPanelState;
   messages: readonly ChatMessage[];
+  agents: readonly Subagent[];
   onOpenChat: (chatKey: string) => void;
 }) {
   const states = useSubchats(panel, messages, false);
-  const lines = askLines(subchatSummary(states));
+  const lines = lonelyAsk(states, agents);
   if (!lines) return null;
   return <SubchatAskCard {...lines} onOpen={() => onOpenChat(lines.key)} />;
 });
-
-const STATUS_ICONS: Record<Exclude<SubchatKind, "working">, IconData> = {
-  "needs-you": HelpCircleIcon,
-  failed: CancelCircleIcon,
-  holding: Pulse01Icon,
-  queued: Clock01Icon,
-  stopped: StopCircleIcon,
-  done: CheckmarkCircle02Icon,
-};
-
-function StatusMark({ kind }: { kind: SubchatKind }) {
-  const { colors } = useTheme();
-  const tone = KIND_TONE[kind];
-  return (
-    <View
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-      style={{ width: 20, height: 20, alignItems: "center", justifyContent: "center" }}
-    >
-      {kind === "working" ? (
-        <SpinnerRing size={16} stroke={2} color={colors.accent} />
-      ) : (
-        <Icon icon={STATUS_ICONS[kind]} color={tone === "ink3" ? colors.ink3 : colors[tone]} size={18} strokeWidth={2} />
-      )}
-    </View>
-  );
-}
 
 function AnswerButton({ title, primary = false, disabled, onPress }: { title: string; primary?: boolean; disabled: boolean; onPress: () => void }) {
   const { colors } = useTheme();
@@ -179,6 +197,7 @@ function AnswerButton({ title, primary = false, disabled, onPress }: { title: st
 
 function SubchatRow({
   state,
+  chat,
   sending,
   error,
   onOpen,
@@ -186,6 +205,7 @@ function SubchatRow({
   onDecide,
 }: {
   state: SubchatState;
+  chat?: AgentSession;
   sending: boolean;
   error: string | undefined;
   onOpen: () => void;
@@ -217,28 +237,39 @@ function SubchatRow({
           minHeight: 56,
           paddingHorizontal: 12,
           paddingVertical: 8,
-          gap: 2,
+          flexDirection: "row",
+          alignItems: "flex-start",
+          gap: 12,
           borderRadius: radius.control,
           borderCurve: "continuous",
           ...pressStyle({ pressed, kind: "row" }),
         })}
       >
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <StatusMark kind={state.kind} />
-          <Text numberOfLines={1} style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, fontWeight: "600" }}>
-            {state.title}
-          </Text>
-          <Text numberOfLines={1} style={{ color: labelInk, fontSize: type.footnote, fontVariant: ["tabular-nums"] }}>
-            {state.label}
-            {state.elapsed ? ` · ${state.elapsed}` : ""}
-          </Text>
+        <View style={{ paddingTop: 2 }}>
+          <SubchatFace kind={state.kind} provider={chat?.provider} />
         </View>
-        <Text numberOfLines={state.kind === "done" ? 2 : 1} style={{ marginLeft: 28, color: detailInk, fontSize: type.footnote }}>
-          {state.via ? `in ${state.via} · ${state.detail}` : state.detail}
-        </Text>
+        <View style={{ flex: 1, gap: 2 }}>
+          <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8 }}>
+            <Text numberOfLines={1} style={{ flex: 1, color: colors.ink, fontSize: type.subheadline, fontWeight: "600" }}>
+              {state.title}
+            </Text>
+            <Text numberOfLines={1} style={{ color: labelInk, fontSize: type.footnote, fontVariant: ["tabular-nums"] }}>
+              {state.label}
+              {state.elapsed ? ` · ${state.elapsed}` : ""}
+            </Text>
+          </View>
+          <Text numberOfLines={1} style={{ color: colors.ink3, fontSize: type.footnote }}>
+            {agentByline({ type: "subchat", key: state.key, kind: state.kind, subchat: state }, undefined, chat)}
+          </Text>
+          {!!state.detail && (
+            <Text numberOfLines={state.kind === "done" ? 2 : 1} style={{ color: detailInk, fontSize: type.footnote }}>
+              {state.via ? `in ${state.via} · ${state.detail}` : state.detail}
+            </Text>
+          )}
+        </View>
       </Pressable>
       {needsYou && request && (
-        <View style={{ paddingLeft: 40, paddingRight: 12, paddingBottom: 12, gap: 8 }}>
+        <View style={{ paddingLeft: 56, paddingRight: 12, paddingBottom: 12, gap: 8 }}>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {request.kind === "approval" ? (
               <>
@@ -265,25 +296,36 @@ function SubchatRow({
   );
 }
 
-export function SubchatPanel({
+export function AgentsPanel({
   panel,
   messages,
+  chat,
   onOpenChat,
 }: {
-  panel: SubchatPanelState;
+  panel: AgentsPanelState;
   messages: readonly ChatMessage[];
+  chat: AgentSession | null | undefined;
   onOpenChat: (chatKey: string) => void;
 }) {
   const session = useSession();
-  const states = useSubchats(panel, messages, panel.phase !== "closed");
+  const agents = useListedAgents(chat);
+  const provider = chat?.provider ?? "claude";
+  const open = panel.phase !== "closed";
+  const { entries, summary } = useAgents(panel, messages, agents, open);
+  const now = useClock(open);
   const [sent, setSent] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ requestId: string; message: string } | null>(null);
-  if (!states.length) return null;
-  const summary = subchatSummary(states);
+  if (!entries.length) return null;
   const client = session.client;
-  const open = (key: string) => {
+  const sessions = session.snapshot?.project.state.sessions;
+  const chatOf = (key: string) => sessions?.[Number(key.slice(key.lastIndexOf("#") + 1))];
+  const openChat = (key: string) => {
     panel.close();
     onOpenChat(key);
+  };
+  const openAgent = (agent?: string) => {
+    panel.close();
+    if (chat) router.push({ pathname: "/agents", params: agent ? { id: String(chat.id), agent } : { id: String(chat.id) } });
   };
   const send = async (requestId: string, call: () => Promise<unknown>, refused: string) => {
     if (!client) return;
@@ -296,13 +338,48 @@ export function SubchatPanel({
       setFailure({ requestId, message: error instanceof Error ? error.message : refused });
     }
   };
+  const subchatRow = (state: SubchatState) => {
+    const request = state.request;
+    const requestId = request?.kind === "approval" ? request.request.requestId : request?.requestId;
+    const inline = inlineQuestion(request);
+    return (
+      <SubchatRow
+        key={state.key}
+        state={state}
+        chat={chatOf(state.key)}
+        sending={!!requestId && sent === requestId}
+        error={failure && failure.requestId === requestId ? failure.message : undefined}
+        onOpen={() => openChat(state.key)}
+        onAnswer={(label) => {
+          if (request?.kind !== "question" || !inline) return;
+          const args = answerArguments(state.key, request, inline.question, label);
+          void send(args.requestId, () => client!.call("agent:answer-question", [args]), "This question is no longer pending.");
+        }}
+        onDecide={(decision) => {
+          if (request?.kind !== "approval") return;
+          const args = approvalArguments(state.key, request, decision);
+          void send(args.requestId, () => client!.call("agent:respond-permission", [args]), "This approval is no longer pending.");
+        }}
+      />
+    );
+  };
+  const row = (entry: AgentEntry) =>
+    entry.type === "subchat" ? (
+      subchatRow(entry.subchat)
+    ) : (
+      <View key={entry.key} style={{ flexDirection: "row", paddingHorizontal: 12 }}>
+        {/* A subagent that waits on an approval opens the subagent list, where its Allow and Deny sit. */}
+        <SubagentRow agent={entry.agent} provider={provider} now={now} onPress={() => openAgent(entry.kind === "needs-you" ? undefined : entry.key)} />
+      </View>
+    );
+  const { needsYou, rest } = agentsList(entries);
   return (
     <PillPanel
       panel={panel}
-      name="Subchats"
-      testId="subchats"
-      title="Subchats"
-      count={states.length}
+      name="Agents"
+      testId="agents"
+      title="Agents"
+      count={entries.length}
       face={
         <View
           style={{
@@ -313,35 +390,13 @@ export function SubchatPanel({
             gap: STATUS_PILL.gap,
           }}
         >
-          <SummaryContent summary={summary} />
+          <SummaryContent summary={summary} entries={entries} faces={{ provider, sessions }} />
         </View>
       }
     >
       <View style={{ gap: 4 }}>
-        {states.map((state) => {
-          const request = state.request;
-          const requestId = request?.kind === "approval" ? request.request.requestId : request?.requestId;
-          const inline = inlineQuestion(request);
-          return (
-            <SubchatRow
-              key={state.key}
-              state={state}
-              sending={!!requestId && sent === requestId}
-              error={failure && failure.requestId === requestId ? failure.message : undefined}
-              onOpen={() => open(state.key)}
-              onAnswer={(label) => {
-                if (request?.kind !== "question" || !inline) return;
-                const args = answerArguments(state.key, request, inline.question, label);
-                void send(args.requestId, () => client!.call("agent:answer-question", [args]), "This question is no longer pending.");
-              }}
-              onDecide={(decision) => {
-                if (request?.kind !== "approval") return;
-                const args = approvalArguments(state.key, request, decision);
-                void send(args.requestId, () => client!.call("agent:respond-permission", [args]), "This approval is no longer pending.");
-              }}
-            />
-          );
-        })}
+        {needsYou.map(row)}
+        {rest.map(row)}
       </View>
     </PillPanel>
   );

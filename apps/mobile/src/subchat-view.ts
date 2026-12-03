@@ -1,14 +1,6 @@
 import { chatTitle } from "@milagre/shared/chats";
-import type { AgentQuestion, AgentSession, QuestionAnswers, PermissionDecision } from "@milagre/shared/model";
-import {
-  sortSubchats,
-  subchatState,
-  type SubchatInput,
-  type SubchatKind,
-  type SubchatRequest,
-  type SubchatState,
-  type SubchatSummary,
-} from "@milagre/shared/subchat-states";
+import type { AgentSession } from "@milagre/shared/model";
+import { sortSubchats, subchatState, type SubchatInput, type SubchatState, type SubchatSummary } from "@milagre/shared/subchat-states";
 
 export type HeartbeatRoutine = {
   enabled: boolean;
@@ -59,39 +51,6 @@ export function subchatStates(input: {
 
 export function pillSpoken(summary: SubchatSummary): string {
   return `Subchats, ${summary.parts.map((part) => part.text).join(", ")}`;
-}
-
-export const KIND_TONE: Record<SubchatKind, "orange" | "red" | "accent" | "purple" | "green" | "ink3"> = {
-  "needs-you": "orange",
-  failed: "red",
-  working: "accent",
-  holding: "purple",
-  queued: "ink3",
-  stopped: "ink3",
-  done: "green",
-};
-
-const RECOMMENDED = /\s*\((recommended)\)\s*$/i;
-
-export function isRecommended(label: string): boolean {
-  return RECOMMENDED.test(label);
-}
-
-export function inlineQuestion(request: SubchatRequest | undefined): { question: AgentQuestion; options: string[] } | null {
-  if (request?.kind !== "question" || request.questions.length !== 1) return null;
-  const question = request.questions[0];
-  if (!question || question.multiSelect || question.secret || !question.options.length) return null;
-  const labels = question.options.map((option) => option.label);
-  return { question, options: [...labels.filter(isRecommended), ...labels.filter((label) => !isRecommended(label))] };
-}
-
-export function answerArguments(chatId: string, request: Extract<SubchatRequest, { kind: "question" }>, question: AgentQuestion, label: string) {
-  const answers: QuestionAnswers = { [question.id]: [label] };
-  return { chatId, requestId: request.requestId, answers, summary: `${question.header || question.question}: ${label}` };
-}
-
-export function approvalArguments(chatId: string, request: Extract<SubchatRequest, { kind: "approval" }>, decision: PermissionDecision) {
-  return { chatId, requestId: request.request.requestId, decision };
 }
 
 export function askLines(summary: SubchatSummary): { title: string; rest: string; ask: string; key: string } | null {

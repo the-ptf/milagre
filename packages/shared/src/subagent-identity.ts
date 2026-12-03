@@ -70,25 +70,12 @@ export function subagentIdentity(agent: Pick<Subagent, "provider" | "model" | "a
   };
 }
 
-/** "Claude · Explore · Opus 5.5", "OpenCode · Reviewer · qwen3-coder on Ollama". */
-export function subagentByline(identity: SubagentIdentity): string {
-  const model = identity.model && (identity.host ? `${identity.model} on ${identity.host}` : identity.model);
-  return [identity.name, identity.role, model].filter(Boolean).join(" · ");
-}
-
 export type SubagentTally = Record<SubagentState, number>;
 
 export function subagentTally(agents: readonly Pick<Subagent, "status" | "approvals">[]): SubagentTally {
   const tally: SubagentTally = { needs: 0, running: 0, failed: 0, done: 0 };
   for (const agent of agents) tally[subagentState(agent)]++;
   return tally;
-}
-
-/** The pill's words: "1 needs you · 2 running", or "3 done" once nothing is left to wait for. */
-export function subagentPillLabel(tally: SubagentTally): string {
-  const parts = [tally.needs ? `${tally.needs} needs you` : "", tally.running ? `${tally.running} running` : ""].filter(Boolean);
-  if (parts.length) return parts.join(" · ");
-  return [tally.failed ? `${tally.failed} failed` : "", tally.done ? `${tally.done} done` : ""].filter(Boolean).join(" · ") || "Subagents";
 }
 
 /** The subagents launched by one tool call, including providers that report a batch in a single step. */
