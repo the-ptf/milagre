@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentEntries, agentByline, agentKindWord, agentsList, agentsPillFaces, agentsPillLabel, agentsSummary, subagentKind } from "./agents-pill.ts";
+import {
+  agentChildren,
+  agentEntries,
+  agentByline,
+  agentKindWord,
+  agentsList,
+  agentsPillFaces,
+  agentsPillLabel,
+  agentsSummary,
+  subagentKind,
+} from "./agents-pill.ts";
 import type { Subagent } from "./model.ts";
 import type { SubchatState } from "./subchat-states.ts";
 
@@ -54,7 +64,7 @@ test("the pill's faces are what is still live, loudest first, at most three", ()
   const ended = agentEntries([subchat("p#3", "done")], [agent("a", "completed")]);
   assert.deepEqual(
     agentsPillFaces(ended).map((entry) => entry.key),
-    ["p#3", "a"],
+    [],
   );
 });
 
@@ -77,6 +87,10 @@ test("the list lifts what needs you, then sorts the rest by state with nested su
   assert.deepEqual(
     list.rest.map((entry) => entry.key),
     ["b", "p#4", "a", "q1", "p#2"],
+  );
+  assert.deepEqual(
+    [...agentChildren(entries)].map(([parent, children]) => [parent, children.map((entry) => entry.key)]),
+    [["a", ["a1"]]],
   );
 });
 

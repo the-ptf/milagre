@@ -1,8 +1,9 @@
-import { memo, useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import {
   agentByline,
+  agentChildren,
   agentEntries,
   agentsList,
   agentsPillFaces,
@@ -363,13 +364,17 @@ export function AgentsPanel({
       />
     );
   };
-  const row = (entry: AgentEntry) =>
+  const children = agentChildren(entries);
+  const row = (entry: AgentEntry, depth = 0): ReactNode =>
     entry.type === "subchat" ? (
       subchatRow(entry.subchat)
     ) : (
-      <View key={entry.key} style={{ flexDirection: "row", paddingHorizontal: 12 }}>
-        {/* A subagent that waits on an approval opens the subagent list, where its Allow and Deny sit. */}
-        <SubagentRow agent={entry.agent} provider={provider} now={now} onPress={() => openAgent(entry.kind === "needs-you" ? undefined : entry.key)} />
+      <View key={entry.key} style={{ gap: 4 }}>
+        <View style={{ flexDirection: "row", paddingLeft: 12 + depth * 24, paddingRight: 12 }}>
+          {/* A subagent that waits on an approval opens the subagent list, where its Allow and Deny sit. */}
+          <SubagentRow agent={entry.agent} provider={provider} now={now} onPress={() => openAgent(entry.kind === "needs-you" ? undefined : entry.key)} />
+        </View>
+        {depth < 4 && children.get(entry.key)?.map((child) => row(child, depth + 1))}
       </View>
     );
   const { needsYou, rest } = agentsList(entries);
@@ -395,8 +400,8 @@ export function AgentsPanel({
       }
     >
       <View style={{ gap: 4 }}>
-        {needsYou.map(row)}
-        {rest.map(row)}
+        {needsYou.map((entry) => row(entry))}
+        {rest.map((entry) => row(entry))}
       </View>
     </PillPanel>
   );

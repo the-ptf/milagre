@@ -66,9 +66,9 @@ export function agentsPillLabel(summary: AgentsSummary): string {
 }
 
 /** Up to three faces for the collapsed pill: what is still live, loudest first; else the first entries. */
+/** The collapsed pill's faces: only what is still live, loudest first. Once everything has ended there are none. */
 export function agentsPillFaces(entries: readonly AgentEntry[], max = 3): AgentEntry[] {
-  const live = entries.filter((entry) => LIVE.includes(entry.kind));
-  return (live.length ? sortAgents(live) : entries).slice(0, max);
+  return sortAgents(entries.filter((entry) => LIVE.includes(entry.kind))).slice(0, max);
 }
 
 export function sortAgents(entries: readonly AgentEntry[]): AgentEntry[] {
@@ -83,12 +83,31 @@ export function sortAgents(entries: readonly AgentEntry[]): AgentEntry[] {
  * Subagents heading. `rest` holds top-level entries only; a subagent started by another listed one is drawn under it.
  */
 export function agentsList(entries: readonly AgentEntry[]): { needsYou: AgentEntry[]; rest: AgentEntry[] } {
-  const listed = new Set(entries.flatMap((entry) => (entry.type === "subagent" && entry.kind !== "needs-you" ? [entry.key] : [])));
-  const nested = (entry: AgentEntry) =>
-    entry.type === "subagent" && !!entry.agent.parentId && entry.agent.parentId !== entry.key && listed.has(entry.agent.parentId);
+  const parent = nestedParent(entries);
   return {
     needsYou: entries.filter((entry) => entry.kind === "needs-you"),
-    rest: sortAgents(entries.filter((entry) => entry.kind !== "needs-you" && !nested(entry))),
+    rest: sortAgents(entries.filter((entry) => entry.kind !== "needs-you" && !parent(entry))),
+  };
+}
+
+/** The subagents drawn under each listed subagent in the open pill, by the parent's key, sorted by state. */
+export function agentChildren(entries: readonly AgentEntry[]): Map<string, AgentEntry[]> {
+  const parent = nestedParent(entries);
+  const children = new Map<string, AgentEntry[]>();
+  for (const entry of entries) {
+    const key = entry.kind === "needs-you" ? undefined : parent(entry);
+    if (key) children.set(key, [...(children.get(key) ?? []), entry]);
+  }
+  for (const [key, list] of children) children.set(key, sortAgents(list));
+  return children;
+}
+
+function nestedParent(entries: readonly AgentEntry[]): (entry: AgentEntry) => string | undefined {
+  const listed = new Set(entries.flatMap((entry) => (entry.type === "subagent" && entry.kind !== "needs-you" ? [entry.key] : [])));
+  return (entry) => {
+    if (entry.type !== "subagent") return undefined;
+    const id = entry.agent.parentId;
+    return id && id !== entry.key && listed.has(id) ? id : undefined;
   };
 }
 
