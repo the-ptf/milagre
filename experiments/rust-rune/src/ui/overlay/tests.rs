@@ -2,7 +2,7 @@ use rune::{El, Env, Key, KeyEvent, Mods, Runtime, Tx, col, el, text};
 
 use super::dialog::{DialogSpec, dialog};
 use super::menu::{Choice, action, context_menu, menu, select};
-use super::popover::popover;
+use super::popover::{hover_card, popover};
 use super::toast::{ToastSpec, Toasts, region};
 use super::*;
 use crate::theme::{Appearance, ColorMode};
@@ -19,6 +19,7 @@ struct App {
     renamed: u32,
     dialog: bool,
     toasts: Toasts,
+    card: bool,
 }
 
 fn surfaces(s: &mut App) -> &mut Surfaces {
@@ -78,6 +79,14 @@ fn view(s: &App, cx: &mut rune::Cx<App>) -> El {
             el().key("target").size(200.0, 40.0).fill(look.t.field),
             |m| m.item(action("Copy link", surfaces, |_: &mut App, _| {}).key("copy")),
             surfaces,
+            &mut layer,
+        ))
+        .child(hover_card(
+            look,
+            Spot { key: "who", label: "Victor", open: s.card },
+            text("@victor").key("handle"),
+            col().child(text("Victor Lucas")),
+            |s: &mut App, on| s.card = on,
             &mut layer,
         ))
         .child(Button::new("open-dialog", "Archive…").on_press(|s: &mut App, _| s.dialog = true).build(look));
@@ -234,4 +243,18 @@ fn toasts_run_out_and_stack_three() {
     rt.frame(0.016);
     click(&mut rt, "open-dialog");
     assert!(rt.state.dialog, "the toast region lets presses through");
+}
+
+#[test]
+fn a_hover_card_follows_the_pointer() {
+    let mut rt = runtime();
+    let (x, y) = rt.find("handle").expect("drawn");
+    rt.pointer_move(x, y);
+    rt.frame(0.016);
+    rt.frame(0.3);
+    assert!(rt.state.card);
+    assert!(rt.presented("who-card").is_some());
+    rt.pointer_move(790.0, 590.0);
+    rt.frame(0.016);
+    assert!(!rt.state.card);
 }

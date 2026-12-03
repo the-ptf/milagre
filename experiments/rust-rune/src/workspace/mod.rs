@@ -11,6 +11,7 @@
 //! Each region is its own module and draws from [`ShellModel`] and the [`State`] flags only.
 
 pub mod chat;
+pub mod dock;
 pub mod model;
 pub mod panel;
 pub mod sidebar;
