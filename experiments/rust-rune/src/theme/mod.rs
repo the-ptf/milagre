@@ -16,7 +16,7 @@ pub mod typography;
 #[cfg(test)]
 mod tests;
 
-pub use appearance::{Appearance, ColorMode};
+pub use appearance::{Appearance, ColorMode, MotionSpeed};
 pub use colors::{Scheme, Theme};
 pub use kit::kit;
 
