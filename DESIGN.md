@@ -668,7 +668,7 @@ Each lands in its own PR, desktop and phone together:
   It needs its own design pass first.
 - The phone Chat list rows and model sheet kept on 2026-11-10.
 - The running Milagre logo on main: the restore (commit `9099b01b`) missed the #985 merge.
-- The Agents pill (2026-12-03): one pill on desktop, iPad and phone, then Stop and Archive from it, then its + menu.
+- The Agents pill (2026-12-03): Stop, Stop all and Archive from it, then its + menu. The one pill on desktop, iPad and phone is built.
 
 ## Primitives
 

@@ -150,7 +150,7 @@
             "skipComments": true
           }
         ],
-        "complexity": ["error", 373]
+        "complexity": ["error", 370]
       }
     },
     {
@@ -227,12 +227,6 @@
       }
     },
     {
-      "files": ["apps/desktop/app/src/components/agents/SubagentTrack.tsx"],
-      "rules": {
-        "complexity": ["error", 41]
-      }
-    },
-    {
       "files": ["apps/desktop/app/src/components/agents/tool-approval.tsx"],
       "rules": {
         "complexity": ["error", 42]
@@ -257,7 +251,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 579,
+            "max": 566,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -552,7 +546,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2322,
+            "max": 2321,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -560,7 +554,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2088,
+            "max": 2087,
             "skipBlankLines": true,
             "skipComments": true
           }

@@ -183,10 +183,10 @@ async function browserChecks() {
     await waitFor("!document.querySelector('[role=dialog]')");
     // An open Chat holds the pill centred above its composer, bottom-aligned with the chip row, outside the row's flow.
     await evaluate("window.__chat(true)");
-    await waitFor(`!!document.querySelector('button[aria-label^="Subagents,"]')`);
+    await waitFor(`!!document.querySelector('button[aria-label^="Agents,"]')`);
     const placement = await evaluate(`(() => {
       const pill = ${button("Update available")}.closest('[data-face=pill]').getBoundingClientRect();
-      const chip = document.querySelector('button[aria-label^="Subagents,"]').getBoundingClientRect();
+      const chip = document.querySelector('button[aria-label^="Agents,"]').getBoundingClientRect();
       const column = document.querySelector('[data-prompt-editor]').closest('[data-composer-wrap]').getBoundingClientRect();
       return { pillCenter: (pill.left + pill.right) / 2, columnCenter: (column.left + column.right) / 2, pillBottom: pill.bottom, chipBottom: chip.bottom, fixed: getComputedStyle(${button("Update available")}.closest("[data-update-notice]")).position };
     })()`);

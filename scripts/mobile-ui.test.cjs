@@ -563,14 +563,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/subchats" && !(id in modules)) return require("../packages/shared/src/subchats.ts");
       if (base === "subchat-rows" && !(id in modules))
         return load("subchat-rows.ts", { "@milagre/shared/subchats": require("../packages/shared/src/subchats.ts") }, "", cache);
-      // The Subchats pill and panel read the session, the Mac's Routines and a clock: a test draws them as named elements, with no
+      // The Agents pill and panel read the session, the Mac's Routines and a clock: a test draws them as named elements, with no
       // Subchat. A Delegation report's marker (subchat-marker.tsx) is one too; the states it reads (subchat-states.ts) are pure.
-      if (base === "subchat-pill" && !(id in modules))
+      if (base === "agents-pill" && !(id in modules))
         return {
-          SubchatPill: "SubchatPill",
+          AgentsPill: "AgentsPill",
           SubchatAsk: "SubchatAsk",
-          SubchatPanel: "SubchatPanel",
-          useSubchatPanel: () => ({ phase: "closed", keys: [], deeper: [] }),
+          AgentsPanel: "AgentsPanel",
+          useAgentsPanel: () => ({ phase: "closed", keys: [], deeper: [] }),
         };
       if (base === "subchat-marker" && !(id in modules)) return { SubchatMarker: "SubchatMarker" };
       // A Subchat's escalation notes: which message is which is pure (subchat-notes.ts, subchat-escalation.ts); the cards, the capsule over
@@ -4358,7 +4358,6 @@ function chatHost({
       PullRequestMerge: "PullRequestMerge",
       PullRequestReview: "PullRequestReview",
       HeaderPullRequestChip: "HeaderPullRequestChip",
-      SubagentChip: "SubagentChip",
       BackgroundRing: "BackgroundRing",
     },
     "../use-chat-pull-requests": {
@@ -4625,10 +4624,7 @@ test("archived-only subagents hide the mobile Chat menu action and pill", () => 
   chat.params.id = "7";
   chat.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, subagents: [{ id: "done", status: "completed", archived: true }] };
   assert.equal(chatMenuEntry(chat.render(), "Subagents"), undefined);
-  assert.equal(
-    find(chat.render(), (node) => node.type === "SubagentChip"),
-    undefined,
-  );
+  assert.deepEqual(find(chat.render(), (node) => node.type === "AgentsPill")?.props.agents ?? [], []);
 });
 
 test("/btw with an unsent quote never adds a message to the main Chat", async () => {
@@ -14725,6 +14721,7 @@ function subagentGlance() {
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
     "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
     "./subagent-face": { SubagentFace: "SubagentFace" },
     "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
@@ -14880,6 +14877,7 @@ test("mobile subagent detail reads the whole transcript when the host sent only 
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
     "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
     "./subagent-face": { SubagentFace: "SubagentFace" },
     "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
@@ -14915,6 +14913,7 @@ test("mobile subagent detail reads an archived subagent's transcript on demand",
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
     "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
     "./subagent-face": { SubagentFace: "SubagentFace" },
     "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },

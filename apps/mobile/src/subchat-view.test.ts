@@ -1,17 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { AgentQuestion, AgentSession } from "@milagre/shared/model";
-import { subchatSummary, type SubchatRequest } from "@milagre/shared/subchat-states";
-import {
-  answerArguments,
-  approvalArguments,
-  askLines,
-  inlineQuestion,
-  isRecommended,
-  pillSpoken,
-  subchatStates,
-  type HeartbeatRoutine,
-} from "./subchat-view.ts";
+import { answerArguments, approvalArguments, inlineQuestion, isRecommended, subchatSummary, type SubchatRequest } from "@milagre/shared/subchat-states";
+import { askLines, pillSpoken, subchatStates, type HeartbeatRoutine } from "./subchat-view.ts";
 
 const now = 1_000_000_000;
 const session = (id: number, extra: Record<string, unknown> = {}) =>

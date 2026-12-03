@@ -640,7 +640,7 @@ async function browserChecks() {
     await click("[data-subagent-open]");
     await waitFor(`document.querySelector('[data-slot=subagent-transcript]')?.textContent.includes('Both image formats render correctly.')`);
     await screenshot("subagent-delta");
-    await click('[aria-label="Collapse subagents"]');
+    await click('[aria-label="Collapse agents"]');
     await key(",", { metaKey: true });
     const notificationsNav = `[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Notifications")`;
     await waitFor(`!!${notificationsNav}`);
