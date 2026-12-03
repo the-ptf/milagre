@@ -150,7 +150,6 @@ function createAdvisors({
     const active = (await store.read(chatId)).filter((r) => ACTIVE.has(r.status) || r.queuedPrompts.length);
     if (mode === "execution" && active.some((r) => r.mode === "execution"))
       throw new Error("An execution advisor is already active in this Chat. Stop it or wait for it to finish.");
-    if (active.length >= 2) throw new Error("Two advisors are already active in this Chat. Stop one or wait for it to finish.");
   }
   function prepare(record, stamp, existing) {
     const entry = existing ?? { alive: true, session: null, events: Promise.resolve() };

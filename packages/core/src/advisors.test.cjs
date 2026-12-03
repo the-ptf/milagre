@@ -210,10 +210,10 @@ test("only one execution advisor runs at once and its approvals wait for the per
   assert.equal(f.published.at(-1).row.status, "running");
   assert.deepEqual(answers.at(-1), ["permission", "allow"]);
 });
-test("concurrent admission allows two active advisors, ownership blocks other Chats", async (t) => {
+test("many advisors run at once in one Chat, ownership blocks other Chats", async (t) => {
   const f = await fixture(t);
-  const results = await Promise.allSettled([1, 2, 3].map(() => f.manager.create("chat", input)));
-  assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
+  const results = await Promise.allSettled([1, 2, 3, 4, 5].map(() => f.manager.create("chat", input)));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 5);
   const id = results[0].value.id;
   for (const method of ["read", "stop", "retry"]) await assert.rejects(f.manager[method]("other", id), /belong/i);
   await assert.rejects(f.manager.followup("other", id, "more"), /belong/i);
@@ -332,14 +332,14 @@ test("a queued follow-up keeps its slot reserved while completion delivery waits
   let release;
   const held = new Promise((r) => (release = r));
   const f = await fixture(t, { completed: async () => held });
-  const a = await f.manager.create("chat", input);
+  f.context.settings = { permissionMode: "ask" };
+  const execution = { ...input, mode: "execution" };
+  const a = await f.manager.create("chat", execution);
   await running(f);
   await f.manager.followup("chat", a.id, "next");
-  await f.manager.create("chat", input);
-  await running(f, 2);
   f.launched[0].options.emit({ type: "turn-completed" });
   await waitUntil(() => f.published.some((p) => p.row.id === a.id && p.row.status === "completed"));
-  await assert.rejects(f.manager.create("chat", input), /Two advisors/);
+  await assert.rejects(f.manager.create("chat", execution), /already active/);
   release();
 });
 test("Retry keeps the advisor ID, uses the pinned Account and starts a new turn", async (t) => {
