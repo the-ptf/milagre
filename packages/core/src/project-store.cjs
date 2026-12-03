@@ -62,7 +62,6 @@ async function saveProjectState(projectPath, state, { sweepMinAgeMs = SWEEP_MIN_
   const live = chatIds(persisted.sessions);
   const seen = seenChats.get(projectPath) ?? new Set();
   const skipped = skippedChats(projectPath);
-  const removable = (chat) => chat === null || chat === undefined || live.has(Number(chat)) || (seen.has(Number(chat)) && !skipped.has(Number(chat)));
   let rows;
   const written = { written: 0, removed: 0, renumbered: false };
   if (Array.isArray(persisted.messages)) {
@@ -70,6 +69,7 @@ async function saveProjectState(projectPath, state, { sweepMinAgeMs = SWEEP_MIN_
       await fs.copyFile(stateFile(projectPath), `${stateFile(projectPath)}.before-chats-db`, fs.constants.COPYFILE_EXCL).catch(() => {});
     const leaving = [...seen].filter((chat) => !live.has(chat) && !skipped.has(chat));
     const retiring = leaving.length ? await retiringChats(projectPath, leaving) : new Map();
+    const removable = (chat) => chat === null || chat === undefined || live.has(Number(chat)) || retiring.has(Number(chat));
     rows = await writeMessages(projectPath, persisted.messages, savedRows(projectPath), {
       durable,
       keep,
