@@ -1,0 +1,96 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { agentEntries, agentKindWord, agentsList, agentsPillFaces, agentsPillLabel, agentsSummary, subagentKind } from "./agents-pill.ts";
+import type { Subagent } from "./model.ts";
+import type { SubchatState } from "./subchat-states.ts";
+
+const subchat = (key: string, kind: SubchatState["kind"]): SubchatState => ({ key, title: key, kind, label: kind, detail: "" });
+const agent = (id: string, status: Subagent["status"], extra: Partial<Subagent> = {}): Subagent => ({
+  id,
+  title: id,
+  status,
+  startedAt: 0,
+  updatedAt: 0,
+  transcript: [],
+  ...extra,
+});
+const approval = { requestId: "r1", toolName: "Bash", input: {} } as unknown as NonNullable<Subagent["approvals"]>[number];
+
+test("subagents speak the Subchats' words", () => {
+  assert.equal(subagentKind(agent("a", "running")), "working");
+  assert.equal(subagentKind(agent("a", "initializing")), "working");
+  assert.equal(subagentKind(agent("a", "running", { approvals: [approval] })), "needs-you");
+  assert.equal(subagentKind(agent("a", "failed")), "failed");
+  assert.equal(subagentKind(agent("a", "cancelled")), "stopped");
+  assert.equal(subagentKind(agent("a", "completed")), "done");
+});
+
+test("one summary counts Subchats and subagents together, loudest first", () => {
+  const entries = agentEntries(
+    [subchat("p#2", "needs-you"), subchat("p#3", "working"), subchat("p#4", "done")],
+    [agent("a", "running", { approvals: [approval] }), agent("b", "running"), agent("c", "cancelled"), agent("d", "completed", { archived: true })],
+  );
+  const summary = agentsSummary(entries);
+  assert.deepEqual(
+    summary.parts.map((part) => part.text),
+    ["2 need you", "2 working", "2 done"],
+  );
+  assert.equal(summary.lead, "needs-you");
+  assert.equal(summary.live, 4);
+  assert.equal(summary.finished, 2);
+  assert.equal(agentsPillLabel(summary), "2 need you · 2 working");
+  assert.equal(agentsPillLabel(agentsSummary(agentEntries([subchat("p#2", "done")], [agent("x", "failed")]))), "1 failed · 1 done");
+});
+
+test("the pill's faces are what is still live, loudest first, at most three", () => {
+  const entries = agentEntries(
+    [subchat("p#2", "working"), subchat("p#3", "done")],
+    [agent("a", "running"), agent("b", "running", { approvals: [approval] }), agent("c", "running")],
+  );
+  assert.deepEqual(
+    agentsPillFaces(entries).map((entry) => entry.key),
+    ["b", "p#2", "a"],
+  );
+  const ended = agentEntries([subchat("p#3", "done")], [agent("a", "completed")]);
+  assert.deepEqual(
+    agentsPillFaces(ended).map((entry) => entry.key),
+    ["p#3", "a"],
+  );
+});
+
+test("the list lifts what needs you, then sorts the rest by state with nested subagents under their parent", () => {
+  const entries = agentEntries(
+    [subchat("p#2", "done"), subchat("p#3", "needs-you"), subchat("p#4", "working")],
+    [
+      agent("a", "running"),
+      agent("a1", "running", { parentId: "a" }),
+      agent("b", "failed"),
+      agent("q", "running", { approvals: [approval] }),
+      agent("q1", "running", { parentId: "q" }),
+    ],
+  );
+  const list = agentsList(entries);
+  assert.deepEqual(
+    list.needsYou.map((entry) => entry.key),
+    ["p#3", "q"],
+  );
+  assert.deepEqual(
+    list.rest.map((entry) => entry.key),
+    ["b", "p#4", "a", "q1", "p#2"],
+  );
+});
+
+test("a row names what it is", () => {
+  const [chat, explore, plain, advisor] = agentEntries(
+    [subchat("p#2", "working")],
+    [
+      agent("e", "running", { agentType: "Explore" }),
+      agent("g", "running", { agentType: "general-purpose" }),
+      agent("v", "running", { source: "milagre-advisor", mode: "analysis" }),
+    ],
+  );
+  assert.equal(agentKindWord(chat!), "Subchat");
+  assert.equal(agentKindWord(explore!), "Explore");
+  assert.equal(agentKindWord(plain!), "Subagent");
+  assert.equal(agentKindWord(advisor!), "Advisor");
+});

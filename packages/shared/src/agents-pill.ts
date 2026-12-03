@@ -1,0 +1,98 @@
+import type { Subagent } from "./model.ts";
+import { subagentIdentity, subagentState } from "./subagent-identity.ts";
+import { SUBCHAT_KINDS, SUBCHAT_LABELS, type SubchatKind, type SubchatState } from "./subchat-states.ts";
+
+/** One state word for every agent the Agents pill lists, Subchats and subagents alike, loudest first. */
+export type AgentKind = SubchatKind;
+export const AGENT_KINDS = SUBCHAT_KINDS;
+export const AGENT_LABELS = SUBCHAT_LABELS;
+
+export type AgentEntry =
+  | { type: "subchat"; key: string; kind: AgentKind; subchat: SubchatState }
+  | { type: "subagent"; key: string; kind: AgentKind; agent: Subagent };
+
+const LIVE: readonly AgentKind[] = ["needs-you", "working", "holding", "queued"];
+const FINISHED: readonly AgentKind[] = ["failed", "stopped", "done"];
+
+export function subagentKind(agent: Pick<Subagent, "status" | "approvals">): AgentKind {
+  const state = subagentState(agent);
+  if (state === "needs") return "needs-you";
+  if (state === "running") return "working";
+  if (state === "failed") return "failed";
+  return agent.status === "cancelled" ? "stopped" : "done";
+}
+
+/** The Chat's Subchats and its subagents that aren't archived, in the order they came. */
+export function agentEntries(subchats: readonly SubchatState[], subagents: readonly Subagent[]): AgentEntry[] {
+  return [
+    ...subchats.map((subchat): AgentEntry => ({ type: "subchat", key: subchat.key, kind: subchat.kind, subchat })),
+    ...subagents.filter((agent) => !agent.archived).map((agent): AgentEntry => ({ type: "subagent", key: agent.id, kind: subagentKind(agent), agent })),
+  ];
+}
+
+export interface AgentsSummary {
+  /** "2 need you", "1 failed", "3 working", "1 holding", "1 queued", "4 done" (stopped counts as done), in that order. */
+  parts: { kind: AgentKind; text: string }[];
+  /** The loudest kind present, for the pill's tone. */
+  lead: AgentKind | null;
+  /** Stop all's count: what is still running or waiting. */
+  live: number;
+  /** Archive finished's count. */
+  finished: number;
+}
+
+export function agentsSummary(entries: readonly AgentEntry[]): AgentsSummary {
+  const count = (kinds: readonly AgentKind[]) => entries.filter((entry) => kinds.includes(entry.kind)).length;
+  const parts: AgentsSummary["parts"] = [];
+  const add = (kind: AgentKind, n: number, text: string) => n > 0 && parts.push({ kind, text: `${n} ${text}` });
+  const waiting = count(["needs-you"]);
+  add("needs-you", waiting, waiting === 1 ? "needs you" : "need you");
+  add("failed", count(["failed"]), "failed");
+  add("working", count(["working"]), "working");
+  add("holding", count(["holding"]), "holding");
+  add("queued", count(["queued"]), "queued");
+  add("done", count(["done", "stopped"]), "done");
+  const lead = AGENT_KINDS.find((kind) => entries.some((entry) => entry.kind === kind)) ?? null;
+  return { parts, lead, live: count(LIVE), finished: count(FINISHED) };
+}
+
+/** What the collapsed pill says: its first two parts ("2 need you · 3 working"). */
+export function agentsPillLabel(summary: AgentsSummary): string {
+  return summary.parts
+    .slice(0, 2)
+    .map((part) => part.text)
+    .join(" · ");
+}
+
+/** Up to three faces for the collapsed pill: what is still live, loudest first; else the first entries. */
+export function agentsPillFaces(entries: readonly AgentEntry[], max = 3): AgentEntry[] {
+  const live = entries.filter((entry) => LIVE.includes(entry.kind));
+  return (live.length ? sortAgents(live) : entries).slice(0, max);
+}
+
+export function sortAgents(entries: readonly AgentEntry[]): AgentEntry[] {
+  return entries
+    .map((entry, index) => ({ entry, index }))
+    .sort((a, b) => AGENT_KINDS.indexOf(a.entry.kind) - AGENT_KINDS.indexOf(b.entry.kind) || a.index - b.index)
+    .map(({ entry }) => entry);
+}
+
+/**
+ * The open pill's list: everything that needs the user first, then one list sorted by state with no Subchats or
+ * Subagents heading. `rest` holds top-level entries only; a subagent started by another listed one is drawn under it.
+ */
+export function agentsList(entries: readonly AgentEntry[]): { needsYou: AgentEntry[]; rest: AgentEntry[] } {
+  const listed = new Set(entries.flatMap((entry) => (entry.type === "subagent" && entry.kind !== "needs-you" ? [entry.key] : [])));
+  const nested = (entry: AgentEntry) =>
+    entry.type === "subagent" && !!entry.agent.parentId && entry.agent.parentId !== entry.key && listed.has(entry.agent.parentId);
+  return {
+    needsYou: entries.filter((entry) => entry.kind === "needs-you"),
+    rest: sortAgents(entries.filter((entry) => entry.kind !== "needs-you" && !nested(entry))),
+  };
+}
+
+/** The first word of a row's subtitle, naming what it is: "Subchat", "Explore", "Advisor", "Subagent". */
+export function agentKindWord(entry: AgentEntry): string {
+  if (entry.type === "subchat") return "Subchat";
+  return subagentIdentity(entry.agent).role ?? "Subagent";
+}
