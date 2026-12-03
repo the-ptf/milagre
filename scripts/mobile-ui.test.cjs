@@ -746,6 +746,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      // The Artifact page's comment overlay runs as written, over the faked comment sheet.
+      if (base === "page-comment-overlay" && !(id in modules)) return load("page-comment-overlay.tsx", modules, "", cache);
       if (base === "comment-sheet" && !(id in modules))
         return {
           CommentSheet: function CommentSheet() {
@@ -13152,6 +13154,13 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
     "\nexports.TestArtifactWebView = ArtifactWebView;\nexports.ArtifactCard = ArtifactCard;",
   );
   const injected = [];
+  // The comment overlay (page-comment-overlay.tsx) holds no state, so it renders in place to show the sheet or hint it opens.
+  const withOverlay = (node) => {
+    if (Array.isArray(node)) return node.map(withOverlay);
+    if (!node || typeof node !== "object") return node;
+    if (node.type?.name === "PageCommentOverlay") return withOverlay(node.type(node.props));
+    return node.props?.children === undefined ? node : { ...node, props: { ...node.props, children: withOverlay(node.props.children) } };
+  };
   const host = {
     snapshot,
     files,
@@ -13164,7 +13173,7 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
     },
     render(name, props) {
       react.begin();
-      const tree = source[name](props);
+      const tree = withOverlay(source[name](props));
       react.flush();
       return tree;
     },
@@ -18384,6 +18393,10 @@ test("on the Artifact page, highlighted text opens a comment that goes to the Ch
     undefined,
     "no Send button waits in the header",
   );
+  // Comment mode hints at both ways to start, as on Designs.
+  find(tree, (node) => node.props?.label === "Comment on the page").props.onPress();
+  tree = h.render("ArtifactSheet", props);
+  assert.equal(find(tree, (node) => node.type?.name === "CommentHint")?.props.label, "Drag across text to highlight, tap to pin");
   // A drag over text highlights it; the page scrolls the new comment into view and draws its text as the open one.
   h.say(tree, { t: "press", x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", near: "Why requests queue", q: "requests queue", sx: 120, sy: 640 });
   tree = h.render("ArtifactSheet", props);
