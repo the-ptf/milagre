@@ -172,6 +172,19 @@ export async function stopAgents(entries: readonly AgentEntry[], calls: AgentSto
   );
   const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
   const blocked = results.flatMap((result) => (result.status === "fulfilled" && result.value.session ? [result.value.id] : []));
-  if (blocked.length && (await calls.confirmSessionStop())) await calls.stopSubagent(blocked[0]!, true);
+  if (blocked.length && (await calls.confirmSessionStop())) await stopTurn(blocked, calls);
   if (failure) throw failure.reason;
+}
+
+async function stopTurn(ids: readonly string[], calls: AgentStopCalls): Promise<void> {
+  let last: unknown;
+  for (const id of ids) {
+    try {
+      await calls.stopSubagent(id, true);
+      return;
+    } catch (failure) {
+      last = failure;
+    }
+  }
+  throw last;
 }

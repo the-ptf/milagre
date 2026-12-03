@@ -201,7 +201,17 @@ function SubchatBody({ state, chat }: { state: SubchatState; chat?: AgentSession
 }
 
 /** A Subchat that waits on the user, at the top of the open pill, answered there: Allow or Deny, or one of a single question's options. */
-function SubchatAskRow({ state, chat, onOpen }: { state: SubchatState; chat?: AgentSession; onOpen: () => void }) {
+function SubchatAskRow({
+  state,
+  chat,
+  onOpen,
+  stop,
+}: {
+  state: SubchatState;
+  chat?: AgentSession;
+  onOpen: () => void;
+  stop?: { busy: boolean; run: () => void };
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = state.request;
@@ -219,10 +229,13 @@ function SubchatAskRow({ state, chat, onOpen }: { state: SubchatState; chat?: Ag
   };
   const bridge = bridgeForKey(state.key);
   return (
-    <li data-subchat-ask={state.key} className="flex flex-col gap-2 rounded-card bg-orange-tint p-2">
-      <button type="button" data-subagent-open onClick={onOpen} title={`Open ${state.title}`} className="flex min-w-0 text-left text-13">
-        <SubchatBody state={state} chat={chat} />
-      </button>
+    <li data-subchat-ask={state.key} className="group flex flex-col gap-2 rounded-card bg-orange-tint p-2">
+      <span className="flex items-start gap-1">
+        <button type="button" data-subagent-open onClick={onOpen} title={`Open ${state.title}`} className="flex min-w-0 flex-1 text-left text-13">
+          <SubchatBody state={state} chat={chat} />
+        </button>
+        {stop && <RowStop title={state.title} disabled={stop.busy} onStop={stop.run} />}
+      </span>
       {request && (
         <span className="flex flex-wrap gap-1.5 pl-10">
           {request.kind === "approval" ? (
@@ -577,7 +590,15 @@ export function SubagentTrack({
                 {!archived &&
                   subchats
                     .filter((state) => state.kind === "needs-you")
-                    .map((state) => <SubchatAskRow key={state.key} state={state} chat={chatOf(state.key)} onOpen={() => openChat(state.key, close)} />)}
+                    .map((state) => (
+                      <SubchatAskRow
+                        key={state.key}
+                        state={state}
+                        chat={chatOf(state.key)}
+                        onOpen={() => openChat(state.key, close)}
+                        stop={subchatStop(state.key)}
+                      />
+                    ))}
                 {!archived && <SubagentApprovals chatKey={chatKey} agents={visible} provider={provider} />}
                 {fleet.length > 0 && (
                   <li data-qa-fleet className="flex items-center gap-2 px-2 pt-1 pb-0.5 text-12">

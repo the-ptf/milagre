@@ -122,7 +122,7 @@ test("a row names what it is", () => {
   assert.equal(agentByline(advisor!, "codex"), "Advisor · Codex");
 });
 
-test("a row stops what is live, archives a finished subagent, and Stop all asks once before stopping the turn", async () => {
+test("a row stops what is live, archives a finished subagent, and Stop all asks once, then stops the turn through a subagent still running", async () => {
   const entries = agentEntries(
     [subchat("p#2", "working"), subchat("p#3", "done")],
     [agent("a", "running"), agent("b", "running"), agent("v", "running", { source: "milagre-advisor", mode: "analysis" }), agent("d", "completed")],
@@ -150,4 +150,16 @@ test("a row stops what is live, archives a finished subagent, and Stop all asks 
     confirmSessionStop: async () => false,
   });
   assert.deepEqual(declined, ["a"]);
+  const ended: string[] = [];
+  await stopAgents(entries.slice(2, 4), {
+    interrupt: async () => undefined,
+    stopAdvisor: async () => undefined,
+    stopSubagent: async (id, session) => {
+      ended.push(`${id}${session ? " session" : ""}`);
+      if (session && id === "a") throw new Error("That subagent is no longer running.");
+      return { requiresSessionStop: !session };
+    },
+    confirmSessionStop: async () => true,
+  });
+  assert.deepEqual(ended, ["a", "b", "a session", "b session"]);
 });
