@@ -161,7 +161,7 @@ export const SubchatAsk = memo(function SubchatAsk({
   const states = useSubchats(panel, messages, false);
   const lines = lonelyAsk(states, agents);
   if (!lines) return null;
-  return <SubchatAskCard {...lines} onOpen={() => onOpenChat(lines.key)} />;
+  return <SubchatAskCard title={lines.title} rest={lines.rest} ask={lines.ask} onOpen={() => onOpenChat(lines.key)} />;
 });
 
 function AnswerButton({ title, primary = false, disabled, onPress }: { title: string; primary?: boolean; disabled: boolean; onPress: () => void }) {
