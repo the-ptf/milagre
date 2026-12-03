@@ -991,6 +991,9 @@ mod sidebar_actions;
 mod installed_owner;
 
 #[cfg(feature = "installed-owner")]
+mod installed_actions;
+
+#[cfg(feature = "installed-owner")]
 mod daemon_launch;
 
 #[cfg(feature = "installed-owner")]

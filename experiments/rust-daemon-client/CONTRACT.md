@@ -339,3 +339,42 @@ Chat IDs, no enqueue on invalid/unpolled calls, guard mismatch, explicit view,
 weak pending lifetime, missing capability, raw remote details and submitted timeout
 without replay. These are client contract checks. They do not claim real backend
 or frontend Sidebar adoption, device-local pin persistence, or installed UI proof.
+
+## Main's desktop calls on the installed daemon (`installed-owner`, default off)
+
+Additive typed methods on `InstalledProject` for surfaces main added after the Rust work branched (see
+[MAIN-DRIFT-2026-12.md](MAIN-DRIFT-2026-12.md)). Each takes the `Client` that `InstalledProject::connect` returned,
+sends one command with the preload's arguments and returns the daemon's JSON unchanged. Without a request: a Client
+of another Project gets `InvalidScope`; bad input (empty text, unknown provider, Chat ID 0 or above 2^53-1) gets
+`InvalidInput`; a command the daemon doesn't advertise gets `Capability`; a Chat action before
+`load_view`/`open_view` gets `ViewNotOpened`. Daemon refusals come back as `Remote` with the daemon's message.
+Nothing retries or replays.
+
+| Method                                              | Command and arguments                                                       | Needs a loaded view |
+| --------------------------------------------------- | --------------------------------------------------------------------------- | ------------------- |
+| `search_messages(query, SearchOptions)`             | `chats:search [query, {scope?, archived?, limit?, perChat?}]`               | no                  |
+| `fork_chat(chat, through_message)`                  | `chat:fork [project, chat, {messageId}?]`                                   | yes                 |
+| `delete_chat(chat)`                                 | `chat:delete [project, chat]`                                               | yes                 |
+| `start_subchat(parent, body, provider?)`            | `subchat:create ["project#parent", {body, provider?}]`, returns `{chatKey}` | yes                 |
+| `ask_advisor(chat, prompt, provider?)`              | `advisor:create ["project#chat", {prompt, provider?}]`                      | yes                 |
+| `stop_advisor(chat, id)`, `retry_advisor(chat, id)` | `advisor:stop` / `advisor:retry ["project#chat", id]`                       | yes                 |
+| `stop_subagent(chat, id, stop_session)`             | `subagent:stop ["project#chat", id, stop_session]`                          | yes                 |
+| `accounts(refresh)`                                 | `accounts:list [refresh]`                                                   | no                  |
+| `account_scope(refresh)`                            | `accounts:scope [project, refresh]`                                         | no                  |
+| `assign_account(provider, account?)`                | `accounts:assign [project, provider, account or null]`                      | no                  |
+| `secrets_status()`, `secrets()`                     | `secrets:status []`, `secrets:list []`: names and metadata, never values    | no                  |
+
+`SearchScope::Everywhere` (default) searches every Project on the computer, as Electron does; `ThisProject` sends
+the Client's Project as `scope`. `subagent:stop` answers `{stopped, requiresSessionStop}`: when a provider can't
+stop one child, call again with `stop_session` to stop the Chat. Providers are `claude`, `codex`, `antigravity`,
+`kiro`, `grok`, `opencode` and `pi`, as on main; `chat_actions` accepts the same set. Setting, sharing or importing
+secrets, `accounts:code`, the Orchestrator, voice and `chat:btw` stay behind `call()` only. `call()`'s allowlist is
+main's preload again: `artifact:apply` and the `mcp:definition/save/saveUrl/remove` editors are gone, 106 commands
+were added.
+
+Checks: three socketpair tests (`src/tests/installed_actions.rs`) pin every wire argument, the local refusals and
+the advertised-method gate. `tests/node_daemon.rs` runs this checkout's Node daemon on a throwaway profile (own
+`HOME`, data directory, Chats home and Worktree root, cleared environment) and drives adoption, the two-step
+handshake, `project:open` through `call()`, `load_view`, the paged snapshot, a Chat page, both search scopes, fork
+then delete (a second delete refused), accounts, account scope and the locked secrets vault. Subchat, advisor and
+subagent calls target a missing Chat, so the daemon refuses them before any provider starts. No provider runs.

@@ -14,6 +14,8 @@ mod computer_unlock;
 #[cfg(feature = "installed-owner")]
 mod daemon_launch;
 #[cfg(feature = "installed-owner")]
+mod installed_actions;
+#[cfg(feature = "installed-owner")]
 mod installed_owner;
 mod launcher;
 mod notify;
@@ -47,6 +49,8 @@ pub use client::{Client, ScriptedActions};
 pub use computer_unlock::ComputerUnlock;
 #[cfg(feature = "installed-owner")]
 pub use daemon_launch::DaemonLaunch;
+#[cfg(feature = "installed-owner")]
+pub use installed_actions::{SearchOptions, SearchScope};
 #[cfg(feature = "installed-owner")]
 pub use installed_owner::{InstalledOwner, InstalledOwnerInfo, InstalledProject, KnownProject};
 pub use launcher::{Cleanup, FixtureInfo, ShutdownReport};
