@@ -30,7 +30,7 @@ const DETAIL_QUERY = `query($owner:String!,$name:String!,$number:Int!){
       commits(last:100){nodes{commit{oid messageHeadline}}}
       checks: commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{
         kind: __typename
-        ... on CheckRun{name status conclusion detailsUrl startedAt checkSuite{workflowRun{workflow{name}}}}
+        ... on CheckRun{name status conclusion detailsUrl startedAt checkSuite{createdAt app{slug} workflowRun{workflow{id name}}}}
         ... on StatusContext{context state targetUrl}
       } pageInfo{hasNextPage endCursor}}}}}}
       files(first:100){nodes{path additions deletions changeType} pageInfo{hasNextPage endCursor}}
@@ -61,7 +61,7 @@ const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:Str
   repository(owner:$owner,name:$name){pullRequest(number:$number){
     checks: commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$after){nodes{
       kind: __typename
-      ... on CheckRun{name status conclusion detailsUrl startedAt checkSuite{workflowRun{workflow{name}}}}
+      ... on CheckRun{name status conclusion detailsUrl startedAt checkSuite{createdAt app{slug} workflowRun{workflow{id name}}}}
       ... on StatusContext{context state targetUrl}
     } pageInfo{hasNextPage endCursor}}}}}}
   }}
@@ -174,7 +174,9 @@ function toCheck(node) {
 
 /**
  * A rerun of a workflow (a push or a PR edit cancels the run it supersedes) leaves its older run in the rollup beside the
- * new one. GitHub's own PR page and `gh pr checks` show the newest run of each check, so the panel does too.
+ * new one. GitHub's own PR page and `gh pr checks` show the newest run of each check, so the panel does too. A check is
+ * the same one when its workflow (or, outside Actions, its app) and name match; a run still queued or running is newer
+ * than any finished one, and finished ones go by start time, or by when their check suite was created.
  */
 function latestRuns(nodes) {
   const latest = new Map();
@@ -184,10 +186,12 @@ function latestRuns(nodes) {
       others.push(node);
       continue;
     }
-    const key = `${text(node.checkSuite?.workflowRun?.workflow?.name)}\n${text(node.name)}`;
-    const started = Date.parse(node.startedAt) || 0;
+    const suite = node.checkSuite;
+    const maker = text(suite?.workflowRun?.workflow?.id) || `app:${text(suite?.app?.slug)}`;
+    const key = `${maker}\n${text(node.name)}`;
+    const age = node.status !== "COMPLETED" ? Infinity : Date.parse(node.startedAt) || Date.parse(suite?.createdAt) || 0;
     const before = latest.get(key);
-    if (!before || started >= before.started) latest.set(key, { node, started });
+    if (!before || age >= before.age) latest.set(key, { node, age });
   }
   return [...others, ...[...latest.values()].map((run) => run.node)];
 }

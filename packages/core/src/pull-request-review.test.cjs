@@ -105,31 +105,43 @@ function fakeGh(answer) {
 }
 
 test("detail shows the newest run of a check, not the older run a rerun cancelled", async () => {
-  const run = (conclusion, startedAt, workflow = "PR policy") => ({
+  const run = (conclusion, startedAt, { workflow = "w1", status = "COMPLETED", name = "policy", app = "github-actions", created } = {}) => ({
     kind: "CheckRun",
-    name: "policy",
-    status: "COMPLETED",
+    name,
+    status,
     conclusion,
     startedAt,
-    checkSuite: { workflowRun: { workflow: { name: workflow } } },
+    checkSuite: { createdAt: created, app: { slug: app }, workflowRun: workflow ? { workflow: { id: workflow, name: "PR policy" } } : null },
   });
   const contexts = (nodes) => ({ checks: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } });
-  const detail = async (nodes) => {
+  const outcomes = async (nodes) => {
     const { exec } = fakeGh(() => ({ data: { repository: { pullRequest: prNode(contexts(nodes)) } } }));
-    return (await createPullRequestReview({ exec }).detail({ cwd: "/w", number: 7 })).pr.checks;
+    const checks = (await createPullRequestReview({ exec }).detail({ cwd: "/w", number: 7 })).pr.checks;
+    return checks.map((check) => check.outcome).toSorted();
   };
-  const rerun = await detail([run("SUCCESS", "2026-12-02T22:51:16Z"), run("CANCELLED", "2026-12-02T22:51:02Z")]);
+  assert.deepEqual(await outcomes([run("SUCCESS", "2026-12-02T22:51:16Z"), run("CANCELLED", "2026-12-02T22:51:02Z")]), ["pass"]);
+  assert.deepEqual(await outcomes([run("CANCELLED", "2026-12-02T22:51:02Z"), run("FAILURE", "2026-12-02T22:51:16Z")]), ["fail"]);
   assert.deepEqual(
-    rerun.map((check) => check.outcome),
-    ["pass"],
+    await outcomes([run("SUCCESS", "2026-12-02T22:51:16Z"), run("CANCELLED", "2026-12-02T22:51:20Z", { workflow: "w2" })]),
+    ["fail", "pass"],
+    "the same name in another workflow is another check, even when the workflows share a display name",
   );
-  const failedAfter = await detail([run("CANCELLED", "2026-12-02T22:51:02Z"), run("FAILURE", "2026-12-02T22:51:16Z")]);
   assert.deepEqual(
-    failedAfter.map((check) => check.outcome),
-    ["fail"],
+    await outcomes([
+      run("SUCCESS", "2026-12-02T22:51:16Z", { workflow: null, app: "circleci" }),
+      run("FAILURE", "2026-12-02T22:51:20Z", { workflow: null, app: "vercel" }),
+    ]),
+    ["fail", "pass"],
+    "checks of two apps outside Actions stay apart",
   );
-  const otherWorkflow = await detail([run("SUCCESS", "2026-12-02T22:51:16Z"), run("CANCELLED", "2026-12-02T22:51:20Z", "CI")]);
-  assert.deepEqual(otherWorkflow.map((check) => check.outcome).toSorted(), ["fail", "pass"], "the same name in another workflow is another check");
+  assert.deepEqual(
+    await outcomes([run("CANCELLED", "2026-12-02T22:51:02Z"), run(null, null, { status: "QUEUED", created: "2026-12-02T22:51:16Z" })]),
+    ["running"],
+    "a queued rerun has no start time and still replaces its cancelled predecessor",
+  );
+  assert.deepEqual(await outcomes([run(null, null, { status: "QUEUED", created: "2026-12-02T22:51:16Z" }), run("CANCELLED", "2026-12-02T22:51:02Z")]), [
+    "running",
+  ]);
 });
 
 test("detail turns GitHub's PR into the panel's shape", async () => {

@@ -28,7 +28,7 @@ const REPO_QUERY = `query($owner:String!,$name:String!,$states:[PullRequestState
 pullRequests(states:$states,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){${PAGE_FIELDS}}}}`;
 const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
 commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{kind:__typename
-... on CheckRun{name status conclusion detailsUrl startedAt completedAt checkSuite{workflowRun{workflow{name}}}}
+... on CheckRun{name status conclusion detailsUrl startedAt completedAt checkSuite{createdAt app{slug} workflowRun{workflow{id name}}}}
 ... on StatusContext{context state targetUrl createdAt}}}}}}}}}}`;
 
 const RUNNING = new Set(["IN_PROGRESS", "PENDING", "QUEUED", "WAITING", "REQUESTED", "EXPECTED"]);
