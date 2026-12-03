@@ -89,7 +89,15 @@ fn main() {
             loaded["name"], loaded["version"]
         );
         let models = project.models(&quiet).await.expect("models");
-        for provider in ["claude", "codex", "antigravity", "kiro"] {
+        for provider in [
+            "claude",
+            "codex",
+            "antigravity",
+            "kiro",
+            "grok",
+            "opencode",
+            "pi",
+        ] {
             let recommended = models[provider]
                 .as_array()
                 .and_then(|m| m.iter().find(|m| m["recommended"] == true))

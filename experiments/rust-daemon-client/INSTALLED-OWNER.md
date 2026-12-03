@@ -43,7 +43,7 @@ service parity. Routines are out of scope for the Preview in this mode.
 - There is no shutdown, stop or restart method. The Node daemon stays the single writer.
 - `known_projects()` reads `project:known`. `project(path)` mints a Project-scoped authority; open
   one Client per Project shown, as with owned runtimes.
-- `chat_actions(client, provider, model)` takes `claude`, `codex`, `antigravity` or `kiro`. New
+- `chat_actions(client, provider, model)` takes `claude`, `codex`, `antigravity`, `kiro`, `grok`, `opencode` or `pi`. New
   Chats start in Worktree 1 with that provider and model; sends to existing Chats name the Chat.
 - Terminal, Git and sidebar actions are the same typed capabilities as `owned-chat`.
   PR details are not exposed here yet.
