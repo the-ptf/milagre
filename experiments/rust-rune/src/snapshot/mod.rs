@@ -1,0 +1,56 @@
+//! Named states for Rune's headless runs: `milagre-rune --snap out.png --scene NAME --theme dark --size 1440x900`.
+//! `--list-scenes` prints them. Each modifies the fixture's first state. Add one per state a package wants to show
+//! or compare; `snapshot::tests` renders every scene once.
+
+use crate::app::{PanelTab, State};
+use crate::theme::ColorMode;
+
+fn shell(_: &mut State) {}
+
+fn light(s: &mut State) {
+    s.ap.mode = ColorMode::Light;
+}
+
+fn dark(s: &mut State) {
+    s.ap.mode = ColorMode::Dark;
+}
+
+fn sidebar_collapsed(s: &mut State) {
+    s.sidebar_open = false;
+}
+
+fn panel_closed(s: &mut State) {
+    s.panel_open = false;
+}
+
+fn focus(s: &mut State) {
+    s.sidebar_open = false;
+    s.panel_open = false;
+}
+
+fn appearance_large(s: &mut State) {
+    s.ap.chat_size = 16.0;
+    s.ap.sidebar_delta = 2.0;
+    s.ap.chat_width = Some(904.0);
+}
+
+fn panel_designs(s: &mut State) {
+    s.panel_tab = PanelTab::Designs;
+}
+
+/// A scene: its name and what it changes in the first state.
+pub type Scene = (&'static str, fn(&mut State));
+
+pub const SCENES: &[Scene] = &[
+    ("shell", shell),
+    ("light", light),
+    ("dark", dark),
+    ("sidebar-collapsed", sidebar_collapsed),
+    ("panel-closed", panel_closed),
+    ("focus", focus),
+    ("appearance-large", appearance_large),
+    ("panel-designs", panel_designs),
+];
+
+#[cfg(test)]
+mod tests;

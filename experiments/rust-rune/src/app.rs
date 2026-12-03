@@ -1,0 +1,122 @@
+//! The app root: one [`State`] for the window, the [`AppSpec`] with the snapshot scenes, and the macOS window
+//! chrome (full-size content under transparent traffic lights).
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, Tx};
+
+use crate::data::{DataSource, FixtureSource};
+use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
+use crate::theme::{Appearance, ColorMode, Look};
+use crate::workspace::{self, ShellModel};
+
+/// Where the traffic lights' close button sits, from the window's top-left: centred on the top row.
+pub const TRAFFIC_LIGHTS: (f32, f32) = (16.0, 16.0);
+pub const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
+pub const MIN_WINDOW: (f32, f32) = (960.0, 600.0);
+
+/// The panel tabs in the top row.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PanelTab {
+    #[default]
+    Details,
+    PullRequest,
+    Designs,
+    Artifact,
+}
+
+/// Everything the window draws from. Views read it; handlers change it.
+pub struct State {
+    pub ap: Appearance,
+    pub sidebar_open: bool,
+    pub panel_open: bool,
+    pub panel_tab: PanelTab,
+    /// The Chat the card shows, by row key.
+    pub open: Option<String>,
+    pub model: Rc<ShellModel>,
+    pub source: Arc<dyn DataSource>,
+    /// Whether the last frame drew dark, for handlers, which don't see the system's scheme.
+    pub drawn_dark: Cell<bool>,
+}
+
+impl State {
+    /// The window on the fixture: the fixture's open Chat, the sidebar and Details open.
+    pub fn fixture() -> State {
+        let fixture = FixtureSource::new();
+        let open = fixture.data().open_chat.clone();
+        let source: Arc<dyn DataSource> = Arc::new(fixture);
+        let model = ShellModel::load(source.as_ref(), Some(&open)).unwrap_or_default();
+        State {
+            ap: Appearance::default(),
+            sidebar_open: true,
+            panel_open: true,
+            panel_tab: PanelTab::Details,
+            open: Some(model.chat.key.clone()).filter(|key| !key.is_empty()),
+            model: Rc::new(model),
+            source,
+            drawn_dark: Cell::new(true),
+        }
+    }
+
+    /// What this frame draws with; remembers the scheme for [`State::toggle_theme`].
+    pub fn look(&self, system_dark: bool) -> Look {
+        let look = Look::new(self.ap, system_dark);
+        self.drawn_dark.set(look.dark());
+        look
+    }
+
+    /// Shows the Chat `key` in the card.
+    pub fn open_chat(&mut self, key: &str) {
+        if let Ok(model) = ShellModel::load(self.source.as_ref(), Some(key)) {
+            self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
+            self.model = Rc::new(model);
+        }
+    }
+
+    pub fn toggle_sidebar(&mut self) {
+        self.sidebar_open = !self.sidebar_open;
+    }
+
+    pub fn toggle_panel(&mut self) {
+        self.panel_open = !self.panel_open;
+    }
+
+    /// ⌘⇧T: the other scheme from the one drawn.
+    pub fn toggle_theme(&mut self) {
+        self.ap.mode = if self.drawn_dark.get() { ColorMode::Light } else { ColorMode::Dark };
+    }
+}
+
+fn view(s: &State, cx: &mut Cx<State>) -> El {
+    workspace::view(s, cx)
+}
+
+fn on_key(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
+    if key.is_command('b') && !key.mods.shift {
+        s.toggle_sidebar();
+        return true;
+    }
+    if key.is_command('t') && key.mods.shift {
+        s.toggle_theme();
+        return true;
+    }
+    false
+}
+
+/// The window's spec, shared by the app and the headless runs (`--snap`, tests).
+pub fn spec() -> AppSpec<State> {
+    AppSpec {
+        min_size: Some(MIN_WINDOW),
+        scenes: crate::snapshot::SCENES,
+        families: (SYSTEM_UI, SYSTEM_MONO),
+        on_key: Some(on_key),
+        ..AppSpec::new("Milagre", WINDOW_SIZE, State::fixture, view)
+    }
+}
+
+/// Opens the window and runs until it closes.
+pub fn run() {
+    App::new(spec()).chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true }).run();
+}
