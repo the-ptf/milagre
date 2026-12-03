@@ -118,7 +118,7 @@ import { ErrorNotice, GlassIconButton, PillButton, pressStyle, useStyles } from 
 import { clearSentDraft } from "../draft-clear";
 import { createKnownFiles, mentionPaths } from "../file-mentions";
 import { PlanPanel, usePlanPanel } from "../plan-pill";
-import { SubchatPanel, useSubchatPanel } from "../subchat-pill";
+import { AgentsPanel, useAgentsPanel } from "../agents-pill";
 import { useTheme } from "../theme";
 import { TopToast } from "../primitives/toast";
 import { useOpenActivity } from "../panel-page";
@@ -787,15 +787,15 @@ function ChatPane({
   const shownKey = `${session.snapshot?.project?.path}#${params.id}`;
   const planPanel = usePlanPanel(shownChat?.plan, shownKey);
   const taskEffort = useTaskEffort(session.client, shownChat?.orchestrator?.taskId);
-  const subchatPanel = useSubchatPanel(params.id && Number(params.id) > 0 ? session.snapshot?.project?.state.sessions : undefined, shownKey);
+  const agentsPanel = useAgentsPanel(params.id && Number(params.id) > 0 ? session.snapshot?.project?.state.sessions : undefined, shownKey, shownChat);
   const { attachRoom: attachPlanRoom } = planPanel;
-  const { attachRoom: attachSubchatRoom } = subchatPanel;
+  const { attachRoom: attachAgentsRoom } = agentsPanel;
   const attachPanelRooms = useCallback(
     (node: Parameters<typeof attachPlanRoom>[0]) => {
       attachPlanRoom(node);
-      attachSubchatRoom(node);
+      attachAgentsRoom(node);
     },
-    [attachPlanRoom, attachSubchatRoom],
+    [attachPlanRoom, attachAgentsRoom],
   );
   const portsChat = params.id && Number(params.id) > 0 && session.snapshot ? `${session.snapshot.project.path}#${params.id}` : undefined;
   const { ports } = useChatPorts(portsChat ? session.client : null, portsChat);
@@ -1830,7 +1830,7 @@ function ChatPane({
       chatId={chatId}
       chatsHomeOpen={chatsHomeOpen}
       disconnected={!!session.error}
-      subchatPanel={subchatPanel}
+      agentsPanel={agentsPanel}
       messages={messages}
       onOpenChat={onOpenFamilyChat}
       question={question}
@@ -1851,7 +1851,6 @@ function ChatPane({
         ports,
         planPanel,
         agents,
-        onAgents: () => headerAction("agents"),
       }}
       running={Boolean(run)}
       canSteer={canSteer}
@@ -1970,7 +1969,7 @@ function ChatPane({
             {!paired && sidebar}
             {!paired && more}
             <View style={{ flex: 1 }}>
-              <PanelSwipe panels={panels} covered={planPanel.phase !== "closed" || subchatPanel.phase !== "closed"}>
+              <PanelSwipe panels={panels} covered={planPanel.phase !== "closed" || agentsPanel.phase !== "closed"}>
                 {/* The header clearance is in paddingTop; an automatic iOS inset would add it a second time. */}
                 <KeyboardChatScrollView
                   key={scrollKey}
@@ -2333,7 +2332,7 @@ function ChatPane({
               />
             )}
             <PlanPanel panel={planPanel} />
-            <SubchatPanel panel={subchatPanel} messages={messages} onOpenChat={onOpenFamilyChat} />
+            <AgentsPanel panel={agentsPanel} messages={messages} chat={chat} onOpenChat={onOpenFamilyChat} />
           </View>
         </PanelTabsContext>
       </ChatLinkProvider>

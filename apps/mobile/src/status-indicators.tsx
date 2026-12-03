@@ -2,9 +2,7 @@ import { Pressable, Text, View } from "react-native";
 import { backgroundLabel } from "@milagre/shared/chat-activity";
 import { BubbleChatIcon, GitMergeIcon, GitPullRequestIcon, ShieldAlertIcon, Alert02Icon, Link04Icon } from "@hugeicons/core-free-icons";
 
-import type { ModelProvider, PullRequest, Subagent } from "@milagre/shared/model";
-import { subagentPillLabel, subagentTally } from "@milagre/shared/subagent-identity";
-import { SubagentFaces } from "./subagent-face";
+import type { PullRequest } from "@milagre/shared/model";
 import { PR_TONE, BLOCKERS, pullRequestBlockers, pullRequestPresentation } from "@milagre/shared/pr-blockers";
 import { PR_ICONS } from "./pr-look";
 import { chatMarkPresentation } from "@milagre/shared/chats";
@@ -123,21 +121,5 @@ export function HeaderPullRequestChip({ pr, onPress }: { pr: PullRequest; onPres
         #{pr.number}
       </Text>
     </Pressable>
-  );
-}
-
-export function SubagentChip({ agents, provider, onPress }: { agents: Subagent[]; provider?: ModelProvider; onPress: () => void }) {
-  const visible = agents.filter((agent) => !agent.archived);
-  if (!visible.length) return null;
-  const tally = subagentTally(visible);
-  const label = subagentPillLabel(tally);
-  return (
-    <StatusPill
-      label={label}
-      leading={<SubagentFaces agents={visible} provider={provider} />}
-      tone={tally.needs ? "orange" : "ink2"}
-      accessibilityLabel={`Subagents, ${visible.length}: ${label}`}
-      onPress={onPress}
-    />
   );
 }

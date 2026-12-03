@@ -13,3 +13,9 @@ export function ownBranchPullRequest(
 ): PullRequest | undefined {
   return pr && ownsWorktree(state, sessionId, projectPath) ? pr : undefined;
 }
+
+/** When nothing blocks the Chat's open PR and it can merge, its pill reads "Merge #N" and opens the PR panel, where it merges. */
+export function mergePill(pr: Pick<PullRequest, "state" | "readyToMerge" | "number"> | null | undefined, panelShown: boolean, onOpen: () => void) {
+  if (pr?.state !== "OPEN" || !pr.readyToMerge || panelShown) return undefined;
+  return { label: `Merge #${pr.number}`, tone: "green" as const, onRun: onOpen };
+}

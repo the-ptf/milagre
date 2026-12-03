@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { agentEntries, agentKindWord, agentsList, agentsPillFaces, agentsPillLabel, agentsSummary, subagentKind } from "./agents-pill.ts";
+import {
+  agentChildren,
+  agentEntries,
+  agentByline,
+  agentKindWord,
+  agentsList,
+  agentsPillFaces,
+  agentsPillLabel,
+  agentsSummary,
+  subagentKind,
+} from "./agents-pill.ts";
 import type { Subagent } from "./model.ts";
 import type { SubchatState } from "./subchat-states.ts";
 
@@ -54,7 +64,7 @@ test("the pill's faces are what is still live, loudest first, at most three", ()
   const ended = agentEntries([subchat("p#3", "done")], [agent("a", "completed")]);
   assert.deepEqual(
     agentsPillFaces(ended).map((entry) => entry.key),
-    ["p#3", "a"],
+    [],
   );
 });
 
@@ -78,6 +88,10 @@ test("the list lifts what needs you, then sorts the rest by state with nested su
     list.rest.map((entry) => entry.key),
     ["b", "p#4", "a", "q1", "p#2"],
   );
+  assert.deepEqual(
+    [...agentChildren(entries)].map(([parent, children]) => [parent, children.map((entry) => entry.key)]),
+    [["a", ["a1"]]],
+  );
 });
 
 test("a row names what it is", () => {
@@ -93,4 +107,15 @@ test("a row names what it is", () => {
   assert.equal(agentKindWord(explore!), "Explore");
   assert.equal(agentKindWord(plain!), "Subagent");
   assert.equal(agentKindWord(advisor!), "Advisor");
+  assert.equal(
+    agentByline(chat!, "claude", { provider: "codex", summary: { lastModel: "gpt-5.5" } })
+      .split(" · ")
+      .slice(0, 2)
+      .join(" · "),
+    "Subchat · Codex",
+  );
+  assert.equal(agentByline(chat!, "claude", {}), "Subchat");
+  assert.equal(agentByline(explore!, "claude"), "Explore · Claude");
+  assert.equal(agentByline(plain!, "claude"), "Subagent · Claude");
+  assert.equal(agentByline(advisor!, "codex"), "Advisor · Codex");
 });
