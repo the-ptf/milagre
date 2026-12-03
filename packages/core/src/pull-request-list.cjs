@@ -1,7 +1,7 @@
 const os = require("node:os");
 const { z } = require("zod");
 const { background, scheduled } = require("./process-lanes.cjs");
-const { CHECK_ORDER, defaultExec, ghMessage, ghOptions, ghTimeout, retryTransient, toCheck } = require("./pull-request-review.cjs");
+const { CHECK_ORDER, defaultExec, ghMessage, ghOptions, ghTimeout, latestRuns, retryTransient, toCheck } = require("./pull-request-review.cjs");
 
 // GitHub rejects search queries over 256 characters, and a whole search when one repo in it is unknown, so repos are
 // resolved first (that also follows renames) and searched in chunks that fit.
@@ -255,7 +255,7 @@ function createPullRequestList({ exec = defaultExec, env = process.env, now = Da
     if (hit && now() - hit.at < CHECKS_TTL_MS) return hit.read;
     const fresh = graphql(CHECKS_QUERY, { owner, name, number }).then((result) => {
       const nodes = result?.data?.repository?.pullRequest?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
-      return nodes
+      return latestRuns(nodes)
         .map((node) => {
           const check = toCheck(node);
           return {

@@ -30,7 +30,7 @@ const DETAIL_QUERY = `query($owner:String!,$name:String!,$number:Int!){
       commits(last:100){nodes{commit{oid messageHeadline}}}
       checks: commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{
         kind: __typename
-        ... on CheckRun{name status conclusion detailsUrl checkSuite{workflowRun{workflow{name}}}}
+        ... on CheckRun{name status conclusion detailsUrl startedAt checkSuite{workflowRun{workflow{name}}}}
         ... on StatusContext{context state targetUrl}
       } pageInfo{hasNextPage endCursor}}}}}}
       files(first:100){nodes{path additions deletions changeType} pageInfo{hasNextPage endCursor}}
@@ -61,7 +61,7 @@ const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!,$after:Str
   repository(owner:$owner,name:$name){pullRequest(number:$number){
     checks: commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$after){nodes{
       kind: __typename
-      ... on CheckRun{name status conclusion detailsUrl checkSuite{workflowRun{workflow{name}}}}
+      ... on CheckRun{name status conclusion detailsUrl startedAt checkSuite{workflowRun{workflow{name}}}}
       ... on StatusContext{context state targetUrl}
     } pageInfo{hasNextPage endCursor}}}}}}
   }}
@@ -172,6 +172,26 @@ function toCheck(node) {
   return { name: text(node?.name), ...(workflow && { workflow }), outcome, ...(node?.detailsUrl && { url: node.detailsUrl }) };
 }
 
+/**
+ * A rerun of a workflow (a push or a PR edit cancels the run it supersedes) leaves its older run in the rollup beside the
+ * new one. GitHub's own PR page and `gh pr checks` show the newest run of each check, so the panel does too.
+ */
+function latestRuns(nodes) {
+  const latest = new Map();
+  const others = [];
+  for (const node of nodes) {
+    if (!node || node.kind === "StatusContext") {
+      others.push(node);
+      continue;
+    }
+    const key = `${text(node.checkSuite?.workflowRun?.workflow?.name)}\n${text(node.name)}`;
+    const started = Date.parse(node.startedAt) || 0;
+    const before = latest.get(key);
+    if (!before || started >= before.started) latest.set(key, { node, started });
+  }
+  return [...others, ...[...latest.values()].map((run) => run.node)];
+}
+
 const CHECK_ORDER = { fail: 0, running: 1, pass: 2, neutral: 3, skipped: 4 };
 
 function toReviewers(pr) {
@@ -224,7 +244,7 @@ function toDetail(pr, files) {
     autoMerge: METHODS.has(method) ? { method } : null,
     viewerCanMergeAsAdmin: pr.viewerCanMergeAsAdmin === true,
     viewerIsAuthor: pr.viewerDidAuthor === true,
-    checks: contexts
+    checks: latestRuns(contexts)
       .filter(Boolean)
       .map(toCheck)
       .filter((check) => check.name)
@@ -606,4 +626,16 @@ function createPullRequestReview({
   };
 }
 
-module.exports = { createPullRequestReview, ghMessage, ghTimeout, retryTransient, ghOptions, defaultExec, toCheck, CHECK_ORDER, GH_LOGIN, GH_MISSING };
+module.exports = {
+  createPullRequestReview,
+  ghMessage,
+  ghTimeout,
+  retryTransient,
+  ghOptions,
+  defaultExec,
+  toCheck,
+  latestRuns,
+  CHECK_ORDER,
+  GH_LOGIN,
+  GH_MISSING,
+};

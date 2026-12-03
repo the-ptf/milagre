@@ -104,6 +104,34 @@ function fakeGh(answer) {
   return { exec, calls };
 }
 
+test("detail shows the newest run of a check, not the older run a rerun cancelled", async () => {
+  const run = (conclusion, startedAt, workflow = "PR policy") => ({
+    kind: "CheckRun",
+    name: "policy",
+    status: "COMPLETED",
+    conclusion,
+    startedAt,
+    checkSuite: { workflowRun: { workflow: { name: workflow } } },
+  });
+  const contexts = (nodes) => ({ checks: { nodes: [{ commit: { statusCheckRollup: { contexts: { nodes } } } }] } });
+  const detail = async (nodes) => {
+    const { exec } = fakeGh(() => ({ data: { repository: { pullRequest: prNode(contexts(nodes)) } } }));
+    return (await createPullRequestReview({ exec }).detail({ cwd: "/w", number: 7 })).pr.checks;
+  };
+  const rerun = await detail([run("SUCCESS", "2026-12-02T22:51:16Z"), run("CANCELLED", "2026-12-02T22:51:02Z")]);
+  assert.deepEqual(
+    rerun.map((check) => check.outcome),
+    ["pass"],
+  );
+  const failedAfter = await detail([run("CANCELLED", "2026-12-02T22:51:02Z"), run("FAILURE", "2026-12-02T22:51:16Z")]);
+  assert.deepEqual(
+    failedAfter.map((check) => check.outcome),
+    ["fail"],
+  );
+  const otherWorkflow = await detail([run("SUCCESS", "2026-12-02T22:51:16Z"), run("CANCELLED", "2026-12-02T22:51:20Z", "CI")]);
+  assert.deepEqual(otherWorkflow.map((check) => check.outcome).toSorted(), ["fail", "pass"], "the same name in another workflow is another check");
+});
+
 test("detail turns GitHub's PR into the panel's shape", async () => {
   const { exec } = fakeGh(() => ({ data: { repository: { pullRequest: prNode() } } }));
   const result = await createPullRequestReview({ exec }).detail({ cwd: "/w", number: 7 });
