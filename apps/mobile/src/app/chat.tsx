@@ -791,10 +791,7 @@ function ChatPane({
   const { attachRoom: attachPlanRoom } = planPanel;
   const { attachRoom: attachAgentsRoom } = agentsPanel;
   const attachPanelRooms = useCallback(
-    (node: Parameters<typeof attachPlanRoom>[0]) => {
-      attachPlanRoom(node);
-      attachAgentsRoom(node);
-    },
+    (node: Parameters<typeof attachPlanRoom>[0]) => (attachPlanRoom(node), attachAgentsRoom(node)),
     [attachPlanRoom, attachAgentsRoom],
   );
   const portsChat = params.id && Number(params.id) > 0 && session.snapshot ? `${session.snapshot.project.path}#${params.id}` : undefined;
@@ -1522,6 +1519,7 @@ function ChatPane({
       void undo.open();
     } else if (id === "pr" && pr) openPr(pr.number);
     else if (id === "agents" && chat) router.push({ pathname: "/agents", params: { id: String(chat.id) } });
+    else if ((id === "new-subchat" || id === "ask-advisor") && chat) agentsPanel.begin(id === "new-subchat" ? "subchat" : "advisor");
     else if (id === "rename" && chat)
       void promptText(UI_COPY.renameChat, { value: title }).then((value) =>
         value?.trim() ? action(() => client.call("chat:patch", [project.path, chat.id, { title: value.trim() }])) : undefined,

@@ -1,5 +1,6 @@
-import type { ModelProvider, Subagent } from "./model.ts";
-import { providerName } from "./providers.mjs";
+import type { AgentModels, ModelProvider, Subagent } from "./model.ts";
+import { providerCapabilities } from "./provider-capabilities.mjs";
+import { PROVIDERS, providerName } from "./providers.mjs";
 import { subagentIdentity, subagentModel, subagentState } from "./subagent-identity.ts";
 import { SUBCHAT_KINDS, SUBCHAT_LABELS, type SubchatKind, type SubchatState } from "./subchat-states.ts";
 
@@ -187,4 +188,38 @@ async function stopTurn(ids: readonly string[], calls: AgentStopCalls): Promise<
     }
   }
   throw last;
+}
+
+/** What the Agents pill's + menu starts: a Subchat in the parent's Worktree, or an advisor that reads the Chat. */
+export type AgentStartKind = "subchat" | "advisor";
+
+/** The host calls behind the + menu (`advisor:create`, `subchat:create`), as the desktop bridge exposes them. */
+export type AgentStartBridge = {
+  /** Asks an advisor about Chat `chatId`; with no provider it runs on another one. */
+  createAdvisor: (chatId: string, request: { prompt: string; provider?: ModelProvider }) => Promise<Subagent>;
+  /** Starts a Subchat of `parentId` in its Worktree with the person's first message; it runs on the parent's agent unless `provider` is set. */
+  createSubchat: (
+    parentId: string,
+    request: { body: string; provider?: ModelProvider; sentFrom?: "phone" | "tablet" | "computer" },
+  ) => Promise<{ chatKey: string }>;
+};
+
+export const AGENT_START: Record<AgentStartKind, { title: string; subtitle: string; placeholder: string; submit: string }> = {
+  subchat: { title: "New Subchat", subtitle: "Its own Chat in this Worktree", placeholder: "What should the Subchat do?", submit: "Start Subchat" },
+  advisor: { title: "Ask an advisor", subtitle: "Another provider reviews this Chat", placeholder: "What should the advisor look at?", submit: "Ask" },
+};
+
+/** The providers the form offers: those with models here; an advisor only on providers that run a read-only analysis. */
+export function agentStartProviders(kind: AgentStartKind, models: AgentModels | null | undefined): ModelProvider[] {
+  return PROVIDERS.filter((provider) => (models?.[provider]?.length ?? 0) > 0 && (kind === "subchat" || providerCapabilities(provider).advisor));
+}
+
+/** A Subchat starts on the parent's provider, an advisor on another one. */
+export function agentStartProvider(
+  kind: AgentStartKind,
+  chatProvider: ModelProvider | undefined,
+  offered: readonly ModelProvider[],
+): ModelProvider | undefined {
+  if (kind === "subchat") return chatProvider && offered.includes(chatProvider) ? chatProvider : offered[0];
+  return offered.find((provider) => provider !== chatProvider) ?? offered[0];
 }

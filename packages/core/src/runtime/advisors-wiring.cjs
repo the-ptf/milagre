@@ -6,6 +6,11 @@ const { createProviderSession } = require("./provider-sessions.cjs");
 const { discoverSkills } = require("../skills.cjs");
 const { projectOfKey, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 
+function advisorTitle(prompt) {
+  const line = typeof prompt === "string" ? (prompt.split("\n").find((text) => text.trim()) ?? "").replace(/\s+/g, " ").trim() : "";
+  return line.length > 80 ? `${line.slice(0, 79).trimEnd()}…` : line || "Advisor";
+}
+
 function createAdvisorsWiring({
   options,
   dataDir,
@@ -161,6 +166,11 @@ function createAdvisorsWiring({
       };
       return session;
     },
+  });
+  commands.handle("advisor:create", async (_event, chatId, request) => {
+    await existingChat("asking an advisor")(chatId);
+    const { prompt, provider, mode } = request ?? {};
+    return advisors.create(chatId, { title: advisorTitle(prompt), prompt, ...(provider ? { provider } : {}), ...(mode ? { mode } : {}) });
   });
   for (const method of ["stop", "retry"])
     commands.handle(`advisor:${method}`, async (_event, chatId, advisorId) => {

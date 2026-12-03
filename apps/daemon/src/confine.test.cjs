@@ -805,9 +805,9 @@ test("phones can't connect or disconnect Linear", () => {
   assert.equal(METHODS.has("linear:disconnect"), false);
 });
 
-test("advisor and subagent stops are allowlisted and confined to the owning Project", async (t) => {
+test("advisor and subagent stops and starts are allowlisted and confined to the owning Project", async (t) => {
   const f = await fixture(t);
-  for (const method of ["advisor:stop", "advisor:retry", "subagent:stop"]) {
+  for (const method of ["advisor:stop", "advisor:retry", "subagent:stop", "advisor:create", "subchat:create"]) {
     assert.ok(METHODS.has(method));
     assert.ok(PATHS[method]);
     const reply = await f.rpc(method, [`${f.outside}#1`, "advisor:foreign"]);

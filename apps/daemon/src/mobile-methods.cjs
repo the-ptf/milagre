@@ -229,6 +229,8 @@ const METHODS = new Set([
   "agent:interrupt",
   "advisor:stop",
   "advisor:retry",
+  "advisor:create",
+  "subchat:create",
   "subagent:stop",
   "agent:respond-permission",
   "accounts:scopes",

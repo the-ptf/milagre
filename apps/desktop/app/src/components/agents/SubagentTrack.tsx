@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { useDisplayNow } from "../../lib/display-clock";
@@ -41,6 +41,7 @@ import { InlineError } from "../primitives/InlineError";
 import { PillMorph } from "../motion/PillMorph";
 import { AdvisorControls, elapsed, HOVER_ONLY, NativeStop, QaTag, SubagentDetail } from "./SubagentDetail";
 import { RowStop, useAgentStops } from "./useAgentStops";
+import { AgentStart, AgentStartButton, useAgentStartMode } from "./AgentStart";
 
 const labels: Record<Subagent["status"], string> = {
   initializing: "Starting",
@@ -404,6 +405,28 @@ function rankedRows(subchats: readonly SubchatState[], others: Subagent[], tree:
     .map(({ item }) => item);
 }
 
+function trackKeys(event: KeyboardEvent<HTMLDivElement>, treeRows: ReadonlyMap<string, SubagentTreeRow>, toggle: (id: string, fold?: boolean) => void) {
+  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+    const id = (document.activeElement as HTMLElement | null)?.dataset.subagentId;
+    const item = id ? treeRows.get(id) : undefined;
+    if (!item) return;
+    event.preventDefault();
+    if (item.children && item.folded === (event.key === "ArrowRight")) toggle(item.agent.id, event.key === "ArrowLeft");
+    else if (event.key === "ArrowLeft" && item.parent)
+      event.currentTarget.querySelector<HTMLButtonElement>(`[data-subagent-id="${CSS.escape(item.parent)}"]`)?.focus();
+    return;
+  }
+  if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+  const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-subagent-open]")];
+  if (!buttons.length) return;
+  event.preventDefault();
+  const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  const next =
+    index < 0 ? (event.key === "ArrowDown" ? 0 : buttons.length - 1) : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+  buttons[next]?.focus();
+  buttons[next]?.scrollIntoView({ block: "nearest" });
+}
+
 export function SubagentTrack({
   chatKey,
   agents,
@@ -429,6 +452,14 @@ export function SubagentTrack({
   const [selected, setSelected] = useState<string | null>(null);
   const [archived, setArchived] = useState(false);
   const [folded, setFolded] = useState<ReadonlySet<string>>(() => new Set());
+  const start = useAgentStartMode(
+    chatKey,
+    useCallback(() => {
+      setSelected(null);
+      setArchived(false);
+      setOpened(true);
+    }, []),
+  );
   useOpenSubagent(
     chatKey,
     useCallback(
@@ -514,7 +545,7 @@ export function SubagentTrack({
   );
   return (
     <PillMorph
-      shown={entries.length > 0 || (agents.length > 0 && opened)}
+      shown={entries.length > 0 || (agents.length > 0 && opened) || start.mode !== null}
       slot="subagent-track"
       panelSlot="subagent-popover"
       title="Agents"
@@ -524,7 +555,7 @@ export function SubagentTrack({
         if (next) {
           setSelected(null);
           setArchived(false);
-        }
+        } else start.set(null);
         setOpened(next);
       }}
       width={child ? 440 : 420}
@@ -538,34 +569,7 @@ export function SubagentTrack({
       }}
     >
       {(close) => (
-        <div
-          className="flex min-h-0 flex-col p-1"
-          onKeyDown={(event) => {
-            if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-              const id = (document.activeElement as HTMLElement | null)?.dataset.subagentId;
-              const item = id ? treeRows.get(id) : undefined;
-              if (!item) return;
-              event.preventDefault();
-              if (item.children && item.folded === (event.key === "ArrowRight")) toggle(item.agent.id, event.key === "ArrowLeft");
-              else if (event.key === "ArrowLeft" && item.parent)
-                event.currentTarget.querySelector<HTMLButtonElement>(`[data-subagent-id="${CSS.escape(item.parent)}"]`)?.focus();
-              return;
-            }
-            if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
-            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>("[data-subagent-open]")];
-            if (!buttons.length) return;
-            event.preventDefault();
-            const index = buttons.indexOf(document.activeElement as HTMLButtonElement);
-            const next =
-              index < 0
-                ? event.key === "ArrowDown"
-                  ? 0
-                  : buttons.length - 1
-                : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
-            buttons[next]?.focus();
-            buttons[next]?.scrollIntoView({ block: "nearest" });
-          }}
-        >
+        <div className="flex min-h-0 flex-col p-1" onKeyDown={(event) => trackKeys(event, treeRows, toggle)}>
           {child ? (
             <>
               <header className="flex shrink-0 items-center gap-2 border-b border-line px-1.5 py-1.5">
@@ -584,8 +588,18 @@ export function SubagentTrack({
                   <span>{archived ? "Archived" : "Agents"}</span>
                   {!archived && <SummaryText summary={summary} />}
                 </SectionLabel>
+                {!archived && chatKey && <AgentStartButton mode={start.mode} onToggle={start.toggle} />}
                 <IconButton label="Collapse agents" icon={ArrowShrink02Icon} size={24} onClick={close} className="-my-1" />
               </div>
+              {!archived && chatKey && start.mode && (
+                <AgentStart
+                  chatKey={chatKey}
+                  chatProvider={provider}
+                  mode={start.mode}
+                  onMode={(mode) => (mode || entries.length ? start.set(mode) : close())}
+                  onStarted={() => start.set(null)}
+                />
+              )}
               <ScrollArea as="ul" className="flex flex-col gap-0.5">
                 {!archived &&
                   subchats

@@ -683,6 +683,35 @@ async function browserChecks() {
     await waitFor("window.stopCalls.length === 5");
     assert.deepEqual(await evaluate("window.stopCalls[4]"), ["/fixture#1", "live", true]);
     await evaluate(
+      `window.startCalls = []; window.milagre = { ...window.milagre, getModels: async () => ({ codex: [{ id: "c", name: "C" }], claude: [{ id: "a", name: "A" }] }), createAdvisor: async (...args) => { window.startCalls.push(["advisor", ...args]); return {}; }, createSubchat: async (...args) => { window.startCalls.push(["subchat", ...args]); return { chatKey: "/fixture#9" }; } }; null;`,
+    );
+    await evaluate('document.querySelector("[data-agent-start-toggle]").click()');
+    await waitFor('!!document.querySelector("[data-agent-start=advisor]")');
+    await evaluate('document.querySelector("[data-agent-start=advisor]").click()');
+    await waitFor('document.querySelectorAll("[data-agent-start-form=advisor] [role=radio]").length === 2');
+    assert.equal(await evaluate('document.querySelectorAll("[data-agent-start-form] [role=radio][aria-checked=true]").length'), 1);
+    await evaluate(
+      '(t => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Check the stop path"); t.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector("[data-agent-start-form] textarea"))',
+    );
+    await evaluate('[...document.querySelectorAll("[data-agent-start-form] button")].find(b => b.textContent === "Ask").click()');
+    await waitFor("window.startCalls.length === 1");
+    assert.deepEqual(await evaluate("window.startCalls[0].slice(0, 2)"), ["advisor", "/fixture#1"]);
+    assert.equal(await evaluate("window.startCalls[0][2].prompt"), "Check the stop path");
+    await waitFor('!document.querySelector("[data-agent-start-form]")');
+    await evaluate('document.querySelector("[data-agent-start-toggle]").click()');
+    await waitFor('!!document.querySelector("[data-agent-start=subchat]")');
+    await evaluate('document.querySelector("[data-agent-start=subchat]").click()');
+    await waitFor('!!document.querySelector("[data-agent-start-form=subchat] textarea")');
+    await evaluate(
+      '(t => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "QA the pill on iPad"); t.dispatchEvent(new Event("input", { bubbles: true })); t.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })(document.querySelector("[data-agent-start-form] textarea"))',
+    );
+    await waitFor("window.startCalls.length === 2");
+    assert.deepEqual(await evaluate("[window.startCalls[1][0], window.startCalls[1][1], window.startCalls[1][2].body]"), [
+      "subchat",
+      "/fixture#1",
+      "QA the pill on iPad",
+    ]);
+    await evaluate(
       `window.answers = []; window.milagre = { ...window.milagre, respondToPermission: async (...args) => { window.answers.push(args); if (window.answers.length === 1) throw new Error("Computer disconnected"); return true; } }; window.setChildren([{ id: "advisor:exec", source: "milagre-advisor", mode: "execution", provider: "codex", title: "Run the tests", status: "waiting", startedAt: Date.now(), updatedAt: Date.now(), transcript: [], approvals: [{ requestId: "advisor:exec/1", kind: "command", title: "Run the auth suite", tool: "Bash", command: "npm test", allowForChat: true }] }]);`,
     );
     await waitFor('!!document.querySelector("[data-subagent-approvals]")');

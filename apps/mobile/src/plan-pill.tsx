@@ -67,7 +67,12 @@ export function usePillPanel(available: boolean, chatId: string) {
     overlay.current = node;
   }, []);
   const measure = useCallback((then?: () => void) => {
-    chip.current?.measureInWindow((x, y, width, height) => {
+    if (!chip.current) {
+      setKeyboard(Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0);
+      then?.();
+      return;
+    }
+    chip.current.measureInWindow((x, y, width, height) => {
       if (!width || !height) return;
       const place = (span: Span | null, ox: number, oy: number) => {
         setPill({ x, y, width, height });
@@ -183,6 +188,7 @@ export function PillPanel({
   title,
   count,
   face,
+  accessory,
   children,
 }: {
   panel: PillPanelState;
@@ -191,6 +197,8 @@ export function PillPanel({
   title: string;
   count?: number;
   face: ReactNode;
+  /** A control in the header, before Collapse. */
+  accessory?: ReactNode;
   children: ReactNode;
 }) {
   const { colors } = useTheme();
@@ -317,6 +325,7 @@ export function PillPanel({
               <SectionLabel flush trailing={count} ref={heading}>
                 {title}
               </SectionLabel>
+              {accessory}
               <IconButton label={`Collapse ${noun}`} icon={ArrowShrink02Icon} tone="ink3" size={36} onPress={close} />
             </View>
           </GestureDetector>

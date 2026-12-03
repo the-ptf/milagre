@@ -35,7 +35,9 @@ export type Command = {
     | "folderAdd"
     | "canvas"
     | "orchestrator"
-    | "github";
+    | "github"
+    | "subchat"
+    | "advisor";
   run: () => void | Promise<unknown>;
   searchOnly?: boolean;
 };
