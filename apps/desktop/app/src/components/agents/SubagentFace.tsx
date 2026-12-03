@@ -85,7 +85,7 @@ export function SubagentFace({ agent, provider, size = 28, mark = true }: { agen
   );
 }
 
-/** A Subchat's face: a rounded square with its provider's mark, so it never reads as a subagent. */
+/** A Subchat's face: a square with its provider's mark, so it never reads as a subagent. */
 export function SubchatFace({ kind, provider, size = 28, mark = true }: { kind: AgentKind; provider?: ModelProvider; size?: number; mark?: boolean }) {
   const ring = !mark && kind === "needs-you" ? "ring-orange" : "ring-surface";
   return (
