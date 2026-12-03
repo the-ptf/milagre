@@ -59,6 +59,7 @@ test("model resolution keeps explicit choices and rejects incompatible choices i
     ultracode: false,
   });
   assert.equal(resolveDirectModel({ provider: "codex" }, catalog).model, "test-model");
+  assert.equal(resolveDirectModel({ provider: "antigravity", model: "Gemini" }, catalog).model, "antigravity:gemini", "the id without its provider prefix");
   for (const request of [
     { provider: "claude" },
     { provider: "codex", model: "antigravity:gemini" },
@@ -160,5 +161,5 @@ test("the Orchestrator agent tool cannot bypass direct-run Ask permissions", asy
   const calls = [];
   const methods = orchestratorMcpMethods({ send: async (...args) => calls.push(args) });
   await methods.orchestratorSend({ prompt: "run on Codex: Review" }, () => {});
-  assert.deepEqual(calls, [["run on Codex: Review", { permissionMode: "ask" }]]);
+  assert.deepEqual(calls, [["run on Codex: Review", { permissionMode: "ask" }, null]]);
 });

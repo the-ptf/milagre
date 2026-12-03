@@ -6,7 +6,7 @@ import { preferenceStorage as localStorage } from "./lib/preference-storage.ts";
 import { chatMentionChoices } from "@milagre/shared/prompt-mentions";
 import { prepareImageUploads, prepareLocalFileUploads } from "./lib/attachment-uploads";
 import { PersistenceNotices, SaveFailure, unsavedScopesOf } from "./components/PersistenceNotice";
-import { UpdateShell, useAppUpdates } from "./components/UpdateNotice";
+import { UpdateShell, updatePending, useAppUpdates } from "./components/UpdateNotice";
 import { ComputerAllowPrompt } from "./components/ComputerAllowPrompt";
 import { LinkWorkspace } from "./components/LinkWorkspace";
 import { AppDialogs, AppSettingsModal, SettingsNav } from "./app/AppDialogs";
@@ -20,7 +20,7 @@ import { usePrPanel } from "./app/usePrPanel";
 import { useChatRowActions } from "./app/useChatRowActions";
 import { useSendPipeline } from "./app/useSendPipeline";
 import { NO_WORKTREE, shownPendingSend, withSendPreviews } from "./lib/send-pending";
-import { PermissionCard, chatApprovalSlots, type ChatApprovalProps } from "./app/ChatApproval";
+import { PermissionCard, chatApprovalSlots, useChatApproval, type ChatApprovalProps } from "./app/ChatApproval";
 import { ChooseProjectScreen, HostNotices, QuitErrorDialog, StartupErrorScreen } from "./app/StartupScreens";
 import { WorkspaceSlots } from "./app/WorkspaceSlots";
 import { ProjectChangesPanel } from "./app/ProjectChangesPanel";
@@ -82,7 +82,6 @@ import {
   lastUserModel,
   modelForOpenChat,
   projectOfKey,
-  sentDecision,
   sentReply,
   sessionIdFromKey,
 } from "./lib/agent-runs";
@@ -157,7 +156,6 @@ import { useFooterButtons } from "./components/sidebar/PullRequestsButton";
 import { DetailsPanelHost } from "./components/agents/DetailsPanel";
 import { useChatTerminals } from "./lib/terminal-store";
 import { useProvideSubchatActions } from "./components/agents/SubchatMessages";
-import { useStepApprovalScope } from "./components/agents/step-approval";
 import { reuseRows, useEvent, useStableSet } from "./lib/stable";
 import { canOpenRunChat, chatBranchLabel, unreadRunChats, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
 import { RoutineChip } from "./components/routines/RoutineChip";
@@ -636,16 +634,9 @@ function App() {
     if (runningCount < previousRunningCount.current) void usage.refresh();
     previousRunningCount.current = runningCount;
   }, [runningCount, usage.refresh]);
-  const pendingApproval = run?.approvals[0];
+  const { pendingApproval, approvalsWaiting, stepApproval, approvalCard } = useChatApproval(run, answerApproval);
   const pendingQuestion = pendingApproval ? undefined : run?.questions[0];
   const questionSent = Boolean(pendingQuestion && sentReply(run, pendingQuestion.requestId));
-  const stepApproval = useStepApprovalScope(
-    pendingApproval,
-    (run?.approvals.length ?? 1) - 1,
-    pendingApproval ? sentDecision(run, pendingApproval.requestId) : null,
-    answerApproval,
-  );
-  const approvalCard = stepApproval.inline ? undefined : pendingApproval;
 
   function changePermissionMode(mode: PermissionMode) {
     composerPrefs.setPermissionMode(mode);
@@ -705,7 +696,7 @@ function App() {
 
   useEffect(() => stateEvents.onProjectState(({ path, state: next }) => receiveState(path, next)), []);
 
-  const waiting = useStableSet(useMemo(() => chatsWaitingForUser(runStatuses, project?.path ?? ""), [runStatuses, project?.path]));
+  const waiting = useStableSet(useMemo(() => chatsWaitingForUser(runStatuses, project?.path ?? "", state?.sessions), [runStatuses, project?.path, state]));
   const asking = useStableSet(useMemo(() => chatsAskingUser(runStatuses, project?.path ?? ""), [runStatuses, project?.path]));
   const running = useStableSet(useMemo(() => chatsRunning(runStatuses, project?.path ?? ""), [runStatuses, project?.path]));
   const backgroundKey = useMemo(
@@ -2335,10 +2326,7 @@ function App() {
             onNewChatInScope={newChatInScope}
             onOpenScopeChat={openScopeChat}
             onHoverChat={hoverChat}
-            onOpenSettings={() => {
-              setSettingsSection("general");
-              setSettingsOpen(true);
-            }}
+            onOpenSettings={() => openSettingsAt(updatePending(update) ? "about" : "general")}
             runningKeys={sidebarRunKeys.running}
             waitingKeys={sidebarRunKeys.waiting}
             askingKeys={sidebarRunKeys.asking}
@@ -2418,6 +2406,7 @@ function App() {
     messages: displayedMessages,
     pendingApproval,
     approvalCard,
+    approvalsWaiting,
     pendingQuestion,
     questionSent,
     remoteDelegations,
@@ -2478,7 +2467,7 @@ function App() {
                   chatActions={chatActions}
                   scopeChatActions={scopeChatActions}
                   onNewChat={startNewChatFromSidebar}
-                  onOpenSettings={openSettings}
+                  onOpenSettings={() => (updatePending(update) ? openSettingsAt("about") : openSettings())}
                   onOpenRoutines={openRoutines}
                   routinesActive={view === "routines"}
                   routinesUnread={unreadRunRoutineIds.size > 0}

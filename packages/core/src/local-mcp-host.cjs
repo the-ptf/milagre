@@ -75,6 +75,14 @@ function onlyTheUserAnswers(requestId, question) {
   return null;
 }
 
+async function savedCallerMode(chat, caller) {
+  try {
+    return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
+  } catch {
+    return "ask";
+  }
+}
+
 function createLocalMcpHost({
   invoke,
   projects,
@@ -136,15 +144,8 @@ function createLocalMcpHost({
       queued: session.queued?.length ?? 0,
     };
   };
-  const savedMode = async (caller) => {
-    try {
-      return (await chat(projectOfKey(caller), caller)).session.permissionMode ?? "ask";
-    } catch {
-      return "ask";
-    }
-  };
   const callerModeWith = (caller, saved) => (caller ? asCaller(permissionMode(caller, null) ?? chats.turnSettings?.(caller)?.permissionMode ?? saved) : "ask");
-  const callerMode = async (caller) => callerModeWith(caller, caller ? await savedMode(caller) : "ask");
+  const callerMode = async (caller) => callerModeWith(caller, caller ? await savedCallerMode(chat, caller) : "ask");
   const confirm = async (caller, request) => {
     const action = request.title.replace(/\?$/, "");
     if (!caller) throw Error(`${action} needs approval in Milagre, which an outside client can't ask for. Do it in Milagre instead.`);
@@ -293,6 +294,7 @@ function createLocalMcpHost({
       });
     },
     requestProjectScope,
+    callerMode,
     importer: imports && { ...imports, confirm, callerMode },
     validateChat: validateDesignChat,
     async addProject({ projectPath }, caller, inScope = () => false, onGrant) {
@@ -378,7 +380,7 @@ function createLocalMcpHost({
       const entry = ((await models(projectPath))[chosenProvider] ?? []).find((item) => item.id === chosenModel);
       if (effort && entry && !entry.efforts.includes(effort)) throw Error(`${chosenModel} takes effort ${entry.efforts.join(", ") || "none"}, not ${effort}.`);
       const chosenEffort = effort ?? (entry && latest.effort && !entry.efforts.includes(latest.effort) ? entry.defaultEffort : latest.effort);
-      const saved = caller ? await savedMode(caller) : "ask";
+      const saved = caller ? await savedCallerMode(chat, caller) : "ask";
       const callerNow = () => callerModeWith(caller, saved);
       const modeNow = () => asked ?? permissionMode(chatId, callerNow());
       const mode = modeNow();

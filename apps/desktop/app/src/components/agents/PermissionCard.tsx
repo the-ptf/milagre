@@ -1,12 +1,14 @@
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
 import type { PermissionDecision, PermissionRequest } from "../../model";
 import { SETUP_APPROVAL_COPY } from "@milagre/shared/model-copy";
-import { alwaysAllowLabel, approvalKind, commandInTitle } from "@milagre/shared/approval-copy";
+import { advisorLabel, alwaysAllowLabel, approvalKind, commandInTitle } from "@milagre/shared/approval-copy";
 import { ToolApproval, ToolApprovalCode } from "./tool-approval";
 import type { ToolApprovalParameter } from "./tool-approval";
 
 export function approvalParameters(request: PermissionRequest, { title, plain = false }: { title: string; plain?: boolean }): ToolApprovalParameter[] {
   const parameters: ToolApprovalParameter[] = [];
+  const advisor = advisorLabel(request);
+  if (advisor) parameters.push({ id: "advisor", label: "Advisor", value: advisor });
   if (request.delegation) {
     parameters.push({ id: "target", label: "To", value: request.delegation.target });
     parameters.push({ id: "message", label: "Message", value: <span className="whitespace-pre-wrap">{request.delegation.message}</span> });
@@ -43,12 +45,14 @@ export function PermissionCard({
   answering,
   onAnswer,
   variant = "card",
+  defaultOpen = true,
 }: {
   request: PermissionRequest;
   waiting: number;
   answering: PermissionDecision | null;
   onAnswer: (decision: PermissionDecision) => void;
   variant?: "card" | "inline";
+  defaultOpen?: boolean;
 }) {
   const description = approvalNote(request, waiting);
   return (
@@ -58,7 +62,7 @@ export function PermissionCard({
       title={request.title}
       description={description || undefined}
       status={answering === null ? "pending" : answering === "deny" ? "denied" : "approving"}
-      defaultOpen
+      defaultOpen={defaultOpen}
       parameters={approvalParameters(request, { title: request.title, plain: variant === "inline" })}
       onApprove={() => onAnswer("allow")}
       onAlwaysAllow={request.allowForChat ? () => onAnswer("allow-for-chat") : undefined}

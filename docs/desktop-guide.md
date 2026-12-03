@@ -77,7 +77,7 @@ The menu refreshes when reopened and when switching worktrees. Skill names and d
 ## Permission modes
 
 - **Ask approval**: the agent stops before a file edit or command it isn't already allowed to run, and shows the exact command or change. Claude asks before edits and before commands outside its allow rules; Codex asks before any command it doesn't already trust.
-- **Auto**: file edits inside the workspace go ahead. Claude, Kiro, Grok and Pi run commands that stay inside the Worktree and ask only for risky ones (writing to GitHub, reaching outside the Worktree, hard to undo), saying why on the card; Codex works inside its workspace sandbox and asks only to go beyond it.
+- **Auto**: file edits inside the workspace go ahead. Claude, Kiro, Grok, OpenCode and Pi run commands that stay inside the Worktree and ask only for risky ones (writing to GitHub, reaching outside the Worktree, hard to undo), saying why on the card; Codex works inside its workspace sandbox and asks only to go beyond it.
 - **Full**: no agent tool approvals, and Codex runs without its sandbox. Use only when you trust the prompt and the workspace.
 
 Escape denies an open approval card and dismisses an open question card. "Always allow in this chat" lasts while the chat's agent stays open, which ends after 10 idle minutes or when Milagre quits, and never changes your Claude or Codex settings files.
@@ -90,8 +90,8 @@ The approval boundary is enforced by the shared core runtime in the local daemon
 
 ## Advisors and committee
 
-Use `/milagre-advisor` to ask the other provider for a second opinion. `/milagre-committee` launches one Claude and one Codex analysis, compares their evidence and can send one comparison follow-up per member. `/milagre` explains the tool contract, and `/milagre-help` answers product questions from references shipped with the app. These bundled skills also appear on paired phones; workspace and user skills retain precedence.
+Use `/milagre-advisor` to ask another provider (Claude, Codex or OpenCode) for a second opinion, or any provider to do a task in the Chat's Worktrees. `/milagre-committee` launches one Claude and one Codex analysis, compares their evidence and can send one comparison follow-up per member. `/milagre` explains the tool contract, and `/milagre-help` answers product questions from references shipped with the app. These bundled skills also appear on paired phones; workspace and user skills retain precedence.
 
-Advisors use the owning Project or Named Link's Account and reported models. They can read its owned Worktrees, supplied skill references and read-only canvas context. They cannot edit, run shell commands, delegate or launch agents, including with parent Full permissions. At most two advisors run per Chat; each accepts four queued follow-ups.
+Advisors use the owning Project or Named Link's Account and reported models. An analysis advisor reads its owned Worktrees, supplied skill references and read-only canvas context. Its access stays read-only in Full mode. An execution advisor edits and runs commands in the Chat's permission mode. In Ask or Auto, the Subagents pill shows when it needs your approval, even when the Chat is idle. Open the pill to review its requests above the agent list. Delegation and launching agents are reserved for the parent Chat. Any number of advisors can run per Chat, at most one of them editing. Each accepts four queued follow-ups.
 
 Subagents identifies the advisor's provider and shows its activity/output. Stop cancels its work; Retry restarts an interrupted or failed advisor with its pinned Account and history. Results return as labeled app context for synthesis. Human questions, approvals and preparing handoffs defer delivery. Parent Stop cancels active advisors and prevents late results from resuming the Chat. Completed output survives restart; uncertain delivery remains available for manual inspection.

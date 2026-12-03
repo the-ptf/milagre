@@ -1,5 +1,5 @@
 import type { ChatStep, PermissionRequest, StepKind } from "./model.ts";
-export type ActivitySource = { id: string; label: string; kind: StepKind; linear: boolean };
+export type ActivitySource = { id: string; label: string; kind: StepKind; linear: boolean; milagre: boolean };
 export function toolMetadata(server: string | undefined, name: string, input: unknown): { source: { name: string; server?: string }; input?: string };
 export function stepSource(step: ChatStep): ActivitySource;
 /** `waiting`: the step waits for the user's approval, so its title takes the plain verb ("Write a.txt"). */

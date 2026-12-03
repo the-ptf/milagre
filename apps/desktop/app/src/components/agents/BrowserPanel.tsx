@@ -32,6 +32,7 @@ import {
   addressToUrl,
   chatBrowser,
   closeBrowserTab,
+  dismissTargets,
   navigateBrowserTab,
   openBrowserTab,
   registerBrowserHost,
@@ -40,6 +41,7 @@ import {
   showBrowserPanel,
   useAllChatBrowsers,
   useChatBrowser,
+  useDismissedTargets,
   type BrowserTab,
 } from "../../lib/browser-panel";
 import { browserWebview, focusBrowserPage, listenToBrowserPages, showBrowserPage, syncBrowserPages } from "../../lib/browser-webviews";
@@ -103,10 +105,11 @@ export function BrowserPanel({
     } else if (chat.open) setBrowserOpen(chatKey, false);
   }, [tabsOn, stagedPage, chatKey, chat.active, chat.open]);
   const listed = useChatBrowserTargets(viewerChatId, chat.open);
+  const dismissed = useDismissedTargets(chatKey);
   const ownPages = new Set(chat.tabs.map((tab) => samePage(tab.url)));
   const streamed: ChatBrowserTargets = {
     ...listed,
-    targets: listed.targets.filter((target) => !ownPages.has(samePage(target.url))),
+    targets: listed.targets.filter((target) => !dismissed.has(target.id) && !ownPages.has(samePage(target.url))),
   };
   const own = chat.tabs.find((tab) => tab.id === chat.active) ?? null;
   const first = streamed.targets.find((target) => /^https?:\/\//i.test(target.url));
@@ -137,8 +140,15 @@ export function BrowserPanel({
     },
   });
   const closeTab = (tabId: string) => {
+    const closing = chat.tabs.find((tab) => tab.id === tabId);
+    const sameAsClosing = (target: BrowserTarget) => !!closing && samePage(target.url) === samePage(closing.url);
+    dismissTargets(
+      chatKey,
+      listed.targets.filter(sameAsClosing).map((target) => target.id),
+    );
     closeBrowserTab(chatKey, tabId);
-    if (!chatBrowser(chatKey).tabs.length && hasStreamed) showBrowserPanel(chatKey);
+    const left = listed.targets.some((target) => !dismissed.has(target.id) && !sameAsClosing(target));
+    if (!chatBrowser(chatKey).tabs.length && left) showBrowserPanel(chatKey);
   };
   const selectTab = (tabId: string) => selectBrowserTab(chatKey, tabId);
   const attached = async (browserId: string) => {
@@ -193,6 +203,7 @@ export function BrowserPanel({
               onSelect={selectTab}
               onCloseTab={closeTab}
               onView={viewTarget}
+              onDismiss={(targetId) => dismissTargets(chatKey, [targetId])}
               onClose={close}
               expanded={expanded}
               onToggleExpanded={() => setExpanded((value) => !value)}
@@ -218,6 +229,7 @@ function BrowserTabs({
   onSelect,
   onCloseTab,
   onView,
+  onDismiss,
   onClose,
   expanded,
   onToggleExpanded,
@@ -232,6 +244,7 @@ function BrowserTabs({
   onSelect: (tabId: string) => void;
   onCloseTab: (tabId: string) => void;
   onView: (targetId: string) => void;
+  onDismiss: (targetId: string) => void;
   onClose: () => void;
   expanded: boolean;
   onToggleExpanded: () => void;
@@ -299,6 +312,7 @@ function BrowserTabs({
             selected={target.id === viewing}
             detaching={streamed.attaching !== null}
             onView={() => onView(target.id)}
+            onDismiss={() => onDismiss(target.id)}
             onDetach={() => void streamed.detach(targetBrowserId(target.id))}
           />
         ))}
@@ -329,6 +343,7 @@ function DiscoveredTab({
   selected,
   detaching,
   onView,
+  onDismiss,
   onDetach,
 }: {
   target: BrowserTarget;
@@ -336,6 +351,7 @@ function DiscoveredTab({
   selected: boolean;
   detaching: boolean;
   onView: () => void;
+  onDismiss: () => void;
   onDetach: () => void;
 }) {
   const url = page?.url || target.url;
@@ -370,6 +386,13 @@ function DiscoveredTab({
           </button>
         </Tooltip>
       )}
+      <IconButton
+        label={`Close ${name}`}
+        icon={Cancel01Icon}
+        size={20}
+        onClick={onDismiss}
+        className={selected ? "" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100"}
+      />
     </div>
   );
 }

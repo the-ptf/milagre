@@ -158,7 +158,7 @@ export function buildNodes(
     considered.add(project.path);
     const state = states[project.path] ?? snapshot.states.find((entry) => entry.path === project.path)?.state;
     const asking = chatsAskingUser(runs, project.path);
-    const waiting = chatsWaitingForUser(runs, project.path);
+    const waiting = chatsWaitingForUser(runs, project.path, state?.sessions);
     const running = chatsRunning(runs, project.path);
     const background = chatsInBackground(runs, project.path, state?.sessions);
     const delegated = delegatedChats(work, project.path);

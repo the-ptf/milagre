@@ -1190,8 +1190,8 @@ class ChatHost {
         const launchedTurn = { ...turn, prompt };
         this.turns.set(target.chatId, launchedTurn);
         const result = await this.startTurn({
-          ...turn,
-          prompt,
+          ...launchedTurn,
+          compactWindow: this.contextSettings().compactWindow,
           ...execution,
           chatId: target.chatId,
           cwd: target.cwd,

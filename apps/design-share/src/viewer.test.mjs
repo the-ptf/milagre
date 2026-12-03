@@ -21,3 +21,34 @@ test("the viewer still calls functions it defines once Wrangler's bundler rename
     [],
   );
 });
+
+test("a held frame loads nothing until mounted and gives its document back when unmounted", async () => {
+  const { mvHold, mvMount } = await import("./lazy.mjs");
+  const element = (tagName, attributes) => {
+    const values = new Map(Object.entries(attributes));
+    return {
+      tagName,
+      hasAttribute: (name) => values.has(name),
+      getAttribute: (name) => values.get(name) ?? null,
+      setAttribute: (name, value) => values.set(name, value),
+      removeAttribute: (name) => values.delete(name),
+    };
+  };
+  const frame = element("IFRAME", { srcdoc: "<p>design</p>", width: "390" });
+  mvHold(frame);
+  assert.equal(frame.hasAttribute("srcdoc"), false);
+  assert.equal(frame.getAttribute("width"), "390");
+  mvHold(frame);
+  mvMount(frame, true);
+  assert.equal(frame.getAttribute("srcdoc"), "<p>design</p>");
+  mvMount(frame, false);
+  assert.equal(frame.hasAttribute("srcdoc"), false);
+  const image = element("IMG", { src: "data:image/svg+xml,<svg/>" });
+  mvHold(image);
+  assert.equal(image.hasAttribute("src"), false);
+  mvMount(image, true);
+  assert.equal(image.getAttribute("src"), "data:image/svg+xml,<svg/>");
+  const plain = element("IMG", {});
+  mvMount(plain, false);
+  assert.equal(plain.hasAttribute("src"), false);
+});

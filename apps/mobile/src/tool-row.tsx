@@ -18,6 +18,7 @@ import type { IconData } from "./icons";
 import { ActivityItem } from "./activity-item";
 import { Markdown } from "./markdown";
 import { useExpandReasoning } from "./chat-display-setting";
+import { SubagentStepRow, useStepSubagent } from "./subagent-step-row";
 
 const icons: Record<StepKind, IconData> = {
   shell: CommandLineIcon,
@@ -31,19 +32,20 @@ const icons: Record<StepKind, IconData> = {
   other: Wrench01Icon,
 };
 
-export function ToolRow({
-  step,
-  live,
-  waiting,
-  onPress,
-  expanded,
-}: {
+type ToolRowProps = {
   step: ChatStep;
   live: boolean;
   waiting: boolean;
   onPress?: () => void;
   expanded?: boolean;
-}) {
+};
+
+export function ToolRow(props: ToolRowProps) {
+  const subagent = useStepSubagent(props.step);
+  return subagent ? <SubagentStepRow {...subagent} /> : <PlainToolRow {...props} />;
+}
+
+function PlainToolRow({ step, live, waiting, onPress, expanded }: ToolRowProps) {
   const [expandReasoning] = useExpandReasoning();
   const running = live && step.status === "running";
   const duration = useDisplayValue(1000, (now) => stepDuration(step, now), running && step.startedAt != null);

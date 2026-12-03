@@ -25,6 +25,7 @@ export type KeybindingCommandId =
   | "terminal.new"
   | "artifacts.toggle"
   | "browser.toggle"
+  | "browser.reopenTab"
   | "simulator.toggle"
   | "simulator.focus";
 

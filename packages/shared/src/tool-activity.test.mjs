@@ -29,6 +29,18 @@ test("source stacks deduplicate tools, recognize Linear and support saved messag
   assert.equal(activitySources([base, { ...base, id: "2" }, { ...base, kind: "shell", title: "Ran `ls`" }]).length, 2);
 });
 
+test("Milagre tool calls show the Milagre icon and a plain title, skills by name, old saved titles included", () => {
+  const call = (name, input) => ({ id: "1", kind: "other", status: "done", title: `Used \`${name}\` from milagre`, ...toolMetadata("milagre", name, input) });
+  assert.deepEqual(stepSource(call("chat_start", {})), { id: "server:milagre", label: "Milagre", kind: "other", linear: false, milagre: true });
+  assert.equal(stepDisplayTitle(call("chat_start", { prompt: "go" })), "Milagre start chat");
+  assert.equal(stepDisplayTitle(call("design_kit_read", {}), true), "Milagre read design kit");
+  assert.equal(stepDisplayTitle(call("browser_click", {})), "Milagre browser click");
+  assert.equal(stepDisplayTitle(call("linked_overview", {})), "Milagre linked overview");
+  assert.equal(stepDisplayTitle(call("skill_read", { name: "artifacts" })), "Milagre artifacts skill");
+  assert.equal(stepDisplayTitle({ ...call("design_show", {}), kind: "artifact", title: "Showed `Home`" }), "Showed `Home`");
+  assert.equal(stepSource({ id: "2", kind: "shell", title: "Ran `ls`" }).milagre, false);
+});
+
 test("elapsed activity measures wall time across parallel calls and leaves unknown times blank", () => {
   const steps = [
     { startedAt: 1000, endedAt: 5000 },

@@ -19,7 +19,7 @@ import { onlyImageMentions, promptParts, quoteKeys, splitQuotes } from "@milagre
 import { isMentionOfFile, mentionedFile, mentionedFiles } from "@milagre/shared/prompt-mentions";
 import type { MentionChat } from "@milagre/shared/prompt-mentions";
 import { projectOfKey } from "@milagre/shared/agent-runs";
-import { ChatMentionChip, ComputerMentionChip, FileMentionChip, ImageMentionChip, SkillChip } from "./prompt-chip";
+import { ChatMentionChip, ComputerMentionChip, ProjectMentionChip, FileMentionChip, ImageMentionChip, SkillChip } from "./prompt-chip";
 import { promptAccessibilityLabel } from "./prompt-label";
 import { useSkillNames } from "./use-skill-names";
 import { Markdown } from "./markdown";
@@ -364,6 +364,7 @@ function useUserPrompt(message: ChatMessage | undefined, run: AgentRun | undefin
         images: userImages,
         chats: (id) => chats.some((chat) => chat.id === id),
         computers: () => true,
+        projects: () => true,
       }),
     [userText, skillNames, userFiles, basePath, userImages, chats],
   );
@@ -538,6 +539,8 @@ export const ChatReply = memo(function ChatReply({
                             <FileMentionChip key={index} path={part.path} onOpen={() => openMention(openFile, part.path, attached, root)} />
                           ) : part.kind === "computer" ? (
                             <ComputerMentionChip key={index} name={part.name} />
+                          ) : part.kind === "project" ? (
+                            <ProjectMentionChip key={index} name={part.name} />
                           ) : part.kind === "chat" ? (
                             <ChatMentionChip
                               key={`chat:${part.id}:${part.start}`}

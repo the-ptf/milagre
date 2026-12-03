@@ -1,4 +1,4 @@
-export type McpProvider = "claude" | "codex" | "antigravity" | "kiro" | "grok" | "pi";
+export type McpProvider = "claude" | "codex" | "antigravity" | "kiro" | "grok" | "opencode" | "pi";
 export type McpChipState = "connected" | "failed" | "needs-sign-in" | "pending" | "disabled" | "unchecked";
 export type McpTransport = "command" | "url" | "connector";
 export type McpScope = "user" | "project" | "local" | "plugin" | "claude.ai" | "built-in" | "everywhere";
@@ -45,7 +45,15 @@ export type McpChangedEvent = {
 /** Header and env values leave the Mac as this; a save that sends it back keeps the stored value. */
 export const MCP_SECRET_MASK = "••••••";
 
-const PROVIDER_NAMES: Record<McpProvider, string> = { claude: "Claude", codex: "Codex", antigravity: "Antigravity", kiro: "Kiro", grok: "Grok", pi: "Pi" };
+const PROVIDER_NAMES: Record<McpProvider, string> = {
+  claude: "Claude",
+  codex: "Codex",
+  antigravity: "Antigravity",
+  kiro: "Kiro",
+  grok: "Grok",
+  opencode: "OpenCode",
+  pi: "Pi",
+};
 
 function sourceOf(name: string, scope: McpScope): string {
   if (scope === "project") return "Project";

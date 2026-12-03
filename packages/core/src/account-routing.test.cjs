@@ -44,6 +44,7 @@ test("the selection covers every provider, Antigravity included", () => {
     antigravity: "antigravity-id",
     kiro: "kiro-id",
     grok: "grok-id",
+    opencode: "opencode-id",
     pi: "pi-id",
   });
 });

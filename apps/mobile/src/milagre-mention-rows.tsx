@@ -8,13 +8,15 @@ import { useOrchestrator } from "./use-orchestrator";
 export function MilagreMentionRows({
   client,
   query,
+  inAngelo = false,
   onPick,
 }: {
   client: OrchestratorClient | null;
   query: string | undefined;
+  inAngelo?: boolean;
   onPick: (mention: string) => void;
 }) {
-  const orchestrator = !!useOrchestrator(query === undefined ? null : client).snapshot?.settings.enabled;
+  const orchestrator = !!useOrchestrator(query === undefined || inAngelo ? null : client).snapshot?.settings.enabled;
   if (query === undefined) return null;
   const fits = (name: string) => name.startsWith(query.toLowerCase());
   return (

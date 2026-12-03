@@ -191,3 +191,22 @@ export function cheerLabel(cheers) {
   if (!merged) return `Finished ${counted(finished, "task", "tasks")}`;
   return `Merged ${counted(merged, "PR", "PRs")} · finished ${counted(finished, "task", "tasks")}`;
 }
+
+/** What the owner typed to Angelo, oldest first and each once, for ↑ in the composer. Calls, Routines and answers are left out. */
+export function sentPrompts(messages, limit = 50) {
+  const seen = new Set();
+  const typed = [];
+  for (let index = messages.length - 1; index >= 0 && typed.length < limit; index -= 1) {
+    const message = messages[index];
+    const text = message.role === "user" && message.kind === "text" && !message.call && !message.routine ? message.text.trim() : "";
+    if (!text || seen.has(text)) continue;
+    seen.add(text);
+    typed.unshift(text);
+  }
+  return typed;
+}
+
+/** The skill a message to Angelo opens with, without its slash, or null. */
+export function leadingSkill(text) {
+  return /^\/([\w.:-]+)(?=\s|$)/.exec((text ?? "").trim())?.[1] ?? null;
+}

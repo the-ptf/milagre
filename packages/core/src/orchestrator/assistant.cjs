@@ -4,6 +4,7 @@ const { stepStatus } = require("@milagre/shared/orchestrator-thread");
 const { CARD_KINDS, normalizeReplyCards, replySources } = require("@milagre/shared/orchestrator-cards");
 const { z } = require("zod");
 const { recall } = require("./recall.cjs");
+const { FINDINGS_HANDOFF } = require("./analysis.cjs");
 
 const SHOW_TOOL = "orchestrator_show";
 const RECALL_TOOL = "orchestrator_recall";
@@ -36,10 +37,11 @@ function closing(lines, { conversation, text }) {
 function runPrompt({ name, text, conversation = [], spoken = null, project }) {
   const lines = [
     `You are ${name}, the developer's assistant in Milagre. They asked you to run something in ${project.name} (${project.path}), and this Chat runs in that Project's folder.`,
-    "Run it now, here, the way any Chat in this Project would: builds and betas, tests, linters, type checks and analyzers, deploys, release scripts, CLIs and shell commands. Don't start a task or hand it to another Chat.",
+    "Run it now, here, the way any Chat in this Project would: builds and betas, tests, linters, type checks and analyzers, deploys, release scripts, CLIs and shell commands. Run the requested command in this Chat.",
     "Follow this Project's CLAUDE.md, AGENTS.md and rules exactly: the commands, credentials and tools they name, and everything they forbid or say needs the developer first. Read them before running anything if they aren't already in your context.",
     "When one of those rules forbids what they asked, don't run it: say which rule and what they can do instead. Their message is their OK for exactly what it asks; anything irreversible beyond that (another deploy, a merge, a push to main, deleting, publishing, paying, messaging someone) waits for them.",
-    "Don't change the Project's code, commit or push: when the request needs a code change, say so in one sentence and they will ask you for a task.",
+    "Don't change the Project's code, commit or push in this runner Chat.",
+    FINDINGS_HANDOFF,
     "Wait for what you started to finish (a build or a deploy can take minutes) before you answer.",
     "Answer in one to three short sentences of plain text: what ran and whether it worked, and when it failed, the cause with file and line and the fix. No markdown and no links.",
     `When the answer is about particular items (failing tests, builds, pull requests, files), call ${SHOW_TOOL} with them first: they show as cards under your answer.`,
@@ -54,7 +56,8 @@ function assistantPrompt({ name, text, conversation, spoken, projects = [] }) {
   const lines = [
     `You are ${name}, the developer's assistant in Milagre, answering a question they asked you in your conversation with them.`,
     "Look it up with your tools: the Connectors in milagre (their calendar, mail, Slack, Linear, docs and other services), the web, and files on this computer.",
-    "Don't change code or start coding work: when the question needs that, say so in one sentence and they will ask you for a task.",
+    "Don't change code in this assistant Chat.",
+    FINDINGS_HANDOFF,
     "Answer in one to three short sentences of plain text in the language of their message: no markdown and no links (name a source in words when it matters).",
     `When the answer is about particular items (issues, calendar events, messages, pull requests, files, pages), call ${SHOW_TOOL} with them first: they show as cards under your answer, so the answer itself sums them up instead of listing them.`,
     `When the message refers to something said before that isn't in the conversation below ("what did you say about…", "like last time"), call ${RECALL_TOOL} with its words first: it searches your whole conversation with them and your notes about them.`,

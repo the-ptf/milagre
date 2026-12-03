@@ -3,6 +3,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { PlayIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
+import { leadingSkill } from "@milagre/shared/orchestrator-thread";
+import { promptParts } from "@milagre/shared/prompt-parts";
 import { providerName } from "@milagre/shared/providers";
 import { mix, readableOn } from "@milagre/shared/themes";
 import type { Client } from "./client";
@@ -16,6 +18,7 @@ import { ReplyQuote } from "./orchestrator-reply";
 import { TaskMark, type Projects } from "./orchestrator-cards";
 import { PullRequestAction } from "./orchestrator-reply-cards";
 import { ProjectIcon } from "./project-icon";
+import { ComputerMentionChip, ProjectMentionChip, SkillChip } from "./prompt-chip";
 import { ShimmerText } from "./running-logo";
 import { useTheme } from "./theme";
 import { DISABLED_OPACITY, pressStyle } from "./ui";
@@ -117,10 +120,30 @@ export function Bubble({
       {quote ? <ReplyQuote text={quote.text} bar={quoteBar ?? colors.ink3} onPress={onQuote} /> : null}
       {message.text ? (
         <Text selectable style={{ color: colors.ink, fontSize: textPx + 1, lineHeight: Math.round((textPx + 1) * 1.375) }}>
-          {message.text}
+          {mine ? <SentText text={message.text} /> : message.text}
         </Text>
       ) : null}
     </View>
+  );
+}
+
+const NO_FILES = () => false;
+const ANY = () => true;
+
+/** What you sent Angelo, with its skill, Project and computer as chips. */
+function SentText({ text }: { text: string }) {
+  const skill = leadingSkill(text);
+  const parts = useMemo(() => promptParts(text, { skills: skill ? [skill] : [], files: NO_FILES, computers: ANY, projects: ANY }), [text, skill]);
+  return parts.map((part, index) =>
+    part.kind === "skill" ? (
+      <SkillChip key={index} name={part.name} />
+    ) : part.kind === "computer" ? (
+      <ComputerMentionChip key={index} name={part.name} />
+    ) : part.kind === "project" ? (
+      <ProjectMentionChip key={index} name={part.name} />
+    ) : (
+      part.text
+    ),
   );
 }
 

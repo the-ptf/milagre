@@ -146,6 +146,8 @@ test("lists the install folders that exist, with nvm's default node", () => {
   assert.ok(installDirs("/Users/x", deps("v22.22.0")).includes("/Users/x/.nvm/versions/node/v22.22.0/bin"));
   assert.ok(installDirs("/Users/x", deps("lts/*")).includes("/Users/x/.nvm/versions/node/v24.13.0/bin"));
   assert.ok(installDirs("/Users/x", deps(null)).includes("/Users/x/.nvm/versions/node/v24.13.0/bin"));
+  present.add("/Users/x/.opencode/bin");
+  assert.ok(installDirs("/Users/x", { ...deps("24"), platform: "darwin" }).includes("/Users/x/.opencode/bin"), "OpenCode's installer folder");
 });
 
 test("fills in what the app lacks from the login shell, and puts the shell's PATH first", async () => {

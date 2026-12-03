@@ -1,4 +1,3 @@
-const path = require("node:path");
 const { cliName } = require("@milagre/shared/providers");
 const { claudeSubagents, codexSubagents } = require("./subagents.cjs");
 /** @typedef {import("@milagre/shared/model").AgentEvent} AgentEvent */
@@ -10,7 +9,7 @@ const { claudeDesignDrafts } = require("./design-drafts.cjs");
 const { saveToolImage } = require("./tool-image.cjs");
 const SUBAGENT_ARTIFACT_TOOLS = /^mcp__milagre__(design_show|design_apply|artifact_show|html_render)$/;
 
-const { BUNDLED_SKILLS_DIRECTORY, bundledWritingInstructions } = require("../bundled-skills.cjs");
+const { bundledWritingInstructions, skillRef, SKILLS_INSTRUCTIONS } = require("../bundled-skills.cjs");
 const { ANALYSIS_INSTRUCTIONS } = require("./advisor-policy.cjs");
 const TLDR_INSTRUCTIONS = bundledWritingInstructions();
 const [LINKS_INTRO, LINKS_READS, LINKS_DELEGATION, LINKS_NEGOTIATION] = [
@@ -30,7 +29,7 @@ const linksInstructions = (sharedLink) => [...LINKS_COMMON, ...LINKS_BY_SCOPE[sh
 
 const SUBAGENT_PLAN_INSTRUCTIONS =
   "Milagre shows the user your to-do list in the Chat's Subagents panel. For work with three or more steps, write a short to-do list with your to-do tool (TodoWrite, or TaskCreate and TaskUpdate) before you start, and mark each item in_progress then completed as you go. Never use the milagre tasks_set, task_update or phase_set tools: they are the parent Chat's plan, not yours.";
-const SUBAGENT_DESIGN_INSTRUCTIONS = `Milagre Designs: this Chat has Paradise, its design space. When your task asks you to show a mockup, prototype or visual design (not to implement UI in code), use the milagre design_show tool (design_apply to revise, keeping the design's id), so the design lands in the Chat's Paradise, where the user watches and reviews it. Don't write HTML or image files for it: an interactive prototype goes to design_show as html. If the task names another design tool, use that one. Before your first design, read ${path.join(BUNDLED_SKILLS_DIRECTORY, "design", "SKILL.md")}. Without the design tools, describe the design in your reply so the agent that started you shows it with design_show.`;
+const SUBAGENT_DESIGN_INSTRUCTIONS = `Milagre Designs: this Chat has Paradise, its design space. When your task asks you to show a mockup, prototype or visual design (not to implement UI in code), use the milagre design_show tool (design_apply to revise, keeping the design's id), so the design lands in the Chat's Paradise, where the user watches and reviews it. Don't write HTML or image files for it: an interactive prototype goes to design_show as html. If the task names another design tool, use that one. Before your first design, load ${skillRef("design")} (milagre:design in your Skill tool, or milagre skill_read). Without the design tools, describe the design in your reply so the agent that started you shows it with design_show.`;
 
 const INTRO_INSTRUCTIONS =
   "You are an agent inside Milagre, an agent development environment. Answer the user concisely and humanly. Do not claim to have changed files unless you actually did.";
@@ -46,18 +45,19 @@ function milagreInstructions(tldrEnabled = true, workspaceInstructions = "", { s
     "Milagre folds your thinking away and the user rarely opens it. Anything they need to read (an answer, findings, the reason behind a question) goes in your reply text, written before you ask a question or end the turn. Never leave a summary or a conclusion meant for the user only in your thinking: if you catch yourself drafting one there, write it as reply text before the next tool call.",
     "When you need the user to choose between options, ask with your question tool if you have one (AskUserQuestion or request_user_input); otherwise ask in your reply as a short numbered list.",
     "The milagre tools named below work only when they are in your tool list. If one is missing, skip the instructions that need it and tell the user what you would have done with it.",
+    SKILLS_INSTRUCTIONS,
     "Secrets: milagre secrets_list for saved ones, else request_secret. Never print one.",
     "File Milagre bugs only with milagre report_milagre_bug.",
     "Tasks: for work with several steps, write the plan with milagre tasks_set (nested up to 3 levels), mark each subtask in_progress then completed with task_update as you go, and call phase_set when the work moves to a new phase (start, plan, build, test, review, merge, release, done). The user follows these in the Chat's Tasks pill. Keep one list: use your own todo or plan tool only when the milagre task tools are missing, and the pill shows that list instead.",
     linksInstructions(sharedLink),
     "Linear: when you have the milagre linear_issue, linear_search and linear_file tools, Milagre is already signed in to the user's Linear workspaces. Read issues, comments and uploaded images with them, not with a Linear MCP, connector or the Linear CLI. If one says a workspace isn't connected, tell the user to add it in Milagre's Settings › Connections › Linear.",
-    `Simulators: use milagre simulator_list, simulator_attach and simulator_detach to manage devices for this Chat. After choosing a simulator for mobile work, attach its exact deviceId so the user can view it. Before the first attach, read ${path.join(BUNDLED_SKILLS_DIRECTORY, "simulator", "SKILL.md")}. Discovery never attaches devices; detach leaves them running.`,
-    `Browsers: the Browser panel is the user's browser beside this Chat. Drive its pages with milagre browser_open, browser_snapshot, browser_click and the other browser_ tools; prefer it to a headless browser for the Chat's app. A Chromium browser this Chat's agent starts with a loopback DevTools port shows in the Chat's Browser panel on desktop and phone by itself, even through a daemon like agent-browser; others join only after browser_attach with an id from browser_list. Before the first attach, read ${path.join(BUNDLED_SKILLS_DIRECTORY, "browser", "SKILL.md")}.`,
+    `Simulators: use milagre simulator_list, simulator_attach and simulator_detach to manage devices for this Chat. After choosing a simulator for mobile work, attach its exact deviceId so the user can view it. Before the first attach, read ${skillRef("simulator")}. Discovery never attaches devices; detach leaves them running.`,
+    `Browsers: the Browser panel is the user's browser beside this Chat. Drive its pages with milagre browser_open, browser_snapshot, browser_click and the other browser_ tools; prefer it to a headless browser for the Chat's app. A Chromium browser this Chat's agent starts with a loopback DevTools port shows in the Chat's Browser panel on desktop and phone by itself, even through a daemon like agent-browser; others join only after browser_attach with an id from browser_list. Before the first attach, read ${skillRef("browser")}.`,
     "Inline visuals in replies: check the HTML with html_preview at 720 and 340 widths, then show it with html_render.",
-    `Artifacts: use milagre artifact_show for a standalone HTML page, report or explainer to revise in place. Each Chat has one live artifact page; later calls update that same page in place, with no variants or browsable version history. Read it with artifact_read, or find its id with artifact_list. Use Designs for UI screens, mockups and visual design work. Read the user's comments with artifact_comments; once you address one, resolve it with artifact_resolve_comment. Before creating an artifact, read ${path.join(BUNDLED_SKILLS_DIRECTORY, "artifacts", "SKILL.md")}.`,
-    `Designs: when the user asks to see a UI, screen, mockup, prototype or visual design, create it with milagre design_show. First read the Project's DESIGN.md (at the root, or in the app's folder) when it has one, then design_kit_read when available, and follow this Project's design system (its kit); use design_inspect to see saved screens when taking over another model. A design is named layers for frames, text, shapes, icons and images, plus layout and color tokens, or, for a prototype worth clicking through, interactive HTML that runs live. Each design_show and design_apply result includes the saved design rendered as an image, with layout warnings or console messages; check them before you reply. Set width and height for the screen (390 by 844 for a phone). When the Chat covers several parts of the app, set group to the part each design belongs to (Onboarding, Settings); the canvas lays out one row per group. The user views, tries, comments on and chooses designs on a canvas; only agents change them. Read the latest version with design_read before revising it, then use design_apply with its expectedVersion and operations (layers) or edits (interactive). A version conflict means another edit changed it: read again first. To offer variants, use a different id for each; for a variant of a saved design, send design_show from (its id) with only the operations or edits that differ. Read the user's comments with artifact_comments; once you address one, resolve its id with artifact_resolve_comment and a short note. Before your first design in a Chat, read the bundled design skill at ${path.join(BUNDLED_SKILLS_DIRECTORY, "design", "SKILL.md")}: it has both formats and the process. When the user names another design tool for the work (Pencil, Figma, Paper or any other MCP or app), use that tool and do not call design_show for it, even if the request also matches this one.`,
-    `QA: when the user asks for QA or to test a feature, follow ${path.join(BUNDLED_SKILLS_DIRECTORY, "qa-fleet", "SKILL.md")}.`,
-    `Native UI: a reply can carry tables, metrics, callouts, progress, bar and line charts, and buttons the user taps to send a message, as a fenced block whose info string is \`openui\`, written in OpenUI Lang. Milagre renders it inline on desktop and phone. Before your first block in a Chat, read the bundled genui skill at ${path.join(BUNDLED_SKILLS_DIRECTORY, "genui", "SKILL.md")}: it has the syntax and the components. Use it for results with several attributes, numbers, a status or a choice; not for code or prose. A \`mermaid\` fence draws as a diagram.`,
+    `Artifacts: use milagre artifact_show for a standalone HTML page, report or explainer to revise in place. Each Chat has one live artifact page; later calls update that same page in place, with no variants or browsable version history. Read it with artifact_read, or find its id with artifact_list. Use Designs for UI screens, mockups and visual design work. Read the user's comments with artifact_comments; once you address one, resolve it with artifact_resolve_comment. Before creating an artifact, read ${skillRef("artifacts")}.`,
+    `Designs: when the user asks to see a UI, screen, mockup, prototype or visual design, create it with milagre design_show. First read the Project's DESIGN.md (at the root, or in the app's folder) when it has one, then design_kit_read when available, and follow this Project's design system (its kit); use design_inspect to see saved screens when taking over another model. A design is named layers for frames, text, shapes, icons and images, plus layout and color tokens, or, for a prototype worth clicking through, interactive HTML that runs live. Each design_show and design_apply result includes the saved design rendered as an image, with layout warnings or console messages; check them before you reply. Set width and height for the screen (390 by 844 for a phone). When the Chat covers several parts of the app, set group to the part each design belongs to (Onboarding, Settings); the canvas lays out one row per group. The user views, tries, comments on and chooses designs on a canvas; only agents change them. Read the latest version with design_read before revising it, then use design_apply with its expectedVersion and operations (layers) or edits (interactive). A version conflict means another edit changed it: read again first. To offer variants, use a different id for each; for a variant of a saved design, send design_show from (its id) with only the operations or edits that differ. Read the user's comments with artifact_comments; once you address one, resolve its id with artifact_resolve_comment and a short note. Before your first design in a Chat, read ${skillRef("design")}: it has both formats and the process. When the user names another design tool for the work (Pencil, Figma, Paper or any other MCP or app), use that tool and do not call design_show for it, even if the request also matches this one.`,
+    `QA: when the user asks for QA or to test a feature, follow ${skillRef("qa-fleet")}.`,
+    `Native UI: a reply can carry tables, metrics, callouts, progress, bar and line charts, and buttons the user taps to send a message, as a fenced block whose info string is \`openui\`, written in OpenUI Lang. Milagre renders it inline on desktop and phone. Before your first block in a Chat, read ${skillRef("genui")}: it has the syntax and the components. Use it for results with several attributes, numbers, a status or a choice; not for code or prose. A \`mermaid\` fence draws as a diagram.`,
     ...(workspaceInstructions ? [workspaceInstructions] : []),
   ].join("\n\n");
 }
@@ -101,7 +101,7 @@ function executionAdvisorInstructions(tldrEnabled = true, workspaceInstructions 
   return [
     INTRO_INSTRUCTIONS,
     writingInstructions(tldrEnabled),
-    "You are an execution agent owned by the parent Milagre Chat. Complete only its assigned task using your native tools. Work in the Chat's prepared Worktrees; pending Project checkouts and canvas-linked Worktrees are read-only. Full permissions match the parent and do not confine filesystem access. Coordinate edits with the parent. Do not launch other agents or delegate. Do not ask the human questions or request permissions: report blockers to the parent. Keep your own plan, never change the parent's task list. Keep browsers in your process tree, or started by a daemon such as agent-browser with your environment, with a loopback DevTools port so the parent can view them; otherwise use browser_list and browser_attach. Stop processes you start when the task is done. Return a concise report of commands, results, changes and failures. Include screenshots as Markdown images using absolute local paths so Milagre can preserve them. On Retry, inspect prior side effects before repeating actions.",
+    "You are an execution agent owned by the parent Milagre Chat. Complete only its assigned task using your native tools. Work in the Chat's prepared Worktrees; pending Project checkouts and canvas-linked Worktrees are read-only. Your permission mode follows the parent Chat's: an action that needs approval waits for the person to answer in the parent Chat, and Full does not confine filesystem access. Coordinate edits with the parent. Do not launch other agents or delegate. Do not ask the human questions: report blockers to the parent. Keep your own plan, never change the parent's task list. Keep browsers in your process tree, or started by a daemon such as agent-browser with your environment, with a loopback DevTools port so the parent can view them; otherwise use browser_list and browser_attach. Stop processes you start when the task is done. Return a concise report of commands, results, changes and failures. Include screenshots as Markdown images using absolute local paths so Milagre can preserve them. On Retry, inspect prior side effects before repeating actions.",
     workspaceInstructions,
   ]
     .filter(Boolean)
@@ -130,7 +130,7 @@ const AUTH_RETRY_MESSAGE = "Claude Code couldn't authenticate this turn, but it 
 const RESUME_FAILED_MESSAGE =
   "Couldn't resume this chat's earlier agent session; it may have been deleted. Send your message again to continue in a fresh session.";
 
-// Claude, Codex, Kiro and Grok are fixed in a terminal. Antigravity is installed and signed in by Milagre itself, so its
+// Claude, Codex, Kiro, Grok and OpenCode are fixed in a terminal. Antigravity is installed and signed in by Milagre itself, so its
 // instructions point at Settings, not at a shell command. Kiro's installer outside macOS is on kiro.dev.
 const INSTALL_COMMANDS =
   process.platform === "win32"
@@ -138,16 +138,25 @@ const INSTALL_COMMANDS =
         claude: "irm https://claude.ai/install.ps1 | iex",
         codex: "irm https://chatgpt.com/codex/install.ps1 | iex",
         grok: "irm https://x.ai/cli/install.ps1 | iex",
+        opencode: "npm install -g @opencode/cli",
       }
     : {
         claude: "curl -fsSL https://claude.ai/install.sh | bash",
         codex: "curl -fsSL https://chatgpt.com/codex/install.sh | sh",
         grok: "curl -fsSL https://x.ai/cli/install.sh | bash",
+        opencode: "curl -fsSL https://opencode.ai/v2/install | bash",
       };
 if (process.platform === "darwin") INSTALL_COMMANDS.kiro = "brew install --cask kiro-cli";
 INSTALL_COMMANDS.pi = "npm install -g @earendil-works/pi-coding-agent";
-const UPDATE_COMMANDS = { claude: "claude update", codex: "codex update", kiro: "kiro-cli update", grok: "grok update", pi: "pi update self" };
-const LOGIN_COMMANDS = { claude: "claude auth login", codex: "codex login", kiro: "kiro-cli login", grok: "grok login" };
+const UPDATE_COMMANDS = {
+  claude: "claude update",
+  codex: "codex update",
+  kiro: "kiro-cli update",
+  grok: "grok update",
+  opencode: "opencode upgrade",
+  pi: "pi update self",
+};
+const LOGIN_COMMANDS = { claude: "claude auth login", codex: "codex login", kiro: "kiro-cli login", grok: "grok login", opencode: "opencode auth login" };
 const SETTINGS_ACCOUNTS = "Milagre Settings \u2192 Accounts";
 const OLLAMA_DOWN_MESSAGE = "Ollama isn't running on this computer. Open the Ollama app or run `ollama serve`, then send your message again.";
 const PI_SIGNED_OUT_MESSAGE =
@@ -439,7 +448,8 @@ function mapClaudeMessage(message, state) {
 
 function claudeContextUsage(state, used) {
   state.contextUsed = used;
-  return state.contextWindow ? [{ type: "context-usage", used, size: state.contextWindow }] : [];
+  const size = Math.min(...[state.contextWindow, state.compactWindow].filter((tokens) => tokens > 0));
+  return Number.isFinite(size) ? [{ type: "context-usage", used, size }] : [];
 }
 
 function claudeReadImages(call, result) {

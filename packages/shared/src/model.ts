@@ -19,11 +19,13 @@ import type { HandoffContext } from "./handoff.mjs";
 import type { MessageEditContext } from "./message-edit.mjs";
 import type { FlowApproval, FlowPullRequestPreview, FlowReceipt } from "./model-flow-approval.ts";
 export type { FlowApproval, FlowPullRequestPreview, FlowReceipt } from "./model-flow-approval.ts";
+import type { PermissionDecision, PermissionRequest } from "./model-permission.ts";
+export type { PermissionDecision, PermissionRequest } from "./model-permission.ts";
 export type { ChatEditRequest, MessageEditContext } from "./message-edit.mjs";
 export type { HandoffContext, CheckpointRestoreContext, GithubIssueContext, LinearIssueContext, ValidationContext };
 
 export type SessionStatus = "Created" | "Running" | "Stopped";
-export type ModelProvider = "codex" | "claude" | "antigravity" | "kiro" | "grok" | "pi";
+export type ModelProvider = "codex" | "claude" | "antigravity" | "kiro" | "grok" | "opencode" | "pi";
 export type PermissionMode = "ask" | "auto" | "full";
 export type Isolation = "local" | "worktree";
 
@@ -841,29 +843,6 @@ export interface ImageAttachment {
   sourcePath?: string;
 }
 
-export interface PermissionRequest {
-  requestId: string;
-  kind: "command" | "edit" | "other" | "delegation" | "setup";
-  setup?: { projectPath: string; source: string; computer: string };
-  tool: string;
-  title: string;
-  description?: string;
-  command?: string;
-  cwd?: string;
-  /** A unified diff (or the new content), capped at 20,000 characters. */
-  diff?: string;
-  files?: string[];
-  detail?: string;
-  reason?: string;
-  allowForChat: boolean;
-  stepId?: string;
-  /** On a Delegation's card: where it goes ("Project / branch / Chat"), what it says, and whether it opens a Negotiation. */
-  /** `computer`: the paired computer it goes to, for a Delegation to another computer (Always allow covers that computer). */
-  delegation?: { target: string; message: string; negotiation: boolean; computer?: string };
-}
-
-export type PermissionDecision = "allow" | "allow-for-chat" | "deny";
-
 export interface QuestionOption {
   label: string;
   description?: string;
@@ -917,6 +896,7 @@ export interface Subagent {
   updatedAt: number;
   endedAt?: number;
   latestActivity?: string;
+  approvals?: PermissionRequest[];
   tasks?: AgentTask[];
   progress?: SubagentProgress;
   transcript: SubagentTranscriptEntry[];

@@ -1,7 +1,7 @@
 const os = require("node:os");
 const { z } = require("zod");
 const { background, scheduled } = require("./process-lanes.cjs");
-const { CHECK_ORDER, defaultExec, ghMessage, ghOptions, ghTimeout, retryTransient, toCheck } = require("./pull-request-review.cjs");
+const { CHECK_ORDER, defaultExec, ghMessage, ghOptions, ghTimeout, latestRuns, retryTransient, toCheck } = require("./pull-request-review.cjs");
 
 // GitHub rejects search queries over 256 characters, and a whole search when one repo in it is unknown, so repos are
 // resolved first (that also follows renames) and searched in chunks that fit.
@@ -28,7 +28,7 @@ const REPO_QUERY = `query($owner:String!,$name:String!,$states:[PullRequestState
 pullRequests(states:$states,first:$first,after:$after,orderBy:{field:UPDATED_AT,direction:DESC}){${PAGE_FIELDS}}}}`;
 const CHECKS_QUERY = `query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){
 commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){nodes{kind:__typename
-... on CheckRun{name status conclusion detailsUrl startedAt completedAt checkSuite{workflowRun{workflow{name}}}}
+... on CheckRun{name status conclusion detailsUrl startedAt completedAt checkSuite{createdAt app{slug} workflowRun{workflow{id name}}}}
 ... on StatusContext{context state targetUrl createdAt}}}}}}}}}}`;
 
 const RUNNING = new Set(["IN_PROGRESS", "PENDING", "QUEUED", "WAITING", "REQUESTED", "EXPECTED"]);
@@ -255,7 +255,7 @@ function createPullRequestList({ exec = defaultExec, env = process.env, now = Da
     if (hit && now() - hit.at < CHECKS_TTL_MS) return hit.read;
     const fresh = graphql(CHECKS_QUERY, { owner, name, number }).then((result) => {
       const nodes = result?.data?.repository?.pullRequest?.commits?.nodes?.[0]?.commit?.statusCheckRollup?.contexts?.nodes ?? [];
-      return nodes
+      return latestRuns(nodes)
         .map((node) => {
           const check = toCheck(node);
           return {

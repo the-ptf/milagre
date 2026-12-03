@@ -2,7 +2,7 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { validLinkId } = require("@milagre/shared/chat-scopes");
 const { ProjectStates } = require("./project-states.cjs");
-const { readProjectState, saveProjectState, compactProjectState } = require("./project-store.cjs");
+const { readProjectState, saveProjectState, compactProjectState, isMissingState, missingState } = require("./project-store.cjs");
 
 function createLinkStore({ dataDir, active = () => true, lazyMessages = {}, persistenceChanged }) {
   const root = path.join(dataDir, "links");
@@ -16,8 +16,9 @@ function createLinkStore({ dataDir, active = () => true, lazyMessages = {}, pers
       try {
         return await readProjectState(directory(id), { unloadSubagents: Boolean(lazyMessages) });
       } catch (error) {
-        if (error.code !== "ENOENT") throw error;
-        return { next_id: 1, sessions: {}, messages: [], preparations: {} };
+        if (!isMissingState(error, directory(id))) throw error;
+        const empty = { next_id: 1, sessions: {}, messages: [], preparations: {} };
+        return (await missingState(directory(id), empty)) ?? empty;
       }
     },
     save: (id, state) => saveProjectState(directory(id), state, { durable: true }),

@@ -6,7 +6,7 @@ export type TaskPermissionMode = "chat" | "ask" | "auto" | "full";
 export type BoardPullRequest = "open" | "merged" | "closed" | null;
 export type BoardColumn = "running" | "needs" | "review" | "done";
 export type MemoryGroup = "work" | "projects" | "tools" | "other";
-export type OrchestratorProvider = "claude" | "codex" | "antigravity" | "kiro" | "grok" | "pi";
+export type OrchestratorProvider = "claude" | "codex" | "antigravity" | "kiro" | "grok" | "opencode" | "pi";
 
 export interface OrchestratorRole {
   id: string;
@@ -71,6 +71,7 @@ export interface OrchestratorAnalysis {
 }
 
 export interface OrchestratorSendOptions {
+  execution?: boolean;
   analysis?: { provider: OrchestratorProvider; model?: string };
   permissionMode?: "ask" | "auto" | "full";
   images?: { id: string; name: string; dataUrl: string }[];
@@ -85,6 +86,8 @@ export interface OrchestratorRoutineRef {
 }
 
 export interface OrchestratorTask {
+  executionGrant?: { projectPaths: "*" | string[]; permissionMode: "ask" | "auto" | "full" } | null;
+  execution?: boolean;
   analysis?: OrchestratorAnalysis | null;
   id: string;
   prompt: string;
@@ -239,6 +242,7 @@ export const MASCOT_COLORS: readonly string[];
 export const MASCOT_AVATARS: readonly { readonly id: string; readonly name: string }[];
 export function inkOnMascot(color: string): string;
 export const ORCHESTRATOR_MAX_IMAGES: number;
+export const ANGELO_COMMANDS: readonly { name: string; description: string }[];
 export const AUTOPILOT_MODES: readonly AutopilotMode[];
 export const COMPUTER_PREFERENCES: readonly ComputerPreference[];
 export const VETO_SECONDS: readonly number[];

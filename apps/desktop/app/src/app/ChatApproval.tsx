@@ -11,6 +11,7 @@ import { pendingWaitingNote } from "../lib/subchat-transcript";
 import type { ChatMessage, OpenDelegation, PermissionDecision, QuestionAnswers, QuestionImages, QuestionRequest } from "../model";
 import type { useAgentRuns } from "../components/useAgentRuns";
 import { ipcErrorMessage } from "@milagre/shared/result";
+import { useStepApprovalScope } from "../components/agents/step-approval";
 
 type AgentRuns = ReturnType<typeof useAgentRuns>;
 
@@ -26,6 +27,7 @@ export type ChatApprovalProps = {
   messages: ChatMessage[];
   pendingApproval: PermissionRequest | undefined;
   approvalCard: PermissionRequest | undefined;
+  approvalsWaiting: number;
   pendingQuestion: QuestionProps["request"] | undefined;
   questionSent: boolean;
   remoteDelegations: OpenDelegation[];
@@ -73,6 +75,13 @@ export function questionAnswerer(
   };
 }
 
+/** The approval the open Chat shows first and how many from its turn wait behind it. */
+export function useChatApproval(run: RunShell | undefined, onAnswer: (decision: PermissionDecision) => void) {
+  const [pendingApproval, ...waiting] = run?.approvals ?? [];
+  const stepApproval = useStepApprovalScope(pendingApproval, waiting.length, pendingApproval ? sentDecision(run, pendingApproval.requestId) : null, onAnswer);
+  return { pendingApproval, approvalsWaiting: waiting.length, stepApproval, approvalCard: stepApproval.inline ? undefined : pendingApproval };
+}
+
 export function chatApprovalSlots(props: ChatApprovalProps) {
   return {
     approval: approvalShown(props) ? <ChatApproval {...props} /> : undefined,
@@ -92,7 +101,7 @@ function ChatApproval(props: ChatApprovalProps) {
           <PermissionCard
             key={`${chatId}:${approvalCard.requestId}`}
             request={approvalCard}
-            waiting={(run?.approvals.length ?? 1) - 1}
+            waiting={props.approvalsWaiting}
             answering={sentDecision(run, approvalCard.requestId)}
             onAnswer={props.onAnswerApproval}
           />

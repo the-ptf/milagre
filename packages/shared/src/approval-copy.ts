@@ -1,5 +1,6 @@
 import type { PermissionRequest } from "./model.ts";
 import { SETUP_APPROVAL_COPY } from "./model-copy.ts";
+import { providerName } from "./providers.mjs";
 
 const LONG_COMMAND = 80;
 
@@ -23,4 +24,10 @@ export function alwaysAllowLabel(request: Pick<PermissionRequest, "kind" | "dele
   if (request.delegation?.computer) return `Always allow for ${request.delegation.computer} in this Chat`;
   if (request.kind === "delegation") return "Always allow for this Link in this Chat";
   return "Always allow in this Chat";
+}
+
+/** Which editing advisor asks, for the approval's Advisor row. */
+export function advisorLabel(request: Pick<PermissionRequest, "advisor">): string | undefined {
+  const advisor = request.advisor;
+  return advisor ? `${advisor.title} (${providerName(advisor.provider ?? "claude")})` : undefined;
 }

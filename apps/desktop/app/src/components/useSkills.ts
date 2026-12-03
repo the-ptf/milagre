@@ -5,10 +5,11 @@ import { bridgeForKey, isRemoteKey, useBridge } from "../lib/computer-bridge";
 
 const EMPTY_CATALOG: SkillCatalog = { skills: [], warnings: [] };
 
-export function useSkills(projectPath: string, open: boolean, revision = 0, scope: "worktree" | "project" = "worktree") {
+/** The skills a prompt can call in `projectPath`, or with null only your own and Milagre's. */
+export function useSkills(projectPath: string | null, open: boolean, revision = 0, scope: "worktree" | "project" = "worktree") {
   const shown = useBridge();
-  const bridge = scope === "project" || isRemoteKey(projectPath) ? bridgeForKey(projectPath) : shown;
-  const [result, setResult] = useState<{ bridge: MilagreBridge; path: string; catalog: SkillCatalog } | null>(null);
+  const bridge = projectPath !== null && (scope === "project" || isRemoteKey(projectPath)) ? bridgeForKey(projectPath) : shown;
+  const [result, setResult] = useState<{ bridge: MilagreBridge; path: string | null; catalog: SkillCatalog } | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
