@@ -1958,10 +1958,10 @@ function ChatPane({
       }}
     />
   );
-  const terminal = terminalRunner({ chatId, chat, offline, docked: terminalDocks, dock: setTerminalFor, hostId: client.url });
+  const terminal = terminalRunner({ chatId, chat, offline, docked: terminalDocks, dock: setTerminalFor, hostId: client.url, secondary });
   return (
     <GenerativeUIProvider send={genuiSend}>
-      <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} terminal={terminal} chat={chat}>
+      <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} chat={chat} terminal={terminal}>
         <PanelTabsContext value={openInPanel}>
           <View style={[styles.screen, dots]}>
             {!paired && <ChatStackOptions title={title} starting={startingChat} header={header} />}

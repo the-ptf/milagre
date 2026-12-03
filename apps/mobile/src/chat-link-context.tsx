@@ -25,10 +25,9 @@ export const ChatFilesContext = createContext<{ readonly current: readonly StepF
 
 /**
  * The containing Chat supplies its computer's reachable address, its internal link destinations, Quote for selected text,
- * the steps whose files its replies may name relative to a subfolder, the subagents its tool calls started, and Run in
- * Terminal. `links`, `ask` and `terminal` reach the contexts through wrappers made once, which call the latest functions:
- * a Chat that hands over a new function on each render must not
- * re-render every reply's markdown (a streamed batch renders the Chat).
+ * the steps whose files its replies may name relative to a subfolder, the subagents its tool calls started, and Run in Terminal.
+ * `links`, `ask` and `terminal` reach the contexts through wrappers made once, which call the latest functions: a Chat that
+ * hands over a new function on each render must not re-render every reply's markdown (a streamed batch renders the Chat).
  */
 export function ChatLinkProvider({
   reachable,
@@ -36,8 +35,8 @@ export function ChatLinkProvider({
   ask,
   steps,
   liveSteps,
-  terminal,
   chat,
+  terminal,
   children,
 }: {
   reachable: ReachableHost;
@@ -46,8 +45,8 @@ export function ChatLinkProvider({
   steps?: readonly StepFiles[];
   /** The streaming turn's steps, after `steps`: kept by the live reply itself, so its batches never render the Chat. */
   liveSteps?: { readonly current: readonly StepFiles[] | undefined };
-  terminal?: (command: string) => void;
   chat?: Pick<AgentSession, "id" | "subagents" | "provider"> | null;
+  terminal?: (command: string) => void;
   children: ReactNode;
 }) {
   const latest = useRef(steps ?? NO_STEPS);

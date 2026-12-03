@@ -783,6 +783,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
             react: modules.react,
             "expo-router": modules["expo-router"] ?? { router: {} },
             "./terminal": modules["./terminal"] ?? modules["../terminal"] ?? { terminalPlaces: () => undefined },
+            "./beside-session": modules["./beside-session"] ?? modules["../beside-session"] ?? { touchPane() {} },
           },
           "",
           cache,
@@ -1356,8 +1357,10 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
     react: { ...react, createContext: () => ({}), useEffect: (fn, deps) => react.effect(fn, deps) },
     "expo-router": { router: { push: (route) => pushed.push(route) } },
     "./terminal": { terminalPlaces: () => undefined },
+    "./beside-session": { touchPane: (pane) => panes.push(pane) },
   });
-  const pushed = [];
+  const pushed = [],
+    panes = [];
   const { TerminalSheet } = load("terminal.tsx", {
     "./terminal-run": runs,
     react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
@@ -1439,7 +1442,8 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   find(render(), (node) => node.type === "PullDown").props.onSelect("automatic");
   await settle();
   assert.equal(find(render(), (node) => node.type === "PullDown").props.nativeTrigger.title, "Automatic");
-  const runner = (hostId, docked = true) => runs.terminalRunner({ chatId: "/p#1", chat: {}, offline: false, docked, dock() {}, hostId });
+  const runner = (hostId, docked = true, secondary = false) =>
+    runs.terminalRunner({ chatId: "/p#1", chat: {}, offline: false, docked, dock() {}, hostId, secondary });
   const opened = () => calls.filter((call) => call.method === "terminal:open").map((call) => call.args[0].command);
   runner("other computer")("rm -rf build");
   await settle();
@@ -1455,6 +1459,8 @@ test("the phone selects the computer's shell for new Terminals, keeps selection 
   assert.equal(runs.takeSheetRun("made-up"), undefined, "a link can't make up a Run");
   assert.deepEqual({ ...runs.takeSheetRun(run) }, { hostId: "computer", chatId: "/p#1", command: "git status" });
   assert.equal(runs.takeSheetRun(run), undefined, "a Run is used once");
+  runner("computer", false, true)("ls");
+  assert.deepEqual(panes, ["routed", "beside"], "a Run opens the sheet on its own pane's computer");
 });
 
 test("the floating inbox defaults off and its switch updates and persists the phone preference", async () => {
