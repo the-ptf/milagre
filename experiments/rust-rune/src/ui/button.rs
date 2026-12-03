@@ -22,11 +22,11 @@ pub fn press<S: 'static>(f: impl Fn(&mut S, &mut Tx) + 'static) -> Bind {
 /// DESIGN.md's opacity for a disabled control.
 pub const DISABLED_OPACITY: f32 = 0.4;
 
-/// Attaches `bind` to `e`, or dims and disables it.
+/// Attaches `bind` to `e` and makes it a Tab stop, or dims and disables it.
 pub fn enable(e: El, disabled: bool, bind: Option<Bind>) -> El {
     match (disabled, bind) {
         (true, _) => e.disabled(true).opacity(DISABLED_OPACITY),
-        (false, Some(bind)) => bind(e),
+        (false, Some(bind)) => bind(e.focusable(true)),
         (false, None) => e,
     }
 }
