@@ -42,7 +42,7 @@ const NO_KEYS: string[] = [];
 const NO_AGENTS: Subagent[] = [];
 
 /** The Chat's subagents the pill lists: those not archived. */
-export function useListedAgents(chat: Pick<AgentSession, "subagents"> | null | undefined): Subagent[] {
+function useListedAgents(chat: Pick<AgentSession, "subagents"> | null | undefined): Subagent[] {
   const agents = chat?.subagents;
   return useMemo(() => agents?.filter((agent) => !agent.archived) ?? NO_AGENTS, [agents]);
 }
