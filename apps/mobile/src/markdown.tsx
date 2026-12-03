@@ -17,7 +17,9 @@ import {
   type ViewInstance,
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Copy01Icon, PlayIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { terminalCommand } from "@milagre/shared/terminal-command";
+import { TerminalRunContext } from "./terminal-run";
 import { router } from "expo-router";
 import { useOpenFile } from "./panel-page";
 import { TrailingFade } from "./bottom-fade";
@@ -291,6 +293,9 @@ function inlineNodes(nodes: Node[], t: MarkdownTheme, inLink = false): React.Rea
 }
 const CodeBlock = memo(function CodeBlock({ code, language, t }: { code: string; language: string; t: MarkdownTheme }) {
   const [copied, setCopied] = useState(false);
+  const runInTerminal = useContext(TerminalRunContext);
+  const streaming = useContext(MarkdownStreamingContext);
+  const command = runInTerminal && !streaming ? terminalCommand(language, code) : null;
   const copyState = useRef({ live: true, request: 0, timer: undefined as ReturnType<typeof setTimeout> | undefined });
   useEffect(() => {
     const state = copyState.current;
@@ -332,6 +337,19 @@ const CodeBlock = memo(function CodeBlock({ code, language, t }: { code: string;
         <Text numberOfLines={1} style={[t.styles.label, { flex: 1 }]}>
           {language.toLowerCase() || "text"}
         </Text>
+        {runInTerminal && command && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Run in Terminal"
+            onPress={() => {
+              tap();
+              runInTerminal(command);
+            }}
+            style={({ pressed }) => [{ minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" }, pressStyle({ pressed })]}
+          >
+            <Icon icon={PlayIcon} size={16} />
+          </Pressable>
+        )}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={copied ? "Copied" : "Copy code"}

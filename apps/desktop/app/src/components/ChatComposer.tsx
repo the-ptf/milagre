@@ -232,7 +232,7 @@ export function ChatComposer({
   const { userMessages, promptHistory } = history;
 
   const addQuotes = useEvent((added: readonly ComposerQuote[]) => {
-    store.setQuotes([...store.quotes(), ...added]);
+    store.addQuotes(added);
     focusPrompt(true);
   });
   useQuoteInbox(runtimeChat, addQuotes);
@@ -393,7 +393,7 @@ export function ChatComposer({
                     >
                       <LoopbackPortsContext.Provider value={loopbackPorts}>
                         <StepDetailsScope scope={messageScope}>
-                          <TranscriptContexts mentions={mentionContext} stepApproval={stepApproval}>
+                          <TranscriptContexts mentions={mentionContext} stepApproval={stepApproval} terminalChat={runtimeChat} readOnly={readOnlyHistory}>
                             <MessageTranscript
                               findOpen={findOpen}
                               earlier={earlier}

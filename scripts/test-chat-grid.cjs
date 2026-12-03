@@ -210,7 +210,7 @@ async function browserChecks() {
     await waitFor(`window.composerQuotes.length === 1`);
     assert.match(await evaluate("window.composerQuotes[0].text"), /^Done with the first pass on refactor the sidebar/);
     assert.equal(await evaluate("window.composerQuotes[0].source"), "Claude reply");
-    await waitFor(`!!document.querySelector('[data-chat-tile="/fixture#2"] [data-quote-chip]')`);
+    await waitFor(`!!document.querySelector('[data-chat-tile="/fixture#2"] [data-chip="quote"]')`);
     await screenshot("chat-grid-quote.png");
     await evaluate(`window.focusedTo = null; window.setFocused("/fixture#1")`);
     await waitFor(`!!document.querySelector('[data-chat-tile="/fixture#1"] [data-promptbar]')`);

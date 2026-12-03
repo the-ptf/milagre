@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { useLocalSearchParams } from "expo-router";
 import { TerminalSheet, type TerminalPlace } from "../terminal";
 import { useSession } from "../session";
+import { takeSheetRun } from "../terminal-run";
 import { useNotePhoneTab } from "../workspace-tabs-store";
 
 function parsePlaces(value: string | undefined): TerminalPlace[] | undefined {
@@ -15,7 +17,9 @@ function parsePlaces(value: string | undefined): TerminalPlace[] | undefined {
 }
 
 export default function TerminalScreen() {
-  const { hostId, chatId, places } = useLocalSearchParams<{ hostId?: string; chatId?: string; places?: string }>();
+  const params = useLocalSearchParams<{ hostId?: string; chatId?: string; places?: string; run?: string }>();
+  const { hostId, chatId, places } = params;
+  const [run] = useState(() => takeSheetRun(params.run));
   useNotePhoneTab(useSession(), hostId, chatId, "terminal");
-  return <TerminalSheet key={`${hostId}:${chatId}`} hostId={hostId} chatId={chatId} places={parsePlaces(places)} />;
+  return <TerminalSheet key={`${hostId}:${chatId}`} hostId={hostId} chatId={chatId} places={parsePlaces(places)} run={run} />;
 }

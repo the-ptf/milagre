@@ -3,7 +3,7 @@ import type { ClipboardEvent, KeyboardEvent, Ref } from "react";
 import { createPortal } from "react-dom";
 import { ArrowRightToLineIcon } from "@hugeicons/core-free-icons";
 import { Icon } from "./primitives/Icon";
-import type { PromptPart } from "@milagre/shared/prompt-parts";
+import type { ComposerQuote, PromptPart } from "@milagre/shared/prompt-parts";
 import {
   caretStep,
   createEditHistory,
@@ -19,9 +19,9 @@ import {
   type EditKind,
   type EditResult,
 } from "../lib/editor-model";
-import type { MentionComputer } from "@milagre/shared/prompt-mentions";
 import { useChatMentions, useMentionComputers } from "./ChatMentions";
 import { ChatChip, ComputerChip, FileChip, ImageChip, ProjectChip, SkillChip } from "./PromptChip";
+import { QuoteChip } from "./QuoteChips";
 
 export type PromptEditorHandle = {
   focus(): void;
@@ -36,6 +36,7 @@ interface PromptEditorProps {
   value: string;
   onChange(value: string, caret: number): void;
   parts: PromptPart[];
+  quotes?: readonly ComposerQuote[];
   placeholder: string;
   suggestion?: string;
   disabled: boolean;
@@ -124,6 +125,7 @@ export function PromptEditor({
   value,
   onChange,
   parts,
+  quotes,
   placeholder,
   suggestion,
   disabled,
@@ -140,8 +142,6 @@ export function PromptEditor({
   placeholderClassName = "",
   ref,
 }: PromptEditorProps) {
-  const mentions = useChatMentions();
-  const mentionComputers = useMentionComputers();
   const rootRef = useRef<HTMLDivElement>(null);
   const [history] = useState(() => createEditHistory());
   const [chips, setChips] = useState<Chip[]>([]);
@@ -545,29 +545,30 @@ export function PromptEditor({
         </div>
       )}
       {chips.map((chip) =>
-        createPortal(
-          chip.part.kind === "skill" ? (
-            <SkillChip name={chip.part.name} description={skillDescriptions.get(chip.part.name.toLowerCase())} />
-          ) : chip.part.kind === "chat" ? (
-            <ChatChip title={mentions.chats.find((chat) => chat.id === (chip.part.kind === "chat" ? chip.part.id : 0))?.title ?? "Chat"} />
-          ) : chip.part.kind === "computer" || chip.part.kind === "project" ? (
-            <NamedChip part={chip.part} computers={mentionComputers} />
-          ) : chip.part.kind === "image" ? (
-            <ImageChip index={chip.part.index} onOpen={onOpenImage?.bind(null, chip.part.index)} />
-          ) : (
-            <FileChip path={chip.part.path} />
-          ),
-          chip.host,
-          chip.key,
-        ),
+        createPortal(<EditorChip part={chip.part} skillDescriptions={skillDescriptions} quotes={quotes} onOpenImage={onOpenImage} />, chip.host, chip.key),
       )}
     </div>
   );
 }
 
-function NamedChip({ part, computers }: { part: { kind: "computer" | "project"; name: string }; computers: readonly MentionComputer[] }) {
+function EditorChip({
+  part,
+  skillDescriptions,
+  quotes,
+  onOpenImage,
+}: Pick<PromptEditorProps, "skillDescriptions" | "quotes" | "onOpenImage"> & {
+  part: Exclude<PromptPart, { kind: "text" }>;
+}) {
+  const mentions = useChatMentions();
+  const mentionComputers = useMentionComputers();
+  if (part.kind === "skill") return <SkillChip name={part.name} description={skillDescriptions.get(part.name.toLowerCase())} />;
+  if (part.kind === "chat") return <ChatChip title={mentions.chats.find((chat) => chat.id === part.id)?.title ?? "Chat"} />;
   if (part.kind === "project") return <ProjectChip name={part.name} />;
-  return <ComputerChip name={part.name} online={computers.find((computer) => computer.name.toLowerCase() === part.name.toLowerCase())?.online} />;
+  if (part.kind === "computer")
+    return <ComputerChip name={part.name} online={mentionComputers.find((computer) => computer.name.toLowerCase() === part.name.toLowerCase())?.online} />;
+  if (part.kind === "quote") return <QuoteChip index={part.index} quote={quotes?.[part.index - 1]} />;
+  if (part.kind === "image") return <ImageChip index={part.index} onOpen={onOpenImage?.bind(null, part.index)} />;
+  return <FileChip path={part.path} />;
 }
 
 /**
