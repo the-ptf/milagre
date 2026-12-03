@@ -21,7 +21,8 @@ pub const COMPOSER_BOTTOM: f32 = 24.0;
 pub const BUBBLE_RADIUS: f32 = 18.0;
 pub const SEND_BUTTON: f32 = 28.0;
 
-fn item(look: Look, item: &TranscriptItem) -> El {
+fn item(look: Look, i: usize, item: &TranscriptItem) -> El {
+    let key = format!("chat/item/{i}");
     let t = look.t;
     match item {
         TranscriptItem::User(body) => row().w_full().justify_end().child(
@@ -30,10 +31,11 @@ fn item(look: Look, item: &TranscriptItem) -> El {
                 .py(8.0)
                 .radius(BUBBLE_RADIUS)
                 .fill(t.field)
-                .child(text(body.clone()).font(look.ap.chat()).color(t.ink).wrap().selectable(true)),
+                .child(text(body.clone()).key(key).font(look.ap.chat()).color(t.ink).wrap().selectable(true)),
         ),
-        TranscriptItem::Assistant(body) => text(body.clone()).font(look.ap.chat()).color(t.ink).wrap().selectable(true),
+        TranscriptItem::Assistant(body) => text(body.clone()).key(key).font(look.ap.chat()).color(t.ink).wrap().selectable(true),
         TranscriptItem::Activity { summary, running } => row()
+            .key(key)
             .gap(8.0)
             .items_center()
             .child(if *running { spinner(t, 13.0) } else { icons::glyph(&icons::AI_BRAIN_01, IconSize::S14, t.ink3) })
@@ -50,7 +52,8 @@ fn transcript(s: &State, look: Look, column: f32) -> El {
             .gap(20.0)
             .pt(24.0)
             .pb(COMPOSER_GAP)
-            .children(s.model.chat.items.iter().map(|i| item(look, i))),
+            .selection_group(true)
+            .children(s.model.chat.items.iter().enumerate().map(|(i, it)| item(look, i, it))),
     )
 }
 

@@ -70,7 +70,7 @@ fn tab(look: Look, key: &str, icon: &'static Icon, label: &str, active: bool, to
     row()
         .key(key)
         .h(TOP_BUTTON)
-        .px(10.0)
+        .px(8.0)
         .gap(6.0)
         .items_center()
         .radius(RADIUS_CONTROL)

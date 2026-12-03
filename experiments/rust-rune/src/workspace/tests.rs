@@ -98,6 +98,31 @@ fn the_panel_toggle_gives_the_card_the_width() {
 }
 
 #[test]
+fn a_drag_selects_across_messages() {
+    let mut rt = runtime(|_| {});
+    let texts: Vec<String> = rt
+        .state
+        .model
+        .chat
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, it)| !matches!(it, super::model::TranscriptItem::Activity { .. }))
+        .map(|(i, _)| format!("chat/item/{i}"))
+        .collect();
+    let [.., from, to] = texts.as_slice() else { panic!("two messages") };
+    let (a, b) = (rect(&rt, from), rect(&rt, to));
+    rt.pointer_down(a[0] + 1.0, a[1] + 4.0);
+    rt.frame(0.016);
+    rt.pointer_move(b[0] + b[2] - 1.0, b[1] + b[3] - 4.0);
+    rt.frame(0.016);
+    rt.pointer_up(b[0] + b[2] - 1.0, b[1] + b[3] - 4.0);
+    rt.frame(0.016);
+    let selected = rt.selected_text().expect("a selection");
+    assert!(selected.lines().filter(|l| !l.trim().is_empty()).count() >= 2, "{selected:?}");
+}
+
+#[test]
 fn pressing_a_row_opens_it() {
     let mut rt = runtime(|_| {});
     let second = rt.state.model.rows[1].key.clone();
