@@ -1,6 +1,5 @@
 import { preferenceStorage as localStorage } from "./preference-storage.ts";
 import type { MergeMethod, PullRequestDetail, PullRequestThread } from "@milagre/shared/pull-request-review";
-import { quoteMarkdown } from "@milagre/shared/prompt-parts";
 import type { DiffLine } from "@milagre/shared/diff-parse";
 
 export type ChangesMode = "uncommitted" | "committed" | "pr";
@@ -72,12 +71,6 @@ export function saveMergeMethod(url: string, method: MergeMethod, storage: Pick<
     saved = JSON.parse(storage.getItem(METHOD_KEY) ?? "{}") ?? {};
   } catch {}
   storage.setItem(METHOD_KEY, JSON.stringify({ ...saved, [repo]: method }));
-}
-
-export function threadFixMessage(pr: Pick<PullRequestDetail, "number">, thread: PullRequestThread): string {
-  const where = thread.line ? `${thread.path}:${thread.line}` : thread.path;
-  const comments = thread.comments.filter((comment) => !comment.pending).map((comment) => `${comment.author} wrote:\n${quoteMarkdown(comment.body)}`);
-  return `Address this review thread on PR #${pr.number}, at ${where}:\n\n${comments.join("\n\n")}\n\nMake the change, push it, and tell me what you did so I can reply and resolve the thread.`;
 }
 
 export function age(iso: string, now = Date.now()): string {

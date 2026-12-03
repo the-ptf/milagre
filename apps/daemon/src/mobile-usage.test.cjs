@@ -9,7 +9,7 @@ const { socketPath, prepareSocketDirectory } = require("./paths.cjs");
 const { wire } = require("./protocol.cjs");
 const { startMobileBridge } = require("./mobile-bridge.cjs");
 
-test("paired phones can read cached and live usage through the owner without opening a Project", async (t) => {
+test("paired phones can read usage through the owner without opening a Project", async (t) => {
   const dataDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-usage-")));
   const address = socketPath(dataDir);
   prepareSocketDirectory(address);
@@ -53,13 +53,11 @@ test("paired phones can read cached and live usage through the owner without ope
       headers: { authorization, "content-type": "application/json" },
       body: JSON.stringify({ v: 1, method, args: [] }),
     });
-  for (const method of ["usage:cached", "usage:read"]) {
-    const response = await rpc(method);
-    assert.equal(response.status, 200);
-    assert.deepEqual((await response.json()).result, usage);
-  }
-  assert.deepEqual(requests, ["usage:cached", "usage:read"]);
+  const response = await rpc("usage:read");
+  assert.equal(response.status, 200);
+  assert.deepEqual((await response.json()).result, usage);
+  assert.deepEqual(requests, ["usage:read"]);
   assert.equal((await rpc("usage:read", "Bearer incorrect")).status, 401);
   assert.equal((await rpc("phone:reset")).status, 403);
-  assert.deepEqual(requests, ["usage:cached", "usage:read"]);
+  assert.deepEqual(requests, ["usage:read"]);
 });

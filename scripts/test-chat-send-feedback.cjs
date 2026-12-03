@@ -1,16 +1,16 @@
 // The real App, with worktree creation and message persistence held at the IPC boundary.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
 
 const fixture = require("./fixtures/chat-send-feedback.cjs");
+const { evaluateIn, runCheck, tempProfile } = require("./electron-check.cjs");
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-chat-send-feedback-")));
+  tempProfile(app, "milagre-chat-send-feedback-");
   await app.whenReady();
   let window;
   const consoleErrors = [];
@@ -36,7 +36,7 @@ async function browserChecks() {
     previous?.destroy();
     await window.loadURL(url);
   }
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   async function waitFor(source, tries = 200) {
     for (let i = 0; i < tries; i++) {
       if (await evaluate(source)) return;
@@ -676,7 +676,4 @@ async function main() {
   }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

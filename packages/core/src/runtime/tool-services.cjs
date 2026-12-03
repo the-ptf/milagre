@@ -189,8 +189,6 @@ function createDesignTools({ options, dataDir, emit, commands, existingChat, sco
       .resumeStale()
       .catch((error) => console.warn("Milagre couldn't retry live page links:", error.message)),
   );
-  commands.handle("designs:enabled:read", () => ({ enabled: true }));
-  commands.handle("designs:enabled:save", () => ({ enabled: true }));
   commands.handle("artifact:get", (_context, request) => designs.get(request));
   commands.handle("artifact:asset", (_context, request) => artifacts.asset(request));
   commands.handle("artifact:list", (_context, request) => artifacts.list(request));

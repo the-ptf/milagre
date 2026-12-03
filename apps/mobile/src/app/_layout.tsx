@@ -196,7 +196,6 @@ export default function Layout() {
                                 contentStyle: { backgroundColor: "transparent" },
                               }}
                             />
-                            <Stack.Screen name="chat-details" options={{ title: "Rename Chat" }} />
                             <Stack.Screen name="changes" options={{ title: "Changes" }} />
                             <Stack.Screen name="file-preview" options={{ title: "File preview" }} />
                             <Stack.Screen name="diff" options={{ title: "Diff" }} />

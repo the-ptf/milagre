@@ -1,4 +1,5 @@
 const { resolveGrokModel } = require("@milagre/shared/grok-models");
+const { errorText } = require("./acp-rpc.cjs");
 
 // Grok is xAI's coding agent (the Grok Build CLI, `grok`) over ACP; see docs/providers.md. This is everything
 // AcpSession needs to know about it.
@@ -25,11 +26,6 @@ function crashDetail(stderr) {
   const error = lines.findLast((line) => /\bERROR\b|^error:/i.test(line));
   return (error ?? lines.at(-1) ?? "").replace(/^error:\s*/i, "");
 }
-
-const errorText = (error) => {
-  const data = error?.rpcError?.data;
-  return `${error?.message ?? ""} ${typeof data === "string" ? data : data ? JSON.stringify(data) : ""}`;
-};
 
 // ACP's "authentication required" is -32000; Grok points to `grok login` when its session token is missing or can't refresh.
 function isLoginError(error) {

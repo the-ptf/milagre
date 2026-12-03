@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Comment01Icon } from "@hugeicons/core-free-icons";
 import type { HtmlArtifact } from "@milagre/shared/artifact";
 import type { ArtifactRef } from "../../model";
+import { useEvent } from "../../lib/stable";
 import { InlineError } from "../primitives/InlineError";
 import { ZoomBar } from "../primitives/ZoomBar";
 import { CanvasSelectionContext, SelectionBar, useCanvasSelection } from "./canvas-selection";
@@ -112,6 +113,8 @@ export function CanvasBody({
   const [view, setView] = useState<CanvasView | null>(null);
   const { toggleComment, choose } = feedback;
   const commenting = feedback.commenting && canComment;
+  const onChoose = useEvent((design: ArtifactRef) => void choose(design));
+  const choice = useMemo(() => ({ sent: chosen, onChoose: canComment ? onChoose : null }), [chosen, canComment, onChoose]);
   const label = commentLabel(feedback, "canvas");
   const [hand, setHand] = useState(false);
   return (
@@ -128,11 +131,7 @@ export function CanvasBody({
           focus={focus}
           commenting={commenting}
           comments={feedback.controls}
-          choice={{
-            sent: chosen,
-            pending: null,
-            onChoose: canComment ? (design) => void choose(design) : null,
-          }}
+          choice={choice}
           onView={setView}
           hand={hand && !commenting}
           onShare={onShare}

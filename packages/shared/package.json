@@ -138,10 +138,6 @@
       "types": "./src/compaction.d.mts",
       "default": "./src/compaction.mjs"
     },
-    "./tokens": {
-      "types": "./src/tokens.d.mts",
-      "default": "./src/tokens.mjs"
-    },
     "./untrusted-text": {
       "types": "./src/untrusted-text.d.mts",
       "default": "./src/untrusted-text.mjs"

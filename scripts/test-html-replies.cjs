@@ -3,6 +3,7 @@ const path = require("node:path");
 const fs = require("node:fs");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, evaluateIn, runCheck, tempProfile } = require("./electron-check.cjs");
 const html = fs.readFileSync(path.join(__dirname, "fixtures/html-replies/report.html"), "utf8");
 const page = { id: "inline-one", title: "Interactive chart", version: 1, format: "html", inline: true, height: 600 };
 const fixture = `
@@ -15,7 +16,7 @@ const nativeTimeout=window.setTimeout;window.setTimeout=(fn,delay,...args)=>nati
 const page=${JSON.stringify(page)};
 const steps=[{id:'step-1',kind:'artifact',status:'done',tool:'html_render',artifact:page}];
 let unavailable=true;
-window.milagre={createArtifactPreview:(html,source)=>window.fixturePreviews.create(window.stallNextPreview?'<p>Document did not initialize.</p>':html,source),releaseArtifactPreview:window.fixturePreviews.release,readDesignsEnabled:async()=>({enabled:false}),onDesignsEnabledChanged:()=>()=>{},artifacts:{list:async()=>[],comments:async()=>[],get:async()=>{if(unavailable){unavailable=false;throw Error('Offline')}return {...page,html:${JSON.stringify(html)}}}}};
+window.milagre={createArtifactPreview:(html,source)=>window.fixturePreviews.create(window.stallNextPreview?'<p>Document did not initialize.</p>':html,source),releaseArtifactPreview:window.fixturePreviews.release,artifacts:{list:async()=>[],comments:async()=>[],get:async()=>{if(unavailable){unavailable=false;throw Error('Offline')}return {...page,html:${JSON.stringify(html)}}}}};
 window.external=[]; window.open=(url)=>window.external.push(url);
 document.body.className='bg-page';
 function Fixture(){const [key,setKey]=React.useState(0);window.remountReply=()=>setKey(k=>k+1);return <main style={{maxWidth:768,margin:'0 auto',padding:'24px 16px'}}><div className="min-w-0 max-w-full text-[length:var(--chat-size)] leading-[1.55] text-ink"><p className="mb-2">Here is the quarter, with the controls to explore it.</p><ArtifactsProvider chatId="/fixture#1" steps={steps} userMessages={[]}><ArtifactCards key={key} steps={steps}/></ArtifactsProvider><p>Written answer below the HTML.</p></div></main>;}
@@ -24,7 +25,7 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 async function browserChecks() {
   const { app, BrowserWindow, protocol, ipcMain } = require("electron");
   protocol.registerSchemesAsPrivileged([{ scheme: "milagre-artifact", privileges: { standard: true, secure: true, supportFetchAPI: true } }]);
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-html-ui-")));
+  tempProfile(app, "milagre-html-ui-");
   await app.whenReady();
   const previews = require("../apps/desktop/electron/artifact-preview.cjs").createArtifactPreviews();
   protocol.handle("milagre-artifact", (request) => previews.handle(request));
@@ -37,7 +38,7 @@ async function browserChecks() {
   );
   const window = new BrowserWindow({ width: 1000, height: 1000, show: false, webPreferences: { preload, backgroundThrottling: false } });
   require("../apps/desktop/electron/links.cjs").guardNavigation(window.webContents, { appUrl: new URL(process.argv[2]).origin + "/", openExternal: () => {} });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const waitFor = async (source) => {
     for (let i = 0; i < 150; i++) {
       if (await evaluate(source)) return;
@@ -199,7 +200,6 @@ async function main() {
   assert.equal(wide.overflowX, 0);
   assert.equal(wide.overflowSelector, null);
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
     plugins: [
@@ -226,18 +226,9 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, server.resolvedUrls.local[0] + "__html__"], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__html__`);
   } finally {
     await server.close();
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

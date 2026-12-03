@@ -286,7 +286,7 @@ export function SimulatorSheet({ hostId, chatId, onClose = goBack }: { hostId?: 
                 />
               ) : (
                 <View style={{ width: 40, alignItems: "center" }}>
-                  <Icon icon={selected ? KIND_ICONS[simulatorKind(selected)] : SmartphoneIcon} tone="ink2" size={20} />
+                  <Icon icon={SmartphoneIcon} tone="ink2" size={20} />
                 </View>
               )
             }

@@ -1,5 +1,4 @@
 import { designEditIntentSchema } from "./design-schemas.mjs";
-export { designEditIntentSchema } from "./design-schemas.mjs";
 import { designLayout, designTextLayout } from "./design-layout.mjs";
 import { designDiagnostics } from "./design-lint.mjs";
 import { designError } from "./design-errors.mjs";

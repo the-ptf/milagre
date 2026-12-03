@@ -1,10 +1,10 @@
 // Browser comments use the same editable pins as Designs, over a real Electron webview.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, tempProfile } = require("./electron-check.cjs");
 const fixture = `
 import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -34,7 +34,7 @@ createRoot(document.getElementById('root')).render(<Fixture />);
 `;
 async function checks() {
   const { app, BrowserWindow, webContents } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-page-comments-")));
+  tempProfile(app, "milagre-page-comments-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1000, height: 800, show: false, webPreferences: { webviewTag: true, backgroundThrottling: false } });
   window.webContents.on("console-message", (details) => {
@@ -189,16 +189,7 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env, MILAGRE_BACKGROUND: "1" };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = require("node:child_process").spawn(require("electron"), [__filename, server.resolvedUrls.local[0] + "__comments__"], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__comments__`, { env: { MILAGRE_BACKGROUND: "1" } });
   } finally {
     await server.close();
   }

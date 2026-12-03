@@ -60,14 +60,9 @@ export function DesignFeedbackCard({
   renderImages?: (numbers: number[]) => ReactNode;
 }) {
   const { colors } = useTheme();
-  const { client, designs: feature } = useSession();
+  const { client } = useSession();
   const openTab = usePanelTabs();
-  const format = useArtifactCatalog(
-    client,
-    chatId,
-    [...(feedback.choice ? [feedback.choice] : []), ...feedback.comments.map((comment) => comment.design)],
-    feature.enabled === true,
-  );
+  const format = useArtifactCatalog(client, chatId, [...(feedback.choice ? [feedback.choice] : []), ...feedback.comments.map((comment) => comment.design)]);
   const choice = feedback.choice && format(feedback.choice) ? feedback.choice : null;
   const [hostComments, setHostComments] = useState<{ resolutions: Map<string, string>; deleted: Set<string> }>(() => ({
     resolutions: new Map(),
@@ -236,12 +231,11 @@ export function DesignFeedbackCard({
 
 export function ArtifactCards({ steps, chatId, chosen }: { steps: ArtifactStep[]; chatId?: string; chosen?: string }) {
   const { colors } = useTheme();
-  const { client, designs: feature } = useSession();
+  const { client } = useSession();
   const format = useArtifactCatalog(
     client,
     chatId,
     steps.map((step) => step.artifact),
-    feature.enabled === true,
   );
   const openTab = usePanelTabs();
   const inline = steps.filter((step) => step.artifact.inline);
@@ -326,9 +320,8 @@ export function openDesigns(openTab: ReturnType<typeof usePanelTabs>, target: De
 
 function ArtifactCard({ step, chatId, chosen, kind = "design" }: { step: ArtifactStep; chatId?: string; chosen?: string; kind?: "design" | "html" }) {
   const { colors } = useTheme();
-  const { client, designs: feature } = useSession();
+  const { client } = useSession();
   const openTab = usePanelTabs();
-  if (kind === "design" && feature.enabled !== true) return null;
   const { id, version, title } = step.artifact;
   const openable = !!client && !!chatId && !chatId.includes("#new:");
   const isChosen = kind === "design" && chosen === `${id}:${version}`;
@@ -414,7 +407,6 @@ export function ArtifactSheet({
   hostId?: string;
   chatId?: string;
   id?: string;
-  kind?: string;
   tab?: string;
   comment?: string;
   requestId?: string;
@@ -423,7 +415,7 @@ export function ArtifactSheet({
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
-  const { client, snapshot, designs: feature } = useSession();
+  const { client, snapshot } = useSession();
   const insets = useSafeAreaInsets();
   const close = useCallback(() => (onClose ? onClose() : router.back()), [onClose]);
   const source = client && chatId && id && (!hostId || hostId === client.url) ? client : null;
@@ -465,7 +457,7 @@ export function ArtifactSheet({
   const [tabId, setTabId] = useState<string | null>(() => targetTab ?? rememberedTab(hostId, chatId, id) ?? null);
   const tab = artifact ? artifactTab(artifact, tabId) : null;
   const files = usePageFiles(source, chatId, artifact?.assets);
-  const designs = useChatDesigns(source, chatId, `${revision}:${pageRevision}`, feature.enabled === true);
+  const designs = useChatDesigns(source, chatId, `${revision}:${pageRevision}`);
   const pageId = artifact?.id;
   const shownTab = tab?.id;
   useEffect(() => {

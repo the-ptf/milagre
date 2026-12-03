@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { fixtureCheck, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 // Match the real desktop shortcuts: Command on macOS, Control on Linux and Windows.
 const mac = process.platform === "darwin";
 const modifierKey = mac ? "Meta" : "Control";
@@ -69,7 +69,7 @@ createRoot(document.getElementById('root')).render(<App />);
 `;
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-command-palette-")));
+  tempProfile(app, "milagre-command-palette-");
   await app.whenReady();
   const window = new BrowserWindow({
     width: 1280,
@@ -81,13 +81,7 @@ async function browserChecks() {
     window.webContents.executeJavaScript(source).catch((error) => {
       throw new Error(`${error.message}\nExpression: ${source}`);
     });
-  async function waitFor(source) {
-    for (let n = 0; n < 200; n++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw Error(`Timed out: ${source}`);
-  }
+  const waitFor = waitForIn(evaluate);
   const key = (key, extra = {}) =>
     evaluate(
       `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true, ...${JSON.stringify(extra)} }))`,
@@ -467,48 +461,12 @@ async function browserChecks() {
   }
 }
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "command-palette-fixture",
-        resolveId(id) {
-          if (id === "/__commands.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__commands.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__commands") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root"></div><script type="module" src="/__commands.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "command-palette-fixture",
+    module: "/__commands.tsx",
+    route: "/__commands",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__commands`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

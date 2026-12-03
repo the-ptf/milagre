@@ -1,10 +1,8 @@
 // Browser integration check using the app's existing Electron/Vite dependencies.
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { useState } from "react";
@@ -147,17 +145,11 @@ window.showLiveUsage = () => {
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-sidebar-usage-")));
+  tempProfile(app, "milagre-sidebar-usage-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 320, height: 180, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  }
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
   async function resize(width, height) {
     await evaluate('window.usageResized = false; window.addEventListener("resize", () => { window.usageResized = true; }, { once: true }); true');
     window.setContentSize(width, height);
@@ -549,52 +541,13 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "sidebar-usage-fixture",
-        resolveId(id) {
-          if (id === "/__sidebar_usage_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__sidebar_usage_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__sidebar_usage__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__sidebar_usage_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "sidebar-usage-fixture",
+    module: "/__sidebar_usage_fixture.tsx",
+    route: "/__sidebar_usage__",
+    fixture,
+    spawn: { timeout: 60_000, killSignal: "SIGKILL" },
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__sidebar_usage__`], {
-      env,
-      stdio: "inherit",
-      timeout: 60_000,
-      killSignal: "SIGKILL",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

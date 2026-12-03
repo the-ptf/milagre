@@ -39,7 +39,6 @@ import { AddressBar, DockedToolbar } from "./browser-address";
 
 function useBrowsers(client: Client | null, chatId: string | undefined, visible = true) {
   const [list, setList] = useState<BrowserList | null>(null);
-  const refresh = useRef<() => Promise<void>>(async () => {});
   const listed = useRef("");
   useFocusEffect(
     useCallback(() => {
@@ -63,7 +62,6 @@ function useBrowsers(client: Client | null, chatId: string | undefined, visible 
           busy = false;
         }
       };
-      refresh.current = load;
       void load();
       const timer = setInterval(load, 15000);
       const subscription = AppState.addEventListener("change", () => {
@@ -76,7 +74,7 @@ function useBrowsers(client: Client | null, chatId: string | undefined, visible 
       };
     }, [client, chatId, visible]),
   );
-  return { list, setList, refresh: () => refresh.current() };
+  return { list };
 }
 
 export function useBrowserShortcut({ chatId, openInPanel }: { chatId?: string; openInPanel?: ((tab: ChatTab) => void) | null }) {

@@ -2,6 +2,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
+const { checkProcess, tempProfile } = require("./electron-check.cjs");
 const fixture = `
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -56,7 +57,7 @@ createRoot(document.getElementById("root")).render(<Fixture />);
 
 async function check() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-tool-activity-")));
+  tempProfile(app, "milagre-tool-activity-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1000, height: 800, show: false, webPreferences: { backgroundThrottling: false } });
   window.webContents.on("console-message", (details) => {
@@ -202,7 +203,6 @@ async function check() {
 
 async function main() {
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     cacheDir: "node_modules/.vite-tool-activity",
     server: { host: "127.0.0.1", port: 0 },
@@ -235,13 +235,7 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, `${server.resolvedUrls.local[0]}__tool_activity`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__tool_activity`);
   } finally {
     await server.close();
   }

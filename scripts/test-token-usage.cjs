@@ -4,7 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { home, link, report, accountUsage } = require("./fixtures/token-usage.cjs");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React from "react";
@@ -45,14 +45,8 @@ async function check() {
   if (process.platform === "darwin") app.setActivationPolicy("prohibited");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1120, height: 1000, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  }
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
   try {
     await window.loadURL(process.argv[2]);
     await waitFor(`document.querySelectorAll("[data-account-usage] [data-usage-account]").length === 3`);
@@ -193,51 +187,16 @@ async function check() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "token-usage-fixture",
-        resolveId(id) {
-          if (id === "/__token_usage.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__token_usage.tsx") return fixture;
-        },
-        configureServer(vite) {
-          useAsyncMiddleware(vite.middlewares, async (request, response, next) => {
-            if (request.url !== "/__token_usage__") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await vite.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root" style="height:100vh"></div><script type="module" src="/__token_usage.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "token-usage-fixture",
+    module: "/__token_usage.tsx",
+    route: "/__token_usage__",
+    fixture,
+    html: '<html><body><div id="root" style="height:100vh"></div><script type="module" src="/__token_usage.tsx"></script></body></html>',
+    env: { MILAGRE_BACKGROUND: "1" },
+    spawn: { timeout: 60_000, killSignal: "SIGKILL" },
   });
-  try {
-    await server.listen();
-    const env = { ...process.env, MILAGRE_BACKGROUND: "1" };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__token_usage__`], {
-      env,
-      stdio: "inherit",
-      timeout: 60_000,
-      killSignal: "SIGKILL",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
 (process.versions.electron ? check() : main()).catch((error) => {
   console.error(error);

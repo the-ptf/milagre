@@ -22,7 +22,6 @@ import { mergeRunsReply } from "./runs-reply";
 import { RunShapeReader, type RunShape } from "./run-shape";
 import { visibleRunChats, watchVisibleRunChats } from "./visible-run-chats";
 import { refreshLinks } from "./use-links";
-import { useDesigns } from "./use-designs";
 import { savedHiddenProjects, savedHosts, savedNavigation, savedProjectOrder } from "./hosts-native";
 import type { ChatLocation } from "./navigation-store";
 import type { SavedHost } from "./hosts-store";
@@ -188,7 +187,6 @@ function useSessionState() {
     },
     [runsStore],
   );
-  const designs = useDesigns(client, snapshot?.project.path, recent[0]?.path);
   const [error, setError] = useState("");
   // How many times the connection came back after an error: the Chat on screen reads its pages again on each.
   const [reconnects, setReconnects] = useState(0);
@@ -691,7 +689,6 @@ function useSessionState() {
   }, [client, projectPath, runsStore]);
   /** Poll quickly for a while after the user acts, so a new turn shows up before its first event arrives. */
   const expectActivity = (): void => void (busyUntil.current = Date.now() + 15000);
-  const { refresh: refreshDesigns, connectionChanged: designsConnectionChanged } = designs;
   // The bridge's live socket says when to fetch; polling is the fallback while it is down or the bridge predates it.
   useEffect(() => {
     if (!client) return;
@@ -706,10 +703,8 @@ function useSessionState() {
         void refreshProviders();
       },
       links: () => void refreshLinks(client),
-      designs: () => void refreshDesigns(),
       pulls: () => pullRequestsChanged(client),
       library: () => designLibraryChanged(client),
-      liveStatus: designsConnectionChanged,
       onError: (error) => setError(error.message),
       active: () => AppState.currentState === "active",
       watchActive: (listener) => {
@@ -723,7 +718,7 @@ function useSessionState() {
         return running || Date.now() < busyUntil.current ? 1000 : 4000;
       },
     });
-  }, [client, projectPath, refresh, refreshRuns, refreshProviders, refreshDesigns, designsConnectionChanged, runsStore]);
+  }, [client, projectPath, refresh, refreshRuns, refreshProviders, runsStore]);
   const selected = selection.current;
   const isSelected = () => selected !== null && selection.current === selected;
   const disconnect = () => {
@@ -755,7 +750,6 @@ function useSessionState() {
     hostName,
     expectActivity,
     client,
-    designs,
     recent,
     recentLoaded: !!client && listedFor.current === client.url,
     /** The Project state the computer last sent whole; its streaming turns live in `runsStore` (useRun). */

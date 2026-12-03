@@ -3,7 +3,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateWithSource, fixtureCheck, runCheck, tempProfile } = require("./electron-check.cjs");
 
 const fixture = `
 window.outputReads = [];
@@ -107,7 +107,7 @@ const ANTIGRAVITY_CHILDREN = [
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-subagent-ui-")));
+  tempProfile(app, "milagre-subagent-ui-");
   await app.whenReady();
   const window = new BrowserWindow({
     width: 800,
@@ -120,13 +120,7 @@ async function browserChecks() {
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") console.error(details.message);
   });
-  const evaluate = async (source) => {
-    try {
-      return await window.webContents.executeJavaScript(source);
-    } catch (error) {
-      throw new Error(`${source}: ${error.message}`, { cause: error });
-    }
-  };
+  const evaluate = evaluateWithSource(window);
   const clickLabel = (label) =>
     evaluate(`[...document.querySelectorAll("button")].find(button => button.getAttribute("aria-label") === ${JSON.stringify(label)}).click()`);
   async function screenshot(name) {
@@ -701,49 +695,14 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "subagents-fixture",
-        enforce: "pre",
-        resolveId(id) {
-          if (id === "/__subagents_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__subagents_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__subagents__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__subagents_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "subagents-fixture",
+    module: "/__subagents_fixture.tsx",
+    route: "/__subagents__",
+    fixture,
+    enforce: "pre",
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__subagents__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

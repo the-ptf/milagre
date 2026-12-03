@@ -24,7 +24,6 @@ import { usePanelWidth } from "./panel-width";
 import { ArtifactFrame, pageFiles, type DesignPin, type PageFiles } from "./ArtifactCanvas";
 import { useArtifact, useFramedHtml } from "./artifact-read";
 import { SentCommentImages } from "./CommentImages";
-import { useDesignsEnabled } from "../../lib/designs-enabled";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { remember, useSavedDesigns } from "./saved-designs";
 import { libraryDockPage, libraryPageId, useDesignLibrary } from "./design-library";
@@ -472,24 +471,23 @@ export function ArtifactsProvider({
   subagents?: readonly Subagent[];
   children: React.ReactNode;
 }) {
-  const { enabled } = useDesignsEnabled(chatId);
-  useLiveDesignFeed(enabled ? chatId : null, agent, subagents);
-  const designing = useDesignWorkActive(enabled ? chatId : null);
+  useLiveDesignFeed(chatId, agent, subagents);
+  const designing = useDesignWorkActive(chatId);
   const fromSteps = useMemo(() => latestArtifacts(steps), [steps]);
   const deletes = steps.filter((step) => step.status === "done" && /\bdesign_delete\b/.test(step.title)).length;
   const revisionKey = `${[...fromSteps.values()].map((design) => `${design.id}:${design.version}`).join("|")}#${deletes}`;
-  const shownDesigns = useSavedDesigns(chatId, fromSteps, revisionKey, enabled);
-  const library = useDesignLibrary(enabled ? chatId : null);
-  const libraryPages = (enabled && chatId && library?.pages) || [];
+  const shownDesigns = useSavedDesigns(chatId, fromSteps, revisionKey);
+  const library = useDesignLibrary(chatId);
+  const libraryPages = (chatId && library?.pages) || [];
   const latest = useMemo(() => {
     const saved = shownDesigns.chatId === chatId ? shownDesigns : null;
     const deleted = new Set(saved?.deleted);
     const current = saved?.revisionKey === revisionKey ? new Set(saved.refs.map((ref) => ref.id)) : null;
     const refs = new Map(
-      [...fromSteps].filter(([id, ref]) => ref.format === "html" || (ref.format === "design" && enabled && !deleted.has(id) && (!current || current.has(id)))),
+      [...fromSteps].filter(([id, ref]) => ref.format === "html" || (ref.format === "design" && !deleted.has(id) && (!current || current.has(id)))),
     );
     for (const ref of saved?.refs ?? []) {
-      if ((ref.format !== "design" || enabled) && (refs.get(ref.id)?.version ?? 0) <= ref.version) refs.set(ref.id, ref);
+      if ((refs.get(ref.id)?.version ?? 0) <= ref.version) refs.set(ref.id, ref);
     }
     const catalog = saved?.refs ?? [];
     const currentHtml = catalog.find((ref) => ref.format === "html");
@@ -499,7 +497,7 @@ export function ArtifactsProvider({
         if (ref.format === "html" || aliases.has(id)) refs.set(id, { ...currentHtml, title: ref.title });
       }
     return refs;
-  }, [fromSteps, shownDesigns, chatId, enabled, revisionKey]);
+  }, [fromSteps, shownDesigns, chatId, revisionKey]);
   const chosen = useMemo(() => chosenDesign(userMessages.map((message) => message.body)), [userMessages]);
   const moved = useMemo(
     () =>
@@ -540,7 +538,7 @@ export function ArtifactsProvider({
   const designRefs = [...latest.values()].filter((ref) => ref.format === "design");
   const artifactRefs = [...latest.values()].filter((ref) => ref.format === "html");
   const currentHtml = (shownDesigns.chatId === chatId ? shownDesigns.refs : []).find((ref) => ref.format === "html") ?? artifactRefs.at(-1);
-  const hasCanvas = enabled && !!chatId && (designRefs.length > 0 || designing);
+  const hasCanvas = !!chatId && (designRefs.length > 0 || designing);
   const hasPage = !!chatId && !!currentHtml;
   const offered = (page: DockPage | undefined) =>
     page === "canvas" ? hasCanvas : page === "page" ? hasPage : libraryPages.some((item) => item.id === libraryPageId(page));
@@ -626,7 +624,7 @@ export function ArtifactsProvider({
   const [anchor, chatShown] = useShown();
   const shownRef = useRef(chatShown);
   shownRef.current = chatShown;
-  useDesignWorkStarted(followAgent && enabled ? chatId : null, () => {
+  useDesignWorkStarted(followAgent ? chatId : null, () => {
     if (!shownRef.current || document.querySelector("[data-slot=design-editor]")) return;
     setOpenedIn((current) =>
       current?.chatId === chatId && current.page === "canvas"

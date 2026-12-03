@@ -20,7 +20,6 @@ import {
 import type { ArtifactRef } from "../../model";
 import Tooltip from "../primitives/Tooltip";
 import { IconButton } from "../primitives/Button";
-import { Icon } from "../primitives/Icon";
 import { InlineError } from "../primitives/InlineError";
 import { onPanelResizeEnd, panelResizing } from "../../lib/panel-resizing";
 import { useArtifact } from "./artifact-read";
@@ -43,7 +42,6 @@ import { createDesignVisibility, designDensity, subscribeDesignDensity } from ".
 export type { DesignPin, PinControls } from "./comment-model";
 export type ChoiceControls = {
   sent: { id: string; version: number } | null;
-  pending: ArtifactRef | null;
   onChoose: ((design: ArtifactRef) => void) | null;
 };
 export type CanvasView = { x: number; y: number; scale: number };
@@ -209,7 +207,7 @@ export function ArtifactFrame({
   );
 }
 
-export const ArtifactCanvas = forwardRef<
+const ArtifactCanvasBase = forwardRef<
   CanvasHandle,
   {
     chatId: string;
@@ -527,12 +525,14 @@ export const ArtifactCanvas = forwardRef<
   );
 });
 
+export const ArtifactCanvas = memo(ArtifactCanvasBase);
+
 function optionLabel(index: number): string {
   return index < 26 ? String.fromCharCode(65 + index) : optionLabel(Math.floor(index / 26) - 1) + optionLabel(index % 26);
 }
 
 function dimmedInRow(row: ArtifactRef[], id: string, choice: ChoiceControls): boolean {
-  const chosen = choice.pending ?? choice.sent;
+  const chosen = choice.sent;
   return !!chosen && chosen.id !== id && row.some((design) => design.id === chosen.id);
 }
 
@@ -607,9 +607,7 @@ const DesignFrame = memo(function DesignFrame({
   const modes = artifact?.format === "design" && artifact.document ? designModesOf(artifact.document) : ["light" as const];
   const [chosenMode, setMode] = useDesignMode(chatId, design.id, modes);
   const mode = modes.includes(chosenMode) ? chosenMode : "light";
-  const pendingHere = choice.pending?.id === design.id && choice.pending.version === shown.version;
-  const sentHere = !choice.pending && choice.sent?.id === design.id && choice.sent.version === shown.version;
-  const isChosen = pendingHere || sentHere;
+  const sentHere = choice.sent?.id === design.id && choice.sent.version === shown.version;
   const framePins = comments.pins.filter((pin) => pin.design.id === design.id && pin.design.version === shown.version);
   const followsLayer = comments.sent.some((pin) => pin.design.id === design.id && pin.nodeId && shown.version >= pin.design.version);
   const pinDocument = artifact?.format === "design" ? artifact.document : undefined;
@@ -695,14 +693,12 @@ const DesignFrame = memo(function DesignFrame({
       {!sentHere && choice.onChoose && (
         <button
           type="button"
-          aria-label={pendingHere ? `Unchoose ${shown.title}` : `Choose ${shown.title}, version ${shown.version}`}
-          aria-pressed={pendingHere}
-          data-slot={pendingHere ? "artifact-choice-pending" : undefined}
+          aria-label={`Choose ${shown.title}, version ${shown.version}`}
+          aria-pressed={false}
           onClick={() => choice.onChoose?.(shown)}
-          className={`flex h-6 items-center gap-1.5 rounded-control px-2 font-medium transition-colors ${pendingHere ? "bg-hover-2 text-ink" : "bg-surface text-ink shadow-btn hover:bg-hover"}`}
+          className="flex h-6 items-center gap-1.5 rounded-control px-2 font-medium transition-colors bg-surface text-ink shadow-btn hover:bg-hover"
         >
-          {pendingHere && <Icon icon={CheckmarkCircle02Icon} size={14} />}
-          {pendingHere ? "Chosen" : "Choose"}
+          Choose
         </button>
       )}
     </>
@@ -730,7 +726,7 @@ const DesignFrame = memo(function DesignFrame({
             {shown.title}
           </span>
           {compact ? (
-            isChosen && <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} strokeWidth={1.8} aria-label="Chosen" className="shrink-0 text-ink" />
+            sentHere && <HugeiconsIcon icon={CheckmarkCircle02Icon} size={14} strokeWidth={1.8} aria-label="Chosen" className="shrink-0 text-ink" />
           ) : (
             <DesignFrameChips
               interactive={isInteractiveDesign(artifact)}
@@ -739,7 +735,7 @@ const DesignFrame = memo(function DesignFrame({
               mode={mode}
               version={shown.version}
               last={last}
-              chosen={isChosen ? (sentHere ? "sent" : "pending") : null}
+              chosen={sentHere ? "sent" : null}
             />
           )}
           <div
@@ -755,7 +751,7 @@ const DesignFrame = memo(function DesignFrame({
           data-design-body
           data-painted={(!!artifact && painted === artifact) || undefined}
           data-active={active || undefined}
-          className={`size-full overflow-hidden rounded-card border-2 bg-paper shadow-raised transition-opacity ${frameBorder(active, order, isChosen)} ${active ? "" : "[&_iframe]:pointer-events-none"} ${dimmed && !active ? "opacity-45 group-hover/frame:opacity-100" : ""}`}
+          className={`size-full overflow-hidden rounded-card border-2 bg-paper shadow-raised transition-opacity ${frameBorder(active, order, sentHere)} ${active ? "" : "[&_iframe]:pointer-events-none"} ${dimmed && !active ? "opacity-45 group-hover/frame:opacity-100" : ""}`}
         >
           {artifact ? (
             <CanvasDesignBody

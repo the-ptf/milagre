@@ -40,7 +40,7 @@ export function SubchatBookmark({
   const { bar, inset } = useControlsClearance<HTMLDivElement>(bookmark !== null, corner);
   const group = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const runs = useRuns();
+  const runs = useRuns(bookmark !== null);
   const full = { ...reads, runs, routines, now };
   const hasParent = bookmark !== null;
   const parent = bookmark ? familyEntry(bookmark.parent, full, false) : null;

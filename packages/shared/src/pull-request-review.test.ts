@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checksProgress, checksSummary, mergeStatus, notInPrLabel, openThreads, type PullRequestCheck, type PullRequestDetail } from "./pull-request-review.ts";
+import {
+  checksProgress,
+  checksSummary,
+  mergeStatus,
+  notInPrLabel,
+  openThreads,
+  threadFixMessage,
+  type PullRequestCheck,
+  type PullRequestDetail,
+  type PullRequestThread,
+} from "./pull-request-review.ts";
 
 const base: PullRequestDetail = {
   number: 7,
@@ -76,6 +86,21 @@ test("notInPrLabel names the files and commits an open PR doesn't have", () => {
   assert.equal(notInPrLabel(0, 3), "3 commits");
   assert.equal(notInPrLabel(1, 0), "1 file");
   assert.equal(notInPrLabel(0, 0), "");
+});
+
+test("a thread's Fix in Chat message carries where and what", () => {
+  const thread: PullRequestThread = {
+    id: "T1",
+    path: "src/a.ts",
+    line: 2,
+    side: "RIGHT",
+    resolved: false,
+    outdated: false,
+    comments: [{ id: "C1", author: "jefo3", body: "Wait for the picker?", createdAt: "2026-10-25T10:00:00Z" }],
+  };
+  const message = threadFixMessage({ number: 673 }, thread);
+  assert.match(message, /PR #673, at src\/a\.ts:2/);
+  assert.match(message, /jefo3 wrote:\n> Wait for the picker\?/);
 });
 
 const checks = (...outcomes: PullRequestCheck["outcome"][]) => outcomes.map((outcome, index) => ({ name: `c${index}`, outcome }));

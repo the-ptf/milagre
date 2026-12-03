@@ -4,7 +4,6 @@ export type LiveSignal =
   | "project"
   | "accounts"
   | "links"
-  | "designs"
   | "mcp"
   | "routines"
   | "usage"
@@ -21,7 +20,6 @@ export const isLiveSignal = (type: unknown): type is LiveSignal =>
   type === "project" ||
   type === "accounts" ||
   type === "links" ||
-  type === "designs" ||
   type === "mcp" ||
   type === "routines" ||
   type === "usage" ||
@@ -151,10 +149,8 @@ export type SyncOptions = {
   watchRuns?: (listener: () => void) => () => void;
   accounts?: () => void;
   links?: () => void;
-  designs?: () => void;
   pulls?: () => void;
   library?: () => void;
-  liveStatus?: (open: boolean) => void;
   onError: (error: Error) => void;
   active: () => boolean;
   watchActive: (listener: (active: boolean) => void) => () => void;
@@ -169,10 +165,8 @@ export function syncProject({
   watchRuns,
   accounts,
   links,
-  designs,
   pulls,
   library,
-  liveStatus,
   onError,
   active,
   watchActive,
@@ -245,7 +239,6 @@ export function syncProject({
         if (stopped) return;
         if (signal === "accounts") accounts?.();
         else if (signal === "links") links?.();
-        else if (signal === "designs") designs?.();
         else if (signal === "pulls") pulls?.();
         else if (signal === "library") library?.();
         else if (signal === "runs" || signal === "project") void pull(signal);
@@ -253,7 +246,6 @@ export function syncProject({
       onStatus: (next) => {
         if (stopped) return;
         open = next;
-        liveStatus?.(open);
         if (open) timers.clearTimeout(poll);
         void pull("project");
         if (open) links?.();

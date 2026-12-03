@@ -39,4 +39,3 @@ export function createOutbox(options: {
   retryStorage(): Promise<void>;
   flush(): Promise<void>;
 };
-export type Outbox = ReturnType<typeof createOutbox>;

@@ -407,8 +407,6 @@ function makeBridge(invoke, listen, send) {
     onTerminalsChanged: (callback) => listen("terminal:changed", callback),
     setTerminalFocused: (focused) => send("app:terminal-focused", focused === true),
     onCloseFocusedTerminal: (callback) => listen("app:close-focused-terminal", () => callback()),
-    readDesignsEnabled: () => invoke("designs:enabled:read"),
-    onDesignsEnabledChanged: (callback) => listen("designs:enabled-changed", callback),
     createArtifactPreview: (html, source) => invoke("artifact-preview:register", html, source),
     releaseArtifactPreview: (url) => invoke("artifact-preview:release", url),
     artifacts: artifactBridge(invoke, listen),

@@ -1,10 +1,9 @@
 // Run with npm test -- --only test-sidebar-hidden-workspace. The real App against a stand-in for main, with a Link and a
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, runCheck, screenshotOf, tempProfile } = require("./electron-check.cjs");
 
 const fixture = `
 import React from "react";
@@ -82,10 +81,10 @@ createRoot(document.getElementById("root")).render(<App />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-sidebar-hidden-workspace-")));
+  tempProfile(app, "milagre-sidebar-hidden-workspace-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1280, height: 760, show: true, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const errors = [];
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
@@ -98,13 +97,7 @@ async function browserChecks() {
     }
     throw new Error(`Timed out: ${source}`);
   };
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    window.webContents.invalidate();
-    await delay(250);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const screenshot = screenshotOf(window, { invalidate: true });
   const KEY = "c-atlas|/Users/a/atlas-web";
   const LINK = "milagre-link:c-atlas|11111111-2222-4333-8444-555555555555";
   const rows = (scope) =>
@@ -226,8 +219,4 @@ async function main() {
     await server.close();
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

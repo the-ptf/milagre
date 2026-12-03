@@ -132,10 +132,10 @@ export function openArtifactShare(hostId: string | undefined, chatId: string | u
     });
 }
 
-/** The Chat's designs in the canvas's order, for the Artifact page's menu to offer Canvas; none while `enabled` is off. */
-export function useChatDesigns(source: Caller | null, chatId: string | undefined, revision: unknown, enabled: boolean): ArtifactSummary[] {
+/** The Chat's designs in the canvas's order, for the Artifact page's menu to offer Canvas. */
+export function useChatDesigns(source: Caller | null, chatId: string | undefined, revision: unknown): ArtifactSummary[] {
   const [designs, setDesigns] = useState<{ key: unknown; list: ArtifactSummary[] }>({ key: null, list: [] });
-  const key = enabled && source && chatId ? source : null;
+  const key = source && chatId ? source : null;
   useEffect(() => {
     if (!key || !chatId) return;
     let live = true;

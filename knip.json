@@ -15,7 +15,6 @@
       ],
       "project": ["scripts/**"],
       "ignoreDependencies": ["expo", "expo-router", "vite", "app-builder-lib", "builder-util", "expo-device-hub"],
-      "ignore": ["scripts/fixtures/mobile-prompt-skills.tsx"],
       "electron-builder": false
     },
     "apps/desktop": {
@@ -39,8 +38,7 @@
     "apps/site": {
       "entry": ["worker/worker.ts", "worker/*.test.mjs", "src/*.test.ts"],
       "project": ["src/**", "worker/**"],
-      "ignore": ["worker/handler.d.mts"],
-      "ignoreDependencies": ["cookie"]
+      "ignore": ["worker/handler.d.mts"]
     },
     "packages/core": {
       "entry": ["src/*.cjs", "src/agents/*.cjs"],

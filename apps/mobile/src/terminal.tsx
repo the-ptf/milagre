@@ -451,12 +451,10 @@ export function TerminalSheet({
               client={source}
               terminal={shown}
               onCtrlUsed={() => setCtrl(false)}
-              onInfo={(latest) =>
-                setTerminals(
-                  (current) =>
-                    current?.map((item) => (item.id === latest.id && (item.title !== latest.title || item.busy !== latest.busy) ? latest : item)) ?? current,
-                )
-              }
+              onInfo={(latest) => {
+                const differs = (item: TerminalInfo) => item.id === latest.id && (item.title !== latest.title || item.busy !== latest.busy);
+                setTerminals((current) => (current?.some(differs) ? current.map((item) => (differs(item) ? latest : item)) : current));
+              }}
               onEnded={() => {
                 setActive(null);
                 void refresh();

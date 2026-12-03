@@ -306,11 +306,4 @@ async function withOpenCodeServer({ lease = leaseOpenCodeServer, ...options }, u
   }
 }
 
-/** Stops every server this process started, for a host shutting down. */
-async function stopOpenCodeServers() {
-  const entries = [...servers.values()];
-  servers.clear();
-  await Promise.all(entries.map((entry) => entry.server.stop().catch(() => {})));
-}
-
-module.exports = { OpenCodeError, OpenCodeServer, leaseOpenCodeServer, locationQuery, realDirectory, stopOpenCodeServers, withOpenCodeServer };
+module.exports = { OpenCodeError, OpenCodeServer, leaseOpenCodeServer, locationQuery, realDirectory, withOpenCodeServer };

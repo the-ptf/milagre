@@ -104,11 +104,10 @@ export function DesignsSheet({
 }) {
   const { colors, motionScale } = useTheme();
   const styles = useStyles();
-  const { client, designs: feature, snapshot, reconnects } = useSession();
+  const { client, snapshot, reconnects } = useSession();
   const insets = useSafeAreaInsets();
   const close = useCallback(() => (onClose ? onClose() : router.back()), [onClose]);
-  const matching = client && chatId && id && (!hostId || hostId === client.url) ? client : null;
-  const source = feature.enabled === true ? matching : null;
+  const source = client && chatId && id && (!hostId || hostId === client.url) ? client : null;
   const chatKey = hostId && chatId ? `${hostId}|${chatId}|designs` : null;
 
   const [summaries, setSummaries] = useState<ArtifactSummary[] | null>(null);
@@ -145,9 +144,6 @@ export function DesignsSheet({
     if (written.length) unsent.set(chatKey, written);
     else unsent.delete(chatKey);
   }, [chatKey, notes]);
-  useEffect(() => {
-    if (feature.enabled === false) close();
-  }, [feature.enabled, close]);
 
   const revision = commentActivity(snapshot, chatId, "artifact");
   const library = useDesignLibrary(source, chatId, reconnects);
@@ -567,20 +563,8 @@ export function DesignsSheet({
         ].filter(Boolean)}
       />
       <View style={{ flex: 1 }}>
-        {!matching ? (
+        {!source ? (
           <Text style={[styles.muted, { padding: 16 }]}>Reconnect to your computer to open this page.</Text>
-        ) : feature.enabled !== true ? (
-          <View style={{ padding: 16 }}>
-            {feature.enabled !== false && feature.error ? (
-              <ErrorNotice message={feature.error} retry={() => void feature.refresh()} retryTitle="Retry" />
-            ) : (
-              <Text style={styles.muted}>
-                {feature.enabled === false
-                  ? "Designs is off for this computer. Update Milagre on the computer to use Designs."
-                  : "Checking whether Designs is available…"}
-              </Text>
-            )}
-          </View>
         ) : listError && !summaries ? (
           <View style={{ padding: 16 }}>
             <ErrorNotice message={listError} />

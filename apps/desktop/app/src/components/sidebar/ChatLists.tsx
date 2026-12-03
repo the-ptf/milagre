@@ -230,8 +230,6 @@ export function ChatList({
   show,
   dimOffline,
   header,
-  pinnedHeader = true,
-  hintOffset = 0,
   pinnedTarget,
   anyPinned = false,
   projectName,
@@ -252,8 +250,6 @@ export function ChatList({
   show: ChatRowShow;
   dimOffline?: boolean;
   header: ReactNode;
-  pinnedHeader?: boolean;
-  hintOffset?: number;
   pinnedTarget?: HTMLElement | null;
   anyPinned?: boolean;
   projectName?: string;
@@ -293,7 +289,7 @@ export function ChatList({
       active={isActive(item) || `${scopeKey}#${item.id}` === standIn}
       collapsed={collapsed}
       actions={rowActions}
-      shortcutHint={showHints && hintOffset + index < 9 ? keys.jump(hintOffset + index) : undefined}
+      shortcutHint={showHints && index < 9 ? keys.jump(index) : undefined}
       onHover={onHover}
       computer={pinnedTarget !== undefined && !item.pinned ? undefined : computer}
       show={show}
@@ -385,7 +381,7 @@ export function ChatList({
         createPortal(pinnedRows, pinnedTarget)
       ) : (
         <>
-          {pinnedHeader && (pinned.length > 0 || drag) && !collapsed && (
+          {(pinned.length > 0 || drag) && !collapsed && (
             <div className="sidebar-copy mx-2 mb-1 flex h-8 items-center pl-2">
               <SectionLabel as="span">Pinned</SectionLabel>
             </div>

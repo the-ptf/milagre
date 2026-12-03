@@ -1858,9 +1858,6 @@
         }
       ]
     },
-    "designs:enabled:read": {
-      "parameters": []
-    },
     "artifact-preview:register": {
       "parameters": [
         {

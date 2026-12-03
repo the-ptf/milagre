@@ -1,11 +1,10 @@
 // Run with npm test -- --only test-sidebar-computers. The footer's computers popover in the real App against a stand-in for
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
 const { thisComputer, ThisComputer } = require("@milagre/shared/host-computer");
+const { evaluateIn, runCheck, screenshotOf, tempProfile } = require("./electron-check.cjs");
 
 const fixture = `
 localStorage.setItem("milagre.hiddenRemoteScopes", JSON.stringify(["c-atlas|/Users/a/old-site"]));
@@ -158,10 +157,10 @@ createRoot(document.getElementById("root")).render(<App />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-sidebar-computers-")));
+  tempProfile(app, "milagre-sidebar-computers-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1280, height: 760, show: true, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const errors = [];
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
@@ -174,13 +173,7 @@ async function browserChecks() {
     }
     throw new Error(`Timed out: ${source}`);
   };
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    window.webContents.invalidate();
-    await delay(250);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const screenshot = screenshotOf(window, { invalidate: true });
   try {
     await window.loadURL(process.argv[2]);
     const hover = async (selector) => {
@@ -825,8 +818,4 @@ async function main() {
     await server.close();
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

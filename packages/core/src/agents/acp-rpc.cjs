@@ -132,4 +132,9 @@ class AcpRpc extends EventEmitter {
   }
 }
 
-module.exports = { AcpRpc };
+const errorText = (error) => {
+  const data = error?.rpcError?.data;
+  return `${error?.message ?? ""} ${typeof data === "string" ? data : data ? JSON.stringify(data) : ""}`;
+};
+
+module.exports = { AcpRpc, errorText };

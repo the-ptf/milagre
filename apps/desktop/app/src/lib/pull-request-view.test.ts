@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PullRequestThread } from "@milagre/shared/pull-request-review";
 import { parsePatch } from "@milagre/shared/diff-parse";
-import { age, readMergeMethod, repoOf, saveMergeMethod, threadFixMessage, threadsByPath, threadsOnLine, unplacedThreads } from "./pull-request-view.ts";
+import { age, readMergeMethod, repoOf, saveMergeMethod, threadsByPath, threadsOnLine, unplacedThreads } from "./pull-request-view.ts";
 
 const thread = (overrides: Partial<PullRequestThread> = {}): PullRequestThread => ({
   id: "T1",
@@ -47,12 +47,6 @@ test("the merge method is remembered per repository", () => {
   saveMergeMethod(url, "rebase", storage);
   assert.equal(readMergeMethod(url, storage), "rebase");
   assert.equal(readMergeMethod("https://github.com/other/repo/pull/1", storage), "squash");
-});
-
-test("a thread's Fix in Chat message carries where and what", () => {
-  const message = threadFixMessage({ number: 673 }, thread());
-  assert.match(message, /PR #673, at src\/a\.ts:2/);
-  assert.match(message, /jefo3 wrote:\n> Wait for the picker\?/);
 });
 
 test("age", () => {

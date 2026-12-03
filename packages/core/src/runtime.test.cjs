@@ -94,28 +94,6 @@ test("runtime startup and tool schemas defer the Design implementation until a D
   );
 });
 
-test("the host Designs switch is always on, so saving it off changes nothing", async (t) => {
-  const { make, events } = await fixture(t);
-  const runtime = make();
-  assert.deepEqual(await runtime.invoke("designs:enabled:read"), { enabled: true });
-  const bundled = path.join(__dirname, "bundled-skills", "design", "SKILL.md");
-  const allSkills = await runtime.invoke("skills:list", [null]);
-  assert.ok([...allSkills.skills, ...allSkills.shadowed].some((skill) => skill.path === bundled));
-  assert.deepEqual(await runtime.invoke("designs:enabled:save", [false]), { enabled: true });
-  assert.deepEqual(await runtime.invoke("designs:enabled:read"), { enabled: true });
-  assert.equal(
-    events.find((event) => event.channel === "designs:enabled-changed"),
-    undefined,
-  );
-  await assert.rejects(runtime.invoke("artifact:list", [{ chatId: "/unopened#1" }]), /existing Chat/);
-  await assert.rejects(runtime.invoke("artifact:add-comments", [{}]), /existing Chat/);
-  const skills = await runtime.invoke("skills:list", [null]);
-  assert.ok([...skills.skills, ...skills.shadowed].some((skill) => skill.path === bundled));
-  await runtime.close();
-  const restarted = make();
-  assert.deepEqual(await restarted.invoke("designs:enabled:read"), { enabled: true });
-});
-
 test("page sharing RPCs validate the existing Chat and preserve the public confirmation boundary", async (t) => {
   const { make, project } = await fixture(t);
   const requests = [];

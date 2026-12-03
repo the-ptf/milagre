@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { resolveKiroModel } = require("@milagre/shared/kiro-models");
+const { errorText } = require("./acp-rpc.cjs");
 
 // Kiro is AWS's agent (kiro-cli) over ACP; see docs/providers.md. This is everything AcpSession needs
 // to know about it. Run against kiro-cli 2.34.2 on macOS arm64, engine v3, signed in through IAM Identity Center.
@@ -49,11 +50,6 @@ function crashDetail(stderr) {
   const error = lines.findLast((line) => /\bERROR\b|^error:/i.test(line));
   return (error ?? lines.at(-1) ?? "").replace(LOG, "").replace(/^error:\s*/i, "");
 }
-
-const errorText = (error) => {
-  const data = error?.rpcError?.data;
-  return `${error?.message ?? ""} ${typeof data === "string" ? data : data ? JSON.stringify(data) : ""}`;
-};
 
 // kiro-cli answers a spent month of credits with -32000 too, ACP's "authentication required".
 const isUsageLimit = (error) => error?.rpcError?.data?.errorType === "UsageLimitReachedError";

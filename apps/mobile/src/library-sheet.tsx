@@ -28,7 +28,7 @@ import type { DesignMode } from "@milagre/shared/design-modes";
 import type { DesignsTab } from "./panel-tabs";
 import { useSession } from "./session";
 import { useTheme } from "./theme";
-import { CircleButton, ErrorNotice, PullDown, SheetHeader, useStyles, type MenuSection } from "./ui";
+import { CircleButton, PullDown, SheetHeader, useStyles, type MenuSection } from "./ui";
 
 type CanvasCommand = Record<string, unknown> & { t: string };
 
@@ -58,18 +58,17 @@ export function LibrarySheet({
 }) {
   const { colors } = useTheme();
   const styles = useStyles();
-  const { client, designs: feature, reconnects } = useSession();
+  const { client, reconnects } = useSession();
   const insets = useSafeAreaInsets();
   const close = useCallback(() => (onClose ? onClose() : router.back()), [onClose]);
   const scopeKey = chatId ?? projectPath;
   const own = client && (!hostId || hostId === client.url) ? client : null;
-  const matching = chatId ? own : projectPath ? (own ?? (hostId ? allComputers.clientFor(hostId) : null)) : null;
-  const source = feature.enabled === true ? matching : null;
+  const source = chatId ? own : projectPath ? (own ?? (hostId ? allComputers.clientFor(hostId) : null)) : null;
   const library = useDesignLibrary(source, scopeKey, reconnects);
   const page = library?.pages.find((item) => item.id === pageId);
   const rows = useMemo(() => designGroups(page?.designs ?? []), [page]);
   const ordered = useMemo(() => rows.flatMap((row) => row.designs), [rows]);
-  const chatDesigns = useChatDesigns(source, chatId, reconnects, feature.enabled === true);
+  const chatDesigns = useChatDesigns(source, chatId, reconnects);
   const [htmlPage, setHtmlPage] = useState<ArtifactSummary | null>(null);
   useEffect(() => {
     if (!source || !chatId) return;
@@ -250,12 +249,8 @@ export function LibrarySheet({
         ].filter(Boolean)}
       />
       <View style={{ flex: 1 }}>
-        {!matching ? (
+        {!source ? (
           <Text style={[styles.muted, { padding: 16 }]}>Reconnect to your computer to open this page.</Text>
-        ) : feature.enabled !== true ? (
-          <View style={{ padding: 16 }}>
-            {feature.error ? <ErrorNotice message={feature.error} retry={() => void feature.refresh()} retryTitle="Retry" /> : null}
-          </View>
         ) : library && !page ? (
           <Text style={[styles.muted, { padding: 16 }]}>This library page has no designs now.</Text>
         ) : (
