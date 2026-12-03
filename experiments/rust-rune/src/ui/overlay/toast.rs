@@ -186,7 +186,8 @@ fn card<S: 'static>(look: Look, toast: &Toast, act: &Hear<S>, close: &Hear<S>) -
         .fill(t.on_ink.alpha(0.3))
         .a11y_hidden()
         .child(
-            el().w_full()
+            el().key(format!("toast/{id}/spent"))
+                .w_full()
                 .h_full()
                 .fill(t.ink)
                 .transition(Transition::move_edge(Edge::Trailing).springs(SpringPair::new(Spring::new(life, 0.0), Spring::NONE))),

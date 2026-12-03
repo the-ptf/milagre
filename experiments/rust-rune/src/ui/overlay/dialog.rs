@@ -47,7 +47,7 @@ fn header(look: Look, title: &str, description: Option<&str>) -> El {
         .pt(20.0)
         .px(20.0)
         .child(text(title).font(look.ui(TEXT_17)).color(t.ink))
-        .children(description.map(|d| text(d).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(4.0).w_full()))
+        .children(description.map(|d| text(d).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(4.0).w_full().wrap()))
 }
 
 fn actions(look: Look, actions: Vec<El>, bar: bool) -> El {

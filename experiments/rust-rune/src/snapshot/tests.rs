@@ -6,7 +6,7 @@ use crate::workspace;
 
 #[test]
 fn every_scene_draws_the_shell() {
-    for (name, scene) in SCENES {
+    for (name, scene) in SCENES.iter().filter(|(name, _)| !name.starts_with("gallery")) {
         for dark in [false, true] {
             let mut state = State::fixture();
             scene(&mut state);
@@ -25,4 +25,17 @@ fn scene_names_are_unique() {
     names.sort_unstable();
     names.dedup();
     assert_eq!(names.len(), SCENES.len());
+}
+
+#[test]
+fn every_gallery_scene_draws_the_gallery() {
+    for (name, scene) in SCENES.iter().filter(|(name, _)| name.starts_with("gallery")) {
+        for dark in [false, true] {
+            let mut state = State::fixture();
+            scene(&mut state);
+            let mut rt = Runtime::new(state, workspace::view, WINDOW_SIZE, Env::new(dark, 2.0));
+            rt.frame(0.0);
+            assert!(rt.presented("gallery").is_some(), "scene {name} (dark {dark}) draws no gallery");
+        }
+    }
 }

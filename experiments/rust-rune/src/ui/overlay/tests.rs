@@ -231,6 +231,11 @@ fn toasts_run_out_and_stack_three() {
     });
     rt.frame(0.016);
     assert!(rt.presented("toast/1").is_some() && rt.presented("toast/2").is_some());
+    let (line, _) = rt.presented("toast/2/timer").expect("timer drawn");
+    let early = rt.presented("toast/2/spent").expect("drawn").0[0];
+    rt.frame(1.5);
+    let later = rt.presented("toast/2/spent").expect("drawn").0[0];
+    assert!(early > line[0] + line[2] * 0.8 && later < early, "the line runs out: {early} then {later} over {line:?}");
     rt.frame(3.5);
     rt.frame(0.016);
     assert_eq!(rt.state.toasts.items().len(), 1, "the plain toast ran out first");

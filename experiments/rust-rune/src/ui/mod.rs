@@ -14,6 +14,7 @@ pub mod button;
 pub mod chip;
 pub mod choice;
 pub mod field;
+pub mod gallery;
 pub mod motion;
 pub mod overlay;
 pub mod scroll;

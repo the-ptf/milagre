@@ -10,6 +10,7 @@ use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, Tx};
 use crate::data::{DataSource, FixtureSource};
 use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
 use crate::theme::{Appearance, ColorMode, Look};
+use crate::ui::gallery::{self, Gallery};
 use crate::workspace::{self, ShellModel};
 
 /// Where the traffic lights' close button sits, from the window's top-left: centred on the top row.
@@ -39,6 +40,8 @@ pub struct State {
     pub source: Arc<dyn DataSource>,
     /// Whether the last frame drew dark, for handlers, which don't see the system's scheme.
     pub drawn_dark: Cell<bool>,
+    /// The kit gallery, drawn instead of the shell while set.
+    pub gallery: Option<Box<Gallery>>,
 }
 
 impl State {
@@ -57,6 +60,7 @@ impl State {
             model: Rc::new(model),
             source,
             drawn_dark: Cell::new(true),
+            gallery: None,
         }
     }
 
@@ -112,6 +116,7 @@ pub fn spec() -> AppSpec<State> {
         scenes: crate::snapshot::SCENES,
         families: (SYSTEM_UI, SYSTEM_MONO),
         on_key: Some(on_key),
+        poll: Some(gallery::poll),
         ..AppSpec::new("Milagre", WINDOW_SIZE, State::fixture, view)
     }
 }
