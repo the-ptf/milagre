@@ -46,13 +46,13 @@ export const SECTION_TITLES: Record<Exclude<SettingsSection, "project" | "comput
 };
 
 export const SECTION_KEYWORDS: Partial<Record<SettingsSection, string>> = {
-  general: "editor sidebar chat order chat list done archive snooze snooze options plan usage keep awake",
+  general: "editor sidebar chat order chat list done archive snooze snooze options keep awake",
   worktrees:
     "babysit pull requests review ci conflicts main branch sync pull fast-forward storage clean up cleanup disk idle repositories folder import migrate t3 paseo orca",
   "this-mac": "computer resources memory disk drive other computers add computer delegate computer use",
   usage: "token tokens cost spend dollars analytics estimated",
   accounts: "sign in login claude codex antigravity kiro grok xai opencode zen go pi ollama openrouter local models profile per project link usage limits",
-  appearance: "theme dark light mode font size colors look",
+  appearance: "theme dark light mode font size colors look plan usage limits",
   chat: "messages transcript reasoning tool calls follow-up queue steer",
   voice: "dictation speech whisper microphone language transcribe",
   models: "default model permission mode compact context replies tldr concise",
@@ -119,21 +119,6 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     keywords: "snooze later remind wake hide hour",
   },
   { page: "general", title: "Snooze options", keywords: "snooze presets menu times later tonight tomorrow next week remind" },
-  { page: "general", title: "Plan usage" },
-  {
-    page: "general",
-    title: "Show",
-    group: "Plan usage",
-    description: "Claude, Codex and Antigravity plan limits",
-    keywords: "usage used remaining limits",
-  },
-  {
-    page: "general",
-    title: "Show in sidebar",
-    group: "Plan usage",
-    description: "A button beside Filters, or a meter per provider",
-    keywords: "usage limits button meters bars compact icons one line off hide popover",
-  },
   { page: "general", title: "System" },
   {
     page: "general",
@@ -230,6 +215,21 @@ export const SETTINGS_INDEX: readonly DesktopSettingsEntry[] = [
     keywords: "grid pattern background plain",
   },
 
+  { page: "appearance", title: "Plan usage" },
+  {
+    page: "appearance",
+    title: "Show",
+    group: "Plan usage",
+    description: "Claude, Codex and Antigravity plan limits",
+    keywords: "usage used remaining limits",
+  },
+  {
+    page: "appearance",
+    title: "Show in sidebar",
+    group: "Plan usage",
+    description: "A button beside Filters, or a meter per provider",
+    keywords: "usage limits button meters bars compact icons one line off hide popover",
+  },
   { page: "appearance", title: "Diffs" },
   {
     page: "appearance",
