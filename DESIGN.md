@@ -622,8 +622,13 @@ Replaces "no Subchats pill on desktop" (2026-11-13). Designs: the Agents pill gr
 - One vocabulary for both: Needs you, Failed, Working, Holding, Queued, Stopped, Done (`@milagre/shared/agents-pill`).
   Subagents no longer say "running".
 - Stop is a hover button on desktop and a swipe left on phone and iPad; a finished row archives instead. The footer
-  holds Archive finished and Stop all N. A + menu starts a New Subchat or asks an advisor. A lone Subchat question still
-  shows its ask card above the composer in place of the pill.
+  holds Archive finished and Stop all N. A lone Subchat question still shows its ask card above the composer in place
+  of the pill.
+- The header's + opens New Subchat ("Its own Chat in this Worktree") and Ask an advisor ("Another provider reviews this
+  Chat") in place of the list, then a short form: the task, provider chips (a Subchat starts on this Chat's provider, an
+  advisor on another one that can run a read-only review) and Start Subchat or Ask. A Subchat runs in the parent's
+  Worktree and its first message is the person's own, not a Delegation. In a Chat with no agents yet, the desktop
+  palette (⌘K) and the phone's ⋯ menu open the pill on the same form.
 
 ### Routines page (2026-11-10)
 
@@ -668,7 +673,7 @@ Each lands in its own PR, desktop and phone together:
   It needs its own design pass first.
 - The phone Chat list rows and model sheet kept on 2026-11-10.
 - The running Milagre logo on main: the restore (commit `9099b01b`) missed the #985 merge.
-- The Agents pill (2026-12-03): its + menu, and archiving a finished Subchat from it. The pill, Stop, Stop all N and archiving a finished subagent are built.
+- The Agents pill (2026-12-03): archiving a finished Subchat from it. The pill, Stop, Stop all N, archiving a finished subagent and the + menu are built.
 
 ## Primitives
 

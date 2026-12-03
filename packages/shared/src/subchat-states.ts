@@ -82,7 +82,7 @@ function waitingRequest(run: SubchatInput["run"]): SubchatRequest | undefined {
 }
 
 function nextBeat(heartbeat: NonNullable<SubchatInput["heartbeat"]>, now: number): string {
-  const parts = [];
+  const parts: string[] = [];
   if (typeof heartbeat.nextRunAt === "number") {
     const minutes = Math.max(0, Math.round((heartbeat.nextRunAt - now) / 60_000));
     parts.push(minutes < 1 ? "next beat now" : minutes < 60 ? `next beat in ${minutes} min` : `next beat in ${Math.round(minutes / 60)} h`);

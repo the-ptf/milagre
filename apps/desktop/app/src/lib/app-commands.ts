@@ -1,4 +1,4 @@
-import { requestSideQuestion } from "./chat-branch-events";
+import { requestAgentStart, requestSideQuestion } from "./chat-branch-events";
 import { bridgeForKey } from "./computer-bridge";
 import { RELOAD_HINT } from "@milagre/shared/chat-reload";
 import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
@@ -329,6 +329,22 @@ function currentChatCommands(ctx: AppCommandContext, session: AgentSession): Com
       group: UI_COPY.currentChat,
       icon: "unread",
       run: () => actions.setUnread(sessionId, !session.unread),
+    },
+    {
+      id: "new-subchat",
+      label: "New Subchat",
+      group: UI_COPY.currentChat,
+      icon: "subchat",
+      keywords: "agent delegate child chat",
+      run: () => requestAgentStart(`${ctx.current.path}#${sessionId}`, "subchat"),
+    },
+    {
+      id: "ask-advisor",
+      label: "Ask an advisor",
+      group: UI_COPY.currentChat,
+      icon: "advisor",
+      keywords: "agent review second opinion",
+      run: () => requestAgentStart(`${ctx.current.path}#${sessionId}`, "advisor"),
     },
     {
       id: "btw",

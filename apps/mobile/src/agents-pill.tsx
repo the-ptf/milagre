@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import {
@@ -26,6 +26,9 @@ import {
   type SubchatState,
 } from "@milagre/shared/subchat-states";
 import { AgentsFooter, useAgentActions } from "./agent-actions";
+import { AgentStart, type AgentStartMode } from "./agent-start";
+import { Add01Icon } from "@hugeicons/core-free-icons";
+import { IconButton } from "./ui";
 import { AgentSwipeRow } from "./agent-swipe-row";
 import { useDisplayNow } from "./display-clock";
 import { lineHeight, radius, type } from "./design-tokens";
@@ -61,8 +64,25 @@ export function useAgentsPanel(
   const keys = useMemo(() => (joined ? joined.split("\n") : NO_KEYS), [joined]);
   const deeperJoined = (sessions && chatKey ? deeperSubchats(sessions, chatKey) : NO_KEYS).join("\n");
   const deeper = useMemo(() => (deeperJoined ? deeperJoined.split("\n") : NO_KEYS), [deeperJoined]);
-  const panel = usePillPanel(keys.length > 0 || agents > 0, chatKey ?? "");
-  return useMemo(() => ({ ...panel, keys, deeper, chatKey: chatKey ?? "" }), [panel, keys, deeper, chatKey]);
+  const [started, setStarted] = useState<{ mode: AgentStartMode; chatKey: string }>({ mode: null, chatKey: "" });
+  const start = started.chatKey === (chatKey ?? "") ? started.mode : null;
+  const panel = usePillPanel(keys.length > 0 || agents > 0 || start !== null, chatKey ?? "");
+  const [wasOpen, setWasOpen] = useState(false);
+  if (panel.phase === "open" && !wasOpen) setWasOpen(true);
+  if (panel.phase === "closed" && wasOpen) {
+    setWasOpen(false);
+    if (started.mode !== null) setStarted({ mode: null, chatKey: "" });
+  }
+  const setStart = useCallback((mode: AgentStartMode) => setStarted({ mode, chatKey: chatKey ?? "" }), [chatKey]);
+  const { show } = panel;
+  const begin = useCallback(
+    (kind: AgentStartMode) => {
+      setStart(kind);
+      show();
+    },
+    [setStart, show],
+  );
+  return useMemo(() => ({ ...panel, keys, deeper, chatKey: chatKey ?? "", start, setStart, begin }), [panel, keys, deeper, chatKey, start, setStart, begin]);
 }
 
 export type AgentsPanelState = ReturnType<typeof useAgentsPanel>;
@@ -320,7 +340,8 @@ export function AgentsPanel({
   const [sent, setSent] = useState<string | null>(null);
   const [failure, setFailure] = useState<{ requestId: string; message: string } | null>(null);
   const actions = useAgentActions(panel.chatKey, chat);
-  if (!entries.length) return null;
+  const { start, setStart, close } = panel;
+  if (!entries.length && start === null) return null;
   const client = session.client;
   const sessions = session.snapshot?.project.state.sessions;
   const chatOf = (key: string) => sessions?.[Number(key.slice(key.lastIndexOf("#") + 1))];
@@ -403,6 +424,11 @@ export function AgentsPanel({
       testId="agents"
       title="Agents"
       count={entries.length}
+      accessory={
+        chat?.readOnlyReason ? undefined : (
+          <IconButton label="Start an agent" icon={Add01Icon} tone="ink3" size={36} selected={start !== null} onPress={() => setStart(start ? null : "menu")} />
+        )
+      }
       face={
         <View
           style={{
@@ -418,6 +444,15 @@ export function AgentsPanel({
       }
     >
       <View style={{ gap: 4 }}>
+        {start && (
+          <AgentStart
+            chatKey={panel.chatKey}
+            chatProvider={chat?.provider}
+            mode={start}
+            onMode={(mode) => (mode || entries.length ? setStart(mode) : close())}
+            onStarted={() => (entries.length ? setStart(null) : close())}
+          />
+        )}
         {needsYou.map((entry) => row(entry))}
         {rest.map((entry) => row(entry))}
         <AgentsFooter entries={entries} actions={actions} />

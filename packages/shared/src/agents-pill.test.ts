@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  agentStartProvider,
+  agentStartProviders,
   agentChildren,
   agentRowAction,
   stopAgents,
@@ -162,4 +164,16 @@ test("a row stops what is live, archives a finished subagent, and Stop all asks 
     confirmSessionStop: async () => true,
   });
   assert.deepEqual(ended, ["a", "b", "a session", "b session"]);
+});
+
+test("the + menu offers providers with models, advisors only where a read-only analysis runs, and picks the other provider for an advisor", () => {
+  const model = [{ id: "m", name: "M" }] as never;
+  const models = { claude: model, codex: model, kiro: model, grok: null, antigravity: [] } as never;
+  const subchat = agentStartProviders("subchat", models);
+  assert.deepEqual(subchat, ["codex", "claude", "kiro"]);
+  assert.deepEqual(agentStartProviders("advisor", models), ["codex", "claude"]);
+  assert.equal(agentStartProvider("subchat", "claude", subchat), "claude");
+  assert.equal(agentStartProvider("advisor", "claude", ["claude", "codex"]), "codex");
+  assert.equal(agentStartProvider("advisor", "codex", ["codex"]), "codex");
+  assert.equal(agentStartProvider("subchat", "grok", ["claude"]), "claude");
 });
