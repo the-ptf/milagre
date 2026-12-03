@@ -12,10 +12,11 @@ export interface RangeSliderProps extends SliderOptions {
   showTicks?: boolean;
   variant?: "default" | "position" | "context";
   secondary?: SliderOptions;
+  handleColor?: string;
   className?: string;
 }
 
-export function RangeSlider({ showTicks = true, variant = "default", className = "", secondary, ...options }: RangeSliderProps) {
+export function RangeSlider({ showTicks = true, variant = "default", className = "", secondary, handleColor = "var(--orange)", ...options }: RangeSliderProps) {
   const second = useSlider(secondary ?? options);
   const reduce = useReducedMotion();
   const { percent, dragging, min, max, step, trackProps, handleProps } = useSlider(options);
@@ -55,7 +56,7 @@ export function RangeSlider({ showTicks = true, variant = "default", className =
             <div
               {...slider.handleProps}
               className="pointer-events-auto absolute top-[21px] size-5 -translate-x-1/2 cursor-grab rounded-full border-[3px] bg-surface outline-none focus-visible:ring-4 focus-visible:ring-accent/20"
-              style={{ left: `${slider.percent}%`, borderColor: index ? "var(--ink)" : "var(--orange)" }}
+              style={{ left: `${slider.percent}%`, borderColor: index ? "var(--ink)" : handleColor }}
             />
           </div>
         ))}

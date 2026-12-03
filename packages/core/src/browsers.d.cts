@@ -38,6 +38,8 @@ export interface BrowserOptions {
   now?: () => number;
 }
 export interface Browsers {
+  /** Browsers found under a Chat's agent, by the Chat and the browser's root process. */
+  owned(): Promise<{ chatId: string; pid: number }[]>;
   list(request: { chatId: string }): Promise<BrowserList>;
   attach(request: { chatId: string; browserId: string }): Promise<BrowserList>;
   open(request: { chatId: string; targetId: string }, owner: string): Promise<BrowserOpen>;

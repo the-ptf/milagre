@@ -105,6 +105,8 @@ const ALLOWED: Record<string, string[]> = {
   "components/Settings.tsx": ["listRecentProjects"],
   "components/settings/AboutSettings.tsx": ["getAppVersion", "getReleaseChannel", "setReleaseChannel", "checkForUpdates", "installUpdate"],
   "components/settings/ComputerSettings.tsx": ["computers"],
+  // This Mac's own notices (disk, automatic pause), shown as its notifications.
+  "components/computers/ComputersToolbarItem.tsx": ["onComputerNotice"],
   "components/settings/DevicesSettings.tsx": [
     "onPhoneStatus",
     "getPhoneStatus",

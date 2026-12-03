@@ -176,6 +176,30 @@ function secretsBridge(invoke, listen) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
+ * @returns {import("../app/src/computers-bridge.ts").ComputersBridge}
+ */
+function computersBridge(invoke, listen) {
+  return {
+    readComputerResources: (options) => invoke("computer:resources:read", options),
+    freeComputerItems: (request) => invoke("computer:free", request),
+    pauseComputerItem: (request) => invoke("computer:pause", request),
+    reportComputerFocus: (request) => invoke("computer:focus", request),
+    restartComputerItem: (request) => invoke("computer:restart", request),
+    checkComputerDisk: (options) => invoke("computer:disk:check", options),
+    cleanComputerDisk: (request) => invoke("computer:disk:clean", request),
+    undoComputerDisk: (request) => invoke("computer:disk:undo", request),
+    revealComputerDisk: (request) => invoke("computer:disk:reveal", request),
+    onComputerNotice: (callback) => listen("computer:notice", callback),
+    onComputerProgress: (callback) => listen("computer:progress", callback),
+    readComputerSettings: () => invoke("computer:settings:read"),
+    saveComputerSettings: (patch) => invoke("computer:settings:save", patch),
+    onComputerSettings: (callback) => listen("computer:settings", callback),
+  };
+}
+
+/**
+ * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
+ * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
  * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "readBabysitSettings" | "saveBabysitSettings" | "onBabysitSettings" | "readDoneSettings" | "saveDoneSettings" | "onDoneSettings" | "readOrchestrator" | "readOrchestratorProjects" | "readOrchestratorComputers" | "saveOrchestratorSettings" | "sendToOrchestrator" | "voiceStatus" | "prepareVoice" | "speakLine" | "cancelSpeech" | "warmOrchestratorCall" | "openOrchestratorAssistant" | "pickOrchestratorProject" | "showOrchestratorTaskInSidebar" | "undoOrchestratorTask" | "moveOrchestratorTask" | "deleteOrchestratorTask" | "rerouteOrchestratorTask" | "dismissOrchestratorTask" | "answerOrchestratorTask" | "startOrchestratorTask" | "cancelOrchestratorTask" | "messageOrchestratorTask" | "readOrchestratorMessageImages" | "importOrchestratorMemory" | "saveOrchestratorMemory" | "forgetOrchestratorMemory" | "onOrchestrator">}
  */
 function hostSettingsBridge(invoke, listen) {
@@ -464,7 +488,6 @@ function makeBridge(invoke, listen, send) {
     readHostUpdate: () => invoke("app-update:state"),
     checkHostUpdate: () => invoke("app-update:check"),
     installHostUpdate: () => invoke("app-update:install"),
-    readComputerResources: (options) => invoke("computer:resources:read", options),
     readIdleWorktrees: () => invoke("storage:worktrees"),
     removeIdleWorktree: (request) => invoke("storage:remove-worktree", request),
     scanImports: () => invoke("import:scan"),
@@ -479,6 +502,7 @@ function makeBridge(invoke, listen, send) {
     saveContextSettings: (patch) => invoke("context:settings:save", patch),
     onContextSettings: (callback) => listen("context:settings", callback),
     ...hostSettingsBridge(invoke, listen),
+    ...computersBridge(invoke, listen),
     readRoutinesEnabled: () => invoke("routines:enabled:read"),
     listRoutines: () => invoke("routines:list"),
     updateRoutine: (id, patch) => invoke("routines:update", id, patch),

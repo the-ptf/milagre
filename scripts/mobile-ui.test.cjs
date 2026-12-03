@@ -721,6 +721,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "runs-reply" && !(id in modules)) return load("runs-reply.ts", modules, "", cache);
       // A streaming turn's shape (run-shape.ts) is plain logic over the turn.
       if (base === "run-shape" && !(id in modules)) return require("../apps/mobile/src/run-shape.ts");
+      // Telling the computer which Chat is on screen is a network heartbeat; UI tests send none.
+      if (base === "report-chat-in-view" && !(id in modules)) return { useChatInView() {} };
       if (base === "visible-run-chats" && !(id in modules))
         return {
           useVisibleRunChatKeys() {},
@@ -765,6 +767,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/provider-capabilities" && !(id in modules)) return require("@milagre/shared/provider-capabilities");
       if (id === "@milagre/shared/providers" && !(id in modules)) return require("@milagre/shared/providers");
       if (id === "@milagre/shared/secrets" && !(id in modules)) return require("@milagre/shared/secrets");
+      if (id === "@milagre/shared/approval-copy" && !(id in modules)) return require("@milagre/shared/approval-copy");
       // Message search across a computer's Projects: one host request per computer while the sidebar search has text.
       if (base === "host-search" && !(id in modules)) return load("host-search.ts", modules, "", cache);
       // Message search's copy and row details are plain logic shared with the desktop.

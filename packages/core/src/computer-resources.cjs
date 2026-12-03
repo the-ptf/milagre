@@ -63,7 +63,7 @@ function kindOf(args) {
   return SHELL.test(path.basename(args.split(/\s/, 1)[0] ?? "")) ? "terminals" : null;
 }
 
-function treeMemory(processes, { pid, execPath }) {
+function milagreRoots(processes, { pid, execPath }) {
   const byPid = new Map(processes.map((entry) => [entry.pid, entry]));
   const ppid = byPid.get(pid)?.ppid ?? 0;
   const parent = byPid.get(ppid);
@@ -72,6 +72,12 @@ function treeMemory(processes, { pid, execPath }) {
   const bundle = /^(.*?\.app)\//.exec(execPath)?.[1];
   if (bundle)
     for (const entry of processes) if (entry.args.startsWith(`${bundle}/`) && !byPid.get(entry.ppid)?.args.startsWith(`${bundle}/`)) roots.push(entry.pid);
+  return roots;
+}
+
+function treeMemory(processes, self) {
+  const byPid = new Map(processes.map((entry) => [entry.pid, entry]));
+  const roots = milagreRoots(processes, self);
   const children = new Map();
   for (const entry of processes) {
     const list = children.get(entry.ppid) ?? [];
@@ -187,6 +193,7 @@ function createComputerResources({
   platform = process.platform,
   now = Date.now,
   totalMemory = os.totalmem,
+  cpus = os.cpus,
   self = { pid: process.pid, execPath: process.execPath },
 } = {}) {
   let disk = { bytes: null, parts: null, sizes: {}, measuredAt: null, failedAt: null };
@@ -196,6 +203,19 @@ function createComputerResources({
   let sampling = null;
   let closed = false;
   const stop = new AbortController();
+  const ticks = () => cpus().reduce((sum, cpu) => [sum[0] + cpu.times.idle, sum[1] + Object.values(cpu.times).reduce((a, b) => a + b, 0)], [0, 0]);
+  const cpuMeter = () => {
+    let last = ticks();
+    let value = null;
+    return () => {
+      const next = ticks();
+      const total = next[1] - last[1];
+      if (total > 0) value = Math.min(1, Math.max(0, 1 - (next[0] - last[0]) / total));
+      last = next;
+      return value;
+    };
+  };
+  const cpu = cpuMeter();
 
   const exists = (folder) =>
     access(folder).then(
@@ -284,9 +304,11 @@ function createComputerResources({
       return {
         platform: process.platform,
         memory: memoryNow,
+        cpu: cpu(),
         disk: spaceNow && { ...spaceNow, milagre: disk.bytes, parts: disk.parts, measuredAt: disk.measuredAt, measuring: measuring !== null },
       };
     },
+    cpuMeter,
     measureDisk,
     remeasure,
     worktreeBytes: (folder) => disk.sizes[path.resolve(folder)] ?? null,
@@ -298,4 +320,16 @@ function createComputerResources({
   };
 }
 
-module.exports = { DATA_KINDS, createComputerResources, availableMemory, parseProcesses, treeMemory, milagreFolders, parseDu, run, DISK_TTL, DISK_RETRY };
+module.exports = {
+  DATA_KINDS,
+  createComputerResources,
+  availableMemory,
+  parseProcesses,
+  treeMemory,
+  milagreRoots,
+  milagreFolders,
+  parseDu,
+  run,
+  DISK_TTL,
+  DISK_RETRY,
+};

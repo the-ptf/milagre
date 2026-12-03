@@ -40,6 +40,7 @@ export const SECTION_TITLES: Record<Exclude<SettingsSection, "project" | "comput
   browser: "Browser",
   worktrees: "Worktrees",
   devices: "Phone & sharing",
+  computers: "All computers",
   "this-mac": `This ${computerNoun}`,
   experimental: "Church",
   about: "About",

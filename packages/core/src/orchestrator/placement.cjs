@@ -23,6 +23,8 @@ function createPlacement({ store, ports, settings, projectList, addTask, imagesO
     const missed = (why) => (wanted ? stayHere(taskId, `${wanted} couldn't take it (${why}), so it runs here`) : null);
     if (!remote?.enabled?.()) return missed("Delegating to another computer is off");
     if (!wanted && !config.useOtherComputers) return null;
+    const room = wanted ? null : await ports.roomPolicy?.().catch(() => null);
+    if (room?.on && !room.crowded) return null;
     const origin = await ports.originOf(route.projectPath).catch(() => null);
     if (!origin) return missed("this Project has no Git remote");
     const capacityHere = await ports.capacity();

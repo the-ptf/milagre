@@ -8,10 +8,13 @@ import { updateSettings, useSettings } from "../../lib/settings";
 import { Group, Row } from "./SettingsGroup";
 import { WORKSPACE_TABS_DESCRIPTION, WORKSPACE_TABS_LABEL } from "@milagre/shared/workspace-tabs";
 import { CANVAS_CHATS_HINT, CANVAS_CHATS_LABEL } from "@milagre/shared/canvas";
+import { COMPUTERS_BETA_DESCRIPTION, COMPUTERS_BETA_LABEL } from "@milagre/shared/computer-settings";
+import { useComputerSettings } from "../../lib/use-computer";
 
 export function ExperimentalSettings({ title, models, onOpenKeybindings }: { title?: string; models: ModelOption[]; onOpenKeybindings?: () => void }) {
   const settings = useSettings();
   const reviewAgent = useReviewAgent();
+  const computers = useComputerSettings(window.milagre);
   const [page, setPage] = useState<"church" | "orchestrator">("church");
   if (page === "orchestrator") return <OrchestratorSettingsPage models={models} onBack={() => setPage("church")} onOpenKeybindings={onOpenKeybindings} />;
   return (
@@ -46,6 +49,11 @@ export function ExperimentalSettings({ title, models, onOpenKeybindings }: { tit
         <Row label={CANVAS_CHATS_LABEL} description={CANVAS_CHATS_HINT}>
           <SettingCheckbox label={CANVAS_CHATS_LABEL} checked={settings.canvasChats} onChange={(canvasChats) => updateSettings({ canvasChats })} />
         </Row>
+        {computers.ready && (
+          <Row label={COMPUTERS_BETA_LABEL} description={COMPUTERS_BETA_DESCRIPTION}>
+            <SettingCheckbox label={COMPUTERS_BETA_LABEL} checked={computers.settings.enabled} onChange={(enabled) => void computers.save({ enabled })} />
+          </Row>
+        )}
         <Row label="Review agent" description={REVIEW_AGENT_DESCRIPTION}>
           <SettingCheckbox label="Review agent" checked={reviewAgent.enabled} disabled={!reviewAgent.ready || reviewAgent.saving} onChange={reviewAgent.save} />
         </Row>

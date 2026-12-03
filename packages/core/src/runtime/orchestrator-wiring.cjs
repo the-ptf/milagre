@@ -13,6 +13,7 @@ const { createTaskImages } = require("../orchestrator/images.cjs");
 const { createTaskSweep } = require("../orchestrator/task-sweep.cjs");
 const { createTaskTools } = require("../orchestrator/task-tools.cjs");
 const { chatStatus } = require("../orchestrator/task-status.cjs");
+const { memoryPercent } = require("@milagre/shared/computer-settings");
 const { replyAfter } = require("../linked-tools.cjs");
 const { SWEEP_MS } = require("../done-sweep.cjs");
 const { ROUTE_SCHEMA } = require("../orchestrator/router.cjs");
@@ -203,6 +204,12 @@ function registerOrchestrator(
       learnCall: (router) => routerCall(router, LEARN_SCHEMA),
       remote,
       originOf: async (projectPath) => (await git.text(projectPath, ["remote", "get-url", "origin"])).trim().replace(/\.git$/, "") || null,
+      roomPolicy: async () => {
+        const settings = await commands.get("computer:settings:read")({});
+        const on = settings.enabled && settings.startWhereRoom;
+        const read = on ? await commands.get("computer:resources:read")({}, {}) : null;
+        return { on, crowded: read ? memoryPercent(read.memory) >= settings.warn : false };
+      },
       capacity: async () => {
         const load = os.loadavg()[0] / Math.max(1, os.cpus().length);
         const memory = (

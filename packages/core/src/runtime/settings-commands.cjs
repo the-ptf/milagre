@@ -1,21 +1,15 @@
 const path = require("node:path");
 const { createAutoUpdate, hostActivity } = require("../app-auto-update.cjs");
-const { createComputerResources } = require("../computer-resources.cjs");
+const { registerComputerCommands } = require("./computer-commands.cjs");
 const { createKeybindings } = require("../keybindings.cjs");
 const { createBabysitSettings } = require("../babysit-settings.cjs");
 const { createDoneSettings } = require("../done-settings.cjs");
 
-function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chatsHome, projectRegistry, chats, scopeStates, heldState, routines }) {
+function registerSettingsCommands({ commands, dataDir, emit, worktreeRoot, chatsHome, projectRegistry, chats, scopeStates, heldState, routines, host }) {
   const autoUpdate = createAutoUpdate({ file: path.join(dataDir, "app-update.json"), emit });
   commands.handle("app-update:auto:read", () => autoUpdate.read());
   commands.handle("app-update:auto:save", (_event, value) => autoUpdate.save(value === true));
-  const computerResources = createComputerResources({
-    dataDir,
-    worktreeRoot: worktreeRoot(),
-    chatsHome: chatsHome.path,
-    chatFolders: async () => (await projectRegistry().list()).map((project) => path.join(project.path, ".milagre")),
-  });
-  commands.handle("computer:resources:read", (_event, options) => computerResources.read(options));
+  const { computerResources } = registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chatsHome, projectRegistry, chats, host });
   const keybindings = createKeybindings({ file: path.join(dataDir, "keybindings.json"), emit });
   commands.handle("keybindings:read", () => keybindings.read());
   commands.handle("keybindings:set-command", (_event, command, rules) => keybindings.setCommand(command, rules));

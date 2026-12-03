@@ -228,7 +228,7 @@ function createTerminals(options = {}) {
   }
   function append(terminal, text) {
     if (!text) return;
-    onOutput();
+    onOutput(terminal.chatId);
     terminal.chunks.push({ start: terminal.end, text, lines: lineCount(text) });
     terminal.end += text.length;
     terminal.chars += text.length;

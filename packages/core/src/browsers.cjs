@@ -331,10 +331,10 @@ function createBrowsers(options = {}) {
   }
   const lineageTimer = setInterval(() => {
     if (!closed && supported && needsLineagePoll()) void snapshot().catch(() => {});
-  }, options.lineagePollMs ?? 5000);
-  lineageTimer.unref();
+  }, options.lineagePollMs ?? 5000).unref();
 
   return {
+    owned: async () => (supported ? (await snapshot().catch(() => null), [...lineage.values()]) : []),
     async list(request) {
       if (closed) throw new Error("Browser service is closed.");
       const chatId = requireChat(request);

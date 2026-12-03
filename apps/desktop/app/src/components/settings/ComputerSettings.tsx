@@ -10,6 +10,7 @@ import { RemoteConnectors } from "./ConnectorsSettings";
 import { setComputerHidden } from "../../lib/hidden-projects";
 import { Group, Row } from "./SettingsGroup";
 import { ComputerResourceList } from "./ComputerResources";
+import { ComputerPage } from "../computers/ComputerPage";
 import { HostUpdateRow } from "./HostUpdateRow";
 import { thisComputer } from "../../lib/shortcut-hints";
 import { SECONDARY_BUTTON, DANGER_BUTTON } from "./settings-parts";
@@ -119,6 +120,7 @@ export function ComputerSettings({ id, onRemoved }: { id: string; onRemoved: () 
       <p data-computer-status className="mt-1 text-13 text-ink-3">
         {status}
       </p>
+      <ComputerPage key={id} bridge={bridgeFor(id)} computerId={id} name={computer.name} online={computer.state === "online"} />
       <Group title="General">
         <Row label="Name" description={`Shown on its chats in the sidebar. Only on ${thisComputer}.`}>
           <input
