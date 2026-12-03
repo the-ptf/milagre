@@ -39,6 +39,9 @@ pub struct State {
     pub source: Arc<dyn DataSource>,
     /// Whether the last frame drew dark, for handlers, which don't see the system's scheme.
     pub drawn_dark: Cell<bool>,
+    /// The connection to Milagre's daemon, when the window reads it.
+    #[cfg(feature = "live")]
+    pub live: Option<crate::live::shell::LiveShell>,
 }
 
 impl State {
@@ -57,7 +60,19 @@ impl State {
             model: Rc::new(model),
             source,
             drawn_dark: Cell::new(true),
+            #[cfg(feature = "live")]
+            live: None,
         }
+    }
+
+    /// The window's first state: the fixture, or Milagre's daemon when the `live` feature is on and
+    /// `MILAGRE_RUNE_SOURCE` is not `fixture`.
+    pub fn start() -> State {
+        #[cfg(feature = "live")]
+        if let crate::live::Choice::Daemon(profile) = crate::live::Choice::from_env() {
+            return State::live(profile);
+        }
+        State::fixture()
     }
 
     /// What this frame draws with; remembers the scheme for [`State::toggle_theme`].
@@ -112,7 +127,11 @@ pub fn spec() -> AppSpec<State> {
         scenes: crate::snapshot::SCENES,
         families: (SYSTEM_UI, SYSTEM_MONO),
         on_key: Some(on_key),
-        ..AppSpec::new("Milagre", WINDOW_SIZE, State::fixture, view)
+        #[cfg(feature = "live")]
+        setup: Some(crate::live::shell::setup),
+        #[cfg(feature = "live")]
+        poll: Some(crate::live::shell::poll),
+        ..AppSpec::new("Milagre", WINDOW_SIZE, State::start, view)
     }
 }
 
