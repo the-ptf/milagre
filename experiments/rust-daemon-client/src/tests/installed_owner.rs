@@ -9,7 +9,7 @@ fn installed_status() -> Value {
     json!({"pid":PID,"protocolVersion":1,"closing":false,"capabilities":["desktop-v1","desktop-commands-v1","snapshot-pages-v1","result-pages-v1"],"methods":METHODS.iter().filter(|m| !m.starts_with("daemon:")).chain(ACTIONS.iter()).collect::<Vec<_>>()})
 }
 /// The Node daemon's two-step handshake: plain status, then `{commands:true}` listing the desktop's own commands.
-fn installed_handshake(peer: &mut Peer, extra: &[&str]) {
+pub(super) fn installed_handshake(peer: &mut Peer, extra: &[&str]) {
     let request = peer.request("daemon:status");
     assert_eq!(request["args"], json!([]));
     peer.reply(&request, installed_status());
@@ -34,7 +34,7 @@ fn installed_handshake(peer: &mut Peer, extra: &[&str]) {
     peer.reply(&request, full);
 }
 
-fn installed_pair() -> (crate::InstalledProject, Peer) {
+pub(super) fn installed_pair() -> (crate::InstalledProject, Peer) {
     let (client, server) = UnixStream::pair().unwrap();
     let connection = Mutex::new(Some(client));
     let project = crate::installed_owner::InstalledProject::for_test(Arc::new(Authority {
@@ -73,6 +73,9 @@ fn installed_actions_send_the_chosen_provider_and_model() {
         project.chat_actions(&client, "codex", ""),
         Err(Error::InvalidInput { field: "model", .. })
     ));
+    for provider in ["grok", "opencode", "pi"] {
+        assert!(project.chat_actions(&client, provider, "m").is_ok());
+    }
     let actions = project.chat_actions(&client, "codex", "gpt-5.5").unwrap();
     block_on(client.open_view(PROJECT)).unwrap();
     block_on(actions.send(SendTarget::Existing(7), "hi", "c-1", SendOptions::default())).unwrap();

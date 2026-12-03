@@ -22,6 +22,10 @@ called by the GPUI checkout at `chat-tie0/experiments/rust-gpui` (27%). Measured
 --served` using the exact `daemon:status` method list asserted by the profile-owner differential. This is
 command coverage, not full behavior parity: the local-only `project:image` limit is explicit below.
 
+**After main's December drift** (`experiments/rust-daemon-client/MAIN-DRIFT-2026-12.md`): this branch's GPUI
+Preview calls 138 commands, none removed on main. The dedicated runtime serves 40 (29%); the profile owner's 43
+methods serve 34 (25%). Main's settings and preload changes are followed by the client and profile owner.
+
 Priority order, each a reviewed checkpoint (tests, strict Clippy/fmt, independent review, evidence here):
 
 1. **Profile owner (switch point, data adoption foundation).** Rust owner on a throwaway Node-format data

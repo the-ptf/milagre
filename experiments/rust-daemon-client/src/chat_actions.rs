@@ -109,10 +109,13 @@ impl Client {
             "codex" => "codex",
             "antigravity" => "antigravity",
             "kiro" => "kiro",
+            "grok" => "grok",
+            "opencode" => "opencode",
+            "pi" => "pi",
             _ => {
                 return Err(input(
                     "provider",
-                    "Expected claude, codex, antigravity or kiro",
+                    "Expected claude, codex, antigravity, kiro, grok, opencode or pi",
                 ))
             }
         };

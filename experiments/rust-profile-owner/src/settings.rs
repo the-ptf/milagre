@@ -159,6 +159,21 @@ impl Files {
         }
         Ok(bytes)
     }
+    pub fn missing(&self, name: &str) -> bool {
+        let Ok((dir, leaf)) = self.parent(name, false) else {
+            return false;
+        };
+        let mut st = std::mem::MaybeUninit::<libc::stat>::uninit();
+        let rc = unsafe {
+            libc::fstatat(
+                dir.as_raw_fd(),
+                c(&leaf).as_ptr(),
+                st.as_mut_ptr(),
+                libc::AT_SYMLINK_NOFOLLOW,
+            )
+        };
+        rc < 0 && std::io::Error::last_os_error().kind() == std::io::ErrorKind::NotFound
+    }
     pub fn value(&self, name: &str) -> Value {
         self.read(name)
             .ok()
@@ -311,7 +326,11 @@ fn normalized(kind: &str, raw: &Value) -> Value {
             .clamp(min, max)
     };
     let button = percent("buttonThreshold", 70., 5., 90.);
-    json!({"buttonThreshold":button,"autoThreshold":percent("autoThreshold",85.,button+5.,95.),"autoCompact":raw["autoCompact"]==true,"followUps":if raw["followUps"]=="queue" {"queue"} else {"now"}})
+    let compact_window = raw["compactWindow"]
+        .as_f64()
+        .filter(|v| v.is_finite())
+        .map(|v| ((v / 1000. + 0.5).floor() * 1000.).clamp(100_000., 1_000_000.));
+    json!({"buttonThreshold":button,"autoThreshold":percent("autoThreshold",85.,button+5.,95.),"autoCompact":raw["autoCompact"]==true,"followUps":if raw["followUps"]=="queue" {"queue"} else {"now"},"compactWindow":compact_window})
 }
 pub struct Settings {
     pub files: Files,
@@ -321,7 +340,8 @@ pub struct Settings {
 impl Settings {
     pub fn new(path: &Path) -> Result<Self, String> {
         let files = Files::new(path)?;
-        let device = files.value("device-notes.json")["enabled"] == true;
+        let device = files.missing("device-notes.json")
+            || files.value("device-notes.json")["enabled"] == true;
         let remote = files.value("remote-delegation.json")["enabled"] == true;
         Ok(Self {
             files,
@@ -517,6 +537,21 @@ mod tests {
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
     }
     #[test]
+    fn device_notes_are_on_without_a_file_and_off_when_it_is_unreadable() {
+        let root = tempfile::tempdir().unwrap();
+        let mut settings = Settings::new(root.path()).unwrap();
+        assert_eq!(
+            settings.call("device-notes:read", &[]).unwrap().0,
+            json!({"enabled":true})
+        );
+        std::fs::write(root.path().join("device-notes.json"), b"not json").unwrap();
+        let mut settings = Settings::new(root.path()).unwrap();
+        assert_eq!(
+            settings.call("device-notes:read", &[]).unwrap().0,
+            json!({"enabled":false})
+        );
+    }
+    #[test]
     fn failed_cached_switch_save_does_not_change_memory_or_follow_symlink() {
         let root = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
@@ -524,10 +559,10 @@ mod tests {
         let target = outside.path().join("device.json");
         std::fs::write(&target, b"unchanged").unwrap();
         std::os::unix::fs::symlink(&target, root.path().join("device-notes.json")).unwrap();
-        assert!(settings.call("device-notes:save", &[json!(true)]).is_err());
+        assert!(settings.call("device-notes:save", &[json!(false)]).is_err());
         assert_eq!(
             settings.call("device-notes:read", &[]).unwrap().0,
-            json!({"enabled":false})
+            json!({"enabled":true})
         );
         assert_eq!(std::fs::read(&target).unwrap(), b"unchanged");
         assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);

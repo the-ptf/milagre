@@ -191,7 +191,7 @@ impl InstalledProject {
     pub fn git_reads(&self, client: &Client) -> Result<crate::GitReads> {
         client.owned_git_for(&self.authority)
     }
-    /// The daemon's model catalog for this Project's accounts: `{claude|codex|antigravity|kiro: [{id, name,
+    /// The daemon's model catalog for this Project's accounts: `{claude|codex|antigravity|kiro|grok|opencode|pi: [{id, name,
     /// recommended, efforts, defaultEffort?, ...}] | null}`. Use the first `recommended` model of a Chat's provider
     /// when the Chat has no recorded model.
     pub async fn models(&self, client: &Client) -> Result<Value> {

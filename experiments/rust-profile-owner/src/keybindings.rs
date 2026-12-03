@@ -16,14 +16,17 @@ const SEEN: &str = "keybindings.seen.json";
 const CHANGED: &str = "keybindings:changed";
 const COMMANDS: &[(&str, &str)] = &[
     ("commandPalette.toggle", "mod+k"),
+    ("messages.search", "mod+shift+k"),
     ("chat.new", "mod+n"),
+    ("worktree.new", "mod+shift+n"),
     ("project.add", "mod+o"),
     ("settings.open", "mod+,"),
-    ("theme.toggle", "mod+shift+t"),
+    ("theme.toggle", "mod+shift+m"),
     ("sidebar.toggle", "mod+b"),
     ("canvas.open", "mod+shift+l"),
     ("usage.open", "mod+shift+u"),
-    ("grid.toggle", "mod+shift+m"),
+    ("orchestrator.open", "mod+shift+space"),
+    ("pull-requests.open", "mod+shift+p"),
     ("grid.focusPrevious", "mod+alt+arrowleft"),
     ("grid.focusNext", "mod+alt+arrowright"),
     ("chat.parent", "mod+["),
@@ -37,16 +40,25 @@ const COMMANDS: &[(&str, &str)] = &[
     ("chat.jump.8", "mod+8"),
     ("chat.jump.9", "mod+9"),
     ("chat.find", "mod+f"),
+    ("chat.sendStay", "mod+enter"),
     ("chat.quote", "mod+shift+'"),
     ("dictation.toggle", "alt+space"),
     ("changes.toggle", "mod+shift+d"),
     ("terminal.toggle", "mod+j"),
     ("terminal.new", "mod+t"),
     ("artifacts.toggle", "mod+shift+a"),
-    ("designs.toggle", "mod+shift+e"),
     ("browser.toggle", "mod+shift+b"),
+    ("browser.reopenTab", "mod+shift+t"),
     ("simulator.toggle", "mod+shift+s"),
+    ("simulator.focus", "mod+shift+f"),
 ];
+const RETIRED_COMMANDS: &[&str] = &["designs.toggle"];
+const MOVED_DEFAULTS: &[(&str, &str, &str, &str)] = &[(
+    "browser.reopenTab",
+    "theme.toggle",
+    "mod+shift+t",
+    "mod+shift+m",
+)];
 fn defaults() -> Vec<Value> {
     COMMANDS
         .iter()
@@ -138,6 +150,9 @@ fn valid_key(value: &Value) -> bool {
                 | "end"
                 | "pageup"
                 | "pagedown"
+                | "fn"
+                | "globe"
+                | "function"
                 | "left"
                 | "right"
                 | "up"
@@ -443,6 +458,13 @@ impl Keybindings {
                 issues.push("Only the first 256 rules are read.".into());
                 break;
             }
+            if entry
+                .get("command")
+                .and_then(Value::as_str)
+                .is_some_and(|command| RETIRED_COMMANDS.contains(&command))
+            {
+                continue;
+            }
             match read_rule(entry) {
                 Ok(rule) => rules.push(rule),
                 Err(error) => issues.push(format!("Rule {} {error}.", index + 1)),
@@ -459,7 +481,7 @@ impl Keybindings {
                 next.push(value.clone());
             }
         }
-        let mut added = false;
+        let mut new_rules = Vec::new();
         for (command, key) in COMMANDS {
             let value = json!(command);
             if next.contains(&value) {
@@ -469,9 +491,20 @@ impl Keybindings {
             if rules.iter().any(|rule| rule["command"] == *command) {
                 continue;
             }
-            rules.push(json!({"key":key,"command":command}));
-            added = true;
+            new_rules.push(json!({"key":key,"command":command}));
+            for (_, moved, from, to) in MOVED_DEFAULTS.iter().filter(|(id, ..)| id == command) {
+                for rule in &mut rules {
+                    if rule["command"] == *moved
+                        && rule["key"] == *from
+                        && rule.get("when").is_none()
+                    {
+                        rule["key"] = json!(to);
+                    }
+                }
+            }
         }
+        let added = !new_rules.is_empty();
+        rules.extend(new_rules);
         if issues.is_empty() {
             if added {
                 files.write(FILE, format_rules(&rules).as_bytes(), false)?;

@@ -337,6 +337,10 @@ impl Client {
         Weak::ptr_eq(&self.handle.authority, &Arc::downgrade(authority))
     }
     #[cfg(feature = "installed-owner")]
+    pub(crate) fn view_opened(&self) -> bool {
+        self.handle.opened_view.load(Ordering::Acquire)
+    }
+    #[cfg(feature = "installed-owner")]
     pub(crate) fn mark_view_opened(&self) {
         self.handle.opened_view.store(true, Ordering::Release);
     }

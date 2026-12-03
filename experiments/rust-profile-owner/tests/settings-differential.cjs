@@ -171,6 +171,12 @@ function cases() {
       autoCompact: "true",
       followUps: "other",
     },
+    { compactWindow: 400_499 },
+    { compactWindow: 250_500 },
+    { compactWindow: 5 },
+    { compactWindow: 9_000_000 },
+    { compactWindow: "400000" },
+    { compactWindow: null },
     {},
     null,
     [],
@@ -285,7 +291,7 @@ async function main() {
   });
   write("unrelated-sentinel.json", "do not rewrite\n");
   const initial = bytes();
-  for (const scenario of ["missing", "seeded", "malformed", "jsonc", "broken-keybindings"]) {
+  for (const scenario of ["missing", "seeded", "malformed", "jsonc", "broken-keybindings", "older-keybindings"]) {
     restore(initial);
     if (scenario === "seeded") {
       write("done.json", { retentionHours: 7, extra: 1 });
@@ -326,6 +332,16 @@ async function main() {
       write("keybindings.seen.json", ["chat.new", "chat.find", "obsolete.command", "chat.new"]);
     }
     if (scenario === "broken-keybindings") write("keybindings.json", "{broken");
+    if (scenario === "older-keybindings") {
+      write("keybindings.json", [
+        { key: "mod+shift+t", command: "theme.toggle" },
+        { key: "mod+shift+t", command: "theme.toggle", when: "chatView" },
+        { key: "mod+shift+e", command: "designs.toggle" },
+        { key: "globe", command: "dictation.toggle" },
+        { key: "mod+fn", command: "chat.find" },
+      ]);
+      write("keybindings.seen.json", ["theme.toggle", "designs.toggle", "dictation.toggle", "chat.find"]);
+    }
     const seed = bytes();
     const node = await start("node");
     const baseline = await record(node, cases());
