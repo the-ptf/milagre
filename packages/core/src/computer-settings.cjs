@@ -24,7 +24,7 @@ function createComputerSettings({ file, emit = () => {} }) {
     emit("computer:settings", value);
     return value;
   }
-  return { read: () => read(file), save, saved: () => fs.existsSync(file) };
+  return { read: () => read(file), save };
 }
 
 module.exports = { createComputerSettings };

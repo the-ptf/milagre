@@ -2,9 +2,9 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { createComputerPauser } = require("./computer-pauser.cjs");
 
-const item = (over) => ({ id: "terminal:a", kind: "terminal", chatId: "p#1", cpu: 70, paused: false, running: false, ...over });
+const item = (over) => ({ id: "terminal:a", kind: "terminal", chatId: "p#1", cpu: 70, pids: [10], paused: false, running: false, ...over });
 
-function setup(over = {}) {
+function setup({ remember, ...over } = {}) {
   let clock = 0;
   let load = 50;
   let list = [item({}), item({ id: "server:3000", kind: "server", cpu: 90, chatId: "p#2" })];
@@ -24,6 +24,7 @@ function setup(over = {}) {
     ),
     stop: async (request) => (stops.push(request), { results: request.ids.map((id) => ({ id, state: stopState })) }),
     focused: () => view,
+    remember,
     now: () => clock,
   });
   const run = async (from, to, value, step = 5000) => {
@@ -111,13 +112,16 @@ test("turning it off, or the Chat coming into view, resumes what it paused", asy
   assert.deepEqual(second.calls.at(-1), { id: "server:3000", paused: false });
 });
 
-test("what it paused before a host restart is handed back with adopt and resumes when its Chat comes into view", async () => {
-  const { pauser, setList, look, calls } = setup({ autoPause: true });
-  setList([item({ id: "server:3000", kind: "server", chatId: "p#2", paused: true })]);
-  pauser.adopt(["server:3000"]);
-  look(["p#2"]);
-  assert.deepEqual(await pauser.tick(), { resumed: ["server:3000"] });
-  assert.deepEqual(calls, [{ id: "server:3000", paused: false }]);
+test("it remembers only what it paused, and what it hands back after a restart resumes when off; a hand pause is never handed back", async () => {
+  const saved = [];
+  const first = setup({ remember: (entries) => saved.push(entries) });
+  await first.run(0, 35_000, 95);
+  assert.deepEqual(saved.at(-1), [{ id: "server:3000", pids: [10] }]);
+  const second = setup({ autoPause: false });
+  second.setList([item({ id: "server:3000", kind: "server", chatId: "p#2", paused: true }), item({ id: "terminal:hand", paused: true })]);
+  second.pauser.adopt(saved.at(-1));
+  assert.deepEqual(await second.pauser.tick(), { resumed: ["server:3000"] });
+  assert.deepEqual(second.calls, [{ id: "server:3000", paused: false }], "the Terminal paused by hand stays paused");
 });
 
 test("a process the person paused by hand is never resumed by it", async () => {

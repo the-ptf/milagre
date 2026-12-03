@@ -1,3 +1,4 @@
+const fs = require("node:fs");
 const path = require("node:path");
 const { createComputerResources, run } = require("../computer-resources.cjs");
 const { createComputerManager } = require("../computer-manager.cjs");
@@ -108,6 +109,7 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     focused: () => manager.focused(),
   });
   const loopCpu = computerResources.cpuMeter();
+  const pausedFile = path.join(dataDir, "computer-paused.json");
   const pauser = createComputerPauser({
     settings: live,
     cpu: async () => {
@@ -116,9 +118,29 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     },
     items: () => manager.items(),
     pause: (request) => actions.pause(request),
+    remember: (entries) => {
+      try {
+        const temp = `${pausedFile}.${process.pid}.tmp`;
+        fs.writeFileSync(temp, JSON.stringify(entries));
+        fs.renameSync(temp, pausedFile);
+      } catch {}
+    },
     stop: (request) => actions.free({ ...request, eligible: (item) => !manager.focused().includes(item.chatId) && !chats.busyChats().has(item.chatId) }),
     focused: () => manager.focused(),
   });
+  async function adoptPaused() {
+    let saved;
+    try {
+      saved = JSON.parse(fs.readFileSync(pausedFile, "utf8"));
+    } catch {
+      return;
+    }
+    if (!Array.isArray(saved) || !saved.length) return;
+    const list = await manager.items().catch(() => []);
+    if (!list.length) return;
+    const same = (pids, saved) => Array.isArray(saved) && pids.length === saved.length && pids.every((pid) => saved.includes(pid));
+    pauser.adopt(saved.filter((entry) => list.some((item) => item.id === entry?.id && item.paused && same(item.pids, entry.pids))));
+  }
   const announce = (result) => {
     for (const action of ["paused", "stopped"])
       for (const id of result?.[action] ?? []) {
@@ -133,21 +155,11 @@ function registerComputerCommands({ commands, dataDir, emit, worktreeRoot, chats
     noticedAt = Date.now();
     emit("computer:notice", { kind: "disk", bytes: disk.canGo() });
   };
-  const pausedItems = async () => (await manager.items()).filter((item) => item.paused && (item.kind === "terminal" || item.kind === "server"));
-  const resumePaused = async () => {
-    for (const item of await pausedItems()) await actions.pause({ id: item.id, paused: false }).catch(() => {});
-  };
-  let wasEnabled = null;
-  const switched = () => {
-    const before = wasEnabled;
-    wasEnabled = current.enabled;
-    if (before === null && current.enabled) return pausedItems().then((list) => pauser.adopt(list.map((item) => item.id)));
-    if (current.enabled || before === false || (before === null && !settings.saved())) return null;
-    return resumePaused();
-  };
+  let adopting = null;
   const loop = setInterval(() => {
     current = settings.read();
-    void Promise.allSettled([switched(), policy.tick(), priority.apply(), pauser.tick().then(announce), diskInBackground()]);
+    adopting ??= adoptPaused().catch(() => {});
+    void adopting.then(() => Promise.allSettled([policy.tick(), priority.apply(), pauser.tick().then(announce), diskInBackground()]));
   }, LOOP_MS);
   loop.unref();
   const stopResources = computerResources.close;
