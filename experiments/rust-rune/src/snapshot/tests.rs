@@ -1,0 +1,28 @@
+use rune::{Env, Runtime};
+
+use super::SCENES;
+use crate::app::{State, WINDOW_SIZE};
+use crate::workspace;
+
+#[test]
+fn every_scene_draws_the_shell() {
+    for (name, scene) in SCENES {
+        for dark in [false, true] {
+            let mut state = State::fixture();
+            scene(&mut state);
+            let mut rt = Runtime::new(state, workspace::view, WINDOW_SIZE, Env::new(dark, 2.0));
+            rt.frame(0.0);
+            for key in ["top-row", "card", "composer"] {
+                assert!(rt.presented(key).is_some(), "scene {name} (dark {dark}) draws no {key}");
+            }
+        }
+    }
+}
+
+#[test]
+fn scene_names_are_unique() {
+    let mut names: Vec<&str> = SCENES.iter().map(|(name, _)| *name).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), SCENES.len());
+}

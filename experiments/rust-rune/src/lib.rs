@@ -1,6 +1,16 @@
 //! Milagre's desktop UI in Rune. `logic` holds the rules ported from the TypeScript (lists, marks, PRs, usage,
 //! prompts, diffs, keybindings, designs) and `data` the domain types, the [`data::DataSource`] trait and its
 //! fixture. Neither depends on a UI framework.
+//!
+//! The UI: `app` (the window's state and spec), `theme` (DESIGN.md's tokens and the rune-kit bridge), `icons`
+//! (every SVG under `assets/`), `ui` (Milagre's primitives), `workspace` (the shell and its regions) and
+//! `snapshot` (the headless scenes). CONVENTIONS.md says where new code goes.
 
+pub mod app;
 pub mod data;
+pub mod icons;
 pub mod logic;
+pub mod snapshot;
+pub mod theme;
+pub mod ui;
+pub mod workspace;
