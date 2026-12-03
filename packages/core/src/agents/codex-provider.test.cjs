@@ -747,6 +747,23 @@ test("cancels a thread start that never answers", async (t) => {
   await pending;
 });
 
+test("shows a resume Codex is slow to answer, then gives up on it", async (t) => {
+  const { session, events } = codex(t, { scenario: "hang-thread", resumeId: "thread-9" });
+  session.startLimits = { slowMs: 20, limitMs: 200 };
+  await session.startTurn(TURN);
+  const waiting = events.find((event) => event.type === "step-started");
+  assert.equal(waiting.step.title, "Waiting for Codex to load this conversation");
+  const done = events.find((event) => event.type === "step-completed");
+  assert.deepEqual([done.id, done.status], [waiting.step.id, "failed"]);
+  assert.equal(events.at(-1).type, "turn-failed");
+  assert.match(events.at(-1).message, /^Codex didn't load this conversation within /);
+  assert.equal(
+    events.some((event) => event.type === "session-reset"),
+    false,
+  );
+  assert.equal(session.closed, true);
+});
+
 test("keeps the saved thread when resuming fails without an answer", async (t) => {
   const { session, events } = codex(t, { scenario: "resume-exit", resumeId: "thread-9" });
   await session.startTurn(TURN);

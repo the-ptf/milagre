@@ -12,6 +12,7 @@ const { leaseOpenCodeServer, locationQuery, realDirectory } = require("./opencod
 const { asClaudeTool, closeThinking, contextUsage, errorText, isLoginError, isUsageLimit, limitReset, mapOpenCodeEvent } = require("./opencode-events.cjs");
 const { capText } = require("./permissions.cjs");
 const { RESUME_FAILED_MESSAGE, crashMessage, failedWith, loginMessage, missingCliMessage, sessionInstructions, usageLimit } = require("./events.cjs");
+const { watchStart } = require("./start-watch.cjs");
 const {
   PendingPermissions,
   WorkspaceAccess,
@@ -224,7 +225,12 @@ class OpenCodeSession {
     Object.assign(this.state, { turnId, hasText: false, textBreak: false, lastTokens: null, cost: 0 });
     if (permissionMode) this.permissions.setMode(permissionMode);
     try {
-      this.starting ??= this.start(resolveOpenCodeModel(wanted), effort);
+      this.starting ??= watchStart(this.start(resolveOpenCodeModel(wanted), effort), {
+        emit: (event) => this.emit(event),
+        name: "OpenCode",
+        resuming: Boolean(this.state.sessionId),
+        ...this.startLimits,
+      });
       await this.starting;
       if (this.cancelRequested || this.closed) {
         await this.finishTurn([{ type: "turn-cancelled" }]);

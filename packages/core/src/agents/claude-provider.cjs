@@ -20,6 +20,7 @@ const {
   mapClaudeMessage,
   missingCliMessage,
 } = require("./events.cjs");
+const { watchStart } = require("./start-watch.cjs");
 const { claudeLoggedOut } = require("./status.cjs");
 const { claudeRewindPoint, REWIND_REJECTED } = require("./claude-rewind.cjs");
 const { PendingPermissions, WorkspaceAccess, claudeAccessRequest, claudeRequest, claudeResult, isUngatedMilagreTool } = require("./permissions.cjs");
@@ -247,8 +248,9 @@ class ClaudeSession {
     const turnId = randomUUID();
     Object.assign(this.state, { turnId, hasText: false, suggestionTurnId: null, localCommandError: null });
     this.permissions.setMode(permissionMode);
+    const fresh = !this.query;
     try {
-      if (!this.query) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind, compactWindow);
+      if (fresh) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind, compactWindow);
       if (!this.closed) {
         if (model !== this.model) {
           await this.query.setModel(model);
@@ -293,7 +295,21 @@ class ClaudeSession {
     const message = userMessage(prompt, images);
     this.inbox.push(message);
     this.emit({ type: "turn-started", turnId });
+    if (fresh) this.watchFirstMessage(turnId);
     return { turnId, steered: false, promptId: message.uuid };
+  }
+
+  // A new Claude Code process reads the prompt once it has started and loaded the conversation; its first message says so.
+  watchFirstMessage(turnId) {
+    const heard = Promise.withResolvers();
+    this.firstMessage = heard;
+    watchStart(heard.promise, { emit: (event) => this.emit(event), name: "Claude Code", resuming: Boolean(this.resumeId), ...this.startLimits }).catch(
+      (error) => {
+        if (!error.startTimedOut || !this.turnActive || this.state.turnId !== turnId) return;
+        this.finishTurn(failedWith(error.message));
+        void this.close();
+      },
+    );
   }
 
   // Claude Code's mode for Milagre's. A wake's turn runs in the strictest one that still reads: `permissions` keeps the
@@ -586,6 +602,8 @@ class ClaudeSession {
   async readMessages(query) {
     try {
       for await (const message of query) {
+        this.firstMessage?.resolve();
+        this.firstMessage = null;
         if (message.type === "prompt_suggestion") {
           if (this.promptSuggestions && !this.closed && !this.turnActive && !this.cancelRequested && !this.implicitTurn)
             for (const event of mapClaudeMessage(message, this.state)) this.emit(event);
@@ -659,6 +677,8 @@ class ClaudeSession {
 
   finishTurn(event) {
     if (!this.turnActive) return;
+    this.firstMessage?.reject(new Error("The turn ended."));
+    this.firstMessage = null;
     this.state.suggestionTurnId = event?.type === "turn-completed" && !this.steeredTurn ? this.state.turnId : null;
     this.turnActive = false;
     this.escalation = null;

@@ -366,6 +366,23 @@ test("turns on Claude Code's task tools, which headless runs hide", async (t) =>
   assert.equal(calls.options.env.PATH, process.env.PATH);
 });
 
+test("shows a Claude Code that is slow to load the conversation, then gives up on it", async (t) => {
+  const script = async function* ({ released }) {
+    await released;
+    yield init;
+  };
+  const { session, events } = claude(t, { script, resumeId: "session-1" });
+  session.startLimits = { slowMs: 20, limitMs: 200 };
+  await session.startTurn(TURN);
+  await ended(events);
+  const waiting = events.find((event) => event.type === "step-started");
+  assert.equal(waiting.step.title, "Waiting for Claude Code to load this conversation");
+  assert.equal(events.at(-1).type, "turn-failed");
+  assert.match(events.at(-1).message, /^Claude Code didn't load this conversation within /);
+  await waitUntil(() => events.some((event) => event.type === "step-completed" && event.id === waiting.step.id));
+  assert.equal(session.closed, true);
+});
+
 test("starts with Milagre's options and streams a reply", async (t) => {
   const { session, events, calls } = claude(t);
   await session.startTurn(TURN);

@@ -20,6 +20,7 @@ const {
   unreportedCompaction,
 } = require("./acp-events.cjs");
 const { sessionInstructions, RESUME_FAILED_MESSAGE, crashMessage, failedWith, loginMessage, missingCliMessage, usageLimit } = require("./events.cjs");
+const { watchStart } = require("./start-watch.cjs");
 const {
   PendingPermissions,
   WorkspaceAccess,
@@ -246,7 +247,12 @@ class AcpSession {
     });
     if (permissionMode) this.permissions.setMode(permissionMode);
     try {
-      this.starting ??= this.start();
+      this.starting ??= watchStart(this.start(), {
+        emit: (event) => this.emit(event),
+        name: this.config.name,
+        resuming: Boolean(this.state.sessionId),
+        ...this.startLimits,
+      });
       await this.starting;
       if (this.cancelRequested || this.closed) {
         await this.finishTurn([{ type: "turn-cancelled" }]);
@@ -313,6 +319,7 @@ class AcpSession {
   }
 
   failure(error) {
+    if (error.startTimedOut) return failedWith(error.message);
     if (this.config.isLoginError(error)) return failedWith(loginMessage(this.provider), { login: true });
     if (this.config.isSubscriptionError?.(error)) return failedWith(this.config.subscriptionMessage);
     if (this.config.isUsageLimit?.(error)) return failedWith(withoutRequestId(error.message), { limit: usageLimit(this.provider) });
