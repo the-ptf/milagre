@@ -183,3 +183,24 @@ test("addNewDefaults adds unseen commands once and keeps removed ones unbound", 
     [{ key: "mod+e", command: "browser.toggle" }],
   );
 });
+
+test("reopening a browser tab takes ⌘⇧T and moves a default theme shortcut off it", () => {
+  const seen = addNewDefaults([], []).seen.filter((id) => id !== "browser.reopenTab");
+  const old = [
+    ...defaultKeybindings().filter((rule) => rule.command !== "browser.reopenTab" && rule.command !== "theme.toggle"),
+    { key: "mod+shift+t", command: "theme.toggle" },
+  ];
+  const moved = addNewDefaults(old, seen);
+  assert.deepEqual(
+    moved.rules.filter((rule) => rule.command === "theme.toggle"),
+    [{ key: "mod+shift+m", command: "theme.toggle" }],
+  );
+  assert.equal(moved.rules.at(-1).command, "browser.reopenTab");
+  assert.equal(conflictsFor(moved.rules, { key: "mod+shift+t", command: "browser.reopenTab" }, true).length, 0);
+  const custom = addNewDefaults(withCommandRules(old, "theme.toggle", [{ key: "mod+shift+t", when: "chatView" }]), seen);
+  assert.deepEqual(
+    custom.rules.filter((rule) => rule.command === "theme.toggle"),
+    [{ key: "mod+shift+t", when: "chatView", command: "theme.toggle" }],
+    "a shortcut the user changed stays",
+  );
+});

@@ -22,6 +22,11 @@ export function matchingMentionChats(chats: readonly MentionChat[], query: strin
 export type MentionComputer = { id: string; name: string; online: boolean; self?: boolean };
 export function matchingMentionComputers(computers: readonly MentionComputer[], query: string): MentionComputer[];
 
+export type MentionProject = { path: string; name: string };
+export function matchingMentionProjects<T extends MentionProject>(projects: readonly T[], query: string): T[];
+export function projectsNamed<T extends MentionProject>(name: string, projects: readonly T[]): T[];
+export function mentionedProject<T extends MentionProject>(prompt: string | null | undefined, projects: readonly T[]): T | null;
+
 export type ShownSpan = { start: number; end: number; shownStart: number; shownEnd: number };
 export type ShownPrompt = { text: string; spans: ShownSpan[] };
 export function shownPrompt(parts: readonly import("./prompt-parts.d.mts").PromptPart[], title: (id: number) => string | undefined): ShownPrompt;

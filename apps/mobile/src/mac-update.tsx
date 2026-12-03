@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
 import {
-  installQuestion,
+  installNote,
   noDesktopUpdate,
   RESTART_GIVE_UP_MS,
   restartLost,
@@ -12,7 +12,6 @@ import {
   type HostUpdate,
 } from "@milagre/shared/app-update";
 import type { Client } from "./client";
-import { confirm } from "./confirm-store";
 import { radius } from "./design-tokens";
 import { Button, ErrorNotice, useStyles } from "./ui";
 import { useTheme } from "./theme";
@@ -70,8 +69,6 @@ export function useMacUpdate(client: Client | null) {
   };
   const install = async (macName: string) => {
     if (!client || !update) return;
-    const question = installQuestion(macName, update.version);
-    if (!(await confirm(question.title, question.message, question.action))) return;
     setError("");
     restartingOn.current = macName;
     setRestarting(true);
@@ -103,7 +100,10 @@ export function MacUpdateRows({ state, macName }: { state: ReturnType<typeof use
       </View>
     );
   const available = update ? updateAvailable(update) : null;
-  const description = restarting && update?.status !== "installing" ? `Restarting Milagre on ${macName}.` : updateDescription(update ?? null);
+  const description =
+    restarting && update?.status !== "installing"
+      ? `Restarting Milagre on ${macName}.`
+      : [updateDescription(update ?? null), update && installNote(update)].filter(Boolean).join(" ");
   return (
     <View style={{ gap: 12, paddingBottom: 8 }}>
       {update && (

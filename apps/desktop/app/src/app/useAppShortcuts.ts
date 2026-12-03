@@ -2,6 +2,7 @@ import { useEffect, useRef, type RefObject } from "react";
 import { chatBookmark } from "@milagre/shared/subchats";
 import type { SettingsSection } from "../components/Settings";
 import { isDraftTileKey } from "../lib/chat-grid";
+import { reopenClosedBrowserTabInPanel } from "../lib/browser-panel";
 import { chatJumpIndex, shortcutCommand } from "../lib/keybindings";
 import { appShortcutsBlocked, isModalOpen } from "../lib/modal";
 import { toggleTheme } from "../lib/settings";
@@ -94,6 +95,8 @@ function runChatShortcut(ctx: AppShortcutContext, command: string, event: Keyboa
   } else if (command === "project.add") {
     event.preventDefault();
     void ctx.openProject();
+  } else if (command === "browser.reopenTab") {
+    if (reopenClosedBrowserTabInPanel()) event.preventDefault();
   } else if (command === "terminal.new" && ctx.terminalChatRef.current) {
     event.preventDefault();
     newTerminal(ctx.terminalChatRef.current, undefined, ctx.setNotice);

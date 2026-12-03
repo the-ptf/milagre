@@ -5,7 +5,7 @@ import type { AgentQuestion, PermissionRequest } from "./model.ts";
 export const SUBCHAT_KINDS = ["needs-you", "failed", "working", "holding", "queued", "stopped", "done"] as const;
 export type SubchatKind = (typeof SUBCHAT_KINDS)[number];
 
-const LABELS: Record<SubchatKind, string> = {
+export const SUBCHAT_LABELS: Record<SubchatKind, string> = {
   "needs-you": "Needs you",
   failed: "Failed",
   working: "Working",
@@ -97,7 +97,7 @@ export function subchatState(input: SubchatInput, now: number): SubchatState {
     key: input.key,
     title: input.title,
     kind,
-    label: LABELS[kind],
+    label: SUBCHAT_LABELS[kind],
     detail,
     ...extra,
   });

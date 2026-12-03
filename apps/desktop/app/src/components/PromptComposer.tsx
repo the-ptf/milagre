@@ -1,10 +1,11 @@
 import { ComposerMicrophone } from "./composer/ComposerMicrophone";
+import { PromptMenu, type PromptMenuRow } from "./composer/PromptMenu";
 import { COMMANDS, UNDO_COMMAND } from "./composer/prompt-commands";
 import { useContextSettings } from "../lib/context-settings";
 import { cliName, pickerProviders, providerName } from "@milagre/shared/providers";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { followUpDelivery, type MessageDelivery } from "@milagre/shared/queued-messages";
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { ComponentProps, KeyboardEvent, ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -26,8 +27,6 @@ import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
 import { useSkills } from "./useSkills";
-import { ScrollArea } from "./primitives/ScrollArea";
-import { MentionRowIcon } from "./PromptChip";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { useKnownFiles } from "./useKnownFiles";
 import { ContextCapsule, isLocalModel, shownContextUsage } from "./composer/ContextCapsule";
@@ -45,7 +44,7 @@ function Icon({ icon, size = 15 }: { icon: IconData; size?: number }) {
   return <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} color="currentColor" />;
 }
 
-type MenuRow = { key: string; name: string; desc: string; group?: string; source?: string; path?: string; chatId?: number; computer?: string };
+type MenuRow = PromptMenuRow;
 
 interface PromptComposerProps {
   offlineName?: string | null;
@@ -211,8 +210,6 @@ export function PromptComposer({
     below: false,
     alignRight: true,
   });
-  const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
-  const [rowBox, setRowBox] = useState<{ top: number; height: number } | null>(null);
 
   const browsing = useRef<{ index: number; stash: string } | null>(null);
   useEffect(() => {
@@ -340,12 +337,6 @@ export function PromptComposer({
     setActive(0);
     setEngaged(false);
   }, [menu, tokenQuery, projectPath, skills]);
-
-  useLayoutEffect(() => {
-    const target = rowRefs.current[active];
-    if (target && engaged) target.scrollIntoView({ block: "nearest" });
-    if (target) setRowBox({ top: target.offsetTop, height: target.offsetHeight });
-  }, [active, engaged, menu, tokenQuery, rows.length]);
 
   useDismiss(
     modelOpen,
@@ -576,79 +567,45 @@ export function PromptComposer({
     <div ref={rootRef} data-promptbar className="@container w-full" onKeyDown={handleEscape}>
       <div ref={popoverRootRef} className="relative">
         {menu && (
-          <div
-            data-picker-panel
-            onMouseLeave={() => setEngaged(false)}
-            className="absolute inset-x-0 bottom-full z-20 mb-2 rounded-card bg-surface p-1.5 shadow-raised"
-            style={{
-              animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) backwards",
-              transformOrigin: "bottom center",
-            }}
-          >
-            <ScrollArea className="relative max-h-64" aria-label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}>
-              <span
-                aria-hidden
-                className="pointer-events-none absolute inset-x-0 rounded-inline bg-hover-2"
-                style={{
-                  top: rowBox?.top ?? 0,
-                  height: rowBox?.height ?? 0,
-                  opacity: rowBox && engaged ? 1 : 0,
-                  transition: "top 220ms cubic-bezier(0.23,1,0.32,1), height 220ms cubic-bezier(0.23,1,0.32,1), opacity 150ms ease",
-                }}
-              />
-              {rows.map((row, index) => {
-                const showGroup = !tokenQuery && row.group && row.group !== rows[index - 1]?.group;
-                return (
-                  <Fragment key={row.key}>
-                    {showGroup && (
-                      <div data-skill-group={row.group} className="px-2 pt-2 pb-1 text-10 font-semibold uppercase tracking-wide text-ink-3">
-                        {row.group}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      ref={(element) => {
-                        rowRefs.current[index] = element;
-                      }}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onMouseEnter={() => {
-                        setActive(index);
-                        setEngaged(true);
-                      }}
-                      onClick={() => pick(row)}
-                      title={row.path ?? row.desc}
-                      className="relative z-10 flex h-8 w-full items-center gap-2 rounded-inline px-2 text-left focus-visible:-outline-offset-2"
-                    >
-                      {menu === "at" && <MentionRowIcon row={row} />}
-                      <span className="max-w-[45%] shrink-0 truncate text-13 font-medium text-ink">{row.name}</span>
-                      <span className="min-w-0 flex-1 truncate text-12 text-ink-3">{row.desc}</span>
-                      {row.source && <span className="shrink-0 text-11 text-ink-3">{row.source}</span>}
-                    </button>
-                  </Fragment>
-                );
-              })}
-              {menu === "at" && fileSearch.error && (
-                <div role="status" className="px-2 text-12 text-red-ink">
-                  {fileSearch.error}
-                </div>
-              )}
-              {rows.length === 0 && (
-                <div className="flex h-8 items-center px-2 text-12 text-ink-3">
-                  {fileSearch.loading && menu === "at" ? "Searching files..." : `No matches for "${tokenQuery}"`}
-                </div>
-              )}
-            </ScrollArea>
-            {menu === "slash" && skillWarnings.length > 0 && (
-              <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
-                {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
-              </div>
-            )}
-            {menu === "slash" && (
-              <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-11 text-ink-3">
-                {skillsLoading ? "Loading skills…" : "Type to search commands & skills"}
-              </div>
-            )}
-          </div>
+          <PromptMenu
+            label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}
+            rows={rows}
+            active={active}
+            engaged={engaged}
+            mentions={menu === "at"}
+            groups={!tokenQuery}
+            onActive={setActive}
+            onEngaged={setEngaged}
+            onPick={pick}
+            inside={
+              <>
+                {menu === "at" && fileSearch.error && (
+                  <div role="status" className="px-2 text-12 text-red-ink">
+                    {fileSearch.error}
+                  </div>
+                )}
+                {rows.length === 0 && (
+                  <div className="flex h-8 items-center px-2 text-12 text-ink-3">
+                    {fileSearch.loading && menu === "at" ? "Searching files..." : `No matches for "${tokenQuery}"`}
+                  </div>
+                )}
+              </>
+            }
+            footer={
+              <>
+                {menu === "slash" && skillWarnings.length > 0 && (
+                  <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
+                    {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
+                  </div>
+                )}
+                {menu === "slash" && (
+                  <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-11 text-ink-3">
+                    {skillsLoading ? "Loading skills…" : "Type to search commands & skills"}
+                  </div>
+                )}
+              </>
+            }
+          />
         )}
 
         {modelOpen && (

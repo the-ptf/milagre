@@ -12,6 +12,7 @@ const { asClaudeTool, assistantError, closeThinking, createTurnMetrics, mapPiEve
 const { toolCallRequest, writePiExtension } = require("./pi-extension.cjs");
 const { HIDDEN_MODEL_MESSAGE, NO_MODELS_MESSAGE, listPiModels } = require("./pi-profile.cjs");
 const { OLLAMA_DOWN_MESSAGE, RESUME_FAILED_MESSAGE, crashMessage, failedWith, missingCliMessage, sessionInstructions } = require("./events.cjs");
+const { watchStart } = require("./start-watch.cjs");
 const { PendingPermissions, WorkspaceAccess, claudeAccessRequest, claudeRequest, insideWorkspace, writesRemote } = require("./permissions.cjs");
 const { PendingQuestions } = require("./questions.cjs");
 
@@ -181,7 +182,12 @@ class PiSession {
     const model = resolvePiModel(wanted);
     try {
       if (this.ready && model && (model.provider === LOCAL_PROVIDER) !== this.runningLocal) await this.restart();
-      this.starting ??= this.start(model);
+      this.starting ??= watchStart(this.start(model), {
+        emit: (event) => this.emit(event),
+        name: "Pi",
+        resuming: Boolean(this.state.sessionId),
+        ...this.startLimits,
+      });
       await this.starting;
       if (this.cancelRequested || this.closed) {
         await this.finishTurn([{ type: "turn-cancelled" }]);
@@ -283,9 +289,9 @@ class PiSession {
     const local = model.provider === LOCAL_PROVIDER;
     this.localModel = local;
     const extension = await writePiExtension(profile);
-    if (this.closed) throw sessionClosedError();
     const url = this.linked ? await this.linked.url().catch(() => null) : null;
     const extras = this.mcpExtras && !this.analysisOnly ? await readMcpExtras(this) : null;
+    if (this.closed) throw sessionClosedError();
     const servers = [
       ...(url ? [{ name: "milagre", config: { url, ...(local ? { exposure: "deferred" } : {}) } }] : []),
       ...(extras?.servers ?? []).map((def) => mcpServer(def, local)).filter(Boolean),

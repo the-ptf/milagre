@@ -36,7 +36,25 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS messages_session ON messages (session_id, position);
   CREATE INDEX IF NOT EXISTS messages_position ON messages (position);
+  CREATE TABLE IF NOT EXISTS dropped_messages (
+    id NOT NULL,
+    session_id INTEGER,
+    position INTEGER NOT NULL,
+    client_message_id TEXT,
+    operation_id TEXT,
+    payload TEXT NOT NULL,
+    dropped_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS dropped_messages_at ON dropped_messages (dropped_at);
+  CREATE TABLE IF NOT EXISTS dropped_chats (
+    session_id INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    dropped_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS dropped_chats_at ON dropped_chats (dropped_at);
 `;
+const MAX_ID = Number.MAX_SAFE_INTEGER;
+const DROPPED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
 
 async function withDatabase(projectPath, work, { create = false } = {}) {
   const file = dbFile(projectPath);
@@ -79,6 +97,55 @@ function readRows(projectPath, { except = NONE } = {}) {
         ).map((row) => ({ message: JSON.parse(row.payload), position: row.position, chat: row.session_id }))
       : null,
   );
+}
+
+/** The highest message or Chat id `chats.db` holds, kept or dropped, or null without a `chats.db`. */
+function storedTop(projectPath) {
+  return withDatabase(projectPath, (db) =>
+    db
+      ? Math.floor(
+          db
+            .prepare(
+              `SELECT MAX(COALESCE((SELECT MAX(id) FROM messages WHERE id <= ${MAX_ID}), 0), COALESCE((SELECT MAX(session_id) FROM messages), 0),
+                COALESCE((SELECT MAX(id) FROM dropped_messages WHERE id <= ${MAX_ID}), 0), COALESCE((SELECT MAX(session_id) FROM dropped_messages), 0)) AS top`,
+            )
+            .get().top,
+        )
+      : null,
+  );
+}
+
+function storedCounts(projectPath) {
+  return withDatabase(projectPath, (db) => (db ? db.prepare("SELECT COUNT(*) AS count, COUNT(DISTINCT session_id) AS chats FROM messages").get() : null));
+}
+
+/**
+ * What rows outside `live` Chats still point at: their details sidecars, the Chats a save dropped (whose subagent
+ * sidecars stay), and whether any kept or dropped row belongs to a Chat no state or `dropped_chats` lists, whose subagent
+ * sidecars can't be known.
+ */
+function retainedRefs(projectPath, live) {
+  return withDatabase(projectPath, (db) => {
+    if (!db) return { details: new Set(), chats: [], orphans: false };
+    const chats = chatList(live);
+    const details = db
+      .prepare(
+        `SELECT json_extract(payload, '$.detailFile') AS name FROM messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT value FROM json_each(?))
+          UNION SELECT json_extract(payload, '$.detailFile') FROM dropped_messages`,
+      )
+      .all(chats)
+      .map((row) => row.name)
+      .filter((name) => typeof name === "string");
+    const orphans = Boolean(
+      db.prepare("SELECT 1 FROM messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1").get(chats) ??
+      db.prepare("SELECT 1 FROM dropped_messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT session_id FROM dropped_chats) LIMIT 1").get(),
+    );
+    const dropped = db
+      .prepare("SELECT payload FROM dropped_chats")
+      .all()
+      .map((row) => JSON.parse(row.payload));
+    return { details: new Set(details), chats: dropped, orphans };
+  });
 }
 
 async function readMessages(projectPath) {
@@ -218,13 +285,23 @@ function readDetailRefs(projectPath, chats) {
  * @param {string} projectPath
  * @param {any[]} messages
  * @param {Map<any, { message: any, position: number, chat: any }> | null | undefined} saved
- * @param {{ durable?: boolean, keep?: ReadonlySet<any>, drop?: ReadonlySet<any>, stats?: { written: number, removed: number, renumbered?: boolean }, commit?: (saved: Map<any, any>, stats: { written: number, removed: number, renumbered?: boolean }) => void }} [options]
+ * @param {{ durable?: boolean, keep?: ReadonlySet<any>, drop?: ReadonlySet<any>, removable?: (chat: any) => boolean, live?: ReadonlySet<number> | null, retiring?: ReadonlyMap<number, any>, now?: number, stats?: { written: number, removed: number, renumbered?: boolean }, commit?: (saved: Map<any, any>, stats: { written: number, removed: number, renumbered?: boolean }) => void }} [options]
  */
 function writeMessages(
   projectPath,
   messages,
   saved,
-  { durable = false, keep = NONE, drop = NONE, stats = { written: 0, removed: 0, renumbered: false }, commit } = {},
+  {
+    durable = false,
+    keep = NONE,
+    drop = NONE,
+    removable = () => true,
+    live = null,
+    retiring = new Map(),
+    now = Date.now(),
+    stats = { written: 0, removed: 0, renumbered: false },
+    commit,
+  } = {},
 ) {
   return withDatabase(
     projectPath,
@@ -237,6 +314,10 @@ function writeMessages(
       );
       const remove = db.prepare("DELETE FROM messages WHERE id = ?");
       const removeChat = db.prepare("DELETE FROM messages WHERE session_id = ?");
+      const columns = "id, session_id, position, client_message_id, operation_id, payload";
+      const trash = db.prepare(`INSERT INTO dropped_messages (${columns}, dropped_at) SELECT ${columns}, ? FROM messages WHERE id = ?`);
+      const trashChat = db.prepare(`INSERT INTO dropped_messages (${columns}, dropped_at) SELECT ${columns}, ? FROM messages WHERE session_id = ?`);
+      const retired = (chat) => live !== null && chat !== null && chat !== undefined && !live.has(Number(chat));
       stats.written = 0;
       stats.removed = 0;
       stats.renumbered = false;
@@ -278,13 +359,25 @@ function writeMessages(
           }
           writes.push([message.id, { message, position, chat: message.session_id ?? null }]);
         }
+        const trashed = new Set();
         for (const [id, row] of known)
-          if (!ids.has(id) && !keep.has(row.chat)) {
+          if (!ids.has(id) && !keep.has(row.chat) && removable(row.chat)) {
+            if (retired(row.chat) && trash.run(now, id).changes) trashed.add(Number(row.chat));
             remove.run(id);
             removals.push(id);
             stats.removed++;
           }
-        for (const chat of drop) stats.removed += Number(removeChat.run(chat).changes);
+        for (const chat of drop) {
+          if (!removable(chat)) continue;
+          if (live !== null && trashChat.run(now, chat).changes) trashed.add(Number(chat));
+          stats.removed += Number(removeChat.run(chat).changes);
+        }
+        const keepChat = db.prepare("INSERT INTO dropped_chats (session_id, payload, dropped_at) VALUES (?, ?, ?)");
+        for (const chat of trashed) if (retiring.has(chat)) keepChat.run(chat, JSON.stringify(retiring.get(chat)), now);
+        if (live !== null) {
+          db.prepare("DELETE FROM dropped_messages WHERE dropped_at < ?").run(now - DROPPED_KEPT_MS);
+          db.prepare("DELETE FROM dropped_chats WHERE dropped_at < ?").run(now - DROPPED_KEPT_MS);
+        }
         const { last, count } = db.prepare("SELECT MAX(position) AS last, COUNT(*) AS count FROM messages").get();
         if (count && last !== count - 1) {
           db.exec(`WITH ranked AS (SELECT id, ROW_NUMBER() OVER (ORDER BY position, id) - 1 AS rank FROM messages)
@@ -320,6 +413,9 @@ module.exports = {
   isMarker,
   dbFile,
   readRows,
+  storedTop,
+  storedCounts,
+  retainedRefs,
   readMessages,
   readChatRows,
   readChatBodies,

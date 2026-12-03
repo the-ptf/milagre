@@ -29,7 +29,7 @@ function advisorToolDefinitions(chatId, manager) {
     ),
     tool(
       "create_advisor",
-      "Start an asynchronous advisor. mode defaults to analysis (read-only, on providers advisor_providers marks analysis: true); execution edits files, runs commands and drives browsers in this Chat's prepared Worktrees like a subagent, on any provider, under this Chat's permission mode: actions that need approval wait for the person in this Chat. Default is the other provider. At most two active advisors per Chat. Completion returns as labeled context.",
+      "Start an asynchronous advisor. mode defaults to analysis (read-only, on providers advisor_providers marks analysis: true); execution edits files, runs commands and drives browsers in this Chat's prepared Worktrees like a subagent, on any provider, under this Chat's permission mode: actions that need approval wait for the person in this Chat. Default is the other provider. Completion returns as labeled context.",
       createInput.shape,
       false,
       (args) => manager.create(chatId, args),

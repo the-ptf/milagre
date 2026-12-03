@@ -1920,7 +1920,14 @@
           "name": "projectPath",
           "optional": false,
           "schema": {
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "string"
+              }
+            ]
           }
         }
       ]
@@ -2475,6 +2482,7 @@
               "terminal.new",
               "artifacts.toggle",
               "browser.toggle",
+              "browser.reopenTab",
               "simulator.toggle",
               "simulator.focus"
             ]
@@ -2533,6 +2541,7 @@
               "terminal.new",
               "artifacts.toggle",
               "browser.toggle",
+              "browser.reopenTab",
               "simulator.toggle",
               "simulator.focus"
             ]
@@ -6070,6 +6079,9 @@
     "T46": {
       "type": "object",
       "properties": {
+        "execution": {
+          "enum": [false, true]
+        },
         "analysis": {
           "$ref": "#/$defs/T47"
         },

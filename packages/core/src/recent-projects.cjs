@@ -3,8 +3,6 @@ const path = require("node:path");
 const { gitTopLevel, requireWorktreeRoot } = require("./editors.cjs");
 const { outsideGit } = require("./project-identity.cjs");
 
-const MAX_RECENT = 10;
-
 function entryFrom(value) {
   if (!value || typeof value !== "object" || typeof value.path !== "string" || !path.isAbsolute(value.path)) return null;
   const projectPath = path.resolve(value.path);
@@ -52,7 +50,7 @@ function createRecentProjects(file, { now = () => new Date() } = {}) {
       entries.push(entry);
     }
     const present = await Promise.all(entries.map((entry) => isFolder(entry.path)));
-    return entries.filter((_entry, index) => present[index]).slice(0, MAX_RECENT);
+    return entries.filter((_entry, index) => present[index]);
   }
 
   function save(change) {
@@ -62,17 +60,16 @@ function createRecentProjects(file, { now = () => new Date() } = {}) {
         const current = await read({ strict: true });
         const changed = change(current);
         if (changed === current) return current;
-        const entries = changed.slice(0, MAX_RECENT);
         await fs.mkdir(path.dirname(file), { recursive: true });
         const temporary = `${file}.${process.pid}.${++counter}.tmp`;
         try {
-          await fs.writeFile(temporary, JSON.stringify(entries, null, 2));
+          await fs.writeFile(temporary, JSON.stringify(changed, null, 2));
           await fs.rename(temporary, file);
         } catch (error) {
           await fs.rm(temporary, { force: true });
           throw error;
         }
-        return entries;
+        return changed;
       });
     queue = next;
     return next;
@@ -153,4 +150,4 @@ async function launchProject(store, cwd, { topLevel = gitTopLevel, plain = plain
   return null;
 }
 
-module.exports = { MAX_RECENT, createRecentProjects, launchProject, plainFolder, rememberProject, switchTarget };
+module.exports = { createRecentProjects, launchProject, plainFolder, rememberProject, switchTarget };

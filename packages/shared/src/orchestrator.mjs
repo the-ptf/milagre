@@ -65,6 +65,9 @@ const MESSAGES_KEPT = 150;
 const MESSAGE_MAX = 4000;
 export const ORCHESTRATOR_MAX_IMAGES = 10;
 
+/** Angelo's own `/` commands, listed before skills in its composer. */
+export const ANGELO_COMMANDS = [{ name: "analyze", description: "Answer with a model you pick, no code changes: /analyze codex: your question" }];
+
 export const DEFAULT_ROLES = Object.freeze(
   [
     {
@@ -251,6 +254,19 @@ export function normalizeOrchestratorTask(raw) {
     id: raw.id,
     prompt: raw.prompt.slice(0, 20000),
     request: typeof raw.request === "string" ? raw.request.slice(0, 20000) : null,
+    execution: raw.execution === true,
+    executionGrant:
+      raw.executionGrant == null
+        ? null
+        : {
+            projectPaths:
+              raw.executionGrant.projectPaths === "*"
+                ? "*"
+                : Array.isArray(raw.executionGrant.projectPaths)
+                  ? raw.executionGrant.projectPaths.filter((entry) => typeof entry === "string")
+                  : [],
+            permissionMode: ["ask", "auto", "full"].includes(raw.executionGrant.permissionMode) ? raw.executionGrant.permissionMode : "ask",
+          },
     analysis:
       isObject(raw.analysis) && PROVIDER_IDS.has(raw.analysis.provider) && text(raw.analysis.model, 120)
         ? { provider: raw.analysis.provider, model: raw.analysis.model }

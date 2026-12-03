@@ -12,7 +12,7 @@ import {
   ReactIcon,
 } from "@hugeicons/core-free-icons";
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
-import { imageLabel, skillLabel } from "@milagre/shared/prompt-parts";
+import { imageLabel, projectMentionLabel, skillLabel } from "@milagre/shared/prompt-parts";
 import { withAlpha } from "@milagre/shared/themes";
 import { Icon, type IconData } from "./icons";
 import { lineHeight, radius, type } from "./design-tokens";
@@ -137,15 +137,28 @@ export function ComputerMentionChip({ name }: { name: string }) {
   );
 }
 
-const MENTION_ICONS: Record<"chat" | "computer" | "orchestrator" | "paradise" | "browser", IconData> = {
+export function ProjectMentionChip({ name }: { name: string }) {
+  const { colors, textPx } = useTheme();
+  return (
+    <Box px={textPx} color={colors.lineStrong} fill={colors.hover} label={`Project ${projectMentionLabel(name)}`}>
+      <Icon icon={Folder01Icon} size={chipIcon(textPx)} color={colors.ink2} />
+      <Text numberOfLines={1} style={{ color: colors.ink, ...chipLabel(textPx), flexShrink: 1 }}>
+        {projectMentionLabel(name)}
+      </Text>
+    </Box>
+  );
+}
+
+const MENTION_ICONS: Record<"chat" | "computer" | "project" | "orchestrator" | "paradise" | "browser", IconData> = {
   chat: BubbleChatIcon,
   computer: ComputerIcon,
+  project: Folder01Icon,
   orchestrator: KanbanIcon,
   paradise: PaintBoardIcon,
   browser: Globe02Icon,
 };
 
-/** What an @ menu row names, at a glance: the file's kind, a Chat, a computer or a part of Milagre. */
+/** What an @ menu row names, at a glance: the file's kind, a Chat, a computer, a Project or a part of Milagre. */
 export function MentionIcon({ kind, path }: { kind?: keyof typeof MENTION_ICONS; path?: string }) {
   const { colors } = useTheme();
   return (

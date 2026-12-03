@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Which tests a change can reach: a dependency graph over the repository's tracked files, for `npm test -- --changed`
-// and the CI change filter. Over-selecting is cheap (the merge queue runs everything anyway); missing a test is not, so
-// anything the graph cannot follow sends the whole suite.
+// and the CI change filter. PRs and pushes to main run only what this selects; the nightly run is the only one that runs
+// the whole suite, so a missed test breaks main until that night's run fails and opens an issue. Over-selecting is cheap
+// and missing a test is not: anything the graph cannot follow sends the whole suite.
 const path = require("node:path");
 
 /** Changes the graph cannot reason about: they reach tests through installs, runners, configs or CI itself. */
@@ -93,7 +94,7 @@ function buildGraph({ files, read }) {
     if (!SCANNED.test(file) || fullSuiteReason([file])) continue;
     let source;
     try {
-      source = read(file);
+      source = hereAsDirname(read(file));
     } catch {
       continue;
     }
@@ -128,6 +129,8 @@ function buildGraph({ files, read }) {
       if (/^(__dirname|import\.meta\.dirname)$/.test(first)) refer(locate(`${dir}/${parts.join("/")}`, folder));
       else if (/root|repo/i.test(first)) refer(locate(parts.join("/"), folder));
     }
+    // `const SRC = import.meta.dirname`, `{ resolveDir: import.meta.dirname }`: the file scans or bundles its own folder.
+    if (OWN_FOLDER.test(source)) refer(locate(dir, folder));
     // A require or import of a computed name could load anything beside it. Tests compute names only for mocks and
     // child-process scripts, whose real targets they name as literals above.
     if (!TEST_FILE.test(file) && OPAQUE.test(source)) add(`${dir}/`);
@@ -141,6 +144,18 @@ const MODULE_SPECIFIER = /\b(?:require(?:\.resolve)?|import)\s*\(\s*(["'`])([^"'
 const PATH_LITERAL = /(["'`])([\w@.][\w@./-]*)\1/g;
 // path.join(__dirname, "..", "apps", "mobile"), resolve(root, "scripts/x.cjs"): the first argument says where from.
 const PATH_JOIN = /(?<![.\w])(?:path\.(?:posix\.)?)?(?:join|resolve)\(\s*([\w.$]+)\s*,([^()]*)\)/g;
+const OWN_FOLDER = /(?:=|\bresolveDir\s*:)\s*(?:import\.meta\.dirname|__dirname)\s*(?:[;,}]|$)/m;
+// The ESM spellings of the file's own folder, rewritten to the forms PATH_JOIN and OWN_FOLDER follow.
+const DIRNAME_OF_URL = /(?<![.\w])(?:path\.(?:posix\.)?)?dirname\(\s*fileURLToPath\(\s*import\.meta\.url\s*\)\s*\)/g;
+const URL_PATH = /(?<![.\w])fileURLToPath\(\s*(new URL\([^()]*\))\s*\)/g;
+const URL_FROM_HERE = /(?<![.\w])new URL\(\s*(["'`])([\w./-]+)\1\s*,\s*import\.meta\.url\s*\)/g;
+const hereAsDirname = (source) =>
+  source
+    .replace(DIRNAME_OF_URL, "import.meta.dirname")
+    .replace(URL_PATH, "$1")
+    .replace(URL_FROM_HERE, (match, quote, relative) =>
+      /^\.\/?$/.test(relative) ? "import.meta.dirname" : `path.join(import.meta.dirname, ${quote}${relative}${quote})`,
+    );
 const OPAQUE = /(?<![.\w])(?:require|import)\s*\(\s*(?:`[^`]*\$\{|[A-Za-z_$])/;
 const TEST_FILE = /\.test\.(ts|tsx|mts|cts|js|mjs|cjs)$|^scripts\/test-[^/]+\.cjs$/;
 

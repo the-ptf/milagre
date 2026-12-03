@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Alert02Icon, ArrowTurnBackwardIcon, GitMergeIcon, GitPullRequestIcon, Image01Icon, PlayIcon, Tick02Icon, ViewIcon } from "@hugeicons/core-free-icons";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
-import { startLabel } from "@milagre/shared/orchestrator-thread";
+import { leadingSkill, startLabel } from "@milagre/shared/orchestrator-thread";
 import { providerName } from "@milagre/shared/providers";
 import type { ImageAttachment } from "../../model";
 import type { TaskCard } from "../../lib/orchestrator-board";
 import { readMessageImages } from "../../lib/orchestrator-store";
 import { Attachments } from "../Attachments";
+import { PromptText } from "../PromptText";
 import { modelName } from "../../lib/orchestrator-names";
 import { IconButton } from "../primitives/Button";
 import { Icon } from "../primitives/Icon";
@@ -269,6 +270,14 @@ function Quote({
   );
 }
 
+const NO_FILES = () => false;
+
+/** What you sent, with its skill, Project and computer as chips. */
+function SentText({ text }: { text: string }) {
+  const skill = leadingSkill(text);
+  return <PromptText text={text} skills={new Map(skill ? [[skill.toLowerCase(), ""]] : [])} files={NO_FILES} />;
+}
+
 export function ThreadMessage({
   message,
   card,
@@ -323,7 +332,7 @@ export function ThreadMessage({
               style={{ ...BUBBLE, background: userBubbleColor(color) }}
             >
               {quote}
-              {message.text}
+              <SentText text={message.text} />
             </div>
           </Replyable>
         )}

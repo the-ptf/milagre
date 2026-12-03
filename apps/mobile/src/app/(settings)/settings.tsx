@@ -31,7 +31,7 @@ import {
 import { chatListLabel } from "@milagre/shared/chat-display";
 import { PRIVACY_URL, SUPPORT_URL } from "@milagre/shared/site-links";
 import { usePush } from "../../push";
-import { useAppUpdates } from "../../update-sheet";
+import { updatePending, useAppUpdates } from "../../update-sheet";
 import { Icon, type IconData } from "../../icons";
 import { useSession } from "../../session";
 import { ProjectIcon } from "../../project-icon";
@@ -230,23 +230,8 @@ export function SettingsView({
   const host = client ? session.hosts.find((saved) => saved.id === client.url) : undefined;
   const macName = host?.name || session.hostName || "Your computer";
   const projects = session.recent.filter((project) => !project.link);
-  const status = updates.state.status;
-  const update =
-    status === "disabled"
-      ? "Not available"
-      : status === "checking"
-        ? "Checking…"
-        : status === "downloading"
-          ? "Downloading…"
-          : status === "ready"
-            ? "Ready to install"
-            : status === "up-to-date"
-              ? "Up to date"
-              : status === "restarting"
-                ? "Restarting…"
-                : status === "error" || status === "check-error"
-                  ? "Could not check"
-                  : "Check now";
+  const updateOnTop = updatePending(updates.state) || updates.state.status === "restarting";
+  const updateRow = <AppUpdateRow />;
   const reachability = useComputerStatus(session.hosts);
   const states = Object.values(reachability);
   const online = states.filter((state) => state === "online").length;
@@ -277,6 +262,7 @@ export function SettingsView({
         />
         <Tile title="Routines" icon={RepeatIcon} value={routinesValue} disabled={!routinesAvailable} onPress={() => onOpen("routines")} />
       </View>
+      {updateOnTop ? <Group>{updateRow}</Group> : null}
       <Group title={Platform.OS === "ios" && Platform.isPad ? "On this iPad" : Platform.OS === "ios" ? "On this iPhone" : "On this device"}>
         <Row
           title="Appearance"
@@ -350,20 +336,48 @@ export function SettingsView({
         <Row title="Design system" icon={SwatchIcon} selected={selected === "design-system"} onPress={() => onOpen("design-system")} />
         <Row title="Privacy policy" icon={SecurityCheckIcon} onPress={() => openSite(PRIVACY_URL)} />
         <Row title="Support" icon={HelpCircleIcon} onPress={() => openSite(SUPPORT_URL)} />
-        <Row
-          title="App update"
-          icon={Download04Icon}
-          value={update}
-          disabled={status === "disabled"}
-          onPress={() => {
-            void updates.check(true);
-            router.push("/update-sheet");
-          }}
-        />
+        {updateOnTop ? null : updateRow}
       </Group>
       <Text selectable style={[styles.footnote, { textAlign: "center", marginTop: -8 }]}>
         {appVersionLine()}
       </Text>
     </View>
+  );
+}
+
+function AppUpdateRow() {
+  const updates = useAppUpdates();
+  const { colors } = useTheme();
+  const status = updates.state.status;
+  const update =
+    status === "disabled"
+      ? "Not available"
+      : status === "checking"
+        ? "Checking…"
+        : status === "downloading"
+          ? "Downloading…"
+          : status === "ready"
+            ? "Install & restart"
+            : status === "up-to-date"
+              ? "Up to date"
+              : status === "restarting"
+                ? "Restarting…"
+                : status === "error" || status === "check-error"
+                  ? "Could not check"
+                  : "Check now";
+  // Ready installs on the tap; anything else checks in place, the row saying how it went.
+  return (
+    <Row
+      title="App update"
+      icon={Download04Icon}
+      subtitle={updates.state.error || undefined}
+      subtitleLines={2}
+      subtitleTone="redInk"
+      value={update}
+      badge={updatePending(updates.state) ? { label: "Update available", color: colors.green } : undefined}
+      chevron={false}
+      disabled={status === "disabled" || status === "restarting"}
+      onPress={() => void (status === "ready" ? updates.install() : updates.checkHere())}
+    />
   );
 }

@@ -210,13 +210,38 @@ test("only one execution advisor runs at once and its approvals wait for the per
   assert.equal(f.published.at(-1).row.status, "running");
   assert.deepEqual(answers.at(-1), ["permission", "allow"]);
 });
-test("concurrent admission allows two active advisors, ownership blocks other Chats", async (t) => {
+test("many advisors run at once in one Chat, ownership blocks other Chats", async (t) => {
   const f = await fixture(t);
-  const results = await Promise.allSettled([1, 2, 3].map(() => f.manager.create("chat", input)));
-  assert.equal(results.filter((r) => r.status === "fulfilled").length, 2);
+  const results = await Promise.allSettled([1, 2, 3, 4, 5].map(() => f.manager.create("chat", input)));
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 5);
   const id = results[0].value.id;
   for (const method of ["read", "stop", "retry"]) await assert.rejects(f.manager[method]("other", id), /belong/i);
   await assert.rejects(f.manager.followup("other", id, "more"), /belong/i);
+});
+test("streaming advisors batch their deltas into a few writes and deliver every result", async (t) => {
+  const dataDir = await fs.mkdtemp(path.join(os.tmpdir(), "advisors-stream-"));
+  const real = createAdvisorStore({ dataDir });
+  let writes = 0;
+  const store = { ...real, update: (chatId, change) => (writes++, real.update(chatId, change)) };
+  t.after(async () => {
+    await real.close();
+    await fs.rm(dataDir, { recursive: true, force: true });
+  });
+  const f = await fixture(t, { store, streamDelay: 20 });
+  for (let i = 0; i < 5; i++) await f.manager.create("chat", input);
+  await running(f, 5);
+  await waitUntil(() => f.launched.every((fake) => fake.turns.length));
+  const before = writes;
+  for (let n = 0; n < 200; n++) for (const fake of f.launched) fake.options.emit({ type: "text-delta", text: "x" });
+  const streamed = () => new Set(f.published.filter((p) => p.row.transcript.some((item) => item.text === "x".repeat(200))).map((p) => p.row.id));
+  await waitUntil(() => streamed().size === 5);
+  assert.ok(writes - before <= 10, `${writes - before} writes for 1,000 deltas`);
+  for (const fake of f.launched) fake.options.emit({ type: "turn-completed" });
+  await waitUntil(() => f.completions.length === 5);
+  assert.deepEqual(
+    f.completions.map((c) => c.result.output),
+    Array(5).fill("x".repeat(200)),
+  );
 });
 test("follow-ups wait for completion, preserve the session and cap the queue", async (t) => {
   const f = await fixture(t);
@@ -332,14 +357,14 @@ test("a queued follow-up keeps its slot reserved while completion delivery waits
   let release;
   const held = new Promise((r) => (release = r));
   const f = await fixture(t, { completed: async () => held });
-  const a = await f.manager.create("chat", input);
+  f.context.settings = { permissionMode: "ask" };
+  const execution = { ...input, mode: "execution" };
+  const a = await f.manager.create("chat", execution);
   await running(f);
   await f.manager.followup("chat", a.id, "next");
-  await f.manager.create("chat", input);
-  await running(f, 2);
   f.launched[0].options.emit({ type: "turn-completed" });
   await waitUntil(() => f.published.some((p) => p.row.id === a.id && p.row.status === "completed"));
-  await assert.rejects(f.manager.create("chat", input), /Two advisors/);
+  await assert.rejects(f.manager.create("chat", execution), /already active/);
   release();
 });
 test("Retry keeps the advisor ID, uses the pinned Account and starts a new turn", async (t) => {

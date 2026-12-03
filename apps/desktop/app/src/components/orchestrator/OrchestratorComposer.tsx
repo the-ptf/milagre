@@ -3,7 +3,7 @@ import { useState } from "react";
 import { ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, Cancel01Icon, InformationCircleIcon } from "@hugeicons/core-free-icons";
 import { ORCHESTRATOR_MAX_IMAGES, type OrchestratorMessage, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { replyLabel, replyQuote, type TaskCard } from "../../lib/orchestrator-board";
-import { answerTask, pickTaskProject, sendOrchestratorTask } from "../../lib/orchestrator-store";
+import { answerTask, pickTaskProject, sendOrchestratorTask, useSentPrompts } from "../../lib/orchestrator-store";
 import { QuestionOptionRow } from "../agents/ComposerQuestion";
 import { QuickPromptBox } from "../QuickPromptBox";
 import { Button, IconButton } from "../primitives/Button";
@@ -149,6 +149,7 @@ export function OrchestratorComposer({
   onTalk?: () => void;
 }) {
   const [sent, setSent] = useState(0);
+  const history = useSentPrompts();
   const card = hidden ? null : queue.card;
   const typed = !reply && (card?.kind === "answer" || card?.kind === "pick-project") ? card : null;
   const submit = async (text: string, images: { id: string; name: string; dataUrl: string }[]): Promise<OrchestratorTask | null> => {
@@ -169,6 +170,8 @@ export function OrchestratorComposer({
   return (
     <QuickPromptBox<OrchestratorTask | null>
       shape="pill"
+      angelo={{ history }}
+      draftKey="angelo"
       voice={{ label: `Talk to ${name}`, color, onTalk }}
       size={size}
       submit={submit}

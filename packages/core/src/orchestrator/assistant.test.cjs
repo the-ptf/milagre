@@ -123,7 +123,9 @@ test("a run opens one Chat per Project, in its sidebar, which gets the Orchestra
   const [sent] = calls.sent;
   assert.equal(sent.projectPath, project.path);
   assert.match(sent.prompt, /happiergym \(\/code\/happiergym\)/);
-  assert.match(sent.prompt, /Don't start a task/);
+  assert.match(sent.prompt, /orchestrator_send/);
+  assert.match(sent.prompt, /execution: true/);
+  assert.doesNotMatch(sent.prompt, /they will ask you for a task|Don't start a task/);
   assert.deepEqual(
     assistant.tools(`${project.path}#7`).map((tool) => tool.name),
     ["orchestrator_show", "orchestrator_recall"],
@@ -142,6 +144,17 @@ test("a run opens one Chat per Project, in its sidebar, which gets the Orchestra
     store.read().messages.find((message) => message.answers === next.id).text,
     /couldn't run that in happiergym: xcodebuild exited 65\. Open the Angelo Chat in happiergym/,
   );
+});
+
+test("a pure code question stays answer-only even when the answer mentions a possible improvement", async (t) => {
+  const { store, assistant, calls, said } = setup(t, { answer: "Login and signup each validate credentials. A shared helper could remove duplication." });
+  await assistant.ask({ messageId: said.id, text: "How does authentication work?", permissionMode: "auto" });
+  assert.match(calls.sent[0].prompt, /Pure questions[\s\S]*answer-only/);
+  assistant.observe(`${HOME}#7`, { type: "turn-completed" });
+  await settled();
+  assert.equal(store.read().tasks.length, 0);
+  assert.equal(calls.sent.length, 1);
+  assert.match(store.read().messages.find((message) => message.answers === said.id).text, /shared helper/);
 });
 
 test("the answer the conversation shows keeps a link's words and drops bare addresses", () => {

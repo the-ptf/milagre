@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
 import { ArrowUp01Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
-import { inkOnMascot } from "@milagre/shared/orchestrator";
+import { ANGELO_COMMANDS, inkOnMascot } from "@milagre/shared/orchestrator";
+import { mentionedProject, type MentionComputer, type MentionProject } from "@milagre/shared/prompt-mentions";
 import { discardPastedImage } from "./attachment-picker";
 import type { Client } from "./client";
 import { ComposerGlass } from "./composer-glass";
@@ -16,6 +17,9 @@ import { IconButton, InlineError, pressStyle } from "./ui";
 /** Taller than the pill's one row of buttons: the field wrapped, so the text takes its own row. */
 const ONE_LINE = 48;
 
+const drafts = new Map<string, string>();
+const noMention = () => {};
+
 const ROUND = { width: 40, height: 40, borderRadius: radius.full, alignItems: "center", justifyContent: "center" } as const;
 
 /**
@@ -25,6 +29,9 @@ const ROUND = { width: 40, height: 40, borderRadius: radius.full, alignItems: "c
  */
 export function OrchestratorPrompt({
   client,
+  draftKey,
+  projects,
+  computers,
   placeholder,
   bot,
   busy,
@@ -35,6 +42,10 @@ export function OrchestratorPrompt({
   onTalk,
 }: {
   client: Client;
+  /** Keeps the unsent text while you're away from Angelo, per computer. */
+  draftKey: string;
+  projects: readonly MentionProject[];
+  computers: readonly MentionComputer[];
   placeholder: string;
   bot: { name: string; color: string };
   busy: boolean;
@@ -46,7 +57,11 @@ export function OrchestratorPrompt({
   onTalk?: () => void;
 }) {
   const { colors } = useTheme();
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
+  useEffect(() => {
+    drafts.set(draftKey, text);
+  }, [draftKey, text]);
+  const project = mentionedProject(text, projects);
   const [wrapAt, setWrapAt] = useState<number | null>(null);
   if (wrapAt !== null && text.length < wrapAt) setWrapAt(null);
   const stacked = wrapAt !== null;
@@ -80,7 +95,11 @@ export function OrchestratorPrompt({
       ) : null}
       <PromptField
         client={client}
-        projectPath=""
+        projectPath={project?.path ?? ""}
+        onMention={project ? noMention : undefined}
+        commands={ANGELO_COMMANDS}
+        computers={computers}
+        angelo={{ projects }}
         draft={text}
         onChangeText={setText}
         onSubmit={send}
@@ -95,7 +114,7 @@ export function OrchestratorPrompt({
           onRowHeight: (height) => {
             if (!stacked && text && height > ONE_LINE) setWrapAt(text.length);
           },
-          leading: <OrchestratorAttachButton round disabled={busy || attached.picking} onAttach={(kind) => void attached.attach(kind)} />,
+          leading: <OrchestratorAttachButton disabled={busy || attached.picking} onAttach={(kind) => void attached.attach(kind)} />,
           renderTrailing: (mic, dictate, dictating) => (
             <View style={{ flexDirection: "row", alignItems: "center", gap: space.sm }}>
               {dictating ? mic : <View style={[ROUND, { backgroundColor: colors.field, overflow: "hidden" }]}>{mic}</View>}

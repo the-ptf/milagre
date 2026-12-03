@@ -18,6 +18,7 @@ import { Icon } from "../primitives/Icon";
 import Tooltip from "../primitives/Tooltip";
 import { useHasStepDetail, useStepDetail } from "./step-details";
 import { InlineApproval, useStepApproval, WaitingForApproval } from "./step-approval";
+import { SubagentStepRow, useStepSubagent } from "./SubagentStepRow";
 
 function FileLink({ text, title, sweep, onOpen }: { text: string; title: string; sweep: { className?: string }; onOpen: () => void }) {
   const open = (event: { stopPropagation: () => void }) => {
@@ -47,7 +48,14 @@ function FileLink({ text, title, sweep, onOpen }: { text: string; title: string;
 export const HOVER_FILL =
   "relative isolate before:absolute before:inset-y-0 before:-inset-x-[var(--row-bleed,13px)] before:-z-10 before:rounded-control before:transition-colors hover:before:bg-hover";
 
-export const StepRow = memo(function StepRow({ step, waiting = false, hostsApproval = true }: { step: ChatStep; waiting?: boolean; hostsApproval?: boolean }) {
+type StepRowProps = { step: ChatStep; waiting?: boolean; hostsApproval?: boolean };
+
+export const StepRow = memo(function StepRow(props: StepRowProps) {
+  const subagent = useStepSubagent(props.step);
+  return subagent ? <SubagentStepRow {...subagent} /> : <ToolStepRow {...props} />;
+});
+
+function ToolStepRow({ step, waiting = false, hostsApproval = true }: StepRowProps) {
   const { expandReasoning } = useSettings();
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? (expandReasoning && step.kind === "thinking");
@@ -170,4 +178,4 @@ export const StepRow = memo(function StepRow({ step, waiting = false, hostsAppro
       ) : null}
     </div>
   );
-});
+}

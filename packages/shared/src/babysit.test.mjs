@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { BABYSIT_DEFAULTS, BABYSIT_LEVELS, babysitStoppedText, isBabysitStopped, normalizeBabysitSettings } from "./babysit.mjs";
+import { BABYSIT_DEFAULTS, BABYSIT_LEVELS, babysitStoppedText, isBabysitStopped, normalizeBabysitSettings, toggleBabysitWake } from "./babysit.mjs";
 
 test("normalize drops invalid values", () => {
   const out = normalizeBabysitSettings({ intervalMinutes: 4, level: 9, wake: ["checks", "nope"], extra: 1, instructions: 5 });
@@ -95,4 +95,10 @@ test("the line a Chat shows when babysitting its PR stopped says why", () => {
   assert.equal(isBabysitStopped({ context: { kind: "babysit-stopped", routineId: "r1", pr: 1, reason: "merged" } }), true);
   assert.equal(isBabysitStopped({ context: { kind: "reload" } }), false);
   assert.equal(isBabysitStopped(null), false);
+});
+
+test("toggling a wake reason keeps Settings order", () => {
+  assert.deepEqual(toggleBabysitWake(["checks"], "comments"), ["comments", "checks"]);
+  assert.deepEqual(toggleBabysitWake(["comments", "checks", "behind"], "checks"), ["comments", "behind"]);
+  assert.deepEqual(toggleBabysitWake([], "behind"), ["behind"]);
 });

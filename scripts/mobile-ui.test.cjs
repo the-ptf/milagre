@@ -298,7 +298,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/project-origin" ||
           id === "@milagre/shared/bug-report" ||
           id === "@milagre/shared/chats-home" ||
-          id === "@milagre/shared/question-composer") &&
+          id === "@milagre/shared/question-composer" ||
+          id === "@milagre/shared/approval-copy") &&
         !(id in modules)
       )
         return require(id);
@@ -746,6 +747,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      // The Artifact page's comment overlay runs as written, over the faked comment sheet.
+      if (base === "page-comment-overlay" && !(id in modules)) return load("page-comment-overlay.tsx", modules, "", cache);
       if (base === "comment-sheet" && !(id in modules))
         return {
           CommentSheet: function CommentSheet() {
@@ -789,6 +792,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return load("model-sheet-route.ts", { "expo-router": modules["expo-router"] ?? { router: {} } }, "", cache);
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
+      // The @ menu has its own module; no test here opens it.
+      if (base === "prompt-mention-menu" && !(id in modules)) return { MentionMenu: () => null };
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
       // An Angelo Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
       if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
@@ -4449,6 +4454,7 @@ function subagentsHost({
       async call(method, args) {
         calls.push({ method, args: Array.from(args) });
         await call(method, args);
+        if (method === "agent:respond-permission") return true;
         const edits = require("@milagre/shared/project-edits");
         const next =
           method === "chat:archive-finished-subagents"
@@ -4469,6 +4475,9 @@ function subagentsHost({
     "@milagre/shared/project-edits": require("@milagre/shared/project-edits"),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-tree": require("@milagre/shared/subagent-tree"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "../subagent-face": { SubagentFace: "SubagentFace" },
+    "../questions": { Approval: "Approval" },
     "../session": { useSession: () => session },
     "../subagent-glance": {
       SubagentRow: "SubagentRow",
@@ -4563,6 +4572,33 @@ test("a flat mobile subagent list draws no tree", () => {
   const host = subagentsHost();
   assert.equal(findAll(host.render(), (node) => node.type === "SubagentRow" && node.props.branch).length, 0);
   assert.equal(findAll(host.render(), (node) => node.type === "View" && node.props.style?.paddingLeft > 0).length, 0);
+});
+
+test("mobile answers an advisor's request from the Subagents sheet", async () => {
+  const approval = { requestId: "advisor:exec/1", title: "Run the auth suite", tool: "Bash", kind: "command", command: "npm test", allowForChat: true };
+  const agent = { id: "advisor:exec", source: "milagre-advisor", status: "waiting", title: "Run the tests", transcript: [], approvals: [approval] };
+  const chat = chatHost();
+  chat.params.id = "7";
+  chat.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, subagents: [agent] };
+  const composer = find(chat.render(), (node) => node.type?.name === "ChatComposerDock");
+  assert.ok(composer);
+  assert.equal(composer.props.approvals, undefined);
+
+  const sheet = subagentsHost({ agents: [agent] });
+  const strip = find(sheet.render(), (node) => node.type?.name === "ApprovalStrip");
+  const card = find(strip.type(strip.props), (node) => node.type === "Approval");
+  assert.deepEqual(card.props.approval, approval);
+  card.props.respond("allow-for-chat");
+  await settle();
+  assert.equal(sheet.calls.length, 1);
+  const [
+    {
+      method,
+      args: [request],
+    },
+  ] = sheet.calls;
+  assert.equal(method, "agent:respond-permission");
+  assert.deepEqual({ ...request }, { chatId: "/project#7", requestId: "advisor:exec/1", decision: "allow-for-chat" });
 });
 
 test("mobile blocks duplicate archive taps and reports a failed request without hiding entries", async () => {
@@ -9383,6 +9419,7 @@ function activityItemHost({ expandReasoning = false, effects = false, active = t
     "./activity-item": shared,
     "./chat-display-setting": { useExpandReasoning: () => [expandReasoning, () => {}] },
     "./markdown": { Markdown: ({ text }) => jsx("Text", { children: text }) },
+    "./subagent-step-row": { useStepSubagent: () => undefined, SubagentStepRow: "SubagentStepRow" },
   }).ToolRow;
   function visit(node, key) {
     if (Array.isArray(node)) return node.map((child, index) => visit(child, `${key}.${child?.props?.id || index}`));
@@ -9667,6 +9704,34 @@ test("closing the update keeps a Settings dot and only a newer update prompts ag
   assert.equal(host.render().presented, true);
   host.set("up-to-date");
   assert.equal(host.render().badge, null);
+  host.cleanup();
+});
+
+test("a check started from Settings finds and downloads an update without opening the sheet over the row", async () => {
+  const host = updatesHost();
+  let next = "found";
+  const { createUpdateController } = load("update-controller.ts", {});
+  const controller = createUpdateController({
+    enabled: true,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    fetch: async () => ({ isNew: true, isRollBackToEmbedded: false, manifest: { id: next } }),
+    reload: async () => {},
+  });
+  const seen = [];
+  controller.subscribe(() => {
+    const { status, error, updateId } = controller.get();
+    seen.push(status);
+    host.set(status, error, updateId);
+    assert.equal(host.render().presented, false, `${status} stays in the Settings row`);
+  });
+  host.render().hold();
+  await controller.check(true);
+  assert.deepEqual(seen, ["checking", "downloading", "ready"]);
+  assert.ok(host.render().badge, "the gear still says an update waits");
+  // The hold covers that one check: an update found later by the app's own checks prompts as before.
+  next = "later";
+  await controller.check(true);
+  assert.equal(host.render().presented, true);
   host.cleanup();
 });
 
@@ -10010,7 +10075,7 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     navigationVersion: () => 0,
   };
   const { default: Screen } = load("app/index.tsx", {
-    "../update-sheet": { UpdateSettingsBadge: "UpdateSettingsBadge", useAppUpdates: () => ({ state: { status: "idle" } }) },
+    "../update-sheet": { UpdateSettingsBadge: "UpdateSettingsBadge", useAppUpdates: () => ({ state: { status: "idle" } }), updatePending: () => false },
     "../onboarding-intro": { OnboardingIntro: "OnboardingIntro" },
     "../onboarding-intro-seen": { useFirstLaunchIntro: () => ({ show: false, done() {} }) },
     "../pair-walkthrough": { PairWalkthrough: "PairWalkthrough" },
@@ -13136,6 +13201,13 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
     "\nexports.TestArtifactWebView = ArtifactWebView;\nexports.ArtifactCard = ArtifactCard;",
   );
   const injected = [];
+  // The comment overlay (page-comment-overlay.tsx) holds no state, so it renders in place to show the sheet or hint it opens.
+  const withOverlay = (node) => {
+    if (Array.isArray(node)) return node.map(withOverlay);
+    if (!node || typeof node !== "object") return node;
+    if (node.type?.name === "PageCommentOverlay") return withOverlay(node.type(node.props));
+    return node.props?.children === undefined ? node : { ...node, props: { ...node.props, children: withOverlay(node.props.children) } };
+  };
   const host = {
     snapshot,
     files,
@@ -13148,7 +13220,7 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
     },
     render(name, props) {
       react.begin();
-      const tree = source[name](props);
+      const tree = withOverlay(source[name](props));
       react.flush();
       return tree;
     },
@@ -13978,6 +14050,7 @@ test("mobile activity sheet opens the selected call without paging and keeps app
   const steps = ["a", "b", "c"].map((id) => ({ id, kind: "shell", title: `Ran ${id}`, status: "running" }));
   const run = { text: "", steps, approvals: [{ requestId: "approval-b", stepId: "b" }], questions: [] };
   const { default: ActivitySheet } = load("app/activity.tsx", {
+    "../subagent-step-row": { ChatStepSubagents: "ChatStepSubagents" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Text: "Text", View: "View" },
@@ -14084,6 +14157,7 @@ test("mobile tool output retries after reconnect and clears the failed-read cont
     },
   };
   const { default: ActivitySheet } = load("app/activity.tsx", {
+    "../subagent-step-row": { ChatStepSubagents: "ChatStepSubagents" },
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { Text: "Text", View: "View" },
@@ -14650,6 +14724,9 @@ function subagentGlance() {
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./theme": { fonts: { mono: "mono" } },
     "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
@@ -14802,6 +14879,9 @@ test("mobile subagent detail reads the whole transcript when the host sent only 
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./theme": { fonts: { mono: "mono" } },
     "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
@@ -14822,6 +14902,37 @@ test("mobile subagent detail reads the whole transcript when the host sent only 
   const short = { ...glanceAgent, transcriptLength: undefined };
   react.begin();
   assert.equal(WholeSubagentDetail({ agent: short, read }).props.agent, short, "a whole transcript isn't read again");
+});
+
+test("mobile subagent detail reads an archived subagent's transcript on demand", async () => {
+  const react = hookHost({ effects: true });
+  const { WholeSubagentDetail } = load("subagent-glance.tsx", {
+    "./display-clock": { useDisplayNow: () => 0 },
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "react-native": { Pressable: "Pressable", Text: "Text", View: "View" },
+    "@hugeicons/core-free-icons": new Proxy({}, { get: (_, name) => String(name) }),
+    "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
+    "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
+    "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "./subagent-face": { SubagentFace: "SubagentFace" },
+    "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
+    "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
+    "./theme": { fonts: { mono: "mono" } },
+    "react-native-svg": { default: "Svg", Circle: "Circle", Ellipse: "Ellipse", Polygon: "Polygon", Rect: "Rect" },
+  });
+  const archived = { ...glanceAgent, id: "archived", archived: true, detailsOnDemand: true, transcript: [] };
+  const readArchived = async () => ({ ...glanceAgent, id: "archived" });
+  const open = () => {
+    react.begin();
+    const agent = WholeSubagentDetail({ agent: archived, read: readArchived }).props.agent;
+    react.flush();
+    return agent;
+  };
+  assert.equal(open().transcript.length, 0);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.equal(open().transcript.length, 4, "an archived subagent opened from its tool call reads its transcript");
+  assert.equal(open().archived, true);
 });
 
 test("mobile main sync switch re-reads the Mac's default on focus and shows a refused save", async () => {
@@ -15000,8 +15111,6 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
   const react = hookHost();
   const focused = [];
   const calls = [];
-  const asked = [];
-  let answer = true;
   // What the Mac answers: its desktop app's update (app-update:state), null with no desktop app open, or an older Mac's 403.
   let state = { status: "downloaded", version: "0.233.0", progress: 100, current: "0.232.0" };
   let older = false;
@@ -15025,7 +15134,6 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
     "react-native": { View: "View", Text: "Text" },
     "expo-router": { router: { push() {} }, useFocusEffect: (fn) => focused.push(fn) },
     "@milagre/shared/app-update": require("@milagre/shared/app-update"),
-    "./confirm-store": { confirm: async (...question) => (asked.push(question), answer) },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./ui": ui,
     "./theme": themeHooks,
@@ -15063,17 +15171,13 @@ test("mobile General shows the Mac's Milagre update, checks, installs after aski
   };
   assert.equal(rows(), null, "nothing shows before the Mac answers");
   await focus();
-  assert.deepEqual(texts(), ["Milagre on Santo", "0.232.0", "Update available: v0.233.0", "Milagre 0.233.0 is ready to install."]);
-  // Installing asks first: it restarts Milagre on the Mac. Cancel starts nothing.
-  answer = false;
-  await button("Install & restart").props.onPress();
-  await settle();
-  assert.deepEqual(asked, [["Restart Milagre on Santo to install v0.233.0?", "Running Chats are saved and resume after the restart.", "Install & restart"]]);
-  assert.equal(
-    calls.some(([method]) => method === "app-update:install"),
-    false,
-  );
-  answer = true;
+  assert.deepEqual(texts(), [
+    "Milagre on Santo",
+    "0.232.0",
+    "Update available: v0.233.0",
+    "Milagre 0.233.0 is ready to install. Running Chats are saved and resume after the restart.",
+  ]);
+  // Install & restart restarts Milagre on the Mac on the first tap: the row already said what a restart does.
   button("Install & restart").props.onPress();
   await settle();
   assert.deepEqual(calls.at(-1), ["app-update:install"]);
@@ -15131,7 +15235,6 @@ test("mobile General says why a Mac's install failed, and stops saying Restartin
     "react-native": { View: "View", Text: "Text" },
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
     "@milagre/shared/app-update": appUpdate,
-    "./confirm-store": { confirm: async () => true },
     "./design-tokens": require("../apps/mobile/src/design-tokens.ts"),
     "./ui": { Button: "Button", ErrorNotice: "ErrorNotice", useStyles: () => fakeStyles },
     "./theme": themeHooks,
@@ -15324,7 +15427,14 @@ function loadSettings(state) {
     },
     "../project-icon": { ProjectIcon: "ProjectIcon" },
     "../push": { usePush: () => ({ state: { enabled: true } }) },
-    "../update-sheet": { useAppUpdates: () => ({ state: { status: "up-to-date" }, check: async () => {} }) },
+    "../update-sheet": {
+      useAppUpdates: () => ({
+        state: { status: state.updateStatus ?? "up-to-date", error: state.updateError ?? "" },
+        checkHere: async () => void (state.updateCalls ??= []).push("check"),
+        install: async () => void (state.updateCalls ??= []).push("install"),
+      }),
+      updatePending: (update) => ["ready", "downloading", "error"].includes(update.status),
+    },
     "../icons": { Icon: "Icon" },
     "../milagre-mark": { MilagreMark: "MilagreMark" },
     // Group and Row are drawn by settings-list; the test reads their props.
@@ -15347,7 +15457,11 @@ function settingsGroups(tree) {
   const visit = (node) => {
     if (!node || typeof node !== "object") return;
     if (typeof node.type === "function" && node.type.name === "Group") {
-      const rows = [node.props.children].flat(Infinity).filter((row) => row && typeof row === "object");
+      // A row drawn by its own component (App update) is rendered here, the way React would.
+      const rows = [node.props.children]
+        .flat(Infinity)
+        .filter((row) => row && typeof row === "object")
+        .map((row) => (typeof row.type === "function" && row.type.name.endsWith("Row") ? row.type(row.props) : row));
       groups.push({ title: node.props.title, rows: rows.map((row) => [row.props.title, row.props.value ?? ""]), elements: rows });
       return;
     }
@@ -15448,6 +15562,35 @@ test("mobile Settings groups this iPhone, then the connected Mac's Agents, Code 
   groups[5].elements[3].props.onPress();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(state.urls, ["https://milagre.cloud/privacy", "https://milagre.cloud/support"]);
+  // App update checks in place, without a sheet; a waiting update moves to the top with a dot and installs on the tap.
+  groups[5].elements[4].props.onPress();
+  assert.deepEqual(state.updateCalls, ["check"]);
+  state.updateStatus = "ready";
+  const waiting = settingsGroups(SettingsView({ onOpen() {} }));
+  assert.deepEqual(
+    waiting.map(({ title, rows }) => [title, rows.at(-1)]),
+    [
+      [undefined, ["App update", "Install & restart"]],
+      ["On this iPhone", ["Archived Chats", ""]],
+      ["Agents on Studio", ["Secrets", ""]],
+      ["Code on Studio", ["Worktrees", ""]],
+      ["Studio", ["This computer", ""]],
+      ["Projects", ["milagre", ""]],
+      [undefined, ["Support", ""]],
+    ],
+  );
+  assert.deepEqual({ ...waiting[0].elements[0].props.badge }, { label: "Update available", color: "green" });
+  waiting[0].elements[0].props.onPress();
+  assert.deepEqual(state.updateCalls, ["check", "install"]);
+  // A restart that failed stays ready: the row says why, and the next tap tries again.
+  state.updateError = "Could not apply the update. Try again.";
+  const failed = settingsGroups(SettingsView({ onOpen() {} }))[0].elements[0];
+  assert.equal(failed.props.subtitle, "Could not apply the update. Try again.");
+  assert.equal(failed.props.value, "Install & restart");
+  failed.props.onPress();
+  assert.deepEqual(state.updateCalls, ["check", "install", "install"]);
+  state.updateStatus = undefined;
+  state.updateError = undefined;
   // The tiles: the green dot and counts follow the computers' answers; Routines counts what is on once the Mac has them.
   state.reachability = { a: "online", b: "online", c: "offline" };
   assert.equal(tile(SettingsView({ onOpen() {} }), "Computers").props.value, "2 online · 1 offline");
@@ -16059,6 +16202,7 @@ test("mobile Babysit PRs page shows the four groups and saves each change to the
     "expo-router": { useFocusEffect: (fn) => focused.push(fn) },
     "@hugeicons/core-free-icons": new Proxy({}, { get: (_, key) => key }),
     "@milagre/shared/babysit": babysit,
+    "@milagre/shared/babysit-autosave": load("../../../packages/shared/src/babysit-autosave.ts", { react, "./babysit.mjs": babysit }),
     "./babysit-settings": store,
     "./icons": { Icon: "Icon" },
     "./session": { useSession: () => ({ client }) },
@@ -18296,6 +18440,10 @@ test("on the Artifact page, highlighted text opens a comment that goes to the Ch
     undefined,
     "no Send button waits in the header",
   );
+  // Comment mode hints at both ways to start, as on Designs.
+  find(tree, (node) => node.props?.label === "Comment on the page").props.onPress();
+  tree = h.render("ArtifactSheet", props);
+  assert.equal(find(tree, (node) => node.type?.name === "CommentHint")?.props.label, "Drag across text to highlight, tap to pin");
   // A drag over text highlights it; the page scrolls the new comment into view and draws its text as the open one.
   h.say(tree, { t: "press", x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", near: "Why requests queue", q: "requests queue", sx: 120, sy: 640 });
   tree = h.render("ArtifactSheet", props);
@@ -20418,12 +20566,20 @@ test("provider logos preserve their shapes and use white or black in Simplified 
       name === "default" ? "Svg" : name,
     ]),
   );
+  // The marks are shared with desktop (provider-logo-marks.tsx); draw them in place, as React would.
+  const draw = (type, props, key) => (typeof type === "function" ? type(props) : jsx(type, props, key));
+  const marks = load("../../../packages/shared/src/provider-logo-marks.tsx", {
+    react,
+    "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
+    "./provider-logos.ts": shapes,
+  });
   const { ProviderLogo } = load("icons.tsx", {
     react,
-    "react/jsx-runtime": { jsx, jsxs: jsx },
+    "react/jsx-runtime": { jsx: draw, jsxs: draw },
     "react-native": {},
     "react-native-svg": { ...svg, __esModule: true },
     "@milagre/shared/provider-logos": shapes,
+    "@milagre/shared/provider-logo-marks": marks,
     "@hugeicons/react-native": {},
     // Ink is white in dark mode and black in light; onInk is its opposite.
     "./theme": {
@@ -21120,6 +21276,12 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     "./use-rpc": { useRpc: () => ({ data: null }) },
     "./use-image-paste": { useImagePaste: () => ({ onFocus() {} }) },
     "./ui": { Field: "Field", ListRow: "ListRow", PageScroll: "PageScroll" },
+    "./prompt-mention-menu": load("prompt-mention-menu.tsx", {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Text: "Text" },
+      "./ui": { ListRow: "ListRow", PageScroll: "PageScroll", useStyles: () => ({ muted: {} }) },
+    }),
   });
   const chats = [
     { id: 12, title: "Plan review", branch: "feature", at: 12, available: true },
@@ -21145,7 +21307,8 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     field.props.onFocus();
     field.props.onSelectionChange({ nativeEvent: { selection: { start: draft.length, end: draft.length } } });
     const menu = () => {
-      const rows = find(render(), (node) => node.type?.name === "MentionRows");
+      const host = find(render(), (node) => node.type?.name === "MentionMenu");
+      const rows = find(host.type(host.props), (node) => node.type?.name === "MentionRows");
       return rows.type(rows.props);
     };
     const row = find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan review");

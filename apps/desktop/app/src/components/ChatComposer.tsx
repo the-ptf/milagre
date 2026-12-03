@@ -4,7 +4,6 @@ import { type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { MessageSelection } from "./MessageSelection";
 import { useQuoteInbox } from "../lib/quote-inbox";
 import { compactionContext } from "@milagre/shared/compaction";
-import { providerName } from "@milagre/shared/providers";
 import { SubagentTrack } from "./agents/SubagentTrack";
 import { UpdatePillSlot } from "./UpdateNotice";
 import { BrowserPanel } from "./agents/BrowserPanel";
@@ -294,9 +293,9 @@ export function ChatComposer({
       steps={artifactSteps}
       userMessages={userMessages}
       onSend={onSendDesignMessage}
-      agent={providerName(sessionProvider ?? selectedModel.provider)}
       followAgent
       subagents={subagents}
+      provider={sessionProvider ?? selectedModel.provider}
     >
       <PullRequestLinkContext.Provider value={pullRequestLink}>
         <div

@@ -4,6 +4,22 @@ export const INTERVAL_OPTIONS = Object.freeze([1, 2, 5, 10, 15, 30]);
 export const DAYS_OPTIONS = Object.freeze([1, 3, 7, 14, 30]);
 export const FAILURE_OPTIONS = Object.freeze([2, 3, 5]);
 
+/** What wakes a babysat Chat, in the order Settings lists it. */
+export const BABYSIT_WAKE_OPTIONS = Object.freeze([
+  { kind: "comments", label: "Review comments" },
+  { kind: "checks", label: "Failed checks" },
+  { kind: "conflicts", label: "Merge conflicts" },
+  { kind: "behind", label: "Branch behind base" },
+]);
+
+/** The wake list with `kind` switched, in Settings order. */
+export function toggleBabysitWake(wake, kind) {
+  const on = wake.includes(kind) ? wake.filter((item) => item !== kind) : [...wake, kind];
+  return WAKE_ORDER.filter((item) => on.includes(item));
+}
+
+export const BABYSIT_STEP_NAMES = Object.freeze({ report: "Report", fix: "Fix", push: "Push", reply: "Reply", rerequest: "Re-request review" });
+
 const INSTRUCTIONS_MAX = 4000;
 const OWN_RULE_MAX = 300;
 

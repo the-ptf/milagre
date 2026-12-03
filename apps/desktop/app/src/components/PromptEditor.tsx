@@ -20,7 +20,7 @@ import {
   type EditResult,
 } from "../lib/editor-model";
 import { useChatMentions, useMentionComputers } from "./ChatMentions";
-import { ChatChip, ComputerChip, FileChip, ImageChip, SkillChip } from "./PromptChip";
+import { ChatChip, ComputerChip, FileChip, ImageChip, ProjectChip, SkillChip } from "./PromptChip";
 import { QuoteChip } from "./QuoteChips";
 
 export type PromptEditorHandle = {
@@ -563,6 +563,7 @@ function EditorChip({
   const mentionComputers = useMentionComputers();
   if (part.kind === "skill") return <SkillChip name={part.name} description={skillDescriptions.get(part.name.toLowerCase())} />;
   if (part.kind === "chat") return <ChatChip title={mentions.chats.find((chat) => chat.id === part.id)?.title ?? "Chat"} />;
+  if (part.kind === "project") return <ProjectChip name={part.name} />;
   if (part.kind === "computer")
     return <ComputerChip name={part.name} online={mentionComputers.find((computer) => computer.name.toLowerCase() === part.name.toLowerCase())?.online} />;
   if (part.kind === "quote") return <QuoteChip index={part.index} quote={quotes?.[part.index - 1]} />;

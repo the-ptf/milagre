@@ -24,6 +24,8 @@
     "src/question-composer.ts",
     "src/project-list.ts",
     "src/provider-logos.ts",
+    "src/babysit-autosave.ts",
+    "src/provider-logo-marks.tsx",
     "src/reply-parts.ts",
     "src/desktop-steps.ts",
     "src/streaming-markdown.ts",
@@ -72,6 +74,7 @@
     "src/message-search.mjs",
     "src/message-search.d.mts",
     "src/agent-activity.ts",
+    "src/subagent-identity.ts",
     "src/qa-personas.ts",
     "src/advisor-result.ts",
     "src/themes/*.ts",
@@ -411,6 +414,8 @@
     "./question-composer": "./src/question-composer.ts",
     "./project-list": "./src/project-list.ts",
     "./provider-logos": "./src/provider-logos.ts",
+    "./babysit-autosave": "./src/babysit-autosave.ts",
+    "./provider-logo-marks": "./src/provider-logo-marks.tsx",
     "./reconcile": {
       "types": "./src/reconcile.d.mts",
       "default": "./src/reconcile.mjs"
@@ -516,6 +521,7 @@
       "default": "./src/file-syntax.mjs"
     },
     "./agent-activity": "./src/agent-activity.ts",
+    "./subagent-identity": "./src/subagent-identity.ts",
     "./qa-personas": "./src/qa-personas.ts",
     "./subagent-tree": "./src/subagent-tree.ts",
     "./advisor-result": "./src/advisor-result.ts",
@@ -530,6 +536,7 @@
       "types": "./src/subchat-escalation.d.mts",
       "default": "./src/subchat-escalation.mjs"
     },
+    "./agents-pill": "./src/agents-pill.ts",
     "./subchat-states": "./src/subchat-states.ts",
     "./chats-home": {
       "types": "./src/chats-home.d.mts",

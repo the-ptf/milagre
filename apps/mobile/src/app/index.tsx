@@ -14,7 +14,7 @@ import { EmptyState, ErrorNotice, Group, HeaderButton, IconButton, ListRow, Page
 import { useTheme } from "../theme";
 import { radius } from "../design-tokens";
 import { presenceTone } from "@milagre/shared/chat-scopes";
-import { UpdateSettingsBadge, useAppUpdates } from "../update-sheet";
+import { UpdateSettingsBadge, updatePending, useAppUpdates } from "../update-sheet";
 import { OnboardingIntro } from "../onboarding-intro";
 import { useFirstLaunchIntro } from "../onboarding-intro-seen";
 import { PairWalkthrough } from "../pair-walkthrough";
@@ -23,7 +23,7 @@ const DEMO = process.env.EXPO_PUBLIC_DEMO === "1";
 
 export default function ComputersScreen() {
   const updates = useAppUpdates();
-  const updateAvailable = ["ready", "downloading", "error"].includes(updates.state.status);
+  const updateAvailable = updatePending(updates.state);
   const { colors } = useTheme();
   const styles = useStyles();
   const session = useSession();
