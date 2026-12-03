@@ -121,7 +121,8 @@ function storedCounts(projectPath) {
 
 /**
  * What rows outside `live` Chats still point at: their details sidecars, the Chats a save dropped (whose subagent
- * sidecars stay), and whether any kept row belongs to a Chat no state lists, whose subagent sidecars can't be known.
+ * sidecars stay), and whether any kept or dropped row belongs to a Chat no state or `dropped_chats` lists, whose subagent
+ * sidecars can't be known.
  */
 function retainedRefs(projectPath, live) {
   return withDatabase(projectPath, (db) => {
@@ -136,7 +137,8 @@ function retainedRefs(projectPath, live) {
       .map((row) => row.name)
       .filter((name) => typeof name === "string");
     const orphans = Boolean(
-      db.prepare("SELECT 1 FROM messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1").get(chats),
+      db.prepare("SELECT 1 FROM messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1").get(chats) ??
+      db.prepare("SELECT 1 FROM dropped_messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT session_id FROM dropped_chats) LIMIT 1").get(),
     );
     const dropped = db
       .prepare("SELECT payload FROM dropped_chats")

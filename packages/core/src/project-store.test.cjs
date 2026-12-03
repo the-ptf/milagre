@@ -419,3 +419,38 @@ test("a Chat no state lists keeps the details and subagent sidecars its rows may
   assert.deepEqual(await fs.readdir(path.join(projectPath, ".milagre", "subagents")), sidecars);
   for (const name of details) assert.ok((await detailFiles(projectPath)).includes(name), name);
 });
+
+test("a Chat whose session can't be read back stays in chats.db instead of being dropped", async (t) => {
+  const { readProjectState, saveProjectState } = require("./project-store.cjs");
+  const projectPath = await tempProject(t);
+  await saveProjectState(projectPath, twoChats, NOW);
+  const read = await readProjectState(projectPath);
+  await fs.rm(stateFile(projectPath));
+  await saveProjectState(projectPath, { ...read, sessions: { 1: { id: 1 } }, messages: read.messages.filter((message) => message.session_id === 1) }, NOW);
+  assert.deepEqual(storedRows(projectPath), [
+    [1, 1],
+    [2, 2],
+    [3, 2],
+  ]);
+  assert.deepEqual(storedRows(projectPath, "dropped_messages"), []);
+});
+
+test("dropped rows with no session in dropped_chats keep every subagent sidecar", async (t) => {
+  const { readProjectState, saveProjectState } = require("./project-store.cjs");
+  const { DatabaseSync } = require("node:sqlite");
+  const projectPath = await tempProject(t);
+  const agent = { id: "a", status: "completed", transcript: [{ id: "r", text: "x" }] };
+  await saveProjectState(projectPath, { ...twoChats, sessions: { 1: { id: 1 }, 2: { id: 2, subagents: [agent] } } }, NOW);
+  const sidecars = await fs.readdir(path.join(projectPath, ".milagre", "subagents"));
+  assert.equal(sidecars.length, 1);
+  // As the first release with dropped_messages left them: rows moved, no session beside them.
+  const db = new DatabaseSync(path.join(projectPath, ".milagre", "chats.db"));
+  db.exec(`INSERT INTO dropped_messages (id, session_id, position, client_message_id, operation_id, payload, dropped_at)
+    SELECT id, session_id, position, client_message_id, operation_id, payload, ${Date.now()} FROM messages WHERE session_id = 2;
+    DELETE FROM messages WHERE session_id = 2;`);
+  db.close();
+  await fs.writeFile(stateFile(projectPath), JSON.stringify({ next_id: 4, sessions: { 1: { id: 1 } }, messages: marker }));
+  const read = await readProjectState(projectPath);
+  await saveProjectState(projectPath, { ...read, messages: [...read.messages, withOutput(4, "four")] }, NOW);
+  assert.deepEqual(await fs.readdir(path.join(projectPath, ".milagre", "subagents")), sidecars);
+});
