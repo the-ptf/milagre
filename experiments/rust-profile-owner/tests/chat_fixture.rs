@@ -776,7 +776,7 @@ fn lifecycle_gates_refuse_before_any_write() {
     let state_before = fs::read(p.join(".milagre/coordination.json")).unwrap();
     let delegations_before = fs::read(&delegations).unwrap();
     let claude = MockProvider::new("claude");
-    let owner = copy.start(&[claude.clone()]);
+    let owner = copy.start(std::slice::from_ref(&claude));
     let mut client = Client::new(&owner);
     client.call("project:read", json!([p]));
     for (method, args, gate) in [
@@ -817,4 +817,66 @@ fn lifecycle_gates_refuse_before_any_write() {
     );
     assert_eq!(fs::read(&delegations).unwrap(), delegations_before);
     assert!(!copy.options.data_dir.join("accounts").exists());
+}
+
+#[test]
+fn installed_owner_client_adopts_the_lifecycle_and_account_commands_unchanged() {
+    use milagre_daemon_client::{ClientOptions, Error, InstalledOwner};
+    let copy = Copy::new();
+    let p = copy.projects[0].clone();
+    let path = p.to_str().unwrap().to_owned();
+    fs::write(
+        copy.options.data_dir.join("project-registry.json"),
+        serde_json::to_vec(&json!({"scanned": true, "projects": [{"id": p, "path": p, "name": "alpha", "position": null, "openedAt": "2026-11-12T00:00:00.000Z"}], "links": []})).unwrap(),
+    )
+    .unwrap();
+    let owner = copy.start(&[MockProvider::new("claude")]);
+    futures::executor::block_on(async {
+        let installed = InstalledOwner::adopt_profile(&copy.options.data_dir)
+            .await
+            .expect("adopt_profile");
+        let project = installed.project(&path).expect("project authority");
+        let (client, _hello, notifications) = project
+            .connect(ClientOptions::default())
+            .await
+            .expect("connect");
+        client.load_view(&path).await.expect("load_view");
+        let forked = project
+            .fork_chat(&client, 1, None)
+            .await
+            .expect("fork_chat");
+        let id = forked["sessionId"].as_u64().expect("forked Chat id");
+        assert!(id >= 10, "{forked}");
+        project.delete_chat(&client, id).await.expect("delete_chat");
+        let read = client
+            .project_read(&path, true)
+            .await
+            .expect("project_read");
+        assert!(read["state"]["sessions"].get(id.to_string()).is_none());
+        match project.stop_subagent(&client, 1, "gone", false).await {
+            Err(Error::Remote { message, .. }) => {
+                assert_eq!(message, "That subagent is no longer running.")
+            }
+            other => panic!("stop_subagent: {other:?}"),
+        }
+        let accounts = project.accounts(&client, false).await.expect("accounts");
+        assert!(accounts.is_object(), "{accounts}");
+        project
+            .account_scope(&client, false)
+            .await
+            .expect("account_scope");
+        project
+            .assign_account(&client, "claude", None)
+            .await
+            .expect("assign_account");
+        notifications.discard();
+        client.disconnect();
+    });
+    let client = Client::new(&owner);
+    stop(owner, client);
+    assert!(copy
+        .options
+        .data_dir
+        .join("accounts/accounts.json")
+        .exists());
 }
