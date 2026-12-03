@@ -229,6 +229,7 @@ const METHODS = new Set([
   "agent:interrupt",
   "advisor:stop",
   "advisor:retry",
+  "subagent:stop",
   "agent:respond-permission",
   "accounts:scopes",
   "accounts:scope",

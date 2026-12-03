@@ -134,3 +134,57 @@ export function agentByline(entry: AgentEntry, provider?: ModelProvider, chat?: 
 export function agentsSpoken(summary: AgentsSummary): string {
   return `Agents, ${summary.parts.map((part) => part.text).join(", ")}`;
 }
+
+/** What a row's swipe (phone, iPad) or hover button (desktop) does: stop what is live, archive a finished subagent. */
+export function agentRowAction(entry: AgentEntry): "stop" | "archive" | null {
+  if (LIVE.includes(entry.kind)) return "stop";
+  return entry.type === "subagent" ? "archive" : null;
+}
+
+export function agentsLive(entries: readonly AgentEntry[]): AgentEntry[] {
+  return entries.filter((entry) => LIVE.includes(entry.kind));
+}
+
+export interface AgentStopCalls {
+  /** `agent:interrupt` on a Subchat's own Chat key. */
+  interrupt: (chatKey: string) => Promise<unknown>;
+  /** `advisor:stop` on the parent Chat. */
+  stopAdvisor: (id: string) => Promise<unknown>;
+  /** `subagent:stop` on the parent Chat; `session` stops the parent's whole turn. */
+  stopSubagent: (id: string, session: boolean) => Promise<{ requiresSessionStop: boolean }>;
+  /** Asked once when a provider (Antigravity) can only stop a subagent by stopping the parent's turn. */
+  confirmSessionStop: () => Promise<boolean>;
+}
+
+/**
+ * Stops each live entry: a Subchat's turn, an advisor, or a subagent. A provider that can't stop one subagent alone asks
+ * once, then stops the parent's turn, which ends every subagent it runs. Every stop is tried; the first failure is thrown.
+ */
+export async function stopAgents(entries: readonly AgentEntry[], calls: AgentStopCalls): Promise<void> {
+  const live = agentsLive(entries);
+  const results = await Promise.allSettled(
+    live.map(async (entry) => {
+      if (entry.type === "subchat") return { session: false, id: "", done: await calls.interrupt(entry.key) };
+      if (entry.agent.source === "milagre-advisor") return { session: false, id: "", done: await calls.stopAdvisor(entry.key) };
+      const result = await calls.stopSubagent(entry.key, false);
+      return { session: result.requiresSessionStop, id: entry.key, done: undefined };
+    }),
+  );
+  const failure = results.find((result): result is PromiseRejectedResult => result.status === "rejected");
+  const blocked = results.flatMap((result) => (result.status === "fulfilled" && result.value.session ? [result.value.id] : []));
+  if (blocked.length && (await calls.confirmSessionStop())) await stopTurn(blocked, calls);
+  if (failure) throw failure.reason;
+}
+
+async function stopTurn(ids: readonly string[], calls: AgentStopCalls): Promise<void> {
+  let last: unknown;
+  for (const id of ids) {
+    try {
+      await calls.stopSubagent(id, true);
+      return;
+    } catch (failure) {
+      last = failure;
+    }
+  }
+  throw last;
+}

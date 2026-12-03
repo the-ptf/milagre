@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import { bridgeForKey } from "../../lib/computer-bridge";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { useDisplayNow } from "../../lib/display-clock";
-import { AlertCircleIcon, Archive02Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowShrink02Icon } from "@hugeicons/core-free-icons";
+import { StopIcon, AlertCircleIcon, Archive02Icon, ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, ArrowShrink02Icon } from "@hugeicons/core-free-icons";
 import { subagentActivityLabel } from "@milagre/shared/agent-activity";
 import { lastSaid, planCounts, subagentOutcome, subagentSteps, toolSummary } from "@milagre/shared/subagent-glance";
 import { qaFleetFirst, qaPersona, qaPersonaMood } from "@milagre/shared/qa-personas";
@@ -11,6 +11,7 @@ import { subagentState } from "@milagre/shared/subagent-identity";
 import {
   agentByline,
   agentEntries,
+  agentRowAction,
   agentsPillFaces,
   agentsPillLabel,
   agentsSpoken,
@@ -39,6 +40,7 @@ import { EmptyState } from "../primitives/EmptyState";
 import { InlineError } from "../primitives/InlineError";
 import { PillMorph } from "../motion/PillMorph";
 import { AdvisorControls, elapsed, HOVER_ONLY, NativeStop, QaTag, SubagentDetail } from "./SubagentDetail";
+import { RowStop, useAgentStops } from "./useAgentStops";
 
 const labels: Record<Subagent["status"], string> = {
   initializing: "Starting",
@@ -199,7 +201,17 @@ function SubchatBody({ state, chat }: { state: SubchatState; chat?: AgentSession
 }
 
 /** A Subchat that waits on the user, at the top of the open pill, answered there: Allow or Deny, or one of a single question's options. */
-function SubchatAskRow({ state, chat, onOpen }: { state: SubchatState; chat?: AgentSession; onOpen: () => void }) {
+function SubchatAskRow({
+  state,
+  chat,
+  onOpen,
+  stop,
+}: {
+  state: SubchatState;
+  chat?: AgentSession;
+  onOpen: () => void;
+  stop?: { busy: boolean; run: () => void };
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const request = state.request;
@@ -217,10 +229,13 @@ function SubchatAskRow({ state, chat, onOpen }: { state: SubchatState; chat?: Ag
   };
   const bridge = bridgeForKey(state.key);
   return (
-    <li data-subchat-ask={state.key} className="flex flex-col gap-2 rounded-card bg-orange-tint p-2">
-      <button type="button" data-subagent-open onClick={onOpen} title={`Open ${state.title}`} className="flex min-w-0 text-left text-13">
-        <SubchatBody state={state} chat={chat} />
-      </button>
+    <li data-subchat-ask={state.key} className="group flex flex-col gap-2 rounded-card bg-orange-tint p-2">
+      <span className="flex items-start gap-1">
+        <button type="button" data-subagent-open onClick={onOpen} title={`Open ${state.title}`} className="flex min-w-0 flex-1 text-left text-13">
+          <SubchatBody state={state} chat={chat} />
+        </button>
+        {stop && <RowStop title={state.title} disabled={stop.busy} onStop={stop.run} />}
+      </span>
       {request && (
         <span className="flex flex-wrap gap-1.5 pl-10">
           {request.kind === "approval" ? (
@@ -265,7 +280,17 @@ function SubchatAskRow({ state, chat, onOpen }: { state: SubchatState; chat?: Ag
   );
 }
 
-function SubchatRow({ state, chat, onOpen }: { state: SubchatState; chat?: AgentSession; onOpen: () => void }) {
+function SubchatRow({
+  state,
+  chat,
+  onOpen,
+  stop,
+}: {
+  state: SubchatState;
+  chat?: AgentSession;
+  onOpen: () => void;
+  stop?: { busy: boolean; run: () => void };
+}) {
   return (
     <li
       data-subchat-row={state.kind}
@@ -280,11 +305,59 @@ function SubchatRow({ state, chat, onOpen }: { state: SubchatState; chat?: Agent
       >
         <SubchatBody state={state} chat={chat} />
       </button>
-      <span className="flex shrink-0 items-center gap-1.5 pt-2 pr-1 text-11 tabular-nums">
+      <span className="flex shrink-0 items-center gap-1.5 pt-1.5 pr-1 text-11 tabular-nums">
+        {stop && <RowStop title={state.title} disabled={stop.busy} onStop={stop.run} />}
         <span className={KIND_INK[state.kind]}>{state.label}</span>
         {state.elapsed && <span className="text-ink-3">{state.elapsed}</span>}
       </span>
     </li>
+  );
+}
+
+function TrackFooter({
+  archived,
+  archivedCount,
+  onArchived,
+  onArchiveFinished,
+  live,
+  stopping,
+  onStopAll,
+}: {
+  archived: boolean;
+  archivedCount: number;
+  onArchived: (archived: boolean) => void;
+  onArchiveFinished?: () => void;
+  live: number;
+  stopping: boolean;
+  onStopAll: () => void;
+}) {
+  return (
+    <footer className="mt-1 flex shrink-0 items-center gap-1 border-t border-line pt-1">
+      {archived ? (
+        <Button variant="quiet" size={24} data-subagent-archived-toggle onClick={() => onArchived(false)}>
+          <Icon icon={ArrowLeft01Icon} size={12} />
+          Back to agents
+        </Button>
+      ) : (
+        <>
+          <Button variant="quiet" size={24} data-subagent-archive-finished disabled={!onArchiveFinished} onClick={onArchiveFinished}>
+            <Icon icon={Archive02Icon} size={12} />
+            Archive finished
+          </Button>
+          {archivedCount > 0 && (
+            <Button variant="quiet" size={24} data-subagent-archived-toggle onClick={() => onArchived(true)}>
+              Archived ({archivedCount})
+            </Button>
+          )}
+          {live > 0 && (
+            <Button variant="quiet" size={24} data-agents-stop-all disabled={stopping} onClick={onStopAll} className="ml-auto text-red-ink">
+              <Icon icon={StopIcon} size={12} />
+              Stop all {live}
+            </Button>
+          )}
+        </>
+      )}
+    </footer>
   );
 }
 
@@ -374,6 +447,11 @@ export function SubagentTrack({
   const subchats = useSubchats(chatKey, family, messages, opened);
   const entries = agentEntries(subchats, agents);
   const summary = agentsSummary(entries);
+  const stops = useAgentStops(chatKey);
+  const subchatStop = (key: string) => {
+    const entry = entries.find((each) => each.type === "subchat" && each.key === key);
+    return entry && agentRowAction(entry) === "stop" ? { busy: stops.busy, run: () => void stops.stop([entry]) } : undefined;
+  };
   const label = agentsPillLabel(summary) || "Agents";
   const chatOf = (key: string) => family?.sessions?.[key.slice(key.lastIndexOf("#") + 1)];
   const openChat = (key: string, close: () => void) => {
@@ -512,7 +590,15 @@ export function SubagentTrack({
                 {!archived &&
                   subchats
                     .filter((state) => state.kind === "needs-you")
-                    .map((state) => <SubchatAskRow key={state.key} state={state} chat={chatOf(state.key)} onOpen={() => openChat(state.key, close)} />)}
+                    .map((state) => (
+                      <SubchatAskRow
+                        key={state.key}
+                        state={state}
+                        chat={chatOf(state.key)}
+                        onOpen={() => openChat(state.key, close)}
+                        stop={subchatStop(state.key)}
+                      />
+                    ))}
                 {!archived && <SubagentApprovals chatKey={chatKey} agents={visible} provider={provider} />}
                 {fleet.length > 0 && (
                   <li data-qa-fleet className="flex items-center gap-2 px-2 pt-1 pb-0.5 text-12">
@@ -531,7 +617,13 @@ export function SubagentTrack({
                 {fleet.length > 0 && others.length > 0 && <li aria-hidden className="mx-2 my-1 border-t border-line" />}
                 {ranked.map((item) =>
                   item.type === "subchat" ? (
-                    <SubchatRow key={item.state.key} state={item.state} chat={chatOf(item.state.key)} onOpen={() => openChat(item.state.key, close)} />
+                    <SubchatRow
+                      key={item.state.key}
+                      state={item.state}
+                      chat={chatOf(item.state.key)}
+                      onOpen={() => openChat(item.state.key, close)}
+                      stop={subchatStop(item.state.key)}
+                    />
                   ) : (
                     item.rows.map(({ agent, tree: at }) => row(agent, at))
                   ),
@@ -540,32 +632,16 @@ export function SubagentTrack({
               {!rows.length && !(subchats.length && !archived) && (
                 <EmptyState size="compact" title={archived ? "No archived subagents" : "No agents to show"} />
               )}
-              <footer className="mt-1 flex shrink-0 items-center gap-1 border-t border-line pt-1">
-                {archived ? (
-                  <Button variant="quiet" size={24} data-subagent-archived-toggle onClick={() => setArchived(false)}>
-                    <Icon icon={ArrowLeft01Icon} size={12} />
-                    Back to agents
-                  </Button>
-                ) : (
-                  <>
-                    <Button
-                      variant="quiet"
-                      size={24}
-                      data-subagent-archive-finished
-                      disabled={!onArchiveFinished || !visible.some(subagentFinished)}
-                      onClick={onArchiveFinished}
-                    >
-                      <Icon icon={Archive02Icon} size={12} />
-                      Archive finished
-                    </Button>
-                    {archivedCount > 0 && (
-                      <Button variant="quiet" size={24} data-subagent-archived-toggle onClick={() => setArchived(true)}>
-                        Archived ({archivedCount})
-                      </Button>
-                    )}
-                  </>
-                )}
-              </footer>
+              {stops.notices}
+              <TrackFooter
+                archived={archived}
+                archivedCount={archivedCount}
+                onArchived={setArchived}
+                onArchiveFinished={visible.some(subagentFinished) ? onArchiveFinished : undefined}
+                live={summary.live}
+                stopping={stops.busy || !chatKey}
+                onStopAll={() => void stops.stop(entries)}
+              />
             </>
           )}
         </div>
