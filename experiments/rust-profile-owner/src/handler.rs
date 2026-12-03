@@ -127,6 +127,8 @@ pub(crate) struct Core {
     closed: bool,
     settings: crate::settings::Settings,
     keybindings: crate::keybindings::Keybindings,
+    sessions: crate::sessions::Sessions,
+    accounts: crate::accounts::Accounts,
 }
 
 /// The owner of one isolated data directory's reads and file-backed settings.
@@ -208,6 +210,8 @@ impl Profile {
                 closed: false,
                 settings,
                 keybindings: Default::default(),
+                sessions: Default::default(),
+                accounts: crate::accounts::Accounts::new(Arc::new(crate::accounts::NoIdentities)),
             }),
         })
     }
@@ -463,8 +467,11 @@ impl Profile {
     /// `saved` (a whole state these states hold) as Node holds it: reconciled, summaries current, in Node's key order.
     fn held(core: &Core, key: &Path, project: &str, saved: Option<Value>) -> Value {
         let loaded = &core.loaded[key];
-        let reconciled =
+        let mut reconciled =
             crate::reconcile::reconcile(saved.as_ref(), &project_name(project), &loaded.worktrees);
+        if !core.chat_admitted.contains(key) {
+            reconciled = crate::reconcile::mark_disconnected_subagents(reconciled, |_| false);
+        }
         let state = if saved.as_ref() == Some(&reconciled) {
             reconciled
         } else {
@@ -711,7 +718,12 @@ impl Handler for Profile {
             .map(|method| method.to_string())
             .collect();
         if locked(&self.core).chats_enabled {
-            methods.extend(crate::chats::METHODS.iter().map(|s| s.to_string()));
+            methods.extend(
+                crate::chats::METHODS
+                    .iter()
+                    .chain(crate::chats::LIFECYCLE)
+                    .map(|s| s.to_string()),
+            );
         }
         methods
     }
@@ -727,6 +739,9 @@ impl Handler for Profile {
         })
     }
     fn invoke(&self, method: &str, args: &[Value], context: &ClientContext) -> RpcResult {
+        if crate::chats::LIFECYCLE.contains(&method) && locked(&self.core).chats_enabled {
+            return self.lifecycle_invoke(method, args, context);
+        }
         context
             .events
             .transaction(|publication| self.command(method, args, publication))
@@ -940,3 +955,5 @@ impl Profile {
 
 #[path = "chat_handler.rs"]
 mod chat_handler;
+#[path = "lifecycle.rs"]
+mod lifecycle;

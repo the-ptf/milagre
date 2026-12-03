@@ -41,15 +41,21 @@ impl Profile {
         json!({"runs":runs,"seq":core.run_seq})
     }
 
-    pub(crate) fn register_providers(&self, providers: Vec<Box<dyn Provider>>) {
+    pub(crate) fn register_providers(
+        &self,
+        providers: Vec<Box<dyn Provider>>,
+        identities: Arc<dyn crate::accounts::Identities>,
+    ) {
         let mut core = locked(&self.core);
         core.chats_enabled = !providers.is_empty();
+        core.accounts = crate::accounts::Accounts::new(identities);
         for provider in providers {
+            let provider = core.sessions.wrap(provider);
             core.host.register(provider);
         }
     }
 
-    fn admit_chat_project(&self, core: &mut Core, path: &str) -> Result<(), RpcError> {
+    pub(super) fn admit_chat_project(&self, core: &mut Core, path: &str) -> Result<(), RpcError> {
         let key = Path::new(path);
         if !core.loaded.contains_key(key) {
             return Err(failed("Open the project before sending to its chats."));
