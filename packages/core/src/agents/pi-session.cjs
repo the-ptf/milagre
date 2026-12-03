@@ -289,9 +289,9 @@ class PiSession {
     const local = model.provider === LOCAL_PROVIDER;
     this.localModel = local;
     const extension = await writePiExtension(profile);
-    if (this.closed) throw sessionClosedError();
     const url = this.linked ? await this.linked.url().catch(() => null) : null;
     const extras = this.mcpExtras && !this.analysisOnly ? await readMcpExtras(this) : null;
+    if (this.closed) throw sessionClosedError();
     const servers = [
       ...(url ? [{ name: "milagre", config: { url, ...(local ? { exposure: "deferred" } : {}) } }] : []),
       ...(extras?.servers ?? []).map((def) => mcpServer(def, local)).filter(Boolean),

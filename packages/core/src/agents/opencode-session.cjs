@@ -143,6 +143,7 @@ class OpenCodeSession {
     this.state = this.freshState(resumeId ?? null);
     this.server = null;
     this.release = null;
+    this.attempt = 0;
     this.starting = null;
     this.ready = false;
     this.closed = false;
@@ -277,9 +278,15 @@ class OpenCodeSession {
     if (!this.ready) await this.disconnect();
   }
 
+  // A start that timed out or lost its server keeps running until its next await; `live` stops it there, so it never
+  // touches the server or state of the start that replaced it.
   async start(wanted, effort) {
+    const attempt = this.attempt;
+    const live = () => {
+      if (this.closed || attempt !== this.attempt) throw sessionClosedError();
+    };
     const { server, release } = await this.lease({ command: this.command, env: serverEnvironment(this.env) });
-    if (this.closed) {
+    if (this.closed || attempt !== this.attempt) {
       release();
       throw sessionClosedError();
     }
@@ -291,9 +298,11 @@ class OpenCodeSession {
     server.on("exit", this.onExit);
     const directory = realDirectory(this.cwd);
     this.directory = directory;
-    this.catalog = new Map((await this.readCatalog(server, directory)).map((model) => [`${model.providerID}/${model.id}`, model]));
-    await this.registerMcp(directory);
-    if (this.state.sessionId) await this.resume(this.modelRef(wanted, effort));
+    const catalog = await this.readCatalog(server, directory);
+    live();
+    this.catalog = new Map(catalog.map((model) => [`${model.providerID}/${model.id}`, model]));
+    await this.registerMcp(directory, live);
+    if (this.state.sessionId) await this.resume(this.modelRef(wanted, effort), live);
     else {
       const model = this.modelRef(wanted ?? this.recommended(), effort);
       const created = await this.call("POST", "/api/session", {
@@ -303,6 +312,7 @@ class OpenCodeSession {
         metadata: { client: "milagre" },
         permissions: sessionRules(this.milagre, this.analysisOnly),
       });
+      live();
       const id = created?.data?.id;
       if (typeof id !== "string") throw new Error("OpenCode didn't start a session.");
       this.state.sessionId = id;
@@ -312,11 +322,13 @@ class OpenCodeSession {
     const sessionId = this.state.sessionId;
     const instructions = `${sessionInstructions(this)}\n\n${workspaceNote(this.cwd, this.access.roots)}`;
     await this.call("PUT", `/api/experimental/session/${sessionId}/instructions/entries/${INSTRUCTIONS_KEY}`, { value: instructions });
+    live();
     if (this.env) await this.call("PUT", `/api/session/${sessionId}/environment`, { variables: shellEnvironment(this.env) }).catch(() => {});
+    live();
     this.ready = true;
   }
 
-  async resume(model) {
+  async resume(model, live) {
     const sessionId = this.state.sessionId;
     let existing;
     try {
@@ -325,7 +337,9 @@ class OpenCodeSession {
       if (error.status === 404) throw Object.assign(new Error(RESUME_FAILED_MESSAGE), { resumeFailed: true });
       throw error;
     }
+    live();
     await this.call("PATCH", `/api/session/${sessionId}`, { permissions: sessionRules(this.milagre, this.analysisOnly) });
+    live();
     const current = existing?.data?.model;
     this.model = current
       ? { providerID: current.providerID, id: current.id, ...(current.variant && current.variant !== "default" ? { variant: current.variant } : {}) }
@@ -335,10 +349,11 @@ class OpenCodeSession {
 
   // This Chat's Milagre server and the Project's own MCP servers, for the session's directory. OpenCode keeps them per
   // directory and every session there sees them, so Milagre's is named for this Chat and the session rules hide others'.
-  async registerMcp(directory) {
+  async registerMcp(directory, live) {
     if (this.analysisOnly && this.linked?.tools?.some((tool) => tool.readOnly !== true)) throw new Error("Advisors accept only read-only host tools.");
     const url = this.linked ? await this.linked.url().catch(() => null) : null;
     const extras = this.mcpExtras && !this.analysisOnly ? await readMcpExtras(this) : null;
+    live();
     const servers = {};
     if (url) {
       this.milagre = `milagre-${randomUUID().slice(0, 8)}`;
@@ -349,11 +364,13 @@ class OpenCodeSession {
       ...(extras?.servers ?? []).map((def) => [def.name, mcpConfig(def)]).filter(([name, config]) => name && config && name !== "milagre"),
     ];
     for (const [name, config] of configs) {
+      live();
       try {
         await this.call("PUT", `/api/experimental/mcp/${encodeURIComponent(name)}`, { config }, { query: locationQuery(directory) });
         servers[name] ??= name;
       } catch {}
     }
+    live();
     this.state.servers = servers;
     if (url) this.linked?.toolsAvailable(Boolean(this.milagre));
   }
@@ -596,6 +613,7 @@ class OpenCodeSession {
   disconnect() {
     const server = this.server;
     this.server = null;
+    this.attempt += 1;
     this.ready = false;
     this.starting = null;
     this.running = false;

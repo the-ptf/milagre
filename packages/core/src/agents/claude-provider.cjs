@@ -249,7 +249,8 @@ class ClaudeSession {
     Object.assign(this.state, { turnId, hasText: false, suggestionTurnId: null, localCommandError: null });
     this.permissions.setMode(permissionMode);
     const fresh = !this.query;
-    try {
+    const expired = fresh ? this.watchFirstMessage(turnId) : null;
+    const setup = (async () => {
       if (fresh) await this.start(model, this.nativeMode(permissionMode), effort, ultracode, fastMode, rewind, compactWindow);
       if (!this.closed) {
         if (model !== this.model) {
@@ -274,7 +275,11 @@ class ClaudeSession {
         }
         await this.applyReplyStyle(replies);
       }
+    })();
+    try {
+      await (expired ? Promise.race([setup, expired]) : setup);
     } catch (error) {
+      if (error.startTimedOut) return { turnId: null, steered: false };
       this.finishTurn({ type: "turn-failed", message: error.message, ...(error.rewindFailed ? { rewindFailed: true } : {}) });
       return { turnId: null, steered: false };
     }
@@ -295,19 +300,25 @@ class ClaudeSession {
     const message = userMessage(prompt, images);
     this.inbox.push(message);
     this.emit({ type: "turn-started", turnId });
-    if (fresh) this.watchFirstMessage(turnId);
     return { turnId, steered: false, promptId: message.uuid };
   }
 
   // A new Claude Code process reads the prompt once it has started and loaded the conversation; its first message says so.
+  // One budget covers starting it, the control requests before the prompt and that first message. The returned promise
+  // rejects only when the budget runs out.
   watchFirstMessage(turnId) {
     const heard = Promise.withResolvers();
     this.firstMessage = heard;
-    watchStart(heard.promise, { emit: (event) => this.emit(event), name: "Claude Code", resuming: Boolean(this.resumeId), ...this.startLimits }).catch(
+    const never = () => new Promise(() => {});
+    return watchStart(heard.promise, { emit: (event) => this.emit(event), name: "Claude Code", resuming: Boolean(this.resumeId), ...this.startLimits }).then(
+      never,
       (error) => {
-        if (!error.startTimedOut || !this.turnActive || this.state.turnId !== turnId) return;
-        this.finishTurn(failedWith(error.message));
-        void this.close();
+        if (!error.startTimedOut) return never();
+        if (this.turnActive && this.state.turnId === turnId) {
+          this.finishTurn(failedWith(error.message));
+          void this.close();
+        }
+        throw error;
       },
     );
   }

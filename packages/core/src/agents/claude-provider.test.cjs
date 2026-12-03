@@ -248,6 +248,7 @@ function fakeSdk(script) {
       },
       setMaxThinkingTokens: async (...args) => {
         calls.thinking.push(args);
+        await calls.hold;
       },
       toggleMcpServer: async (name, enabled) => {
         (calls.toggles ??= []).push([name, enabled]);
@@ -380,6 +381,19 @@ test("shows a Claude Code that is slow to load the conversation, then gives up o
   assert.equal(events.at(-1).type, "turn-failed");
   assert.match(events.at(-1).message, /^Claude Code didn't load this conversation within /);
   await waitUntil(() => events.some((event) => event.type === "step-completed" && event.id === waiting.step.id));
+  assert.equal(session.closed, true);
+});
+
+test("gives up on a Claude Code that stops answering before it reads the prompt", async (t) => {
+  const { session, events, calls } = claude(t);
+  calls.hold = new Promise(() => {});
+  session.startLimits = { slowMs: 20, limitMs: 200 };
+  const started = await session.startTurn(TURN);
+  assert.equal(started.turnId, null);
+  assert.equal(events.find((event) => event.type === "step-started").step.title, "Waiting for Claude Code to start");
+  assert.equal(events.at(-1).type, "turn-failed");
+  assert.match(events.at(-1).message, /^Claude Code didn't start within /);
+  assert.equal(calls.prompts.length, 0);
   assert.equal(session.closed, true);
 });
 
