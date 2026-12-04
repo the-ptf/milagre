@@ -2,13 +2,15 @@
 # Package the Rune port as "Milagre Rune.app" (bundle id com.milagre.rune-poc, macOS only). It never replaces
 # Milagre.app or Milagre Rust.app: the name, the bundle id and the URL scheme are its own.
 #
-#   scripts/bundle-macos.sh [--install] [--launch] [--out DIR] [--scheme NAME]
+#   scripts/bundle-macos.sh [--install] [--launch] [--live] [--out DIR] [--scheme NAME]
 #
 # Builds a release binary from a clean `git archive` of HEAD (uncommitted changes are never in the bundle), writes the
 # .app and signs it ad hoc. --install puts it in ~/Applications through Rune's scripts/mac-app (an atomic swap that
 # rolls back when the new build doesn't reach its first frame), relaunching a running copy; --launch also opens it.
 #
 # --out DIR      where the .app is written (default: /tmp/milagre-rune-bundle)
+# --live         read the daemon instead of the fixture (the bundle then follows MILAGRE_RUNE_SOURCE and
+#                MILAGRE_RUNE_PROFILE like a `--features live` build)
 # --scheme NAME  the URL scheme the bundle claims (default: milagre-rune; `milagre` would take Milagre's links)
 # Env: CARGO_TARGET_DIR  build cache (default: ~/.cache/milagre-rune-bundle/target)
 #      RUNE_SRC          a Rune checkout for scripts/mac-app (default: the one Cargo fetched)
@@ -22,11 +24,13 @@ install=0
 launch=0
 out="/tmp/milagre-rune-bundle"
 scheme="milagre-rune"
+features="cef"
 while [ $# -gt 0 ]; do
   case "$1" in
     --install) install=1 ;;
     --launch) install=1; launch=1 ;;
     --out) shift; out="${1:?--out needs a directory}" ;;
+    --live) features="cef,live" ;;
     --scheme) shift; scheme="${1:?--scheme needs a name}" ;;
     -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -48,10 +52,12 @@ fi
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/milagre-rune-pack.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
-src="$work/src"
-mkdir -p "$src"
+src="$work/rust-rune"
+client="$work/rust-daemon-client"
+mkdir -p "$src" "$client"
 echo "==> archiving HEAD $sha"
 git -C "$crate" archive HEAD -- . | tar -x -C "$src"
+git -C "$crate/../rust-daemon-client" archive HEAD -- . | tar -x -C "$client"
 [ -f "$src/Cargo.toml" ] || { echo "git archive of HEAD is empty" >&2; exit 1; }
 
 version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$src/Cargo.toml" | head -1)"
@@ -60,7 +66,7 @@ version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$src/Cargo.toml" | head -1)"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/milagre-rune-bundle/target}"
 export MILAGRE_RUNE_SHA="$sha"
 echo "==> cargo build --release (target $CARGO_TARGET_DIR)"
-(cd "$src" && cargo build --release --locked --features cef --bin "$EXEC_NAME" --bin "$EXEC_NAME-cef-helper")
+(cd "$src" && cargo build --release --locked --features "$features" --bin "$EXEC_NAME" --bin "$EXEC_NAME-cef-helper")
 binary="$CARGO_TARGET_DIR/release/$EXEC_NAME"
 [ -x "$binary" ] || { echo "build produced no $binary" >&2; exit 1; }
 
