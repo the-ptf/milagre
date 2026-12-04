@@ -290,6 +290,10 @@ impl DataSource for LiveSource {
     fn terminal_wake(&self) {
         self.live.store.wake();
     }
+
+    fn wakes_window(&self) -> bool {
+        true
+    }
 }
 
 type HostRead = fn(&Value, &mut SettingsMap);

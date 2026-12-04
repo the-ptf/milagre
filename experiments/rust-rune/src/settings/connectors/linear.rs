@@ -4,8 +4,8 @@
 use rune::{El, Tx, col, row, text};
 use serde_json::{Value, json};
 
-use super::call;
 use super::copy::*;
+use super::request;
 use crate::app::State;
 use crate::settings::browser::parts::inline_error;
 use crate::settings::rows::{check_box, lit, row_key};
@@ -61,20 +61,23 @@ fn status(model: &mut Model, v: &Value) {
 
 /// `linear:enabled:read` and `linear:status`; an older host without them reads as off.
 pub fn read(s: &mut State) {
-    let enabled = call(s, "linear:enabled:read", json!([]));
-    let answer = call(s, "linear:status", json!([]));
-    let model = &mut s.settings.pages.connectors.linear;
-    match enabled {
-        Ok(v) => {
-            model.enabled = Some(v.get("enabled").and_then(Value::as_bool) == Some(true));
-            model.move_to_started = Some(v.get("moveToStarted").and_then(Value::as_bool) != Some(false));
+    request(s, "linear/enabled", "linear:enabled:read", json!([]), |s, enabled| {
+        let model = &mut s.settings.pages.connectors.linear;
+        match enabled {
+            Ok(v) => {
+                model.enabled = Some(v.get("enabled").and_then(Value::as_bool) == Some(true));
+                model.move_to_started = Some(v.get("moveToStarted").and_then(Value::as_bool) != Some(false));
+            }
+            Err(_) => model.enabled = Some(false),
         }
-        Err(_) => model.enabled = Some(false),
-    }
-    match answer {
-        Ok(v) => status(model, &v),
-        Err(_) => model.connected = Some(false),
-    }
+    });
+    request(s, "linear/status", "linear:status", json!([]), |s, answer| {
+        let model = &mut s.settings.pages.connectors.linear;
+        match answer {
+            Ok(v) => status(model, &v),
+            Err(_) => model.connected = Some(false),
+        }
+    });
 }
 
 /// `linearStatusLine` on a computer.
@@ -87,58 +90,69 @@ pub fn status_line(model: &Model) -> String {
 }
 
 impl State {
+    /// The switch flips at once and goes back when the save fails (`changeEnabled`).
     pub fn linear_set_enabled(&mut self, on: bool) {
-        let answer = call(self, "linear:enabled:save", json!([on]));
         let model = &mut self.settings.pages.connectors.linear;
         model.error = None;
-        match answer {
-            Ok(v) => model.enabled = Some(v.get("enabled").and_then(Value::as_bool).unwrap_or(on)),
-            Err(e) => model.error = Some(e.to_string()),
-        }
-        super::read(self);
-    }
-
-    pub fn linear_set_move_to_started(&mut self, on: bool) {
-        let answer = call(self, "linear:move-to-started:save", json!([on]));
-        let model = &mut self.settings.pages.connectors.linear;
-        model.error = None;
-        match answer {
-            Ok(v) => model.move_to_started = Some(v.get("moveToStarted").and_then(Value::as_bool).unwrap_or(on)),
-            Err(e) => model.error = Some(e.to_string()),
-        }
-    }
-
-    /// Connect, Add or Start again: Linear's own window, or the browser.
-    pub fn linear_connect(&mut self, in_window: bool) {
-        self.settings.pages.connectors.linear.connecting = Some(in_window);
-        self.settings.pages.connectors.linear.error = None;
-        let answer = call(self, "linear:connect", json!([{ "window": in_window }]));
-        let model = &mut self.settings.pages.connectors.linear;
-        match answer {
-            Ok(v) => {
-                status(model, &v);
-                model.connecting = None;
-            }
-            Err(e) if e.to_string() == "Still loading." => {}
-            Err(e) => {
-                model.connecting = None;
-                if !e.to_string().contains(LINEAR_SIGN_IN_REPLACED) {
+        model.enabled = Some(on);
+        request(self, "linear/enabled/save", "linear:enabled:save", json!([on]), move |s, answer| {
+            let model = &mut s.settings.pages.connectors.linear;
+            match answer {
+                Ok(v) => model.enabled = Some(v.get("enabled").and_then(Value::as_bool).unwrap_or(on)),
+                Err(e) => {
+                    model.enabled = Some(!on);
                     model.error = Some(e.to_string());
                 }
             }
-        }
-        super::read(self);
+            super::read(s);
+        });
+    }
+
+    /// The box ticks at once and goes back when the save fails (`changeMoveToStarted`).
+    pub fn linear_set_move_to_started(&mut self, on: bool) {
+        let model = &mut self.settings.pages.connectors.linear;
+        model.error = None;
+        model.move_to_started = Some(on);
+        request(self, "linear/move/save", "linear:move-to-started:save", json!([on]), move |s, answer| {
+            let model = &mut s.settings.pages.connectors.linear;
+            match answer {
+                Ok(v) => model.move_to_started = Some(v.get("moveToStarted").and_then(Value::as_bool).unwrap_or(on)),
+                Err(e) => {
+                    model.move_to_started = Some(!on);
+                    model.error = Some(e.to_string());
+                }
+            }
+        });
+    }
+
+    /// Connect, Add or Start again: Linear's own window, or the browser. Until it comes back the row says so; a newer
+    /// attempt replaces an older one, whose answer is dropped.
+    pub fn linear_connect(&mut self, in_window: bool) {
+        self.settings.pages.connectors.linear.connecting = Some(in_window);
+        self.settings.pages.connectors.linear.error = None;
+        request(self, "linear/connect", "linear:connect", json!([{ "window": in_window }]), |s, answer| {
+            let model = &mut s.settings.pages.connectors.linear;
+            model.connecting = None;
+            match answer {
+                Ok(v) => status(model, &v),
+                Err(e) if e.to_string().contains(LINEAR_SIGN_IN_REPLACED) => {}
+                Err(e) => model.error = Some(e.to_string()),
+            }
+            super::read(s);
+        });
     }
 
     pub fn linear_disconnect(&mut self, workspace: &str) {
-        let answer = call(self, "linear:disconnect", json!([{ "workspace": workspace }]));
-        let model = &mut self.settings.pages.connectors.linear;
-        model.error = None;
-        match answer {
-            Ok(v) => status(model, &v),
-            Err(e) => model.error = Some(e.to_string()),
-        }
-        super::read(self);
+        self.settings.pages.connectors.linear.error = None;
+        let slot = format!("linear/disconnect/{workspace}");
+        request(self, slot, "linear:disconnect", json!([{ "workspace": workspace }]), |s, answer| {
+            let model = &mut s.settings.pages.connectors.linear;
+            match answer {
+                Ok(v) => status(model, &v),
+                Err(e) => model.error = Some(e.to_string()),
+            }
+            super::read(s);
+        });
     }
 }
 

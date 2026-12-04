@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::copy::*;
 use super::fields::toggle;
-use super::{Account, call, str_of};
+use super::{Account, request, str_of};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::inline_error;
@@ -56,6 +56,8 @@ pub struct Model {
     pub open: Option<String>,
     pub other_open: bool,
     pub signing_in: Vec<String>,
+    /// The accounts (`provider:accountId`) whose `mcp:check` hasn't answered yet.
+    pub checking: Vec<String>,
     /// When the last check finished, and the time "Checked N s ago" counts to, both on Rune's clock.
     pub checked_at: Option<f64>,
     pub now: f64,
@@ -90,30 +92,59 @@ fn server(v: &Value) -> Server {
     }
 }
 
-/// `mcp:accounts`, then `mcp:check` for each.
+fn account_key(account: &Account) -> String {
+    format!("{}:{}", account.provider, account.account_id)
+}
+
+/// `refresh`: `mcp:accounts`, then `mcp:check` for each at once. An account keeps its last check until its new one
+/// lands; "Checked N s ago" starts when the last one does.
 pub fn read(s: &mut State) {
-    let accounts = match call(s, "mcp:accounts", json!([])) {
-        Ok(list) => list.as_array().into_iter().flatten().filter_map(Account::of).collect::<Vec<_>>(),
-        Err(e) => {
-            s.settings.pages.connectors.mcp.error = Some(e.to_string());
-            return;
+    s.settings.pages.connectors.mcp.error = None;
+    request(s, "mcp/accounts", "mcp:accounts", json!([]), |s, answer| {
+        let accounts = match answer {
+            Ok(list) => list.as_array().into_iter().flatten().filter_map(Account::of).collect::<Vec<_>>(),
+            Err(e) => {
+                s.settings.pages.connectors.mcp.error = Some(e.to_string());
+                return;
+            }
+        };
+        let model = &mut s.settings.pages.connectors.mcp;
+        let kept: Vec<Check> = model.checks.take().unwrap_or_default();
+        model.checks = Some(accounts.iter().filter_map(|a| kept.iter().find(|c| c.account == *a).cloned()).collect());
+        model.checking = accounts.iter().map(account_key).collect();
+        if accounts.is_empty() {
+            checked(s);
         }
-    };
-    let checks = accounts
-        .into_iter()
-        .map(|account| match call(s, "mcp:check", json!([account.provider, account.account_id])) {
-            Ok(v) => Check {
-                problem: v.get("problem").and_then(Value::as_str).map(str::to_string),
-                servers: v.get("servers").and_then(Value::as_array).into_iter().flatten().map(server).collect(),
-                account,
-            },
-            Err(e) => Check { account, problem: Some(e.to_string()), servers: Vec::new() },
-        })
-        .collect();
+        for account in accounts {
+            let key = account_key(&account);
+            let args = json!([account.provider, account.account_id]);
+            request(s, format!("mcp/check/{key}"), "mcp:check", args, move |s, answer| {
+                let check = match answer {
+                    Ok(v) => Check {
+                        problem: v.get("problem").and_then(Value::as_str).map(str::to_string),
+                        servers: v.get("servers").and_then(Value::as_array).into_iter().flatten().map(server).collect(),
+                        account,
+                    },
+                    Err(e) => Check { account, problem: Some(e.to_string()), servers: Vec::new() },
+                };
+                let model = &mut s.settings.pages.connectors.mcp;
+                let checks = model.checks.get_or_insert_with(Vec::new);
+                match checks.iter_mut().find(|c| c.account == check.account) {
+                    Some(old) => *old = check,
+                    None => checks.push(check),
+                }
+                model.checking.retain(|k| *k != key);
+                if model.checking.is_empty() {
+                    checked(s);
+                }
+            });
+        }
+    });
+}
+
+fn checked(s: &mut State) {
     let now = s.timers.now();
     let model = &mut s.settings.pages.connectors.mcp;
-    model.checks = Some(checks);
-    model.error = None;
     model.checked_at = Some(now);
     model.now = now;
     s.timers.every("settings/mcp/checked", CHECKED_EVERY, tick_checked);
@@ -240,10 +271,11 @@ impl State {
     }
 
     pub fn mcp_toggle(&mut self, account: &Account, name: &str, on: bool) {
-        match call(self, "mcp:toggle", json!([account.provider, account.account_id, name, on])) {
-            Ok(_) => read(self),
-            Err(e) => self.settings.pages.connectors.mcp.error = Some(e.to_string()),
-        }
+        let slot = format!("mcp/toggle/{}/{name}", account_key(account));
+        request(self, slot, "mcp:toggle", json!([account.provider, account.account_id, name, on]), |s, answer| match answer {
+            Ok(_) => read(s),
+            Err(e) => s.settings.pages.connectors.mcp.error = Some(e.to_string()),
+        });
     }
 
     /// Signs in to a server for the accounts that need it.
@@ -255,20 +287,23 @@ impl State {
             .map(|(a, _)| json!({ "provider": a.provider, "accountId": a.account_id }))
             .collect();
         self.settings.pages.connectors.mcp.signing_in.push(row.name.clone());
-        match call(self, "mcp:signIn", json!([row.name, targets])) {
-            Err(e) if e.to_string() == "Still loading." => return,
-            Err(e) => self.settings.pages.connectors.mcp.error = Some(e.to_string()),
-            Ok(_) => {}
-        }
-        self.settings.pages.connectors.mcp.signing_in.retain(|n| *n != row.name);
-        read(self);
+        let name = row.name.clone();
+        request(self, format!("mcp/sign-in/{name}"), "mcp:signIn", json!([row.name, targets]), move |s, answer| {
+            if let Err(e) = answer {
+                s.settings.pages.connectors.mcp.error = Some(e.to_string());
+            }
+            s.settings.pages.connectors.mcp.signing_in.retain(|n| *n != name);
+            read(s);
+        });
     }
 
     pub fn mcp_cancel_sign_in(&mut self, name: &str) {
         self.settings.pages.connectors.mcp.signing_in.retain(|n| n != name);
-        if let Err(e) = call(self, "mcp:cancelSignIn", json!([name])) {
-            self.settings.pages.connectors.mcp.error = Some(e.to_string());
-        }
+        request(self, format!("mcp/cancel/{name}"), "mcp:cancelSignIn", json!([name]), |s, answer| {
+            if let Err(e) = answer {
+                s.settings.pages.connectors.mcp.error = Some(e.to_string());
+            }
+        });
     }
 }
 
@@ -397,7 +432,7 @@ fn server_row(look: Look, model: &Model, r: &Row) -> El {
 pub fn view(look: Look, s: &State) -> El {
     let t = look.t;
     let model = &s.settings.pages.connectors.mcp;
-    let checking = model.checks.is_none() && model.error.is_none();
+    let checking = (model.checks.is_none() && model.error.is_none()) || !model.checking.is_empty();
     let checks = model.checks.clone().unwrap_or_default();
     let (attention, user, other) = group(&checks);
     let own: Vec<&Row> = attention.iter().filter(|r| r.editable).collect();

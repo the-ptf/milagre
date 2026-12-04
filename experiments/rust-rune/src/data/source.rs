@@ -255,6 +255,12 @@ pub trait DataSource: Send + Sync + 'static {
 
     /// Wakes the window after a call answered on another thread (the live source's long-polling Terminal reads).
     fn terminal_wake(&self) {}
+
+    /// Whether [`DataSource::terminal_wake`] reaches the window. A source that can't (the fixture) has its pending
+    /// calls looked at again on the window's next frames instead.
+    fn wakes_window(&self) -> bool {
+        false
+    }
 }
 
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {

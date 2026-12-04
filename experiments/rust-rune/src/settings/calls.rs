@@ -18,6 +18,9 @@ use serde_json::Value;
 use crate::app::State;
 use crate::data::{DataFuture, DataSource};
 
+/// How soon, in seconds, a source that can't wake the window has its pending calls looked at again.
+const LOOK_AGAIN: f64 = 0.05;
+
 type Landed = Box<dyn FnOnce(&mut State)>;
 type Polls = Box<dyn FnMut(&mut Context<'_>) -> Poll<Landed>>;
 type Effect = Box<dyn FnOnce(&mut State, &mut Tx)>;
@@ -152,12 +155,15 @@ impl State {
 
 /// `AppSpec::poll`: hands every answer that landed to its page and runs the window effects they asked for. True when
 /// one did.
-pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let landed = land(s);
     let effects = std::mem::take(&mut s.settings_calls.effects);
     let ran = !effects.is_empty();
     for effect in effects {
         effect(s, tx);
+    }
+    if !s.settings_calls.is_empty() && !s.source.wakes_window() {
+        tx.wake_at(clock + LOOK_AGAIN);
     }
     landed || ran
 }

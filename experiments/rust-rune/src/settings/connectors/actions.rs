@@ -5,11 +5,14 @@ use rune::TextEdit;
 use serde_json::{Map, Value, json};
 
 use super::catalog::{self, Values, preset_input};
-use super::{Edit, Pair, Setup, Sheet, Tab, call, read};
+use super::{Edit, Pair, Setup, Sheet, Tab, read, request};
 use crate::app::State;
 
-const STILL_LOADING: &str = "Still loading.";
 const REPLACED: &str = "Replaced by a newer sign-in";
+/// The slot of the setup's primary action, which reads "Adding…" or "Checking…" while it runs (`busy`).
+pub const SUBMIT: &str = "connectors/submit";
+/// The slot of the Edit sheet's save, which reads "Saving…" while it runs.
+pub const EDIT: &str = "connectors/edit";
 
 /// `headersOf`: the rows with a name and a value.
 pub fn pairs_of(pairs: &[Pair]) -> Map<String, Value> {
@@ -52,19 +55,38 @@ fn custom_input(setup: &Setup) -> Value {
     input
 }
 
+fn setup_input(preset: Option<&catalog::Preset>, setup: &Setup) -> Result<Value, String> {
+    let Some(p) = preset else { return Ok(custom_input(setup)) };
+    let env: Vec<(String, String)> = setup.env.iter().map(|(k, v)| (k.clone(), v.text.clone())).collect();
+    let values = Values {
+        name: setup.name.text.trim(),
+        token: &setup.token.text,
+        client_id: &setup.client_id.text,
+        client_secret: &setup.client_secret.text,
+        region: setup.region.as_deref(),
+        env: &env,
+    };
+    preset_input(p, &values)
+}
+
+fn needs_sign_in(answer: &Value) -> Option<String> {
+    (answer.get("state").and_then(Value::as_str) == Some("needs-sign-in"))
+        .then(|| answer.get("id").and_then(Value::as_str))?
+        .map(str::to_string)
+}
+
 impl State {
-    fn connectors_run(&mut self, method: &str, args: Value) -> bool {
+    /// `run`: one write, then the list read again; a failure shows in the page's error.
+    fn connectors_run(&mut self, method: &str, args: Value, then: impl FnOnce(&mut State) + 'static) {
         self.settings.pages.connectors.error = None;
-        match call(self, method, args) {
+        let slot = format!("connectors/{method}/{args}");
+        request(self, slot, method, args, move |s, answer| match answer {
             Ok(_) => {
-                read(self);
-                true
+                read(s);
+                then(s);
             }
-            Err(e) => {
-                self.settings.pages.connectors.error = Some(e.to_string());
-                false
-            }
-        }
+            Err(e) => s.settings.pages.connectors.error = Some(e.to_string()),
+        });
     }
 
     /// Shows the Connectors list or the MCP servers.
@@ -93,32 +115,36 @@ impl State {
     pub fn connectors_sign_in(&mut self, id: &str) {
         self.settings.pages.connectors.signing_in = Some(id.to_string());
         self.settings.pages.connectors.error = None;
-        match call(self, "connectors:sign-in", json!([id])) {
-            Err(e) if e.to_string() == STILL_LOADING => return,
-            Err(e) if !e.to_string().contains(REPLACED) => self.settings.pages.connectors.error = Some(e.to_string()),
-            _ => {}
-        }
-        self.settings.pages.connectors.signing_in = None;
-        read(self);
+        let id = id.to_string();
+        request(self, format!("connectors/sign-in/{id}"), "connectors:sign-in", json!([id.clone()]), move |s, answer| {
+            let model = &mut s.settings.pages.connectors;
+            if let Err(e) = answer
+                && !e.to_string().contains(REPLACED)
+            {
+                model.error = Some(e.to_string());
+            }
+            if model.signing_in.as_deref() == Some(id.as_str()) {
+                model.signing_in = None;
+            }
+            read(s);
+        });
     }
 
     pub fn connectors_cancel_sign_in(&mut self) {
         self.settings.pages.connectors.signing_in = None;
-        self.connectors_run("connectors:cancel-sign-in", json!([]));
+        self.connectors_run("connectors:cancel-sign-in", json!([]), |_| {});
     }
 
     pub fn connectors_check(&mut self, id: &str) {
-        self.connectors_run("connectors:check", json!([id]));
+        self.connectors_run("connectors:check", json!([id]), |_| {});
     }
 
     pub fn connectors_sign_out(&mut self, id: &str) {
-        self.connectors_run("connectors:sign-out", json!([id]));
+        self.connectors_run("connectors:sign-out", json!([id]), |_| {});
     }
 
     pub fn connectors_remove(&mut self, id: &str) {
-        if self.connectors_run("connectors:remove", json!([id])) {
-            self.connectors_close();
-        }
+        self.connectors_run("connectors:remove", json!([id]), State::connectors_close);
     }
 
     pub fn connectors_set_access(&mut self, id: &str, account: &super::Account, on: bool, workspace: Option<&str>) {
@@ -126,32 +152,30 @@ impl State {
         if let Some(w) = workspace {
             args.push(json!(w));
         }
-        self.connectors_run("connectors:access", Value::Array(args));
+        self.connectors_run("connectors:access", Value::Array(args), |_| {});
     }
 
     pub fn connectors_move(&mut self, name: &str) {
-        match call(self, "connectors:move", json!([name])) {
+        self.settings.pages.connectors.error = None;
+        let name = name.to_string();
+        request(self, format!("connectors/move/{name}"), "connectors:move", json!([name.clone()]), move |s, answer| match answer {
             Ok(moved) => {
-                self.settings.pages.connectors.movable.retain(|m| m.name != name);
-                read(self);
-                if moved.get("state").and_then(Value::as_str) == Some("needs-sign-in")
-                    && let Some(id) = moved.get("id").and_then(Value::as_str)
-                {
-                    self.connectors_sign_in(id);
+                s.settings.pages.connectors.movable.retain(|m| m.name != name);
+                read(s);
+                if let Some(id) = needs_sign_in(&moved) {
+                    s.connectors_sign_in(&id);
                 }
             }
-            Err(e) => self.settings.pages.connectors.error = Some(e.to_string()),
-        }
+            Err(e) => s.settings.pages.connectors.error = Some(e.to_string()),
+        });
     }
 
     pub fn connectors_dismiss_moved(&mut self) {
-        if self.connectors_run("connectors:dismiss-moved", json!([])) {
-            self.settings.pages.connectors.moved.clear();
-        }
+        self.connectors_run("connectors:dismiss-moved", json!([]), |s| s.settings.pages.connectors.moved.clear());
     }
 
     pub fn connectors_forget_mailbox(&mut self, address: &str) {
-        self.connectors_run("email:disconnect", json!([address]));
+        self.connectors_run("email:disconnect", json!([address]), |_| {});
     }
 
     /// Opens Add connector on the gallery, or straight on a preset's setup.
@@ -191,55 +215,53 @@ impl State {
     }
 
     /// The setup's primary action: add a connector (signing in after when it asks), sign in to Linear, or add a
-    /// mailbox. A failure stays in the sheet.
+    /// mailbox. The sheet waits on it ("Adding…") and closes when it's done; a failure stays in the sheet.
     pub fn connectors_submit(&mut self) {
+        if self.settings_loading(SUBMIT) {
+            return;
+        }
         let Some(Sheet::Setup(preset)) = self.settings.pages.connectors.sheet.clone() else { return };
         let preset = preset.as_deref().and_then(catalog::preset);
         let setup = self.settings.pages.connectors.setup.clone();
-        let result: Result<(), String> = match preset {
-            Some(p) if p.auth == "email" => {
-                email_input(&setup).and_then(|input| call(self, "email:connect", json!([input])).map(|_| ()).map_err(|e| e.to_string()))
+        self.settings.pages.connectors.setup.error = None;
+        let started = match preset {
+            Some(p) if p.auth == "email" => email_input(&setup).map(|input| {
+                request(self, SUBMIT, "email:connect", json!([input]), |s, answer| s.connectors_submitted(answer.map(|_| ())));
+            }),
+            Some(p) if p.id == "linear" && !setup.linear_mcp => {
+                request(self, SUBMIT, "linear:enabled:save", json!([true]), |s, answer| match answer {
+                    Ok(_) => request(s, SUBMIT, "linear:connect", json!([{ "window": true }]), |s, answer| {
+                        s.connectors_submitted(answer.map(|_| ()));
+                    }),
+                    Err(e) => s.connectors_submitted(Err(e)),
+                });
+                Ok(())
             }
-            Some(p) if p.id == "linear" && !setup.linear_mcp => call(self, "linear:enabled:save", json!([true]))
-                .and_then(|_| call(self, "linear:connect", json!([{ "window": true }])))
-                .map(|_| ())
-                .or_else(|e| if e.to_string() == STILL_LOADING { Ok(()) } else { Err(e.to_string()) }),
-            _ => {
-                let input = match preset {
-                    Some(p) => {
-                        let env: Vec<(String, String)> = setup.env.iter().map(|(k, v)| (k.clone(), v.text.clone())).collect();
-                        let values = Values {
-                            name: setup.name.text.trim(),
-                            token: &setup.token.text,
-                            client_id: &setup.client_id.text,
-                            client_secret: &setup.client_secret.text,
-                            region: setup.region.as_deref(),
-                            env: &env,
-                        };
-                        preset_input(p, &values)
+            _ => setup_input(preset, &setup).map(|input| {
+                request(self, SUBMIT, "connectors:add", json!([input]), |s, answer| match answer {
+                    Ok(added) => {
+                        s.connectors_submitted(Ok(()));
+                        if let Some(id) = needs_sign_in(&added) {
+                            s.connectors_sign_in(&id);
+                        }
                     }
-                    None => Ok(custom_input(&setup)),
-                };
-                input.and_then(|input| {
-                    let added = call(self, "connectors:add", json!([input])).map_err(|e| e.to_string())?;
-                    if added.get("state").and_then(Value::as_str) == Some("needs-sign-in")
-                        && let Some(id) = added.get("id").and_then(Value::as_str)
-                    {
-                        let id = id.to_string();
-                        read(self);
-                        self.connectors_sign_in(&id);
-                    }
-                    Ok(())
-                })
-            }
+                    Err(e) => s.connectors_submitted(Err(e)),
+                });
+            }),
         };
-        match result {
+        if let Err(e) = started {
+            self.settings.pages.connectors.setup.error = Some(e);
+        }
+    }
+
+    fn connectors_submitted(&mut self, done: anyhow::Result<()>) {
+        match done {
             Ok(()) => {
                 self.connectors_close_sheet();
                 read(self);
                 super::linear::read(self);
             }
-            Err(e) => self.settings.pages.connectors.setup.error = Some(e),
+            Err(e) => self.settings.pages.connectors.setup.error = Some(e.to_string()),
         }
     }
 
@@ -260,8 +282,11 @@ impl State {
         self.settings.pages.connectors.edit = None;
     }
 
-    /// Saves the Edit sheet; a new Client ID signs in right after.
+    /// Saves the Edit sheet ("Saving…" while it runs); a new Client ID signs in right after.
     pub fn connectors_save_edit(&mut self) {
+        if self.settings_loading(EDIT) {
+            return;
+        }
         let Some(edit) = self.settings.pages.connectors.edit.clone() else { return };
         let Some(c) = self.settings.pages.connectors.find(&edit.id).cloned() else { return };
         let mut patch = json!({ "name": edit.name.text.trim() });
@@ -279,19 +304,20 @@ impl State {
                 patch["clientSecret"] = json!(edit.client_secret.text);
             }
         }
-        match call(self, "connectors:update", json!([edit.id, patch])) {
+        let id = edit.id.clone();
+        request(self, EDIT, "connectors:update", json!([edit.id, patch]), move |s, answer| match answer {
             Ok(_) => {
-                self.settings.pages.connectors.edit = None;
-                read(self);
+                s.settings.pages.connectors.edit = None;
+                read(s);
                 if sign_in {
-                    self.connectors_sign_in(&edit.id);
+                    s.connectors_sign_in(&id);
                 }
             }
             Err(e) => {
-                if let Some(form) = self.settings.pages.connectors.edit.as_mut() {
+                if let Some(form) = s.settings.pages.connectors.edit.as_mut() {
                     form.error = Some(e.to_string());
                 }
             }
-        }
+        });
     }
 }

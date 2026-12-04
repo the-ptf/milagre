@@ -135,7 +135,7 @@ pub enum Dialog {
     Replace(String),
     Edit(String),
     Delete(String),
-    Log { name: String, uses: Result<Vec<Use>, String> },
+    Log { name: String, uses: Option<Result<Vec<Use>, String>> },
     Import(Picked),
     ImportLogins(Picked),
     Imported { file_name: String, imported: Vec<String>, skipped: Vec<(String, String)> },
@@ -215,36 +215,48 @@ impl Model {
     }
 }
 
-pub(crate) fn call(s: &State, method: &str, args: Value) -> anyhow::Result<Value> {
-    s.settings_call(LOCAL, method, args)
+pub(crate) fn request(
+    s: &mut State,
+    slot: impl Into<String>,
+    method: &str,
+    args: Value,
+    then: impl FnOnce(&mut State, anyhow::Result<Value>) + 'static,
+) {
+    s.settings_request(slot, LOCAL, method, args, then);
 }
 
-/// `readVault`: the status, then the list when unlocked; then who it's shared with.
-pub fn read(s: &mut State) {
-    let (unlocked, secrets, error) = match call(s, "secrets:status", json!([])) {
-        Ok(status) => {
-            let unlocked = status.get("unlocked").and_then(Value::as_bool).unwrap_or(false);
-            if unlocked {
-                match call(s, "secrets:list", json!([])) {
-                    Ok(list) => (Some(true), Some(list.as_array().into_iter().flatten().filter_map(Secret::of).collect()), None),
-                    Err(e) => (None, Some(Vec::new()), Some(e.to_string())),
-                }
-            } else {
-                (Some(false), Some(Vec::new()), None)
-            }
-        }
-        Err(e) => (None, Some(Vec::new()), Some(e.to_string())),
-    };
-    let (sharing, sharing_error) = match call(s, "secrets:sharing", json!([])) {
-        Ok(list) => (list.as_array().into_iter().flatten().filter_map(Peer::of).collect(), None),
-        Err(e) => (Vec::new(), Some(e.to_string())),
-    };
+fn vault(s: &mut State, unlocked: Option<bool>, secrets: Vec<Secret>, error: Option<String>) {
     let model = &mut s.settings.pages.secrets;
     model.unlocked = unlocked;
-    model.secrets = secrets;
+    model.secrets = Some(secrets);
     model.error = error;
-    model.sharing = sharing;
-    model.sharing_error = sharing_error;
+}
+
+/// `readVault`: the status, then the list when unlocked; who it's shared with lands on its own.
+pub fn read(s: &mut State) {
+    request(s, "secrets/status", "secrets:status", json!([]), |s, status| match status {
+        Ok(status) if status.get("unlocked").and_then(Value::as_bool).unwrap_or(false) => {
+            request(s, "secrets/list", "secrets:list", json!([]), |s, list| match list {
+                Ok(list) => vault(s, Some(true), list.as_array().into_iter().flatten().filter_map(Secret::of).collect(), None),
+                Err(e) => vault(s, None, Vec::new(), Some(e.to_string())),
+            });
+        }
+        Ok(_) => vault(s, Some(false), Vec::new(), None),
+        Err(e) => vault(s, None, Vec::new(), Some(e.to_string())),
+    });
+    request(s, "secrets/sharing", "secrets:sharing", json!([]), |s, list| {
+        let model = &mut s.settings.pages.secrets;
+        match list {
+            Ok(list) => {
+                model.sharing = list.as_array().into_iter().flatten().filter_map(Peer::of).collect();
+                model.sharing_error = None;
+            }
+            Err(e) => {
+                model.sharing = Vec::new();
+                model.sharing_error = Some(e.to_string());
+            }
+        }
+    });
 }
 
 /// Reads the page's data into the window's settings.

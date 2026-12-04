@@ -408,6 +408,7 @@ pub fn form(look: Look, s: &State, preset: Option<&'static Preset>) -> El {
         };
     }
     body = body.children(f.error.as_ref().map(|e| inline_error(look, e, 12.0)));
+    let busy = s.settings_loading(super::actions::SUBMIT);
     let buttons = row()
         .w_full()
         .justify_end()
@@ -418,13 +419,22 @@ pub fn form(look: Look, s: &State, preset: Option<&'static Preset>) -> El {
         .child(
             Button::new("settings/connectors/setup-cancel", "Cancel")
                 .variant(Variant::Secondary)
+                .disabled(busy)
                 .on_press(|s: &mut State, _: &mut Tx| s.connectors_close_sheet())
                 .build(look),
         )
         .child(
-            Button::new("settings/connectors/submit", submit_label(preset, f.command_kind, f.linear_mcp))
-                .on_press(|s: &mut State, _: &mut Tx| s.connectors_submit())
-                .build(look),
+            Button::new(
+                "settings/connectors/submit",
+                match (busy, email) {
+                    (true, true) => "Checking…",
+                    (true, false) => "Adding…",
+                    _ => submit_label(preset, f.command_kind, f.linear_mcp),
+                },
+            )
+            .disabled(busy)
+            .on_press(|s: &mut State, _: &mut Tx| s.connectors_submit())
+            .build(look),
         );
     col().w_full().h_full().child(scroll_area(look, "settings/connectors/setup/scroll", body, 0.0).grow(1.0)).child(buttons)
 }
@@ -479,13 +489,16 @@ pub fn draw_edit(look: Look, s: &State, layer: &mut Layer) {
             ));
     }
     body = body.children(edit.error.as_ref().map(|e| inline_error(look, e, 12.0)));
+    let busy = s.settings_loading(super::actions::EDIT);
     let buttons = vec![
         Button::new("settings/connectors/edit/cancel", "Cancel")
             .variant(Variant::Secondary)
+            .disabled(busy)
             .on_press(|s: &mut State, _: &mut Tx| s.connectors_close_edit())
             .build(look),
-        Button::new("settings/connectors/edit/save", "Save")
+        Button::new("settings/connectors/edit/save", if busy { "Saving…" } else { "Save" })
             .size(Size::Md)
+            .disabled(busy)
             .on_press(|s: &mut State, _: &mut Tx| s.connectors_save_edit())
             .build(look),
     ];

@@ -121,37 +121,48 @@ fn imported_of(answer: &Value) -> Vec<Imported> {
 
 /// Reads the page's data into the window's settings.
 pub fn load(s: &mut State) {
-    let sign_outs = std::mem::take(&mut s.settings.pages.browser.sign_outs);
-    let model = match s.settings_call(LOCAL, "browser:sign-ins", json!([])) {
-        Ok(answer) => Model {
-            sessions: Some(
-                answer
-                    .get("sessions")
-                    .and_then(Value::as_array)
-                    .map(|list| list.iter().filter_map(|s| s.get("id")?.as_str().map(str::to_string)).collect())
-                    .unwrap_or_default(),
-            ),
-            imported: imported_of(&answer),
-            sign_outs,
-        },
-        Err(_) => Model { sessions: None, imported: Vec::new(), sign_outs },
-    };
-    s.settings.pages.browser = model;
+    let model = &mut s.settings.pages.browser;
+    model.sessions = None;
+    model.imported = Vec::new();
+    s.settings_request("browser/sign-ins", LOCAL, "browser:sign-ins", json!([]), |s, answer| {
+        let model = &mut s.settings.pages.browser;
+        match answer {
+            Ok(answer) => {
+                model.sessions = Some(
+                    answer
+                        .get("sessions")
+                        .and_then(Value::as_array)
+                        .map(|list| list.iter().filter_map(|s| s.get("id")?.as_str().map(str::to_string)).collect())
+                        .unwrap_or_default(),
+                );
+                model.imported = imported_of(&answer);
+            }
+            Err(_) => {
+                model.sessions = None;
+                model.imported = Vec::new();
+            }
+        }
+    });
 }
 
 impl State {
-    /// Signs one Browser panel session out (`browser:sign-ins:clear`): this Mac's Chats' or one computer's.
+    /// Signs one Browser panel session out (`browser:sign-ins:clear`): this Mac's Chats' or one computer's. The row
+    /// reads busy until the host answers.
     pub fn browser_sign_out(&mut self, computer: &str) {
         self.settings.pages.browser.set(computer, SignOut::Busy);
         self.browser_clear_session(computer);
-        let state = match self.settings_call(LOCAL, "browser:sign-ins:clear", json!([computer])) {
-            Ok(_) => SignOut::Done(self.timers.now()),
-            Err(error) => SignOut::Failed(error.to_string()),
-        };
-        if matches!(state, SignOut::Done(_)) {
-            self.timers.after(format!("settings/browser/signed-out/{computer}"), SIGNED_OUT_FOR, signed_out_expire);
-        }
-        self.settings.pages.browser.set(computer, state);
+        let computer = computer.to_string();
+        let slot = format!("browser/sign-out/{computer}");
+        self.settings_request(slot, LOCAL, "browser:sign-ins:clear", json!([computer.clone()]), move |s, answer| {
+            let state = match answer {
+                Ok(_) => SignOut::Done(s.timers.now()),
+                Err(error) => SignOut::Failed(error.to_string()),
+            };
+            if matches!(state, SignOut::Done(_)) {
+                s.timers.after(format!("settings/browser/signed-out/{computer}"), SIGNED_OUT_FOR, signed_out_expire);
+            }
+            s.settings.pages.browser.set(&computer, state);
+        });
     }
 }
 

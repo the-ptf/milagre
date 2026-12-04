@@ -14,6 +14,7 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     state.open_settings(Some(Section::Secrets));
     state.settings.query.focused = false;
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -130,6 +131,33 @@ fn recent_uses_name_the_chat_and_command() {
     rt.invalidate();
     rt.frame(1.0);
     assert!(rt.find("settings/secrets/no-uses").is_some());
+}
+
+#[test]
+fn recent_uses_wait_for_the_log_and_a_save_waits_for_the_vault() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    fixture.settings_host().hold("secrets:log");
+    press(&mut rt, "settings/secrets/secret/0/log");
+    assert!(!tree(&rt).contains("npm publish --tag beta"));
+    assert!(matches!(rt.state.settings.pages.secrets.dialog, Some(Dialog::Log { uses: None, .. })));
+    fixture.settings_host().release("secrets:log");
+    rt.frame(1.0);
+    assert!(tree(&rt).contains("npm publish --tag beta"));
+    rt.state.secrets_close();
+    rt.state.secrets_open(Dialog::Add);
+    rt.state.settings.pages.secrets.form.name = TextEdit::new("SLOW_TOKEN");
+    rt.state.settings.pages.secrets.form.value = TextEdit::new("value").secure();
+    rt.invalidate();
+    rt.frame(1.0);
+    fixture.settings_host().hold("secrets:set");
+    press(&mut rt, "settings/secrets/save");
+    assert!(rt.state.settings.pages.secrets.dialog.is_some(), "the dialog waits for the save");
+    assert!(!rt.accessibility_action("settings/secrets/save", rune::accesskit::Action::Click, None), "Save waits");
+    fixture.settings_host().release("secrets:set");
+    rt.frame(1.0);
+    assert!(rt.state.settings.pages.secrets.dialog.is_none());
+    assert_eq!(fixture.settings_host().calls_of("secrets:set").len(), 1);
 }
 
 #[test]
