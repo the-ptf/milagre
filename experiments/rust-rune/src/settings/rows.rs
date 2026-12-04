@@ -30,6 +30,16 @@ pub fn lit(s: &State, title: &str) -> bool {
     s.settings.found && s.settings.highlight.as_deref() == Some(title)
 }
 
+/// Search's light on `e`, the row `title` names (`settings-found`): `accent` at 24% with a 4px ring of it, held for
+/// 45% of [`super::FOUND_FOR`], then easing out to nothing ([`super::Glow`]).
+pub fn light(s: &State, title: &str, e: El) -> El {
+    if !lit(s, title) {
+        return e;
+    }
+    let glow = &s.settings.glow;
+    e.box_shadow(rune::Shadow { spread: 4.0, ..rune::Shadow::default() }).live_fill(glow.binding()).live_shadow(glow.binding())
+}
+
 /// The page's title, `text-22` semibold.
 pub fn page_title(look: Look, title: &str) -> El {
     text(title).font(look.ui(weight(TEXT_22, SEMIBOLD))).color(look.t.ink).role("heading").level(1)
@@ -44,7 +54,7 @@ fn label(look: Look, s: &State, title: &str) -> El {
     let t = look.t;
     let e =
         text(title).key(row_key(title)).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink3).radius(RADIUS_CHIP).role("heading").level(2);
-    if lit(s, title) { e.fill(t.hover2) } else { e }
+    light(s, title, e)
 }
 
 /// A titled group: its label, then `rows` in one bordered card divided by lines, then an optional footer.
@@ -98,7 +108,7 @@ pub fn setting(look: Look, s: &State, title: &str, description: Option<&str>, co
     if let Some(d) = description {
         r = r.description(d);
     }
-    if lit(s, title) { r.fill(t.hover2) } else { r }
+    light(s, title, r)
 }
 
 /// [`setting`] with an accent dot after its title (`UpdateLabel`).
@@ -109,7 +119,7 @@ pub fn setting_dot(look: Look, s: &State, title: &str, description: Option<&str>
         .center_y()
         .child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
         .child(el().size(6.0, 6.0).radius(3.0).fill(t.accent).a11y_hidden());
-    row()
+    let r = row()
         .key(row_key(title))
         .role("group")
         .label(title)
@@ -127,8 +137,8 @@ pub fn setting_dot(look: Look, s: &State, title: &str, description: Option<&str>
                 .child(title_row)
                 .children(description.map(|d| text(d).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())),
         )
-        .child(control)
-        .fill(if lit(s, title) { t.hover2 } else { rune::Color::TRANSPARENT })
+        .child(control);
+    light(s, title, r)
 }
 
 /// The 16px box of a checkbox, ticked when `on`.
@@ -224,7 +234,7 @@ pub fn cards(
                 .child(text(card.description).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap())
                 .on_press(move |s: &mut State| pick(s, &id));
             if lit(s, card.label) {
-                c = c.fill(t.hover2);
+                c = light(s, card.label, c);
             } else if !on {
                 c = c.hover(t.hover);
             }

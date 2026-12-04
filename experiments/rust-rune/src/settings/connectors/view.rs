@@ -9,7 +9,7 @@ use super::{Connector, Model, Tab, catalog, tab};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::inline_error;
-use crate::settings::rows::{lit, page_title, row_key};
+use crate::settings::rows::{light, page_title, row_key};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
@@ -169,7 +169,6 @@ fn empty(look: Look) -> El {
 /// The Connectors / MCP servers switch.
 pub fn tabs(look: Look, s: &State) -> El {
     let selected = usize::from(tab(s) == Tab::Mcp);
-    let lit_mcp = lit(s, TAB_MCP);
     let switch = segmented(
         look,
         "settings/connectors/view",
@@ -181,11 +180,7 @@ pub fn tabs(look: Look, s: &State) -> El {
             s.connectors_tab(if i == 1 { Tab::Mcp } else { Tab::Connectors });
         },
     );
-    let mut holder = row().key(row_key(TAB_MCP)).mt(16.0).radius(RADIUS_CHIP).child(switch);
-    if lit_mcp {
-        holder = holder.fill(look.t.hover2);
-    }
-    holder
+    light(s, TAB_MCP, row().key(row_key(TAB_MCP)).mt(16.0).radius(RADIUS_CHIP).child(switch))
 }
 
 fn connectors_list(look: Look, s: &State) -> El {
@@ -196,10 +191,11 @@ fn connectors_list(look: Look, s: &State) -> El {
         .icon(&icons::PLUS_SIGN)
         .on_press(|s: &mut State, _: &mut Tx| s.connectors_add(None))
         .build(look);
-    let head =
-        row().w_full().justify_between().center_y().gap(16.0).child(page_title(look, TITLE)).child(
-            row().key(row_key(ADD)).radius(RADIUS_CHIP).fill(if lit(s, ADD) { t.hover2 } else { rune::Color::TRANSPARENT }).child(add),
-        );
+    let head = row().w_full().justify_between().center_y().gap(16.0).child(page_title(look, TITLE)).child(light(
+        s,
+        ADD,
+        row().key(row_key(ADD)).radius(RADIUS_CHIP).child(add),
+    ));
     let mut body = col().w_full().mt(24.0).gap(24.0);
     if let Some(e) = &model.error {
         body = body.child(inline_error(look, e, 13.0));

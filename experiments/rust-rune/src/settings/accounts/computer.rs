@@ -10,7 +10,7 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::identity::capabilities::provider_capabilities;
 use crate::logic::usage::limit::account_type;
-use crate::settings::rows::{lit, row_key};
+use crate::settings::rows::{light, row_key};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
@@ -342,7 +342,7 @@ fn provider_card(look: Look, s: &State, group: &Group, first_add: bool, remote: 
                 s.settings.pages.accounts.label = rune::TextEdit::default();
             })
             .build(look);
-        if first_add && lit(s, "Add account") { b.fill(t.hover2) } else { b }
+        if first_add { light(s, "Add account", b) } else { b }
     });
     let header = row()
         .px(16.0)

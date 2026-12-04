@@ -8,7 +8,7 @@ use super::copy::*;
 use super::request;
 use crate::app::State;
 use crate::settings::browser::parts::inline_error;
-use crate::settings::rows::{check_box, lit, row_key};
+use crate::settings::rows::{check_box, light, row_key};
 use crate::theme::Look;
 use crate::theme::metrics::ROW_TWO_LINE;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
@@ -177,7 +177,7 @@ fn line(look: Look, s: &State, title: &str, key_title: &str, description: Option
                 .children(description.map(|d| text(d).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())),
         )
         .child(control);
-    if lit(s, key_title) { r.fill(t.hover2) } else { r }
+    light(s, key_title, r)
 }
 
 fn toggle(look: Look, key: &str, label: &str, on: bool, then: fn(&mut State, bool)) -> El {

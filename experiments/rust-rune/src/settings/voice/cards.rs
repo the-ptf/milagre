@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use rune::{El, col, el, row, text};
 
-use super::super::rows::{lit, row_key};
+use super::super::rows::{light, lit, row_key};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
@@ -90,7 +90,7 @@ pub fn compact(
                 )
                 .child(text(choice.description).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap())
                 .on_press(move |s: &mut State| pick(s, id));
-            card = if lit(s, choice.label) { card.fill(t.hover2) } else { card.hover(t.hover) };
+            card = if lit(s, choice.label) { light(s, choice.label, card) } else { card.hover(t.hover) };
             line = line.child(card);
         }
         grid = grid.child(line);
