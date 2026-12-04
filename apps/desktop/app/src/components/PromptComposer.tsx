@@ -1,6 +1,7 @@
 import { ComposerMicrophone } from "./composer/ComposerMicrophone";
 import { PromptMenu, type PromptMenuRow } from "./composer/PromptMenu";
 import { COMMANDS, UNDO_COMMAND } from "./composer/prompt-commands";
+import { useMenuSelection } from "./composer/use-menu-selection";
 import { useContextSettings } from "../lib/context-settings";
 import { cliName, pickerProviders, providerName } from "@milagre/shared/providers";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
@@ -22,7 +23,7 @@ import { ProviderLogo } from "./ProviderLogo";
 import { Attachments } from "./Attachments";
 import { useProjectFiles } from "./useProjectFiles";
 import { promptToken, fileMentionPath, insertImageMentions, insertPromptToken } from "../lib/file-mentions";
-import { menuSelection, mentionedImages, shiftImageMentions, stepMenuSelection } from "@milagre/shared/prompt-mentions";
+import { mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
 import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
@@ -193,7 +194,6 @@ export function PromptComposer({
   }, [modelOpen]);
   const [query, setQuery] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
   const inputRef = useRef<PromptEditorHandle>(null);
   const popoverRootRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<{
@@ -323,6 +323,7 @@ export function PromptComposer({
             description: command.desc,
           }))
         : [];
+  const selection = useMenuSelection(rows, `${menu}:${tokenQuery}:${projectPath}`);
   const providerNotice = cliNotice(cliStatus?.[provider]);
   const providerTabs = pickerProviders(cliStatus, selectedModel.provider, provider);
   const modelRows = models.filter((model) => model.provider === provider && modelMatches(model, query));
@@ -331,10 +332,6 @@ export function PromptComposer({
   const canStop = !offlineName && running && Boolean(onStop) && !canSend;
   const quietPrompt = !draft && !content.attached && !imageDraft.loading && !running && !sendBlocked && !offlineName;
   const visibleSuggestion = suggestion && quietPrompt && selectedModel.provider === "claude" && !menu && !modelOpen ? suggestion : undefined;
-
-  useEffect(() => {
-    setActiveKey(null);
-  }, [menu, tokenQuery, projectPath, skills]);
 
   useDismiss(
     modelOpen,
@@ -533,12 +530,12 @@ export function PromptComposer({
     if (menu && rows.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setActiveKey(stepMenuSelection(rows, activeKey, event.key === "ArrowDown" ? 1 : -1));
+        selection.step(event.key === "ArrowDown" ? 1 : -1);
         return;
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
         event.preventDefault();
-        const row = rows[menuSelection(rows, activeKey)];
+        const row = rows[selection.selected];
         if (row) pick(row);
         return;
       }
@@ -567,9 +564,9 @@ export function PromptComposer({
           <PromptMenu
             label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}
             rows={rows}
-            active={menuSelection(rows, activeKey)}
+            active={selection.selected}
             mentions={menu === "at"}
-            onActive={(index) => setActiveKey(rows[index]?.key ?? null)}
+            onActive={selection.select}
             onPick={pick}
             inside={
               <>

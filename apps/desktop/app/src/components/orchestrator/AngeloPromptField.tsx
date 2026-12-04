@@ -1,13 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
+import { useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 import { ANGELO_COMMANDS } from "@milagre/shared/orchestrator";
-import {
-  matchingMentionComputers,
-  matchingMentionProjects,
-  mentionedProject,
-  menuSelection,
-  projectsNamed,
-  stepMenuSelection,
-} from "@milagre/shared/prompt-mentions";
+import { matchingMentionComputers, matchingMentionProjects, mentionedProject, projectsNamed } from "@milagre/shared/prompt-mentions";
 import { formatComputerMention, formatFileMention, formatProjectMention, promptParts } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
 import { insertPromptToken, promptToken } from "../../lib/file-mentions";
@@ -15,6 +8,7 @@ import { milagreMention, milagreMentionRows } from "../../lib/milagre-mentions";
 import { useOrchestratorNames } from "../../lib/orchestrator-names";
 import { useMentionComputers } from "../ChatMentions";
 import { PromptMenu, type PromptMenuRow } from "../composer/PromptMenu";
+import { useMenuSelection } from "../composer/use-menu-selection";
 import { PromptEditor, type PromptEditorHandle } from "../PromptEditor";
 import { useKnownFiles } from "../useKnownFiles";
 import { useProjectFiles } from "../useProjectFiles";
@@ -56,7 +50,6 @@ export function AngeloPromptField({
   const editor = useRef<PromptEditorHandle | null>(null);
   const [caret, setCaret] = useState(value.length);
   const [dismissed, setDismissed] = useState(false);
-  const [activeKey, setActiveKey] = useState<string | null>(null);
   const browsing = useRef<{ index: number; stash: string } | null>(null);
   const { projects } = useOrchestratorNames();
   const computers = useMentionComputers();
@@ -116,11 +109,7 @@ export function AngeloPromptField({
             ...milagreMentionRows(true, query).filter((row) => row.key !== "orchestrator"),
           ]
         : [];
-  const selected = menuSelection(rows, activeKey);
-
-  useEffect(() => {
-    setActiveKey(null);
-  }, [menu, query, project?.path]);
+  const selection = useMenuSelection(rows, `${menu}:${query}:${project?.path}`);
 
   const setRef = (handle: PromptEditorHandle | null) => {
     editor.current = handle;
@@ -172,12 +161,12 @@ export function AngeloPromptField({
     if (menu && rows.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setActiveKey(stepMenuSelection(rows, activeKey, event.key === "ArrowDown" ? 1 : -1));
+        selection.step(event.key === "ArrowDown" ? 1 : -1);
         return;
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
         event.preventDefault();
-        const row = rows[selected];
+        const row = rows[selection.selected];
         if (row) pick(row);
         return;
       }
@@ -199,9 +188,9 @@ export function AngeloPromptField({
         <PromptMenu
           label={menu === "slash" ? "Commands and skills" : "Projects, computers and files"}
           rows={rows}
-          active={selected}
+          active={selection.selected}
           mentions={menu === "at"}
-          onActive={(index) => setActiveKey(rows[index]?.key ?? null)}
+          onActive={selection.select}
           onPick={pick}
           inside={
             rows.length === 0 && (

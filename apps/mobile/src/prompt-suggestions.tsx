@@ -89,16 +89,18 @@ export function SuggestionList({
   const frames = useRef(new Map<string, LayoutRectangle>());
   const view = useRef({ offset: 0, height: 0 });
   const selectedKey = items[selected]?.key;
+  const reveal = (frame: LayoutRectangle) => {
+    const { offset, height } = view.current;
+    if (frame.y < offset) scroll.current?.scrollTo({ y: Math.max(0, frame.y - 4), animated: true });
+    else if (frame.y + frame.height > offset + height) scroll.current?.scrollTo({ y: frame.y + frame.height + 4 - height, animated: true });
+  };
   useEffect(() => {
     if (selected <= 0) {
       scroll.current?.scrollTo({ y: 0, animated: false });
       return;
     }
     const frame = selectedKey ? frames.current.get(selectedKey) : undefined;
-    if (!frame) return;
-    const { offset, height } = view.current;
-    if (frame.y < offset) scroll.current?.scrollTo({ y: Math.max(0, frame.y - 4), animated: true });
-    else if (frame.y + frame.height > offset + height) scroll.current?.scrollTo({ y: frame.y + frame.height + 4 - height, animated: true });
+    if (frame) reveal(frame);
   }, [selected, selectedKey, menuKey]);
   return (
     <PageScroll
@@ -120,7 +122,10 @@ export function SuggestionList({
           key={item.key}
           item={item}
           selected={index === selected}
-          onLayout={(frame) => frames.current.set(item.key, frame)}
+          onLayout={(frame) => {
+            frames.current.set(item.key, frame);
+            if (index === selected && selected > 0) reveal(frame);
+          }}
           onHover={onSelect && (() => onSelect(index))}
         />
       ))}

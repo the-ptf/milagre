@@ -87,7 +87,7 @@ export function useHardwareShortcuts(rules: readonly KeybindingRule[], onShortcu
     if (!native) return;
     const subscription = native.addListener("shortcut", ({ id }) => {
       if (commentShortcuts.some((shortcut) => shortcut.id === id)) commentSend?.();
-      else if (menuShortcuts.some((shortcut) => shortcut.id === id)) menuKeys?.(id === MENU_PICK ? "pick" : id === MENU_UP ? "up" : "down");
+      else if (MENU_KEY.test(id)) pressMenuKey(id);
       else if (id === UNDO.id) undoHistory.undo();
       else if (id === REDO.id) undoHistory.redo();
       else if (keybindingCommand(commandOf(id))?.mobile) latest.current(commandOf(id));
@@ -134,17 +134,23 @@ export function useCommentSendKey(active: boolean, onSend: () => void) {
   }, [active]);
 }
 
-const MENU_UP = "menu.up";
-const MENU_DOWN = "menu.down";
-const MENU_PICK = "menu.pick";
-const menuShortcuts: Shortcut[] = [
-  { id: MENU_UP, input: "UIKeyInputUpArrow", modifiers: [], title: "Previous suggestion" },
-  { id: MENU_DOWN, input: "UIKeyInputDownArrow", modifiers: [], title: "Next suggestion" },
-  { id: MENU_PICK, input: "\t", modifiers: [], title: "Pick suggestion" },
-];
 export type MenuKey = "up" | "down" | "pick";
-let menuKeys: ((key: MenuKey) => void) | null = null;
-const menuKeysSnapshot = () => (menuKeys ? menuShortcuts : NO_SHORTCUTS);
+type MenuOwner = { id: number; press: (key: MenuKey) => void; shortcuts: Shortcut[] };
+const MENU_KEY = /^menu\.(up|down|pick)\.(\d+)$/;
+let menuOwner: MenuOwner | null = null;
+let menuOwners = 0;
+const menuShortcuts = (owner: number): Shortcut[] => [
+  { id: `menu.up.${owner}`, input: "UIKeyInputUpArrow", modifiers: [], title: "Previous suggestion" },
+  { id: `menu.down.${owner}`, input: "UIKeyInputDownArrow", modifiers: [], title: "Next suggestion" },
+  { id: `menu.pick.${owner}`, input: "\t", modifiers: [], title: "Pick suggestion" },
+];
+const menuKeysSnapshot = () => menuOwner?.shortcuts ?? NO_SHORTCUTS;
+
+/** A menu key reaches only the menu it was offered for: one already in flight when another menu took over is dropped. */
+function pressMenuKey(id: string) {
+  const [, key, owner] = MENU_KEY.exec(id) ?? [];
+  if (menuOwner && Number(owner) === menuOwner.id) menuOwner.press(key as MenuKey);
+}
 
 /**
  * ↑ and ↓ move the selection of the composer's `/` or `@` menu and Tab picks it, offered only while that menu is open:
@@ -158,11 +164,12 @@ export function useMenuKeys(active: boolean, onKey: (key: MenuKey) => void) {
   }, [onKey]);
   useEffect(() => {
     if (!active) return;
-    const handle = (key: MenuKey) => latest.current(key);
-    menuKeys = handle;
+    const id = ++menuOwners;
+    const owner: MenuOwner = { id, press: (key) => latest.current(key), shortcuts: menuShortcuts(id) };
+    menuOwner = owner;
     fieldKeyListeners.forEach((listener) => listener());
     return () => {
-      if (menuKeys === handle) menuKeys = null;
+      if (menuOwner === owner) menuOwner = null;
       fieldKeyListeners.forEach((listener) => listener());
     };
   }, [active]);

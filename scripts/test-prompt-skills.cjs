@@ -22,7 +22,7 @@ window.sent = [];
 window.deliveries = [];
 window.stops = 0;
 window.contextSettings = { buttonThreshold: 70, autoThreshold: 85, autoCompact: false, followUps: 'now' };
-window.milagre = { readContextSettings: async () => window.contextSettings, onContextSettings: (listener) => { window.emitContextSettings = (value) => { window.contextSettings = value; listener(value); }; return noop; }, searchProjectFiles: async () => ['review.md'], listSkills: async root => ({ skills: root === '/other' ? [] : [
+window.milagre = { readContextSettings: async () => window.contextSettings, onContextSettings: (listener) => { window.emitContextSettings = (value) => { window.contextSettings = value; listener(value); }; return noop; }, searchProjectFiles: async () => { await window.filesGate; return ['review.md']; }, listSkills: async root => ({ skills: root === '/other' ? [] : [
   { name: 'reorder', description: 'Gently put things in order', scope: 'bundled', provider: 'milagre', path: '/skills/reorder/SKILL.md' },
   { name: 'settle', description: 'Close out loose ends', scope: 'workspace', provider: 'claude', path: '/skills/settle/SKILL.md' },
   { name: 'tldr', description: 'Rewrite for a skimming reader', scope: 'bundled', provider: 'milagre', path: '/skills/tldr/SKILL.md' },
@@ -234,12 +234,16 @@ async function browserChecks() {
     await waitFor(`!!${editor}.querySelector('[data-chip="skill"]')`);
     await evaluate(`window.setSkillScope(undefined)`);
     await evaluate(`window.setProject('/fixture')`);
+    await evaluate(`window.filesGate = new Promise((resolve) => { window.releaseFiles = resolve; }); true`);
     await type("@review");
     await waitFor(`document.querySelector('[aria-label="Project files and Chats"]')?.textContent.includes('Plan review')`);
+    await evaluate(`window.releaseFiles(); window.filesGate = undefined`);
     assert.ok(!(await evaluate(`document.querySelector('[aria-label="Project files and Chats"]').textContent`)).includes("Current review"));
     const mentionMenu = "Project files and Chats";
     await waitFor(`document.querySelector('[aria-label="${mentionMenu}"] [role="option"]')?.textContent.includes('review.md')`);
-    assert.equal(await selectedIn(mentionMenu), "review.md", "the @ menu selects its first row on open");
+    assert.equal(await selectedIn(mentionMenu), "Plan review", "the row selected on open stays selected when a file arrives above it");
+    await press("ArrowUp");
+    assert.equal(await selectedIn(mentionMenu), "review.md", "the arrows move from the kept row");
     await press("ArrowDown");
     assert.equal(await selectedIn(mentionMenu), "Plan review");
     await press("Tab");
