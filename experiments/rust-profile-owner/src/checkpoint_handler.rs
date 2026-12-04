@@ -97,6 +97,27 @@ impl Profile {
         })
     }
 
+    /// runtime.cjs `publishAgentEvent`: an aborted usage-limit continuation's message is gone, and so is its checkpoint.
+    pub(super) fn discard_aborted_checkpoint(&self, chat: &str, event: &Value) {
+        if !milagre_owner_store::jsjson::truthy(event.get("limitResumeAborted")) {
+            return;
+        }
+        let (chat, message) = (
+            chat.to_string(),
+            event
+                .get("messageId")
+                .cloned()
+                .unwrap_or_else(milagre_owner_store::jsjson::undefined),
+        );
+        self.checkpoints.submit(move |store| {
+            if let Err(error) = store.discard(&chat, &message) {
+                eprintln!(
+                    "Milagre couldn't discard a cancelled continuation's checkpoint: {error}"
+                );
+            }
+        });
+    }
+
     /// After a command: waits, off the profile lock, for the start captures it asked for, then starts their turns, so
     /// it answers once its turn started, as Node's send does after awaiting `beforeTask`.
     pub(super) fn settle_starts(&self, context: &ClientContext) {

@@ -215,7 +215,11 @@ impl Profile {
                         core.notices.pop_front();
                         continue;
                     }
-                    self.diffs.observe(&chat, &event, now_ms());
+                    if jsjson::truthy(event.get("limitResumeAborted")) {
+                        self.discard_aborted_checkpoint(&chat, &event);
+                    } else {
+                        self.diffs.observe(&chat, &event, now_ms());
+                    }
                     let mut payload = json!({"chatId": chat, "event":event});
                     if let Some(seq) = seq {
                         payload["seq"] = json!(seq);
@@ -328,8 +332,8 @@ impl Profile {
 mod tests {
     use super::*;
 
-    #[test]
-    fn publication_failure_retains_front_and_later_notices_for_retry() {
+    /// A Profile with one open, ready Project (a Git repository with no Chats).
+    fn opened() -> (tempfile::TempDir, Profile, PathBuf) {
         let temp = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(temp.path()).unwrap().join("copy");
         let isolation = Isolation::create(&root, &crate::policy::owner_policy()).unwrap();
@@ -342,6 +346,12 @@ mod tests {
             br#"{"next_id":1,"sessions":{},"worktrees":{},"messages":[]}"#,
         )
         .unwrap();
+        let status = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&project)
+            .status()
+            .unwrap();
+        assert!(status.success());
         let guard = RustOwnerLock
             .acquire(&data, &data.join("runtime.lock"))
             .unwrap();
@@ -353,9 +363,72 @@ mod tests {
             "test".into(),
         )
         .unwrap();
+        {
+            let mut core = locked(&profile.core);
+            core.host.open_project(&project).unwrap();
+            core.host.take_notices();
+        }
+        (temp, profile, project)
+    }
+
+    #[test]
+    fn an_aborted_limit_continuation_discards_its_checkpoint() {
+        let (_temp, profile, project) = opened();
+        let chat = format!("{}#1", project.display());
+        let (key, root) = (chat.clone(), project.to_string_lossy().into_owned());
+        profile.checkpoints.run(move |store| {
+            for message in [5, 6] {
+                store
+                    .begin(
+                        &key,
+                        std::slice::from_ref(&root),
+                        None,
+                        Some(&json!(message)),
+                        None,
+                    )
+                    .unwrap();
+                store.finish(&key).unwrap();
+            }
+        });
         let mut core = locked(&profile.core);
-        core.host.open_project(&project).unwrap();
-        core.host.take_notices();
+        for (seq, event) in [
+            json!({"type":"turn-cancelled","limitResumeAborted":true,"messageId":5}),
+            json!({"type":"turn-cancelled","messageId":6}),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            core.notices.push_back(Notice::Event {
+                chat: chat.clone(),
+                event,
+                seq: Some(seq as u64 + 1),
+                with_state: false,
+            });
+        }
+        profile
+            .publish_chat_notices_with(&mut core, |_, _| Ok(1))
+            .unwrap();
+        drop(core);
+        let key = chat.clone();
+        let left = profile
+            .checkpoints
+            .run(move |store| store.list(&key).unwrap())
+            .unwrap();
+        assert_eq!(
+            left.as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["messageId"].clone())
+                .collect::<Vec<_>>(),
+            vec![json!(6)]
+        );
+        profile.close().unwrap();
+    }
+
+    #[test]
+    fn publication_failure_retains_front_and_later_notices_for_retry() {
+        let (_temp, profile, project) = opened();
+        let mut core = locked(&profile.core);
         let chat = format!("{}#1", project.display());
         for seq in [1, 2] {
             core.notices.push_back(Notice::Event {

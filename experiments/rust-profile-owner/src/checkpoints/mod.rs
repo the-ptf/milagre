@@ -582,6 +582,34 @@ impl Store {
         Ok(Some(changed))
     }
 
+    /// `discard`: the checkpoint begun for `message` removed with its folder, as for an aborted usage-limit
+    /// continuation whose message is gone.
+    pub fn discard(&mut self, chat: &str, message: &Value) -> Result<bool, String> {
+        use milagre_owner_store::jsjson;
+        let undefined = jsjson::undefined();
+        let Some(item) = self.items(chat)?.into_iter().find(|item| {
+            jsjson::strict_equals(item.get("messageId").unwrap_or(&undefined), message)
+        }) else {
+            return Ok(false);
+        };
+        let folder = self.manifest_path(&item["id"])?;
+        let folder = folder.parent().unwrap();
+        match std::fs::remove_dir_all(folder) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(io_text(&error, "rm", folder));
+            }
+            _ => {}
+        }
+        if self
+            .running
+            .get(chat)
+            .is_some_and(|(id, _)| item["id"].as_str() == Some(id))
+        {
+            self.running.remove(chat);
+        }
+        Ok(true)
+    }
+
     pub fn list(&self, chat: &str) -> Result<Value, String> {
         Ok(Value::Array(
             self.items(chat)?

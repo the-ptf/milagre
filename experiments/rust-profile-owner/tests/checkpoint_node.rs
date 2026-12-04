@@ -1,6 +1,6 @@
 //! The checkpoint matchers against Node itself: `path.matchesGlob` for `.milagre/checkpoint-ignore`, and the
 //! `ARTIFACT`, `SECRET_NAME` and `secretContent` patterns read out of checkpoint-files.cjs.
-use milagre_profile_owner::checkpoints::{glob, secrets};
+use milagre_profile_owner::checkpoints::{glob, secrets, Store};
 use serde_json::{json, Value};
 use std::{io::Write, path::Path, process::Command};
 
@@ -203,4 +203,76 @@ fn secret_and_artifact_patterns_match_checkpoint_files() {
             "{content}"
         );
     }
+}
+
+/// `discard` (an aborted usage-limit continuation's checkpoint) against checkpoints.cjs: the checkpoint begun for
+/// the message goes with its folder, an open one stops being open, and any other message's stays.
+#[test]
+fn discard_matches_node_checkpoints() {
+    let scratch = tempfile::tempdir().unwrap();
+    let base = std::fs::canonicalize(scratch.path()).unwrap();
+    let side = |name: &str| {
+        let root = base.join(name).join("worktree");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("a.txt"), "alpha\n").unwrap();
+        let status = Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(&root)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        (base.join(name).join("checkpoints"), root)
+    };
+    let (directory, root) = side("node");
+    let expected = node(
+        "let s='';process.stdin.on('data',c=>s+=c).on('end',async()=>{const i=JSON.parse(s);\
+         const c=require('./packages/core/src/checkpoints.cjs').createCheckpoints({directory:i.directory});const out=[];\
+         const begin=(chatId,messageId)=>c.begin({chatId,roots:[i.root],messageId});\
+         await begin('a',5);out.push(await c.finish('a')??null);await begin('a',6);await begin('b',5);\
+         for(const [chat,message] of [['a',99],['a',6]])out.push(await c.discard(chat,message));\
+         out.push(await c.finish('a')??null);out.push(await c.discard('a',5));out.push(await c.discard('a',5));\
+         out.push((await c.list('a')).map(x=>x.messageId),(await c.list('b')).map(x=>x.messageId));\
+         out.push(require('node:fs').readdirSync(i.directory).filter(n=>n!=='blobs').length);\
+         process.stdout.write(JSON.stringify(out))})",
+        &json!({ "directory": directory, "root": root }),
+    );
+    assert_eq!(
+        expected,
+        json!([0, false, true, null, true, false, [], [5], 1])
+    );
+    let (directory, root) = side("rust");
+    let roots = [root.to_string_lossy().into_owned()];
+    let mut store = Store::new(directory.clone());
+    let begin = |store: &mut Store, chat: &str, message: i64| {
+        store
+            .begin(chat, &roots, None, Some(&json!(message)), None)
+            .unwrap();
+    };
+    let messages = |list: Value| -> Value {
+        list.as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["messageId"].clone())
+            .collect()
+    };
+    let mut out = Vec::new();
+    begin(&mut store, "a", 5);
+    out.push(json!(store.finish("a").unwrap()));
+    begin(&mut store, "a", 6);
+    begin(&mut store, "b", 5);
+    for (chat, message) in [("a", 99), ("a", 6)] {
+        out.push(json!(store.discard(chat, &json!(message)).unwrap()));
+    }
+    out.push(json!(store.finish("a").unwrap()));
+    out.push(json!(store.discard("a", &json!(5)).unwrap()));
+    out.push(json!(store.discard("a", &json!(5)).unwrap()));
+    out.push(messages(store.list("a").unwrap()));
+    out.push(messages(store.list("b").unwrap()));
+    let folders = std::fs::read_dir(&directory)
+        .unwrap()
+        .filter(|entry| entry.as_ref().unwrap().file_name() != "blobs")
+        .count();
+    out.push(json!(folders));
+    assert_eq!(Value::Array(out), expected);
 }
