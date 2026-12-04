@@ -243,6 +243,31 @@ fn pressing_a_row_opens_it() {
     assert_eq!(rt.state.open.as_deref(), Some(second.as_str()));
 }
 
+fn inside(outer: [f32; 4], inner: [f32; 4]) -> bool {
+    inner[0] >= outer[0] - 0.5 && inner[0] + inner[2] <= outer[0] + outer[2] + 0.5
+}
+
+#[test]
+fn a_narrow_chat_keeps_its_parts_inside_the_column() {
+    let rt = runtime(|s| {
+        s.open_dock(PanelKind::Changes);
+        s.open_dock(PanelKind::Browser);
+    });
+    let chat = rect(&rt, "main/chat");
+    assert!(chat[2] < 360.0, "both panels leave a narrow Chat: {chat:?}");
+    let bubbles: Vec<_> = (0..rt.state.model.chat.items.len()).filter_map(|i| rt.presented(&format!("chat/item/{i}/bubble"))).collect();
+    assert!(!bubbles.is_empty());
+    for (bubble, _) in bubbles {
+        assert!(inside(chat, bubble), "bubble {bubble:?} leaves {chat:?}");
+    }
+    for key in ["composer/send", "pills/agents", "chat/approval/approval-1/deny", "chat/approval/approval-1/once"] {
+        assert!(inside(chat, rect(&rt, key)), "{key} leaves the Chat");
+    }
+    let tabs = rect(&rt, "changes/tabs");
+    let refresh = rect(&rt, "changes/refresh");
+    assert!(tabs[0] + tabs[2] <= refresh[0] + 0.5, "the PR tabs run under Refresh: {tabs:?} {refresh:?}");
+}
+
 fn fixture_key(title: &str) -> String {
     let source = crate::data::FixtureSource::new();
     source

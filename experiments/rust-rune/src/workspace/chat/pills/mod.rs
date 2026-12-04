@@ -96,6 +96,9 @@ fn glass(look: Look, base: El, tone: PillTone) -> El {
         .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: drop, inset: false })
 }
 
+/// The least a pill whose label gives way keeps: its padding, its faces and the start of its label.
+const SHRUNK_PILL: f32 = 72.0;
+
 /// What a pill shows besides its label, and whether its label gives way (ending in …) when the row runs out of room.
 #[derive(Default)]
 struct Parts {
@@ -125,7 +128,7 @@ fn status_pill(look: Look, key: &str, tone: PillTone, parts: Parts, label: &str)
             let words = text(label.to_owned()).font(font).color(ink).nowrap();
             if parts.shrinks { words.truncate().shrink() } else { words }
         }));
-    glass(look, if parts.shrinks { base.min_w(0.0).shrink() } else { base }, tone)
+    glass(look, if parts.shrinks { base.min_w(SHRUNK_PILL).shrink() } else { base }, tone)
 }
 
 fn toggle(panel: Panel) -> impl Fn(&mut State) + 'static {
@@ -182,10 +185,11 @@ fn review_pill(s: &State, look: Look) -> Option<El> {
         .no_window_drag()
         .role("button")
         .label(format!("{n} {words}"))
+        .shrink()
         .on_press(open_pr_panel)
         .child(icons::glyph(&icons::BUBBLE_CHAT, IconSize::S12, t.ink2))
         .child(text(n.to_string()).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink).nowrap())
-        .child(text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).nowrap());
+        .child(text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).nowrap().shrink().truncate());
     Some(glass(look, base, PillTone::Ink))
 }
 

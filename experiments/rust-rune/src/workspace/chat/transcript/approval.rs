@@ -171,8 +171,12 @@ fn answers(look: Look, key: &str, request: &PermissionRequest, sent: Option<Sent
     let id = request.request_id.clone();
     let (deny, always, once) = (id.clone(), id.clone(), id);
     row()
+        .key(format!("{key}/answers"))
+        .shrink()
+        .flex_wrap()
         .gap(8.0)
         .items_center()
+        .justify_end()
         .child(
             Button::new(format!("{key}/deny"), if setup { "Skip setup" } else { "Deny" })
                 .variant(Variant::DangerGhost)

@@ -41,11 +41,12 @@ pub fn pr_pill(s: &State, look: Look) -> Option<El> {
         .px(10.0)
         .gap(6.0)
         .items_center()
+        .shrink()
         .radius(PILL_HEIGHT / 2.0)
         .fill(fill)
         .backdrop_blur(BLUR_CHIP)
         .child(icons::glyph(&icons::GIT_PULL_REQUEST, IconSize::S12, ink))
-        .child(text(pill.blocker.action_label()).font(look.ui(weight(TEXT_12, MEDIUM))).color(ink).nowrap());
+        .child(text(pill.blocker.action_label()).font(look.ui(weight(TEXT_12, MEDIUM))).color(ink).nowrap().shrink().truncate());
     let button =
         with_shadows(button, [ring(tint.alpha(0.25)), Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: highlight, inset: true }])
             .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: drop, inset: false });

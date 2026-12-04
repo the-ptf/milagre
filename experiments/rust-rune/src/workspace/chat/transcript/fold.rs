@@ -27,6 +27,8 @@ const SWEEP_TILE: f32 = 320.0;
 const SWEEP_WINDOW: f32 = 100.0;
 const SWEEP_PERIOD: f64 = 1.2;
 const DETAIL_MAX: f32 = 384.0;
+/// The least a step's title keeps beside the wait and the time, so a command chip still shows its start.
+const TITLE_MIN: f32 = 96.0;
 const MARK: f32 = 20.0;
 const MARK_OVERLAP: f32 = 6.0;
 
@@ -98,7 +100,7 @@ pub fn title(look: Look, key: &str, step: &ChatStep, running: bool, waiting: boo
     }
     let spans = title_spans(&label);
     let last = spans.len().saturating_sub(1);
-    row().key(format!("{key}/title")).gap(0.0).items_center().grow(1.0).min_w(0.0).shrink().clip_rounded(0.0).children(
+    row().key(format!("{key}/title")).gap(0.0).items_center().grow(1.0).shrink().min_w(TITLE_MIN).clip_rounded(0.0).children(
         spans.into_iter().enumerate().map(|(i, (part, code))| {
             let part = if code {
                 code_chip(look, part, style, t.ink, i == last)
@@ -115,11 +117,12 @@ pub fn title(look: Look, key: &str, step: &ChatStep, running: bool, waiting: boo
 pub fn waiting_badge(look: Look) -> El {
     let t = look.t;
     row()
+        .shrink()
         .gap(6.0)
         .items_center()
         .a11y_hidden()
         .child(el().size(6.0, 6.0).radius(3.0).fill(t.orange))
-        .child(text("Waiting for approval").font(look.ui(TEXT_11)).color(t.orange_ink).nowrap())
+        .child(text("Waiting for approval").font(look.ui(TEXT_11)).color(t.orange_ink).nowrap().shrink().truncate())
 }
 
 fn source_glyph(source: &Source, size: IconSize, color: rune::Color) -> El {
