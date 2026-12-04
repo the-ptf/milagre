@@ -152,6 +152,8 @@ pub const SCENES: &[Scene] = &[
     ("settings-worktrees-cleanup-empty", crate::settings::worktrees::scene_cleanup_empty),
     ("settings-worktrees-import", crate::settings::worktrees::scene_import),
     ("settings-devices", crate::settings::devices::scene),
+    ("settings-devices-pairing", crate::settings::devices::scene_pairing),
+    ("settings-devices-off", crate::settings::devices::scene_off),
     ("settings-computer", crate::settings::computers::scene_computer),
     ("settings-angelo", crate::settings::angelo::scene),
     ("settings-angelo-memory", crate::settings::angelo::scene_memory),
