@@ -39,6 +39,8 @@ pub struct State {
     pub source: Arc<dyn DataSource>,
     /// Whether the last frame drew dark, for handlers, which don't see the system's scheme.
     pub drawn_dark: Cell<bool>,
+    /// The transcript's markdown: Copy ticks, diagrams showing their Source, the reply being written.
+    pub markdown: crate::markdown::MarkdownState,
 }
 
 impl State {
@@ -57,6 +59,7 @@ impl State {
             model: Rc::new(model),
             source,
             drawn_dark: Cell::new(true),
+            markdown: crate::markdown::MarkdownState::default(),
         }
     }
 
@@ -112,6 +115,7 @@ pub fn spec() -> AppSpec<State> {
         scenes: crate::snapshot::SCENES,
         families: (SYSTEM_UI, SYSTEM_MONO),
         on_key: Some(on_key),
+        poll: Some(crate::markdown::poll),
         ..AppSpec::new("Milagre", WINDOW_SIZE, State::fixture, view)
     }
 }

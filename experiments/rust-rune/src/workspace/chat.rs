@@ -21,7 +21,7 @@ pub const COMPOSER_BOTTOM: f32 = 24.0;
 pub const BUBBLE_RADIUS: f32 = 18.0;
 pub const SEND_BUTTON: f32 = 28.0;
 
-fn item(look: Look, i: usize, item: &TranscriptItem) -> El {
+fn item(s: &State, look: Look, i: usize, item: &TranscriptItem) -> El {
     let key = format!("chat/item/{i}");
     let t = look.t;
     match item {
@@ -31,9 +31,9 @@ fn item(look: Look, i: usize, item: &TranscriptItem) -> El {
                 .py(8.0)
                 .radius(BUBBLE_RADIUS)
                 .fill(t.field)
-                .child(text(body.clone()).key(key).font(look.ap.chat()).color(t.ink).wrap().selectable(true)),
+                .child(crate::markdown::prompt::prompt(look, &key, body)),
         ),
-        TranscriptItem::Assistant(body) => text(body.clone()).key(key).font(look.ap.chat()).color(t.ink).wrap().selectable(true),
+        TranscriptItem::Assistant(body) => crate::markdown::reply(s, look, i, body),
         TranscriptItem::Activity { summary, running } => row()
             .key(key)
             .gap(8.0)
@@ -53,7 +53,7 @@ fn transcript(s: &State, look: Look, column: f32) -> El {
             .pt(24.0)
             .pb(COMPOSER_GAP)
             .selection_group(true)
-            .children(s.model.chat.items.iter().enumerate().map(|(i, it)| item(look, i, it))),
+            .children(s.model.chat.items.iter().enumerate().map(|(i, it)| item(s, look, i, it))),
     )
 }
 

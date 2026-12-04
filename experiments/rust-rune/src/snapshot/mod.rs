@@ -50,6 +50,12 @@ pub const SCENES: &[Scene] = &[
     ("focus", focus),
     ("appearance-large", appearance_large),
     ("panel-designs", panel_designs),
+    ("md", crate::markdown::corpus::rich),
+    ("md-kinds", crate::markdown::corpus::kinds),
+    ("md-diagrams", crate::markdown::corpus::diagrams),
+    ("md-genui", crate::markdown::corpus::genui),
+    ("md-prompts", crate::markdown::corpus::prompts),
+    ("md-streaming", crate::markdown::corpus::streaming),
 ];
 
 #[cfg(test)]

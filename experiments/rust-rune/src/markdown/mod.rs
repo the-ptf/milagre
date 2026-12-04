@@ -1,0 +1,309 @@
+//! Milagre's markdown (WP-14, WP-15, WP-38's fences): Rune's kit `Markdown` styled from the theme, carrying the
+//! rules of `apps/desktop/app/src/components/markdown`.
+//!
+//! | Desktop rule | Here |
+//! | --- | --- |
+//! | `.markdown` styles in `styles.css` | [`style`] |
+//! | `InlineCode`: code naming a file is a chip that opens it | [`prepare`] (a link), [`files`], [`chip_look`] |
+//! | `img` in a reply is a link, raw HTML is text, a PR's HTML is formatting | [`prepare`] |
+//! | `MarkdownPre` fence routing (markdown, mermaid, openui, code) | [`fences`], the code frame in [`block`] |
+//! | `CodeBlock`: label, Copy, Shiki colours, settle while streaming | [`code`], [`live`] |
+//! | `MermaidBlock`: label, Diagram / Source, Copy, the reason it did not draw | [`diagram`] |
+//! | `GenerativeUI` | `crate::genui` |
+//! | `splitStreamingBlocks`, `closeOpenMarkdown`, the 50 ms throttle | [`stream`], [`live`], [`reply`] |
+//! | `PromptText`: the user's message with its chips | [`prompt`] |
+//!
+//! Every block is selectable inside the transcript's selection group, so a drag runs across messages.
+
+pub mod code;
+pub mod corpus;
+pub mod diagram;
+pub mod fences;
+pub mod files;
+pub mod live;
+pub mod prepare;
+pub mod prompt;
+pub mod stream;
+pub mod style;
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeSet;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
+use rune::{El, LinkPaint, Span, Tx, col};
+use rune_kit::{Markdown, MarkdownStyle};
+
+use crate::app::State;
+use crate::genui;
+use crate::logic::files::file_link::{FileLink, local_file_link};
+use crate::theme::Look;
+use crate::workspace::model::TranscriptItem;
+use fences::{FenceKind, code_label};
+use files::{FileLinkTarget, file_link_target};
+use live::Live;
+use prepare::{CHIP_SCHEME, MERMAID_ERROR, MERMAID_LIVE, MERMAID_SOURCE, Reading, diagram_error, diagram_id, prepare, unescape_destination};
+use stream::{close_open_markdown, split_streaming_blocks};
+
+/// How long a Copy button shows its tick (`useCopied`'s 1500 ms).
+pub const COPIED_FOR: f64 = 1.5;
+
+/// Where a link in a reply goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LinkTarget {
+    /// An `http(s)` link: the Browser panel or the user's browser.
+    Web(String),
+    /// A link to a file on the Chat's computer (`localFileLink`): the file viewer.
+    File(FileLink),
+    /// Inline code naming a file (`fileLinkTarget`): the editor, at its line.
+    Chip(FileLinkTarget),
+    /// Any other link (`mailto:` and the like): the system.
+    Other(String),
+}
+
+impl LinkTarget {
+    /// Classifies a link's destination. `root` is the Chat's folder, which relative file links resolve against.
+    pub fn of(url: &str, root: Option<&str>) -> Self {
+        if let Some(code) = url.strip_prefix(CHIP_SCHEME)
+            && let Some(target) = file_link_target(&unescape_destination(code))
+        {
+            return LinkTarget::Chip(target);
+        }
+        if let Some(file) = local_file_link(url, root) {
+            return LinkTarget::File(file);
+        }
+        let lower = url.trim_start().to_ascii_lowercase();
+        if lower.starts_with("http://") || lower.starts_with("https://") {
+            LinkTarget::Web(url.to_string())
+        } else {
+            LinkTarget::Other(url.to_string())
+        }
+    }
+}
+
+/// What the transcript's markdown remembers between frames.
+#[derive(Clone, Debug, Default)]
+pub struct MarkdownState {
+    /// The Copy button showing its tick, and until when.
+    pub copied: Option<(String, f64)>,
+    /// The diagrams showing their Source, as `message key#diagram id`.
+    pub sources: BTreeSet<String>,
+    /// The reply being written.
+    pub live: Option<Live>,
+    /// The files and chips pressed: their viewers are not ported, so they wait here.
+    pub opened: Vec<LinkTarget>,
+    /// What generative UI buttons asked to send as the user's next message.
+    pub sent: Vec<String>,
+}
+
+impl MarkdownState {
+    /// Copies `text` and ticks the button `key`.
+    pub fn copy(&mut self, key: &str, text: &str, tx: &mut Tx) {
+        tx.copy(text.to_string());
+        let until = tx.clock() + COPIED_FOR;
+        self.copied = Some((key.to_string(), until));
+        tx.wake_at(until);
+    }
+
+    /// Whether the button `key` shows its tick.
+    pub fn is_copied(&self, key: &str) -> bool {
+        self.copied.as_ref().is_some_and(|(copied, _)| copied == key)
+    }
+
+    /// Switches the diagram `id` between its picture and its source.
+    pub fn show_source(&mut self, id: &str, on: bool) {
+        if on {
+            self.sources.insert(id.to_string());
+        } else {
+            self.sources.remove(id);
+        }
+    }
+
+    /// A link pressed: web and other links open with the system, files and chips wait for their viewers.
+    pub fn open_link(&mut self, url: &str, tx: &mut Tx) {
+        let target = LinkTarget::of(url, None);
+        if let LinkTarget::Web(url) | LinkTarget::Other(url) = &target {
+            let _ = tx.open_url(url);
+        }
+        self.opened.push(target);
+    }
+}
+
+/// The index of the reply being written: the last item, an answer, while the Chat runs.
+pub fn streaming_item(items: &[TranscriptItem], running: bool) -> Option<usize> {
+    let last = items.len().checked_sub(1)?;
+    (running && matches!(items[last], TranscriptItem::Assistant(_))).then_some(last)
+}
+
+/// Clears an expired Copy tick and moves the reply being written along the clock.
+pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    if s.markdown.copied.as_ref().is_some_and(|(_, until)| now >= *until) {
+        s.markdown.copied = None;
+        changed = true;
+    }
+    let chat = &s.model.chat;
+    let writing = streaming_item(&chat.items, chat.running).and_then(|ix| match &chat.items[ix] {
+        TranscriptItem::Assistant(body) => Some((ix, body.clone())),
+        _ => None,
+    });
+    match (writing, s.markdown.live.as_mut()) {
+        (Some((ix, body)), Some(live)) if live.item == ix => {
+            let (moved, due) = live.step(&body, now);
+            changed |= moved;
+            if let Some(due) = due {
+                tx.wake_at(due);
+            }
+        }
+        (Some((ix, body)), _) => {
+            s.markdown.live = Some(Live::new(ix, &body, now));
+            changed = true;
+        }
+        (None, Some(_)) => {
+            s.markdown.live = None;
+            changed = true;
+        }
+        (None, None) => {}
+    }
+    changed
+}
+
+/// What every block of one message draws with.
+struct Ctx {
+    look: Look,
+    key: String,
+    style: MarkdownStyle,
+    copied: Option<String>,
+    sources: BTreeSet<u64>,
+    html: bool,
+}
+
+impl Ctx {
+    fn new(s: &State, look: Look, key: &str, html: bool) -> Rc<Ctx> {
+        let prefix = format!("{key}#");
+        let sources = s.markdown.sources.iter().filter_map(|id| id.strip_prefix(&prefix)).filter_map(|id| u64::from_str_radix(id, 16).ok()).collect();
+        Rc::new(Ctx {
+            look,
+            key: key.to_string(),
+            style: style::markdown_style(look),
+            copied: s.markdown.copied.as_ref().map(|(key, _)| key.clone()),
+            sources,
+            html,
+        })
+    }
+
+    fn diagram(&self, source: &str) -> String {
+        format!("{}#{:x}", self.key, diagram_id(source))
+    }
+
+    fn copied(&self, key: &str) -> bool {
+        self.copied.as_deref() == Some(key)
+    }
+
+    fn frame_key(&self, block: &str, streaming: bool) -> u64 {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        (block, streaming, self.look.dark(), &self.copied, &self.sources, self.look.ap.chat().size.to_bits()).hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
+/// The look of a link by destination: chips in `ink` with an `ink3` underline under the pointer, other links in
+/// `accent-ink` underlined at 40%, fully under the pointer.
+pub fn chip_look(look: Look, url: &str) -> (Span, LinkPaint) {
+    let t = look.t;
+    if url.starts_with(CHIP_SCHEME) {
+        (Span::new(0, 0).color(t.ink), LinkPaint::new().underline(t.ink3))
+    } else {
+        (Span::new(0, 0).color(t.accent_ink).underline(t.accent_ink.alpha(0.4)), LinkPaint::new().underline(t.accent_ink))
+    }
+}
+
+/// What a fenced block draws as, given the kit's card for it.
+fn fence(ctx: &Rc<Ctx>, block: &str, streaming: bool, card: El, f: &rune_kit::markdown::CodeFrame<'_>) -> El {
+    let look = ctx.look;
+    let key = format!("{}/{block}/code/{}", ctx.key, f.index);
+    let copied = ctx.copied(&key);
+    match f.language {
+        Some(MERMAID_LIVE) => diagram::live(look, &key, f.source, copied, card),
+        Some(MERMAID_SOURCE) => diagram::source_view(look, &key, &ctx.diagram(f.source), f.source, None, copied, card),
+        Some(MERMAID_ERROR) => {
+            let error = diagram_error(f.source, &ctx.style);
+            diagram::source_view(look, &key, &ctx.diagram(f.source), f.source, error.as_deref(), copied, card)
+        }
+        language => match FenceKind::of(language) {
+            FenceKind::GenerativeUi if genui::draws(f.source, streaming) => {
+                genui::block(look, &genui::Surface { key: key.clone(), streaming }, f.source)
+            }
+            FenceKind::Markdown => {
+                let source = if streaming { close_open_markdown(f.source) } else { f.source.to_string() };
+                markdown(ctx, &source, &format!("{block}/md{}", f.index), streaming, None)
+            }
+            _ => code::code_block(look, &key, &code_label(language), f.source, copied, card),
+        },
+    }
+}
+
+/// One kit `Markdown` of a message: `block` names it within the message, `streaming` marks the block being
+/// written, highlighted as `settled` last held still.
+fn markdown(ctx: &Rc<Ctx>, text: &str, block: &str, streaming: bool, settled: Option<Rc<str>>) -> El {
+    let look = ctx.look;
+    let shows_source = |source: &str| ctx.sources.contains(&diagram_id(source));
+    let prepared = prepare(text, &Reading { html: ctx.html, streaming, shows_source: &shows_source, style: &ctx.style });
+    let frame_key = ctx.frame_key(block, streaming);
+    let (code_ctx, diagram_ctx, diff_ctx) = (ctx.clone(), ctx.clone(), ctx.clone());
+    let (code_block, diagram_block, diff_block) = (block.to_string(), block.to_string(), block.to_string());
+    Markdown::new(prepared)
+        .streaming(streaming)
+        .selectable(true)
+        .scroll_wide(true)
+        .wrap_anywhere(true)
+        .highlighter(code::highlighter(settled))
+        .link_style(move |url| Some(chip_look(look, url)))
+        .on_link_tx(|s: &mut State, url: &str, tx: &mut Tx| s.markdown.open_link(url, tx))
+        .code_frame(move |card, f| fence(&code_ctx, &code_block, streaming, card, f))
+        .code_frame_key(frame_key)
+        .diff_frame(move |card, f| {
+            let key = format!("{}/{diff_block}/diff/{}", diff_ctx.key, f.index);
+            code::code_block(diff_ctx.look, &key, "diff", f.source, diff_ctx.copied(&key), card)
+        })
+        .diagram_frame(move |card, f| {
+            let key = format!("{}/{diagram_block}/diagram/{}", diagram_ctx.key, f.index);
+            let copied = diagram_ctx.copied(&key);
+            diagram::drawn(diagram_ctx.look, &key, &diagram_ctx.diagram(f.source), f.source, copied, card)
+        })
+        .diagram_frame_key(frame_key)
+        .render(&ctx.style)
+        .selection_group(false)
+        .key(format!("{}/{block}", ctx.key))
+}
+
+/// An answer in the transcript, item `ix`. The reply being written splits into blocks: the finished ones draw as
+/// written, the last closes its open markers and highlights as it last held still.
+pub fn reply(s: &State, look: Look, ix: usize, body: &str) -> El {
+    let key = format!("chat/item/{ix}");
+    let ctx = Ctx::new(s, look, &key, false);
+    let column = col().key(key).w_full();
+    if streaming_item(&s.model.chat.items, s.model.chat.running) != Some(ix) {
+        return column.child(markdown(&ctx, body, "b0", false, None));
+    }
+    let (shown, settled) = match s.markdown.live.as_ref().filter(|live| live.item == ix) {
+        Some(live) => (live.shown.as_str(), live.settled.as_str()),
+        None => (body, body),
+    };
+    let blocks = split_streaming_blocks(shown);
+    let settled: Rc<str> = split_streaming_blocks(settled).pop().unwrap_or_default().into();
+    let last = blocks.len().saturating_sub(1);
+    let gap = look.ap.chat().size * 0.5;
+    column.gap(gap).children(blocks.iter().enumerate().map(|(at, text)| {
+        let name = format!("b{at}");
+        if at == last { markdown(&ctx, &close_open_markdown(text), &name, true, Some(settled.clone())) } else { markdown(&ctx, text, &name, false, None) }
+    }))
+}
+
+/// A PR's description or comment: GitHub's HTML subset as formatting.
+pub fn pull_request_text(s: &State, look: Look, key: &str, body: &str) -> El {
+    let ctx = Ctx::new(s, look, key, true);
+    col().key(key.to_string()).w_full().child(markdown(&ctx, body, "b0", false, None))
+}

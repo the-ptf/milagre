@@ -8,8 +8,10 @@
 
 pub mod app;
 pub mod data;
+pub mod genui;
 pub mod icons;
 pub mod logic;
+pub mod markdown;
 pub mod snapshot;
 pub mod theme;
 pub mod ui;

@@ -18,11 +18,12 @@ tooling = ["rune/tooling"]
 
 [dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db" }
-rune-kit = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db", default-features = false }
+rune-kit = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db", default-features = false, features = ["markdown", "mermaid", "math"] }
 anyhow = "1"
 serde_json = "1"
 unicode-segmentation = "1.10"
 libc = "0.2"
+pulldown-cmark = { version = "0.13", default-features = false }
 
 [patch.crates-io]
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db" }
