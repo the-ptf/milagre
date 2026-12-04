@@ -67,6 +67,17 @@ impl ComputersSnapshot {
     }
 
     /// Whether rows dim a computer and say it is offline (an unknown computer is not). This Mac never is.
+    /// A Chat on `id` only shows its last copy (`isReadOnly`): another computer that isn't online, connecting or
+    /// reconnecting, or that this Mac doesn't know.
+    pub fn is_read_only(&self, id: &str) -> bool {
+        id != LOCAL
+            && !self
+                .computers
+                .iter()
+                .find(|computer| computer.id.as_ref() == id)
+                .is_some_and(|c| matches!(c.state, ComputerState::Online | ComputerState::Connecting | ComputerState::Reconnecting))
+    }
+
     pub fn is_offline(&self, id: &str) -> bool {
         id != LOCAL && self.computers.iter().find(|computer| computer.id.as_ref() == id).is_some_and(|c| c.state.is_dimmed())
     }

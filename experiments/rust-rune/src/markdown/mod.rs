@@ -180,7 +180,8 @@ struct Ctx {
     copied: Option<String>,
     sources: BTreeSet<u64>,
     html: bool,
-    /// Shell blocks run in a Terminal of the open Chat (`TerminalRunContext`): a reply in the transcript.
+    /// Shell blocks run in a Terminal of the open Chat (`TerminalRunContext`): a reply in the transcript of a Chat
+    /// that isn't read-only.
     runs: bool,
     /// The Run button that failed, by its block's key, and what it says.
     run_error: Option<(String, String)>,
@@ -191,7 +192,10 @@ impl Ctx {
         let prefix = format!("{key}#");
         let sources =
             s.markdown.sources.iter().filter_map(|id| id.strip_prefix(&prefix)).filter_map(|id| u64::from_str_radix(id, 16).ok()).collect();
-        let runs = runs && s.open.is_some();
+        let runs = runs
+            && s.open
+                .as_deref()
+                .is_some_and(|chat| !s.sidebar.data.computers.is_read_only(crate::logic::identity::scopes::computer_of_key(chat)));
         Rc::new(Ctx {
             look,
             key: key.to_string(),
