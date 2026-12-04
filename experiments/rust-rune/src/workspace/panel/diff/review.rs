@@ -207,7 +207,7 @@ pub fn thread_card(s: &State, look: Look, thread: &Thread) -> El {
                 .on_press(move |s: &mut State, _: &mut Tx| {
                     let Some(number) = s.review.pr.number else { return };
                     s.review.close_diff();
-                    s.review.diff.outbox = Some(thread_fix_message(number, &fix));
+                    s.composer_send_text(&thread_fix_message(number, &fix));
                 })
                 .build(look),
         );

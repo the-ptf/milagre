@@ -1,6 +1,7 @@
 //! The composer's actions beyond sending a prompt: `/compact` from the context capsule (`compactContext`), the PR
 //! pill (`executeSend` with a `prAction` context), Restore Chat under an archived Chat, and the commands
-//! `use-side-questions.tsx` runs instead of sending (`/btw`), and Esc Esc opening the Undo panel.
+//! `use-side-questions.tsx` runs instead of sending (`/btw`), Esc Esc opening the Undo panel, and the messages the
+//! review panels send to the Chat.
 
 use rune::{Key, KeyEvent, Tx};
 
@@ -92,6 +93,29 @@ impl State {
         let c = &mut self.composer;
         c.pr_dismissed = update_blocker_dismissals(&c.pr_dismissed, Some(&pill.pr), Some(pill.blocker));
         c.running = true;
+    }
+
+    /// `executeSend(text, mode, [], [], true)`: a message another view writes (line comments, Fix in Chat, Send to
+    /// agent) goes to the open Chat by the composer's rules, now when it is idle and queued or steered while a turn
+    /// runs, and the prompt stays as typed. `false` when it couldn't go; a refused send says why under the prompt.
+    pub fn composer_send_text(&mut self, text: &str) -> bool {
+        let c = &self.composer;
+        let Some(chat) = c.chat.clone() else { return false };
+        if c.new_chat.is_some() || c.block.is_some() || js::trim(text).is_empty() {
+            return false;
+        }
+        let state = c.send_state();
+        let queue = state.running && state.queues_follow_up();
+        let message = message(c, text, if queue { Delivery::Queue } else { Delivery::Now });
+        let queued = queue.then(|| self.composer.queued(&message));
+        let c = &mut self.composer;
+        if let Some(Err(error)) = ready_now(self.source.send_message(chat.scope, chat.id, message)) {
+            c.error = Some(format!("Could not send the message: {error}"));
+            return false;
+        }
+        c.queued.extend(queued);
+        c.running = true;
+        true
     }
 
     /// Restore Chat: the archived Chat comes back, and its composer takes messages again.

@@ -1,7 +1,11 @@
+use std::sync::Arc;
+
 use rune::{Env, Runtime};
 
 use super::{Mode, history, scenes};
 use crate::app::{State, WINDOW_SIZE};
+use crate::data::review::fixture::ReviewFixture;
+use crate::data::{Action, Delivery, FixtureSource};
 use crate::workspace;
 
 pub(crate) fn runtime(scene: fn(&mut State)) -> Runtime<State> {
@@ -10,6 +14,26 @@ pub(crate) fn runtime(scene: fn(&mut State)) -> Runtime<State> {
     let mut rt = Runtime::new(state, workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
     step(&mut rt, 0.0);
     rt
+}
+
+/// The scene's runtime from then on writing to the returned fixture, which plays `review`, with the open Chat's turn
+/// `running` or not.
+pub(crate) fn recorded(scene: fn(&mut State), review: ReviewFixture, running: bool) -> (Runtime<State>, FixtureSource) {
+    let mut rt = runtime(scene);
+    let source = FixtureSource::new().with_review(review);
+    rt.state.source = Arc::new(source.clone());
+    rt.state.composer.running = running;
+    (rt, source)
+}
+
+/// The messages sent to the Chat, with how each was delivered.
+pub(crate) fn sent(source: &FixtureSource) -> Vec<(String, Delivery)> {
+    let sends = source.recorder().actions().into_iter();
+    sends
+        .filter_map(
+            |action| if let Action::Send { message, .. } = action { Some((message.body.to_string(), message.delivery)) } else { None },
+        )
+        .collect()
 }
 
 pub(crate) fn step(rt: &mut Runtime<State>, clock: f64) {

@@ -19,6 +19,21 @@ fn wall_clock() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
 }
 
+impl Composer {
+    /// `message` as the queue shows it until the running turn ends.
+    pub(super) fn queued(&mut self, message: &OutgoingMessage) -> QueuedMessage {
+        QueuedMessage {
+            id: self.queued_id(),
+            body: message.body.clone(),
+            files: message.files.clone(),
+            model: message.model.clone(),
+            provider: provider_from_id(self.provider).unwrap_or(Provider::Claude),
+            queued_at: wall_clock(),
+            client_message_id: None,
+        }
+    }
+}
+
 impl State {
     /// Reads the open Chat's composer again (a Chat opened), keeping the history of sent prompts.
     pub fn reload_composer(&mut self) {
@@ -270,15 +285,7 @@ impl State {
                 NewChatRequest { computer: project.computer.clone(), project: project.path.clone(), isolation: tray.isolation, message };
             let _ = ready_now(self.source.start_chat(request));
         } else if let Some(chat) = self.composer.chat.clone() {
-            let queued = (action == SendAction::Queue).then(|| QueuedMessage {
-                id: self.composer.queued_id(),
-                body: message.body.clone(),
-                files: message.files.clone(),
-                model: message.model.clone(),
-                provider: provider_from_id(self.composer.provider).unwrap_or(Provider::Claude),
-                queued_at: wall_clock(),
-                client_message_id: None,
-            });
+            let queued = (action == SendAction::Queue).then(|| self.composer.queued(&message));
             let _ = ready_now(self.source.send_message(chat.scope.clone(), chat.id, message));
             let c = &mut self.composer;
             c.queued.extend(queued);

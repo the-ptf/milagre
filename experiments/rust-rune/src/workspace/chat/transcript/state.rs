@@ -9,7 +9,9 @@ use rune::{TextEdit, Tx};
 use rune_kit::image_zoom::ImageZoom;
 
 use crate::app::State;
-use crate::data::{ActionReply, ChatAction, DataFuture, Millis, PageRequest, Polled, SentAnswer, poll_once};
+use crate::data::{
+    ActionReply, ChatAction, ChatContext, ChatMessage, DataFuture, Millis, PageRequest, Polled, Role, SentAnswer, poll_once,
+};
 
 /// What to do with an action's reply once it comes.
 #[derive(Clone, Debug, PartialEq)]
@@ -115,6 +117,22 @@ pub fn load_earlier(s: &mut State) {
     messages.append(&mut thread.messages);
     thread.messages = messages;
     thread.has_more = page.has_more;
+    let (items, keys) = super::build::rows(&thread.messages);
+    thread.keys = keys;
+    model.chat.items = items;
+}
+
+/// Notes the host saved in the open Chat (`context: { kind: "git-action" }`), at the end of the transcript as the
+/// assistant's messages.
+pub fn append_notes(s: &mut State, notes: Vec<String>) {
+    let model = Rc::make_mut(&mut s.model);
+    let thread = &mut model.chat.thread;
+    for body in notes {
+        let id = thread.messages.iter().map(|message| message.id).max().unwrap_or(0) + 1;
+        let mut note = ChatMessage::text(id, thread.chat_id, Role::Assistant, body);
+        note.context = Some(ChatContext::GitAction);
+        thread.messages.push(note);
+    }
     let (items, keys) = super::build::rows(&thread.messages);
     thread.keys = keys;
     model.chat.items = items;

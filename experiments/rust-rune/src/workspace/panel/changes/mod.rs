@@ -155,7 +155,7 @@ pub struct Review {
     pub pr: PrPane,
     pub diff: DiffPane,
     pub dialog: Option<CommitDialog>,
-    /// The lines Git runs leave in the Chat (`onRan`), for the transcript to record.
+    /// The lines Git runs leave in the Chat (`onRan`), until the transcript shows them when no turn runs.
     pub notes: Vec<String>,
     pub prefs: Prefs,
     /// The window's clock at the last poll.

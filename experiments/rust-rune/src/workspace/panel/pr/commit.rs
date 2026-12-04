@@ -11,7 +11,7 @@ use crate::app::State;
 use crate::data::review::repo::{
     CommitKind, CommitResult, GeneratedText, GitChanges, GitFileChange, GitFileStatus, OpenPrResult, PushResult, RepoChanges,
 };
-use crate::data::{DataSource, RepoReply, RepoWrite, repo_step};
+use crate::data::{DataSource, HostWrite, RepoReply, RepoWrite, poll_once, repo_step};
 use crate::icons;
 use crate::logic::diff::codes::git_message;
 use crate::logic::lists::order::format_line_count;
@@ -429,8 +429,20 @@ fn take_note(s: &mut State, tx: Option<&mut Tx>) {
         tx.scroll_into_view(format!("{DIALOG_KEY}/failure"));
     }
     if let Some(note) = dialog.ran.take() {
+        let write = HostWrite::GitNote { chat: s.review.target.chat.clone(), body: note.clone() };
+        let _ = poll_once(s.source.write(write.into()));
         s.review.notes.push(note);
     }
+}
+
+/// `chats.addNote`'s timing: the notes show at the end of the transcript now, or once the running turn ends.
+fn show_notes(s: &mut State) -> bool {
+    if s.review.notes.is_empty() || s.composer.running {
+        return false;
+    }
+    let notes = std::mem::take(&mut s.review.notes);
+    crate::workspace::chat::transcript::state::append_notes(s, notes);
+    true
 }
 
 /// Runs `steps` in the open dialog. A failure scrolls into view at the next poll.
@@ -440,6 +452,7 @@ pub fn run(s: &mut State, steps: &[GitStep]) {
         dialog.run(source.as_ref(), steps);
     }
     take_note(s, None);
+    show_notes(s);
 }
 
 /// Lands the dialog's reads and writes and scrolls a new failure into view; whether anything changed.
@@ -447,12 +460,12 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     let source = s.source.clone();
     let changed = s.review.dialog.as_mut().is_some_and(|dialog| dialog.land(source.as_ref()) || dialog.reveal);
     take_note(s, Some(tx));
-    changed
+    show_notes(s) || changed
 }
 
 fn send_to_agent(s: &mut State) {
     let Some(failure) = s.review.dialog.as_ref().and_then(|dialog| dialog.failure.clone()) else { return };
-    s.review.diff.outbox = Some(hook_failure_message(failure.output.as_deref().unwrap_or(&failure.message)));
+    s.composer_send_text(&hook_failure_message(failure.output.as_deref().unwrap_or(&failure.message)));
     s.review.dialog = None;
 }
 

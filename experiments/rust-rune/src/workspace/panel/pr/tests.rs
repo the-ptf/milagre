@@ -8,10 +8,13 @@ use super::git::{
 };
 use super::{CONFIRM_SECONDS, Confirm, Tab};
 use crate::app::State;
+use crate::data::review::fixture::ReviewFixture;
+use crate::data::review::fixture::repo::{FixtureRepo, Scenario};
 use crate::data::review::repo::{GitPullRequest, RepoChanges};
+use crate::data::{ChatContext, Delivery, FixtureSource, HostWrite, Role};
 use crate::logic::diff::codes::{GitCode, git_message};
 use crate::workspace::panel::changes::scenes;
-use crate::workspace::panel::changes::tests::{click, key_with, runtime, step, tree};
+use crate::workspace::panel::changes::tests::{click, key_with, recorded, runtime, sent, step, tree};
 
 fn ready() -> RepoChanges {
     RepoChanges {
@@ -149,13 +152,26 @@ fn the_pr_target_hook_message_and_run_note_read_as_main_writes_them() {
     assert_eq!(git_run_note(&GitRunResult::default()), None);
 }
 
+fn repo(scenario: Scenario) -> ReviewFixture {
+    ReviewFixture { repo: FixtureRepo::new(scenario), ..ReviewFixture::default() }
+}
+
+fn git_note(source: &FixtureSource) -> Option<String> {
+    source.writes().into_iter().find_map(|write| if let HostWrite::GitNote { body, .. } = write { Some(body) } else { None })
+}
+
+fn transcript_note(rt: &rune::Runtime<State>) -> Option<String> {
+    let last = rt.state.model.chat.thread.messages.last()?;
+    (last.context == Some(ChatContext::GitAction) && last.role == Role::Assistant).then(|| last.body.to_string())
+}
+
 fn key(name: &str) -> String {
     format!("{DIALOG_KEY}/{name}")
 }
 
 #[test]
 fn the_dialog_writes_the_text_and_runs_commit_push_and_pr() {
-    let mut rt = runtime(scenes::git_dialog);
+    let (mut rt, source) = recorded(scenes::git_dialog, repo(Scenario::Ready), true);
     let dialog = rt.state.review.dialog.as_ref().expect("open");
     assert!(!dialog.commit_message.text.is_empty() && !dialog.pr_title.text.is_empty());
     let tree = tree(&rt);
@@ -169,8 +185,13 @@ fn the_dialog_writes_the_text_and_runs_commit_push_and_pr() {
         dialog.steps.iter().map(|state| (state.step, state.status)).collect::<Vec<_>>(),
         [(Commit, StepStatus::Done), (Push, StepStatus::Done), (Pr, StepStatus::Done)]
     );
-    let note = rt.state.review.notes.last().expect("a note for the Chat");
+    let note = git_note(&source).expect("a note for the Chat");
     assert!(note.starts_with("Committed ") && note.contains("opened PR #"), "{note}");
+    assert_ne!(transcript_note(&rt), Some(note.clone()), "the note waits for the running turn");
+    rt.state.composer.running = false;
+    let clock = rt.state.review.clock + 0.016;
+    step(&mut rt, clock);
+    assert_eq!(transcript_note(&rt), Some(note), "the note shows once the turn ends");
     assert!(key_with(&rt, &key("step-link")).is_some());
     click(&mut rt, &key("close"));
     assert!(rt.state.review.dialog.is_none());
@@ -178,24 +199,26 @@ fn the_dialog_writes_the_text_and_runs_commit_push_and_pr() {
 
 #[test]
 fn a_pushed_update_to_an_open_pr_says_it_is_updated() {
-    let mut rt = runtime(scenes::git_dialog_open_pr);
+    let (mut rt, source) = recorded(scenes::git_dialog_open_pr, repo(Scenario::OpenPr), false);
     assert!(tree(&rt).contains("Pushing updates it."));
     click(&mut rt, &key("primary"));
     let dialog = rt.state.review.dialog.as_ref().expect("open");
     assert!(dialog.result.pr.as_ref().is_some_and(|pr| !pr.created));
-    assert!(rt.state.review.notes.last().is_some_and(|note| note.contains("is updated")));
+    let note = git_note(&source).expect("a note for the Chat");
+    assert!(note.contains("is updated"), "{note}");
+    assert_eq!(transcript_note(&rt), Some(note), "an idle Chat shows the note at once");
 }
 
 #[test]
 fn a_hook_failure_shows_the_output_and_goes_to_the_agent() {
-    let mut rt = runtime(scenes::git_dialog_hook);
+    let (mut rt, source) = recorded(scenes::git_dialog_hook, repo(Scenario::Hook), false);
     let failure = rt.state.review.dialog.as_ref().and_then(|dialog| dialog.failure.clone()).expect("the hook failed");
     assert!(failure.hook && failure.output.is_some());
     assert!(rt.presented(&key("failure")).is_some());
     assert!(!rt.state.review.dialog.as_ref().is_some_and(|dialog| dialog.finished));
     click(&mut rt, &key("send-to-agent"));
     assert!(rt.state.review.dialog.is_none());
-    let sent = rt.state.review.diff.outbox.clone().expect("sent to the agent");
+    let [(sent, Delivery::Now)] = &sent(&source)[..] else { panic!("sent to the agent: {:?}", sent(&source)) };
     assert!(sent.starts_with("The commit failed in a git hook.") && sent.ends_with(failure.output.as_deref().unwrap_or_default()));
 }
 

@@ -1,5 +1,8 @@
+use crate::data::Delivery;
+use crate::data::review::fixture::ReviewFixture;
+use crate::data::review::fixture::pr::Variant;
 use crate::workspace::panel::changes::scenes;
-use crate::workspace::panel::changes::tests::{click, key_with, runtime, step, tree};
+use crate::workspace::panel::changes::tests::{click, key_with, recorded, runtime, sent, step, tree};
 
 #[test]
 fn a_file_opens_the_diff_over_the_chat_and_back_closes_it() {
@@ -44,16 +47,40 @@ fn the_layout_and_wrap_tools_keep_their_choice() {
 
 #[test]
 fn a_comment_shows_in_the_diff_and_sends_to_the_chat() {
-    let mut rt = runtime(scenes::diff);
+    let (mut rt, source) = recorded(scenes::diff, ReviewFixture::default(), false);
     assert_eq!(rt.state.review.diff.comments.len(), 1);
-    let body = rt.state.review.diff.comments[0].body.clone();
+    let (body, path) = (rt.state.review.diff.comments[0].body.clone(), rt.state.review.diff.comments[0].path.clone());
+    rt.state.composer.edit = rune::TextEdit::new("Half a thought");
     assert!(tree(&rt).contains(&body));
     assert!(tree(&rt).contains("Send 1 comment"));
     click(&mut rt, "diff/send");
-    let sent = rt.state.review.diff.outbox.clone().expect("the comments go to the Chat");
-    assert!(sent.contains(&body), "{sent}");
+    let [(message, Delivery::Now)] = &sent(&source)[..] else { panic!("one message now: {:?}", sent(&source)) };
+    assert!(message.contains(&body) && message.contains(&path), "{message}");
+    assert!(rt.state.composer.running, "the message starts the turn");
+    assert_eq!(rt.state.composer.edit.text, "Half a thought", "the prompt stays as typed");
     assert!(rt.state.review.diff.comments.is_empty());
     assert!(!rt.state.review.diff.open);
+}
+
+#[test]
+fn comments_sent_while_a_turn_runs_follow_the_composer_rules_and_stay_when_they_cannot_go() {
+    let (mut rt, source) = recorded(scenes::diff, ReviewFixture::default(), true);
+    rt.state.composer.follow_ups = Delivery::Queue;
+    click(&mut rt, "diff/send");
+    assert!(matches!(&sent(&source)[..], [(_, Delivery::Queue)]), "queued behind the turn");
+    assert_eq!(rt.state.composer.queued.len(), 1);
+
+    let (mut rt, source) = recorded(scenes::diff, ReviewFixture::default(), true);
+    rt.state.composer.follow_ups = Delivery::Now;
+    click(&mut rt, "diff/send");
+    assert!(matches!(&sent(&source)[..], [(_, Delivery::Now)]), "steered into the turn");
+    assert!(rt.state.composer.queued.is_empty());
+
+    let (mut rt, source) = recorded(scenes::diff, ReviewFixture::default(), false);
+    rt.state.composer.chat = None;
+    click(&mut rt, "diff/send");
+    assert!(sent(&source).is_empty());
+    assert_eq!(rt.state.review.diff.comments.len(), 1, "the comments wait for a send that went");
 }
 
 #[test]
@@ -62,4 +89,15 @@ fn the_pr_diff_reads_the_pr_files() {
     assert!(rt.presented("diff-card").is_some());
     let path = rt.state.review.diff.target.clone().expect("a PR file is open");
     assert!(rt.state.review.diff_files().iter().any(|file| file.path == path));
+}
+
+#[test]
+fn fix_in_chat_sends_the_thread_to_the_chat_and_closes_the_diff() {
+    let review = ReviewFixture { pr: Some(Variant::Ready), ..ReviewFixture::default() };
+    let (mut rt, source) = recorded(scenes::diff_pr, review, false);
+    let fix = key_with(&rt, "/fix").expect("an open thread offers Fix in Chat");
+    click(&mut rt, &fix);
+    let [(message, Delivery::Now)] = &sent(&source)[..] else { panic!("one message now: {:?}", sent(&source)) };
+    assert!(message.contains("PR #"), "{message}");
+    assert!(!rt.state.review.diff.open);
 }
