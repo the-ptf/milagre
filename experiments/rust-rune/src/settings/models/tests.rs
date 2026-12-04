@@ -72,8 +72,6 @@ fn defaults_save_to_the_settings_store() {
     let opus = rt.state.settings.pages.models.models.iter().position(|m| m.id == "claude-opus-5-5");
     assert!(opus.is_some(), "the fixture's Claude models are listed");
     press(&mut rt, "settings/default-model-value");
-    let codex = rt.state.settings.pages.models.models.iter().filter(|m| m.provider == "codex").count();
-    let _ = codex;
     press(&mut rt, &format!("settings/default-model/{}", opus.unwrap_or(0)));
     assert_eq!(rt.state.settings.store.default_model_id, "claude-opus-5-5");
 }
