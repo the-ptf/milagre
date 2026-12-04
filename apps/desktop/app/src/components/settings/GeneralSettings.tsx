@@ -1,7 +1,5 @@
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { updateSettings, useSettings } from "../../lib/settings";
-import type { UsageDisplay } from "../../lib/settings";
-import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, sidebarUsagePickSettings, type SidebarUsagePick } from "@milagre/shared/usage";
 import type { ChatOrder } from "../../lib/chat-list";
 import { useEditors } from "../../lib/editors";
 import { Select } from "../primitives/Select";
@@ -14,7 +12,6 @@ import { SnoozeOptionsSetting } from "./SnoozeOptionsSetting";
 
 export function GeneralSettings() {
   const settings = useSettings();
-  const usagePick = sidebarUsagePick(settings.usageInSidebar, settings.appearance.sidebarUsage);
   const { editors, editor } = useEditors();
   return (
     <>
@@ -68,30 +65,6 @@ export function GeneralSettings() {
       <DoneRetentionSetting />
       <SnoozeSetting />
       <SnoozeOptionsSetting />
-      <Group title="Plan usage">
-        <Row label="Show" description="Claude, Codex and Antigravity plan limits">
-          <Select<UsageDisplay>
-            label="Show usage as"
-            value={settings.usageDisplay}
-            onChange={(usageDisplay) => updateSettings({ usageDisplay })}
-            options={[
-              { value: "used", label: "Used" },
-              { value: "remaining", label: "Remaining" },
-            ]}
-          />
-        </Row>
-        <Row label="Show in sidebar" description={SIDEBAR_USAGE_PICKS.find((choice) => choice.id === usagePick)?.hint}>
-          <Select<SidebarUsagePick>
-            label="Show usage in sidebar"
-            value={usagePick}
-            onChange={(pick) => {
-              const { usageInSidebar, sidebarUsage } = sidebarUsagePickSettings(pick);
-              updateSettings(sidebarUsage ? { usageInSidebar, appearance: { ...settings.appearance, sidebarUsage } } : { usageInSidebar });
-            }}
-            options={SIDEBAR_USAGE_PICKS.map((choice) => ({ value: choice.id, label: choice.label }))}
-          />
-        </Row>
-      </Group>
       <Group title="System">
         <Row
           label={`Keep the ${computerNoun} awake`}

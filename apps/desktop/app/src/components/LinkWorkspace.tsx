@@ -10,6 +10,8 @@ import { prepareImageUploads, prepareLocalFileUploads } from "../lib/attachment-
 import { PersistenceNotices, type UnsavedScope } from "./PersistenceNotice";
 import { chatActivity } from "@milagre/shared/chat-activity";
 import { useChanges } from "./changes/useChanges";
+import { OrchestratorSidebarRow } from "./orchestrator/OrchestratorSidebarRow";
+import { linkCommands } from "../lib/link-commands";
 import { useLocalChanges, usePullRequest } from "./changes/usePullRequest";
 import { useLinkPullRequests } from "./changes/useLinkPullRequests";
 import { usePrReviewActions } from "./changes/usePrReviewActions";
@@ -126,6 +128,7 @@ export function LinkWorkspace({
   archivingChats,
   onArchiving,
   scopeChatActions,
+  onOpenOrchestrator,
 }: {
   opened: OpenLink;
   state: LinkState;
@@ -156,7 +159,7 @@ export function LinkWorkspace({
   linkedWork: LinkedWork;
   onCanvasChat: (path: string, id: number) => void;
   usage?: ReactNode;
-  /** Plan usage as one footer button beside Filters (Settings › General › Plan usage › Button). */
+  /** Plan usage as one footer button beside Filters (Settings › Appearance › Plan usage › Button). */
   usageButton?: ReactNode;
   onNewChatInScope?: (scopeKey: string) => void;
   /** New chat (⌘N, the sidebar's +, the command palette) starts on this Mac's Project; only the Link's own + starts a Link Chat. */
@@ -168,6 +171,8 @@ export function LinkWorkspace({
   /** A Chat's archive started; its row comes back if `work` fails. */
   onArchiving?: (key: string, work: Promise<unknown>) => void;
   scopeChatActions?: ComponentProps<typeof SidebarNav>["scopeChatActions"];
+  /** Angelo, from its sidebar row and the palette: App leaves the Link for Angelo's page. */
+  onOpenOrchestrator: () => void;
 }) {
   const scope = { kind: "link" as const, linkId: opened.link.id },
     owner = scopeKey(scope);
@@ -620,6 +625,7 @@ export function LinkWorkspace({
             <div className="flex min-h-0 shrink-0 pt-[var(--window-chrome-height)] pb-3 pl-3">
               <SidebarNav
                 scopeChatActions={scopeChatActions}
+                orchestrator={<OrchestratorSidebarRow active={false} onShow={onOpenOrchestrator} />}
                 fill
                 attentionPaths={attentionPaths}
                 workspaceName={opened.link.name}
@@ -913,29 +919,18 @@ export function LinkWorkspace({
           <LinkCornerButtons canvasOpen={canvasOpen} onCanvas={setCanvasOpen} chat={session} changes={changes} toggle={toggleChanges} />
           {commandsOpen && (
             <CommandPalette
-              commands={[
-                {
-                  id: "new",
-                  label: "New Chat",
-                  group: "Actions",
-                  icon: "chat",
-                  run: () => {
-                    onPickChat?.();
-                    if (onNewChat) onNewChat();
-                    else pick(null);
-                  },
+              commands={linkCommands(opened, recents, {
+                newChat: () => {
+                  onPickChat?.();
+                  if (onNewChat) onNewChat();
+                  else pick(null);
                 },
-                { id: "link", label: "Link Projects…", group: "Actions", icon: "link", run: onLinkProject },
-                { id: "edit-link", label: "Edit Link…", group: "Actions", icon: "link", run: () => onEditLink(opened.link.id) },
-                ...recents.map((row) => ({ id: row.id, label: row.label, group: "Chats", icon: "chat" as const, run: () => pick(Number(row.id)) })),
-                ...opened.projects.map((project) => ({
-                  id: project.id,
-                  label: project.name,
-                  group: "Projects",
-                  icon: "folder" as const,
-                  run: () => onSwitchProject(project.path),
-                })),
-              ]}
+                pick,
+                linkProjects: onLinkProject,
+                editLink: onEditLink,
+                switchProject: onSwitchProject,
+                openOrchestrator: onOpenOrchestrator,
+              })}
               searchMessages={lean ? undefined : (query) => messageCommands(state.messages, query, recentTitles, openMessage)}
               searchMessagesAsync={lean ? async (query) => messageCommandsFrom(await bridge.searchChats(owner, query), recentTitles, openMessage) : undefined}
               messageSearch={messageSearchSource(bridge, owner, openMessage, (hit) => onCanvasChat(hit.projectPath, hit.chat.id))}

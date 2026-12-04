@@ -302,14 +302,14 @@ last and Chromium ignores the prefixed one.
 
 <!-- specimen: motion -->
 
-| Token   | Value                            | Desktop               | Phone           | Use                                         |
-| ------- | -------------------------------- | --------------------- | --------------- | ------------------------------------------- |
-| `fast`  | 120                              | `duration-fast`       | `duration.fast` | Hover, press, colour changes                |
-| `base`  | 180                              | `duration-base`       | `duration.base` | Things appearing                            |
-| `slow`  | 280                              | `duration-slow`       | `duration.slow` | Panels and sheets                           |
-| `enter` | `cubic-bezier(0.23, 1, 0.32, 1)` | `ease-enter`          | `easing.enter`  | Everything that appears or settles          |
-| `slide` | `cubic-bezier(0.32, 0.72, 0, 1)` | `SLIDE` in SendFlight | `easing.slide`  | Panels and sheets travelling a long way     |
-| `press` | 0.97                             | `active:scale-press`  | `pressStyle`    | Filled buttons, pills and icon buttons only |
+| Token   | Value                            | Desktop              | Phone           | Use                                         |
+| ------- | -------------------------------- | -------------------- | --------------- | ------------------------------------------- |
+| `fast`  | 120                              | `duration-fast`      | `duration.fast` | Hover, press, colour changes                |
+| `base`  | 180                              | `duration-base`      | `duration.base` | Things appearing                            |
+| `slow`  | 280                              | `duration-slow`      | `duration.slow` | Panels and sheets                           |
+| `enter` | `cubic-bezier(0.23, 1, 0.32, 1)` | `ease-enter`         | `easing.enter`  | Everything that appears or settles          |
+| `slide` | `cubic-bezier(0.32, 0.72, 0, 1)` | `ease-slide`         | `easing.slide`  | Panels and sheets travelling a long way     |
+| `press` | 0.97                             | `active:scale-press` | `pressStyle`    | Filled buttons, pills and icon buttons only |
 
 - A bare `transition` runs at `duration-fast` on `ease-enter`. Every hover has `transition-colors`.
 - JS motion uses `EASE_OUT` and `DURATION` (`lib/ease.ts`) on desktop and `scaledTiming` / `springTo` (`motion.ts`) on
@@ -586,8 +586,8 @@ The owner's decisions. Don't re-propose a rejected option; changing any of these
   Link Projects is the third choice of the Add Project dialog (Open a folder, Clone a repository, Link Projects), whose
   computer is a menu. No grid or Subchats side-by-side buttons: a grid comes from dragging a Chat onto the open one.
 - The model picker has no provider and model-count header above its account and search.
-- No Subchats pill above the composer on desktop: the Details panel's Lineage lists them. The phone keeps its pill (it
-  has no Details panel). No "N waiting" chip in the top bar, nor the phone's Attention pill.
+- No "N waiting" chip in the top bar, nor the phone's Attention pill. Subchats show in the Agents pill (2026-12-03)
+  and, on desktop, in the Details panel's Lineage.
 - The Details overlay (from GPUI's Details tab) floats over the Chat under the corner's buttons, never pushing it aside;
   a panel docked at the right (Changes, Browser, a design, a simulator) pushes Details to the Chat's right edge, 12 from it:
   the composer's glass (surface at 76%, `backdrop-blur-chip`), a 1px ring and a faint shadow, fading in moving down. It
@@ -595,6 +595,15 @@ The owner's decisions. Don't re-propose a rejected option; changing any of these
   (the parent with `ArrowUpLeft01`, Subchats with `Redo03`, Done in `ink-3`, not green; under the pointer a muted → takes the place of the state; a right-click opens the Chat's sidebar menu without Report a bug, unread, Finder, the editor, Commit and Pin, Rename editing the title in place), Background
   tasks and Links. Rows are 32 high, inset 8 from the card's edges so the `hover` fill is a rounded block; Lineage,
   Background tasks and Links fold. Artifact, Browser and Simulator keep their shortcuts.
+
+### Sidebar footer (2026-12-04)
+
+Design: `sidebar-bottom-controls`.
+
+- The desktop sidebar has no search field; Chats are found with Search (⌘K) in the top-left bar.
+- Its footer leads with one + and Filters, then Usage and Pull requests, Settings last; collapsed, the same order runs
+  bottom-up. The + is a menu, New Chat (⌘N) and Add Project… (⌘O), opening upward; the shortcuts skip it.
+- A Project heading's + and the collapsed One list rail's + stay. The phone keeps its bottom search field and New Chat.
 
 ### Subagent tree (2026-11-27)
 
@@ -604,6 +613,31 @@ The owner's decisions. Don't re-propose a rejected option; changing any of these
 - No List / Tree toggle, no root card for the Chat's own agent and no branch chart (Alt B, rejected). A list with no
   nesting draws as before.
 - The header counts failed apart from done, the number in `red-ink`; a failed row's alert mark is `red`.
+
+### Agents pill (2026-12-03)
+
+Replaces "no Subchats pill on desktop" (2026-11-13). Designs: the Agents pill group (`agents-pill-*`).
+
+- One Agents pill holds a Chat's Subchats, subagents and advisors, in every Chat, on desktop, iPad and phone. It
+  replaces the phone's Subchats pill and Subagents chip and desktop's Subagents pill, and sits at the right end of the
+  composer's status row, where the Subagents pill was.
+- Collapsed: up to three faces of what is still live, loudest first (a Subchat is a rounded square, a subagent a round
+  face, an advisor an outlined round face; one that needs you has an orange ring), then at most two counts, loudest
+  first: "2 need you · 3 working". The first count is `orange-ink` for needs you, `red-ink` for failed, else ink.
+- Open, it grows in place: desktop's popover (420 wide), a card over the pill on iPad, the PillPanel on the phone.
+  Needs you comes first, its questions and approvals answered there. Then one list sorted by state, with no Subchats
+  or Subagents heading: each row's subtitle starts with what it is ("Subchat · Codex · GPT-5.5", "Explore",
+  "Advisor · Codex", "Subagent"). Nested subagents keep the subagent tree.
+- One vocabulary for both: Needs you, Failed, Working, Holding, Queued, Stopped, Done (`@milagre/shared/agents-pill`).
+  Subagents no longer say "running".
+- Stop is a hover button on desktop and a swipe left on phone and iPad; a finished row archives instead. The footer
+  holds Archive finished and Stop all N. A lone Subchat question still shows its ask card above the composer in place
+  of the pill.
+- The header's + opens New Subchat ("Its own Chat in this Worktree") and Ask an advisor ("Another provider reviews this
+  Chat") in place of the list, then a short form: the task, provider chips (a Subchat starts on this Chat's provider, an
+  advisor on another one that can run a read-only review) and Start Subchat or Ask. A Subchat runs in the parent's
+  Worktree and its first message is the person's own, not a Delegation. In a Chat with no agents yet, the desktop
+  palette (⌘K) and the phone's ⋯ menu open the pill on the same form.
 
 ### Routines page (2026-11-10)
 
@@ -648,6 +682,7 @@ Each lands in its own PR, desktop and phone together:
   It needs its own design pass first.
 - The phone Chat list rows and model sheet kept on 2026-11-10.
 - The running Milagre logo on main: the restore (commit `9099b01b`) missed the #985 merge.
+- The Agents pill (2026-12-03): archiving a finished Subchat from it. The pill, Stop, Stop all N, archiving a finished subagent and the + menu are built.
 
 ## Primitives
 

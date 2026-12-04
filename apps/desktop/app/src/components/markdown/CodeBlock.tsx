@@ -1,5 +1,8 @@
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Fragment, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Copy01Icon, PlayIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ipcErrorMessage } from "@milagre/shared/result";
+import { terminalCommand } from "@milagre/shared/terminal-command";
+import { openTerminal, TerminalRunContext } from "../../lib/terminal-actions";
 import { resolveCodeLanguage } from "../../lib/code-languages";
 import { diffRows } from "../../lib/message-fences";
 import { highlight, isLanguageReady, loadLanguage } from "./highlighter";
@@ -40,6 +43,9 @@ export function CodeBlock({
   const language = resolveCodeLanguage(fence);
   const [, setLoadedCount] = useState(0);
   const { copied, copy } = useCopied(copyCode ?? code);
+  const terminalChat = useContext(TerminalRunContext);
+  const command = terminalChat && !diff && !streaming ? terminalCommand(fence, copyCode ?? code) : null;
+  const [runError, setRunError] = useState("");
   const languageReady = language !== undefined && isLanguageReady(language);
 
   const frame = useRef<HTMLDivElement>(null);
@@ -106,7 +112,20 @@ export function CodeBlock({
     <div ref={frame} className="markdown-code my-2 overflow-hidden rounded-control border border-line bg-inset">
       <div className="flex h-7 items-center justify-between border-b border-line pr-1.5 pl-3 text-11 text-ink-3">
         <span className="font-mono">{label ?? (fence?.toLowerCase() || "text")}</span>
-        <IconButton label={copied ? "Copied" : "Copy code"} icon={copied ? Tick02Icon : Copy01Icon} size={24} onClick={copy} />
+        <span className="flex items-center">
+          {terminalChat && command && (
+            <IconButton
+              label={runError ? `Couldn't run in Terminal: ${runError}` : "Run in Terminal"}
+              icon={PlayIcon}
+              size={24}
+              onClick={() => {
+                setRunError("");
+                openTerminal(terminalChat, undefined, command).catch((error) => setRunError(ipcErrorMessage(error)));
+              }}
+            />
+          )}
+          <IconButton label={copied ? "Copied" : "Copy code"} icon={copied ? Tick02Icon : Copy01Icon} size={24} onClick={copy} />
+        </span>
       </div>
       {rows ? (
         <pre className="overflow-x-auto py-1.5 font-mono text-[length:var(--code-size)] leading-[1.6]">

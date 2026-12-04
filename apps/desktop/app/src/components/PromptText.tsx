@@ -1,5 +1,5 @@
 import { Fragment, useMemo, type ReactNode } from "react";
-import { promptParts } from "@milagre/shared/prompt-parts";
+import { sentPromptParts } from "@milagre/shared/prompt-parts";
 import { useChatMentions } from "./ChatMentions";
 import { ChatChip, ComputerChip, FileChip, ImageChip, ProjectChip, SkillChip } from "./PromptChip";
 
@@ -23,13 +23,11 @@ export function PromptText({
   const mentions = useChatMentions();
   const parts = useMemo(
     () =>
-      promptParts(text, {
+      sentPromptParts(text, {
         skills: [...skills.keys()],
         files,
         images,
         chats: (id) => mentions.chats.some((chat) => chat.id === id),
-        computers: () => true,
-        projects: () => true,
       }),
     [text, skills, files, images, mentions.chats],
   );

@@ -16,11 +16,11 @@ import { reportMarker } from "@milagre/shared/subchat-states";
 import { SubchatMarker } from "./subchat-marker";
 import { activitySummary, loaderActivity, replyActivity, unspokenThought } from "@milagre/shared/reply-parts";
 import { FileChip } from "./file-chip";
-import { onlyImageMentions, promptParts, quoteKeys, splitQuotes } from "@milagre/shared/prompt-parts";
+import { onlyImageMentions, quoteSegments, sentPromptParts } from "@milagre/shared/prompt-parts";
 import { isMentionOfFile, mentionedFile, mentionedFiles } from "@milagre/shared/prompt-mentions";
 import type { MentionChat } from "@milagre/shared/prompt-mentions";
 import { projectOfKey } from "@milagre/shared/agent-runs";
-import { ChatMentionChip, ComputerMentionChip, ProjectMentionChip, FileMentionChip, ImageMentionChip, SkillChip } from "./prompt-chip";
+import { promptPartNode, type PromptPartActions } from "./prompt-chip";
 import { promptAccessibilityLabel } from "./prompt-label";
 import { useSkillNames } from "./use-skill-names";
 import { Markdown } from "./markdown";
@@ -351,25 +351,37 @@ function openMention(open: (params: { path: string }) => void, path: string, att
 
 export type ReplyChat = Pick<MentionChat, "id" | "title" | "available">;
 const NO_MENTION_CHATS: readonly ReplyChat[] = [];
+function chatChipActions(chats: readonly ReplyChat[], chatId: string | undefined, onOpenChat: ((chatKey: string) => void) | undefined) {
+  return {
+    chatTitle: (id: number) => chats.find((chat) => chat.id === id)?.title ?? "Chat",
+    openChat: (id: number) =>
+      chatId && onOpenChat && chats.some((chat) => chat.id === id && chat.available) ? () => onOpenChat(`${projectOfKey(chatId)}#${id}`) : undefined,
+  };
+}
+
 function useUserPrompt(message: ChatMessage | undefined, run: AgentRun | undefined, basePath: string | undefined, chats: readonly ReplyChat[]) {
   const skillNames = useSkillNames(message?.role === "user" ? basePath : undefined);
-  const userQuoted = useMemo(() => splitQuotes(message?.role === "user" ? (run?.text ?? message.body ?? "") : ""), [message?.role, run?.text, message?.body]);
-  const userText = userQuoted.text;
+  const userBody = message?.role === "user" ? (run?.text ?? message.body ?? "") : "";
   const userFiles = message?.files;
   const userImages = message?.images?.length ?? 0;
-  const userParts = useMemo(
-    () =>
-      promptParts(userText, {
-        skills: skillNames,
-        files: isMentionOfFile(userFiles ?? [], basePath ?? ""),
-        images: userImages,
-        chats: (id) => chats.some((chat) => chat.id === id),
-        computers: () => true,
-        projects: () => true,
-      }),
-    [userText, skillNames, userFiles, basePath, userImages, chats],
-  );
-  return { userQuoted, userText, userImages, userParts };
+  const answered = message?.role === "user" ? message.answered : undefined;
+  const { userSegments, answeredParts } = useMemo(() => {
+    const options = {
+      skills: skillNames,
+      files: isMentionOfFile(userFiles ?? [], basePath ?? ""),
+      images: userImages,
+      chats: (id: number) => chats.some((chat) => chat.id === id),
+    };
+    return {
+      userSegments: quoteSegments(userBody).map((segment) =>
+        segment.kind === "quote" ? { ...segment, parts: [] } : { ...segment, parts: sentPromptParts(segment.text, options) },
+      ),
+      answeredParts: answered?.map((item) => sentPromptParts(item.answers.join(", "), options)) ?? [],
+    };
+  }, [userBody, answered, skillNames, userFiles, basePath, userImages, chats]);
+  const typed = userSegments.filter((segment) => segment.kind === "text");
+  const userText = typed.map((segment) => segment.text).join("\n\n");
+  return { userSegments, answeredParts, userText, userImages };
 }
 
 type ChatReplyProps = {
@@ -418,7 +430,7 @@ export const ChatReply = memo(function ChatReply({
   const { colors, textPx } = useTheme();
   const styles = useStyles();
   const openFile = useOpenFile();
-  const { userQuoted, userText, userImages, userParts } = useUserPrompt(message, run, basePath, chats);
+  const { userSegments, answeredParts, userText, userImages } = useUserPrompt(message, run, basePath, chats);
   const savedMedia = useCallback((path: string) => media(message?.images?.find((image) => image.sourcePath === path)?.path || path), [media, message?.images]);
   const openActivity = (stepId?: string) => onActivity(message ? String(message.id) : "run", stepId);
   const text = run?.text ?? message?.body ?? "";
@@ -479,8 +491,12 @@ export const ChatReply = memo(function ChatReply({
     const root = basePath ?? "";
     const attached = message.files ?? [];
     const inline = mentionedFiles(text, attached, root);
-    const parts = userParts;
     const lineHeight = Math.round(textPx * 1.4667);
+    const chipActions: PromptPartActions = {
+      ...chatChipActions(chats, chatId, onOpenChat),
+      openFile: (path) => openMention(openFile, path, attached, root),
+      openImage: (index) => open(viewerPhotos(message, media), index - 1, []),
+    };
     return (
       <SendLaunch clientMessageId={message.clientMessageId} style={{ alignSelf: "flex-end", alignItems: "flex-end", gap: 6, maxWidth: "88%" }}>
         <Photos message={message} media={media} hidden={hasCommentImages(feedback)} />
@@ -505,7 +521,7 @@ export const ChatReply = memo(function ChatReply({
         ) : pageComments ? (
           <PageCommentsCard comments={pageComments} chatId={chatId} moved={designsMoved} />
         ) : message.answered?.length ? (
-          <AnswerCard answered={message.answered} />
+          <AnswerCard answered={message.answered} parts={answeredParts} actions={chipActions} />
         ) : (
           !!text &&
           !onlyImageMentions(text, userImages) && (
@@ -522,44 +538,26 @@ export const ChatReply = memo(function ChatReply({
                     ...(highlighted ? { outlineWidth: 1.5, outlineColor: colors.accent, outlineStyle: "solid" as const } : {}),
                   }}
                 >
-                  {quoteKeys(userQuoted.quotes).map(({ key, text: quote }) => (
-                    <SentQuote key={key} text={quote} textPx={textPx} />
-                  ))}
-                  {!!userText.trim() &&
-                    swap(
-                      <Text
-                        selectable={selectableMessageText}
-                        accessibilityLabel={promptAccessibilityLabel(parts, (id) => chats.find((chat) => chat.id === id)?.title ?? "Chat")}
-                        style={{ color: colors.ink, fontSize: textPx, lineHeight }}
-                        {...messageActionProps(openActions, editThis, onShowActions)}
-                      >
-                        {parts.map((part, index) =>
-                          part.kind === "skill" ? (
-                            <SkillChip key={index} name={part.name} />
-                          ) : part.kind === "file" ? (
-                            <FileMentionChip key={index} path={part.path} onOpen={() => openMention(openFile, part.path, attached, root)} />
-                          ) : part.kind === "computer" ? (
-                            <ComputerMentionChip key={index} name={part.name} />
-                          ) : part.kind === "project" ? (
-                            <ProjectMentionChip key={index} name={part.name} />
-                          ) : part.kind === "chat" ? (
-                            <ChatMentionChip
-                              key={`chat:${part.id}:${part.start}`}
-                              title={chats.find((chat) => chat.id === part.id)?.title ?? "Chat"}
-                              onOpen={
-                                chatId && onOpenChat && chats.some((chat) => chat.id === part.id && chat.available)
-                                  ? () => onOpenChat(`${projectOfKey(chatId)}#${part.id}`)
-                                  : undefined
-                              }
-                            />
-                          ) : part.kind === "image" ? (
-                            <ImageMentionChip key={index} index={part.index} onOpen={() => open(viewerPhotos(message, media), part.index - 1, [])} />
-                          ) : (
-                            part.text
-                          ),
-                        )}
-                      </Text>,
-                    )}
+                  {userSegments.map((segment, at) =>
+                    segment.kind === "quote" ? (
+                      <SentQuote key={at} text={segment.text} textPx={textPx} />
+                    ) : (
+                      !!segment.text.trim() && (
+                        <View key={at}>
+                          {swap(
+                            <Text
+                              selectable={selectableMessageText}
+                              accessibilityLabel={promptAccessibilityLabel(segment.parts, chipActions.chatTitle)}
+                              style={{ color: colors.ink, fontSize: textPx, lineHeight }}
+                              {...messageActionProps(openActions, editThis, onShowActions)}
+                            >
+                              {segment.parts.map((part, index) => promptPartNode(part, index, chipActions))}
+                            </Text>,
+                          )}
+                        </View>
+                      )
+                    ),
+                  )}
                 </View>
               )}
             </MessageActions>

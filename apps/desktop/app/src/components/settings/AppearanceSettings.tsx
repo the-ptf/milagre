@@ -1,6 +1,7 @@
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { useEffect, useRef, useState } from "react";
-import { getSettings, updateSettings, useSettings } from "../../lib/settings";
+import { getSettings, updateSettings, useSettings, type UsageDisplay } from "../../lib/settings";
+import { SIDEBAR_USAGE_PICKS, sidebarUsagePick, sidebarUsagePickSettings, type SidebarUsagePick } from "@milagre/shared/usage";
 import { Select } from "../primitives/Select";
 import { Group, Row } from "./SettingsGroup";
 import { ModeControl, ThemePicker } from "./ThemePicker";
@@ -220,6 +221,7 @@ export function AppearanceSettings() {
   const { appearance } = settings;
   const setAppearance = (patch: Partial<typeof appearance>) => updateSettings({ appearance: { ...getSettings().appearance, ...patch } });
   const preview = usePreviewHighlight();
+  const usagePick = sidebarUsagePick(settings.usageInSidebar, appearance.sidebarUsage);
   const [playMotion, setPlayMotion] = useState(0);
   const change = (area: PreviewArea, patch: Partial<typeof appearance>) => {
     setAppearance(patch);
@@ -362,6 +364,30 @@ export function AppearanceSettings() {
           </Row>
           <Row label="Background dots" description="The dot grid behind the window.">
             <SettingCheckbox label="Background dots" checked={appearance.dots !== "off"} onChange={(on) => change("ui", { dots: on ? "on" : "off" })} />
+          </Row>
+        </Group>
+        <Group title="Plan usage">
+          <Row label="Show" description="Claude, Codex and Antigravity plan limits">
+            <Select<UsageDisplay>
+              label="Show usage as"
+              value={settings.usageDisplay}
+              onChange={(usageDisplay) => updateSettings({ usageDisplay })}
+              options={[
+                { value: "used", label: "Used" },
+                { value: "remaining", label: "Remaining" },
+              ]}
+            />
+          </Row>
+          <Row label="Show in sidebar" description={SIDEBAR_USAGE_PICKS.find((choice) => choice.id === usagePick)?.hint}>
+            <Select<SidebarUsagePick>
+              label="Show usage in sidebar"
+              value={usagePick}
+              onChange={(pick) => {
+                const { usageInSidebar, sidebarUsage } = sidebarUsagePickSettings(pick);
+                updateSettings(sidebarUsage ? { usageInSidebar, appearance: { ...settings.appearance, sidebarUsage } } : { usageInSidebar });
+              }}
+              options={SIDEBAR_USAGE_PICKS.map((choice) => ({ value: choice.id, label: choice.label }))}
+            />
           </Row>
         </Group>
         <Group title="Diffs">

@@ -21,14 +21,14 @@ Milagre is a free, open-source desktop app that runs Claude Code, Codex, Kiro an
 
 ## Install
 
-| Where         | How                                                                                                    |
-| ------------- | ------------------------------------------------------------------------------------------------------ |
-| macOS         | [DMG](https://github.com/the-ptf/milagre/releases/latest) or `brew install --cask the-ptf/tap/milagre` |
-| Linux         | AppImage, DEB or RPM from the [latest release](https://github.com/the-ptf/milagre/releases/latest)     |
-| Windows       | Unsigned installer on the [beta releases](https://github.com/the-ptf/milagre/releases)                 |
-| iPhone        | [App Store](https://apps.apple.com/app/milagre/id6818804252)                                           |
-| Android       | [APK](https://milagre.dev/download/android)                                                            |
-| Server, no UI | `npx milagre serve` ([CLI docs](https://milagre.dev/docs/cli))                                         |
+| Where         | How                                                                                                                                 |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| macOS         | [DMG](https://github.com/the-ptf/milagre/releases/latest) or `brew install --cask the-ptf/tap/milagre`                              |
+| Linux         | AppImage, DEB or RPM from the [latest release](https://github.com/the-ptf/milagre/releases/latest)                                  |
+| Windows       | Unsigned installer on the [beta releases](https://github.com/the-ptf/milagre/releases)                                              |
+| iPhone        | [App Store](https://apps.apple.com/app/milagre/id6818804252)                                                                        |
+| Android       | [Google Play](https://play.google.com/store/apps/details?id=com.victorlucas.milagre) or [APK](https://milagre.dev/download/android) |
+| Server, no UI | `npx milagre serve` ([CLI docs](https://milagre.dev/docs/cli))                                                                      |
 
 Then sign in to an agent on the same computer: `claude auth login`, `codex login` or `kiro-cli login`. Milagre installs Antigravity itself (Settings › Accounts). To pair a phone, scan the code in Settings › Phone & sharing.
 

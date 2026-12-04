@@ -6,7 +6,8 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
 
 const fixture = require("./fixtures/chat-send-feedback.cjs");
-const { evaluateIn, runCheck, tempProfile } = require("./electron-check.cjs");
+const { runCheck, tempProfile } = require("./electron-check.cjs");
+const { NEW_CHAT } = require("./sidebar-new-menu.cjs");
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
@@ -36,7 +37,7 @@ async function browserChecks() {
     previous?.destroy();
     await window.loadURL(url);
   }
-  const evaluate = evaluateIn(window);
+  const evaluate = (source) => window.webContents.executeJavaScript(source);
   async function waitFor(source, tries = 200) {
     for (let i = 0; i < tries; i++) {
       if (await evaluate(source)) return;
@@ -63,7 +64,7 @@ async function browserChecks() {
     await evaluate(`(${expr}).click()`);
   }
   async function newChat(isolation) {
-    await evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await waitFor(`!!document.querySelector('[data-new-chat-pickers]')`);
     const current = await evaluate(`document.querySelector('[data-new-chat-pickers]').textContent`);
     if (!current.includes(isolation)) {
@@ -172,7 +173,7 @@ async function browserChecks() {
     await waitFor(`document.querySelectorAll('[data-queued-message]').length === 1`);
     assert.deepEqual(await evaluate("window.calls.queueRemoved"), [["/fixture#2", "q2"]]);
     await loadFixture(process.argv[2]);
-    await waitFor(`!!document.querySelector('[aria-label="New chat"]')`);
+    await waitFor(`!!document.querySelector('[data-sidebar-new]')`);
     await newChat("New Worktree");
     await type("Add a checkout page");
     await screenshot("before-send");
@@ -266,7 +267,7 @@ async function browserChecks() {
     await newChat("New Worktree");
     await send("Continue in the background");
     await immediate("Continue in the background");
-    await evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await waitFor(`!!document.querySelector('[data-new-chat-pickers]')`);
     await type("A different draft");
     await evaluate("window.finishCreate()");
@@ -291,7 +292,7 @@ async function browserChecks() {
     await send("Recover after leaving");
     await evaluate("window.finishCreate()");
     await waitFor("window.calls.sent.length === 6");
-    await evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await waitFor(`!!document.querySelector('[data-new-chat-pickers]')`);
     await type("Keep the current draft");
     await evaluate("window.failSend()");
@@ -389,7 +390,7 @@ async function browserChecks() {
 
     await send("Retry the follow-up");
     await waitFor("window.calls.sent.length === 11");
-    await evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await waitFor(`!!document.querySelector('[data-new-chat-pickers]')`);
     await type("Keep this other draft");
     await evaluate("window.failSend()");
@@ -424,7 +425,7 @@ async function browserChecks() {
     assert.equal(await occurrences("Reply before state"), 1, "the saved message replaces the preview");
     // A Chat summary can arrive before its first message page, including before the send acknowledgement.
     await loadFixture(process.argv[2] + "?lean=1");
-    await waitFor(`!!document.querySelector('[aria-label="New chat"]')`);
+    await waitFor(`!!document.querySelector('[data-sidebar-new]')`);
     await newChat("This checkout");
     await send("Keep the first message visible");
     await immediate("Keep the first message visible");

@@ -69,6 +69,8 @@ module.exports = {
   "attachment:upload": request({ projectPath: s, name: s, base64: s, reuse: s, quota: n, transferId: s, offset: n, totalBytes: n }, ["projectPath"]),
   "chat:inbox": [],
   "connectors:call": [p("id"), p("name"), p("args", object({}, [], true), true)],
+  "designs:enabled:read": [],
+  "designs:enabled:save": [p("value", b)],
   // Every computer runs Routines; older apps still save the old switch, which changes nothing.
   "routines:enabled:save": [p("value", b)],
   // A comment from the phone's view of a Browser panel page, at a point given as fractions of the page, or the phone's

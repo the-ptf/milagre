@@ -15,7 +15,7 @@ function numberedComments(notes: WrittenNote[]) {
   return { comments, images };
 }
 
-export function designFeedback(notes: WrittenNote[], choice: ArtifactRef | null) {
+export function designFeedback(notes: WrittenNote[], choice: ArtifactRef | null, kind: "designs" | "artifacts" = "designs") {
   const { comments, images } = numberedComments(notes);
-  return { comments, message: { kind: "designs" as const, text: designFeedbackMessage({ choice, comments }), images } };
+  return { comments, message: { kind, text: designFeedbackMessage({ choice, comments }), images } };
 }

@@ -11,6 +11,7 @@ import {
   projectMentionTokens,
   formatChatMention,
   promptParts,
+  sentPromptParts,
   promptImageBlocks,
   formatFileMention,
   formatImageMention,
@@ -22,10 +23,13 @@ import {
   quoteMarkdown,
   quoteSource,
   quotedMessage,
+  quotedDraft,
+  quoteSegments,
+  formatQuoteMention,
   skillLabel,
   splitQuotes,
 } from "./prompt-parts.mjs";
-import { editImageMentions, mentionedImages, remapImageMentions, shiftImageMentions } from "./prompt-mentions.mjs";
+import { editImageMentions, mentionedImages, mentionedQuotes, remapImageMentions, shiftImageMentions, shiftQuoteMentions } from "./prompt-mentions.mjs";
 
 test("splits skills, files and images out of prose and keeps the text verbatim", () => {
   const prompt = "Use /frontend-design to fix @src/surface.test.ts like [Image #1] and [Image #2] now";
@@ -214,6 +218,19 @@ test("computer mentions: plain and quoted names, trailing punctuation, never cod
   assert.equal(formatFileMention("computer:notes"), '@"computer:notes"');
 });
 
+test("a sent prompt or typed answer shows every computer and Project mention as a chip, even one not paired here", () => {
+  const answer = 'Send to my @computer:Arketa computer, in @project:"Lanuq App"';
+  const parts = sentPromptParts(answer, { skills: [], files: () => false });
+  assert.deepEqual(
+    parts.filter((part) => part.kind !== "text").map((part) => [part.kind, part.text]),
+    [
+      ["computer", "@computer:Arketa"],
+      ["project", '@project:"Lanuq App"'],
+    ],
+  );
+  assert.equal(parts.map((part) => part.text).join(""), answer);
+});
+
 test("Project mentions read like computer mentions and stay apart from them and from files", () => {
   const prompt = 'Fix it in @project:milagre-ade on @computer:Studio, then @project:"Lanuq App". @project:nope';
   assert.deepEqual(
@@ -249,15 +266,65 @@ test("a quote is a blockquote on every line, with bare marks on blank lines", ()
   assert.equal(quoteMarkdown("  \n"), "");
 });
 
-test("quotes go before the typed text, a blank line apart, and a quote-only message has no trailing text", () => {
+test("quotes go out a blank line apart from the text, and a quote-only message has no trailing text", () => {
   assert.equal(quotedMessage([], "as typed  "), "as typed  ");
-  assert.equal(quotedMessage(["one", "two\n\nlines"], "Why?"), "> one\n\n> two\n>\n> lines\n\nWhy?");
-  assert.equal(quotedMessage([{ id: "q", text: "only" }], "  "), "> only");
+  assert.equal(quotedMessage(["one", "two\n\nlines"], "[Quote #1] [Quote #2] Why?"), "> one\n\n> two\n>\n> lines\n\nWhy?");
+  assert.equal(quotedMessage([{ id: "q", text: "only" }], "[Quote #1]  "), "> only");
   assert.equal(quotedMessage(["  "], "text"), "text");
 });
 
+test("a quote whose token was deleted stays out of the message until an undo brings the token back", () => {
+  assert.equal(quotedMessage(["kept", "deleted"], "[Quote #1] why?"), "> kept\n\nwhy?");
+  assert.equal(quotedMessage(["kept", "deleted"], "why?"), "why?");
+  assert.equal(quotedMessage(["kept", "deleted"], "[Quote #1] why?\n[Quote #2] and this"), "> kept\n\nwhy?\n\n> deleted\n\nand this");
+});
+
+test("each quote token becomes its blockquote in place, so the comment after it stays with it", () => {
+  const draft = "[Quote #1] why does it crash?\n[Quote #2] and this one";
+  assert.equal(quotedMessage(["crashes here", "copies"], draft), "> crashes here\n\nwhy does it crash?\n\n> copies\n\nand this one");
+  assert.equal(quotedMessage(["a", "b"], "Look: [Quote #2]"), "Look:\n\n> b");
+  assert.equal(quotedMessage(["a"], "`[Quote #1]` stays code"), "`[Quote #1]` stays code");
+  assert.equal(quotedMessage(["a"], "[Quote #3] unknown"), "[Quote #3] unknown");
+});
+
+test("a sent message splits into its quotes and the comments between them, and back into a draft", () => {
+  const body = quotedMessage(["crash\n\nsecond line", "copies"], "[Quote #1] why?\n[Quote #2] and this");
+  assert.deepEqual(quoteSegments(body), [
+    { kind: "quote", text: "crash\n\nsecond line" },
+    { kind: "text", text: "why?" },
+    { kind: "quote", text: "copies" },
+    { kind: "text", text: "and this" },
+  ]);
+  assert.deepEqual(quotedDraft(body), {
+    quotes: ["crash\n\nsecond line", "copies"],
+    text: "[Quote #1] why?\n[Quote #2] and this",
+  });
+  assert.deepEqual(quoteSegments("plain\n> lazy"), [{ kind: "text", text: "plain\n> lazy" }]);
+  assert.deepEqual(quoteSegments("```\n\n> code\n\n```"), [{ kind: "text", text: "```\n\n> code\n\n```" }]);
+  assert.deepEqual(quotedDraft("no quotes  "), {
+    quotes: [],
+    text: "no quotes  ",
+  });
+});
+
+test("quote tokens are parts, and removing one renumbers the rest", () => {
+  const parts = promptParts("[Quote #1] hi [Quote #2]", {
+    skills: [],
+    files: () => false,
+    quotes: 1,
+  });
+  assert.deepEqual(parts, [
+    { kind: "quote", text: "[Quote #1]", index: 1 },
+    { kind: "text", text: " hi [Quote #2]" },
+  ]);
+  assert.deepEqual([...mentionedQuotes("[Quote #2] [Quote #3]", 2)], [2]);
+  assert.equal(shiftQuoteMentions("[Quote #1] a\n[Quote #2] b [Image #2]", 1), "a\n[Quote #1] b [Image #2]");
+  assert.equal(formatQuoteMention(3), "[Quote #3]");
+  assert.deepEqual(editImageMentions("x [Quote #1] y", "x [Quote #1 y", 0, { start: 11, end: 11 }, 1), { value: "x  y", caret: 2 });
+});
+
 test("leading quotes split back out of a sent message", () => {
-  const body = quotedMessage(["one", "two\n\nlines"], "Why?\n> not a quote");
+  const body = quotedMessage(["one", "two\n\nlines"], "[Quote #1] [Quote #2] Why?\n> not a quote");
   assert.deepEqual(splitQuotes(body), { quotes: ["one", "two\n\nlines"], text: "Why?\n> not a quote" });
   assert.deepEqual(splitQuotes("> only\n>more"), { quotes: ["only\nmore"], text: "" });
   assert.deepEqual(splitQuotes("> a\n\n\n> b\nquestion"), { quotes: ["a", "b"], text: "question" });

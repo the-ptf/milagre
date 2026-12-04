@@ -37,6 +37,14 @@ export function newChatProject({
   return (local.find((project) => !project.hidden) ?? local[0])?.path ?? null;
 }
 
+/** The newest Project the sidebar shows, other than `except`; null when there is none or the list can't be read. */
+export function nextRecentProject(except?: string): Promise<string | null> {
+  return window.milagre.listRecentProjects().then(
+    (list) => list.find((project) => !project.hidden && project.path !== except)?.path ?? null,
+    () => null,
+  );
+}
+
 export { stableOrder } from "@milagre/shared/stable-order";
 
 export const RECENT_PROJECTS_CHANGED = "milagre:recent-projects-changed";

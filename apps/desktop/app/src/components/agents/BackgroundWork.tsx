@@ -6,7 +6,7 @@ import { BackgroundIndicator } from "../ThinkingIndicator";
 import { Button } from "../primitives/Button";
 import { InlineError } from "../primitives/InlineError";
 import { ScrollArea } from "../primitives/ScrollArea";
-import { SubagentDetail } from "./SubagentTrack";
+import { SubagentDetail } from "./SubagentDetail";
 
 function CommandOutput({ chatKey, taskId, running }: { chatKey: string; taskId: string; running: boolean }) {
   const [visible, setVisible] = useState(document.visibilityState === "visible");
