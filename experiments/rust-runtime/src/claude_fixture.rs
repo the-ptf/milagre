@@ -1699,7 +1699,43 @@ mod configured_tests {
             );
             assert!(provider.start_turn(TurnId(1), &request).is_err());
         }
+        let kept = RawJson(
+            json!({ "provider": "claude", "chatId": "kept", "cwd": provider.project(), "prompt": "hi", "permissionMode": "ask", "model": "sonnet" }),
+        );
+        provider.start_turn(TurnId(1), &kept).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut ended = false;
+        while !ended && std::time::Instant::now() < deadline {
+            for event in provider.take_events() {
+                match event {
+                    ProviderEvent::Agent {
+                        event: RawJson(value),
+                        ..
+                    } if value["type"] == "turn-completed" => ended = true,
+                    ProviderEvent::StartFailed { error, .. } => panic!("{error:?}"),
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(ended, "the first turn ran while the owner held its lock");
         held.store(false, Ordering::Release);
+        provider.start_turn(TurnId(2), &kept).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut refusal = None;
+        while refusal.is_none() && std::time::Instant::now() < deadline {
+            for event in provider.take_events() {
+                if let ProviderEvent::StartFailed { error, .. } = event {
+                    refusal = Some(error.message);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            refusal.as_deref(),
+            Some("Claude launch authority was revoked"),
+            "a later turn on a running worker rechecks the owner too"
+        );
         let request = RawJson(
             json!({ "provider": "claude", "chatId": "revoked", "cwd": provider.project(), "prompt": "hi", "permissionMode": "ask", "model": "sonnet" }),
         );
@@ -1778,7 +1814,8 @@ impl Worker {
             reserved,
         )
     }
-    /// The owner's data lock still held and the Project still the same real folder, just before a launch.
+    /// The owner's data lock still held and the Project still the same real folder, before each turn (any of which
+    /// may launch Claude Code again).
     fn authorized(&self) -> bool {
         self.authority.as_ref().is_none_or(|(isolation, check)| {
             check().is_ok()
@@ -1855,18 +1892,6 @@ impl Worker {
             self.exit(latest);
             return;
         }
-        if !self.authorized() {
-            self.shared.emit(
-                ProviderEvent::StartFailed {
-                    chat: self.chat.clone(),
-                    turn: latest,
-                    error: refused("Claude launch authority was revoked"),
-                },
-                true,
-            );
-            self.exit(latest);
-            return;
-        }
         let (session, mut events) = ClaudeSession::new(options);
         let session = Arc::new(session);
         *self.session.lock().unwrap() = Some(SessionHandle {
@@ -1881,6 +1906,17 @@ impl Worker {
             }
             if let Some(start) = pending.take() {
                 latest = start.id;
+                if !self.authorized() {
+                    self.shared.emit(
+                        ProviderEvent::StartFailed {
+                            chat: self.chat.clone(),
+                            turn: latest,
+                            error: refused("Claude launch authority was revoked"),
+                        },
+                        true,
+                    );
+                    break;
+                }
                 let request = start.turn.request(start.content);
                 let result = tokio::select! {result=session.start_turn(request)=>Some(result),_=close.changed()=>None,_=interrupt.changed()=>None};
                 if let Some(pid) = session.pid() {
