@@ -13,7 +13,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, anyhow, bail};
 use serde_json::{Map, Value};
 
-pub use super::host::{computers, recent_projects, usage};
+pub use super::host::{agent_models, computers, recent_projects, usage};
 
 use crate::data::{
     AgentQuestion, AgentRun, AgentTask, AnsweredQuestion, ArtifactRef, BackgroundTask, BugReport, Chat, ChatContext, ChatId, ChatMessage,

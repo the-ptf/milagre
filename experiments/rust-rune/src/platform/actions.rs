@@ -20,6 +20,7 @@ impl State {
                 self.save_window();
             }
             Command::ToggleTheme => self.toggle_theme(),
+            Command::NewChat => self.composer_new_chat(tx),
             Command::ToggleArtifacts | Command::ToggleDesigns => self.toggle_dock(PanelKind::Artifacts),
             Command::ToggleChanges => self.toggle_dock(PanelKind::Changes),
             Command::ToggleBrowser => self.toggle_dock(PanelKind::Browser),
@@ -34,6 +35,7 @@ impl State {
                 super::dialogs::choose_folder(tx, None, |s, folder, _| s.host.project_folders.extend(folder));
                 self.host.pending.push(command);
             }
+            Command::OpenSettings => self.open_settings(None),
             Command::CheckForUpdates => {
                 self.host.updates.check();
                 self.host.updates.unavailable();

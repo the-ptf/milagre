@@ -31,7 +31,8 @@ pub struct Look {
 
 impl Look {
     pub fn new(ap: Appearance, system_dark: bool) -> Look {
-        Look { t: Theme::for_scheme(ap.scheme(system_dark)), ap }
+        let scheme = ap.scheme(system_dark);
+        Look { t: ap.themes.map_or_else(|| Theme::for_scheme(scheme), |pair| pair.get(scheme)), ap }
     }
 
     pub fn dark(&self) -> bool {

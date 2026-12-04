@@ -13,6 +13,7 @@
 //! | `color.rs`    | `Rgba` and `hex`: a colour as plain floats, for a fixture tile or a brand colour  |                                                                                               |
 //! | `image.rs`    | `ImageData`, `ImageFormat`: an image's encoded bytes, decoded by the UI           | `project:image`                                                                               |
 //! | `edge.rs`     | Conversions into the `src/logic` rules' input structs                            |                                                                                               |
+//! | `send.rs`     | `Skill`, `OutgoingMessage`, `NewChatRequest`, `Action`, `Recorder`: the composer's writes | `ChatSendRequest`, `SkillOption` in `model.ts`                                                 |
 //! | `source.rs`   | The read-only [`DataSource`] trait, one method per daemon method                 | the daemon methods named on each method                                                       |
 //! | `fixture.rs`  | [`FixtureSource`]: three computers, their Projects and Chats, behind the trait   |                                                                                               |
 //!
@@ -36,6 +37,8 @@ mod pr;
 mod project;
 mod provider;
 mod runs;
+mod send;
+pub mod settings;
 mod source;
 mod usage;
 
@@ -51,5 +54,7 @@ pub use pr::*;
 pub use project::*;
 pub use provider::Provider;
 pub use runs::*;
+pub use send::*;
+pub use settings::{MemorySettings, SettingsMap};
 pub use source::{DataFuture, DataSource, Polled, now, poll_once, ready};
 pub use usage::*;

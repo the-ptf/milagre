@@ -3,8 +3,24 @@
 
 use rune::{Family, TextStyle};
 
-use super::Scheme;
 use super::typography::{CHAT_TEXT, CODE_TEXT, resize};
+use super::{Scheme, Theme};
+
+/// A theme's two schemes, built once and kept for the window's life (`settings::appearance` interns them).
+#[derive(Debug, PartialEq)]
+pub struct ThemePair {
+    pub light: Theme,
+    pub dark: Theme,
+}
+
+impl ThemePair {
+    pub fn get(&self, scheme: Scheme) -> &Theme {
+        match scheme {
+            Scheme::Light => &self.light,
+            Scheme::Dark => &self.dark,
+        }
+    }
+}
 
 /// Light, dark, or the system's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,6 +78,9 @@ pub struct Appearance {
     pub grain: bool,
     /// Settings › Appearance › Background dots: the window's dot grid.
     pub dots: bool,
+    /// The colours Settings › Appearance built: another theme, a custom one or a diff pair. `None` draws Milagre
+    /// Blue from [`super::colors`].
+    pub themes: Option<&'static ThemePair>,
 }
 
 impl Default for Appearance {
@@ -77,6 +96,7 @@ impl Default for Appearance {
             motion: MotionSpeed::Normal,
             grain: true,
             dots: true,
+            themes: None,
         }
     }
 }

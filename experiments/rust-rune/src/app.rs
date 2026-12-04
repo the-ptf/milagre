@@ -11,6 +11,8 @@ use crate::data::{DataSource, FixtureSource};
 use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
 use crate::theme::{Appearance, ColorMode, Look};
 use crate::ui::gallery::{self, Gallery};
+use crate::ui::overlay::Surfaces;
+use crate::workspace::chat::composer::Composer;
 use crate::workspace::dock::{Dock, PanelKind};
 use crate::workspace::layout::Layout;
 use crate::workspace::{self, ShellModel};
@@ -55,12 +57,22 @@ pub struct State {
     pub gallery: Option<Box<Gallery>>,
     /// The transcript's markdown: Copy ticks, diagrams showing their Source, the reply being written.
     pub markdown: crate::markdown::MarkdownState,
+    /// Settings: open or not, its page, and every value it edits.
+    pub settings: crate::settings::Settings,
+    /// The open Chat's composer, or the new-Chat tray's.
+    pub composer: Composer,
+    /// Which menu, picker or hover card is open.
+    pub surfaces: Surfaces,
 }
 
 impl State {
     /// The window on the fixture: the fixture's open Chat, the sidebar open.
     pub fn fixture() -> State {
-        let fixture = FixtureSource::new();
+        State::on_fixture(FixtureSource::new())
+    }
+
+    /// The window on `fixture`, which tests keep a handle on to read what the window recorded.
+    pub fn on_fixture(fixture: FixtureSource) -> State {
         let open = fixture.data().open_chat.clone();
         let source: Arc<dyn DataSource> = Arc::new(fixture);
         let model = ShellModel::load(source.as_ref(), Some(&open)).unwrap_or_default();
@@ -88,17 +100,27 @@ impl State {
             live: None,
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
+            settings: crate::settings::Settings::default(),
+            composer: Composer::default(),
+            surfaces: Surfaces::default(),
         }
+        .with_composer()
+    }
+
+    /// Reads the open Chat's composer.
+    pub fn with_composer(mut self) -> State {
+        self.reload_composer();
+        self
     }
 
     /// The window's first state: the fixture, or Milagre's daemon when the `live` feature is on and
     /// `MILAGRE_RUNE_SOURCE` is not `fixture`.
     pub fn start() -> State {
-        #[cfg(feature = "live")]
+        #[cfg(all(feature = "live", not(test)))]
         if let crate::live::Choice::Daemon(profile) = crate::live::Choice::from_env() {
-            return State::live(profile);
+            return State::live(profile).with_saved_settings();
         }
-        State::fixture()
+        State::fixture().with_saved_settings()
     }
 
     /// What this frame draws with; remembers the scheme for [`State::toggle_theme`].
@@ -113,6 +135,7 @@ impl State {
         if let Ok(model) = ShellModel::load(self.source.as_ref(), Some(key)) {
             self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
             self.model = Rc::new(model);
+            self.reload_composer();
         }
     }
 

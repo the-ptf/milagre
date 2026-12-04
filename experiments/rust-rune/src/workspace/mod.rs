@@ -42,6 +42,7 @@ use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{REGULAR, TEXT_12, weight};
 use crate::ui::button::{IconButton, IconSide};
+use crate::ui::overlay::{self, Layer};
 use dock::PanelKind;
 
 /// The strip over the window (`--window-chrome-height`) and its buttons' top line (`--window-chrome-top`).
@@ -57,8 +58,6 @@ pub const AUTO_COLLAPSE_WIDTH: f32 = 1024.0;
 pub const CORNER_PITCH: f32 = 40.0;
 /// The Terminals drawer's height.
 pub const TERMINAL_HEIGHT: f32 = 280.0;
-/// The space under the composer, inside the Chat area's bottom gutter.
-pub const COMPOSER_FOOT: f32 = 6.0;
 
 /// The sidebar card's width: its saved width open, the rail collapsed.
 pub fn sidebar_width(s: &State) -> f32 {
@@ -131,7 +130,6 @@ fn terminal(s: &State, look: Look) -> El {
         .label("Terminals")
         .w_full()
         .h(TERMINAL_HEIGHT)
-        .mt(GUTTER)
         .radius(RADIUS_CARD)
         .border(1.0, t.line)
         .fill(t.surface)
@@ -140,24 +138,27 @@ fn terminal(s: &State, look: Look) -> El {
         .child(placeholder(look, "Terminals"))
 }
 
-/// The Chat area and the panel cards beside it, under the strip.
-fn main(s: &State, look: Look) -> El {
+/// The Chat area and the panel cards beside it, under the strip. The Chat area runs to the window's foot, where the
+/// composer keeps its own margin; the panel cards and the Terminals drawer stop a gutter short of it.
+fn main(s: &State, look: Look, layer: &mut Layer) -> El {
     let left = main_left(s);
     let room = dock_room(s);
     let chat = col()
         .key("main/chat")
         .h_full()
         .w(dock::cards::chat_width(&s.dock, room))
-        .pb(if s.terminal_open { 0.0 } else { COMPOSER_FOOT })
-        .child(chat::card(s, look))
+        .pb(if s.terminal_open { GUTTER } else { 0.0 })
+        .child(chat::card(s, look, layer))
         .children(s.terminal_open.then(|| terminal(s, look)));
-    row()
-        .key("main")
-        .absolute(left, CHROME_HEIGHT)
-        .w(room)
-        .h((s.window[1] - CHROME_HEIGHT - GUTTER).max(0.0))
-        .child(chat)
-        .children(dock::cards(look, &s.dock, room, |kind| panel_body(look, kind), |s: &mut State| &mut s.dock))
+    row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(chat).child(
+        row().key("main/dock").h_full().pb(GUTTER).children(dock::cards(
+            look,
+            &s.dock,
+            room,
+            |kind| panel_body(look, kind),
+            |s: &mut State| &mut s.dock,
+        )),
+    )
 }
 
 /// The whole window.
@@ -166,7 +167,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         return crate::ui::gallery::view(s, g, cx);
     }
     let look: Look = s.look(cx.system_dark());
-    el().key("window")
+    overlay::install(cx, look);
+    let mut layer = Layer::new();
+    let base = el()
+        .key("window")
         .w_full()
         .h_full()
         .fill(look.t.page)
@@ -176,8 +180,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
         })
         .child(backdrop::view(look, s.window))
-        .child(main(s, look))
+        .child(main(s, look, &mut layer))
         .children(sidebar_card::view(s, look))
         .children(details::view(s, look))
-        .child(top_bar::view(s, look))
+        .child(top_bar::view(s, look));
+    let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
+    crate::settings::mount(s, look, window, cx)
 }

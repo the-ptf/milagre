@@ -54,7 +54,7 @@ fn cards_float_twelve_points_from_the_edges() {
     assert_eq!(rect(&rt, "top-row"), [0.0, 0.0, W, CHROME_HEIGHT]);
     assert_eq!(rect(&rt, "sidebar"), [GUTTER, CHROME_HEIGHT, SIDEBAR_MIN_WIDTH, H - CHROME_HEIGHT - GUTTER]);
     let left = GUTTER + SIDEBAR_MIN_WIDTH + GUTTER;
-    assert_eq!(rect(&rt, "main"), [left, CHROME_HEIGHT, W - left - GUTTER, H - CHROME_HEIGHT - GUTTER]);
+    assert_eq!(rect(&rt, "main"), [left, CHROME_HEIGHT, W - left - GUTTER, H - CHROME_HEIGHT]);
     let card = rect(&rt, "card");
     assert_eq!([card[0], card[1], card[0] + card[2]], [left, CHROME_HEIGHT, W - GUTTER]);
     let column = rect(&rt, "chat/column");
@@ -156,11 +156,19 @@ fn a_panel_card_takes_its_width_from_the_chat() {
     let mut rt = runtime(|_| {});
     press(&mut rt, "corner/changes");
     let card = rect(&rt, "dock/changes");
-    assert_eq!(card[0] + card[2], W - GUTTER);
+    assert_eq!([card[0] + card[2], card[1] + card[3]], [W - GUTTER, H - GUTTER]);
     let chat = rect(&rt, "main/chat");
+    assert_eq!(chat[1] + chat[3], H, "the Chat area runs to the window's foot");
     assert_eq!(chat[0] + chat[2] + dock::CARD_GAP, card[0]);
     press(&mut rt, "corner/changes");
     assert!(rt.presented("dock/changes").is_none());
+}
+
+#[test]
+fn the_composer_sits_its_own_margin_above_the_window_foot() {
+    let rt = runtime(|_| {});
+    let composer = rect(&rt, "composer/dock");
+    assert_eq!(composer[1] + composer[3], H - crate::workspace::chat::composer::COMPOSER_BOTTOM);
 }
 
 #[test]

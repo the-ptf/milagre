@@ -44,6 +44,23 @@ const DONE_TABLE: [(usize, &str, i64, i64, i64, Provider); 18] = [
     (HOME, "Plan the Lisbon trip", 5_000, 4_100, 845, Provider::Claude),
     (ADE, "Archive progress row overlay", 6_000, 5_300, 1_204, Provider::Claude),
 ];
+/// The files `@` offers in every fixture Project.
+pub const FILES: [&str; 14] = [
+    "src/app.rs",
+    "src/workspace/chat/composer/mod.rs",
+    "src/workspace/chat/transcript.rs",
+    "apps/desktop/app/src/components/PromptComposer.tsx",
+    "apps/desktop/app/src/components/PromptEditor.tsx",
+    "apps/desktop/app/src/lib/editor-model.ts",
+    "packages/shared/src/prompt-parts.mjs",
+    "packages/shared/src/prompt-mentions.mjs",
+    "assets/hugeicons/magic-wand-01.svg",
+    "docs/agents/ui.md",
+    "DESIGN.md",
+    "README.md",
+    "Cargo.toml",
+    "scripts/release.sh",
+];
 /// The fixture's clock: 2026-11-11T10:00:00Z.
 pub const NOW: Millis = 1_794_391_200_000;
 const MINUTE: Millis = 60_000;
@@ -816,20 +833,28 @@ pub struct FixtureSource {
     data: Arc<FixtureData>,
     /// The fixture switch for a Mac with no Project yet: `project:current` answers `None` and onboarding shows.
     no_project: bool,
+    /// Settings and keybindings saved while the window runs.
+    settings: Arc<MemorySettings>,
+    recorder: Recorder,
 }
 
 impl FixtureSource {
     pub fn new() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: false }
+        Self { data: Arc::new(FixtureData::new()), no_project: false, settings: Arc::default(), recorder: Recorder::default() }
     }
 
     /// The fixture of a first launch: the same data, but no current Project, so the window opens on onboarding.
     pub fn without_project() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: true }
+        Self { data: Arc::new(FixtureData::new()), no_project: true, settings: Arc::default(), recorder: Recorder::default() }
     }
 
     pub fn data(&self) -> &FixtureData {
         &self.data
+    }
+
+    /// The composer's writes and drafts so far; clones of this source share them.
+    pub fn recorder(&self) -> &Recorder {
+        &self.recorder
     }
 
     fn reachable(&self, computer: &str) -> anyhow::Result<()> {
@@ -899,4 +924,122 @@ impl DataSource for FixtureSource {
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
         ready(Ok(if computer.as_ref() == LOCAL { self.data.usage.clone() } else { UsageSnapshot::default() }))
     }
+
+    fn read_settings(&self) -> DataFuture<SettingsMap> {
+        ready(Ok(self.settings.read()))
+    }
+
+    fn save_settings(&self, patch: SettingsMap) -> DataFuture<SettingsMap> {
+        ready(Ok(self.settings.save(patch)))
+    }
+
+    fn read_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.keybindings(&computer)))
+    }
+
+    fn set_keybinding_command(
+        &self,
+        computer: ComputerId,
+        command: String,
+        rules: Vec<crate::logic::keybindings::rules::RuleDraft>,
+    ) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.set_command(&computer, &command, &rules)))
+    }
+
+    fn reset_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.reset(&computer)))
+    }
+    fn project_files(&self, scope: ScopeKey) -> DataFuture<Vec<Arc<str>>> {
+        ready(Ok(if self.data.scope_at(&scope).is_some() { FILES.iter().map(|path| Arc::from(*path)).collect() } else { Vec::new() }))
+    }
+
+    fn skills(&self, _scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+        let skill = |name: &str, description: &str, scope: SkillScope, provider: &str| Skill {
+            name: name.into(),
+            description: description.into(),
+            scope,
+            provider: provider.into(),
+        };
+        ready(Ok(vec![
+            skill("tldr", "Shorten a long thread to what matters", SkillScope::Bundled, "milagre"),
+            skill("frontend-design", "Distinctive, production-grade interfaces", SkillScope::Workspace, "claude"),
+            skill("review-pr", "Review a pull request for correctness", SkillScope::User, "codex"),
+        ]))
+    }
+
+    fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>> {
+        ready(Ok(self.recorder.draft(&chat_key)))
+    }
+
+    fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()> {
+        self.recorder.save_draft(&chat_key, text);
+        ready(Ok(()))
+    }
+
+    fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
+        self.recorder.record(Action::Send { scope, chat, message });
+        ready(Ok(()))
+    }
+
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()> {
+        self.recorder.record(Action::StartChat(request));
+        ready(Ok(()))
+    }
+
+    fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()> {
+        self.recorder.record(Action::Interrupt { scope, chat });
+        ready(Ok(()))
+    }
+
+    fn send_queued_now(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
+        self.recorder.record(Action::SendQueuedNow { scope, chat, id });
+        ready(Ok(()))
+    }
+
+    fn remove_queued(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
+        self.recorder.record(Action::RemoveQueued { scope, chat, id });
+        ready(Ok(()))
+    }
+
+    fn models(&self, _scope: ScopeKey) -> DataFuture<AgentModels> {
+        ready(Ok(fixture_models()))
+    }
+
+    fn write(&self, action: Action) -> DataFuture<()> {
+        self.recorder.record(action);
+        ready(Ok(()))
+    }
+}
+
+/// What this computer's Claude reports: the picker shows these instead of the catalog's Claude rows; the providers
+/// that report nothing keep the catalog's.
+fn fixture_models() -> AgentModels {
+    let modern: Vec<Arc<str>> = ["low", "medium", "high", "xhigh", "max"].into_iter().map(Arc::from).collect();
+    let model = |id: &str, name: &str, description: &str, recommended: bool, fast_mode: bool| ReportedModel {
+        id: id.into(),
+        name: name.into(),
+        description: description.into(),
+        recommended,
+        efforts: modern.clone(),
+        default_effort: Some("high".into()),
+        ultracode: true,
+        fast_mode,
+        context_window: Some(1_000_000.0),
+        ..ReportedModel::default()
+    };
+    vec![(
+        "claude".into(),
+        vec![
+            model("claude-sonnet-5-5", "Sonnet 5.5", "Most efficient for simpler tasks", false, false),
+            model("claude-opus-5-5", "Opus 5.5", "For complex work and everyday tasks", true, true),
+            model("claude-fable-5-1", "Fable 5.1", "For your toughest challenges", false, false),
+            ReportedModel {
+                id: "claude-haiku-4-5".into(),
+                name: "Haiku 4.5".into(),
+                description: "Fastest for quick answers".into(),
+                context_window: Some(200_000.0),
+                ..ReportedModel::default()
+            },
+        ],
+    )]
 }
