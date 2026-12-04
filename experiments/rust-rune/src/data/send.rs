@@ -130,6 +130,20 @@ pub enum Action {
     },
 }
 
+impl Action {
+    /// The daemon method the write goes out as.
+    pub fn method(&self) -> &'static str {
+        match self {
+            Action::Send { .. } | Action::StartChat(_) | Action::Compact { .. } | Action::PrAction { .. } => "chat:send",
+            Action::Interrupt { .. } => "agent:interrupt",
+            Action::SendQueuedNow { .. } => "chat:queue-send",
+            Action::RemoveQueued { .. } => "chat:queue-remove",
+            Action::SideQuestion { .. } => "btw:ask",
+            Action::Restore { .. } => "chat:update",
+        }
+    }
+}
+
 /// `ReportedModel`: one model an agent's CLI reports (`agent:models`), with its capabilities.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ReportedModel {

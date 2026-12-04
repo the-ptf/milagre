@@ -13,7 +13,7 @@ use super::list::{ListPrefs, Lists, SidebarData, lists};
 use super::undo::{Op, UndoBook, toast_secs};
 use crate::app::State;
 use crate::data::fixture::NOW;
-use crate::data::{ChatPatch, DataFuture, DataSource, HostWrite, Millis, Polled, poll_once};
+use crate::data::{ActionReply, ChatPatch, DataFuture, DataSource, HostWrite, Millis, Polled, poll_once};
 use crate::logic::lists::chat_row::{ChatRowField, ChatRowShow, DESKTOP_CHAT_ROW_SHOW};
 use crate::logic::lists::chats::pin_order_at;
 use crate::logic::lists::pins::{Pinnable, sessions_with_pins, set_pin};
@@ -76,7 +76,7 @@ pub struct SidebarState {
     /// The Project the Remove dialog asks about.
     pub removing: Option<super::scope::Removing>,
     pub editors: Vec<DetectedEditor>,
-    pending: Vec<DataFuture<()>>,
+    pending: Vec<DataFuture<ActionReply>>,
     loading: Option<DataFuture<SidebarData>>,
     /// The last write the host refused.
     pub error: Option<String>,
@@ -187,8 +187,8 @@ impl SidebarState {
 impl State {
     /// Sends a write; one that does not answer at once is polled until it does.
     pub fn sidebar_send(&mut self, write: HostWrite) {
-        match poll_once(self.source.host_write(write)) {
-            Polled::Ready(Ok(())) => {}
+        match poll_once(self.source.write(write.into())) {
+            Polled::Ready(Ok(_)) => {}
             Polled::Ready(Err(error)) => self.sidebar.error = Some(error.to_string()),
             Polled::Pending(future) => self.sidebar.pending.push(future),
         }
@@ -214,7 +214,7 @@ impl State {
         }
         for future in std::mem::take(&mut sidebar.pending) {
             match poll_once(future) {
-                Polled::Ready(Ok(())) => {}
+                Polled::Ready(Ok(_)) => {}
                 Polled::Ready(Err(error)) => {
                     sidebar.error = Some(error.to_string());
                     changed = true;

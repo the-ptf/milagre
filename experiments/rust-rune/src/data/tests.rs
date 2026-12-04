@@ -222,3 +222,19 @@ fn colours_stay_css_srgb_and_round_trip_through_hex() {
     let tiles: Vec<String> = data.scopes.iter().filter_map(|scope| scope.project.tile.map(Rgba::to_hex)).collect();
     assert!(tiles.iter().any(|tile| tile == "#1f9d6bff"));
 }
+
+#[test]
+fn every_write_goes_through_one_method_and_keeps_its_daemon_name() {
+    let source = FixtureSource::new();
+    let restore = Write::from(Action::Restore { scope: local("/repo"), chat: 7 });
+    let pin = Write::from(HostWrite::Pin { chat: "/repo#7".into(), order: Some(1.0) });
+    let subchat = Write::from(ChatAction::CreateSubchat { parent: "/repo#7".into(), body: "Check it".into(), provider: None });
+    assert_eq!([restore.method(), pin.method(), subchat.method()], ["chat:update", "milagre.chatPins", "subchat:create"]);
+    let reply = |write: Write| now(source.write(write)).expect("the fixture answers at once");
+    assert_eq!(reply(restore), ActionReply::default());
+    assert_eq!(reply(pin), ActionReply::default());
+    assert_eq!(reply(subchat).chat_key.as_deref(), Some("/repo#7-subchat"), "a Chat action answers");
+    assert_eq!(source.recorder().actions(), vec![Action::Restore { scope: local("/repo"), chat: 7 }]);
+    assert_eq!(source.writes(), vec![HostWrite::Pin { chat: "/repo#7".into(), order: Some(1.0) }]);
+    assert!(matches!(&source.actions()[..], [ChatAction::CreateSubchat { .. }]));
+}

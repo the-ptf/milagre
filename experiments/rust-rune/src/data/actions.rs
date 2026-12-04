@@ -1,6 +1,6 @@
 //! What the Chat column asks a host to do, and the undo points it lists. Each [`ChatAction`] is one daemon method,
-//! named on its variant; [`super::DataSource::act`] sends it. Sources: `respondPermission`, `answerQuestion`,
-//! `interruptAgent`, `stopSubagent`, `stopAdvisor`, `archiveSubagent`, `createSubchat`, `createAdvisor`,
+//! named on its variant; [`super::DataSource::write`] sends it as [`super::Write::Chat`]. Sources:
+//! `respondPermission`, `answerQuestion`, `interruptAgent`, `stopSubagent`, `stopAdvisor`, `archiveSubagent`, `createSubchat`, `createAdvisor`,
 //! `restoreCheckpoint` in `apps/desktop/app/src/electron.d.ts`; `Checkpoint` in `packages/shared/src/model.ts`.
 
 use std::sync::Arc;

@@ -74,7 +74,7 @@ impl ColumnState {
 /// Sends `action` through the source; a reply ready at once is handled here, a later one in [`poll`].
 pub fn act(s: &mut State, action: ChatAction, then: Then) {
     s.chat_column.sent_actions.push(action.clone());
-    match poll_once(s.source.act(action)) {
+    match poll_once(s.source.write(action.into())) {
         Polled::Ready(result) => settle(s, result, then),
         Polled::Pending(future) => s.chat_column.pending.push(Pending { future, then }),
     }

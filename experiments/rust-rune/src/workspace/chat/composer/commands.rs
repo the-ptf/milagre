@@ -54,7 +54,7 @@ impl State {
         }
         let delivery = if c.running { Delivery::Queue } else { Delivery::Now };
         let message = message(c, COMPACT_COMMAND, delivery);
-        let _ = ready_now(self.source.write(Action::Compact { scope: chat.scope, chat: chat.id, message }));
+        let _ = ready_now(self.source.write(Action::Compact { scope: chat.scope, chat: chat.id, message }.into()));
         let c = &mut self.composer;
         if delivery == Delivery::Queue {
             c.compact_id = Some(c.queued_id());
@@ -88,7 +88,7 @@ impl State {
             prompt: pull_request_action_prompt(&pill.context).into(),
         };
         let message = message(c, &body, Delivery::Now);
-        let _ = ready_now(self.source.write(Action::PrAction { scope: chat.scope, chat: chat.id, message, pr }));
+        let _ = ready_now(self.source.write(Action::PrAction { scope: chat.scope, chat: chat.id, message, pr }.into()));
         let c = &mut self.composer;
         c.pr_dismissed = update_blocker_dismissals(&c.pr_dismissed, Some(&pill.pr), Some(pill.blocker));
         c.running = true;
@@ -97,7 +97,7 @@ impl State {
     /// Restore Chat: the archived Chat comes back, and its composer takes messages again.
     pub fn composer_restore(&mut self) {
         let Some(chat) = self.composer.chat.clone() else { return };
-        let _ = ready_now(self.source.write(Action::Restore { scope: chat.scope, chat: chat.id }));
+        let _ = ready_now(self.source.write(Action::Restore { scope: chat.scope, chat: chat.id }.into()));
         self.composer.block = None;
     }
 
@@ -115,7 +115,7 @@ impl State {
                 provider: c.provider.into(),
                 model: c.model.into(),
             };
-            let _ = ready_now(self.source.write(action));
+            let _ = ready_now(self.source.write(action.into()));
             let _ = ready_now(self.source.save_draft(chat.key.as_str().into(), "".into()));
             let c = &mut self.composer;
             c.edit.clear();
