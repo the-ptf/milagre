@@ -132,6 +132,12 @@ pub struct Field<'a> {
     pub invalid: bool,
     /// Its width; the row's when unset.
     pub width: Option<f32>,
+    /// One line's height when not [`CONTROL_MD`].
+    pub height: Option<f32>,
+    /// A text area's line height when not the font's.
+    pub line: Option<f32>,
+    /// On the surface inside a faint line, padded 12, as the Project page's own fields are; the `field` fill when locked.
+    pub plain: bool,
 }
 
 /// A field that saves when it loses focus and, on one line, on Return: `access` routes typing into the state and
@@ -145,13 +151,17 @@ pub fn field(
 ) -> El {
     let t = look.t;
     let font = if spec.mono { mono12(look) } else { look.ui(weight(TEXT_13, REGULAR)) };
+    let font = match spec.line {
+        Some(line_height) => TextStyle { line_height, ..font },
+        None => font,
+    };
     let blur = commit.clone();
     let mut input = text_input(edit, font)
         .key(spec.key)
         .label(spec.label)
         .placeholder(spec.placeholder, t.ink3)
         .caret(t.ink, t.accent.alpha(0.25))
-        .color(if spec.locked { t.ink3 } else { t.ink })
+        .color(if spec.locked { t.ink2 } else { t.ink })
         .grow(1.0)
         .min_w(0.0);
     if let Some(n) = spec.max_len {
@@ -164,11 +174,14 @@ pub fn field(
             }
         });
     }
-    let frame = row()
-        .key(format!("{}-box", spec.key))
-        .radius(RADIUS_CONTROL)
-        .fill(t.field)
-        .border(1.0, if spec.invalid { t.red } else { t.line_strong });
+    let (fill, line) = match (spec.plain, spec.locked) {
+        (true, false) => (t.surface, t.line),
+        (true, true) => (t.field, t.line),
+        (false, _) => (t.field, t.line_strong),
+    };
+    let pad = if spec.plain { 12.0 } else { 10.0 };
+    let frame =
+        row().key(format!("{}-box", spec.key)).radius(RADIUS_CONTROL).fill(fill).border(1.0, if spec.invalid { t.red } else { line });
     let frame = match spec.width {
         Some(w) => frame.w(w),
         None => frame.w_full(),
@@ -177,8 +190,8 @@ pub fn field(
         None => {
             let input =
                 if spec.locked { input.single_line() } else { input.single_line().on_submit(move |s: &mut State, _: &mut Tx| commit(s)) };
-            frame.h(CONTROL_MD).px(10.0).center_y().child(input)
+            frame.h(spec.height.unwrap_or(CONTROL_MD)).px(pad).center_y().child(input)
         }
-        Some(lines) => frame.min_h(lines as f32 * 18.0 + 16.0).px(10.0).py(8.0).child(input.w_full()),
+        Some(lines) => frame.min_h(lines as f32 * spec.line.unwrap_or(18.0) + 16.0).px(pad).py(8.0).child(input.w_full()),
     }
 }
