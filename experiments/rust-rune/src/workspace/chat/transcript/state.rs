@@ -74,7 +74,7 @@ impl ColumnState {
 /// Sends `action` through the source; a reply ready at once is handled here, a later one in [`poll`].
 pub fn act(s: &mut State, action: ChatAction, then: Then) {
     s.chat_column.sent_actions.push(action.clone());
-    match poll_once(s.source.act(action)) {
+    match poll_once(s.source.write(action.into())) {
         Polled::Ready(result) => settle(s, result, then),
         Polled::Pending(future) => s.chat_column.pending.push(Pending { future, then }),
     }
@@ -125,9 +125,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     let column = &mut s.chat_column;
     if column.chat != s.model.chat.key {
-        let quotes = std::mem::take(&mut column.find.quotes);
         *column = ColumnState { chat: s.model.chat.key.clone(), ..ColumnState::default() };
-        column.find.quotes = quotes;
         changed = true;
     }
     if column.opened.is_none() {

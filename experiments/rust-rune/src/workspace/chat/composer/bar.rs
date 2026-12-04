@@ -15,6 +15,7 @@ use crate::theme::typography::{MEDIUM, TEXT_12, weight};
 use crate::ui::button::DISABLED_OPACITY;
 use crate::ui::motion::PRESS_SCALE;
 use crate::ui::overlay::Layer;
+use crate::workspace::chat::transcript::question;
 
 /// `size-7`: the paperclip, the chip's height and the send button.
 pub const SEND_BUTTON: f32 = 28.0;
@@ -146,13 +147,15 @@ fn attach(look: Look) -> El {
 
 /// The bar.
 pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
+    let answer = question::send_button(s, look, SEND_BUTTON);
+    let asking = answer.is_some();
     row()
         .key("composer/bar")
         .w_full()
         .items_end()
         .gap(4.0)
-        .child(attach(look))
+        .child(if asking { el().size(SEND_BUTTON, SEND_BUTTON) } else { attach(look) })
         .child(el().grow(1.0))
         .child(picker::view(s, look, model_chip(s, look), layer))
-        .child(row().gap(6.0).items_center().children(context::view(s, look, layer)).child(send_button(s, look)))
+        .child(row().gap(6.0).items_center().children(context::view(s, look, layer)).child(answer.unwrap_or_else(|| send_button(s, look))))
 }

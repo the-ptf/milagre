@@ -119,6 +119,21 @@ fn the_close_button_closes_the_bar() {
 }
 
 #[test]
+fn closing_find_hands_focus_back_to_the_prompt() {
+    let (mut rt, _) = runtime_with(|_| {});
+    rt.update(|_, tx| tx.focus(crate::workspace::chat::composer::INPUT, false));
+    rt.frame(0.016);
+    find(&mut rt, "fallback");
+    assert!(!rt.state.composer.edit.focused, "the field has focus while the bar is open");
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.frame(0.016);
+    assert!(rt.state.composer.edit.focused, "Escape gives the prompt its focus back");
+    find(&mut rt, "fallback");
+    press(&mut rt, "find/close");
+    assert!(rt.state.composer.edit.focused, "the close button does too");
+}
+
+#[test]
 fn a_selection_offers_quote_and_records_it() {
     let (mut rt, _) = runtime_with(|_| {});
     assert!(rt.presented("quote/button").is_none());
@@ -135,10 +150,11 @@ fn a_selection_offers_quote_and_records_it() {
     rt.frame(0.016);
     assert!(reads(&rt, "Quote selected text"));
     press(&mut rt, "quote/button");
-    let quotes = &rt.state.chat_column.find.quotes;
+    let quotes = &rt.state.composer.quotes;
     assert_eq!(quotes.len(), 1);
     assert_eq!(quotes[0].text, "Is the fallback logged?");
     assert_eq!(quotes[0].source.as_deref(), Some("Your message"));
+    assert_eq!(rt.state.composer.prompt(), "[Quote #1] ", "the quote waits in the draft as its token");
     assert!(rt.presented("quote/button").is_none(), "the button goes with the selection");
 }
 
@@ -159,7 +175,7 @@ fn quote_selection_records_the_dragged_passage() {
     assert_eq!(selection.from.as_deref(), Some(key.as_str()));
     rt.update(|s, tx| s.run_command(Command::QuoteSelection, tx));
     rt.frame(0.016);
-    assert_eq!(rt.state.chat_column.find.quotes.len(), 1);
+    assert_eq!(rt.state.composer.quotes.len(), 1);
     assert!(rt.state.chat_column.find.selection.is_none());
 }
 

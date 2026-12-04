@@ -9,12 +9,14 @@ use crate::workspace::chat::transcript::tests::{press, runtime_with};
 #[test]
 fn the_row_shows_every_pill_that_applies() {
     let (rt, _) = runtime_with(|_| {});
-    for key in ["pills/pr/1019", "pills/review", "pills/tasks", "pills/agents"] {
+    for key in [PR_PILL, "pills/review", "pills/tasks", "pills/agents"] {
         assert!(rt.presented(key).is_some(), "{key} is not drawn");
     }
     assert!(rt.presented("pills/undo").is_none(), "Undo opens from the composer, not the row");
-    assert!(rt.presented("pills/pr/1020").is_none(), "one PR action at a time");
-    let pr = rt.presented("pills/pr/1019").expect("the PR action").0;
+    assert!(rt.presented("pills/merge").is_none(), "one PR action at a time");
+    let pr = rt.presented(PR_PILL).expect("the PR action").0;
+    let row = rt.presented("pills").expect("the row").0;
+    assert!(pr[1] >= row[1] && pr[1] + pr[3] <= row[1] + row[3] + 0.5, "the composer's PR pill leads the row");
     let tasks = rt.presented("pills/tasks").expect("Tasks").0;
     let agents_pill = rt.presented("pills/agents").expect("Agents").0;
     assert!(pr[0] < tasks[0] && tasks[0] < agents_pill[0], "the PR pills lead, then Tasks, then Agents");
@@ -27,16 +29,32 @@ fn the_row_shows_every_pill_that_applies() {
     let pills = rt.presented("pills").expect("the row").0;
     let composer = rt.presented("composer").expect("the composer").0;
     assert!(pills[1] + pills[3] <= composer[1] + 0.5, "the row sits over the composer");
+    assert!((pr[0] - composer[0]).abs() < 0.5, "the row starts on the composer card's edge");
+    assert!((agents_pill[0] + agents_pill[2] - composer[0] - composer[2]).abs() < 0.5, "and ends on it");
 }
 
 #[test]
 fn resolve_conflicts_asks_the_agent_with_the_skill_once() {
-    let (mut rt, _) = runtime_with(|s| std::rc::Rc::make_mut(&mut s.model).chat.thread.run = None);
-    press(&mut rt, "pills/pr/1019");
-    assert!(rt.presented("pills/pr/1019").is_none(), "the action hides once the agent is asked");
-    let sent = rt.state.markdown.sent.last().expect("a prompt for the composer");
-    assert!(sent.starts_with("Resolve the conflicts on pull request #1019 (https://"), "{sent}");
-    assert!(sent.ends_with("/milagre-resolve-conflicts"), "{sent}");
+    let (mut rt, source) = runtime_with(|s| {
+        std::rc::Rc::make_mut(&mut s.model).chat.thread.run = None;
+        s.composer.running = false;
+    });
+    press(&mut rt, PR_PILL);
+    assert!(rt.presented(PR_PILL).is_none(), "the action hides once the agent is asked");
+    let sent: Vec<_> = source.recorder().actions().into_iter().filter_map(|action| pr_sent(&action)).collect();
+    let [(pr, prompt)] = &sent[..] else { panic!("one PR action: {sent:?}") };
+    assert_eq!(*pr, 1019);
+    assert!(prompt.starts_with("Resolve the conflicts on pull request #1019 (https://"), "{prompt}");
+    assert!(prompt.ends_with("/milagre-resolve-conflicts"), "{prompt}");
+}
+
+const PR_PILL: &str = "composer/pr-pill";
+
+fn pr_sent(action: &crate::data::Action) -> Option<(u64, String)> {
+    match action {
+        crate::data::Action::PrAction { pr, .. } => Some((pr.pr, pr.prompt.to_string())),
+        _ => None,
+    }
 }
 
 #[test]
@@ -153,9 +171,9 @@ fn far_from_the_bottom_offers_go_to_bottom() {
 
 #[test]
 fn a_running_turn_holds_the_pr_action() {
-    let (mut rt, _) = runtime_with(|_| {});
-    press(&mut rt, "pills/pr/1019");
-    assert!(rt.state.markdown.sent.is_empty(), "disabled while the agent works");
+    let (mut rt, source) = runtime_with(|s| s.composer.running = true);
+    press(&mut rt, PR_PILL);
+    assert!(source.recorder().actions().iter().all(|action| pr_sent(action).is_none()), "disabled while the agent works");
 }
 
 #[test]

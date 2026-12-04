@@ -1,25 +1,24 @@
-//! The agent's question, asked over the composer as the desktop's compact question composer: the banner (the
-//! question, tabs and `‹ 1 of 3 ›` for several, Skip, the numbered options) above a field for a typed answer and a
-//! round Send. A single choice on a lone question sends at once; with several, a pick moves to the next. Sources:
-//! `agents/ComposerQuestion.tsx` (`CompactQuestionComposer`, `QuestionBanner`, `QuestionOptionRow`) and
-//! `lib/question-answers.ts`.
+//! The agent's question, asked in the composer as the desktop's `QuestionPromptComposer`: the banner (the question,
+//! tabs and `‹ 1 of 3 ›` for several, Skip, the numbered options) is the composer's header, the typed answer takes
+//! the prompt's place, and Send moves to the next question or sends the answers. A single choice on a lone question
+//! sends at once; with several, a pick moves to the next. Sources: `agents/ComposerQuestion.tsx`
+//! (`QuestionPromptComposer`, `QuestionBanner`, `QuestionOptionRow`) and `lib/question-answers.ts`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
+use rune::{El, Key, KeyEvent, TextEdit, TextStyle, Tx, col, el, row, text, text_input};
 
 use super::state::{Then, act};
 use crate::app::State;
 use crate::data::{AgentQuestion, ChatAction, QuestionAnswer, QuestionRequest, SentAnswer};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL, RADIUS_WINDOW};
+use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
 use crate::ui::button::{Button, Size, Variant};
 
 const OPTIONS_MAX: f32 = 320.0;
-const SEND: f32 = 28.0;
 
 fn draft_key(request: &str, question: &str) -> String {
     format!("{request}/{question}")
@@ -276,63 +275,72 @@ fn placeholder(question: &AgentQuestion) -> &'static str {
     }
 }
 
-fn answer_field(s: &State, look: Look, key: &str, request: &QuestionRequest) -> El {
+fn root(request: &QuestionRequest) -> String {
+    format!("chat/question/{}", request.request_id)
+}
+
+/// The composer's header while the agent waits on a question (`QuestionPromptComposer`'s `QuestionBanner`).
+pub fn header(s: &State, look: Look) -> Option<El> {
+    let (request, waiting) = asking(s)?;
+    let key = root(request);
+    Some(col().key(key.clone()).w_full().child(banner(s, look, &key, request, waiting)))
+}
+
+/// The composer's prompt while a question waits: the active question's typed answer in `font`, read-only unless
+/// it takes one; Enter is Send.
+pub fn answer_input(s: &State, look: Look, font: TextStyle) -> Option<El> {
+    let (request, _) = asking(s)?;
     let t = look.t;
     let question = &request.questions[active(s, request)];
     let draft = draft_key(&request.request_id, &question.id);
     let edit = s.chat_column.typed.get(&draft).cloned().unwrap_or_else(|| TextEdit::new(""));
     let (on_edit, on_change, multi) = (draft.clone(), draft, question.multi_select);
-    let input = text_input(&edit, look.ui(weight(TEXT_13, REGULAR)))
-        .key(format!("{key}/field"))
-        .label(placeholder(question))
-        .placeholder(placeholder(question), t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
-        .grow(1.0)
-        .min_w(0.0)
-        .single_line()
-        .read_only(!question.allow_other)
-        .on_edit(move |s: &mut State| s.chat_column.typed.entry(on_edit.clone()).or_insert_with(|| TextEdit::new("")))
-        .on_input_change(move |s: &mut State, _| {
-            let wrote = s.chat_column.typed.get(&on_change).is_some_and(|edit| !edit.text.trim().is_empty());
-            if wrote && !multi {
-                s.chat_column.picks.remove(&on_change);
-            }
-        })
-        .on_submit(|s: &mut State, _| advance(s));
+    Some(
+        text_input(&edit, font)
+            .key(format!("{}/field", root(request)))
+            .label(placeholder(question))
+            .placeholder(placeholder(question), t.ink3)
+            .caret(t.ink, t.accent.alpha(0.25))
+            .color(t.ink)
+            .read_only(!question.allow_other)
+            .on_edit(move |s: &mut State| s.chat_column.typed.entry(on_edit.clone()).or_insert_with(|| TextEdit::new("")))
+            .on_input_change(move |s: &mut State, _| {
+                let wrote = s.chat_column.typed.get(&on_change).is_some_and(|edit| !edit.text.trim().is_empty());
+                if wrote && !multi {
+                    s.chat_column.picks.remove(&on_change);
+                }
+            })
+            .on_input_key(answer_key),
+    )
+}
+
+fn answer_key(s: &mut State, key: &KeyEvent, _tx: &mut Tx) -> bool {
+    if key.key != Key::Enter || key.mods.shift || key.mods.alt || key.mods.cmd || key.mods.ctrl {
+        return false;
+    }
+    advance(s);
+    true
+}
+
+/// The composer's Send while a question waits: the next question, or the answers; dimmed until the active
+/// question is answered. It never stops the turn.
+pub fn send_button(s: &State, look: Look, size: f32) -> Option<El> {
+    let (request, _) = asking(s)?;
+    let t = look.t;
     let enabled = ready(s, request);
-    let send = el()
-        .key(format!("{key}/send"))
-        .size(SEND, SEND)
-        .radius(SEND / 2.0)
+    let button = el()
+        .key(format!("{}/send", root(request)))
+        .size(size, size)
+        .radius(size / 2.0)
         .fill(t.ink)
-        .opacity(if enabled { 1.0 } else { 0.4 })
         .center()
         .role("button")
         .label("Send answer")
-        .disabled(!enabled)
+        .no_window_drag()
         .child(icons::glyph(&icons::ARROW_UP_02, IconSize::S16, t.on_ink));
-    let send = if enabled { send.on_press(advance) } else { send };
-    row().w_full().min_h(36.0).gap(4.0).items_center().pl(10.0).pr(4.0).radius(RADIUS_CONTROL).fill(t.field).child(input).child(send)
-}
-
-/// The question over the composer while the agent waits on one.
-pub fn dock(s: &State, look: Look, column: f32) -> Option<El> {
-    let (request, waiting) = asking(s)?;
-    let t = look.t;
-    let key = format!("chat/question/{}", request.request_id);
-    Some(
-        col()
-            .key(key.clone())
-            .w_full()
-            .max_w(column)
-            .mb(8.0)
-            .gap(8.0)
-            .padding(10.0)
-            .radius(RADIUS_WINDOW)
-            .fill(t.surface)
-            .border(1.0, t.line_strong)
-            .child(banner(s, look, &key, request, waiting))
-            .child(answer_field(s, look, &key, request)),
-    )
+    Some(if enabled {
+        button.press_scale(crate::ui::motion::PRESS_SCALE).hover_fill(t.ink.alpha(t.ink.a * 0.9)).on_press(advance)
+    } else {
+        button.opacity(crate::ui::button::DISABLED_OPACITY).disabled(true)
+    })
 }

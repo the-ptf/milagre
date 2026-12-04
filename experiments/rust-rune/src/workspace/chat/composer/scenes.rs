@@ -97,6 +97,24 @@ pub fn archived(s: &mut State) {
     s.composer.block = Some(super::Block { note: super::ARCHIVED_CHAT_NOTE, restore: true });
 }
 
+pub fn question(s: &mut State) {
+    use crate::data::{AgentQuestion, QuestionOption, QuestionRequest};
+    let option = |label: &str, description: &str| QuestionOption { label: label.into(), description: Some(description.into()) };
+    let asked = AgentQuestion {
+        id: "fallback".into(),
+        header: "Fallback".into(),
+        question: "Should the Linux fallback say when it kicks in?".into(),
+        options: vec![option("Silent", "Log it at debug only."), option("Say so", "Show a one-line note in the Chat.")],
+        multi_select: false,
+        allow_other: true,
+        secret: false,
+    };
+    let model = std::rc::Rc::make_mut(&mut s.model);
+    let run = model.chat.thread.run.get_or_insert_with(Default::default);
+    run.approvals.clear();
+    run.questions = vec![QuestionRequest { request_id: "scene-question".into(), questions: vec![asked], ..QuestionRequest::default() }];
+}
+
 pub fn new_chat(s: &mut State) {
     s.composer_open_new_chat();
 }

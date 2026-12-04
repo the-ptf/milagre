@@ -2,7 +2,8 @@
 //! chip blur, with a `line` border, radius 14, padding 12 and gap 8, holding the attachments, the image error and the
 //! grid of the prompt editor over the bar. The editor is a rune-edit [`text_input`] whose pills are the prompt's chips
 //! (`prompt.rs`); its keys run through [`State::composer_key`] before the editor sees them, its pastes through
-//! [`State::composer_paste`], and files dropped anywhere on the card attach.
+//! [`State::composer_paste`], and files dropped anywhere on the card attach. While the agent waits on a question its
+//! banner heads the card and its typed answer takes the prompt's place (`QuestionPromptComposer`).
 
 use rune::{Color, El, Shadow, auto_grow, col, text, text_input};
 
@@ -13,6 +14,7 @@ use crate::theme::elevation::{BLUR_CHIP, with_shadows};
 use crate::theme::typography::{REGULAR, TEXT_12, resize, weight};
 use crate::theme::{Look, Theme};
 use crate::ui::overlay::Layer;
+use crate::workspace::chat::transcript::question;
 
 /// The card's key, which the menu and the picker anchor to.
 pub const CARD: &str = "composer";
@@ -49,6 +51,9 @@ pub fn input(s: &State, look: Look) -> El {
     let c = &s.composer;
     let placeholder = c.placeholder().unwrap_or(PROMPT_PLACEHOLDER);
     let font = weight(resize(look.ap.chat(), 1.0), REGULAR).lh(EDITOR_LINE);
+    if let Some(answer) = question::answer_input(s, look, font) {
+        return sized(answer);
+    }
     let field = text_input(&c.edit, font)
         .key(INPUT)
         .label("Prompt")
@@ -61,6 +66,10 @@ pub fn input(s: &State, look: Look) -> El {
         .on_input_change(|s: &mut State, _| s.composer_changed())
         .on_input_key(|s: &mut State, key, tx| s.composer_key(key, tx))
         .on_input_paste(|s: &mut State, content, _| s.composer_paste(content));
+    sized(field)
+}
+
+fn sized(field: El) -> El {
     let inner = (EDITOR_MIN - EDITOR_PAD * 2.0, EDITOR_MAX - EDITOR_PAD * 2.0);
     let grow = auto_grow(field, 1, (inner.1 / EDITOR_LINE).ceil() as usize).min_h(inner.0).max_h(inner.1);
     col().w_full().padding(EDITOR_PAD).child(grow)
@@ -86,7 +95,8 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .backdrop_blur(BLUR_CHIP)
         .on_layout(|s: &mut State, rect| s.composer.anchors.card = rect)
         .on_drop_files(|s: &mut State, paths, _| s.composer_attach(paths.to_vec()))
-        .children(attachments::view(&c.attachments, look))
+        .children(question::header(s, look))
+        .children(attachments::view(&c.attachments, look).filter(|_| question::asking(s).is_none()))
         .children(c.error.as_deref().map(|error| text(error).font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).wrap().px(8.0)))
         .child(col().w_full().gap(6.0).child(input(s, look)).child(bar::view(s, look, layer)));
     with_shadows(surface, shadows(t, c.ultracode))

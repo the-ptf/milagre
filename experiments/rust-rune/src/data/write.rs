@@ -1,9 +1,13 @@
-//! [`HostWrite`]: the writes a view asks the host for, one variant per daemon call (named in its doc), sent through
-//! [`super::DataSource::write`]. The sidebar applies each change to its own copy of the data at once (the desktop's
-//! optimistic update, held while the host catches up), then sends the write; an undo sends the opposite write.
+//! [`Write`]: every write a view asks the host for, sent through the one [`super::DataSource::write`]: the composer's
+//! [`Action`]s, the sidebar's [`HostWrite`]s and the Chat column's [`ChatAction`]s, each variant one daemon call
+//! (named in its doc and by its `method`). The sidebar applies each change to its own copy of the data at once (the
+//! desktop's optimistic update, held while the host catches up), then sends the write; an undo sends the opposite
+//! write.
 //!
 //! [`super::FixtureSource`] records every write so a test reads what an action sent; the daemon adapter maps each
 //! variant to its method.
+
+use super::{Action, ChatAction};
 
 /// What a Chat patch changes (`chat:patch [scope, id, patch]`).
 #[derive(Clone, Debug, PartialEq)]
@@ -86,4 +90,68 @@ pub enum HostWrite {
     GrantDelegations { chat: String, link: String },
     /// "Link and ask": a plain user message to the Chat (`body` shown, `prompt` sent).
     AskChat { chat: String, body: String, prompt: String },
+}
+
+impl HostWrite {
+    /// The daemon method the write goes out as; a write this device keeps names its storage key.
+    pub fn method(&self) -> &'static str {
+        match self {
+            HostWrite::PatchChat { .. } => "chat:patch",
+            HostWrite::ReloadChat { .. } => "chat:reload",
+            HostWrite::ForkChat { .. } => "chat:fork",
+            HostWrite::ArchiveChat { .. } => "chat:delete",
+            HostWrite::UnarchiveChat { .. } => "chat:undo-delete",
+            HostWrite::Pin { .. } => "milagre.chatPins",
+            HostWrite::SetProjectHidden { .. } => "project:set-hidden",
+            HostWrite::SetComputerHidden { .. } => "milagre.hiddenComputers",
+            HostWrite::SetRowField { .. } => "milagre.chatRowShow",
+            HostWrite::SetFamilyOpen { .. } => "milagre.subchatsOpen",
+            HostWrite::AddProject => "project:add",
+            HostWrite::NewChat | HostWrite::NewChatIn { .. } => "chat:new",
+            HostWrite::AddComputer => "computers:add",
+            HostWrite::RemoveProject { .. } => "project:forget",
+            HostWrite::AddLink { .. } => "canvas:link-add",
+            HostWrite::RemoveLink { .. } => "canvas:link-remove",
+            HostWrite::RestoreLink { .. } => "canvas:link-restore",
+            HostWrite::GrantDelegations { .. } => "linked:grant",
+            HostWrite::AskChat { .. } => "chat:send",
+        }
+    }
+}
+
+/// One write. The reply carries what a Chat column action answers, and is empty for the others.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Write {
+    Composer(Action),
+    Host(HostWrite),
+    Chat(ChatAction),
+}
+
+impl Write {
+    /// The daemon method the write goes out as.
+    pub fn method(&self) -> &'static str {
+        match self {
+            Write::Composer(action) => action.method(),
+            Write::Host(write) => write.method(),
+            Write::Chat(action) => action.method(),
+        }
+    }
+}
+
+impl From<Action> for Write {
+    fn from(action: Action) -> Self {
+        Write::Composer(action)
+    }
+}
+
+impl From<HostWrite> for Write {
+    fn from(write: HostWrite) -> Self {
+        Write::Host(write)
+    }
+}
+
+impl From<ChatAction> for Write {
+    fn from(action: ChatAction) -> Self {
+        Write::Chat(action)
+    }
 }

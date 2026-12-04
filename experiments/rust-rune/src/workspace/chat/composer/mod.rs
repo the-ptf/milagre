@@ -14,7 +14,7 @@ pub mod catalog;
 mod commands;
 mod context;
 mod editor;
-mod footer;
+pub mod footer;
 mod menu;
 mod new_chat;
 mod picker;
@@ -31,6 +31,7 @@ use std::sync::Arc;
 use rune::{El, TextEdit, col};
 
 pub use attachments::Attachment;
+pub use editor::INPUT;
 pub use menu::{MenuRow, MenuState, Pick};
 pub use new_chat::{NewChat, NewChatProject};
 pub use prompt::{History, Known, MenuKind, PromptToken};
@@ -72,10 +73,13 @@ impl Block {
     }
 }
 
-/// Where layout put the Chat card, the composer card and the model chip, in window points, for the picker's placement.
+/// Where layout put the Chat card, the composer and its card, and the model chip, in window points: the picker's
+/// placement and the pill panels' lift read them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Anchors {
     pub chat: [f32; 4],
+    /// The composer with what docks on it (PR pill, queue, note).
+    pub dock: [f32; 4],
     pub card: [f32; 4],
     pub model_chip: [f32; 4],
 }
@@ -133,6 +137,10 @@ pub struct Composer {
     pub queued: Vec<QueuedMessage>,
     pub queue_held: bool,
     pub attachments: Vec<Attachment>,
+    /// The passages quoted into the draft (`[Quote #N]` names `quotes[N - 1]`), kept when a chip goes so undo brings it back.
+    pub quotes: Vec<crate::logic::prompts::parts::ComposerQuote>,
+    /// When the window last heard an Escape that could start Esc Esc, on the window clock.
+    pub escape_at: Option<f64>,
     /// Why the last attachment or send failed, shown over the attachments.
     pub error: Option<String>,
     pub files: Vec<Arc<str>>,
@@ -184,6 +192,8 @@ impl Default for Composer {
             queued: Vec::new(),
             queue_held: false,
             attachments: Vec::new(),
+            quotes: Vec::new(),
+            escape_at: None,
             error: None,
             files: Vec::new(),
             skills: Vec::new(),
@@ -284,6 +294,7 @@ impl Composer {
             chats: &self.chats,
             computers: &self.computers,
             images: self.attachments.iter().filter(|attachment| attachment.is_image()).count(),
+            quotes: &self.quotes,
         }
     }
 
@@ -295,6 +306,7 @@ impl Composer {
             chats: &self.chats,
             computers: &self.computers,
             images: self.attachments.iter().filter(|attachment| attachment.is_image()).count(),
+            quotes: &self.quotes,
         };
         (&mut self.edit, known)
     }
@@ -380,10 +392,10 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
     let c = &s.composer;
     col()
         .key("composer/dock")
+        .on_layout(|s: &mut State, rect| s.composer.anchors.dock = rect)
         .w_full()
         .max_w(column)
         .mb(COMPOSER_BOTTOM)
-        .children(footer::pills(s, look))
         .children((!c.queued.is_empty()).then(|| queue::view(s, look)))
         .child(editor::card(s, look, layer))
         .children(footer::note(s, look))

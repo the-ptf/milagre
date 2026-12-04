@@ -12,6 +12,8 @@ use crate::app::State;
 use crate::data::{Delivery, NewChatRequest, OutgoingImage, OutgoingMessage, Provider, QueuedMessage};
 use crate::logic::identity::providers::provider_from_id;
 use crate::logic::prompts::mentions::shift_image_mentions;
+use crate::logic::prompts::parts::ComposerQuote;
+use crate::logic::prompts::quotes::{append_quote_mentions, quoted_message};
 
 fn wall_clock() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
@@ -89,6 +91,7 @@ impl State {
                 self.composer_submit(tx);
                 true
             }
+            Key::Escape => self.composer_escape(key, tx),
             _ => false,
         }
     }
@@ -181,6 +184,21 @@ impl State {
         c.menu.follow(after.as_ref());
     }
 
+    /// Quote (`addQuotes`): the passages join the draft's quotes and their `[Quote #N]` chips go on a new line at
+    /// its end, ready for the comment; the prompt takes focus with the caret after them.
+    pub fn composer_add_quotes(&mut self, added: Vec<ComposerQuote>, tx: &mut Tx) {
+        if added.is_empty() {
+            return;
+        }
+        let c = &mut self.composer;
+        let source = append_quote_mentions(&c.prompt(), c.quotes.len(), added.len());
+        c.quotes.extend(added);
+        let (edit, known) = c.edit_known();
+        prompt::replace_all(edit, &source, known);
+        self.composer_changed();
+        tx.focus(super::editor::INPUT, false);
+    }
+
     /// Enter: sends, steers or queues, as [`super::SendState::enter`] says; nothing to send does nothing.
     pub fn composer_submit(&mut self, _tx: &mut Tx) {
         let action = self.composer.send_state().enter();
@@ -221,8 +239,9 @@ impl State {
                 files.push(path.clone());
             }
         }
+        let quotes: Vec<&str> = c.quotes.iter().map(|quote| quote.text.as_str()).collect();
         OutgoingMessage {
-            body: c.prompt().into(),
+            body: quoted_message(&quotes, &c.prompt()).into(),
             files,
             images,
             provider: c.provider.into(),
@@ -274,6 +293,7 @@ impl State {
         c.history.push(&body);
         c.edit.clear();
         c.attachments.clear();
+        c.quotes.clear();
         c.error = None;
         c.menu = Default::default();
     }

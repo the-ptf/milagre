@@ -15,7 +15,8 @@ use rune::{Color, Icon, Mark, MarkRange, PillStyle, TextEdit};
 use crate::icons;
 use crate::logic::copy::js;
 use crate::logic::prompts::mentions::{MentionChat, MentionComputer};
-use crate::logic::prompts::parts::{Images, PromptPart, PromptPartsOptions, image_label, prompt_parts, skill_label};
+use crate::logic::prompts::parts::{ComposerQuote, Images, PromptPart, PromptPartsOptions, image_label, prompt_parts, skill_label};
+use crate::logic::prompts::quotes::quote_tokens;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CHIP;
 
@@ -28,7 +29,11 @@ pub enum ChipKind {
     Computer,
     OfflineComputer,
     Image,
+    Quote,
 }
+
+const KINDS: [ChipKind; 7] =
+    [ChipKind::Skill, ChipKind::File, ChipKind::Chat, ChipKind::Computer, ChipKind::OfflineComputer, ChipKind::Image, ChipKind::Quote];
 
 impl ChipKind {
     pub fn name(self) -> &'static str {
@@ -39,13 +44,12 @@ impl ChipKind {
             ChipKind::Computer => "computer",
             ChipKind::OfflineComputer => "computer-offline",
             ChipKind::Image => "image",
+            ChipKind::Quote => "quote",
         }
     }
 
     fn from_name(name: &str) -> Option<ChipKind> {
-        [ChipKind::Skill, ChipKind::File, ChipKind::Chat, ChipKind::Computer, ChipKind::OfflineComputer, ChipKind::Image]
-            .into_iter()
-            .find(|kind| kind.name() == name)
+        KINDS.into_iter().find(|kind| kind.name() == name)
     }
 
     fn icon(self) -> &'static Icon {
@@ -55,8 +59,22 @@ impl ChipKind {
             ChipKind::Chat => &icons::BUBBLE_CHAT,
             ChipKind::Computer | ChipKind::OfflineComputer => &icons::COMPUTER,
             ChipKind::Image => &icons::IMAGE_01,
+            ChipKind::Quote => &icons::MESSAGE_SQUARE_QUOTE,
         }
     }
+}
+
+/// `max-w-[min(14rem,100%)]` with `truncate`: the characters a quote chip shows before its ellipsis.
+const QUOTE_CHARS: usize = 30;
+
+/// `QuoteChip`'s label: an opening quote mark and the passage on one line, cut short with an ellipsis.
+fn quote_label(text: &str) -> String {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut label: String = std::iter::once('\u{201C}').chain(line.chars().take(QUOTE_CHARS)).collect();
+    if line.chars().count() > QUOTE_CHARS {
+        label.push('\u{2026}');
+    }
+    label
 }
 
 /// The pill id of a chip: its kind and the source text it stands for.
@@ -70,8 +88,8 @@ pub fn parse_pill(id: &str) -> Option<(ChipKind, &str)> {
     Some((ChipKind::from_name(kind)?, source))
 }
 
-/// What names in a prompt become chips: the Project's files, the `/` names, the Chats and computers `@` offers and
-/// how many images are attached.
+/// What names in a prompt become chips: the Project's files, the `/` names, the Chats and computers `@` offers, how
+/// many images are attached and the quoted passages.
 #[derive(Clone, Copy)]
 pub struct Known<'a> {
     pub files: &'a [Arc<str>],
@@ -79,9 +97,42 @@ pub struct Known<'a> {
     pub chats: &'a [MentionChat],
     pub computers: &'a [MentionComputer],
     pub images: usize,
+    pub quotes: &'a [ComposerQuote],
 }
 
+/// A run of the prompt: its source text, and its chip's label and pill id when it is one.
+type Piece = (String, Option<(String, String)>);
+
 impl Known<'_> {
+    /// The prompt as text runs and chips: `promptParts`, with each `[Quote #N]` naming a passage as a quote chip.
+    fn pieces(&self, prompt: &str) -> Vec<Piece> {
+        let tokens = quote_tokens(prompt, self.quotes.len());
+        let mut pieces = Vec::new();
+        let mut at = 0;
+        for part in self.parts(prompt) {
+            let end = at + part.text().len();
+            if !matches!(part, PromptPart::Text { .. }) {
+                pieces.push((part.text().to_owned(), self.chip(&part)));
+                at = end;
+                continue;
+            }
+            let mut from = at;
+            for &(start, stop, index) in tokens.iter().filter(|(start, stop, _)| *start >= at && *stop <= end) {
+                if start > from {
+                    pieces.push((prompt[from..start].to_owned(), None));
+                }
+                let source = &prompt[start..stop];
+                pieces.push((source.to_owned(), Some((quote_label(&self.quotes[index - 1].text), pill_id(ChipKind::Quote, source)))));
+                from = stop;
+            }
+            if end > from {
+                pieces.push((prompt[from..end].to_owned(), None));
+            }
+            at = end;
+        }
+        pieces
+    }
+
     fn parts(&self, prompt: &str) -> Vec<PromptPart> {
         let skills: Vec<&str> = self.skills.iter().map(String::as_str).collect();
         let files = |path: &str| self.files.iter().any(|file| &**file == path);
@@ -152,13 +203,13 @@ fn source_upto(edit: &TextEdit, end: usize) -> String {
 fn labelled(source: &str, known: Known) -> (String, Vec<MarkRange>) {
     let mut text = String::with_capacity(source.len());
     let mut marks = Vec::new();
-    for part in known.parts(source) {
-        match known.chip(&part) {
+    for (piece, chip) in known.pieces(source) {
+        match chip {
             Some((label, id)) => {
                 marks.push(MarkRange { start: text.len(), end: text.len() + label.len(), mark: Mark::Pill(id) });
                 text.push_str(&label);
             }
-            None => text.push_str(part.text()),
+            None => text.push_str(&piece),
         }
     }
     (text, marks)
@@ -174,17 +225,17 @@ pub fn edit_from(source: &str, known: Known) -> TextEdit {
 
 /// Replaces the editor's `range` with `source`, its names as chips, in one undo step; the caret lands after it.
 pub fn insert_source(edit: &mut TextEdit, range: Range<usize>, source: &str, known: Known) {
-    let parts = known.parts(source);
+    let pieces = known.pieces(source);
     edit.undo_group(|edit| {
         edit.set_selection(range.start, range.end);
-        for part in &parts {
-            match known.chip(part) {
-                Some((label, id)) => edit.insert_pill(id, &label),
-                None if part.text().is_empty() => {}
-                None => edit.insert(part.text()),
+        for (piece, chip) in &pieces {
+            match chip {
+                Some((label, id)) => edit.insert_pill(id.clone(), label),
+                None if piece.is_empty() => {}
+                None => edit.insert(piece),
             }
         }
-        if parts.is_empty() {
+        if pieces.is_empty() {
             edit.insert("");
         }
     });

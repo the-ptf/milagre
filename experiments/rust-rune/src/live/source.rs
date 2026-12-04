@@ -13,7 +13,7 @@ use anyhow::anyhow;
 use serde_json::{Value, json};
 
 use super::driver::Live;
-use crate::data::{Action, AgentModels, NewChatRequest, OutgoingMessage, Recorder, Skill};
+use crate::data::{Action, ActionReply, AgentModels, NewChatRequest, OutgoingMessage, Recorder, Skill, Write};
 use crate::data::{
     ChatId, ChatRuns, ComputerId, ComputersSnapshot, DataFuture, DataSource, LOCAL, MemorySettings, MessagePage, OpenProject, PageRequest,
     Project, PullRequestSnapshot, ScopeKey, SettingsMap, StateRead, StateStamp, UsageSnapshot, ready,
@@ -171,9 +171,14 @@ impl DataSource for LiveSource {
         ready(Ok(models))
     }
 
-    fn write(&self, action: Action) -> DataFuture<()> {
-        self.recorder.record(action);
-        ready(Ok(()))
+    fn write(&self, write: Write) -> DataFuture<ActionReply> {
+        match write {
+            Write::Composer(action) => {
+                self.recorder.record(action);
+                ready(Ok(ActionReply::default()))
+            }
+            other => ready(Err(anyhow!("This computer can't {} yet.", other.method()))),
+        }
     }
 
     fn read_settings(&self) -> DataFuture<SettingsMap> {

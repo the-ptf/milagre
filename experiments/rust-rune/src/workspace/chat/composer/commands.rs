@@ -1,12 +1,16 @@
 //! The composer's actions beyond sending a prompt: `/compact` from the context capsule (`compactContext`), the PR
 //! pill (`executeSend` with a `prAction` context), Restore Chat under an archived Chat, and the commands
-//! `use-side-questions.tsx` runs instead of sending (`/btw`).
+//! `use-side-questions.tsx` runs instead of sending (`/btw`), and Esc Esc opening the Undo panel.
+
+use rune::{Key, KeyEvent, Tx};
 
 use super::{Composer, ready_now};
 use crate::app::State;
 use crate::data::{Action, Delivery, OutgoingMessage, PrActionSend};
+use crate::logic::copy::js;
 use crate::logic::prs::action::{pull_request_action_body, pull_request_action_prompt};
 use crate::logic::prs::blockers::update_blocker_dismissals;
+use crate::workspace::chat::pills::{Panel, toggle_undo};
 
 /// `COMPACT_COMMAND`.
 pub const COMPACT_COMMAND: &str = "/compact";
@@ -50,7 +54,7 @@ impl State {
         }
         let delivery = if c.running { Delivery::Queue } else { Delivery::Now };
         let message = message(c, COMPACT_COMMAND, delivery);
-        let _ = ready_now(self.source.write(Action::Compact { scope: chat.scope, chat: chat.id, message }));
+        let _ = ready_now(self.source.write(Action::Compact { scope: chat.scope, chat: chat.id, message }.into()));
         let c = &mut self.composer;
         if delivery == Delivery::Queue {
             c.compact_id = Some(c.queued_id());
@@ -84,7 +88,7 @@ impl State {
             prompt: pull_request_action_prompt(&pill.context).into(),
         };
         let message = message(c, &body, Delivery::Now);
-        let _ = ready_now(self.source.write(Action::PrAction { scope: chat.scope, chat: chat.id, message, pr }));
+        let _ = ready_now(self.source.write(Action::PrAction { scope: chat.scope, chat: chat.id, message, pr }.into()));
         let c = &mut self.composer;
         c.pr_dismissed = update_blocker_dismissals(&c.pr_dismissed, Some(&pill.pr), Some(pill.blocker));
         c.running = true;
@@ -93,7 +97,7 @@ impl State {
     /// Restore Chat: the archived Chat comes back, and its composer takes messages again.
     pub fn composer_restore(&mut self) {
         let Some(chat) = self.composer.chat.clone() else { return };
-        let _ = ready_now(self.source.write(Action::Restore { scope: chat.scope, chat: chat.id }));
+        let _ = ready_now(self.source.write(Action::Restore { scope: chat.scope, chat: chat.id }.into()));
         self.composer.block = None;
     }
 
@@ -111,7 +115,7 @@ impl State {
                 provider: c.provider.into(),
                 model: c.model.into(),
             };
-            let _ = ready_now(self.source.write(action));
+            let _ = ready_now(self.source.write(action.into()));
             let _ = ready_now(self.source.save_draft(chat.key.as_str().into(), "".into()));
             let c = &mut self.composer;
             c.edit.clear();
@@ -119,4 +123,40 @@ impl State {
         }
         true
     }
+
+    /// Escape heard by the window (`useComposerUndo`'s `onEscape`): twice within 450 ms on an empty prompt opens the
+    /// Undo panel; Escape in the prompt while it is open closes it. Focus in another field, a typed prompt, an open
+    /// menu or popover, a selection to drop, or no Chat start the count over and leave the key to others. A counted
+    /// Escape is taken, so the prompt keeps its focus.
+    pub fn composer_escape(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        if key.key != Key::Escape || key.mods.shift || key.mods.alt || key.mods.cmd || key.mods.ctrl {
+            return false;
+        }
+        let in_prompt = tx.focused() == Some(super::editor::INPUT);
+        let undo_open = self.chat_column.pills.open == Some(Panel::Undo);
+        if undo_open && in_prompt {
+            self.composer.escape_at = None;
+            toggle_undo(self);
+            return true;
+        }
+        let c = &self.composer;
+        let column = &self.chat_column;
+        let idle = c.chat.is_some() && c.new_chat.is_none() && c.block.is_none() && !c.edit.is_composing();
+        let elsewhere = column.pills.open.is_some() || column.find.selection.is_some() || self.surfaces.any_open();
+        if !idle || elsewhere || !(in_prompt || tx.focused().is_none()) || !js::trim(&c.prompt()).is_empty() {
+            self.composer.escape_at = None;
+            return false;
+        }
+        let now = tx.clock();
+        if self.composer.escape_at.is_some_and(|at| now - at < DOUBLE_ESCAPE) {
+            self.composer.escape_at = None;
+            toggle_undo(self);
+            return true;
+        }
+        self.composer.escape_at = Some(now);
+        true
+    }
 }
+
+/// The window two Escapes must fall in, in seconds.
+const DOUBLE_ESCAPE: f64 = 0.45;

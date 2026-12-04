@@ -393,8 +393,12 @@ fn enter_in_the_picker_search_takes_the_first_row() {
 #[test]
 fn the_picker_sits_over_the_chip_and_stays_inside_the_chat_card() {
     let mut s = State::on_fixture(FixtureSource::new());
-    s.composer.anchors =
-        Anchors { chat: [305.0, 46.0, 810.0, 854.0], card: [442.0, 757.0, 536.0, 124.0], model_chip: [750.0, 842.0, 115.0, 28.0] };
+    s.composer.anchors = Anchors {
+        chat: [305.0, 46.0, 810.0, 854.0],
+        card: [442.0, 757.0, 536.0, 124.0],
+        model_chip: [750.0, 842.0, 115.0, 28.0],
+        ..Anchors::default()
+    };
     assert_eq!(super::picker::place(&s.composer), Some((527.0, 365.0, 380.0)), "too wide for the composer: kept 8 inside the Chat card");
     s.composer.anchors.card = [250.0, 757.0, 760.0, 124.0];
     assert_eq!(super::picker::place(&s.composer), Some((285.0, 365.0, 380.0)), "right-aligned to the chip over a wide composer");
@@ -671,4 +675,83 @@ fn the_controls_are_labelled() {
     for label in ["Prompt", "Attach files", "Model: Opus 5.5 \u{b7} High", "Send"] {
         assert!(tree.contains(label), "{label}");
     }
+}
+
+fn undo_panel_bottom(queued: bool) -> (f32, f32) {
+    let (mut rt, _) = crate::workspace::chat::transcript::tests::runtime_with(|_| {});
+    rt.update(move |s, _| {
+        s.composer.queued.clear();
+        if queued {
+            crate::workspace::chat::composer::scenes::running_queue(s);
+        }
+        crate::workspace::chat::pills::toggle_undo(s);
+    });
+    for _ in 0..60 {
+        rt.frame(0.016);
+    }
+    let panel = rt.presented("pills/undo/panel").expect("the Undo panel").0;
+    (panel[1] + panel[3], rt.state.composer.anchors.dock[3])
+}
+
+#[test]
+fn the_pill_panels_sit_on_the_composer_as_measured() {
+    let (bare, bare_dock) = undo_panel_bottom(false);
+    let (queued, queued_dock) = undo_panel_bottom(true);
+    assert!(queued_dock > bare_dock, "a queue makes the composer taller");
+    assert!((bare - queued - (queued_dock - bare_dock)).abs() < 0.5, "the panel rises with the composer: {bare} {queued}");
+}
+
+fn escape_after(rt: &mut Runtime<State>, seconds: f64) {
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.frame(seconds);
+}
+
+fn undo_open(rt: &Runtime<State>) -> bool {
+    rt.state.chat_column.pills.open == Some(crate::workspace::chat::pills::Panel::Undo)
+}
+
+#[test]
+fn escape_twice_on_an_empty_prompt_opens_undo_and_escape_closes_it() {
+    let (mut rt, _) = runtime(|_| {});
+    escape_after(&mut rt, 0.0);
+    escape_after(&mut rt, 1.0);
+    assert!(!undo_open(&rt), "two Escapes a second apart are two single ones");
+    assert!(rt.state.composer.edit.focused, "a lone Escape leaves the prompt focused");
+    escape_after(&mut rt, 0.2);
+    assert!(undo_open(&rt), "Esc Esc inside 450 ms opens the Undo panel");
+    escape_after(&mut rt, 1.0);
+    assert!(!undo_open(&rt), "Escape in the prompt closes it");
+    type_text(&mut rt, "draft");
+    escape_after(&mut rt, 1.0);
+    escape_after(&mut rt, 0.1);
+    assert!(!undo_open(&rt), "a typed prompt keeps Escape for itself");
+}
+
+#[test]
+fn quotes_wait_in_the_prompt_as_chips_and_send_where_they_stand() {
+    let (mut rt, recorder) = runtime(|s| s.composer.running = false);
+    let quote = crate::logic::prompts::parts::composer_quote("Is the fallback logged?", Some("Your message")).expect("a passage");
+    rt.update(move |s, tx| s.composer_add_quotes(vec![quote], tx));
+    rt.frame(0.0);
+    let pills: Vec<String> = rt.state.composer.edit.pills().map(|(_, id)| id.to_owned()).collect();
+    assert_eq!(pills, ["quote:[Quote #1]"]);
+    assert!(rt.state.composer.edit.text.starts_with('\u{201C}'), "the chip reads as the passage");
+    type_text(&mut rt, "Yes, at warn");
+    press(&mut rt, Key::Enter);
+    assert_eq!(sent(&recorder).last().map(|(body, _)| body.as_str()), Some("> Is the fallback logged?\n\nYes, at warn"));
+    assert!(rt.state.composer.quotes.is_empty(), "sending clears the draft's quotes");
+}
+
+#[test]
+fn a_deleted_quote_chip_leaves_its_passage_out() {
+    let (mut rt, recorder) = runtime(|s| s.composer.running = false);
+    let quote = crate::logic::prompts::parts::composer_quote("Dropped passage", None).expect("a passage");
+    rt.update(move |s, tx| s.composer_add_quotes(vec![quote], tx));
+    rt.frame(0.0);
+    press(&mut rt, Key::Backspace);
+    press(&mut rt, Key::Backspace);
+    assert_eq!(rt.state.composer.edit.pills().count(), 0);
+    type_text(&mut rt, "Only this");
+    press(&mut rt, Key::Enter);
+    assert_eq!(sent(&recorder).last().map(|(body, _)| body.as_str()), Some("Only this"));
 }

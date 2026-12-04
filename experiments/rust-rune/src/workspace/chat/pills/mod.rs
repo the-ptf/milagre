@@ -18,8 +18,6 @@ use crate::app::State;
 use crate::data::{Checkpoint, Polled, poll_once};
 use crate::icons::{self, IconSize};
 use crate::logic::plan::{current_phase, task_counts};
-use crate::logic::prs::action::{PrActionContext, pr_action, pull_request_action_prompt};
-use crate::logic::prs::blockers::{Blocker, BlockerTone, PullRequestStatus, pull_request_action, update_blocker_dismissals};
 use crate::theme::Look;
 use crate::theme::elevation::BLUR_CHIP;
 use crate::theme::metrics::CONTROL_SM;
@@ -31,8 +29,6 @@ pub use agents::{AgentEntry, AgentKind, agents, agents_label, agents_spoken};
 /// The pill row's height and the space under it (`h-7`, `mb-3`).
 pub const ROW_HEIGHT: f32 = CONTROL_SM;
 pub const ROW_GAP: f32 = 12.0;
-/// `chat-gutter px-3`.
-const ROW_PX: f32 = 12.0;
 
 /// A pill's panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,10 +59,6 @@ pub struct PillsState {
     pub checkpoints: Option<Vec<Checkpoint>>,
     /// Open review threads on the Chat's PRs, once read.
     pub review: Option<u32>,
-    /// The PR actions pressed, as the prompt the composer sends.
-    pub sent: Vec<String>,
-    /// Blockers the agent was asked to fix (`updateBlockerDismissals`): their action stays hidden.
-    pub dismissed: Vec<String>,
     /// Parent tasks folded in the Tasks panel, by id.
     pub folded: std::collections::BTreeSet<String>,
 }
@@ -141,15 +133,6 @@ pub fn toggle_undo(s: &mut State) {
     toggle(Panel::Undo)(s);
 }
 
-fn statuses(s: &State) -> Vec<PullRequestStatus> {
-    s.model.chat.thread.pull_requests.clone()
-}
-
-/// The composer's PR action: the PR and the first blocker the agent isn't already fixing.
-pub fn blocker_action(s: &State) -> Option<(u32, String, Blocker)> {
-    pull_request_action(&statuses(s), &s.chat_column.pills.dismissed).map(|(pr, blocker)| (pr.number.unwrap_or(0), pr.url, blocker))
-}
-
 fn pr_panel_shown(s: &State) -> bool {
     crate::workspace::panel::changes::pr_shown(s)
 }
@@ -164,24 +147,12 @@ fn merge_pill(s: &State) -> Option<u32> {
     (pr.state == crate::logic::prs::blockers::PrState::Open && pr.ready_to_merge && !pr_panel_shown(s)).then(|| pr.number.unwrap_or(0))
 }
 
+/// `pullRequestAction`: the composer's PR pill on the blocker left to act on, else "Merge #N".
 fn pr_action_pill(s: &State, look: Look) -> Option<El> {
-    let busy = s.model.chat.thread.run.is_some();
-    if let Some((number, url, blocker)) = blocker_action(s) {
-        let tone = if blocker.tone() == BlockerTone::Orange { PillTone::Orange } else { PillTone::Red };
-        let parts = Parts { icon: Some(&icons::GIT_PULL_REQUEST), medium: true, ..Parts::default() };
-        let pill = status_pill(look, &format!("pills/pr/{number}"), tone, parts, pr_action(blocker).label);
-        return Some(if busy {
-            pill.opacity(0.4).disabled(true)
-        } else {
-            pill.on_press(move |s: &mut State| {
-                let prompt = pull_request_action_prompt(&PrActionContext { action: blocker, pr: u64::from(number), url: url.clone() });
-                let status = statuses(s).into_iter().find(|pr| pr.url == url);
-                s.chat_column.pills.dismissed = update_blocker_dismissals(&s.chat_column.pills.dismissed, status.as_ref(), Some(blocker));
-                s.chat_column.pills.sent.push(prompt.clone());
-                s.markdown.sent.push(prompt);
-            })
-        });
+    if let Some(pill) = crate::workspace::chat::composer::footer::pr_pill(s, look) {
+        return Some(pill);
     }
+    let busy = s.model.chat.thread.run.is_some();
     let number = merge_pill(s)?;
     let parts = Parts { icon: Some(&icons::GIT_MERGE), medium: true, ..Parts::default() };
     let pill = status_pill(look, "pills/merge", PillTone::Green, parts, &format!("Merge #{number}"));
@@ -263,7 +234,8 @@ fn bottom_pill(look: Look) -> El {
     glass(look, base, PillTone::Ink)
 }
 
-/// The pill row; empty when no pill applies. The PR pills sit at the left, the rest at the right.
+/// The pill row; empty when no pill applies. The PR pills sit at the left, the rest at the right, on the composer
+/// card's edges: `.chat-gutter`'s padding wins over the row's `px-3` and the composer wrap's `p-1.5`.
 pub fn row_view(s: &State, look: Look, column: f32) -> El {
     let left: Vec<El> = [pr_action_pill(s, look), review_pill(s, look)].into_iter().flatten().collect();
     let mut right: Vec<El> = [tasks_pill(s, look), agents_pill(s, look)].into_iter().flatten().collect();
@@ -273,17 +245,7 @@ pub fn row_view(s: &State, look: Look, column: f32) -> El {
     if left.is_empty() && right.is_empty() {
         return el().key("pills").w_full().max_w(column);
     }
-    row()
-        .key("pills")
-        .w_full()
-        .max_w(column)
-        .px(ROW_PX)
-        .gap(8.0)
-        .mb(ROW_GAP)
-        .items_center()
-        .children(left)
-        .child(el().grow(1.0))
-        .children(right)
+    row().key("pills").w_full().max_w(column).gap(8.0).mb(ROW_GAP).items_center().children(left).child(el().grow(1.0)).children(right)
 }
 
 /// The open panel and the stop confirm, over the card.

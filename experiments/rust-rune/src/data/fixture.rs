@@ -920,6 +920,22 @@ impl FixtureSource {
         self.writes.lock().map(|writes| writes.clone()).unwrap_or_default()
     }
 
+    fn act(&self, action: ChatAction) -> DataFuture<ActionReply> {
+        let reply = match &action {
+            ChatAction::StopSubagent { id, session: false, .. } if id.as_ref() == "agent-logs" => {
+                ActionReply { requires_session_stop: true, ..ActionReply::default() }
+            }
+            ChatAction::CreateSubchat { parent, .. } => {
+                ActionReply { chat_key: Some(format!("{parent}-subchat")), ..ActionReply::default() }
+            }
+            _ => ActionReply::default(),
+        };
+        if let Ok(mut sent) = self.actions.lock() {
+            sent.push(action);
+        }
+        ready(Ok(reply))
+    }
+
     fn reachable(&self, computer: &str) -> anyhow::Result<()> {
         if computer == LOCAL || self.data.computers.computers.iter().any(|known| known.id.as_ref() == computer) {
             Ok(())
@@ -1120,27 +1136,17 @@ impl DataSource for FixtureSource {
         ready(Ok(fixture_models()))
     }
 
-    fn host_write(&self, write: HostWrite) -> DataFuture<()> {
-        if let Ok(mut writes) = self.writes.lock() {
-            writes.push(write);
-        }
-        ready(Ok(()))
-    }
-
-    fn act(&self, action: ChatAction) -> DataFuture<ActionReply> {
-        let reply = match &action {
-            ChatAction::StopSubagent { id, session: false, .. } if id.as_ref() == "agent-logs" => {
-                ActionReply { requires_session_stop: true, ..ActionReply::default() }
+    fn write(&self, write: Write) -> DataFuture<ActionReply> {
+        match write {
+            Write::Composer(action) => self.recorder.record(action),
+            Write::Host(write) => {
+                if let Ok(mut writes) = self.writes.lock() {
+                    writes.push(write);
+                }
             }
-            ChatAction::CreateSubchat { parent, .. } => {
-                ActionReply { chat_key: Some(format!("{parent}-subchat")), ..ActionReply::default() }
-            }
-            _ => ActionReply::default(),
-        };
-        if let Ok(mut sent) = self.actions.lock() {
-            sent.push(action);
+            Write::Chat(action) => return self.act(action),
         }
-        ready(Ok(reply))
+        ready(Ok(ActionReply::default()))
     }
 
     fn checkpoints(&self, chat_key: String) -> DataFuture<Vec<Checkpoint>> {
@@ -1157,11 +1163,6 @@ impl DataSource for FixtureSource {
 
     fn review_threads(&self, _scope: ScopeKey, url: Arc<str>) -> DataFuture<u32> {
         ready(Ok(if url.ends_with("/1020") { 3 } else { 0 }))
-    }
-
-    fn write(&self, action: Action) -> DataFuture<()> {
-        self.recorder.record(action);
-        ready(Ok(()))
     }
 }
 

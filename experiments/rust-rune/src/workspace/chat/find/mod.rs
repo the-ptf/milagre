@@ -9,7 +9,7 @@ use rune::{Align, Color, El, Key, KeyEvent, SelectionChange, Side, TextEdit, Tex
 use crate::app::State;
 use crate::icons;
 use crate::logic::keybindings::key_label_for;
-use crate::logic::prompts::parts::{ComposerQuote, QuoteFrom, composer_quote, quote_source};
+use crate::logic::prompts::parts::{QuoteFrom, composer_quote, quote_source};
 use crate::platform::commands::Command;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_raised, with_shadows};
@@ -52,8 +52,8 @@ pub struct FindState {
     pub current: usize,
     /// The transcript's selection, while there is one.
     pub selection: Option<Quote>,
-    /// Quotes made for the composer, oldest first.
-    pub quotes: Vec<ComposerQuote>,
+    /// What had focus when the bar opened, which gets it back when the bar closes (the prompt when nothing had).
+    pub return_to: Option<String>,
 }
 
 fn searchable(item: &TranscriptItem) -> Option<&str> {
@@ -134,6 +134,7 @@ pub fn toggle(s: &mut State, tx: &mut Tx) {
     if !s.chat_column.find.open {
         s.chat_column.find.open = true;
         s.chat_column.find.current = 0;
+        s.chat_column.find.return_to = tx.focused().filter(|key| *key != "find/field").map(str::to_owned);
         while s.model.chat.thread.has_more && s.chat_column.error.is_none() {
             let before = s.model.chat.thread.messages.len();
             crate::workspace::chat::transcript::state::load_earlier(s);
@@ -167,12 +168,14 @@ pub fn step(s: &mut State, by: isize, tx: &mut Tx) {
     reveal(s, found[next].0, tx);
 }
 
-/// Closes the bar; it opens empty next time.
-pub fn close(s: &mut State) {
+/// Closes the bar, which opens empty next time, and hands focus back to what had it before, else to the prompt.
+pub fn close(s: &mut State, tx: &mut Tx) {
     let find = &mut s.chat_column.find;
     find.open = false;
     find.current = 0;
     find.query = TextEdit::default();
+    let back = find.return_to.take().unwrap_or_else(|| crate::workspace::chat::composer::INPUT.to_owned());
+    tx.focus(back, false);
 }
 
 fn field_keys(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
@@ -182,7 +185,7 @@ fn field_keys(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
             true
         }
         Key::Escape => {
-            close(s);
+            close(s, tx);
             true
         }
         _ => false,
@@ -198,7 +201,7 @@ pub fn window_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     }
     if key.key == Key::Escape {
         if find.open {
-            close(s);
+            close(s, tx);
             return true;
         }
         if find.selection.is_some() {
@@ -270,7 +273,7 @@ pub fn bar(s: &State, look: Look) -> Option<El> {
                 .build(look)
                 .help("Next match ⌘G"),
         )
-        .child(button("find/close", &icons::CANCEL_01, "Close find").on_press(|s: &mut State, _| close(s)).build(look).help("Close"));
+        .child(button("find/close", &icons::CANCEL_01, "Close find").on_press(close).build(look).help("Close"));
     Some(el().key("find/anchor").absolute(0.0, BAR_TOP).w_full().justify_end().pr(BAR_RIGHT).child(with_shadows(bar, shadow_raised(t))))
 }
 
@@ -297,14 +300,13 @@ fn source(s: &State, from: Option<&str>) -> Option<String> {
     }
 }
 
-/// `chat.quote` or the Quote button: the selection becomes a composer quote and the selection clears.
+/// `chat.quote` or the Quote button: the selection becomes a quote in the composer's draft and the selection clears.
 pub fn quote(s: &mut State, tx: &mut Tx) {
     let Some(selection) = s.chat_column.find.selection.take() else { return };
     let from = source(s, selection.from.as_deref());
-    if let Some(quote) = composer_quote(&selection.text, from.as_deref()) {
-        s.chat_column.find.quotes.push(quote);
-    }
     tx.clear_text_selection();
+    let added: Vec<_> = composer_quote(&selection.text, from.as_deref()).into_iter().collect();
+    s.composer_add_quotes(added, tx);
 }
 
 fn shortcut(s: &State) -> Option<String> {
