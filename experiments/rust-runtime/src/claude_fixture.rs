@@ -1592,6 +1592,7 @@ mod configured_tests {
         provider.start_turn(TurnId(1), &request).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         let mut completed = false;
+        let mut prompt_id = None;
         while !completed && std::time::Instant::now() < deadline {
             for event in provider.take_events() {
                 match event {
@@ -1599,6 +1600,10 @@ mod configured_tests {
                         event: RawJson(value),
                         ..
                     } if value["type"] == "turn-completed" => completed = true,
+                    ProviderEvent::Started {
+                        result: RawJson(value),
+                        ..
+                    } => prompt_id = value["promptId"].as_str().map(str::to_owned),
                     ProviderEvent::StartFailed { error, .. } => {
                         panic!("configured start failed: {error:?}")
                     }
@@ -1616,6 +1621,10 @@ mod configured_tests {
         assert!(
             completed,
             "fixed child must accept the configured native launch and payload"
+        );
+        assert!(
+            prompt_id.is_some_and(|id| !id.is_empty()),
+            "a started turn names its user message's uuid as Node's promptId"
         );
         let captured_runtime = provider.slots["configured"]
             .session
@@ -1893,7 +1902,9 @@ impl Worker {
                             ProviderEvent::Started {
                                 chat: self.chat.clone(),
                                 turn: latest,
-                                result: RawJson(json!({"turnId":start.turn_id})),
+                                result: RawJson(
+                                    json!({"turnId":start.turn_id,"promptId":start.prompt_id}),
+                                ),
                             },
                             false,
                         );

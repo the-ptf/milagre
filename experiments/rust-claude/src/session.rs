@@ -203,6 +203,8 @@ pub struct TurnStart {
     pub turn_id: Option<String>,
     pub steered: bool,
     pub cancelled: bool,
+    /// The uuid of the user message sent for this request (claude-provider.cjs `promptId`).
+    pub prompt_id: Option<String>,
 }
 
 #[derive(Debug, Clone, thiserror::Error)]
@@ -853,7 +855,7 @@ impl Inner {
                 Begin(Gate),
             }
             if request.can_start.as_ref().is_some_and(|check| !check()) {
-                return Ok(TurnStart { turn_id: None, steered: false, cancelled: true });
+                return Ok(TurnStart { turn_id: None, steered: false, cancelled: true, prompt_id: None });
             }
             let next = {
                 let mut state = self.state.lock().unwrap();
@@ -927,7 +929,7 @@ impl Inner {
                     self.stop();
                 }
             }
-            return TurnStart { turn_id: None, steered: false, cancelled: false };
+            return TurnStart { turn_id: None, steered: false, cancelled: false, prompt_id: None };
         }
         // close() or interrupt() may have landed while the CLI was starting.
         let closed = self.state.lock().unwrap().closed;
@@ -935,7 +937,7 @@ impl Inner {
             self.close().await;
             let mut state = self.state.lock().unwrap();
             self.finish_turn(&mut state, Some(json!({ "type": "turn-cancelled" })));
-            return TurnStart { turn_id: None, steered: false, cancelled: false };
+            return TurnStart { turn_id: None, steered: false, cancelled: false, prompt_id: None };
         }
         let eligible = request.can_start.as_ref().is_none_or(|check| check());
         if eligible {
@@ -943,7 +945,7 @@ impl Inner {
             if let Some(client) = client {
                 if let Err(error) = client.validate_user_message(&request.content) {
                     self.finish_turn(&mut self.state.lock().unwrap(), Some(json!({"type":"turn-failed","message":error.to_string()})));
-                    return TurnStart { turn_id: None, steered: false, cancelled: false };
+                    return TurnStart { turn_id: None, steered: false, cancelled: false, prompt_id: None };
                 }
             }
             self.set_permission_mode(&mode).await;
@@ -951,33 +953,37 @@ impl Inner {
         let client = {
             let mut state = self.state.lock().unwrap();
             if !state.turn_active || state.mapper.turn_id.as_deref() != Some(&turn_id) {
-                return TurnStart { turn_id: None, steered: false, cancelled: true };
+                return TurnStart { turn_id: None, steered: false, cancelled: true, prompt_id: None };
             }
             if !eligible {
                 self.finish_turn(&mut state, None);
-                return TurnStart { turn_id: None, steered: false, cancelled: true };
+                return TurnStart { turn_id: None, steered: false, cancelled: true, prompt_id: None };
             }
             if state.cancel_requested {
                 self.finish_turn(&mut state, Some(json!({ "type": "turn-cancelled" })));
-                return TurnStart { turn_id: None, steered: false, cancelled: true };
+                return TurnStart { turn_id: None, steered: false, cancelled: true, prompt_id: None };
             }
             // Before the message goes out, so nothing the CLI answers can come first.
             self.emit(json!({ "type": "turn-started", "turnId": turn_id }));
             if self.queue.closed() {
-                return TurnStart { turn_id: None, steered: false, cancelled: true };
+                return TurnStart { turn_id: None, steered: false, cancelled: true, prompt_id: None };
             }
             state.client.clone()
         };
+        let mut prompt_id = None;
         if let Some(client) = client {
-            if let Err(error) = client.send_user_message(request.content).await {
-                if !matches!(error, ClientError::Exited(_)) {
-                    let mut state = self.state.lock().unwrap();
-                    self.finish_turn(&mut state, Some(json!({ "type": "turn-failed", "message": error.to_string() })));
+            match client.send_user_message(request.content).await {
+                Ok(uuid) => prompt_id = Some(uuid),
+                Err(error) => {
+                    if !matches!(error, ClientError::Exited(_)) {
+                        let mut state = self.state.lock().unwrap();
+                        self.finish_turn(&mut state, Some(json!({ "type": "turn-failed", "message": error.to_string() })));
+                    }
+                    return TurnStart { turn_id: None, steered: false, cancelled: false, prompt_id: None };
                 }
-                return TurnStart { turn_id: None, steered: false, cancelled: false };
             }
         }
-        TurnStart { turn_id: Some(turn_id), steered: false, cancelled: false }
+        TurnStart { turn_id: Some(turn_id), steered: false, cancelled: false, prompt_id }
     }
 
     /// Start the CLI if needed, then bring model, mode, effort, fast mode and reply style up to date.
@@ -1178,7 +1184,7 @@ impl Inner {
             Next::Steer(client, turn_id) => (client, turn_id),
         };
         if request.can_start.as_ref().is_some_and(|check| !check()) {
-            return Ok(TurnStart { turn_id: None, steered: false, cancelled: true });
+            return Ok(TurnStart { turn_id: None, steered: false, cancelled: true, prompt_id: None });
         }
         // Admission is side-effect free until this point, including oversized messages.
         client.validate_user_message(&request.content).map_err(SessionError::Send)?;
@@ -1234,7 +1240,7 @@ impl Inner {
         if retry {
             return self.clone().start_turn(request).await;
         }
-        client.send_user_message(request.content).await.map_err(SessionError::Send)?;
+        let prompt_id = client.send_user_message(request.content).await.map_err(SessionError::Send)?;
         let mut state = self.state.lock().unwrap();
         if state.turn_active && state.mapper.turn_id == turn_id {
             let ids: Vec<String> = state.questions.iter().map(|q| q.id.clone()).collect();
@@ -1243,7 +1249,7 @@ impl Inner {
             }
             state.steered_turn = true;
         }
-        Ok(TurnStart { turn_id, steered: true, cancelled: false })
+        Ok(TurnStart { turn_id, steered: true, cancelled: false, prompt_id: Some(prompt_id) })
     }
 
     async fn interrupt(self: &Arc<Self>) {
