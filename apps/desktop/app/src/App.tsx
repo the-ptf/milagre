@@ -2156,9 +2156,9 @@ function App() {
     return true;
   }
   async function openOrchestratorFromLink() {
-    const loaded = projectRef.current?.path;
+    const [loaded, link, navigation] = [projectRef.current?.path, selectedLinkRef.current?.link.id, projectNavigation.current];
     const path = loaded ?? (await nextRecentProject());
-    if (!path || !selectedLinkRef.current) return;
+    if (!path || !link || selectedLinkRef.current?.link.id !== link || navigation !== projectNavigation.current) return;
     showView("orchestrator");
     if (path !== loaded) return void switchProject(path, { keepView: true });
     selectedLinkRef.current = null;
