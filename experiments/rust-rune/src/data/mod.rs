@@ -36,6 +36,7 @@ mod pr;
 mod project;
 mod provider;
 mod runs;
+pub mod settings;
 mod source;
 mod usage;
 
@@ -51,5 +52,6 @@ pub use pr::*;
 pub use project::*;
 pub use provider::Provider;
 pub use runs::*;
+pub use settings::{MemorySettings, SettingsMap};
 pub use source::{DataFuture, DataSource, Polled, now, poll_once, ready};
 pub use usage::*;

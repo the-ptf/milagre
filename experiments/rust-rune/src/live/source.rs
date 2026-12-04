@@ -8,11 +8,15 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 
+use serde_json::{Value, json};
+
 use super::driver::Live;
 use crate::data::{
-    ChatId, ChatRuns, ComputerId, ComputersSnapshot, DataFuture, DataSource, LOCAL, MessagePage, OpenProject, PageRequest, Project,
-    PullRequestSnapshot, ScopeKey, StateRead, StateStamp, UsageSnapshot, ready,
+    ChatId, ChatRuns, ComputerId, ComputersSnapshot, DataFuture, DataSource, LOCAL, MemorySettings, MessagePage, OpenProject, PageRequest,
+    Project, PullRequestSnapshot, ScopeKey, SettingsMap, StateRead, StateStamp, UsageSnapshot, ready,
 };
+use crate::logic::keybindings::rules::RuleDraft;
+use crate::logic::keybindings::{KeybindingRule, KeybindingsState};
 
 /// What the sidebar calls this computer while `computers:list` has not answered (the vault is locked).
 pub const THIS_COMPUTER: &str = "This computer";
@@ -21,11 +25,12 @@ pub const THIS_COMPUTER: &str = "This computer";
 #[derive(Clone)]
 pub struct LiveSource {
     live: Arc<Live>,
+    settings: Arc<MemorySettings>,
 }
 
 impl LiveSource {
     pub fn new(live: Arc<Live>) -> LiveSource {
-        LiveSource { live }
+        LiveSource { live, settings: Arc::default() }
     }
 
     pub fn live(&self) -> &Arc<Live> {
@@ -108,5 +113,100 @@ impl DataSource for LiveSource {
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
         let usage = if &*computer == LOCAL { self.live.store.read(|reducer| reducer.usage.clone()) } else { UsageSnapshot::default() };
         ready(Ok(usage))
+    }
+
+    fn read_settings(&self) -> DataFuture<SettingsMap> {
+        let mut settings = self.settings.read();
+        for (method, read) in HOST_SETTINGS {
+            if let Ok(answer) = self.live.command(LOCAL, method, json!([])) {
+                read(&answer, &mut settings);
+            }
+        }
+        ready(Ok(settings))
+    }
+
+    fn save_settings(&self, patch: SettingsMap) -> DataFuture<SettingsMap> {
+        let writes: Vec<(&str, Value)> = patch.iter().filter_map(|(key, value)| host_write(key, value)).collect();
+        for (method, args) in writes {
+            if let Err(error) = self.live.command(LOCAL, method, args) {
+                return ready(Err(error));
+            }
+        }
+        ready(Ok(self.settings.save(patch)))
+    }
+
+    fn read_keybindings(&self, computer: ComputerId) -> DataFuture<KeybindingsState> {
+        ready(self.live.command(&computer, "keybindings:read", json!([])).map(|answer| keybindings(&answer)))
+    }
+
+    fn set_keybinding_command(&self, computer: ComputerId, command: String, rules: Vec<RuleDraft>) -> DataFuture<KeybindingsState> {
+        let rules: Vec<Value> = rules
+            .iter()
+            .map(|rule| match &rule.when {
+                Some(when) => json!({ "key": rule.key, "when": when }),
+                None => json!({ "key": rule.key }),
+            })
+            .collect();
+        ready(self.live.command(&computer, "keybindings:set-command", json!([command, rules])).map(|answer| keybindings(&answer)))
+    }
+
+    fn reset_keybindings(&self, computer: ComputerId) -> DataFuture<KeybindingsState> {
+        ready(self.live.command(&computer, "keybindings:reset", json!([])).map(|answer| keybindings(&answer)))
+    }
+}
+
+type HostRead = fn(&Value, &mut SettingsMap);
+
+/// The settings the daemon keeps rather than the renderer, and how each answer folds into the settings object.
+const HOST_SETTINGS: [(&str, HostRead); 3] = [
+    ("context:settings:read", |answer, settings| {
+        if let Some(follow_ups) = answer.get("followUps") {
+            settings.insert("followUps".into(), follow_ups.clone());
+        }
+    }),
+    ("done:settings:read", |answer, settings| {
+        if let Some(hours) = answer.get("retentionHours") {
+            settings.insert("doneRetentionHours".into(), hours.clone());
+        }
+    }),
+    ("app-update:auto:read", |answer, settings| {
+        let on = answer.as_bool().or_else(|| answer.get("enabled").and_then(Value::as_bool));
+        if let Some(on) = on {
+            settings.insert("autoUpdate".into(), Value::Bool(on));
+        }
+    }),
+];
+
+/// The daemon write a saved setting needs, if the daemon keeps it.
+fn host_write(key: &str, value: &Value) -> Option<(&'static str, Value)> {
+    match key {
+        "followUps" => Some(("context:settings:save", json!([{ "followUps": value }]))),
+        "doneRetentionHours" => Some(("done:settings:save", json!([{ "retentionHours": value }]))),
+        "autoUpdate" => Some(("app-update:auto:save", json!([value.as_bool() == Some(true)]))),
+        _ => None,
+    }
+}
+
+/// `KeybindingsState` from the host's answer: `{ path, rules: [{ key, command, when? }], issues }`.
+fn keybindings(answer: &Value) -> KeybindingsState {
+    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).map(str::to_owned);
+    let rules = answer.get("rules").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    KeybindingsState {
+        path: text(answer, "path").unwrap_or_default(),
+        rules: rules
+            .iter()
+            .filter_map(|rule| {
+                Some(KeybindingRule {
+                    key: text(rule, "key")?,
+                    command: text(rule, "command")?,
+                    when: text(rule, "when").filter(|w| !w.is_empty()),
+                })
+            })
+            .collect(),
+        issues: answer
+            .get("issues")
+            .and_then(Value::as_array)
+            .map(|issues| issues.iter().filter_map(|issue| issue.as_str().map(str::to_owned)).collect())
+            .unwrap_or_default(),
     }
 }

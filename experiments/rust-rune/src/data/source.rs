@@ -68,6 +68,28 @@ pub trait DataSource: Send + Sync + 'static {
 
     /// `usage:cached` on `computer` → `UsageSnapshot`: the last plan usage read, without reading again.
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot>;
+
+    /// The desktop's settings object (`AppSettings`, which Electron's renderer keeps in localStorage, with the
+    /// daemon-owned parts `context:settings`, `done:settings` and `app-update:auto` folded in): only the keys that
+    /// were saved; Settings fills in its defaults.
+    fn read_settings(&self) -> DataFuture<super::SettingsMap>;
+
+    /// Merges `patch` (whole top-level keys) into the settings and answers them all.
+    fn save_settings(&self, patch: super::SettingsMap) -> DataFuture<super::SettingsMap>;
+
+    /// `keybindings:read` on `computer` → `KeybindingsState`.
+    fn read_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState>;
+
+    /// `keybindings:set-command [command, rules]` on `computer` → the file after the write.
+    fn set_keybinding_command(
+        &self,
+        computer: ComputerId,
+        command: String,
+        rules: Vec<crate::logic::keybindings::rules::RuleDraft>,
+    ) -> DataFuture<crate::logic::keybindings::KeybindingsState>;
+
+    /// `keybindings:reset` on `computer` → the defaults.
+    fn reset_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState>;
 }
 
 /// A future that is already done, for sources that answer synchronously (the fixture, tests).
