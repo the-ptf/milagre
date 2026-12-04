@@ -836,16 +836,30 @@ pub struct FixtureSource {
     /// Settings and keybindings saved while the window runs.
     settings: Arc<MemorySettings>,
     recorder: Recorder,
+    /// Every [`HostWrite`] sent, in order.
+    writes: Arc<std::sync::Mutex<Vec<HostWrite>>>,
 }
 
 impl FixtureSource {
     pub fn new() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: false, settings: Arc::default(), recorder: Recorder::default() }
+        Self {
+            data: Arc::new(FixtureData::new()),
+            no_project: false,
+            settings: Arc::default(),
+            recorder: Recorder::default(),
+            writes: Arc::default(),
+        }
     }
 
     /// The fixture of a first launch: the same data, but no current Project, so the window opens on onboarding.
     pub fn without_project() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: true, settings: Arc::default(), recorder: Recorder::default() }
+        Self {
+            data: Arc::new(FixtureData::new()),
+            no_project: true,
+            settings: Arc::default(),
+            recorder: Recorder::default(),
+            writes: Arc::default(),
+        }
     }
 
     pub fn data(&self) -> &FixtureData {
@@ -855,6 +869,11 @@ impl FixtureSource {
     /// The composer's writes and drafts so far; clones of this source share them.
     pub fn recorder(&self) -> &Recorder {
         &self.recorder
+    }
+
+    /// The writes sent so far, in order.
+    pub fn writes(&self) -> Vec<HostWrite> {
+        self.writes.lock().map(|writes| writes.clone()).unwrap_or_default()
     }
 
     fn reachable(&self, computer: &str) -> anyhow::Result<()> {
@@ -1003,6 +1022,13 @@ impl DataSource for FixtureSource {
 
     fn models(&self, _scope: ScopeKey) -> DataFuture<AgentModels> {
         ready(Ok(fixture_models()))
+    }
+
+    fn host_write(&self, write: HostWrite) -> DataFuture<()> {
+        if let Ok(mut writes) = self.writes.lock() {
+            writes.push(write);
+        }
+        ready(Ok(()))
     }
 
     fn write(&self, action: Action) -> DataFuture<()> {

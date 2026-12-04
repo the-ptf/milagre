@@ -85,6 +85,7 @@ impl State {
     pub fn live(profile: Option<std::path::PathBuf>) -> State {
         let (shell, model) = LiveShell::connect(profile);
         let source: Arc<dyn DataSource> = Arc::new(shell.source.clone());
+        let sidebar = crate::workspace::sidebar::SidebarState::load(Arc::clone(&source), &[]);
         State {
             ap: Appearance::default(),
             sidebar_open: true,
@@ -101,6 +102,7 @@ impl State {
             settings: crate::settings::Settings::default(),
             composer: Default::default(),
             surfaces: Default::default(),
+            sidebar,
         }
         .with_composer()
     }

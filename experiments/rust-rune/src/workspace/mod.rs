@@ -57,6 +57,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(chat::card(s, look, &mut layer).mr(if s.panel_open { CARD_GAP / 2.0 } else { CARD_GAP }))
         .children(s.panel_open.then(|| panel::view(s, look)));
     let base = col().key("window").w_full().h_full().fill(t.canvas).child(top_bar::view(s, look)).child(body);
+    layer.extend(sidebar::overlays(s, look));
     let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
     crate::settings::mount(s, look, window, cx)
 }
