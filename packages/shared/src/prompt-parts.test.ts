@@ -11,6 +11,7 @@ import {
   projectMentionTokens,
   formatChatMention,
   promptParts,
+  sentPromptParts,
   promptImageBlocks,
   formatFileMention,
   formatImageMention,
@@ -215,6 +216,19 @@ test("computer mentions: plain and quoted names, trailing punctuation, never cod
   assert.equal(formatComputerMention('Victor "Big" MacBook'), '@computer:"Victor Big MacBook"');
   // A file whose name starts with computer: is quoted, so it never reads as a computer.
   assert.equal(formatFileMention("computer:notes"), '@"computer:notes"');
+});
+
+test("a sent prompt or typed answer shows every computer and Project mention as a chip, even one not paired here", () => {
+  const answer = 'Send to my @computer:Arketa computer, in @project:"Lanuq App"';
+  const parts = sentPromptParts(answer, { skills: [], files: () => false });
+  assert.deepEqual(
+    parts.filter((part) => part.kind !== "text").map((part) => [part.kind, part.text]),
+    [
+      ["computer", "@computer:Arketa"],
+      ["project", '@project:"Lanuq App"'],
+    ],
+  );
+  assert.equal(parts.map((part) => part.text).join(""), answer);
 });
 
 test("Project mentions read like computer mentions and stay apart from them and from files", () => {

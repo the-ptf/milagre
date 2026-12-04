@@ -351,6 +351,11 @@ function quoteTokens(prompt, quotes) {
   return numberedTokens(prompt, QUOTE_TOKEN, quotes);
 }
 
+/** Render saved computer and Project mentions even when the viewer cannot resolve their names. */
+export function sentPromptParts(prompt, opts) {
+  return promptParts(prompt, { ...opts, computers: () => true, projects: () => true });
+}
+
 /** Split a prompt into text, skill, chat, computer, Project, file, image and quote parts. The parts' text joins back into the prompt. */
 export function promptParts(prompt, { skills, files, images = 0, quotes = 0, chats = () => false, computers = () => false, projects = () => false }) {
   const marks = [];

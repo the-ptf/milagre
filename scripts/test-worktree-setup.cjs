@@ -5,6 +5,7 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { evaluateWithSource, fixtureCheck, runCheck, tempProfile } = require("./electron-check.cjs");
 const { openRenderer } = require("./renderer-ready.cjs");
+const { NEW_CHAT } = require("./sidebar-new-menu.cjs");
 
 const fixture = `
 import React from "react";
@@ -129,7 +130,7 @@ async function browserChecks() {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   })()`);
   async function sendInNewWorktree(prompt) {
-    await evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await waitFor(`!!document.querySelector('[data-new-chat-pickers]')`);
     if (!(await evaluate(`document.querySelector('[data-new-chat-pickers]').textContent.includes('New Worktree')`))) {
       await click("This checkout", { exact: false });
@@ -144,7 +145,7 @@ async function browserChecks() {
   const emit = (chatId, event) => evaluate(`window.emitAgent({ chatId: ${JSON.stringify(chatId)}, event: ${JSON.stringify(event)} })`);
 
   try {
-    await openRenderer(window, process.argv[2], `!!document.querySelector('[aria-label="New chat"]')`);
+    await openRenderer(window, process.argv[2], `!!document.querySelector('[data-sidebar-new]')`);
 
     await evaluate(`document.querySelector('[aria-label="Settings"]').click()`);
     const settingsProject = (name) =>
