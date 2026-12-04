@@ -529,8 +529,8 @@ fn generated(look: Look, dialog: &CommitDialog, spec: Generated, edit: fn(&mut S
 
 fn status_letter(status: GitFileStatus) -> (&'static str, fn(&crate::theme::Theme) -> rune::Color) {
     match status {
-        GitFileStatus::Added => ("A", |t| t.diff_add),
-        GitFileStatus::Deleted => ("D", |t| t.diff_remove),
+        GitFileStatus::Added => ("A", |t| t.green_ink),
+        GitFileStatus::Deleted => ("D", |t| t.red_ink),
         GitFileStatus::Modified => ("M", |t| t.orange_ink),
     }
 }
@@ -541,9 +541,9 @@ fn file_counts(look: Look, added: u32, removed: u32, color: rune::Color) -> El {
     row()
         .gap(4.0)
         .center_y()
-        .children((added > 0).then(|| text(format!("+{}", format_line_count(added.into()))).font(font).color(t.diff_add).nowrap()))
+        .children((added > 0).then(|| text(format!("+{}", format_line_count(added.into()))).font(font).color(t.green_ink).nowrap()))
         .children(
-            (removed > 0).then(|| text(format!("\u{2212}{}", format_line_count(removed.into()))).font(font).color(t.diff_remove).nowrap()),
+            (removed > 0).then(|| text(format!("\u{2212}{}", format_line_count(removed.into()))).font(font).color(t.red_ink).nowrap()),
         )
         .children((added == 0 && removed == 0).then(|| text("").font(font).color(color)))
 }
