@@ -302,14 +302,14 @@ last and Chromium ignores the prefixed one.
 
 <!-- specimen: motion -->
 
-| Token   | Value                            | Desktop               | Phone           | Use                                         |
-| ------- | -------------------------------- | --------------------- | --------------- | ------------------------------------------- |
-| `fast`  | 120                              | `duration-fast`       | `duration.fast` | Hover, press, colour changes                |
-| `base`  | 180                              | `duration-base`       | `duration.base` | Things appearing                            |
-| `slow`  | 280                              | `duration-slow`       | `duration.slow` | Panels and sheets                           |
-| `enter` | `cubic-bezier(0.23, 1, 0.32, 1)` | `ease-enter`          | `easing.enter`  | Everything that appears or settles          |
-| `slide` | `cubic-bezier(0.32, 0.72, 0, 1)` | `SLIDE` in SendFlight | `easing.slide`  | Panels and sheets travelling a long way     |
-| `press` | 0.97                             | `active:scale-press`  | `pressStyle`    | Filled buttons, pills and icon buttons only |
+| Token   | Value                            | Desktop              | Phone           | Use                                         |
+| ------- | -------------------------------- | -------------------- | --------------- | ------------------------------------------- |
+| `fast`  | 120                              | `duration-fast`      | `duration.fast` | Hover, press, colour changes                |
+| `base`  | 180                              | `duration-base`      | `duration.base` | Things appearing                            |
+| `slow`  | 280                              | `duration-slow`      | `duration.slow` | Panels and sheets                           |
+| `enter` | `cubic-bezier(0.23, 1, 0.32, 1)` | `ease-enter`         | `easing.enter`  | Everything that appears or settles          |
+| `slide` | `cubic-bezier(0.32, 0.72, 0, 1)` | `ease-slide`         | `easing.slide`  | Panels and sheets travelling a long way     |
+| `press` | 0.97                             | `active:scale-press` | `pressStyle`    | Filled buttons, pills and icon buttons only |
 
 - A bare `transition` runs at `duration-fast` on `ease-enter`. Every hover has `transition-colors`.
 - JS motion uses `EASE_OUT` and `DURATION` (`lib/ease.ts`) on desktop and `scaledTiming` / `springTo` (`motion.ts`) on

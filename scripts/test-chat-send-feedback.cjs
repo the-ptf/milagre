@@ -6,7 +6,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
 
 const fixture = require("./fixtures/chat-send-feedback.cjs");
-const { evaluateIn, runCheck, tempProfile } = require("./electron-check.cjs");
+const { runCheck, tempProfile } = require("./electron-check.cjs");
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
@@ -36,7 +36,7 @@ async function browserChecks() {
     previous?.destroy();
     await window.loadURL(url);
   }
-  const evaluate = evaluateIn(window);
+  const evaluate = (source) => window.webContents.executeJavaScript(source);
   async function waitFor(source, tries = 200) {
     for (let i = 0; i < tries; i++) {
       if (await evaluate(source)) return;
