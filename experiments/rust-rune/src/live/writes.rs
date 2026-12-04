@@ -152,6 +152,15 @@ fn chat_send(
     message: &OutgoingMessage,
     extra: Value,
 ) -> DataFuture<Value> {
+    if let Some(link) = crate::logic::identity::scopes::link_id_of(scope.as_str()) {
+        let mut request = merged(send_request(scope.as_str(), Some(chat), 0, message, at.style()), extra);
+        if let Some(fields) = request.as_object_mut() {
+            fields.remove("projectPath");
+            fields.remove("worktreeId");
+            fields.insert("linkId".into(), json!(link));
+        }
+        return send(commands, scope.as_str(), "link:send", json!([request]));
+    }
     let Some(worktree) = at.worktree(scope.as_str(), chat) else {
         return ready(Err(anyhow::anyhow!("{} isn't loaded yet.", scope.chat_key(chat))));
     };

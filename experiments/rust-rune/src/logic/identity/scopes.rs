@@ -88,6 +88,12 @@ pub fn computer_of_key(key: &str) -> &str {
 }
 
 /// The key as its own computer knows it.
+/// The Link id of a Link's scope key, without its computer.
+pub fn link_id_of(key: &str) -> Option<&str> {
+    let Parts { link, bare, .. } = parts(key);
+    (link && valid_link_id(bare)).then_some(bare)
+}
+
 pub fn unqualify_key(key: &str) -> String {
     let Parts { link, bare, .. } = parts(key);
     if link { format!("{PREFIX}{bare}") } else { bare.to_owned() }

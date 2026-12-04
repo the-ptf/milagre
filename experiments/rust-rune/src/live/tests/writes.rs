@@ -94,6 +94,20 @@ fn a_message_goes_out_as_mains_chat_send_request() {
 }
 
 #[test]
+fn a_link_chat_goes_out_as_mains_link_send_request() {
+    let fake = Fake::new();
+    let link = "0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b";
+    let scope = ScopeKey(format!("milagre-link:{link}").into());
+    now(writes::composer(&calls(&fake), &AT, Action::Send { scope, chat: 4, message: message("Ask the API side") })).unwrap();
+    let (_, computer, method, args) = fake.sent().remove(0);
+    assert_eq!((computer.as_str(), method.as_str()), ("local", "link:send"));
+    let body = request(&args);
+    assert_eq!((body["linkId"].as_str(), body["sessionId"].as_u64()), (Some(link), Some(4)));
+    assert!(body.get("projectPath").is_none() && body.get("worktreeId").is_none());
+    assert_eq!(body["body"], "Ask the API side");
+}
+
+#[test]
 fn a_paired_computers_chat_is_sent_through_it_with_compact_and_pr_actions_on_top() {
     let fake = Fake::new();
     let scope = ScopeKey::project("box", "/srv/api");
