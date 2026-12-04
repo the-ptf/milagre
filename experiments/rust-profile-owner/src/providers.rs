@@ -2,7 +2,8 @@
 //! folder (Codex also one model and TLDR choice), while the profile owner's `ChatHost` routes every Project's turns to
 //! a single provider per name. A new adapter is made on a thread of its own, since making one reads its folder and
 //! bundled files, and the turns waiting for it start once it is made. An adapter that failed for good is dropped, its
-//! last events kept, and made again on its folder's next turn.
+//! last events kept, and made again on its folder's next turn. One still being made when the owner stops is shut down
+//! as soon as it is made, and the owner's drain waits for its processes.
 use crate::handler::{Drains, Stopped};
 use milagre_owner_store::{
     chat_host::{
@@ -13,7 +14,8 @@ use milagre_owner_store::{
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashMap},
-    sync::{mpsc, Arc},
+    sync::{Arc, Condvar, Mutex, MutexGuard},
+    time::{Duration, Instant},
 };
 
 /// The most adapters one provider keeps, counting those being made; an adapter no Chat uses makes room for a new one.
@@ -62,9 +64,97 @@ struct Waiting {
     interrupted: bool,
 }
 
+/// Where a making thread leaves its adapter, or, once the Router has shut down, shuts it down itself.
+#[derive(Default)]
+enum Slot {
+    #[default]
+    Making,
+    Made(Made),
+    Taken,
+    Abandoned,
+    Stopped(Stopped),
+}
+
+#[derive(Default)]
+struct Hand {
+    slot: Mutex<Slot>,
+    changed: Condvar,
+}
+
+impl Hand {
+    fn slot(&self) -> MutexGuard<'_, Slot> {
+        self.slot
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// The making thread's end: hand the adapter over, or shut it down when no Router will take it.
+    fn put(&self, made: Made) {
+        let mut slot = self.slot();
+        *slot = match (&*slot, made) {
+            (Slot::Abandoned, Ok((mut adapter, stopped))) => {
+                adapter.shutdown();
+                Slot::Stopped(stopped)
+            }
+            (Slot::Abandoned, Err(_)) => Slot::Taken,
+            (_, made) => Slot::Made(made),
+        };
+        self.changed.notify_all();
+    }
+
+    fn take(&self) -> Option<Made> {
+        let mut slot = self.slot();
+        match std::mem::take(&mut *slot) {
+            Slot::Made(made) => {
+                *slot = Slot::Taken;
+                Some(made)
+            }
+            other => {
+                *slot = other;
+                None
+            }
+        }
+    }
+
+    /// The Router shut down while this adapter was being made: the wait for its processes, whenever it is made.
+    fn abandon(self: Arc<Self>) -> Stopped {
+        let mut slot = self.slot();
+        match std::mem::replace(&mut *slot, Slot::Taken) {
+            Slot::Made(Ok((mut adapter, stopped))) => {
+                adapter.shutdown();
+                return stopped;
+            }
+            Slot::Making => *slot = Slot::Abandoned,
+            _ => return Box::new(|_| true),
+        }
+        drop(slot);
+        Box::new(move |timeout: Duration| {
+            let deadline = Instant::now() + timeout;
+            let mut slot = self.slot();
+            while matches!(*slot, Slot::Abandoned) {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    return false;
+                }
+                slot = self
+                    .changed
+                    .wait_timeout(slot, left)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .0;
+            }
+            match &*slot {
+                Slot::Stopped(stopped) => {
+                    stopped(deadline.saturating_duration_since(Instant::now()))
+                }
+                _ => true,
+            }
+        })
+    }
+}
+
 /// An adapter being made, and the turns waiting for it.
 struct Making {
-    made: mpsc::Receiver<Made>,
+    hand: Arc<Hand>,
     waiting: Vec<Waiting>,
 }
 
@@ -184,12 +274,8 @@ impl Router {
     fn settle_made(&mut self) {
         let keys: Vec<String> = self.making.keys().cloned().collect();
         for key in keys {
-            let made = match self.making[&key].made.try_recv() {
-                Ok(made) => made,
-                Err(mpsc::TryRecvError::Empty) => continue,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    Err("The agent's adapter couldn't be made.".to_owned())
-                }
+            let Some(made) = self.making[&key].hand.take() else {
+                continue;
             };
             let Some(Making { waiting, .. }) = self.making.remove(&key) else {
                 continue;
@@ -267,18 +353,23 @@ impl Provider for Router {
             return Ok(());
         }
         self.make_room()?;
-        let (send, made) = mpsc::channel();
-        let (make, fields) = (self.make.clone(), fields.clone());
+        let hand = Arc::new(Hand::default());
+        let (make, fields, made) = (self.make.clone(), fields.clone(), hand.clone());
         std::thread::Builder::new()
             .name(format!("{}-adapter", self.name))
             .spawn(move || {
-                let _ = send.send(make(&fields));
+                let result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| make(&fields)))
+                        .unwrap_or_else(
+                            |_| Err("The agent's adapter couldn't be made.".to_owned()),
+                        );
+                made.put(result);
             })
             .map_err(|error| refused(format!("The agent's adapter couldn't be made: {error}")))?;
         self.making.insert(
             key,
             Making {
-                made,
+                hand,
                 waiting: vec![waiting],
             },
         );
@@ -342,7 +433,14 @@ impl Provider for Router {
     fn shutdown(&mut self) {
         self.closed = true;
         self.chats.clear();
-        self.making.clear();
+        let abandoned: Vec<Stopped> = std::mem::take(&mut self.making)
+            .into_values()
+            .map(|making| making.hand.abandon())
+            .collect();
+        self.drains
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .extend(abandoned);
         for adapter in self.adapters.values_mut() {
             adapter.shutdown();
         }
@@ -577,8 +675,15 @@ mod tests {
         settled(&mut router);
         let mocks = made.mocks.lock().unwrap().clone();
         assert_eq!(mocks.len(), ADAPTERS + 1);
-        assert!(mocks[0].1.state.lock().unwrap().shut_down);
-        assert!(!mocks[1].1.state.lock().unwrap().shut_down);
+        let shut_down = |cwd: &str| {
+            let (_, mock) = mocks
+                .iter()
+                .find(|(request, _)| request["cwd"] == cwd)
+                .unwrap();
+            mock.state.lock().unwrap().shut_down
+        };
+        assert!(shut_down("/f0"));
+        assert!(!shut_down("/f1"));
     }
 
     #[test]
@@ -643,6 +748,56 @@ mod tests {
         }
         assert_eq!(started, ["/a#1", "/a#2"]);
         assert_eq!(mock.state.lock().unwrap().interrupts, ["/a#2"]);
+    }
+
+    #[test]
+    fn an_adapter_made_after_shutdown_is_shut_down_and_drained() {
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        let mock = MockProvider::new("claude");
+        let made = mock.clone();
+        let make: Make = Arc::new(move |_request| {
+            released
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|_| "never released".to_string())?;
+            Ok((Box::new(made.clone()), Box::new(|_: Duration| true)))
+        });
+        let drains: Drains = Arc::default();
+        let mut router = Router::new("claude", claude_key, make, drains.clone());
+        router
+            .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
+            .unwrap();
+        router.shutdown();
+        assert_eq!(drains.lock().unwrap().len(), 1);
+        assert!(!drains.lock().unwrap()[0](Duration::ZERO));
+        release.send(()).unwrap();
+        assert!(drains.lock().unwrap()[0](Duration::from_secs(5)));
+        assert!(mock.state.lock().unwrap().shut_down);
+        assert!(mock.state.lock().unwrap().turns.is_empty());
+    }
+
+    #[test]
+    fn an_adapter_made_before_shutdown_but_not_yet_taken_is_shut_down_and_drained() {
+        let mock = MockProvider::new("claude");
+        let made = mock.clone();
+        let (done, finished) = std::sync::mpsc::channel::<()>();
+        let done = Mutex::new(done);
+        let make: Make = Arc::new(move |_request| {
+            let _ = done.lock().unwrap().send(());
+            Ok((Box::new(made.clone()), Box::new(|_: Duration| true)))
+        });
+        let drains: Drains = Arc::default();
+        let mut router = Router::new("claude", claude_key, make, drains.clone());
+        router
+            .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
+            .unwrap();
+        finished.recv_timeout(Duration::from_secs(5)).unwrap();
+        router.shutdown();
+        assert_eq!(drains.lock().unwrap().len(), 1);
+        assert!(drains.lock().unwrap()[0](Duration::from_secs(5)));
+        assert!(mock.state.lock().unwrap().shut_down);
     }
 
     #[test]
