@@ -57,5 +57,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(card.mr(if s.panel_open { CARD_GAP / 2.0 } else { CARD_GAP }))
         .children(s.panel_open.then(|| panel::view(s, look, &mut layer)));
     let root = col().key("window").w_full().h_full().fill(t.canvas).child(top_bar::view(s, look)).child(body);
+    panel::pr::commit::dialog(s, look, &mut layer);
     crate::ui::overlay::mount(root, layer, panel::changes::surfaces)
 }

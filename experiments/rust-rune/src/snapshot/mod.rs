@@ -82,6 +82,11 @@ pub const SCENES: &[Scene] = &[
     ("panel-diff", review::diff),
     ("panel-diff-split", review::diff_split),
     ("panel-diff-pr", review::diff_pr),
+    ("panel-git", review::git_dialog),
+    ("panel-git-base", review::git_dialog_base),
+    ("panel-git-open-pr", review::git_dialog_open_pr),
+    ("panel-git-hook", review::git_dialog_hook),
+    ("panel-git-done", review::git_dialog_done),
 ];
 
 #[cfg(test)]

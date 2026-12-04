@@ -7,6 +7,7 @@
 
 pub mod commit;
 pub mod files;
+pub mod git;
 pub mod header;
 pub mod rules;
 pub mod summary;

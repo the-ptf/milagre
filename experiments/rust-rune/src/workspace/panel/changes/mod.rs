@@ -155,6 +155,8 @@ pub struct Review {
     pub pr: PrPane,
     pub diff: DiffPane,
     pub dialog: Option<CommitDialog>,
+    /// The lines Git runs leave in the Chat (`onRan`), for the transcript to record.
+    pub notes: Vec<String>,
     pub prefs: Prefs,
     /// The window's clock at the last poll.
     pub clock: f64,
@@ -178,6 +180,7 @@ impl Review {
             pr: PrPane::default(),
             diff: DiffPane::default(),
             dialog: None,
+            notes: Vec::new(),
             prefs: Prefs::load(),
             clock: 0.0,
             synced: None,
@@ -374,9 +377,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let review = &mut s.review;
     changed |= review.pr.poll(source.as_ref(), pr_shown, clock, tx);
     changed |= review.diff.land();
-    if let Some(dialog) = review.dialog.as_mut() {
-        changed |= dialog.land();
-    }
+    changed |= crate::workspace::panel::pr::commit::poll(s, tx);
     let history_changed = history::follow_missing(s);
     changed |= history_changed;
     let waiting = s.review.uncommitted.loading()
@@ -415,7 +416,6 @@ pub fn panel(s: &State, look: Look, layer: &mut Layer) -> El {
         .h_full()
         .child(tabs(s, look, &prs, pr_shown))
         .child(body)
-        .children(crate::workspace::panel::pr::commit::dialog(s, look, layer))
 }
 
 fn tab_glyph(look: Look, pr: Option<&PullRequest>) -> El {

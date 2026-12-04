@@ -7,6 +7,7 @@ use super::prefs::Prefs;
 use super::{Mode, Review, history};
 use crate::app::{PanelTab, State};
 use crate::data::FixtureSource;
+use crate::data::review::fixture::repo::{FixtureRepo, Scenario};
 use crate::data::review::fixture::{ReviewFixture, changes, pr};
 use crate::workspace::panel::diff::comments;
 
@@ -139,4 +140,34 @@ pub fn diff_pr(s: &mut State) {
         let source = s.source.clone();
         s.review.select_file(source.as_ref(), &path, Mode::Pr);
     }
+}
+
+fn git(s: &mut State, scenario: Scenario) {
+    open(s, ReviewFixture { repo: FixtureRepo::new(scenario), ..ReviewFixture::default() });
+    std::rc::Rc::make_mut(&mut s.model).chat.running = false;
+    crate::workspace::panel::pr::commit::open(s);
+}
+
+pub fn git_dialog(s: &mut State) {
+    git(s, Scenario::Ready);
+}
+
+pub fn git_dialog_base(s: &mut State) {
+    git(s, Scenario::Base);
+}
+
+pub fn git_dialog_open_pr(s: &mut State) {
+    git(s, Scenario::OpenPr);
+}
+
+pub fn git_dialog_hook(s: &mut State) {
+    git(s, Scenario::Hook);
+    let steps = s.review.dialog.as_ref().and_then(|dialog| dialog.mode(false)).and_then(|mode| mode.primary).map(|button| button.steps);
+    crate::workspace::panel::pr::commit::run(s, &steps.unwrap_or_default());
+}
+
+pub fn git_dialog_done(s: &mut State) {
+    git(s, Scenario::Ready);
+    let steps = s.review.dialog.as_ref().and_then(|dialog| dialog.mode(false)).and_then(|mode| mode.primary).map(|button| button.steps);
+    crate::workspace::panel::pr::commit::run(s, &steps.unwrap_or_default());
 }
