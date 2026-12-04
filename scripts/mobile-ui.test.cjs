@@ -23618,9 +23618,10 @@ test("a pending iPad Tab applies only to the composer query that registered it",
     "./prompt-mention-menu": { useMentionItems: () => [] },
   });
   const picked = [];
-  const render = (query, name = query) => {
+  const render = (query, name = query, destination = "/first") => {
     react.begin();
     useComposerSuggestions({
+      destination,
       skillToken: { start: 0, query },
       skills: [{ name, description: "" }],
       chooseSkill: (name) => picked.push(name),
@@ -23645,6 +23646,12 @@ test("a pending iPad Tab applies only to the composer query that registered it",
   assert.deepEqual(picked, ["lint", "review"], "an earlier Tab cannot pick a replacement within the same query");
   press(replacementTab);
   assert.deepEqual(picked, ["lint", "review", "review-notes"], "a fresh Tab picks the replacement immediately");
+  const previousProject = capture(replacementTab);
+  const nextProjectTab = render("review", "review-notes", "/second");
+  previousProject();
+  assert.equal(picked.length, 3, "a queued Tab cannot edit the new Project's draft even when the same skill is selected");
+  press(nextProjectTab);
+  assert.deepEqual(picked, ["lint", "review", "review-notes", "review-notes"]);
   react.unmount();
 });
 

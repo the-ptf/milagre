@@ -480,6 +480,7 @@ export function PromptField({
   const mentionFiles = onMention ? files : null;
   const menu = useComposerSuggestions({
     client,
+    destination: JSON.stringify([client.url, projectPath, skillScope, currentId]),
     skillToken: query,
     skills: query ? rankSkillMatches(skills ?? [], query.query, (item) => item) : [],
     chooseSkill: choose,
@@ -492,9 +493,8 @@ export function PromptField({
     chooseMention,
     onSubmit,
   });
-  const returnAction = JSON.stringify([client.url, projectPath, skillScope, currentId, menu.key, menu.selectedKey]);
-  const enter = useReturnKey(paste.ref, menu.onReturn, returnAction);
-  const onScreenReturn = useOnScreenReturn(menu.onReturn, returnAction);
+  const enter = useReturnKey(paste.ref, menu.onReturn, menu.returnAction);
+  const onScreenReturn = useOnScreenReturn(menu.onReturn, menu.returnAction);
   useFieldAnnouncements(dictation.download !== null, skill && !query ? skill : null);
 
   const mic = (

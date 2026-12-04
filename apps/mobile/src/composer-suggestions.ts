@@ -25,6 +25,7 @@ type FileSearch = { items: readonly string[]; error: string; loading: boolean; r
  */
 export function useComposerSuggestions({
   client,
+  destination,
   skillToken,
   skills,
   chooseSkill,
@@ -38,6 +39,7 @@ export function useComposerSuggestions({
   onSubmit,
 }: {
   client: Client;
+  destination: string;
   skillToken: Token | null;
   skills: readonly Skill[];
   chooseSkill: (name: string) => void;
@@ -68,7 +70,7 @@ export function useComposerSuggestions({
   }));
   const token = skillToken ?? mentionToken;
   const items = skillToken ? skillItems : mentionToken ? mentionItems : [];
-  const key = token ? `${skillToken ? "/" : "@"}${token.start}:${token.query}` : "";
+  const key = JSON.stringify([destination, skillToken ? "/" : mentionToken ? "@" : null, token?.start, token?.query]);
   const [moved, setMoved] = useState<{ key: string; item: string | null }>({ key, item: null });
   const selected = menuSelection(items, moved.key === key ? moved.item : null);
   const row = items[selected];
@@ -82,7 +84,7 @@ export function useComposerSuggestions({
   return {
     items,
     key,
-    selectedKey: current,
+    returnAction: JSON.stringify([key, current]),
     selected: HARDWARE_KEYS ? selected : -1,
     select: (index: number) => setMoved({ key, item: items[index]?.key ?? null }),
     onReturn: pick ?? onSubmit,
