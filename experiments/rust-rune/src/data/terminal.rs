@@ -147,7 +147,8 @@ impl FakeShells {
                 rows: request.rows.max(1),
                 created_at: id as f64,
             };
-            let mut shell = FakeShell { info: info.clone(), output: String::new(), line: String::new(), ended: false, escape: Escape::None };
+            let mut shell =
+                FakeShell { info: info.clone(), output: String::new(), line: String::new(), ended: false, escape: Escape::None };
             shell.prompt();
             s.shells.insert(id, shell);
             Ok(info)
@@ -223,7 +224,11 @@ impl FakeShells {
 
 impl Shells {
     fn key(&self, id: &str) -> anyhow::Result<u64> {
-        self.shells.iter().find(|(_, shell)| &*shell.info.id == id).map(|(key, _)| *key).ok_or_else(|| anyhow::anyhow!("That Terminal is closed."))
+        self.shells
+            .iter()
+            .find(|(_, shell)| &*shell.info.id == id)
+            .map(|(key, _)| *key)
+            .ok_or_else(|| anyhow::anyhow!("That Terminal is closed."))
     }
 
     fn find(&self, id: &str) -> anyhow::Result<&FakeShell> {
@@ -245,7 +250,7 @@ fn shell_name(file: Option<&str>) -> String {
 impl FakeShell {
     fn prompt(&mut self) {
         let label = &self.info.label;
-        self.output.push_str(&format!("\x1b[1;32m➜ \x1b[0m \x1b[36m{label}\x1b[0m \x1b[1;34mgit:(\x1b[31mmain\x1b[34m)\x1b[0m "));
+        self.output.push_str(&format!("\x1b[1;32m➜ \x1b[0m \x1b[1;36m{label}\x1b[0m \x1b[1;34mgit:(\x1b[31mmain\x1b[34m)\x1b[0m "));
     }
 
     fn key(&mut self, c: char) {

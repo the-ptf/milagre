@@ -918,7 +918,8 @@ impl FixtureSource {
         let (scope, id) = chat.rsplit_once('#').ok_or_else(|| anyhow!("This Chat has no Worktree to open a Terminal in."))?;
         let fixture = self.data.scope_at(&ScopeKey(scope.into()));
         let worktree = fixture.and_then(|fixture| fixture.state.worktree_of(fixture.state.chat(id.parse().ok()?)?));
-        let path = worktree.map(|worktree| worktree.path.clone()).ok_or_else(|| anyhow!("This Chat has no Worktree to open a Terminal in."))?;
+        let path =
+            worktree.map(|worktree| worktree.path.clone()).ok_or_else(|| anyhow!("This Chat has no Worktree to open a Terminal in."))?;
         let label = path.rsplit('/').next().unwrap_or(&path).into();
         Ok((path, label))
     }

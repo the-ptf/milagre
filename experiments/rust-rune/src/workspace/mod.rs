@@ -37,12 +37,9 @@ pub use model::ShellModel;
 use rune::{Cx, El, col, el, row, text};
 
 use crate::app::State;
-use crate::icons;
 use crate::platform::commands::Command;
 use crate::theme::Look;
-use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{REGULAR, TEXT_12, weight};
-use crate::ui::button::{IconButton, IconSide};
 use crate::ui::overlay::{self, Layer};
 use dock::PanelKind;
 
@@ -105,45 +102,6 @@ fn panel_body(look: Look, kind: PanelKind) -> El {
     placeholder(look, kind.label())
 }
 
-fn terminal(s: &State, look: Look) -> El {
-    let t = look.t;
-    let header = row()
-        .key("terminal/header")
-        .h(40.0)
-        .w_full()
-        .px(6.0)
-        .gap(4.0)
-        .items_center()
-        .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
-        .child(
-            IconButton::new("terminal/new", &icons::ADD_01, "New Terminal")
-                .size(IconSide::S28)
-                .shortcut(shortcut(s, Command::NewTerminal))
-                .on_press(|s: &mut State, tx| s.run_command(Command::NewTerminal, tx))
-                .build(look),
-        )
-        .child(el().grow(1.0))
-        .child(
-            IconButton::new("terminal/hide", &icons::ARROW_DOWN_01, "Hide Terminals")
-                .size(IconSide::S28)
-                .shortcut(shortcut(s, Command::ToggleTerminal))
-                .on_press(|s: &mut State, _| s.toggle_terminal())
-                .build(look),
-        );
-    col()
-        .key("terminal")
-        .role("region")
-        .label("Terminals")
-        .w_full()
-        .h(TERMINAL_HEIGHT)
-        .radius(RADIUS_CARD)
-        .border(1.0, t.line)
-        .fill(t.surface)
-        .clip_rounded(RADIUS_CARD)
-        .child(header)
-        .child(placeholder(look, "Terminals"))
-}
-
 /// The Chat area and the panel cards beside it, under the strip. The Chat area runs to the window's foot, where the
 /// composer keeps its own margin; the panel cards and the Terminals drawer stop a gutter short of it.
 fn main(s: &State, look: Look, layer: &mut Layer) -> El {
@@ -155,7 +113,7 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         .w(dock::cards::chat_width(&s.dock, room))
         .pb(if s.terminal_open { GUTTER } else { 0.0 })
         .child(panel::diff::card(s, look, layer).unwrap_or_else(|| chat::card(s, look, layer)))
-        .children(s.terminal_open.then(|| terminal(s, look)));
+        .children(s.terminal_open.then(|| panel::terminal::drawer(s, look, layer)));
     row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(chat).child(
         row().key("main/dock").h_full().pb(GUTTER).children(dock::cards::cards_with(
             look,

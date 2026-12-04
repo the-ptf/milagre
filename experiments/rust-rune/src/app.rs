@@ -67,6 +67,8 @@ pub struct State {
     pub sidebar: workspace::sidebar::SidebarState,
     /// The Chat column: folds, answers, pills, find and quotes.
     pub chat_column: crate::workspace::chat::transcript::ColumnState,
+    /// Each Chat's Terminals and the drawer's height (`workspace::panel::terminal`).
+    pub terminals: crate::workspace::panel::terminal::Terminals,
 }
 
 impl State {
@@ -113,6 +115,7 @@ impl State {
             surfaces: Surfaces::default(),
             sidebar,
             chat_column: Default::default(),
+            terminals: crate::workspace::panel::terminal::Terminals::load(),
         }
         .with_composer()
     }
@@ -257,5 +260,6 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     #[cfg(not(feature = "live"))]
     let live = false;
     let sidebar = s.sidebar_poll(clock, tx);
-    gallery || markdown || column || live || sidebar || review
+    let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
+    gallery || markdown || column || live || sidebar || review || terminals
 }
