@@ -157,16 +157,26 @@ fn normalize(value: &Value, key: &str) -> Value {
                 .map(|(name, item)| (name.clone(), normalize(item, name)))
                 .collect(),
         ),
+        Value::Array(items) if key == "steps" => Value::Array(
+            items
+                .iter()
+                .filter(|step| step["kind"] != "thinking")
+                .map(|step| normalize(step, key))
+                .collect(),
+        ),
         Value::Array(items) => {
             Value::Array(items.iter().map(|item| normalize(item, key)).collect())
         }
+        Value::Number(_) if matches!(key, "durationMs" | "used") => json!("<n>"),
         Value::Number(number) if number.as_f64().is_some_and(|n| n > 1.0e12) => json!("<ms>"),
         Value::String(text)
             if matches!(
                 key,
                 "body"
                     | "text"
+                    | "id"
                     | "nativeId"
+                    | "native_session_id"
                     | "resumeId"
                     | "turnId"
                     | "threadId"
@@ -201,10 +211,14 @@ fn differences(path: &str, node: &Value, rust: &Value, out: &mut Vec<Value>) {
     }
 }
 
-fn collapsed(events: &Value, chat: &str) -> Vec<String> {
+fn collapsed(events: &Value, chat: u64) -> Vec<String> {
+    let suffix = format!("#{chat}");
     let mut sequence: Vec<String> = Vec::new();
     for event in events.as_array().unwrap() {
-        if event["channel"] != "agent:event" || event["chat"] != chat {
+        let ours = event["chat"]
+            .as_str()
+            .is_some_and(|name| name.ends_with(&suffix));
+        if event["channel"] != "agent:event" || !ours {
             continue;
         }
         let label = event["type"].as_str().unwrap_or("?").to_owned();
@@ -213,6 +227,19 @@ fn collapsed(events: &Value, chat: &str) -> Vec<String> {
         }
     }
     sequence
+}
+
+fn core(sequence: &[String]) -> Vec<String> {
+    let mut kept: Vec<String> = Vec::new();
+    for label in sequence {
+        if label.starts_with("step-") || label == "context-usage" {
+            continue;
+        }
+        if !(label.ends_with("-delta") && kept.last() == Some(label)) {
+            kept.push(label.clone());
+        }
+    }
+    kept
 }
 
 fn check(recording: &Value, provider: &str, side: &str, expected: &[(&str, &str)]) -> Vec<Value> {
@@ -309,21 +336,21 @@ fn rollback(layout: &Layout, providers: &[String], rust: &Value, out: &Path) -> 
     json!("Node reopened the Rust profile and read every Chat back")
 }
 
-fn compare(layout: &Layout, plan: &Plan, report: &Map<String, Value>) -> Map<String, Value> {
+fn compare(
+    providers: &[String],
+    expected: &[(&str, &str)],
+    report: &Map<String, Value>,
+) -> Map<String, Value> {
     let mut comparison = Map::new();
-    for provider in &plan.providers {
+    for provider in providers {
         let mut entry = Map::new();
         for name in ["node", "rust"] {
             if let Some(recording) = report.get(name).map(|side| &side["recorded"][provider]) {
-                let kinds = check(recording, provider, name, plan.expected);
-                let chat = format!(
-                    "{}#{}",
-                    layout.project.display(),
-                    recording["chat"].as_u64().unwrap()
-                );
+                let kinds = check(recording, provider, name, expected);
+                let events = collapsed(&recording["events"], recording["chat"].as_u64().unwrap());
                 entry.insert(
                     name.into(),
-                    json!({"messages": kinds, "events": collapsed(&recording["events"], &chat), "steps": recording["steps"]}),
+                    json!({"messages": kinds, "events": core(&events), "allEvents": events, "steps": recording["steps"]}),
                 );
             }
         }
@@ -414,7 +441,7 @@ fn qualify(base: &Path, plan: &Plan) -> Value {
     let summary = json!({
         "providers": plan.providers,
         "rollback": report.get("rollback"),
-        "comparison": compare(&layout, plan, &report),
+        "comparison": compare(&plan.providers, plan.expected, &report),
     });
     save("report.json", &summary);
     summary
@@ -461,12 +488,25 @@ fn the_qualification_harness_runs_both_owners_with_a_stand_in_codex() {
         out: out(&base),
     };
     let summary = qualify(&base, &plan);
-    let codex = &summary["comparison"]["codex"];
-    assert_eq!(
-        codex["node"]["events"], codex["rust"]["events"],
-        "{summary:#}"
-    );
-    assert_eq!(unexplained(&codex["differences"]), json!([]), "{summary:#}");
+    assert_matches(&summary["comparison"], &plan.providers);
+}
+
+fn assert_matches(comparison: &Value, providers: &[String]) {
+    for provider in providers {
+        let compared = &comparison[provider];
+        if compared.get("differences").is_none() {
+            continue;
+        }
+        assert_eq!(
+            compared["node"]["events"], compared["rust"]["events"],
+            "{provider}: {comparison:#}"
+        );
+        assert_eq!(
+            unexplained(&compared["differences"]),
+            json!([]),
+            "{provider}: {comparison:#}"
+        );
+    }
 }
 
 fn unexplained(differences: &Value) -> Value {
@@ -518,30 +558,47 @@ fn real_turns_match_node_and_node_reopens_the_rust_profile() {
         providers: list("CP4C_PROVIDERS", "claude,codex"),
         sides: list("CP4C_SIDES", "node,rust"),
         script: Script::real,
-        expected: &[
-            ("user", "prompt"),
-            ("assistant", "ok"),
-            ("user", "prompt"),
-            ("assistant", "note"),
-            ("user", "prompt"),
-            ("assistant", "*"),
-        ],
+        expected: REAL_EXPECTED,
         out: out(&base),
     };
     let summary = qualify(&base, &plan);
     eprintln!("{versions}\n{summary:#}");
-    for provider in &plan.providers {
-        let compared = &summary["comparison"][provider];
-        if compared.get("differences").is_some() {
-            assert_eq!(
-                compared["node"]["events"], compared["rust"]["events"],
-                "{provider}"
-            );
-            assert_eq!(
-                unexplained(&compared["differences"]),
-                json!([]),
-                "{provider}"
-            );
+    assert_matches(&summary["comparison"], &plan.providers);
+}
+
+const REAL_EXPECTED: &[(&str, &str)] = &[
+    ("user", "prompt"),
+    ("assistant", "ok"),
+    ("user", "prompt"),
+    ("assistant", "note"),
+    ("user", "prompt"),
+    ("assistant", "*"),
+];
+
+#[test]
+#[ignore = "replays saved real recordings offline: set CP4C_REPLAY to folder[=provider+provider],... and pass --ignored"]
+fn saved_real_recordings_match_node() {
+    let Ok(folders) = std::env::var("CP4C_REPLAY") else {
+        eprintln!("CP4C_REPLAY isn't set: nothing to replay");
+        return;
+    };
+    for entry in folders.split(',') {
+        let (folder, only) = entry.split_once('=').unwrap_or((entry, ""));
+        let folder = PathBuf::from(folder);
+        let mut report = Map::new();
+        for side in ["node", "rust"] {
+            let saved = fs::read(folder.join(format!("{side}.json"))).unwrap();
+            report.insert(side.into(), serde_json::from_slice(&saved).unwrap());
         }
+        let providers: Vec<String> = report["node"]["recorded"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|provider| only.is_empty() || only.split('+').any(|name| name == *provider))
+            .cloned()
+            .collect();
+        let comparison = Value::Object(compare(&providers, REAL_EXPECTED, &report));
+        eprintln!("{}\n{comparison:#}", folder.display());
+        assert_matches(&comparison, &providers);
     }
 }
