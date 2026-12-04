@@ -14,6 +14,7 @@
 //! | `image.rs`    | `ImageData`, `ImageFormat`: an image's encoded bytes, decoded by the UI           | `project:image`                                                                               |
 //! | `edge.rs`     | Conversions into the `src/logic` rules' input structs                            |                                                                                               |
 //! | `source.rs`   | The read-only [`DataSource`] trait, one method per daemon method                 | the daemon methods named on each method                                                       |
+//! | `write.rs`    | [`HostWrite`]: the writes views send through [`DataSource::write`]                |                                                                                               |
 //! | `fixture.rs`  | [`FixtureSource`]: three computers, their Projects and Chats, behind the trait   |                                                                                               |
 //!
 //! Where a `src/logic` module already had the full TypeScript shape, this module re-exports it instead of copying it
@@ -38,6 +39,7 @@ mod provider;
 mod runs;
 mod source;
 mod usage;
+mod write;
 
 #[cfg(test)]
 mod tests;
@@ -53,3 +55,4 @@ pub use provider::Provider;
 pub use runs::*;
 pub use source::{DataFuture, DataSource, Polled, now, poll_once, ready};
 pub use usage::*;
+pub use write::*;

@@ -26,7 +26,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use super::{ChatId, ChatRuns, ComputerId, ComputersSnapshot, MessagePage, OpenProject, PageRequest, Project, PullRequestSnapshot};
-use super::{ScopeKey, StateRead, UsageSnapshot};
+use super::{HostWrite, ScopeKey, StateRead, UsageSnapshot};
 
 /// A boxed `Send` future of a daemon call's result.
 pub type DataFuture<T> = Pin<Box<dyn Future<Output = anyhow::Result<T>> + Send + 'static>>;
@@ -68,6 +68,11 @@ pub trait DataSource: Send + Sync + 'static {
 
     /// `usage:cached` on `computer` → `UsageSnapshot`: the last plan usage read, without reading again.
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot>;
+
+    /// One write to the host ([`HostWrite`] names each daemon method). A source that can't write answers an error.
+    fn write(&self, write: HostWrite) -> DataFuture<()> {
+        ready(Err(anyhow::anyhow!("This source can't write: {write:?}")))
+    }
 }
 
 /// A future that is already done, for sources that answer synchronously (the fixture, tests).

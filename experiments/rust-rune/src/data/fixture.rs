@@ -816,20 +816,27 @@ pub struct FixtureSource {
     data: Arc<FixtureData>,
     /// The fixture switch for a Mac with no Project yet: `project:current` answers `None` and onboarding shows.
     no_project: bool,
+    /// Every [`HostWrite`] sent, in order.
+    writes: Arc<std::sync::Mutex<Vec<HostWrite>>>,
 }
 
 impl FixtureSource {
     pub fn new() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: false }
+        Self { data: Arc::new(FixtureData::new()), no_project: false, writes: Arc::default() }
     }
 
     /// The fixture of a first launch: the same data, but no current Project, so the window opens on onboarding.
     pub fn without_project() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: true }
+        Self { data: Arc::new(FixtureData::new()), no_project: true, writes: Arc::default() }
     }
 
     pub fn data(&self) -> &FixtureData {
         &self.data
+    }
+
+    /// The writes sent so far, in order.
+    pub fn writes(&self) -> Vec<HostWrite> {
+        self.writes.lock().map(|writes| writes.clone()).unwrap_or_default()
     }
 
     fn reachable(&self, computer: &str) -> anyhow::Result<()> {
@@ -898,5 +905,12 @@ impl DataSource for FixtureSource {
 
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
         ready(Ok(if computer.as_ref() == LOCAL { self.data.usage.clone() } else { UsageSnapshot::default() }))
+    }
+
+    fn write(&self, write: HostWrite) -> DataFuture<()> {
+        if let Ok(mut writes) = self.writes.lock() {
+            writes.push(write);
+        }
+        ready(Ok(()))
     }
 }
