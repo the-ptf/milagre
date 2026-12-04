@@ -24,6 +24,8 @@ use crate::workspace::model::TranscriptItem;
 
 const COLUMN_PX: f32 = 12.0;
 const COLUMN_TOP: f32 = 48.0;
+/// The scroller's `pt-12` over `pt-7` while the find bar is open.
+const FIND_ROOM: f32 = 20.0;
 const MESSAGE_GAP: f32 = 12.0;
 const PART_GAP: f32 = 6.0;
 /// A card straight after a message sits 4 further down (`[data-slot="message"] + [data-slot="transcript-card"]`).
@@ -402,7 +404,14 @@ fn build_row(s: &State, look: Look, plan: &Plan, i: usize) -> El {
         Some(Row::Live(LiveRow::Approval)) => MESSAGE_GAP + CARD_AFTER_MESSAGE,
         Some(_) => MESSAGE_GAP,
     };
-    let wrapper = col().w_full().pt(if i == 0 { COLUMN_TOP } else { 0.0 }).pb(gap).child(element);
+    let top = if i > 0 {
+        0.0
+    } else if s.chat_column.find.open {
+        COLUMN_TOP + FIND_ROOM
+    } else {
+        COLUMN_TOP
+    };
+    let wrapper = col().w_full().pt(top).pb(gap).child(element);
     match message {
         Some(message) if message != "live" => wrapper.on_press(select(message)),
         _ => wrapper,

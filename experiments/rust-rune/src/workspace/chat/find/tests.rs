@@ -1,6 +1,6 @@
 use rune::{Key, KeyEvent, Mods, Runtime, TextEdit};
 
-use super::{Quote, matches};
+use super::{Quote, count_label, matches, window_key};
 use crate::app::State;
 use crate::platform::commands::Command;
 use crate::workspace::chat::transcript::tests::{press, runtime_with};
@@ -22,18 +22,40 @@ fn enter(rt: &mut Runtime<State>, shift: bool) {
     rt.frame(0.016);
 }
 
+fn cmd(key: &str, shift: bool) -> KeyEvent {
+    KeyEvent { key: Key::Text(key.into()), mods: Mods { cmd: true, shift, ..Mods::default() } }
+}
+
 #[test]
-fn find_in_chat_opens_the_bar_and_closes_it_again() {
+fn find_in_chat_opens_the_bar_and_again_selects_its_text() {
     let (mut rt, _) = runtime_with(|_| {});
     assert!(rt.presented("find/bar").is_none());
-    rt.update(|s, tx| s.run_command(Command::FindInChat, tx));
-    rt.frame(0.016);
+    find(&mut rt, "fallback");
     assert!(rt.presented("find/bar").is_some());
-    assert!(rt.presented("find/field").is_some());
+    assert!(reads(&rt, "Find in chat"));
     rt.update(|s, tx| s.run_command(Command::FindInChat, tx));
     rt.frame(0.016);
-    rt.frame(1.0);
-    assert!(rt.presented("find/bar").is_none());
+    assert!(rt.state.chat_column.find.open, "⌘F again keeps the bar");
+    rt.key(KeyEvent::from(Key::Text("x".into())));
+    rt.frame(0.016);
+    assert_eq!(rt.state.chat_column.find.query.text, "x", "the query was selected, so typing replaces it");
+}
+
+#[test]
+fn opening_find_reads_the_whole_history() {
+    let (mut rt, _) = runtime_with(|_| {});
+    assert!(rt.state.model.chat.thread.has_more);
+    rt.update(|s, tx| s.run_command(Command::FindInChat, tx));
+    assert!(!rt.state.model.chat.thread.has_more, "every earlier page is loaded");
+    assert_eq!(rt.state.model.chat.thread.messages.len(), crate::data::transcript_fixture::len());
+}
+
+#[test]
+fn the_count_reads_as_the_desktop() {
+    assert_eq!(count_label("", 0, 3), "");
+    assert_eq!(count_label("fall", 0, 0), "No results");
+    assert_eq!(count_label("fall", 1, 3), "2 of 3");
+    assert_eq!(count_label("fall", 9, 3), "3 of 3");
 }
 
 #[test]
@@ -46,7 +68,10 @@ fn the_count_follows_the_query() {
     rt.update(|s, _| s.chat_column.find.query = TextEdit::new("zebra-quokka"));
     rt.frame(0.016);
     assert!(matches(&rt.state).is_empty());
-    assert!(reads(&rt, "No matches"));
+    assert!(reads(&rt, "No results"));
+    let before = rt.state.chat_column.find.current;
+    press(&mut rt, "find/next");
+    assert_eq!(rt.state.chat_column.find.current, before, "the buttons do nothing without matches");
 }
 
 #[test]
@@ -63,6 +88,10 @@ fn return_steps_forward_and_shift_return_back_wrapping() {
     assert_eq!(rt.state.chat_column.find.current, 0);
     press(&mut rt, "find/prev");
     assert_eq!(rt.state.chat_column.find.current, n - 1);
+    rt.update(|s, tx| assert!(window_key(s, &cmd("g", false), tx)));
+    assert_eq!(rt.state.chat_column.find.current, 0, "⌘G steps forward");
+    rt.update(|s, tx| assert!(window_key(s, &cmd("g", true), tx)));
+    assert_eq!(rt.state.chat_column.find.current, n - 1, "⇧⌘G steps back");
 }
 
 #[test]
@@ -74,6 +103,11 @@ fn escape_closes_the_bar() {
     rt.frame(1.0);
     assert!(!rt.state.chat_column.find.open);
     assert!(rt.presented("find/bar").is_none());
+    rt.update(|s, tx| s.run_command(Command::FindInChat, tx));
+    rt.frame(0.016);
+    assert_eq!(rt.state.chat_column.find.query.text, "", "it opens empty again");
+    rt.update(|s, tx| assert!(window_key(s, &KeyEvent { key: Key::Escape, mods: Mods::default() }, tx)));
+    assert!(!rt.state.chat_column.find.open, "Escape closes it wherever focus is");
 }
 
 #[test]
@@ -88,12 +122,23 @@ fn the_close_button_closes_the_bar() {
 fn a_selection_offers_quote_and_records_it() {
     let (mut rt, _) = runtime_with(|_| {});
     assert!(rt.presented("quote/button").is_none());
-    let selection = Quote { text: "Is the fallback logged?".into(), from: Some("chat/item/3".into()) };
-    let set = selection.clone();
-    rt.update(move |s, _| s.chat_column.find.selection = Some(set));
+    let user = rt
+        .state
+        .model
+        .chat
+        .items
+        .iter()
+        .position(|item| matches!(item, crate::workspace::model::TranscriptItem::User(_)))
+        .expect("a user row");
+    let selection = Quote { text: "Is the fallback logged?".into(), from: Some(format!("chat/item/{user}")), end: None };
+    rt.update(move |s, _| s.chat_column.find.selection = Some(selection));
     rt.frame(0.016);
+    assert!(reads(&rt, "Quote selected text"));
     press(&mut rt, "quote/button");
-    assert_eq!(rt.state.chat_column.find.quotes, [selection]);
+    let quotes = &rt.state.chat_column.find.quotes;
+    assert_eq!(quotes.len(), 1);
+    assert_eq!(quotes[0].text, "Is the fallback logged?");
+    assert_eq!(quotes[0].source.as_deref(), Some("Your message"));
     assert!(rt.presented("quote/button").is_none(), "the button goes with the selection");
 }
 
@@ -119,12 +164,26 @@ fn quote_selection_records_the_dragged_passage() {
 }
 
 #[test]
-fn find_stays_open_across_chats() {
+fn escape_drops_the_quote_button() {
+    let (mut rt, _) = runtime_with(|_| {});
+    rt.update(|s, _| s.chat_column.find.selection = Some(Quote { text: "logged".into(), from: None, end: None }));
+    rt.frame(0.016);
+    assert!(rt.presented("quote/button").is_some());
+    rt.update(|s, tx| assert!(window_key(s, &KeyEvent { key: Key::Escape, mods: Mods::default() }, tx)));
+    assert!(rt.state.chat_column.find.selection.is_none());
+    rt.frame(0.016);
+    rt.frame(1.0);
+    assert!(rt.presented("quote/button").is_none());
+}
+
+#[test]
+fn find_closes_when_another_chat_opens() {
     let (mut rt, _) = runtime_with(|_| {});
     find(&mut rt, "fallback");
     let other = rt.state.model.rows.iter().find(|row| row.key != rt.state.model.chat.key).expect("another Chat").key.clone();
     rt.update(move |s, _| s.open_chat(&other));
     rt.frame(0.016);
     rt.frame(1.0);
-    assert!(rt.state.chat_column.find.open);
+    assert!(!rt.state.chat_column.find.open);
+    assert!(rt.presented("find/bar").is_none());
 }
