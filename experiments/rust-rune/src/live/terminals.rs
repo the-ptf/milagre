@@ -16,21 +16,7 @@ use crate::data::terminal::{OpenTerminal, TerminalInfo, TerminalProfiles, Termin
 use crate::data::{DataFuture, then};
 use crate::logic::identity::scopes::{computer_of_key, qualify_key, unqualify_key};
 
-/// What the Terminals ask of the daemon: one renderer command on a named connection.
-pub trait Commands: Send + Sync + 'static {
-    fn request(&self, lane: &str, computer: &str, method: &str, args: Value) -> DataFuture<Value>;
-    fn close_lane(&self, lane: &str);
-}
-
-impl Commands for super::Live {
-    fn request(&self, lane: &str, computer: &str, method: &str, args: Value) -> DataFuture<Value> {
-        super::Live::request(self, lane, computer, method, args)
-    }
-
-    fn close_lane(&self, lane: &str) {
-        super::Live::close_lane(self, lane);
-    }
-}
+pub use super::calls::Commands;
 
 fn call(commands: &dyn Commands, lane: &str, chat: &str, method: &str, request: Value) -> DataFuture<Value> {
     commands.request(lane, computer_of_key(chat), method, json!([request]))

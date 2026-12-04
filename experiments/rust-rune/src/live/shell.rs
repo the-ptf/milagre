@@ -32,6 +32,8 @@ impl LiveShell {
     /// Connects, reads the first Chat's window and builds the first model.
     pub fn connect(profile: Option<std::path::PathBuf>) -> (LiveShell, ShellModel) {
         let live = Live::connect(profile);
+        let publisher = live.clone();
+        crate::platform::webview::cdp::set_publisher(Box::new(move |publication| super::browser::publish(publisher.as_ref(), publication)));
         let source = LiveSource::new(live.clone());
         let mut model = ShellModel::load_at(&source, None, now_ms()).unwrap_or_default();
         if !model.chat.key.is_empty() {

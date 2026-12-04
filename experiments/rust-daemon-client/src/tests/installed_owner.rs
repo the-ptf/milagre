@@ -354,6 +354,42 @@ fn renderer_commands_match_preload() {
 }
 
 #[test]
+fn host_commands_are_sent_by_main() {
+    let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/desktop/electron/main.cjs");
+    let Ok(main) = std::fs::read_to_string(&main) else {
+        eprintln!("main.cjs not in this checkout; parity not checked");
+        return;
+    };
+    let commands = crate::host_commands::HOST_COMMANDS;
+    let mut sorted = commands.to_vec();
+    sorted.sort_unstable();
+    assert_eq!(commands, sorted, "binary search needs a sorted list");
+    for command in commands {
+        assert!(
+            main.contains(&format!("invoke(\"{command}\"")),
+            "{command} is no longer sent by main.cjs"
+        );
+        assert!(crate::renderer_commands::allowed(command).is_none());
+    }
+}
+
+#[test]
+fn browser_panel_pages_reach_the_daemon_as_main_sends_them() {
+    let (project, mut peer) = installed_pair();
+    let worker = thread::spawn(move || {
+        installed_handshake(&mut peer, &["browser:panel-pages"]);
+        let pages = peer.request("browser:panel-pages");
+        assert_eq!(pages["args"], json!([{"pages": []}]));
+        peer.reply(&pages, json!(null));
+        peer.closed();
+    });
+    let (client, _, _) = block_on(project.connect(ClientOptions::default())).unwrap();
+    block_on(project.call(&client, "browser:panel-pages", json!([{"pages": []}]))).unwrap();
+    client.disconnect();
+    worker.join().unwrap();
+}
+
+#[test]
 fn renderer_calls_pass_allowed_commands_and_refuse_the_rest() {
     let (project, mut peer) = installed_pair();
     let worker = thread::spawn(move || {

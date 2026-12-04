@@ -269,6 +269,18 @@ fn a_chat_on_another_computer_loads_through_it_in_its_own_session() {
 }
 
 #[test]
+fn a_remote_chat_s_pages_ask_the_host_for_their_computer_s_route() {
+    let key = "box-1|/fixture/app:chat-9";
+    let mut rt = runtime(|s| {
+        s.browser.tabs.open_tab(key, "http://localhost:3000/", false, false);
+    });
+    step(&mut rt);
+    let route = rt.state.browser.proxies.get("box-1").cloned().expect("asked for box-1's route");
+    assert!(route.unwrap_err().contains("box-1"));
+    assert!(!rt.state.browser.proxies.contains_key(crate::data::LOCAL));
+}
+
+#[test]
 fn signing_out_clears_one_computer_s_session() {
     let mut rt = runtime(|_| {});
     rt.update(|s, _| s.browser_sign_out(crate::data::LOCAL));

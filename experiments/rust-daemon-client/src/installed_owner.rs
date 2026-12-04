@@ -203,7 +203,8 @@ impl InstalledProject {
             .await
     }
     /// Any command Electron's window may send the daemon ([`crate::renderer_commands`]), for the screens the typed
-    /// capabilities don't cover yet: Settings, Details, the composer pills, PR details, changing a Chat's model.
+    /// capabilities don't cover yet: Settings, Details, the composer pills, PR details, changing a Chat's model; and the
+    /// few Electron's main process sends for its window ([`crate::host_commands`]: the Browser panel's pages).
     /// Arguments are the preload's, as a JSON array. The daemon checks them and its own Project scope, as it does
     /// for Electron. Refused without a request: a command outside that set, `app-update:install`, or one the daemon
     /// doesn't advertise. Paged replies are assembled like every other read.
@@ -211,8 +212,9 @@ impl InstalledProject {
         if !client.bound_to(&self.authority) {
             return Err(Error::InvalidScope);
         }
-        let method =
-            crate::renderer_commands::allowed(method).ok_or_else(|| Error::Capability {
+        let method = crate::renderer_commands::allowed(method)
+            .or_else(|| crate::host_commands::allowed(method))
+            .ok_or_else(|| Error::Capability {
                 required: format!("renderer:{method}"),
             })?;
         if !args.is_array() {

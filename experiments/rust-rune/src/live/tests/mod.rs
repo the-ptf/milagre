@@ -2,15 +2,21 @@ use serde_json::{Value, json};
 
 use crate::data::ChatMessage;
 
+mod browser;
 mod choice;
+mod fake;
 mod held;
 mod map;
 mod patch;
+mod review;
 mod runs;
+mod search;
 mod settings_file;
 mod store;
 mod terminals;
+mod topics;
 mod windows;
+mod writes;
 
 pub const PATH: &str = "/work/app";
 

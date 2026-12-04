@@ -49,6 +49,20 @@ pub struct Model {
     pub scope: String,
     pub project: Option<ScopeSnapshot>,
     pub project_error: Option<String>,
+    /// The `accounts:changed` pushes the page was read after.
+    pub pushes: u64,
+}
+
+/// The host said its accounts changed (`onAccountsChanged`): the open page reads them again.
+pub fn follow(s: &mut State) -> bool {
+    let pushes = s.source.topic("accounts:changed");
+    if !s.settings_showing(Section::Accounts) || pushes == s.settings.pages.accounts.pushes {
+        return false;
+    }
+    s.settings.pages.accounts.pushes = pushes;
+    s.accounts_list(false);
+    s.accounts_read_scope();
+    true
 }
 
 /// How often an account signing in is read again until it finishes (`AccountsSettings`' 1500 ms).
@@ -78,7 +92,7 @@ pub fn code_key(provider: &str, account: &str) -> String {
 /// Reads the page's data into the window's settings.
 pub fn load(s: &mut State) {
     let open = s.model.chat.key.split('#').next().unwrap_or_default().to_string();
-    s.settings.pages.accounts = Model { computer: LOCAL.into(), ..Model::default() };
+    s.settings.pages.accounts = Model { computer: LOCAL.into(), pushes: s.source.topic("accounts:changed"), ..Model::default() };
     s.accounts_read_computer();
     s.accounts_read_scopes(&open);
 }

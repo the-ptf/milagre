@@ -137,7 +137,12 @@ impl DiffPane {
                     cwd.clone(),
                     PrFileRef { base: base.clone(), head: head.clone(), path: file.path.clone(), old_path: file.old_path.clone() },
                 ),
-                _ => source.diff_file(cwd.clone(), query.clone(), file.path.clone(), file.old_path.clone()),
+                _ => source.diff_file(
+                    cwd.clone(),
+                    DiffQuery { untracked: file.untracked, ..query.clone() },
+                    file.path.clone(),
+                    file.old_path.clone(),
+                ),
             };
             read.start(future);
             self.patches.insert(file.path.clone(), read);

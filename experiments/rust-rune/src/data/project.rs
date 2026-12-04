@@ -216,6 +216,23 @@ impl ScopeState {
     }
 }
 
+/// A Project the host makes rather than opens: Clone a repository (`onboarding:clone [url, parent]`, `parent` `None`
+/// is `~/Code`) or Start from scratch (`onboarding:create [name]`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum NewProject {
+    Clone { url: String, parent: Option<String> },
+    Create { name: String },
+}
+
+impl NewProject {
+    pub fn method(&self) -> &'static str {
+        match self {
+            NewProject::Clone { .. } => "onboarding:clone",
+            NewProject::Create { .. } => "onboarding:create",
+        }
+    }
+}
+
 /// `OpenProject` (`project:current`, `project:open`) and `ProjectRead` (`project:read`): a Project with its state
 /// and stamp. `state` is `None` only for `project:read [path, { state: false }]`.
 #[derive(Clone, Debug, PartialEq)]

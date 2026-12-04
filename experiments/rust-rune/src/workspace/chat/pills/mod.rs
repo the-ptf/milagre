@@ -15,7 +15,7 @@ mod tests;
 use rune::{El, Shadow, TextEdit, Tx, el, row, text};
 
 use crate::app::State;
-use crate::data::{Checkpoint, Polled, poll_once};
+use crate::data::Checkpoint;
 use crate::icons::{self, IconSize};
 use crate::logic::plan::{current_phase, task_counts};
 use crate::theme::Look;
@@ -23,6 +23,7 @@ use crate::theme::elevation::BLUR_CHIP;
 use crate::theme::metrics::CONTROL_SM;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
 use crate::ui::chip::PillTone;
+use crate::workspace::panel::changes::load::Read;
 
 pub use agents::{AgentEntry, AgentKind, agents, agents_label, agents_spoken};
 
@@ -59,6 +60,10 @@ pub struct PillsState {
     pub checkpoints: Option<Vec<Checkpoint>>,
     /// Open review threads on the Chat's PRs, once read.
     pub review: Option<u32>,
+    /// The Chat the undo points and review threads belong to.
+    pub read_for: String,
+    pub checkpoint_read: Read<Vec<Checkpoint>>,
+    pub review_read: Read<u32>,
     /// Parent tasks folded in the Tasks panel, by id.
     pub folded: std::collections::BTreeSet<String>,
 }
@@ -260,31 +265,47 @@ pub fn overlay(s: &State, look: Look, column: f32, bottom: f32) -> Option<El> {
     panels::overlay(s, look, column, bottom)
 }
 
-/// Reads the Chat's undo points and review threads once it opens.
+/// What `read` answered, once it is not in flight: its answer, or the empty one when it failed.
+fn settled<T: Clone + Default>(read: &Read<T>) -> Option<T> {
+    (!read.loading()).then(|| read.ok().cloned().unwrap_or_default())
+}
+
+/// Reads the open Chat's undo points and review threads, again for each Chat the column shows.
 pub fn poll(s: &mut State) -> bool {
     let mut changed = false;
-    let thread = &s.model.chat.thread;
-    if s.chat_column.pills.checkpoints.is_none() && !s.model.chat.key.is_empty() {
-        let points = match poll_once(s.source.checkpoints(s.model.chat.key.clone())) {
-            Polled::Ready(points) => points.unwrap_or_default(),
-            Polled::Pending(_) => Vec::new(),
-        };
-        s.chat_column.pills.checkpoints = Some(points);
+    let key = s.model.chat.key.clone();
+    let pills = &mut s.chat_column.pills;
+    if pills.read_for != key {
+        pills.read_for = key.clone();
+        pills.checkpoints = None;
+        pills.review = None;
+        pills.checkpoint_read = Read::default();
+        pills.review_read = Read::default();
         changed = true;
     }
-    if s.chat_column.pills.review.is_none()
+    changed |= pills.checkpoint_read.land() | pills.review_read.land();
+    if pills.checkpoints.is_none() && !key.is_empty() {
+        if pills.checkpoint_read.unread() && !pills.checkpoint_read.loading() {
+            pills.checkpoint_read.start(s.source.checkpoints(key.clone()));
+        }
+        pills.checkpoints = settled(&pills.checkpoint_read);
+        changed |= pills.checkpoints.is_some();
+    }
+    let thread = &s.model.chat.thread;
+    if pills.review.is_none()
         && let Some(scope) = thread.scope.clone()
     {
-        let open: Vec<String> =
-            thread.pull_requests.iter().filter(|pr| pr.state == crate::data::PrState::Open).map(|pr| pr.url.clone()).collect();
-        let mut total = 0;
-        if let Some(url) = open.into_iter().next()
-            && let Polled::Ready(Ok(n)) = poll_once(s.source.review_threads(scope, url.into()))
-        {
-            total = n;
+        let open = thread.pull_requests.iter().find(|pr| pr.state == crate::data::PrState::Open).map(|pr| pr.url.clone());
+        match open {
+            None => pills.review = Some(0),
+            Some(url) => {
+                if pills.review_read.unread() && !pills.review_read.loading() {
+                    pills.review_read.start(s.source.review_threads(scope, url.into()));
+                }
+                pills.review = settled(&pills.review_read);
+            }
         }
-        s.chat_column.pills.review = Some(total);
-        changed = true;
+        changed |= pills.review.is_some();
     }
     changed
 }

@@ -76,7 +76,7 @@ fn tiles(s: &State, look: Look) -> El {
         )
 }
 
-fn form(look: Look, form: &Form) -> El {
+fn form(look: Look, form: &Form, making: bool) -> El {
     let t = look.t;
     let clone = form.kind == FormKind::Clone;
     let spec = FieldLook {
@@ -119,10 +119,18 @@ fn form(look: Look, form: &Form) -> El {
         .child(input)
         .children(place)
         .child(
-            Button::new("onboarding/form/submit", if clone { "Clone" } else { "Create" })
-                .disabled(value.is_empty())
-                .on_press(|s: &mut State, _: &mut Tx| s.onboarding_submit())
-                .build(look),
+            Button::new(
+                "onboarding/form/submit",
+                match (making, clone) {
+                    (true, true) => "Cloning…",
+                    (true, false) => "Creating…",
+                    (false, true) => "Clone",
+                    (false, false) => "Create",
+                },
+            )
+            .disabled(value.is_empty() || making)
+            .on_press(|s: &mut State, _: &mut Tx| s.onboarding_submit())
+            .build(look),
         )
         .child(
             IconButton::new("onboarding/form/close", &icons::CANCEL_01, "Close")
@@ -161,7 +169,7 @@ pub fn view(s: &State, look: Look) -> El {
         .gap(28.0)
         .child(sky::header(look, Step::Project, "Open a Project", "Any folder works. Folders with Git give each Chat its own Worktree."))
         .child(tiles(s, look))
-        .children(s.onboarding.form.as_ref().map(|f| form(look, f)))
+        .children(s.onboarding.form.as_ref().map(|f| form(look, f, s.onboarding.making.is_some())))
         .children(sky::inline_error(look, s.onboarding.error.as_deref()).map(|e| e.mt(-8.0)))
         .child(footer(look))
 }
