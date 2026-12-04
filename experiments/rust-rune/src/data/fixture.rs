@@ -974,4 +974,46 @@ impl DataSource for FixtureSource {
         self.recorder.record(Action::RemoveQueued { scope, chat, id });
         ready(Ok(()))
     }
+
+    fn models(&self, _scope: ScopeKey) -> DataFuture<AgentModels> {
+        ready(Ok(fixture_models()))
+    }
+
+    fn write(&self, action: Action) -> DataFuture<()> {
+        self.recorder.record(action);
+        ready(Ok(()))
+    }
+}
+
+/// What this computer's Claude reports: the picker shows these instead of the catalog's Claude rows; the providers
+/// that report nothing keep the catalog's.
+fn fixture_models() -> AgentModels {
+    let modern: Vec<Arc<str>> = ["low", "medium", "high", "xhigh", "max"].into_iter().map(Arc::from).collect();
+    let model = |id: &str, name: &str, description: &str, recommended: bool, fast_mode: bool| ReportedModel {
+        id: id.into(),
+        name: name.into(),
+        description: description.into(),
+        recommended,
+        efforts: modern.clone(),
+        default_effort: Some("high".into()),
+        ultracode: true,
+        fast_mode,
+        context_window: Some(1_000_000.0),
+        ..ReportedModel::default()
+    };
+    vec![(
+        "claude".into(),
+        vec![
+            model("claude-sonnet-5-5", "Sonnet 5.5", "Most efficient for simpler tasks", false, false),
+            model("claude-opus-5-5", "Opus 5.5", "For complex work and everyday tasks", true, true),
+            model("claude-fable-5-1", "Fable 5.1", "For your toughest challenges", false, false),
+            ReportedModel {
+                id: "claude-haiku-4-5".into(),
+                name: "Haiku 4.5".into(),
+                description: "Fastest for quick answers".into(),
+                context_window: Some(200_000.0),
+                ..ReportedModel::default()
+            },
+        ],
+    )]
 }

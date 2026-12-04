@@ -21,17 +21,22 @@ impl State {
     /// Reads the open Chat's composer again (a Chat opened), keeping the history of sent prompts.
     pub fn reload_composer(&mut self) {
         let history = std::mem::take(&mut self.composer.history);
+        let dismissed = std::mem::take(&mut self.composer.pr_dismissed);
         let follow_ups = self.composer.follow_ups;
         let focused = self.composer.edit.focused;
         let key = self.model.chat.key.clone();
         self.composer = Composer::load(self.source.as_ref(), &key, self.model.chat.running, history);
         self.composer.follow_ups = follow_ups;
+        self.composer.pr_dismissed = dismissed;
         self.composer.edit.focused = focused;
     }
 
-    /// The prompt changed: the menu follows the caret's token, a history walk ends, the draft is kept.
+    /// The prompt changed: typed names become chips (and edited chips text), the menu follows the caret's token, a
+    /// history walk ends, the draft is kept.
     pub fn composer_changed(&mut self) {
         let c = &mut self.composer;
+        let (edit, known) = c.edit_known();
+        prompt::rechip(edit, known);
         let token = prompt::prompt_token(&c.edit);
         c.menu.follow(token.as_ref());
         if !c.history.shows(&c.prompt()) {
@@ -107,7 +112,7 @@ impl State {
                 c.error = Some(ERROR_SIZE.into());
             } else {
                 let index = c.known().images as u64 + 1;
-                c.attachments.push(Attachment::pasted(index, image.size(), image.png().len()));
+                c.attachments.push(Attachment::pasted(index, image.size(), image.png()));
                 c.error = None;
                 let (edit, known) = c.edit_known();
                 prompt::insert_images(edit, &[index], known);
@@ -231,6 +236,9 @@ impl State {
     }
 
     fn composer_send(&mut self, action: SendAction) {
+        if self.composer_side_question() {
+            return;
+        }
         let delivery = if action == SendAction::Queue { Delivery::Queue } else { Delivery::Now };
         let message = self.outgoing(delivery);
         let body = message.body.to_string();
@@ -299,18 +307,15 @@ impl State {
         let open = self.surfaces.is_open(super::bar::MODEL_CHIP);
         self.surfaces.toggle(super::bar::MODEL_CHIP);
         if !open {
-            let picker = &mut self.composer.picker;
-            picker.provider = None;
-            picker.search.clear();
-            let models = picker::shown_models(&self.composer);
-            self.composer.picker.active = models.iter().position(|model| model.id == self.composer.model).unwrap_or(0);
+            self.composer.picker = Default::default();
             tx.focus(picker::SEARCH, true);
         }
     }
 
-    /// Takes model `id`, and its provider; the effort stays when the model takes it. Closes the picker.
-    pub fn composer_choose_model(&mut self, id: &str) {
-        let Some(model) = catalog::find(id) else { return };
+    /// Takes model `id` of `provider`; the effort stays when the model takes it. Closes the picker.
+    pub fn composer_choose_model(&mut self, provider: &str, id: &str) {
+        let models = self.composer.models.clone();
+        let Some(model) = models.iter().find(|model| model.provider == provider && model.id == id) else { return };
         let c = &mut self.composer;
         c.provider = model.provider;
         c.model = model.id;
@@ -320,22 +325,26 @@ impl State {
         self.surfaces.close();
     }
 
-    /// A key in the picker's search: Up and Down move the highlight, Enter takes it.
+    /// A key in the picker's search: Up and Down move through the rows, Enter takes the row they reached, else the
+    /// first.
     pub fn composer_picker_key(&mut self, key: &KeyEvent, _tx: &mut Tx) -> bool {
         let models = picker::shown_models(&self.composer);
         let picker = &mut self.composer.picker;
+        let n = models.len();
         match key.key {
-            Key::Down if !models.is_empty() => {
-                picker.active = (picker.active.min(models.len() - 1) + 1) % models.len();
-                true
-            }
-            Key::Up if !models.is_empty() => {
-                picker.active = (picker.active.min(models.len() - 1) + models.len() - 1) % models.len();
+            Key::Down | Key::Up if n > 0 => {
+                let down = key.key == Key::Down;
+                picker.active = Some(match picker.active {
+                    None if down => 0,
+                    None => n - 1,
+                    Some(at) if down => (at.min(n - 1) + 1) % n,
+                    Some(at) => (at.min(n - 1) + n - 1) % n,
+                });
                 true
             }
             Key::Enter => {
-                if let Some(model) = models.get(picker.active.min(models.len().saturating_sub(1))) {
-                    self.composer_choose_model(model.id);
+                if let Some(model) = models.get(picker.active.unwrap_or(0).min(n.saturating_sub(1))) {
+                    self.composer_choose_model(model.provider, model.id);
                 }
                 true
             }
@@ -343,14 +352,25 @@ impl State {
         }
     }
 
-    /// New Chat (⌘N, the top bar's button): the tray, on the open Chat's Project.
-    pub fn composer_new_chat(&mut self) {
+    /// New Chat (⌘N, the top bar's button): the tray, on the open Chat's Project, with the prompt focused.
+    pub fn composer_new_chat(&mut self, tx: &mut Tx) {
+        self.composer_open_new_chat();
+        tx.focus(super::editor::INPUT, true);
+    }
+
+    /// The tray in place of the open Chat's composer, its prompt empty and focused.
+    pub fn composer_open_new_chat(&mut self) {
         let current = self.composer.chat.as_ref().map(|chat: &ChatRef| (chat.scope.computer().to_owned(), project_path(chat)));
         let tray = NewChat::load(self.source.as_ref(), current.as_ref().map(|(computer, path)| (computer.as_str(), path.as_str())));
         let history = std::mem::take(&mut self.composer.history);
-        let mut composer = Composer { history, ..Composer::default() };
+        let dismissed = std::mem::take(&mut self.composer.pr_dismissed);
+        let mut composer = Composer { history, pr_dismissed: dismissed, ..Composer::default() };
         composer.computers = self.composer.computers.clone();
+        if let Some(scope) = self.composer.chat.as_ref().map(|chat| chat.scope.clone()) {
+            composer.read_models(self.source.as_ref(), &scope);
+        }
         composer.new_chat = Some(tray);
+        composer.edit.focused = true;
         self.composer = composer;
         self.surfaces.close();
     }

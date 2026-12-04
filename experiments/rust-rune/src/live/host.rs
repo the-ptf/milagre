@@ -1,4 +1,4 @@
-//! The host's own reads decoded: `project:recent`, `computers:list` and `usage:cached`. Lenient throughout: an entry
+//! The host's own reads decoded: `project:recent`, `computers:list`, `usage:cached` and `agent:models`. Lenient throughout: an entry
 //! that does not read is left out, and a missing name or state takes the default the desktop shows.
 
 use std::sync::Arc;
@@ -6,8 +6,8 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::data::{
-    AccountRef, AccountUsage, Computer, ComputerState, ComputersSnapshot, Project, ProjectKind, Provider, ProviderUsage, UsageSnapshot,
-    UsageStatus, WindowUsage,
+    AccountRef, AccountUsage, AgentModels, Computer, ComputerState, ComputersSnapshot, Project, ProjectKind, Provider, ProviderUsage,
+    ReportedModel, UsageSnapshot, UsageStatus, WindowUsage,
 };
 
 /// `project:recent`'s `RecentProject[]` on `computer` (its paths as that computer names them).
@@ -107,5 +107,36 @@ fn window_usage(value: &Value) -> Option<WindowUsage> {
         used_percent: value["usedPercent"].as_f64()?,
         resets_at: value["resetsAt"].as_str().map(str::to_owned),
         detail: value["detail"].as_str().map(str::to_owned),
+    })
+}
+
+/// `agent:models`'s `AgentModels`: each provider's list in the order reported; a provider whose list is `null` is
+/// left out, as is a model without an id or a name.
+pub fn agent_models(value: &Value) -> AgentModels {
+    let Some(providers) = value.as_object() else { return AgentModels::new() };
+    providers
+        .iter()
+        .filter_map(|(provider, list)| Some((Arc::from(provider.as_str()), list.as_array()?.iter().filter_map(reported_model).collect())))
+        .collect()
+}
+
+fn reported_model(value: &Value) -> Option<ReportedModel> {
+    let text = |key: &str| value[key].as_str().map(Arc::from);
+    Some(ReportedModel {
+        id: text("id")?,
+        name: text("name")?,
+        description: text("description").unwrap_or_default(),
+        recommended: value["recommended"] == true,
+        efforts: value["efforts"]
+            .as_array()
+            .map(|list| list.iter().filter_map(|effort| effort.as_str().map(Arc::from)).collect())
+            .unwrap_or_default(),
+        default_effort: text("defaultEffort"),
+        ultracode: value["ultracode"] == true,
+        fast_mode: value["fastMode"] == true,
+        credits: value["credits"].as_f64(),
+        context_window: value["contextWindow"].as_f64(),
+        group: text("group"),
+        local: value["local"] == true,
     })
 }

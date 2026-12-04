@@ -7,7 +7,7 @@
 //!   patches no state is ever left out of an event (`stateTooLarge`), so any known Project carries it; without them
 //!   the primary is the Project whose state is largest, as in the GPUI crate.
 //! - Reads go on a second, request-only connection (events discarded) with a short timeout: `state:read`,
-//!   `chat:messages`, `project:recent`, `usage:cached`, `computers:list`, all through the client's preload allowlist
+//!   `chat:messages`, `project:recent`, `usage:cached`, `agent:models`, `computers:list`, all through the client's preload allowlist
 //!   (`InstalledProject::call`). Paired computers' reads go through `computers:invoke` on a third connection, so a slow
 //!   computer never holds the window's reads.
 //! - Never `project:open` and never `load_view`: nothing is loaded, registered or written.

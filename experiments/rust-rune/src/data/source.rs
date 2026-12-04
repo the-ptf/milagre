@@ -25,6 +25,7 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use super::{Action, AgentModels};
 use super::{ChatId, ChatRuns, ComputerId, ComputersSnapshot, MessagePage, OpenProject, PageRequest, Project, PullRequestSnapshot};
 use super::{NewChatRequest, OutgoingMessage, ScopeKey, Skill, StateRead, UsageSnapshot};
 
@@ -95,6 +96,13 @@ pub trait DataSource: Send + Sync + 'static {
 
     /// `chat:queue-remove [scope, chatId, id]`: drops a queued message.
     fn remove_queued(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()>;
+
+    /// `agent:models [scope]` → `AgentModels`: each provider's reported models on the scope's computer.
+    fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels>;
+
+    /// The composer's other writes ([`Action::Compact`], [`Action::PrAction`], [`Action::SideQuestion`],
+    /// [`Action::Restore`]): `chat:send` with `compact` or a `prAction` context, `btw:ask`, `chat:update`.
+    fn write(&self, action: Action) -> DataFuture<()>;
 }
 
 /// A future that is already done, for sources that answer synchronously (the fixture, tests).

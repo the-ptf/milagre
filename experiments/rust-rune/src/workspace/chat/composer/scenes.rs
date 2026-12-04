@@ -80,5 +80,5 @@ pub fn context_card(s: &mut State) {
 }
 
 pub fn new_chat(s: &mut State) {
-    s.composer_new_chat();
+    s.composer_open_new_chat();
 }

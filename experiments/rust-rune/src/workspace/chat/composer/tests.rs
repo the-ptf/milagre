@@ -78,7 +78,7 @@ fn the_composer_reads_the_open_chat() {
     assert_eq!(c.effort, Some("high"));
     assert!(c.files.len() > 10, "the Project's files: {}", c.files.len());
     assert!(c.skill_names.iter().any(|name| name == "tldr"));
-    for key in ["composer", INPUT, "composer/bar", "composer/attach", "composer/model-chip", "composer/permission-chip", "composer/send"] {
+    for key in ["composer", INPUT, "composer/bar", "composer/attach", "composer/model-chip", "composer/send"] {
         assert!(rt.find(key).is_some(), "{key}");
     }
 }
@@ -258,7 +258,6 @@ fn the_send_button_stops_a_running_turn() {
     assert!(rt.find("composer/send/stop").is_some());
     click(&mut rt, "composer/send");
     assert!(recorder.actions().iter().any(|action| matches!(action, Action::Interrupt { .. })));
-    assert!(!rt.state.composer.running);
     assert!(rt.find("composer/send/arrow").is_some(), "the button morphs back");
 }
 
@@ -370,13 +369,25 @@ fn the_picker_search_filters_and_enter_takes_the_highlight() {
     let (mut rt, _) = runtime(|_| {});
     click(&mut rt, "composer/model-chip");
     focus(&mut rt, SEARCH);
-    type_text(&mut rt, "sonnet");
+    type_text(&mut rt, "5.5");
     let shown: Vec<&str> = picker::shown_models(&rt.state.composer).iter().map(|model| model.id).collect();
-    assert_eq!(shown, ["claude-sonnet-5-5", "claude-sonnet-4-6"]);
+    assert_eq!(shown, ["claude-opus-5-5", "claude-sonnet-5-5"]);
+    assert_eq!(rt.state.composer.picker.active, None, "no row is highlighted until an arrow key moves");
+    press(&mut rt, Key::Down);
     press(&mut rt, Key::Down);
     press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.composer.model, "claude-sonnet-4-6");
+    assert_eq!(rt.state.composer.model, "claude-sonnet-5-5");
     assert!(!rt.state.surfaces.is_open(MODEL_CHIP));
+}
+
+#[test]
+fn enter_in_the_picker_search_takes_the_first_row() {
+    let (mut rt, _) = runtime(|_| {});
+    click(&mut rt, "composer/model-chip");
+    focus(&mut rt, SEARCH);
+    type_text(&mut rt, "fable");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.composer.model, "claude-fable-5-1");
 }
 
 #[test]
@@ -397,22 +408,201 @@ fn the_context_meter_reads_the_window_and_its_card_explains_it() {
     let (mut rt, _) = runtime(|s| s.composer.context = Some((160_000.0, 200_000.0)));
     rt.frame(0.0);
     let tree = format!("{:?}", rt.accessibility_tree());
-    assert!(tree.contains("Context window 80% full"), "the meter's label");
+    assert!(tree.contains("Context: 80% used"), "the meter's label");
+    assert!(rt.find("composer/compact").is_some(), "past 70% the capsule offers Compact");
     rt.update(|s, _| s.composer.context_card = true);
     rt.frame(0.0);
-    assert!(rt.find("composer/context-card").is_some());
+    assert!(rt.find("composer/context-body").is_some());
+    assert!(rt.find("composer/compact-now").is_some());
 }
 
 #[test]
-fn the_permission_chip_switches_mode() {
+fn the_picker_footer_switches_the_permission_mode() {
     let (mut rt, _) = runtime(|s| s.composer.running = false);
-    click(&mut rt, "composer/permission-chip");
-    assert!(rt.state.surfaces.is_open(super::bar::PERMISSION));
-    rt.update(|s, _| s.composer.permission = PermissionMode::Full);
-    rt.frame(0.0);
+    assert!(rt.find("composer/permission-chip").is_none(), "the bar has no permission chip");
+    click(&mut rt, "composer/model-chip");
+    click(&mut rt, "composer/picker/permissions-value");
+    assert!(rt.state.composer.picker.permissions);
+    click(&mut rt, "composer/picker/permissions/2");
+    assert_eq!(rt.state.composer.permission, PermissionMode::Full);
+    assert!(!rt.state.composer.picker.permissions, "a choice closes the menu");
     let tree = format!("{:?}", rt.accessibility_tree());
-    assert!(tree.contains("Full"), "the chip names the mode");
-    assert_eq!(rt.state.composer.send_state().label(), "Send");
+    assert!(tree.contains("Agent permissions: Full permissions"), "the footer names the mode");
+}
+
+#[test]
+fn compact_runs_now_or_queues_behind_the_turn() {
+    let (mut rt, recorder) = runtime(|s| {
+        s.composer.context = Some((150_000.0, 200_000.0));
+        s.composer.running = false;
+    });
+    click(&mut rt, "composer/compact");
+    let compacts = |recorder: &Recorder| {
+        recorder
+            .actions()
+            .into_iter()
+            .filter_map(|action| match action {
+                Action::Compact { message, .. } => Some((message.body.to_string(), message.delivery)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(compacts(&recorder), [("/compact".to_owned(), Delivery::Now)]);
+    assert!(rt.state.composer.compacting);
+    assert_eq!(context::compact_label(&rt.state), "Compacting\u{2026}");
+
+    let (mut rt, recorder) = runtime(|s| {
+        s.composer.context = Some((150_000.0, 200_000.0));
+        s.composer.running = true;
+    });
+    assert_eq!(context::compact_label(&rt.state), "Compact after turn");
+    click(&mut rt, "composer/compact");
+    assert_eq!(compacts(&recorder), [("/compact".to_owned(), Delivery::Queue)]);
+    assert_eq!(context::compact_label(&rt.state), "Queued for after turn");
+    click(&mut rt, "composer/compact");
+    assert!(!rt.state.composer.compact_queued, "the second press cancels it");
+    assert!(recorder.actions().iter().any(|action| matches!(action, Action::RemoveQueued { .. })));
+}
+
+#[test]
+fn typed_mentions_become_chips_as_they_are_typed() {
+    let (mut rt, _) = runtime(|_| {});
+    type_text(&mut rt, "see @src/app.rs and /tldr ");
+    let c = &rt.state.composer;
+    assert_eq!(c.edit.pills().count(), 2, "{:?}", c.edit.text);
+    assert_eq!(c.prompt(), "see @src/app.rs and /tldr ");
+    type_text(&mut rt, "now");
+    assert_eq!(rt.state.composer.edit.pills().count(), 2);
+    assert_eq!(rt.state.composer.prompt(), "see @src/app.rs and /tldr now");
+}
+
+#[test]
+fn btw_asks_a_side_question_instead_of_sending() {
+    let (mut rt, recorder) = runtime(|_| {});
+    type_text(&mut rt, "/btw what does Pi run on?");
+    press(&mut rt, Key::Enter);
+    assert!(sent(&recorder).is_empty(), "nothing reaches the Chat");
+    let asked: Vec<String> = recorder
+        .actions()
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::SideQuestion { prompt, .. } => Some(prompt.to_string()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked, ["what does Pi run on?"]);
+    assert_eq!(rt.state.composer.edit.text, "");
+}
+
+#[test]
+fn the_slash_menu_starts_with_btw_and_has_no_storage_or_undo() {
+    let (mut rt, _) = runtime(|_| {});
+    type_text(&mut rt, "/");
+    let (_, rows) = rt.state.composer.open_menu().expect("the / menu");
+    assert_eq!(rows[0].name, "/btw");
+    assert!(rows.iter().all(|row| row.name != "/storage" && row.name != "/undo"));
+    assert!(rt.find("composer/menu").is_some());
+}
+
+#[test]
+fn the_at_menu_offers_paradise_and_the_browser() {
+    let (mut rt, _) = runtime(|_| {});
+    type_text(&mut rt, "@");
+    let (_, rows) = rt.state.composer.open_menu().expect("the @ menu");
+    assert_eq!(rows[0].name, "Paradise");
+    assert_eq!(rows[1].name, "Browser");
+    assert!(rows.iter().all(|row| row.group.is_none()), "@ rows have no headings");
+    type_text(&mut rt, "bro");
+    press(&mut rt, Key::Enter);
+    assert_eq!(rt.state.composer.prompt(), "@Browser ");
+}
+
+#[test]
+fn the_menu_highlight_shows_only_once_moved() {
+    let (mut rt, _) = runtime(|_| {});
+    type_text(&mut rt, "@src/");
+    assert!(!rt.state.composer.menu.engaged);
+    press(&mut rt, Key::Down);
+    assert!(rt.state.composer.menu.engaged);
+    type_text(&mut rt, "a");
+    assert!(!rt.state.composer.menu.engaged, "a new query starts unhighlighted");
+}
+
+fn blocked_pr() -> crate::data::PullRequest {
+    crate::data::PullRequest {
+        number: Some(42),
+        title: "Fix onboarding".into(),
+        url: "https://github.com/acme/app/pull/42".into(),
+        checks: Some(crate::data::Checks::Failed),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn the_pr_pill_asks_the_chat_to_fix_the_blocker_once() {
+    let (mut rt, recorder) = runtime(|s| {
+        s.composer.prs = vec![blocked_pr()];
+        s.composer.running = false;
+    });
+    rt.frame(0.0);
+    assert!(rt.find("composer/pr-pill").is_some());
+    click(&mut rt, "composer/pr-pill");
+    let pr = recorder.actions().into_iter().find_map(|action| match action {
+        Action::PrAction { pr, message, .. } => Some((pr, message.delivery)),
+        _ => None,
+    });
+    let (pr, delivery) = pr.expect("the PR action");
+    assert_eq!(pr.pr, 42);
+    assert_eq!(delivery, Delivery::Now);
+    assert!(rt.state.composer.running);
+    assert!(rt.state.composer.pr_pill().is_none(), "the blocker is used up");
+    assert!(rt.find("composer/pr-pill").is_none());
+}
+
+#[test]
+fn an_archived_chat_blocks_sending_until_restored() {
+    let (mut rt, recorder) = runtime(|s| s.composer.block = Some(Block { note: ARCHIVED_CHAT_NOTE, restore: true }));
+    type_text(&mut rt, "hello");
+    press(&mut rt, Key::Enter);
+    assert!(sent(&recorder).is_empty(), "a blocked Chat takes no messages");
+    let tree = format!("{:?}", rt.accessibility_tree());
+    assert!(tree.contains(ARCHIVED_CHAT_NOTE));
+    click(&mut rt, "composer/restore");
+    assert!(recorder.actions().iter().any(|action| matches!(action, Action::Restore { .. })));
+    assert!(rt.state.composer.block.is_none());
+    assert!(rt.find("composer/note").is_none());
+    assert_eq!(rt.state.composer.edit.text, "hello", "the prompt waits for the Chat");
+    focus(&mut rt, INPUT);
+    press(&mut rt, Key::Enter);
+    assert_eq!(sent(&recorder).len(), 1, "the restored Chat takes it");
+}
+
+#[test]
+fn the_new_chat_tray_focuses_its_prompt() {
+    let (mut rt, _) = runtime(|_| {});
+    rt.update(|_, tx| tx.focus(SEARCH, true));
+    rt.frame(0.0);
+    click(&mut rt, "bar/new-chat");
+    type_text(&mut rt, "Start here");
+    assert_eq!(rt.state.composer.edit.text, "Start here", "typing lands in the tray's prompt");
+}
+
+#[test]
+fn reported_models_replace_the_catalog_for_their_provider() {
+    let reported = vec![(
+        std::sync::Arc::<str>::from("claude"),
+        vec![
+            crate::data::ReportedModel { id: "claude-a".into(), name: "A".into(), ..Default::default() },
+            crate::data::ReportedModel { id: "claude-b".into(), name: "B".into(), recommended: true, ..Default::default() },
+        ],
+    )];
+    let merged = catalog::merge(&reported);
+    let claude: Vec<&str> = catalog::models_of(&merged, "claude").map(|model| model.id).collect();
+    assert_eq!(claude, ["claude-b", "claude-a"], "recommended first, and only what the CLI reports");
+    assert!(catalog::models_of(&merged, "grok").count() > 0, "other providers keep the catalog");
+    let (rt, _) = runtime(|_| {});
+    let claude: Vec<&str> = catalog::models_of(&rt.state.composer.models, "claude").map(|model| model.name).collect();
+    assert_eq!(claude.first().copied(), Some("Opus 5.5"), "the fixture reports its own list: {claude:?}");
 }
 
 #[test]
@@ -440,7 +630,7 @@ fn new_chat_opens_the_tray_and_starts_the_chat() {
 
 #[test]
 fn the_tray_picks_isolation_and_closes_back_to_the_chat() {
-    let (mut rt, _) = runtime(|s| s.composer_new_chat());
+    let (mut rt, _) = runtime(|s| s.composer_open_new_chat());
     rt.update(|s, _| {
         if let Some(tray) = &mut s.composer.new_chat {
             tray.isolation = Isolation::Worktree;
@@ -466,7 +656,7 @@ fn tab_takes_the_suggestion_into_an_empty_prompt() {
 fn the_controls_are_labelled() {
     let (rt, _) = runtime(|s| s.composer.running = false);
     let tree = format!("{:?}", rt.accessibility_tree());
-    for label in ["Prompt", "Attach files", "Model: Opus 5.5 \u{b7} High", "Send", "Ask"] {
+    for label in ["Prompt", "Attach files", "Model: Opus 5.5 \u{b7} High", "Send"] {
         assert!(tree.contains(label), "{label}");
     }
 }

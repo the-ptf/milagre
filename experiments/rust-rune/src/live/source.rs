@@ -3,14 +3,15 @@
 //! of the driver and answered as missing until it lands and the window draws again.
 //!
 //! Read-only: `project:open` is refused, pull requests are not read (an empty snapshot). The composer's writes are
-//! kept in a [`Recorder`] and never reach the daemon; files and skills come back empty.
+//! kept in a [`Recorder`] and never reach the daemon; files and skills come back empty, and models are this computer's
+//! `agent:models`, read with the recent Projects.
 
 use std::sync::Arc;
 
 use anyhow::anyhow;
 
 use super::driver::Live;
-use crate::data::{Action, NewChatRequest, OutgoingMessage, Recorder, Skill};
+use crate::data::{Action, AgentModels, NewChatRequest, OutgoingMessage, Recorder, Skill};
 use crate::data::{
     ChatId, ChatRuns, ComputerId, ComputersSnapshot, DataFuture, DataSource, LOCAL, MessagePage, OpenProject, PageRequest, Project,
     PullRequestSnapshot, ScopeKey, StateRead, StateStamp, UsageSnapshot, ready,
@@ -157,6 +158,16 @@ impl DataSource for LiveSource {
 
     fn remove_queued(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
         self.recorder.record(Action::RemoveQueued { scope, chat, id });
+        ready(Ok(()))
+    }
+
+    fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels> {
+        let models = if scope.computer() == LOCAL { self.live.store.read(|reducer| reducer.models.clone()) } else { AgentModels::new() };
+        ready(Ok(models))
+    }
+
+    fn write(&self, action: Action) -> DataFuture<()> {
+        self.recorder.record(action);
         ready(Ok(()))
     }
 }

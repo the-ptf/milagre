@@ -1,29 +1,43 @@
-//! The model picker (`ModelPicker.tsx`): a popover over the model chip with the seven providers down its side, a
-//! search over the shown provider's models, the models (grouped where a provider has several sources, Kiro's with
-//! their rate), and under them the effort levels the model takes, Fast mode and Ultracode where it has them.
-//! Choosing another provider's model switches the Chat's provider, as `selectModel` does. Up and Down in the search
-//! move the highlight, Enter takes it, Escape closes the picker and hands focus back to the chip.
+//! The model picker (`ModelPicker.tsx`): a 380-high card 8 above the composer, right-aligned to the model chip,
+//! 580 wide when the model has settings and 300 without. Down its left side an `inset` rail of provider tiles; then
+//! "Search models…" over the shown provider's models (grouped where a provider has several sources, each with its
+//! context window or Kiro's rate); then Thinking effort on a slider with its caption, and the Fast mode and Ultracode
+//! cards. A footer holds the agent permissions menu, which opens above it. Choosing another provider's model
+//! switches the Chat's provider, as `selectModel` does. Up and Down in the search move through the rows, Enter takes
+//! the row they reached (else the first), Escape closes the picker and hands focus back to the chip.
 
-use rune::{El, Tx, col, el, row, text, text_input};
-use rune_kit::{Placement, popover, scrim_tx};
+use rune::{Color, El, Icon, Tx, col, el, row, text, text_input};
+use rune_kit::{Menu, MenuItem, Placement, popover, scrim_tx};
 
-use super::bar::MODEL_CHIP;
+use super::bar::{MODEL_CHIP, mode};
 use super::{Composer, catalog};
 use crate::app::State;
+use crate::data::PermissionMode;
 use crate::icons::{self, IconSize};
-use crate::logic::copy::model_copy::effort_copy;
+use crate::logic::copy::model_copy::{PermissionIcon, PermissionMode as Mode, effort_copy};
+use crate::logic::usage::tokens::format_tokens;
 use crate::theme::Look;
-use crate::theme::metrics::{CONTROL_MD, RADIUS_INLINE};
-use crate::theme::typography::{MEDIUM, TEXT_11, TEXT_12, TEXT_13, weight};
-use crate::ui::choice::{Check, Checkbox, SegmentSize, segmented};
+use crate::theme::elevation::{shadow_raised, with_shadows};
+use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, RADIUS_CARD, RADIUS_CONTROL, RADIUS_INLINE};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::overlay::popover::{GAP, trigger_key};
-use crate::ui::overlay::{Layer, Spot, overlay_kit, raised};
+use crate::ui::overlay::{Layer, Spot, overlay_kit};
+use crate::ui::slider::{Range, range_slider};
 
-/// The rail's and the model list's widths, the list's cap.
-const RAIL: f32 = 132.0;
-const LIST: f32 = 300.0;
-const LIST_MAX_HEIGHT: f32 = 300.0;
+/// `h-[380px]`, `w-[580px]` with settings and `w-[300px]` without, the rail's `w-[45px]`, the list's `w-[240px]`.
+const HEIGHT: f32 = 380.0;
+const WIDE: f32 = 580.0;
+const NARROW: f32 = 300.0;
+const RAIL: f32 = 45.0;
+const LIST: f32 = 240.0;
+const TILE: f32 = 32.0;
+/// The settings column's `px-3`, and the slider that fills it.
+const SETTINGS_PAD: f32 = 12.0;
+const SLIDER: f32 = WIDE - RAIL - LIST - 2.0 * SETTINGS_PAD;
+/// The permissions menu's `width={220}`.
+const PERMISSIONS_WIDTH: f32 = 220.0;
 pub const SEARCH: &str = "composer/picker/search";
+const PERMISSIONS: &str = "composer/picker/permissions";
 
 /// The provider tab the picker shows: the one picked in it, else the Chat's.
 pub fn shown_provider(c: &Composer) -> &'static str {
@@ -31,167 +45,369 @@ pub fn shown_provider(c: &Composer) -> &'static str {
 }
 
 /// The models the picker lists now.
-pub fn shown_models(c: &Composer) -> Vec<&'static catalog::ModelOption> {
-    catalog::search(shown_provider(c), &c.picker.search.text)
+pub fn shown_models(c: &Composer) -> Vec<catalog::ModelOption> {
+    catalog::search(&c.models, shown_provider(c), &c.picker.search.text).into_iter().copied().collect()
 }
 
-fn provider_tab(look: Look, id: &'static str, shown: &str, current: &str) -> El {
+/// Whether the settings column shows: the chosen model has effort levels, Fast mode or Ultracode.
+fn has_settings(c: &Composer) -> bool {
+    let model = c.model_option();
+    !model.efforts.is_empty() || model.fast_mode || model.ultracode
+}
+
+fn permission_icon(permission: Mode) -> &'static Icon {
+    match permission.presentation().icon {
+        PermissionIcon::Shield => &icons::SHIELD_01,
+        PermissionIcon::SecurityCheck => &icons::SECURITY_CHECK,
+        PermissionIcon::ShieldAlert => &icons::SHIELD_ALERT,
+    }
+}
+
+fn provider_tile(look: Look, id: &'static str, shown: &str) -> El {
     let t = look.t;
     let on = id == shown;
-    row()
+    let ink = if on { t.ink } else { t.ink3 };
+    let mark = if id == "codex" { icons::glyph(&icons::CHAT_GPT, IconSize::S18, ink) } else { catalog::logo_mono(id, 18.0, ink) };
+    let tile = el()
         .key(format!("composer/picker/provider/{id}"))
-        .role("tab")
+        .role("button")
         .label(catalog::provider_name(id))
+        .help(catalog::provider_name(id))
         .checked(on)
-        .h(CONTROL_MD)
-        .px(8.0)
-        .gap(8.0)
-        .center_y()
-        .radius(RADIUS_INLINE)
-        .fill(if on { t.hover2 } else { t.surface })
-        .hover_fill(t.hover2)
+        .size(TILE, TILE)
+        .center()
+        .radius(RADIUS_CONTROL)
+        .no_window_drag()
         .on_press(move |s: &mut State| {
             s.composer.picker.provider = Some(id);
-            s.composer.picker.active = 0;
+            s.composer.picker.active = None;
         })
-        .child(catalog::logo(id, 14.0, t.ink2))
-        .child(text(catalog::provider_name(id)).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).grow(1.0))
-        .children((id == current).then(|| el().size(6.0, 6.0).radius(3.0).fill(t.accent)))
+        .child(if on { mark } else { mark.group_color(t.ink2) });
+    if on { tile.fill(t.hover2) } else { tile.hover(t.hover).hover_group_pointer() }
 }
 
-fn model_row(look: Look, i: usize, model: &catalog::ModelOption, chosen: bool, active: bool) -> El {
+/// `metaLabel`: Kiro's rate, else the context window.
+fn meta_label(model: &catalog::ModelOption) -> Option<String> {
+    model.credits.map(catalog::credits_label).or_else(|| model.context.filter(|size| *size > 0.0).map(format_tokens))
+}
+
+fn model_tip(model: &catalog::ModelOption) -> String {
+    let credits = model.credits.map(|credits| format!("Uses {} the credits Auto would", catalog::credits_label(credits)));
+    [Some(model.description.to_owned()).filter(|d| !d.is_empty()), credits].into_iter().flatten().collect::<Vec<_>>().join(". ")
+}
+
+fn model_row(look: Look, i: usize, model: &catalog::ModelOption, mixed: bool, chosen: bool, active: bool) -> El {
     let t = look.t;
-    let id = model.id;
-    let detail = match model.credits {
-        Some(credits) => format!("{} \u{b7} {}", catalog::credits_label(credits), model.description),
-        None => model.description.to_owned(),
-    };
-    row()
+    let (provider, id) = (model.provider, model.id);
+    let meta = meta_label(model).map(|meta| {
+        text(meta).font(look.ui(weight(TEXT_10, MEDIUM)).features("'tnum' 1")).color(t.ink3).px(4.0).radius(RADIUS_INLINE).fill(t.field)
+    });
+    let tip = model_tip(model);
+    let mut row = row()
         .key(format!("composer/picker/model/{i}"))
-        .role("option")
+        .role("button")
         .label(model.name)
         .checked(chosen)
         .w_full()
-        .min_h(CONTROL_MD)
+        .h(CONTROL_MD)
         .px(8.0)
-        .py(4.0)
         .gap(8.0)
-        .center_y()
+        .items_center()
         .radius(RADIUS_INLINE)
-        .fill(if active { t.hover2 } else { t.surface })
         .hover_fill(t.hover2)
-        .on_press(move |s: &mut State| s.composer_choose_model(id))
+        .no_window_drag()
+        .on_press(move |s: &mut State| s.composer_choose_model(provider, id))
+        .children(mixed.then(|| el().min_w(20.0).center().child(catalog::logo(provider, 16.0, t.ink2))))
         .child(
-            col()
+            row()
                 .grow(1.0)
                 .shrink()
                 .min_w(0.0)
-                .child(text(model.name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate())
-                .children((!detail.trim().is_empty()).then(|| text(detail).font(look.ui(TEXT_12)).color(t.ink3).truncate())),
+                .gap(6.0)
+                .items_center()
+                .child(text(model.name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate().shrink())
+                .children(meta),
         )
-        .children(chosen.then(|| icons::glyph(&icons::TICK_02, IconSize::S14, t.ink)))
-}
-
-fn options(c: &Composer, look: Look) -> Option<El> {
-    let model = c.model_option();
-    let efforts: Vec<String> = model.efforts.iter().map(|effort| effort_copy(effort).name).collect();
-    let names: Vec<&str> = efforts.iter().map(String::as_str).collect();
-    let selected = c.effort.and_then(|effort| model.efforts.iter().position(|level| *level == effort)).unwrap_or(0);
-    let effort = (!names.is_empty()).then(|| {
-        segmented(look, "composer/picker/effort", "Effort", &names, selected, SegmentSize::Small, |s: &mut State, i, _: &mut Tx| {
-            let model = s.composer.model_option();
-            s.composer.effort = model.efforts.get(i).copied();
-        })
-    });
-    let fast = model.fast_mode.then(|| {
-        Checkbox::new("composer/picker/fast", "Fast mode", if c.fast { Check::On } else { Check::Off })
-            .on_toggle(|s: &mut State, _| s.composer.fast = !s.composer.fast)
-            .build(look)
-    });
-    let ultracode = model.ultracode.then(|| {
-        Checkbox::new("composer/picker/ultracode", "Ultracode", if c.ultracode { Check::On } else { Check::Off })
-            .on_toggle(|s: &mut State, _| s.composer.ultracode = !s.composer.ultracode)
-            .build(look)
-    });
-    if effort.is_none() && fast.is_none() && ultracode.is_none() {
-        return None;
+        .children(chosen.then(|| icons::glyph(&icons::TICK_02, IconSize::S14, t.ink)));
+    if active {
+        row = row.fill(t.hover2);
     }
-    let t = look.t;
-    Some(
-        col()
-            .key("composer/picker/options")
-            .w_full()
-            .gap(8.0)
-            .px(8.0)
-            .pt(8.0)
-            .pb(4.0)
-            .children(
-                effort
-                    .map(|effort| col().gap(4.0).child(text("Effort").font(look.ui(weight(TEXT_11, MEDIUM))).color(t.ink3)).child(effort)),
-            )
-            .child(row().gap(16.0).children(fast).children(ultracode)),
-    )
+    if !tip.is_empty() {
+        row = row.help(tip);
+    }
+    row
 }
 
-/// The picker's body.
-fn content(c: &Composer, look: Look) -> El {
+fn models_column(c: &Composer, look: Look, settings: bool) -> El {
     let t = look.t;
-    let shown = shown_provider(c);
     let models = shown_models(c);
-    let rail = col()
-        .key("composer/picker/providers")
-        .role("tablist")
-        .label("Providers")
-        .w(RAIL)
-        .gap(2.0)
-        .pr(6.0)
-        .children(catalog::PROVIDERS.into_iter().map(|id| provider_tab(look, id, shown, c.provider)));
-    let search = text_input(&c.picker.search, look.ui(TEXT_13))
+    let mixed = models.iter().map(|model| model.provider).collect::<std::collections::HashSet<_>>().len() > 1;
+    let grouped = models.iter().filter_map(|model| model.group).collect::<std::collections::HashSet<_>>().len() > 1;
+    let search = text_input(&c.picker.search, look.ui(weight(TEXT_13, REGULAR)))
         .key(SEARCH)
         .label("Search models")
         .single_line()
         .color(t.ink)
-        .placeholder(format!("Search {} models", catalog::provider_name(shown)), t.ink4)
+        .placeholder("Search models\u{2026}", t.ink3)
         .on_edit(|s: &mut State| &mut s.composer.picker.search)
-        .on_input_change(|s: &mut State, _| s.composer.picker.active = 0)
+        .on_input_change(|s: &mut State, _| s.composer.picker.active = None)
         .on_input_key(|s: &mut State, key, tx| s.composer_picker_key(key, tx));
+    let field = row()
+        .h(CONTROL_MD)
+        .pl(7.0)
+        .gap(8.0)
+        .items_center()
+        .mr(18.0)
+        .mb(4.0)
+        .child(icons::glyph(&icons::SEARCH_01, IconSize::S14, t.ink3))
+        .child(search.grow(1.0));
     let mut list = col()
         .key("composer/picker/models")
         .role("listbox")
         .label("Models")
         .w_full()
-        .max_h(LIST_MAX_HEIGHT)
+        .grow(1.0)
+        .min_h(0.0)
+        .gap(2.0)
+        .pr(8.0)
+        .pb(8.0)
         .scroll(rune::ScrollSpec::default());
-    let mut group = None;
-    let active = c.picker.active.min(models.len().saturating_sub(1));
     for (i, model) in models.iter().enumerate() {
-        if model.group.is_some() && model.group != group {
-            list = list
-                .child(text(model.group.unwrap_or_default()).font(look.ui(weight(TEXT_11, MEDIUM))).color(t.ink3).px(8.0).pt(6.0).pb(2.0));
+        if grouped && (i == 0 || models[i - 1].group != model.group) {
+            let label = text(model.group.unwrap_or_default()).font(look.ui(weight(TEXT_11, MEDIUM))).color(t.ink3).px(8.0).pb(4.0);
+            list = list.child(if i > 0 { label.pt(8.0) } else { label });
         }
-        group = model.group;
-        list = list.child(model_row(look, i, model, model.id == c.model, i == active));
+        let chosen = model.id == c.model && model.provider == c.provider;
+        list = list.child(model_row(look, i, model, mixed, chosen, c.picker.active == Some(i)));
     }
     if models.is_empty() {
-        list = list.child(row().h(CONTROL_MD).px(8.0).center_y().child(text("No models match").font(look.ui(TEXT_12)).color(t.ink3)));
+        list = list
+            .child(col().w_full().py(24.0).center().child(text("No models found").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink2)));
     }
-    let models_col = col()
-        .w(LIST)
-        .gap(4.0)
+    let column = col().pt(8.0).pl(8.0).h_full().min_w(0.0).child(field).child(list);
+    if settings { column.w(LIST).border_sides([0.0, 1.0, 0.0, 0.0], t.line) } else { column.grow(1.0) }
+}
+
+fn effort_section(c: &Composer, look: Look) -> Option<El> {
+    let t = look.t;
+    let model = c.model_option();
+    let levels = model.efforts;
+    let index = c.effort.and_then(|effort| levels.iter().position(|level| *level == effort)).unwrap_or(0);
+    let current = *levels.get(index)?;
+    let copy = effort_copy(current);
+    let caption_font = look.ui(weight(TEXT_11, REGULAR));
+    let slider = (levels.len() > 1).then(|| {
+        let range = Range { value: index as f64, min: 0.0, max: (levels.len() - 1) as f64, step: 1.0 };
+        let ends = row()
+            .w_full()
+            .pt(6.0)
+            .justify_between()
+            .child(text(effort_copy(levels[0]).name).font(caption_font).color(t.ink3))
+            .child(text(effort_copy(levels[levels.len() - 1]).name).font(caption_font).color(t.ink3));
+        col()
+            .w_full()
+            .child(range_slider(
+                look,
+                "composer/picker/effort",
+                "Thinking effort",
+                range,
+                c.picker.dragging,
+                SLIDER,
+                |s: &mut State, value, held, _: &mut Tx| {
+                    let model = s.composer.model_option();
+                    s.composer.effort = model.efforts.get(value.round() as usize).copied().or(s.composer.effort);
+                    s.composer.picker.dragging = held;
+                },
+            ))
+            .child(ends)
+    });
+    let name_ink = if current == "ultra" { t.purple_ink } else { t.ink };
+    let caption = row()
+        .key("composer/picker/effort-caption")
+        .pt(6.0)
+        .child(text(copy.name).font(look.ui(weight(TEXT_11, SEMIBOLD))).color(name_ink))
+        .children(
+            (!copy.description.is_empty())
+                .then(|| text(format!(" \u{b7} {}", copy.description)).font(caption_font).color(t.ink3).truncate().shrink()),
+        );
+    Some(col().child(text("Thinking effort").font(look.ui(weight(TEXT_11, MEDIUM))).color(t.ink3).pb(8.0)).children(slider).child(caption))
+}
+
+/// A settings card (`SettingRow`): an icon, a title over a line, tinted while on.
+#[allow(clippy::too_many_arguments)]
+fn setting_row(
+    look: Look,
+    key: &str,
+    icon: &'static Icon,
+    title: &str,
+    detail: &str,
+    on: bool,
+    purple: bool,
+    toggle: fn(&mut State),
+) -> El {
+    let t = look.t;
+    let (ink, fill, tint) = if purple { (t.purple_ink, t.purple, t.purple_tint) } else { (t.orange_ink, t.orange, t.orange_tint) };
+    let card = row()
+        .key(format!("composer/picker/{key}"))
+        .role("checkbox")
+        .label(title)
+        .checked(on)
+        .w_full()
+        .px(10.0)
+        .py(8.0)
+        .gap(8.0)
+        .items_center()
+        .radius(RADIUS_CONTROL)
+        .no_window_drag()
+        .on_press(move |s: &mut State| toggle(s))
+        .child(icons::glyph(icon, IconSize::S16, if on { fill } else { t.ink2 }))
         .child(
-            row()
-                .h(CONTROL_MD)
-                .px(8.0)
-                .gap(8.0)
-                .center_y()
-                .radius(RADIUS_INLINE)
-                .fill(t.field)
-                .child(icons::glyph(&icons::SEARCH_01, IconSize::S14, t.ink3))
-                .child(search.grow(1.0)),
-        )
-        .child(list)
-        .children(options(c, look));
-    row().key("composer/picker").child(rail).child(el().w(1.0).h_full().fill(t.line)).child(models_col.pl(6.0))
+            col()
+                .grow(1.0)
+                .shrink()
+                .min_w(0.0)
+                .child(text(title.to_owned()).font(look.ui(weight(TEXT_12, SEMIBOLD))).color(if on { ink } else { t.ink }))
+                .child(text(detail.to_owned()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).truncate()),
+        );
+    if on { card.fill(tint).border(1.0, Color::TRANSPARENT) } else { card.border(1.0, t.line).hover(t.hover) }
+}
+
+fn settings_column(c: &Composer, look: Look) -> El {
+    let model = c.model_option();
+    let fast = model.fast_mode.then(|| {
+        setting_row(look, "fast", &icons::FLASH, "Fast", "Quicker replies, higher usage", c.fast, false, |s| {
+            s.composer.fast = !s.composer.fast
+        })
+    });
+    let ultracode = model.ultracode.then(|| {
+        setting_row(look, "ultracode", &icons::USER_MULTIPLE, "Ultracode", "Parallel agents for big work", c.ultracode, true, |s| {
+            s.composer.ultracode = !s.composer.ultracode
+        })
+    });
+    let toggles = (fast.is_some() || ultracode.is_some()).then(|| col().gap(6.0).children(fast).children(ultracode));
+    col()
+        .key("composer/picker/settings")
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(12.0)
+        .px(SETTINGS_PAD)
+        .pt(10.0)
+        .pb(12.0)
+        .children(effort_section(c, look))
+        .children(toggles)
+}
+
+/// The footer's agent permissions menu (`Select variant="text" compact`), opening above, right-aligned.
+fn permissions(s: &State, look: Look, layer: &mut Layer) -> El {
+    let t = look.t;
+    let c = &s.composer;
+    let current = mode(c.permission);
+    let ink = if current == Mode::Full { t.orange_ink } else { t.ink2 };
+    let trigger = row()
+        .key(format!("{PERMISSIONS}-value"))
+        .role("button")
+        .label(format!("Agent permissions: {}", current.name()))
+        .focusable(true)
+        .h(CONTROL_SM)
+        .px(8.0)
+        .gap(6.0)
+        .items_center()
+        .radius(RADIUS_CONTROL)
+        .hover(t.hover)
+        .no_window_drag()
+        .on_press(|s: &mut State| s.composer.picker.permissions = !s.composer.picker.permissions)
+        .child(icons::glyph(permission_icon(current), IconSize::S14, ink))
+        .child(text(current.name()).font(look.ui(weight(TEXT_12, MEDIUM))).color(ink))
+        .child(icons::glyph(&icons::UNFOLD_MORE, IconSize::S12, t.ink3));
+    let mut menu = Menu::new(PERMISSIONS)
+        .label("Agent permissions")
+        .trigger(trigger)
+        .open(c.picker.permissions)
+        .placement(Placement::TopEnd)
+        .min_width(PERMISSIONS_WIDTH)
+        .on_close(|s: &mut State| s.composer.picker.permissions = false);
+    for (i, permission) in [PermissionMode::Ask, PermissionMode::Auto, PermissionMode::Full].into_iter().enumerate() {
+        let shown = mode(permission);
+        let icon_ink = if shown == Mode::Full { t.orange_ink } else { t.ink2 };
+        menu = menu.item(
+            MenuItem::new(shown.name())
+                .key(format!("{PERMISSIONS}/{i}"))
+                .checked(permission == c.permission)
+                .lead(el().size(20.0, 20.0).center().child(icons::glyph(permission_icon(shown), IconSize::S16, icon_ink)))
+                .on_select(move |s: &mut State| {
+                    s.composer.permission = permission;
+                    s.composer.picker.permissions = false;
+                }),
+        );
+    }
+    menu.build(&overlay_kit(look), layer)
+}
+
+/// The picker's card.
+fn card(s: &State, look: Look, layer: &mut Layer) -> El {
+    let t = look.t;
+    let c = &s.composer;
+    let settings = has_settings(c);
+    let shown = shown_provider(c);
+    let rail = col()
+        .key("composer/picker/providers")
+        .role("group")
+        .label("Providers")
+        .w(RAIL)
+        .h_full()
+        .py(8.0)
+        .gap(4.0)
+        .items_center()
+        .fill(t.inset)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.line)
+        .children(catalog::PROVIDERS.into_iter().map(|id| provider_tile(look, id, shown)));
+    let body = row()
+        .w_full()
+        .grow(1.0)
+        .min_h(0.0)
+        .child(rail)
+        .child(models_column(c, look, settings))
+        .children(settings.then(|| settings_column(c, look)));
+    let footer = row()
+        .key("composer/picker/footer")
+        .w_full()
+        .py(4.0)
+        .pl(8.0)
+        .pr(10.0)
+        .justify_end()
+        .items_center()
+        .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
+        .child(permissions(s, look, layer));
+    let panel = col()
+        .key(format!("{MODEL_CHIP}-content"))
+        .role("dialog")
+        .label("Model")
+        .w(if settings { WIDE } else { NARROW })
+        .h(HEIGHT)
+        .radius(RADIUS_CARD)
+        .clip_rounded(RADIUS_CARD)
+        .fill(t.surface)
+        .child(body)
+        .child(footer)
+        .on_escape(|s: &mut State, _: &mut Tx| s.surfaces.close())
+        .focus_return(trigger_key(MODEL_CHIP));
+    with_shadows(panel, shadow_raised(t))
+}
+
+/// Where the card goes (`anchorTo`): 8 above the composer, right-aligned to the chip when that keeps it over the
+/// composer, else left-aligned to the chip, and kept inside the composer's width when it fits.
+fn place(c: &Composer) -> Option<(f32, f32)> {
+    let [cx, cy, cw, _] = c.anchors.card;
+    let [bx, _, bw, _] = c.anchors.model_chip;
+    if cw <= 0.0 || bw <= 0.0 {
+        return None;
+    }
+    let width = if has_settings(c) { WIDE } else { NARROW };
+    let fits = width <= cw;
+    let align_right = bx + bw - width >= cx || !fits;
+    let wanted = if align_right { bx + bw - width } else { bx };
+    let left = if fits { wanted.clamp(cx, cx + cw - width) } else { wanted };
+    Some((left, (cy - GAP - HEIGHT).max(GAP)))
 }
 
 /// The model chip opening the picker above it.
@@ -208,12 +424,12 @@ pub fn view(s: &State, look: Look, chip: El, layer: &mut Layer) -> El {
         return trigger;
     }
     layer.push(scrim_tx(format!("{MODEL_CHIP}-scrim"), |s: &mut State, _: &mut Tx| s.surfaces.close()));
-    let surface = raised(look, content(&s.composer, look))
-        .key(format!("{MODEL_CHIP}-content"))
-        .role("dialog")
-        .label(spot.label)
-        .on_escape(|s: &mut State, _: &mut Tx| s.surfaces.close())
-        .focus_return(anchor.clone());
-    layer.push(popover::anchored(&overlay_kit(look), surface, &anchor, Placement::TopStart, GAP));
+    let mut menus = Layer::new();
+    let surface = card(s, look, &mut menus);
+    match place(&s.composer) {
+        Some((x, y)) => layer.push(surface.absolute(x, y)),
+        None => layer.push(popover::anchored(&overlay_kit(look), surface, &anchor, Placement::TopEnd, GAP)),
+    }
+    layer.extend(menus);
     trigger
 }

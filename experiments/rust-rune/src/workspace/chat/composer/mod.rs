@@ -1,7 +1,7 @@
 //! The composer (`PromptComposer.tsx`, `ChatComposer.tsx`): the prompt editor with its chips and `@` / `/` menu, the
-//! attachments and the queued messages docked above it, and the bar (attach, model and effort, permission, the
-//! context meter, send or stop). With [`Composer::new_chat`] set, the card shows the new-Chat tray instead of the
-//! open Chat.
+//! attachments, the PR pill and the queued messages docked above it, the bar (attach, the model chip that opens the
+//! picker with the permission mode in its footer, the context capsule, send or stop), and the note under a Chat that
+//! takes no messages. With [`Composer::new_chat`] set, the card shows the new-Chat tray instead of the open Chat.
 //!
 //! [`Composer`] is the state, kept on [`State`]; `actions.rs` holds what input does to it, each step a method on
 //! `State` so tests and scenes can call it. Every read and write goes through [`crate::data::DataSource`]: files,
@@ -11,8 +11,10 @@ mod actions;
 mod attachments;
 mod bar;
 pub mod catalog;
+mod commands;
 mod context;
 mod editor;
+mod footer;
 mod menu;
 mod new_chat;
 mod picker;
@@ -40,14 +42,50 @@ use crate::logic::prompts::mentions::{MentionChat, MentionComputer};
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
 
-/// The composer's distance from the window's bottom, and the space it leaves under the transcript.
-pub const COMPOSER_BOTTOM: f32 = 24.0;
+/// The composer's distance from the window's bottom: the wrap's `p-1.5` and the App's `pb-3`.
+pub const COMPOSER_BOTTOM: f32 = 18.0;
 /// DESIGN.md "Radius": the composer card is 14.
 pub const COMPOSER_RADIUS: f32 = 14.0;
 /// The prompt's padding inside the card and the bar's height under it.
 pub const COMPOSER_PAD: f32 = 12.0;
-/// The prompt's height in lines: one at rest, growing to eight before it scrolls.
-pub const PROMPT_LINES: (usize, usize) = (2, 8);
+/// `ARCHIVED_CHAT_NOTE` and `RUN_WORKTREE_REMOVED_NOTE`.
+pub const ARCHIVED_CHAT_NOTE: &str = "This Chat is archived. Restore it to send a message.";
+pub const RUN_WORKTREE_REMOVED_NOTE: &str =
+    "This Run's Worktree was removed because the Run left nothing in it. Start a new Chat to continue.";
+
+/// `composerBlock`: why the open Chat takes no messages, and whether Restore Chat brings it back.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Block {
+    pub note: &'static str,
+    pub restore: bool,
+}
+
+impl Block {
+    pub fn of(session: &crate::data::Chat) -> Option<Block> {
+        if session.archived {
+            Some(Block { note: ARCHIVED_CHAT_NOTE, restore: true })
+        } else if session.former_worktree.is_some() {
+            Some(Block { note: RUN_WORKTREE_REMOVED_NOTE, restore: false })
+        } else {
+            None
+        }
+    }
+}
+
+/// Where layout put the card and the model chip, in window points, for the picker's placement.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Anchors {
+    pub card: [f32; 4],
+    pub model_chip: [f32; 4],
+}
+
+/// The PR blocker the open Chat's pill offers (`pullRequestAction`), with the request it sends.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrPill {
+    pub blocker: crate::logic::prs::blockers::Blocker,
+    pub pr: crate::data::PullRequest,
+    pub context: crate::logic::prs::action::PrActionContext,
+}
 
 /// The open Chat the composer writes to.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,12 +103,15 @@ impl ChatRef {
     }
 }
 
-/// The model picker's own state: the provider tab it shows, its search and the highlighted row.
+/// The model picker's own state: the provider tab it shows, its search, the row the arrow keys reached, the effort
+/// slider's drag and the permissions menu.
 #[derive(Clone, Debug, Default)]
 pub struct PickerState {
     pub provider: Option<&'static str>,
     pub search: TextEdit,
-    pub active: usize,
+    pub active: Option<usize>,
+    pub dragging: bool,
+    pub permissions: bool,
 }
 
 /// Everything the composer draws from.
@@ -108,13 +149,25 @@ pub struct Composer {
     pub picker: PickerState,
     pub context_card: bool,
     pub new_chat: Option<NewChat>,
+    /// `/compact` waits for the running turn.
+    pub compact_queued: bool,
+    /// The queue entry of the `/compact` that waits.
+    compact_id: Option<Arc<str>>,
+    pub block: Option<Block>,
+    pub anchors: Anchors,
+    /// The open Chat's PRs (`chatPullRequests`), which the PR pill reads.
+    pub prs: Vec<crate::data::PullRequest>,
+    /// `dismissedBlockers`: the PR blockers whose pill was used, kept across Chats like the history.
+    pub pr_dismissed: Vec<String>,
+    /// Every model the picker offers: the computer's reported lists, the catalog where a provider reported none.
+    pub models: Arc<[catalog::ModelOption]>,
     /// Queue entries made here get ids from this count.
     next_queued: u64,
 }
 
 impl Default for Composer {
     fn default() -> Self {
-        let model = catalog::recommended(catalog::DEFAULT_PROVIDER);
+        let model = catalog::recommended(&catalog::CATALOG, catalog::DEFAULT_PROVIDER);
         Composer {
             edit: TextEdit::default(),
             chat: None,
@@ -133,7 +186,7 @@ impl Default for Composer {
             error: None,
             files: Vec::new(),
             skills: Vec::new(),
-            skill_names: menu::command_names(&[], false),
+            skill_names: menu::command_names(&[]),
             chats: Vec::new(),
             computers: Vec::new(),
             menu: MenuState::default(),
@@ -143,6 +196,13 @@ impl Default for Composer {
             picker: PickerState::default(),
             context_card: false,
             new_chat: None,
+            compact_queued: false,
+            compact_id: None,
+            block: None,
+            anchors: Anchors::default(),
+            prs: Vec::new(),
+            pr_dismissed: Vec::new(),
+            models: catalog::CATALOG.to_vec().into(),
             next_queued: 0,
         }
     }
@@ -162,13 +222,15 @@ impl Composer {
     pub fn load(source: &dyn DataSource, key: &str, running: bool, history: History) -> Composer {
         let mut composer = Composer { history, running, ..Composer::default() };
         let Some(chat) = ChatRef::parse(key) else { return composer };
+        composer.read_models(source, &chat.scope);
         let state = ready_now(source.read_state(chat.scope.clone())).and_then(Result::ok).map(|read| read.state);
         if let Some(state) = &state {
             if let Some(session) = state.chat(chat.id) {
                 composer.provider = catalog::provider_id(session.provider_id.as_deref());
                 let last = session.summary.as_ref().and_then(|summary| summary.last_model.clone());
-                let model = last.as_deref().and_then(catalog::find).filter(|model| model.provider == composer.provider);
-                let model = model.unwrap_or_else(|| catalog::recommended(composer.provider));
+                let models = composer.models.clone();
+                let model = last.as_deref().and_then(|id| catalog::find(&models, id)).filter(|model| model.provider == composer.provider);
+                let model = model.unwrap_or_else(|| catalog::recommended(&models, composer.provider));
                 composer.model = model.id;
                 composer.effort = catalog::effort_for(model, None);
                 composer.permission = session.permission_mode.unwrap_or_default();
@@ -176,6 +238,8 @@ impl Composer {
                 composer.queued = session.queued.clone();
                 composer.queue_held = session.queue_held;
                 composer.suggestion = session.suggestion.as_ref().map(|suggestion| suggestion.text.to_string());
+                composer.block = Block::of(session);
+                composer.prs = chat_prs(source, &chat.scope, state, session);
             }
             composer.chats = state
                 .sessions
@@ -202,7 +266,7 @@ impl Composer {
         }
         composer.files = ready_now(source.project_files(chat.scope.clone())).and_then(Result::ok).unwrap_or_default();
         composer.skills = ready_now(source.skills(chat.scope.clone())).and_then(Result::ok).unwrap_or_default();
-        composer.skill_names = menu::command_names(&composer.skills, true);
+        composer.skill_names = menu::command_names(&composer.skills);
         let draft = ready_now(source.draft(key.into())).and_then(Result::ok).flatten();
         composer.chat = Some(chat);
         if let Some(draft) = draft {
@@ -250,12 +314,41 @@ impl Composer {
             can_steer: catalog::can_steer(self.provider),
             follow_ups: self.follow_ups,
             compacting: self.compacting,
-            blocked: false,
+            blocked: self.block.is_some(),
         }
     }
 
-    pub fn model_option(&self) -> &'static catalog::ModelOption {
-        catalog::find(self.model).unwrap_or_else(|| catalog::recommended(self.provider))
+    pub fn model_option(&self) -> &catalog::ModelOption {
+        catalog::find(&self.models, self.model).unwrap_or_else(|| catalog::recommended(&self.models, self.provider))
+    }
+
+    /// The scope's computer's reported models over the catalog (`mergeModels`).
+    pub fn read_models(&mut self, source: &dyn DataSource, scope: &ScopeKey) {
+        let reports = ready_now(source.models(scope.clone())).and_then(Result::ok).unwrap_or_default();
+        self.models = catalog::merge(&reports).into();
+    }
+
+    /// `promptPlaceholder`, or Claude's predicted follow-up while the prompt is empty and nothing runs.
+    pub fn placeholder(&self) -> Option<&str> {
+        let state = self.send_state();
+        state.running_placeholder().or_else(|| self.suggestion.as_deref().filter(|_| self.edit.text.is_empty() && !state.running))
+    }
+
+    /// The PR pill (`pullRequestAction`): the most urgent blocker on the Chat's PRs not used yet.
+    pub fn pr_pill(&self) -> Option<PrPill> {
+        if self.new_chat.is_some() || self.chat.is_none() {
+            return None;
+        }
+        let (pr, blocker) = crate::logic::prs::blockers::pull_request_action(&self.prs, &self.pr_dismissed)?;
+        let context = crate::logic::prs::action::pull_request_action_context(blocker.key(), f64::from(pr.number?), &pr.url)?;
+        Some(PrPill { blocker, pr, context })
+    }
+
+    /// Whether this Chat takes `/compact` (`canCompact`): an open Chat whose provider compacts.
+    pub fn can_compact(&self) -> bool {
+        self.chat.is_some()
+            && self.new_chat.is_none()
+            && crate::logic::identity::capabilities::provider_capabilities(Some(self.provider)).compact
     }
 
     /// The `@` or `/` token the caret is in, unless Escape or a pick closed its menu.
@@ -289,9 +382,24 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .w_full()
         .max_w(column)
         .mb(COMPOSER_BOTTOM)
-        .gap(8.0)
-        .children((!c.queued.is_empty()).then(|| queue::view(c, look)))
+        .children(footer::pills(s, look))
+        .children((!c.queued.is_empty()).then(|| queue::view(s, look)))
         .child(editor::card(s, look, layer))
+        .children(footer::note(s, look))
+}
+
+/// The open Chat's PRs (`chatPullRequests`): the ones its summary names and its Worktree branch's, as the host's
+/// poll last read them.
+fn chat_prs(
+    source: &dyn DataSource,
+    scope: &ScopeKey,
+    state: &crate::data::ScopeState,
+    session: &crate::data::Chat,
+) -> Vec<crate::data::PullRequest> {
+    let Some(worktree) = state.worktree_of(session) else { return Vec::new() };
+    let refs = session.summary.as_ref().map(|summary| summary.pull_requests.clone()).unwrap_or_default();
+    let snapshot = ready_now(source.pull_requests(scope.clone())).and_then(Result::ok).unwrap_or_default();
+    snapshot.chat_pull_requests(&worktree.path, &refs)
 }
 
 /// The card's body while the new-Chat tray is open: its heading and tray.

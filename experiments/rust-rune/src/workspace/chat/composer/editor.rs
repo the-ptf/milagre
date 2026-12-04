@@ -1,31 +1,59 @@
-//! The composer card (`PromptComposer.tsx`): the attachments, the prompt editor and the bar in one `surface` card
-//! with a `line-strong` border, the `@` / `/` menu above it. The editor is a rune-edit [`text_input`] whose pills are
-//! the prompt's chips (`prompt.rs`); its keys run through [`State::composer_key`] before the editor sees them, its
-//! pastes through [`State::composer_paste`], and files dropped anywhere on the card attach.
+//! The composer surface (`PromptComposer.tsx`, `.promptbar-surface` in `styles.css`): a `surface` card at 76% over a
+//! chip blur, with a `line` border, radius 14, padding 12 and gap 8, holding the attachments, the image error and the
+//! grid of the prompt editor over the bar. The editor is a rune-edit [`text_input`] whose pills are the prompt's chips
+//! (`prompt.rs`); its keys run through [`State::composer_key`] before the editor sees them, its pastes through
+//! [`State::composer_paste`], and files dropped anywhere on the card attach.
 
-use rune::{El, auto_grow, col, text_input};
+use rune::{Color, El, Shadow, auto_grow, col, text, text_input};
 
-use super::{COMPOSER_PAD, COMPOSER_RADIUS, PROMPT_LINES, attachments, bar, menu, prompt};
+use super::{COMPOSER_PAD, COMPOSER_RADIUS, attachments, bar, menu, prompt};
 use crate::app::State;
 use crate::logic::prompts::mentions::PROMPT_PLACEHOLDER;
-use crate::theme::Look;
+use crate::theme::elevation::{BLUR_CHIP, with_shadows};
+use crate::theme::typography::{REGULAR, TEXT_12, resize, weight};
+use crate::theme::{Look, Theme};
 use crate::ui::overlay::Layer;
 
-/// The card's key, which the menu anchors to.
+/// The card's key, which the menu and the picker anchor to.
 pub const CARD: &str = "composer";
 /// The prompt editor's key.
 pub const INPUT: &str = "composer/input";
+/// The editor box: `min-h-[68px]`, `maxHeight={100}`, `px-2 py-2`, `leading-5`.
+const EDITOR_MIN: f32 = 68.0;
+const EDITOR_MAX: f32 = 100.0;
+const EDITOR_PAD: f32 = 8.0;
+const EDITOR_LINE: f32 = 20.0;
 
-/// The prompt editor.
+fn drop(y: f32, blur: f32, color: Color) -> Shadow {
+    Shadow { x: 0.0, y, blur, spread: 0.0, color, inset: false }
+}
+
+fn ring(spread: f32, blur: f32, color: Color) -> Shadow {
+    Shadow { x: 0.0, y: 0.0, blur, spread, color, inset: false }
+}
+
+/// `.promptbar-surface`'s two drops, and the still glow `prefers-reduced-motion` gives Ultracode.
+fn shadows(t: &Theme, ultracode: bool) -> [Shadow; 2] {
+    if ultracode {
+        [ring(2.0, 0.0, t.purple.alpha(0.16)), ring(0.0, 8.0, t.purple.alpha(0.30))]
+    } else if t.is_dark() {
+        [drop(1.0, 2.0, Color::BLACK.alpha(0.24)), drop(3.0, 9.0, Color::BLACK.alpha(0.20))]
+    } else {
+        [drop(1.0, 2.0, t.ink.alpha(0.045)), drop(3.0, 9.0, t.ink.alpha(0.055))]
+    }
+}
+
+/// The prompt editor: `text-[chat-size + 1px] leading-5`, 68 high at rest and 100 at most before it scrolls.
 pub fn input(s: &State, look: Look) -> El {
     let t = look.t;
     let c = &s.composer;
-    let placeholder = c.send_state().running_placeholder().unwrap_or(PROMPT_PLACEHOLDER);
-    let field = text_input(&c.edit, look.ap.chat())
+    let placeholder = c.placeholder().unwrap_or(PROMPT_PLACEHOLDER);
+    let font = weight(resize(look.ap.chat(), 1.0), REGULAR).lh(EDITOR_LINE);
+    let field = text_input(&c.edit, font)
         .key(INPUT)
         .label("Prompt")
         .color(t.ink)
-        .placeholder(placeholder, t.ink4)
+        .placeholder(placeholder, t.ink3)
         .caret(t.ink, t.accent.alpha(0.25))
         .pill_style(prompt::pill_style(look))
         .pill_copy_text(prompt::pill_copy)
@@ -33,16 +61,19 @@ pub fn input(s: &State, look: Look) -> El {
         .on_input_change(|s: &mut State, _| s.composer_changed())
         .on_input_key(|s: &mut State, key, tx| s.composer_key(key, tx))
         .on_input_paste(|s: &mut State, content, _| s.composer_paste(content));
-    auto_grow(field, PROMPT_LINES.0, PROMPT_LINES.1)
+    let inner = (EDITOR_MIN - EDITOR_PAD * 2.0, EDITOR_MAX - EDITOR_PAD * 2.0);
+    let grow = auto_grow(field, 1, (inner.1 / EDITOR_LINE).ceil() as usize).min_h(inner.0).max_h(inner.1);
+    col().w_full().padding(EDITOR_PAD).child(grow)
 }
 
 /// The card, and its menu in `layer`.
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let c = &s.composer;
-    let width = look.ap.column_width(f32::INFINITY);
-    menu::layer(c, look, CARD, width, layer);
-    col()
+    menu::layer(s, look, layer);
+    let (border, fill) =
+        if c.ultracode { (t.purple.alpha(0.55), t.surface.mix(t.purple, 0.12).alpha(0.80)) } else { (t.line, t.surface.alpha(0.76)) };
+    let surface = col()
         .key(CARD)
         .role("group")
         .label("Composer")
@@ -50,10 +81,13 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .padding(COMPOSER_PAD)
         .gap(8.0)
         .radius(COMPOSER_RADIUS)
-        .border(1.0, t.line_strong)
-        .fill(t.surface)
+        .border(1.0, border)
+        .fill(fill)
+        .backdrop_blur(BLUR_CHIP)
+        .on_layout(|s: &mut State, rect| s.composer.anchors.card = rect)
         .on_drop_files(|s: &mut State, paths, _| s.composer_attach(paths.to_vec()))
-        .children(attachments::view(&c.attachments, c.error.as_deref(), look))
-        .child(col().w_full().px(2.0).child(input(s, look)))
-        .child(bar::view(s, look, layer))
+        .children(attachments::view(&c.attachments, look))
+        .children(c.error.as_deref().map(|error| text(error).font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).wrap().px(8.0)))
+        .child(col().w_full().gap(6.0).child(input(s, look)).child(bar::view(s, look, layer)));
+    with_shadows(surface, shadows(t, c.ultracode))
 }

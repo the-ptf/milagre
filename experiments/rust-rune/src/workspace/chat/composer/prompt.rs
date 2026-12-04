@@ -202,6 +202,31 @@ pub fn rebuild(edit: &mut TextEdit, source: &str, known: Known) {
     edit.set_caret(at.min(edit.text.len()));
 }
 
+/// Turns names typed into the prompt into chips, and chips edited into text back into text, as `promptParts` reads
+/// the draft on every change: one undo step, the caret kept at its place in the prompt. `false` when nothing changed.
+pub fn rechip(edit: &mut TextEdit, known: Known) -> bool {
+    if edit.is_composing() {
+        return false;
+    }
+    let source = source_of(edit);
+    let (text, marks) = labelled(&source, known);
+    let mut pills: Vec<(Range<usize>, &str)> = edit.pills().collect();
+    pills.sort_by_key(|(range, _)| range.start);
+    let same = text == edit.text
+        && marks.len() == pills.len()
+        && marks.iter().zip(&pills).all(|(mark, (range, id))| {
+            mark.start == range.start && mark.end == range.end && matches!(&mark.mark, Mark::Pill(pill) if pill == id)
+        });
+    if same {
+        return false;
+    }
+    let before = source_upto(edit, edit.range().1);
+    let at = labelled(&source[..before.len().min(source.len())], known).0.len();
+    replace_all(edit, &source, known);
+    edit.set_caret(at.min(edit.text.len()));
+    true
+}
+
 /// Replaces the whole prompt with `source` in one undo step, the caret at its end.
 pub fn replace_all(edit: &mut TextEdit, source: &str, known: Known) {
     let end = edit.text.len();

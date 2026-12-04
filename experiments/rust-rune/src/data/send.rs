@@ -82,11 +82,81 @@ pub struct NewChatRequest {
 /// A write a source was asked for.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Action {
-    Send { scope: ScopeKey, chat: ChatId, message: OutgoingMessage },
+    Send {
+        scope: ScopeKey,
+        chat: ChatId,
+        message: OutgoingMessage,
+    },
     StartChat(NewChatRequest),
-    Interrupt { scope: ScopeKey, chat: ChatId },
-    SendQueuedNow { scope: ScopeKey, chat: ChatId, id: Arc<str> },
-    RemoveQueued { scope: ScopeKey, chat: ChatId, id: Arc<str> },
+    Interrupt {
+        scope: ScopeKey,
+        chat: ChatId,
+    },
+    SendQueuedNow {
+        scope: ScopeKey,
+        chat: ChatId,
+        id: Arc<str>,
+    },
+    RemoveQueued {
+        scope: ScopeKey,
+        chat: ChatId,
+        id: Arc<str>,
+    },
+    /// `/compact` (`compact: true`), sent now or after the running turn.
+    Compact {
+        scope: ScopeKey,
+        chat: ChatId,
+        message: OutgoingMessage,
+    },
+    /// A PR blocker's pill: `message.body` is the short line the Chat keeps, `pr` what the agent is asked.
+    PrAction {
+        scope: ScopeKey,
+        chat: ChatId,
+        message: OutgoingMessage,
+        pr: PrActionSend,
+    },
+    /// `/btw`: a side question about the Chat that adds nothing to it.
+    SideQuestion {
+        scope: ScopeKey,
+        chat: ChatId,
+        prompt: Arc<str>,
+        provider: Arc<str>,
+        model: Arc<str>,
+    },
+    /// Restore Chat under an archived Chat's composer.
+    Restore {
+        scope: ScopeKey,
+        chat: ChatId,
+    },
+}
+
+/// `ReportedModel`: one model an agent's CLI reports (`agent:models`), with its capabilities.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReportedModel {
+    pub id: Arc<str>,
+    pub name: Arc<str>,
+    pub description: Arc<str>,
+    pub recommended: bool,
+    pub efforts: Vec<Arc<str>>,
+    pub default_effort: Option<Arc<str>>,
+    pub ultracode: bool,
+    pub fast_mode: bool,
+    pub credits: Option<f64>,
+    pub context_window: Option<f64>,
+    pub group: Option<Arc<str>>,
+    pub local: bool,
+}
+
+/// `AgentModels`: each provider id's reported models; a provider that is absent or empty couldn't be asked.
+pub type AgentModels = Vec<(Arc<str>, Vec<ReportedModel>)>;
+
+/// A PR blocker's request as `executeSend` carries it (`PrActionContext`), with the prompt the agent gets.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrActionSend {
+    pub action: Arc<str>,
+    pub pr: u64,
+    pub url: Arc<str>,
+    pub prompt: Arc<str>,
 }
 
 /// The writes and drafts of a source that keeps them in memory. Clones share them.
