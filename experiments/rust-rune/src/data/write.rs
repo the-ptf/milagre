@@ -97,6 +97,8 @@ pub enum HostWrite {
     AskChat { chat: String, body: String, prompt: String },
     /// `chat:git-note`: what the commit dialog ran, as a note in the Chat (`context: { kind: "git-action" }`).
     GitNote { chat: String, body: String },
+    /// `scope:retry-save`: Retry saving a Project whose changes haven't reached disk, by scope key.
+    RetrySave { scope: String },
 }
 
 impl HostWrite {
@@ -123,6 +125,7 @@ impl HostWrite {
             HostWrite::GrantDelegations { .. } => "linked:grant",
             HostWrite::AskChat { .. } => "chat:send",
             HostWrite::GitNote { .. } => "chat:git-note",
+            HostWrite::RetrySave { .. } => "scope:retry-save",
         }
     }
 }

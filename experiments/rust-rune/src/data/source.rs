@@ -77,6 +77,12 @@ pub trait DataSource: Send + Sync + 'static {
         ready(Err(anyhow::anyhow!("This window reaches no other computer ({computer}).")))
     }
 
+    /// Why the window isn't connected to its host now (main's `RuntimeConnection` with `connected: false`); `None`
+    /// while it is.
+    fn disconnected(&self) -> Option<String> {
+        None
+    }
+
     /// How many times the host pushed on `channel` ([`HOST_SETTINGS`] moves when the host's own settings land) (`routines:changed`, `design-library:changed`, ...): a page that
     /// reads that data reads it again when the number moves. Sources without pushes stay at 0.
     fn topic(&self, channel: &str) -> u64 {

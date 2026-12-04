@@ -5,7 +5,8 @@
 //! - `usage:changed`: `usage:cached` again.
 //! - `computers:changed` (a `ComputersSnapshot`): the paired computers at once, and each online one read again.
 //! - `computers:event` (`{ computerId, channel, payload }`): a paired computer's `project:state` reads that scope again,
-//!   its `agent:event` its `chat:runs`; any other channel moves as `<channel>` does here.
+//!   its `agent:event` its `chat:runs`, its `usage:changed` its `usage:cached`; any other channel moves as `<channel>`
+//!   does here.
 //! - `pull-requests:changed` (`{ projectPath }`): that Project's `pull-requests:snapshot` again.
 
 use std::collections::BTreeMap;
@@ -80,7 +81,12 @@ impl Topics {
             "pull-requests:changed" => {
                 payload["projectPath"].as_str().map(|scope| vec![Follow::PullRequests(scope.to_owned())]).unwrap_or_default()
             }
-            "usage:changed" => Vec::new(),
+            "usage:changed" => vec![Follow::Cached {
+                key: super::reads::remote_key("usage:cached", computer),
+                computer: computer.to_owned(),
+                method: "usage:cached".to_owned(),
+                args: "[]".to_owned(),
+            }],
             other => {
                 self.bump(other);
                 Vec::new()

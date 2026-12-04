@@ -123,7 +123,8 @@ impl Live {
             following: BTreeMap::new(),
         };
         if driver.sync() {
-            driver.refreshed(refresh(&daemon));
+            driver.refreshed(refresh_local(&daemon));
+            driver.spawn_refresh();
         }
         let live = Arc::new(Live { store, daemon, tx: Mutex::new(tx.clone()) });
         let started = rune::task::serve("milagre-live", rx, move |command| driver.handle(command));
@@ -504,15 +505,21 @@ fn split_key(key: &str) -> Option<(String, ChatId)> {
     Some((scope.to_owned(), id.parse().ok()?))
 }
 
-/// Reads the recent Projects, the usage and the paired computers (with each online computer's Projects, states and
-/// runs). A read that fails leaves what is held.
-fn refresh(daemon: &Daemon) -> Refreshed {
-    let mut refreshed = Refreshed {
+/// This computer's own reads: its recent Projects, usage and models. The window's first model waits for these; the
+/// paired computers land after it.
+fn refresh_local(daemon: &Daemon) -> Refreshed {
+    Refreshed {
         recent: block_on(daemon.call("project:recent", json!([]))).ok().map(|body| map::recent_projects(&body, LOCAL)),
         usage: block_on(daemon.call("usage:cached", json!([]))).ok().map(|body| map::usage(&body)),
         models: block_on(daemon.call("agent:models", json!([]))).ok().map(|body| map::agent_models(&body)),
         ..Refreshed::default()
-    };
+    }
+}
+
+/// Reads [`refresh_local`] and the paired computers (with each online computer's Projects, states and runs). A read
+/// that fails leaves what is held.
+fn refresh(daemon: &Daemon) -> Refreshed {
+    let mut refreshed = refresh_local(daemon);
     let list = match block_on(daemon.vault_unlocked()) {
         Ok(true) => block_on(daemon.call("computers:list", json!([]))).ok(),
         _ => None,

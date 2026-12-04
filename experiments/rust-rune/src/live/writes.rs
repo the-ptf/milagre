@@ -411,6 +411,7 @@ pub fn host(commands: &Calls, at: &dyn Context, archives: &Archives, write: Host
         }
         HostWrite::GrantDelegations { chat, link } => done(send(commands, "", "linked:grant", json!([chat, link]))),
         HostWrite::GitNote { chat, body } => done(send(commands, &chat, "chat:git-note", json!([chat, body]))),
+        HostWrite::RetrySave { scope } => done(send(commands, &scope, "scope:retry-save", json!([scope]))),
         HostWrite::AskChat { chat, body, prompt } => done(ask(commands, at, &chat, body, prompt)),
         HostWrite::Pin { .. }
         | HostWrite::SetComputerHidden { .. }

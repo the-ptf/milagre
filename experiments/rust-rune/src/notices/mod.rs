@@ -43,7 +43,7 @@ pub enum Mode {
     List,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Notices {
     pub presentation: Presentation,
     /// "What's new" is open for this version.
@@ -60,6 +60,8 @@ pub struct Notices {
     pub toasts: Toasts,
     /// What a save retry said, by scope key.
     pub save_errors: Vec<(String, String)>,
+    /// Save retries the host hasn't answered, by scope key.
+    pub retries: Vec<(String, crate::workspace::panel::changes::load::Read<crate::data::ActionReply>)>,
 }
 
 impl Notices {
@@ -234,6 +236,7 @@ impl State {
 /// The notices' timers: the notice over the composer, the toasts, and installed CLI updates leaving.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = s.notices.toasts.tick(clock, tx);
+    changed |= s.save_retries_land();
     if s.notices.notice.as_ref().is_some_and(|(_, due)| *due <= clock) {
         s.notices.notice = None;
         changed = true;

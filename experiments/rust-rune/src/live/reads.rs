@@ -5,6 +5,7 @@
 //! - `skills:list [projectPath]` → `SkillOption[]`: its `/` skills.
 //! - `checkpoint:list [{ chatId }]` → `Checkpoint[]`: the Undo panel's tasks, filtered as `undoableTasks` does.
 //! - `project:open [folder, { takeNotice: true }]` → `OpenProject`: Add Project.
+//! - `usage:cached` and `agent:models` on a paired computer ([`remote_key`]): its usage and its Chats' models.
 
 use std::sync::Arc;
 
@@ -17,6 +18,11 @@ pub const FRESH_FOR: std::time::Duration = std::time::Duration::from_secs(60);
 
 fn text(value: &Value, key: &str) -> Arc<str> {
     value[key].as_str().unwrap_or_default().into()
+}
+
+/// Where the window holds a paired computer's own read of `method` (`usage:cached`, `agent:models`).
+pub fn remote_key(method: &str, computer: &str) -> String {
+    format!("{method}@{computer}")
 }
 
 /// The `project:files` request for a scope's own folder (the host strips a paired computer's prefix).

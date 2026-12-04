@@ -107,13 +107,12 @@ impl LiveSource {
         LiveContext { store: &self.live.store, settings: &self.settings }
     }
 
-    /// What the window holds for `key`, reading it again (`method` with `args` on the scope's computer) when it is
-    /// missing or older than [`FRESH_FOR`].
-    fn cached(&self, key: String, scope: &ScopeKey, method: &str, args: Value) -> Option<Value> {
+    /// What the window holds for `key`, reading it again (`method` with `args` on `computer`) when it is missing or
+    /// older than [`FRESH_FOR`].
+    fn cached(&self, key: String, computer: &str, method: &str, args: Value) -> Option<Value> {
         let held = self.live.store.read(|reducer| reducer.cached.get(&key).cloned());
         if held.as_ref().is_none_or(|(at, _)| at.elapsed() > FRESH_FOR) {
-            let computer = scope.computer().to_owned();
-            self.live.follow(Follow::Cached { key, computer, method: method.to_owned(), args: args.to_string() });
+            self.live.follow(Follow::Cached { key, computer: computer.to_owned(), method: method.to_owned(), args: args.to_string() });
         }
         held.map(|(_, value)| value)
     }
@@ -210,17 +209,25 @@ impl DataSource for LiveSource {
     }
 
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
-        let usage = if &*computer == LOCAL { self.live.store.read(|reducer| reducer.usage.clone()) } else { UsageSnapshot::default() };
-        ready(Ok(usage))
+        if &*computer == LOCAL {
+            return ready(Ok(self.live.store.read(|reducer| reducer.usage.clone())));
+        }
+        let held = self.cached(reads::remote_key("usage:cached", &computer), &computer, "usage:cached", json!([]));
+        ready(Ok(held.as_ref().map(super::host::usage).unwrap_or_default()))
     }
 
     fn project_files(&self, scope: ScopeKey) -> DataFuture<Vec<Arc<str>>> {
-        let held = self.cached(format!("project:files|{}", scope.as_str()), &scope, "project:files", reads::files_request(scope.as_str()));
+        let held = self.cached(
+            format!("project:files|{}", scope.as_str()),
+            scope.computer(),
+            "project:files",
+            reads::files_request(scope.as_str()),
+        );
         ready(Ok(held.as_ref().map(reads::files).unwrap_or_default()))
     }
 
     fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>> {
-        let held = self.cached(format!("skills:list|{}", scope.as_str()), &scope, "skills:list", json!([scope.as_str()]));
+        let held = self.cached(format!("skills:list|{}", scope.as_str()), scope.computer(), "skills:list", json!([scope.as_str()]));
         ready(Ok(held.as_ref().map(reads::skills).unwrap_or_default()))
     }
 
@@ -228,6 +235,10 @@ impl DataSource for LiveSource {
         let computer = crate::logic::identity::scopes::computer_of_key(&chat_key).to_owned();
         let read = self.live.request(REVIEW, &computer, "checkpoint:list", json!([{ "chatId": chat_key }]));
         then(read, |answer| Ok(reads::checkpoints(&answer)))
+    }
+
+    fn disconnected(&self) -> Option<String> {
+        self.live.store.read(|reducer| reducer.notice.clone())
     }
 
     fn browser_proxy(&self, computer: ComputerId) -> DataFuture<u16> {
@@ -316,8 +327,12 @@ impl DataSource for LiveSource {
     }
 
     fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels> {
-        let models = if scope.computer() == LOCAL { self.live.store.read(|reducer| reducer.models.clone()) } else { AgentModels::new() };
-        ready(Ok(models))
+        let computer = scope.computer();
+        if computer == LOCAL {
+            return ready(Ok(self.live.store.read(|reducer| reducer.models.clone())));
+        }
+        let held = self.cached(reads::remote_key("agent:models", computer), computer, "agent:models", json!([]));
+        ready(Ok(held.as_ref().map(super::host::agent_models).unwrap_or_default()))
     }
 
     fn write(&self, write: Write) -> DataFuture<ActionReply> {

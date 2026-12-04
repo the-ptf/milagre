@@ -55,6 +55,21 @@ fn a_paired_computers_pushes_read_its_scope_turns_and_prs_and_move_other_topics(
 }
 
 #[test]
+fn a_paired_computers_usage_push_reads_its_usage_again() {
+    let mut reducer = reducer();
+    let usage = json!({ "computerId": "box", "channel": "usage:changed", "payload": {} });
+    assert_eq!(
+        reducer.apply_event(11, "computers:event", usage).unwrap().follow,
+        vec![Follow::Cached {
+            key: reads::remote_key("usage:cached", "box"),
+            computer: "box".into(),
+            method: "usage:cached".into(),
+            args: "[]".into()
+        }]
+    );
+}
+
+#[test]
 fn a_followed_read_lands_in_the_store_and_wakes_the_window() {
     let mut reducer = reducer();
     let version = reducer.version();

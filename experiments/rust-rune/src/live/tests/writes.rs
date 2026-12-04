@@ -229,6 +229,18 @@ fn sidebar_writes_reach_the_host_and_this_devices_own_stay_here() {
     assert!(asked[0].get("model").is_none());
 }
 
+#[test]
+fn retry_saving_asks_the_projects_own_computer() {
+    let fake = Fake::new();
+    let c = calls(&fake);
+    let archives = Archives::new(Arc::new(|_, _| {}));
+    now(writes::host(&c, &AT, &archives, HostWrite::RetrySave { scope: "box|/srv/api".into() })).unwrap();
+    let sent = fake.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].1.as_str(), sent[0].2.as_str()), ("box", "scope:retry-save"));
+    assert_eq!(sent[0].3, json!(["box|/srv/api"]));
+}
+
 type Waiting = Arc<Mutex<Vec<(Duration, Box<dyn FnOnce() + Send>)>>>;
 
 fn held() -> (Schedule, Waiting) {
