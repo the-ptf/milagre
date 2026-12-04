@@ -11,9 +11,12 @@ description = "Antigravity, Kiro, Grok, OpenCode and Pi adapters for Milagre's R
 
 [dependencies]
 milagre-owner-store = { path = "../rust-owner" }
+libc = "0.2"
 regex = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 tokio = { version = "1.47", features = ["rt-multi-thread", "process", "io-util", "sync", "time", "macros", "net"] }
+uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
 tempfile = "3"

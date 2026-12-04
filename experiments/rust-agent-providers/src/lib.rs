@@ -6,3 +6,4 @@
 pub mod adapter;
 pub mod messages;
 pub mod pending;
+pub mod pi;
