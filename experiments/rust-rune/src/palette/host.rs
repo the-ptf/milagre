@@ -6,6 +6,8 @@ use super::commands::{Action, Glyph, Item};
 use super::corpus::copy;
 use super::{Filters, Mode};
 use crate::app::State;
+use std::task::Waker;
+
 use crate::data::{DataFuture, LOCAL, MessageSearch};
 use crate::logic::identity::scopes::computer_of_key;
 use crate::logic::lists::chat_row::activity_ago;
@@ -60,9 +62,12 @@ impl HostSearch {
         (landed, timer)
     }
 
-    /// Asks the host for `wanted`.
-    pub fn ask(&mut self, wanted: Wanted, search: DataFuture<MessageSearch>) {
-        self.read.start(search);
+    /// Asks the host for `wanted`; `wake` wakes the window when a late answer is in.
+    pub fn ask(&mut self, wanted: Wanted, search: DataFuture<MessageSearch>, wake: Option<Waker>) {
+        match wake {
+            Some(wake) => self.read.start_waking(search, wake),
+            None => self.read.start(search),
+        }
         self.asked = Some(wanted);
     }
 
@@ -93,7 +98,8 @@ fn ask(s: &mut State) {
     let computer = current.as_deref().map_or(LOCAL, computer_of_key).into();
     let scope = if wanted.1.here { current } else { None };
     let search = s.source.search_messages(computer, wanted.0.clone(), scope, wanted.1.archived);
-    s.palette.host.ask(wanted, search);
+    let wake = crate::settings::calls::waker(&s.source);
+    s.palette.host.ask(wanted, search, Some(wake));
     s.palette.found.replace(None);
 }
 
@@ -117,7 +123,7 @@ impl State {
         if landed {
             self.palette.found.replace(None);
         }
-        landed
+        landed | self.palette_fallback_poll()
     }
 
     /// Message mode's rows from the host's answer to the query on screen.

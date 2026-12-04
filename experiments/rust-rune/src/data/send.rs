@@ -183,6 +183,7 @@ pub struct Recorder {
     refusal: Arc<Mutex<Option<String>>>,
     started: Arc<Mutex<Option<String>>>,
     away: Arc<Mutex<Option<String>>>,
+    searches: Arc<Mutex<Option<super::MessageSearch>>>,
 }
 
 impl Recorder {
@@ -227,6 +228,16 @@ impl Recorder {
     /// Why the host is away now, if it is.
     pub fn host_away(&self) -> Option<String> {
         self.away.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The source searches messages as a host does from now on, answering `found`; `None` searches its own again.
+    pub fn answer_searches(&self, found: Option<super::MessageSearch>) {
+        *self.searches.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = found;
+    }
+
+    /// What a host search answers, when the source searches as a host does.
+    pub fn searches(&self) -> Option<super::MessageSearch> {
+        self.searches.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     /// Keeps `text` as the Chat's draft; an empty one forgets it.
