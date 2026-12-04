@@ -45,6 +45,7 @@ mod runs;
 mod send;
 pub mod settings;
 mod source;
+pub mod terminal;
 pub mod transcript_fixture;
 mod usage;
 mod write;
