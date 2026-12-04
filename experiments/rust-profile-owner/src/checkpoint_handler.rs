@@ -115,6 +115,32 @@ impl Profile {
         }
     }
 
+    /// runtime.cjs `assertWritable` before a restore: canvas-chat-mode.cjs refuses a read-only shared Chat and a Link
+    /// changing Chat mode. The Worktree checks need Links, which this owner doesn't serve.
+    fn assert_writable(core: &mut Core, chat: &str) -> Result<(), RpcError> {
+        let project = project_of_key(chat);
+        let state = core.host.states.get(Path::new(project)).map_err(store)?;
+        let session = chat
+            .rsplit_once('#')
+            .and_then(|(_, id)| state.rest["sessions"].get(id));
+        if let Some(reason) = session.and_then(|session| session.get("readOnlyReason")) {
+            if jsjson::truthy(Some(reason)) {
+                return Err(failed(match reason {
+                    Value::String(reason) => reason.clone(),
+                    other => other.to_string(),
+                }));
+            }
+        }
+        if jsjson::truthy(state.rest.get("adoptionPending"))
+            || jsjson::truthy(state.rest.get("releasedAt"))
+        {
+            return Err(failed(
+                "This Link is changing Chat mode or has returned to separate Chats.",
+            ));
+        }
+        Ok(())
+    }
+
     /// `assertIdle`: the folders a running Chat works in.
     fn busy_roots(core: &mut Core) -> Vec<String> {
         let mut busy = Vec::new();
@@ -190,6 +216,7 @@ impl Profile {
                 .preview(&chat, &request["id"], &guard)
                 .map_err(checkpoint_error),
             _ => {
+                Self::assert_writable(core, &chat)?;
                 let result = checkpoints
                     .restore(&chat, &request, &guard)
                     .map_err(checkpoint_error)?;

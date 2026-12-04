@@ -45,6 +45,7 @@ function seed(project) {
       4: { id: 4, worktree_id: 1, provider: "claude", model: "m" },
       5: { id: 5, worktree_id: 9, title: "Lost Worktree", provider: "claude" },
       6: { id: 6, worktree_id: 1, provider: "claude", titlePending: true },
+      7: { id: 7, worktree_id: 1, title: "Shared", provider: "claude", readOnlyReason: "This shared Chat is read-only." },
     },
     messages: [
       message(1, 1, "user", "Earlier question"),
@@ -136,6 +137,7 @@ function scenario(alpha) {
     { call: ["checkpoint:list", [{ chatId: chat(99) }]] },
     { call: ["checkpoint:list", [{ chatId: chat(5) }]] },
     list(1),
+    { call: ["checkpoint:restore", [{ chatId: chat(7), token: "x", approved: true }]] },
     { call: ["checkpoint:preview", [{ chatId: chat(1), id: "not-a-checkpoint" }]] },
     { call: ["checkpoint:preview", [{ chatId: chat(1), id: "00000000-0000-4000-8000-000000000000" }]] },
     { call: ["checkpoint:restore", [{ chatId: chat(1), token: "x" }]] },
