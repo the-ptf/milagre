@@ -5,11 +5,12 @@
 //! FILE is the owner's launch capture, a JSON object with exactly `skillsDirectory` (Milagre's bundled skills) and at
 //! least one provider. `claude` and `codex` are each `{program, home, configDirectory, path, user}`: the CLI as an
 //! absolute path, the `HOME` and account folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) it reads its own sign-in from, its
-//! `PATH` and the user name. `opencode` has no account folder in Milagre and is `{program, home, path, user}`. The
-//! owner never reads the sign-in itself, and no request field can choose any of these.
+//! `PATH` and the user name. `pi` has the same keys, its `configDirectory` the Milagre-owned Pi profile
+//! (`PI_CODING_AGENT_DIR`). `opencode` has no account folder in Milagre and is `{program, home, path, user}`. The owner
+//! never reads the sign-in itself, and no request field can choose any of these.
 use crate::{
     handler::{DataLock, Drains},
-    providers::{claude_key, codex_key, opencode_key, Make, Router},
+    providers::{claude_key, codex_key, tldr_key, Make, Router},
     Options, Owner,
 };
 use milagre_owner_store::{chat_host::Provider, Isolation};
@@ -35,6 +36,7 @@ pub struct RealProviders {
     pub claude: Option<Launch>,
     pub codex: Option<Launch>,
     pub opencode: Option<AgentLaunch>,
+    pub pi: Option<Launch>,
 }
 
 /// The providers a launch file may name, and the keys each entry holds.
@@ -169,11 +171,11 @@ pub fn parse_launch(value: &Value) -> Result<RealProviders, String> {
     if object.keys().any(|key| {
         !matches!(
             key.as_str(),
-            "skillsDirectory" | "claude" | "codex" | "opencode"
+            "skillsDirectory" | "claude" | "codex" | "opencode" | "pi"
         )
     }) {
         return Err(
-            "The provider launch holds only skillsDirectory, claude, codex and opencode".into(),
+            "The provider launch holds only skillsDirectory, claude, codex, opencode and pi".into(),
         );
     }
     let real = RealProviders {
@@ -181,10 +183,12 @@ pub fn parse_launch(value: &Value) -> Result<RealProviders, String> {
         claude: launch(value, "claude")?,
         codex: launch(value, "codex")?,
         opencode: agent_launch(value, "opencode")?,
+        pi: launch(value, "pi")?,
     };
-    if real.claude.is_none() && real.codex.is_none() && real.opencode.is_none() {
+    if real.claude.is_none() && real.codex.is_none() && real.opencode.is_none() && real.pi.is_none()
+    {
         return Err(
-            "Name at least one of claude, codex and opencode in the provider launch".into(),
+            "Name at least one of claude, codex, opencode and pi in the provider launch".into(),
         );
     }
     Ok(real)
@@ -273,10 +277,33 @@ fn compose(
         });
         providers.push(Box::new(Router::new(
             "opencode",
-            opencode_key,
+            tldr_key,
             make,
             drains.clone(),
         )));
+    }
+    if let Some(launch) = real.pi {
+        let (isolation, skills, lifetime, check) = (
+            isolation.clone(),
+            real.skills_directory.clone(),
+            lifetime.clone(),
+            owned(data_lock),
+        );
+        let models = agent_providers::pi_models();
+        let make: Make = Arc::new(move |request| {
+            folder(&isolation, request)?;
+            let tldr = request["tldrEnabled"].as_bool().unwrap_or(true);
+            let adapter = agent_providers::pi(
+                &launch,
+                &skills,
+                tldr,
+                models.clone(),
+                lifetime.clone(),
+                check.clone(),
+            )?;
+            Ok((adapter.provider, adapter.stopped))
+        });
+        providers.push(Box::new(Router::new("pi", tldr_key, make, drains.clone())));
     }
     if let Some(launch) = real.codex {
         let (isolation, skills, check) =
@@ -365,6 +392,8 @@ mod tests {
         let agent = json!({"program": program, "home": dir, "path": "/usr/bin", "user": "u"});
         let parsed = parse_launch(&json!({"skillsDirectory": dir, "opencode": agent})).unwrap();
         assert_eq!(parsed.opencode.unwrap().home, root);
+        let parsed = parse_launch(&json!({"skillsDirectory": dir, "pi": entry})).unwrap();
+        assert_eq!(parsed.pi.unwrap().config_directory, root);
         let mut extra = entry.clone();
         extra["token"] = json!("x");
         let mut missing = entry.clone();
@@ -385,6 +414,7 @@ mod tests {
             json!({"skillsDirectory": "skills", "claude": entry}),
             json!({"skillsDirectory": dir, "claude": entry, "gemini": entry}),
             json!({"skillsDirectory": dir, "opencode": entry}),
+            json!({"skillsDirectory": dir, "pi": agent}),
             json!([]),
         ] {
             assert!(parse_launch(&bad).is_err(), "{bad}");

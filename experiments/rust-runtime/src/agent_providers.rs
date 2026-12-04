@@ -3,10 +3,15 @@
 //! account, environment or instruction bundle.
 use crate::{
     instructions::Bundle,
-    profile_providers::{Adapter, Check},
+    profile_providers::{Adapter, Check, Launch},
 };
-use milagre_agent_providers::opencode::{self, lease::Servers};
+pub use milagre_agent_providers::pi::ModelSource as PiModels;
+use milagre_agent_providers::{
+    opencode::{self, lease::Servers},
+    pi,
+};
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -44,18 +49,66 @@ fn text(error: impl std::fmt::Display) -> String {
     error.to_string()
 }
 
-/// `sessionInstructions(...)` for an ordinary Chat: the bundled skills under `skills_directory`, TLDR on or off.
-pub fn session_instructions(skills_directory: &Path, tldr_enabled: bool) -> Result<String, String> {
+fn bundle(skills_directory: &Path) -> Result<Bundle, String> {
     let skills = skills_directory.canonicalize().map_err(text)?;
     let writing = std::fs::read_to_string(skills.join("tldr/default.md")).map_err(text)?;
-    let bundle = Bundle::new(
+    Bundle::new(
         skills
             .to_str()
             .ok_or("The bundled skills path isn't UTF-8")?,
         &writing,
     )
-    .map_err(text)?;
-    Ok(bundle.milagre_instructions(tldr_enabled, None, false))
+    .map_err(text)
+}
+
+/// `sessionInstructions(...)` for an ordinary Chat: the bundled skills under `skills_directory`, TLDR on or off.
+pub fn session_instructions(skills_directory: &Path, tldr_enabled: bool) -> Result<String, String> {
+    Ok(bundle(skills_directory)?.milagre_instructions(tldr_enabled, None, false))
+}
+
+/// `listPiModels` for one owner: every Pi adapter shares its few minutes' cache of hosted models.
+pub fn pi_models() -> PiModels {
+    pi::listing::model_source()
+}
+
+/// Pi with TLDR on or off, run from the Milagre-owned Pi profile in `launch.config_directory`
+/// (`PI_CODING_AGENT_DIR`). Pi reads the user's sign-ins from `$HOME/.pi/agent`, linked into that profile.
+pub fn pi(
+    launch: &Launch,
+    skills_directory: &Path,
+    tldr_enabled: bool,
+    models: PiModels,
+    lifetime: Arc<dyn Send + Sync>,
+    check: Check,
+) -> Result<Adapter, String> {
+    let bundle = bundle(skills_directory)?;
+    let instructions = pi::Instructions {
+        hosted: bundle.milagre_instructions(tldr_enabled, None, false),
+        local: bundle.local_model_instructions(tldr_enabled, None),
+    };
+    let env: BTreeMap<String, String> = [
+        ("HOME", launch.home.to_string_lossy().into_owned()),
+        ("PATH", launch.path.clone()),
+        ("USER", launch.user_name.clone()),
+        ("LOGNAME", launch.user_name.clone()),
+    ]
+    .into_iter()
+    .map(|(name, value)| (name.to_owned(), value))
+    .collect();
+    let mut config = pi::PiConfig::new(
+        Some(launch.program.clone()),
+        env,
+        launch.config_directory.clone(),
+        instructions,
+        models,
+    );
+    config.skills = Some(skills_directory.canonicalize().map_err(text)?);
+    let adapter = pi::adapter(config, Some(check), Some(lifetime));
+    let monitor = adapter.monitor();
+    Ok(Adapter {
+        provider: Box::new(adapter),
+        stopped: Box::new(move |timeout| monitor.wait_stopped(timeout)),
+    })
 }
 
 /// OpenCode with TLDR on or off. Every adapter of one owner shares `servers`, so the owner runs one `opencode serve`

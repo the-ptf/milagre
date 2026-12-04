@@ -1,0 +1,204 @@
+//! `listPiModels` (`pi-profile.cjs`, `ollama.cjs`): links the user's Pi sign-ins into the profile, reads Ollama's
+//! models, writes the profile's `models.json`, and asks a short-lived Pi which hosted models it can run, cached for
+//! a few minutes per profile.
+use super::{
+    models::{
+        hidden_providers, models_config_text, ollama_entries, ollama_url, pi_models,
+        reported_models,
+    },
+    profile::{link_user_pi, read_json, write_if_changed},
+    rpc::{Deliver, Rpc, RpcInput},
+    ModelList, ModelQuery, ModelSource,
+};
+use crate::opencode::http::{self, Origin};
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, HashMap},
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+
+const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+const CLOUD_TTL: Duration = Duration::from_secs(5 * 60);
+const OLLAMA_TIMEOUT: Duration = Duration::from_secs(5);
+const ASK_ARGS: [&str; 7] = [
+    "--mode",
+    "rpc",
+    "--no-session",
+    "--no-extensions",
+    "--no-skills",
+    "--no-mcp",
+    "--no-context-files",
+];
+
+type Cloud = Arc<Mutex<HashMap<PathBuf, (Instant, Vec<Value>)>>>;
+
+/// `listPiModels` as a [`ModelSource`]: the user's Pi folder is `$HOME/.pi/agent` from the query's environment.
+pub fn model_source() -> ModelSource {
+    let cloud = Cloud::default();
+    Arc::new(move |query| match tokio::runtime::Handle::try_current() {
+        Ok(handle) => handle.block_on(list(query, &cloud)),
+        Err(_) => tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|error| error.to_string())?
+            .block_on(list(query, &cloud)),
+    })
+}
+
+async fn list(query: &ModelQuery, cloud: &Cloud) -> Result<ModelList, String> {
+    let home = query
+        .env
+        .get("HOME")
+        .filter(|home| !home.is_empty())
+        .ok_or("Milagre has no Pi profile on this computer.")?;
+    let user_dir = Path::new(home).join(".pi").join("agent");
+    link_user_pi(&query.profile, &user_dir).map_err(|error| error.to_string())?;
+    let host = query.env.get("OLLAMA_HOST").map(String::as_str);
+    let local = read_ollama_models(host).await;
+    let config = models_config_text(
+        read_json(&user_dir.join("models.json")).as_ref(),
+        local.as_deref(),
+        host,
+    );
+    write_if_changed(&query.profile.join("models.json"), &config)
+        .map_err(|error| error.to_string())?;
+    let hidden = hidden_providers(read_json(&user_dir.join("auth.json")).as_ref());
+    let reported = if query.program.as_os_str().is_empty() {
+        Vec::new()
+    } else {
+        hosted(query, cloud).await
+    };
+    let reported = reported_models(&reported, &hidden);
+    Ok(ModelList {
+        models: pi_models(local.as_deref(), Some(&reported)),
+        local,
+        hidden,
+    })
+}
+
+async fn hosted(query: &ModelQuery, cloud: &Cloud) -> Vec<Value> {
+    let cached = cloud
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .get(&query.profile)
+        .cloned();
+    if let Some((at, models)) = &cached {
+        if at.elapsed() < CLOUD_TTL {
+            return models.clone();
+        }
+    }
+    let models = ask_pi_models(&query.program, &query.env)
+        .await
+        .unwrap_or_else(|_| cached.map(|(_, models)| models).unwrap_or_default());
+    cloud
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .insert(query.profile.clone(), (Instant::now(), models.clone()));
+    models
+}
+
+/// `askPiModels`: `get_available_models` from a Pi started for that one question.
+async fn ask_pi_models(
+    program: &Path,
+    env: &BTreeMap<String, String>,
+) -> Result<Vec<Value>, String> {
+    let (sender, mut inputs) = tokio::sync::mpsc::unbounded_channel();
+    let deliver: Deliver = Arc::new(move |input| {
+        let _ = sender.send(input);
+    });
+    let cwd = std::env::temp_dir();
+    let args = ASK_ARGS.map(str::to_owned);
+    let mut rpc = Rpc::start(
+        program,
+        &args,
+        cwd.to_str().ok_or("The temporary folder isn't UTF-8")?,
+        env,
+        deliver,
+    );
+    let id = rpc.next_id();
+    let answer = match rpc.write(&json!({ "id": id, "type": "get_available_models" })) {
+        Err(message) => Err(message),
+        Ok(()) => tokio::time::timeout(LIST_TIMEOUT, async {
+            while let Some(input) = inputs.recv().await {
+                match input {
+                    RpcInput::Lines(lines) => {
+                        for record in lines {
+                            if record["type"] != "response" || record["id"] != json!(id) {
+                                continue;
+                            }
+                            if record["success"] == json!(false) {
+                                return Err(record["error"]
+                                    .as_str()
+                                    .filter(|error| !error.is_empty())
+                                    .map_or_else(
+                                        || "Pi couldn't run get_available_models.".to_owned(),
+                                        str::to_owned,
+                                    ));
+                            }
+                            return Ok(record["data"]["models"]
+                                .as_array()
+                                .cloned()
+                                .unwrap_or_default());
+                        }
+                    }
+                    RpcInput::Exit(exit) => return Err(exit.detail),
+                }
+            }
+            Err("Pi is not running.".to_owned())
+        })
+        .await
+        .unwrap_or_else(|_| {
+            Err(format!(
+                "Pi did not answer get_available_models within {} s.",
+                LIST_TIMEOUT.as_secs()
+            ))
+        }),
+    };
+    let _ = rpc.close().await;
+    answer
+}
+
+async fn ollama_call(origin: &Origin, route: &str, body: Option<&Value>) -> Option<Value> {
+    let bytes = body.map(Value::to_string);
+    let (method, headers): (&str, &[(&str, &str)]) = match body {
+        Some(_) => ("POST", &[("content-type", "application/json")]),
+        None => ("GET", &[]),
+    };
+    let response = http::request(
+        origin,
+        method,
+        route,
+        headers,
+        bytes.as_deref().map(str::as_bytes),
+        Some(OLLAMA_TIMEOUT),
+    )
+    .await
+    .ok()
+    .filter(http::Response::ok)?;
+    serde_json::from_slice(&response.body).ok()
+}
+
+/// `readOllamaModels`, `None` when Ollama didn't answer. Only a plain-HTTP loopback `OLLAMA_HOST` is read; any other
+/// counts as Ollama not running.
+async fn read_ollama_models(host: Option<&str>) -> Option<Vec<Value>> {
+    let origin = Origin::parse(&ollama_url(host))?;
+    let tags = ollama_call(&origin, "/api/tags", None).await?;
+    let running = ollama_call(&origin, "/api/ps", None).await;
+    let mut shown = HashMap::new();
+    for name in tags["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|model| model["name"].as_str())
+    {
+        if let Some(show) = ollama_call(&origin, "/api/show", Some(&json!({ "model": name }))).await
+        {
+            shown.insert(name.to_owned(), show);
+        }
+    }
+    Some(ollama_entries(&tags, running.as_ref(), |name| {
+        shown.get(name).cloned()
+    }))
+}

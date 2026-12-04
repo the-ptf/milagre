@@ -56,9 +56,8 @@ pub fn codex_key(request: &Value) -> Option<String> {
     Some(json!([cwd, model, tldr]).to_string())
 }
 
-/// OpenCode's adapters are per folder and TLDR choice (its instructions are fixed per adapter); they share one
-/// registry of running servers.
-pub fn opencode_key(request: &Value) -> Option<String> {
+/// OpenCode's and Pi's adapters are per folder and TLDR choice: their instructions are fixed per adapter.
+pub fn tldr_key(request: &Value) -> Option<String> {
     let cwd = claude_key(request)?;
     let tldr = match request.get("tldrEnabled") {
         None | Some(Value::Null) => true,

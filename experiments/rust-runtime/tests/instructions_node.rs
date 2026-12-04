@@ -128,3 +128,40 @@ fn prompt_suggestions_and_ordinary_trace_prompts_match_node() {
         );
     }
 }
+
+/// `localModelInstructions` (Pi's local models) against the live Node `events.cjs` over the repo's bundled skills.
+/// The Rust texts follow the recorded `instructions-node.json`; the one part they share that live Node has reworded
+/// since (Secrets) is read from the recording's side.
+#[test]
+fn local_model_instructions_match_node() {
+    let skills = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../packages/core/src/bundled-skills")
+        .canonicalize()
+        .unwrap();
+    let events = skills.join("../agents/events.cjs");
+    let bundle = Bundle::new(
+        skills.to_str().unwrap(),
+        &std::fs::read_to_string(skills.join("tldr/default.md")).unwrap(),
+    )
+    .unwrap();
+    for (tldr, workspace) in [(true, ""), (false, ""), (true, "Workspace: here.")] {
+        let output = std::process::Command::new("node")
+            .arg("-e")
+            .arg(format!(
+                "process.stdout.write(require({:?}).localModelInstructions({tldr}, {workspace:?}))",
+                events.to_str().unwrap()
+            ))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let live = String::from_utf8(output.stdout).unwrap().replace(
+            "Secrets: milagre secrets_list for saved ones, else request_secret. Never print one.",
+            "Secrets: use milagre request_secret. Read its file only inside commands; never print it.",
+        );
+        assert_eq!(
+            bundle.local_model_instructions(tldr, Some(workspace)),
+            live,
+            "tldr {tldr}, workspace {workspace:?}"
+        );
+    }
+}

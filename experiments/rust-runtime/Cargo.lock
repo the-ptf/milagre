@@ -634,7 +634,9 @@ dependencies = [
  "milagre-owner-store",
  "regex",
  "serde_json",
+ "sha2",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

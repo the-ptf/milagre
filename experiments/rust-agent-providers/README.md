@@ -75,6 +75,9 @@ awaiting flows after them, so a steer's reply and the text it streams land in No
   `tests/fixtures/pi/recording-pi.cjs`, which records each launch). It compares the events, start results, answer
   outcomes and launches (arguments, folder, environment), normalising only uuids and timings. It fails when `node`
   is missing.
+- `tests/pi_listing.rs` runs `pi::listing::model_source` (`listPiModels`) and Node's `createPiModels` against the
+  same stand-in Ollama (a loopback HTTP server) and stand-in Pi, with Ollama up and down, and compares the listing,
+  the profile's `models.json`, its links to the user's Pi files and how often Pi is asked (once, then cached).
 - `tests/pi_models.rs` compares the model functions with Node's answers recorded in
   `tests/fixtures/pi/model-outputs.json`; regenerate with
   `env -u ELECTRON_RUN_AS_NODE node tests/pi/models-node.cjs > tests/fixtures/pi/model-outputs.json`.
@@ -92,9 +95,9 @@ These Node dependencies have no Rust port yet. Where one would allow something, 
   the workspace and the workspace note names only it; late-root learning in `WorkspaceAccess` is not ported.
 - **Subagents.** Pi has none in Node either.
 - **Images.** The adapter keeps the `Provider` default and refuses image turns.
-- **Model listing.** `listPiModels` (Ollama over HTTP, a short-lived Pi asked for `get_available_models`, the 5-minute
-  cache and the catalog refresh) is not ported: the owner injects a `ModelSource`. Its pure parts are:
-  `ollama_entries`, `ollama_provider`, `models_config_text`, `hidden_providers`, `reported_models`, `link_user_pi`.
+- **Model listing.** `pi::listing::model_source` ports `listPiModels` except the 6-hourly `pi update --models`
+  catalog refresh, and it reads only a plain-HTTP loopback `OLLAMA_HOST` (any other counts as Ollama down). The
+  user's Pi folder is `$HOME/.pi/agent` from the session's environment.
 - **SessionManager restarts** for a changed tldr setting, account, ambient secrets, `canStart` or `rewind`; the 50 ms
   stream batching, which the host owns.
 - **Process tree.** Stop kills Pi's process group, not descendants that left it. Unix only.

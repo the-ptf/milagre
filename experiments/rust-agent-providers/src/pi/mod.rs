@@ -3,6 +3,7 @@
 //! each tool call that can change something to Milagre first.
 mod events;
 pub mod js;
+pub mod listing;
 pub mod models;
 pub mod profile;
 mod rpc;

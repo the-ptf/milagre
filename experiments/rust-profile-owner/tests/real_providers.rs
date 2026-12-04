@@ -312,3 +312,94 @@ fn opencode_turns_run_through_the_shared_server_and_stop_with_the_owner() {
     let log = fs::read_to_string(tools.join("opencode.log")).unwrap();
     assert_eq!(log.matches("\"method\":\"START\"").count(), 1, "{log}");
 }
+
+fn fake_pi(dir: &Path) -> PathBuf {
+    let output = std::process::Command::new("/usr/bin/which")
+        .arg("node")
+        .output()
+        .unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join("pi");
+    let agent = repo().join("packages/core/src/agents/fixtures/fake-pi-agent.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\nexport FAKE_SCENARIO=plain\nexec '{}' '{}' \"$@\"\n",
+            dir.join("pi.log").display(),
+            node.display(),
+            agent.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
+    program
+}
+
+#[test]
+fn pi_turns_run_from_the_owned_profile_and_stop_with_the_owner() {
+    let (_temp, layout, tools) = fresh();
+    let home = tools.join("home");
+    let profile = tools.join("pi-profile");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&profile).unwrap();
+    let launch = tools.join("launch.json");
+    fs::write(
+        &launch,
+        json!({
+            "skillsDirectory": repo().join("packages/core/src/bundled-skills"),
+            "pi": {"program": fake_pi(&tools), "home": home, "configDirectory": profile, "path": "/usr/bin:/bin", "user": "cp5b"},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let owner = Running::owner(
+        &layout,
+        &["--provider-launch", launch.to_str().unwrap()],
+        &[],
+    );
+    let script = Script {
+        provider: "pi",
+        model: "pi:openrouter/z-ai/glm-4.6",
+        effort: None,
+        interrupted: None,
+        timeout: Duration::from_secs(30),
+        ..Script::real("codex")
+    };
+    let recorded = block_on(support::run(&layout, script));
+    let messages: Vec<_> = recorded["messages"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| (message["role"].clone(), message["body"].clone()))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            (json!("user"), json!(script.first)),
+            (json!("assistant"), json!("Hi there.")),
+            (json!("user"), json!(script.queued)),
+            (json!("assistant"), json!("Hi there.")),
+        ],
+        "{recorded:#}"
+    );
+    assert_eq!(recorded["session"]["provider"], "pi");
+    let agents = descendants(owner.pid());
+    assert!(owner.stop().success());
+    for agent in agents {
+        assert!(!alive(agent), "Pi process {agent} outlived the owner");
+    }
+    assert!(profile.join("milagre-extension.mjs").is_file());
+    assert!(profile.join("models.json").is_file());
+    let log = fs::read_to_string(tools.join("pi.log")).unwrap();
+    assert!(
+        log.lines()
+            .any(|line| line.contains("--provider openrouter --model z-ai/glm-4.6")),
+        "{log}"
+    );
+}
