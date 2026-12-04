@@ -359,7 +359,7 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
         .send(
             SendTarget::NewProjectChat,
             script.first,
-            "cp4c-first",
+            &format!("cp4c-{}-first", script.provider),
             options(false),
         )
         .await;
@@ -371,7 +371,7 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
         .send(
             SendTarget::Existing(chat),
             script.queued,
-            "cp4c-queued",
+            &format!("cp4c-{}-queued", script.provider),
             options(true),
         )
         .await;
@@ -383,7 +383,7 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
             .send(
                 SendTarget::Existing(chat),
                 prompt,
-                "cp4c-interrupted",
+                &format!("cp4c-{}-interrupted", script.provider),
                 options(false),
             )
             .await
