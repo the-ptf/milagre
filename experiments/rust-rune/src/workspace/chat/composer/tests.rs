@@ -673,6 +673,32 @@ fn the_controls_are_labelled() {
     }
 }
 
+fn escape_after(rt: &mut Runtime<State>, seconds: f64) {
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.frame(seconds);
+}
+
+fn undo_open(rt: &Runtime<State>) -> bool {
+    rt.state.chat_column.pills.open == Some(crate::workspace::chat::pills::Panel::Undo)
+}
+
+#[test]
+fn escape_twice_on_an_empty_prompt_opens_undo_and_escape_closes_it() {
+    let (mut rt, _) = runtime(|_| {});
+    escape_after(&mut rt, 0.0);
+    escape_after(&mut rt, 1.0);
+    assert!(!undo_open(&rt), "two Escapes a second apart are two single ones");
+    assert!(rt.state.composer.edit.focused, "a lone Escape leaves the prompt focused");
+    escape_after(&mut rt, 0.2);
+    assert!(undo_open(&rt), "Esc Esc inside 450 ms opens the Undo panel");
+    escape_after(&mut rt, 1.0);
+    assert!(!undo_open(&rt), "Escape in the prompt closes it");
+    type_text(&mut rt, "draft");
+    escape_after(&mut rt, 1.0);
+    escape_after(&mut rt, 0.1);
+    assert!(!undo_open(&rt), "a typed prompt keeps Escape for itself");
+}
+
 #[test]
 fn quotes_wait_in_the_prompt_as_chips_and_send_where_they_stand() {
     let (mut rt, recorder) = runtime(|s| s.composer.running = false);

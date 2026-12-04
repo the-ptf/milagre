@@ -91,6 +91,7 @@ impl State {
                 self.composer_submit(tx);
                 true
             }
+            Key::Escape => self.composer_escape(key, tx),
             _ => false,
         }
     }

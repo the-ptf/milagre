@@ -136,6 +136,8 @@ pub struct Composer {
     pub attachments: Vec<Attachment>,
     /// The passages quoted into the draft (`[Quote #N]` names `quotes[N - 1]`), kept when a chip goes so undo brings it back.
     pub quotes: Vec<crate::logic::prompts::parts::ComposerQuote>,
+    /// When the window last heard an Escape that could start Esc Esc, on the window clock.
+    pub escape_at: Option<f64>,
     /// Why the last attachment or send failed, shown over the attachments.
     pub error: Option<String>,
     pub files: Vec<Arc<str>>,
@@ -188,6 +190,7 @@ impl Default for Composer {
             queue_held: false,
             attachments: Vec::new(),
             quotes: Vec::new(),
+            escape_at: None,
             error: None,
             files: Vec::new(),
             skills: Vec::new(),
