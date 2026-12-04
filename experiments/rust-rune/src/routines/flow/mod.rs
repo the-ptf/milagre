@@ -259,7 +259,7 @@ impl State {
         let flow = &mut self.routines.flow;
         flow.steps = steps;
         flow.unsaved = true;
-        self.routines.timers.draft_changed();
+        self.routines_draft_changed();
     }
 
     pub fn flow_add(&mut self, kind: StepKind, place: &Where) {
@@ -309,7 +309,7 @@ impl State {
     }
 
     fn flow_flush(&mut self) {
-        self.routines.timers.autosave_at = None;
+        self.routines_drop_autosave();
         self.flow_autosave();
     }
 
@@ -331,7 +331,7 @@ impl State {
         flow.pop = None;
         flow.discarding = false;
         flow.unsaved = false;
-        self.routines.timers.autosave_at = None;
+        self.routines_drop_autosave();
         self.flow_call(RoutineCall::SaveDraft { id, steps: None }, After::Discarded);
         let first = steps.first().map(|step| step.id.clone());
         self.routines.flow.steps = steps;

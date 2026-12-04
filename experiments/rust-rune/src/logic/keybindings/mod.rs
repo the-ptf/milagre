@@ -7,7 +7,7 @@
 //! wins. [`chords::chord_bindings`] turns the effective rules into `(chord, command id)` bindings for the window's
 //! key router; nothing here touches a UI framework.
 //!
-//! - [`catalog`]: [`KEYBINDING_COMMANDS`], the 31 commands with their default keys.
+//! - [`catalog`]: [`KEYBINDING_COMMANDS`], the 33 commands with their default keys.
 //! - [`keys`]: `parseKey`, `formatKey`, `canonicalKey`, `keyLabelFor`, `hasCommandModifier` and the key-event helpers.
 //! - [`when`]: `parseWhen`, `evaluateWhen`, `whenNames` and the context keys.
 //! - [`rules`]: reading, compiling, matching, conflicts and merging of rules.

@@ -86,6 +86,37 @@ pub const PAGE_WIDTH: f32 = 680.0;
 pub const SEARCH: &str = "settings/search";
 /// How long a row a search hit jumped to stays lit (`useFoundRow`'s 2600 ms).
 pub const FOUND_FOR: f64 = 2.6;
+/// The part of [`FOUND_FOR`] the light holds before it eases out (`settings-found`'s `0%, 45%` keyframe).
+pub const FOUND_HOLD: f64 = FOUND_FOR * 0.45;
+
+/// How long after a hit lands its row's light pulses: a frame, so the row is drawn and bound to the light first (a
+/// binding mounted after a pulse starts at its resting value).
+pub const GLOW_AFTER: f64 = 1.0 / 60.0;
+
+/// The light a search hit puts on its row: `accent` mixed 24% into transparent, pulsed when a hit lands so it holds
+/// for [`FOUND_HOLD`] and eases out over the rest of [`FOUND_FOR`] without the view running again.
+#[derive(Clone, Debug)]
+pub struct Glow(rune::Live<rune::Color>);
+
+impl Default for Glow {
+    fn default() -> Self {
+        Glow(rune::Live::new(rune::Color::TRANSPARENT))
+    }
+}
+
+impl Glow {
+    /// Lights in `accent` at once, then fades.
+    pub fn pulse(&self, accent: rune::Color) {
+        let hold = std::time::Duration::from_secs_f64(FOUND_HOLD);
+        self.0.pulse(accent.alpha(0.24), accent.alpha(0.0), hold);
+    }
+
+    /// What a lit row's fill and ring follow.
+    pub fn binding(&self) -> rune::live::Binding<rune::Color> {
+        let fade = rune::Curve::tween((FOUND_FOR - FOUND_HOLD) as f32, rune::Easing::EASE_OUT);
+        self.0.smooth_with(rune::Anim::INSTANT).rest_with(fade)
+    }
+}
 
 /// What each page read when it opened, and what it is editing.
 #[derive(Clone, Debug, Default)]
@@ -117,6 +148,7 @@ pub struct Settings {
     pub highlight: Option<String>,
     /// The jumped-to row is still lit: it fades out after [`FOUND_FOR`] (`settings-found`).
     pub found: bool,
+    pub glow: Glow,
     /// The select open on the page.
     pub surfaces: Surfaces,
     pub keys: keybindings::Keys,
@@ -345,6 +377,8 @@ impl State {
     pub fn settings_light(&mut self, title: &str) {
         self.settings.highlight = Some(title.to_owned());
         self.settings.found = true;
+        self.timers
+            .after("settings/glow", GLOW_AFTER, |s| s.settings.glow.pulse(crate::theme::Look::new(s.ap, s.drawn_dark.get()).t.accent));
         self.timers.after("settings/found", FOUND_FOR, |s| s.settings.found = false);
     }
 
@@ -453,7 +487,6 @@ fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(Stri
         .label(hit.entry.title.clone())
         .description(trail.clone())
         .focusable(true)
-        .checked(active)
         .mx(8.0)
         .px(8.0)
         .py(6.0)
@@ -472,7 +505,7 @@ fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(Stri
         )
         .on_hover(move |s: &mut State| s.settings.pointer = (s.settings.query.text.clone(), index))
         .on_press_tx(move |s: &mut State, tx: &mut Tx| s.settings_jump(&entry, tx));
-    if active { row.fill(t.hover2) } else { row }
+    if active { row.fill(t.hover2).current(rune::Current::True) } else { row }
 }
 
 fn hits(look: Look, s: &State) -> El {
@@ -570,7 +603,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// The dialog over `base` while Settings is open; `base` alone otherwise.
+/// The dialog over `base` while Settings is open, with the command palette over it as main's ⌘K; `base` alone
+/// otherwise.
 pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
     if !s.settings.open {
         return base;
@@ -611,5 +645,6 @@ pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
         .token_motion(spring(SWAP, look.ap.motion));
     let mut all = vec![scrim, el().absolute(0.0, 0.0).w_full().h_full().center().child(surface)];
     all.append(&mut layer);
+    crate::palette::overlay(s, look, &mut all);
     overlay::mount(base, all, surfaces)
 }

@@ -53,10 +53,40 @@ fn every_command_has_a_unique_id_and_a_key_it_can_read() {
 
 #[test]
 fn the_catalogue_matches_the_ts_in_size_order_and_flags() {
-    assert_eq!(KEYBINDING_COMMANDS.len(), 29);
-    assert_eq!(KEYBINDING_COMMANDS[0].id, "commandPalette.toggle");
+    let ids: Vec<_> = KEYBINDING_COMMANDS.iter().map(|c| c.id).filter(|id| !id.starts_with("chat.jump.")).collect();
+    assert_eq!(
+        ids,
+        [
+            "commandPalette.toggle",
+            "messages.search",
+            "chat.new",
+            "worktree.new",
+            "project.add",
+            "settings.open",
+            "theme.toggle",
+            "sidebar.toggle",
+            "canvas.open",
+            "usage.open",
+            "orchestrator.open",
+            "pull-requests.open",
+            "chat.parent",
+            "chat.find",
+            "chat.sendStay",
+            "chat.quote",
+            "dictation.toggle",
+            "changes.toggle",
+            "terminal.toggle",
+            "terminal.new",
+            "artifacts.toggle",
+            "browser.toggle",
+            "browser.reopenTab",
+            "simulator.toggle",
+            "simulator.focus",
+        ],
+        "main's order, without the Chat grid's two commands"
+    );
+    assert_eq!(KEYBINDING_COMMANDS.len(), 34);
     assert_eq!(KEYBINDING_COMMANDS[0].defaults, &["mod+k"]);
-    assert_eq!(KEYBINDING_COMMANDS[27].id, "simulator.toggle");
     let jump: Vec<_> = KEYBINDING_COMMANDS.iter().filter(|c| c.id.starts_with("chat.jump.")).collect();
     assert_eq!(jump.len(), 9);
     assert_eq!(jump[4].title, "Open Chat 5");
@@ -65,20 +95,45 @@ fn the_catalogue_matches_the_ts_in_size_order_and_flags() {
     assert_eq!(
         forward,
         [
+            "worktree.new",
             "settings.open",
             "theme.toggle",
             "canvas.open",
             "usage.open",
+            "orchestrator.open",
+            "pull-requests.open",
             "changes.toggle",
             "artifacts.toggle",
-            "designs.toggle",
             "browser.toggle",
+            "browser.reopenTab",
             "simulator.toggle",
             "simulator.focus"
         ]
     );
-    assert_eq!(KEYBINDING_COMMANDS.iter().filter(|c| c.mobile).count(), 7 + 9);
-    assert_eq!(keybinding_command("chat.quote").map(|c| c.defaults[0]), Some("mod+shift+'"));
+    let mobile: Vec<_> = KEYBINDING_COMMANDS.iter().filter(|c| c.mobile && !c.id.starts_with("chat.jump.")).map(|c| c.id).collect();
+    assert_eq!(
+        mobile,
+        [
+            "commandPalette.toggle",
+            "messages.search",
+            "chat.new",
+            "worktree.new",
+            "settings.open",
+            "sidebar.toggle",
+            "chat.parent",
+            "chat.sendStay",
+            "dictation.toggle",
+            "changes.toggle"
+        ]
+    );
+    let defaults = |id: &str| keybinding_command(id).map(|c| c.defaults[0]);
+    assert_eq!(defaults("chat.quote"), Some("mod+shift+'"));
+    assert_eq!(defaults("theme.toggle"), Some("mod+shift+m"));
+    assert_eq!(defaults("browser.reopenTab"), Some("mod+shift+t"));
+    assert_eq!(defaults("orchestrator.open"), Some("mod+shift+space"));
+    assert_eq!(defaults("chat.sendStay"), Some("mod+enter"));
+    assert_eq!(keybinding_command("artifacts.toggle").map(|c| c.title), Some("Show or hide the Artifact panel"));
+    assert!(keybinding_command("designs.toggle").is_none(), "main retired it");
     assert!(keybinding_command("nope").is_none());
     assert_eq!(default_rules_for("chat.new"), vec![KeybindingRule::new("mod+n", "chat.new")]);
     assert!(default_rules_for("nope").is_empty());
@@ -228,6 +283,9 @@ fn read_rules_keeps_valid_rules_and_says_what_it_left_out() {
             "Rule 4 has a when it can't read: \"terminalFocus &&\".",
         ]
     );
+    let (rules, issues) = read_rules(&[raw("mod+shift+e", "designs.toggle", None), raw("mod+j", "terminal.toggle", None)]);
+    assert_eq!(rules, vec![KeybindingRule::new("mod+j", "terminal.toggle")]);
+    assert!(issues.is_empty(), "a rule for a retired command is dropped without an issue: {issues:?}");
 }
 
 #[test]
@@ -336,21 +394,40 @@ fn add_new_defaults_adds_unseen_commands_once_and_keeps_removed_ones_unbound() {
     let again = add_new_defaults(&unbound, &first.seen);
     assert!(!again.added);
     assert!(!again.rules.iter().any(|r| r.command == "chat.new"));
-    // A newer Milagre brings designs.toggle: added once, after the rules there are.
-    let without = with_command_rules(&unbound, "designs.toggle", &[]);
-    let seen_without: Vec<String> = first.seen.iter().filter(|id| *id != "designs.toggle").cloned().collect();
+    // A newer Milagre brings simulator.focus: added once, after the rules there are.
+    let without = with_command_rules(&unbound, "simulator.focus", &[]);
+    let seen_without: Vec<String> = first.seen.iter().filter(|id| *id != "simulator.focus").cloned().collect();
     let newer = add_new_defaults(&without, &seen_without);
-    assert_eq!(newer.rules.last(), Some(&KeybindingRule::new("mod+shift+e", "designs.toggle")));
+    assert_eq!(newer.rules.last(), Some(&KeybindingRule::new("mod+shift+f", "simulator.focus")));
     assert!(!newer.rules.iter().any(|r| r.command == "chat.new"));
     // An unseen command the file already binds keeps only its own rules.
-    let kept = add_new_defaults(&with_command_rules(&without, "designs.toggle", &[RuleDraft::new("mod+e")]), &seen_without);
-    let mine: Vec<_> = kept.rules.iter().filter(|r| r.command == "designs.toggle").collect();
-    assert_eq!(mine, vec![&KeybindingRule::new("mod+e", "designs.toggle")]);
+    let kept = add_new_defaults(&with_command_rules(&without, "simulator.focus", &[RuleDraft::new("mod+e")]), &seen_without);
+    let mine: Vec<_> = kept.rules.iter().filter(|r| r.command == "simulator.focus").collect();
+    assert_eq!(mine, vec![&KeybindingRule::new("mod+e", "simulator.focus")]);
     assert!(!kept.added);
-    assert!(kept.seen.iter().any(|id| id == "designs.toggle"));
+    assert!(kept.seen.iter().any(|id| id == "simulator.focus"));
     // Seen ids keep their order and are not repeated.
     let dup = add_new_defaults(&[], &["x".to_string(), "x".to_string()]);
     assert_eq!(&dup.seen[..2], ["x".to_string(), "commandPalette.toggle".to_string()]);
+}
+
+#[test]
+fn reopening_a_browser_tab_takes_shift_cmd_t_and_moves_a_default_theme_shortcut_off_it() {
+    let seen: Vec<String> = add_new_defaults(&[], &[]).seen.into_iter().filter(|id| id != "browser.reopenTab").collect();
+    let mut old: Vec<KeybindingRule> =
+        default_keybindings().into_iter().filter(|r| r.command != "browser.reopenTab" && r.command != "theme.toggle").collect();
+    old.push(KeybindingRule::new("mod+shift+t", "theme.toggle"));
+    let moved = add_new_defaults(&old, &seen);
+    let theme: Vec<_> = moved.rules.iter().filter(|r| r.command == "theme.toggle").collect();
+    assert_eq!(theme, vec![&KeybindingRule::new("mod+shift+m", "theme.toggle")]);
+    assert_eq!(moved.rules.last().map(|r| r.command.as_str()), Some("browser.reopenTab"));
+    assert!(conflicts_for(&moved.rules, "mod+shift+t", "browser.reopenTab", None, true).is_empty());
+    let custom = add_new_defaults(
+        &with_command_rules(&old, "theme.toggle", &[RuleDraft { key: "mod+shift+t".into(), when: Some("chatView".into()) }]),
+        &seen,
+    );
+    let theme: Vec<_> = custom.rules.iter().filter(|r| r.command == "theme.toggle").collect();
+    assert_eq!(theme, vec![&KeybindingRule::new("mod+shift+t", "theme.toggle").with_when("chatView")], "a shortcut the user changed stays");
 }
 
 #[test]
@@ -392,7 +469,7 @@ fn chords_spell_out_the_platform_modifiers() {
 #[test]
 fn every_default_becomes_one_chord() {
     let all = pairs(&default_keybindings(), true);
-    assert_eq!(all.len(), 29);
+    assert_eq!(all.len(), 34);
     assert_eq!(all[0], ("super+k".to_string(), "commandPalette.toggle".to_string()));
     assert!(all.iter().any(|(k, c)| k == "super+1" && c == "chat.jump.1"));
     assert!(all.iter().any(|(k, c)| k == "super+b" && c == "sidebar.toggle"));

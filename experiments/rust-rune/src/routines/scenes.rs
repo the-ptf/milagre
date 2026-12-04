@@ -68,6 +68,12 @@ pub fn editor_schedule(s: &mut State) {
     });
 }
 
+pub fn editor_timezone(s: &mut State) {
+    editor_schedule(s);
+    s.surfaces.open("routines/editor/timezone");
+    s.surfaces.query = rune::TextEdit::new("america");
+}
+
 pub fn editor_linear(s: &mut State) {
     editor_new(s);
     super::editor::with(s, |editor| {
@@ -92,6 +98,11 @@ pub fn flow_page(s: &mut State) {
 pub fn flow_inspector(s: &mut State) {
     flow_page(s);
     s.flow_select("classify");
+}
+
+pub fn flow_step_menu(s: &mut State) {
+    flow_inspector(s);
+    s.surfaces.open("flow/inspector-menu/classify");
 }
 
 pub fn flow_run(s: &mut State) {

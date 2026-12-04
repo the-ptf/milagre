@@ -34,6 +34,16 @@ fn the_row_shows_every_pill_that_applies() {
 }
 
 #[test]
+fn beside_the_browser_panel_the_agents_label_gives_way_inside_the_composer() {
+    let (rt, _) = runtime_with(|s| s.toggle_dock(crate::workspace::dock::PanelKind::Browser));
+    let composer = rt.presented("composer").expect("the composer").0;
+    let agents_pill = rt.presented("pills/agents").expect("Agents").0;
+    assert!(agents_pill[0] + agents_pill[2] <= composer[0] + composer[2] + 0.5, "{agents_pill:?} runs past {composer:?}");
+    let review = rt.presented("pills/review").expect("review comments").0;
+    assert!(review[0] >= composer[0] - 0.5, "the row keeps its left edge");
+}
+
+#[test]
 fn resolve_conflicts_asks_the_agent_with_the_skill_once() {
     let (mut rt, source) = runtime_with(|s| {
         std::rc::Rc::make_mut(&mut s.model).chat.thread.run = None;

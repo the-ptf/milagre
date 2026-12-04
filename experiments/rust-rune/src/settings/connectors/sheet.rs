@@ -245,6 +245,12 @@ fn gallery(look: Look, model: &Model) -> El {
         .child(scroll_area(look, "settings/connectors/catalog/scroll", sections, 0.0).grow(1.0))
 }
 
+/// The sheet's size in a window of `window` points: 860 by 620, kept 16 points in from each side and 32 from the top
+/// and bottom (`max-w-[calc(100vw-32px)]`, `max-h-[calc(100dvh-64px)]`), so a narrow window narrows its grid.
+pub fn size(window: [f32; 2]) -> (f32, f32) {
+    ((window[0] - 32.0).clamp(0.0, 860.0), (window[1] - 64.0).clamp(0.0, 620.0))
+}
+
 /// Draws Add connector into `layer` while it is open.
 pub fn draw(look: Look, s: &State, layer: &mut Layer) {
     let t = look.t;
@@ -261,15 +267,16 @@ pub fn draw(look: Look, s: &State, layer: &mut Layer) {
     };
     let main = col().grow(1.0).min_w(0.0).h_full().child(content).child(
         row()
-            .absolute(860.0 - 184.0 - 48.0, 16.0)
+            .pin(None, Some(16.0), Some(16.0), None)
             .child(IconButton::new("settings/connectors/sheet/close", &icons::CANCEL_01, "Close").on_press(close).build(look)),
     );
+    let (w, h) = size(s.window);
     let surface = row()
         .key("settings/connectors/sheet")
         .role("dialog")
         .label(title.as_str())
-        .w(860.0)
-        .h(620.0)
+        .w(w)
+        .h(h)
         .radius(RADIUS_WINDOW)
         .fill(t.surface)
         .clip_rounded(RADIUS_WINDOW)

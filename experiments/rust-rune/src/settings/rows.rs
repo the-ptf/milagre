@@ -14,6 +14,7 @@ use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, ROW_TWO_LINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
+use crate::ui::button::DISABLED_OPACITY;
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::Spot;
 use crate::ui::overlay::menu::menu;
@@ -27,6 +28,16 @@ pub fn row_key(title: &str) -> String {
 /// Whether search lit the row `title` and its light hasn't faded yet.
 pub fn lit(s: &State, title: &str) -> bool {
     s.settings.found && s.settings.highlight.as_deref() == Some(title)
+}
+
+/// Search's light on `e`, the row `title` names (`settings-found`): `accent` at 24% with a 4px ring of it, held for
+/// 45% of [`super::FOUND_FOR`], then easing out to nothing ([`super::Glow`]).
+pub fn light(s: &State, title: &str, e: El) -> El {
+    if !lit(s, title) {
+        return e;
+    }
+    let glow = &s.settings.glow;
+    e.box_shadow(rune::Shadow { spread: 4.0, ..rune::Shadow::default() }).live_fill(glow.binding()).live_shadow(glow.binding())
 }
 
 /// The page's title, `text-22` semibold.
@@ -43,7 +54,7 @@ fn label(look: Look, s: &State, title: &str) -> El {
     let t = look.t;
     let e =
         text(title).key(row_key(title)).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink3).radius(RADIUS_CHIP).role("heading").level(2);
-    if lit(s, title) { e.fill(t.hover2) } else { e }
+    light(s, title, e)
 }
 
 /// A titled group: its label, then `rows` in one bordered card divided by lines, then an optional footer.
@@ -97,7 +108,7 @@ pub fn setting(look: Look, s: &State, title: &str, description: Option<&str>, co
     if let Some(d) = description {
         r = r.description(d);
     }
-    if lit(s, title) { r.fill(t.hover2) } else { r }
+    light(s, title, r)
 }
 
 /// [`setting`] with an accent dot after its title (`UpdateLabel`).
@@ -108,7 +119,7 @@ pub fn setting_dot(look: Look, s: &State, title: &str, description: Option<&str>
         .center_y()
         .child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
         .child(el().size(6.0, 6.0).radius(3.0).fill(t.accent).a11y_hidden());
-    row()
+    let r = row()
         .key(row_key(title))
         .role("group")
         .label(title)
@@ -126,8 +137,8 @@ pub fn setting_dot(look: Look, s: &State, title: &str, description: Option<&str>
                 .child(title_row)
                 .children(description.map(|d| text(d).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())),
         )
-        .child(control)
-        .fill(if lit(s, title) { t.hover2 } else { rune::Color::TRANSPARENT })
+        .child(control);
+    light(s, title, r)
 }
 
 /// The 16px box of a checkbox, ticked when `on`.
@@ -137,17 +148,35 @@ pub fn check_box(look: Look, on: bool) -> El {
     if on { b.fill(t.ink).child(icons::glyph(&icons::TICK_02, IconSize::S14, t.on_ink)) } else { b.fill(t.surface).border(1.0, t.ink3) }
 }
 
+/// [`check_box`] as a disabled `Checkbox` draws it, faded to [`DISABLED_OPACITY`].
+pub fn check_box_when(look: Look, on: bool, enabled: bool) -> El {
+    let b = check_box(look, on);
+    if enabled { b } else { b.layer_opacity(DISABLED_OPACITY) }
+}
+
 /// A row whose control is a checkbox; a press anywhere on the row toggles it.
 pub fn check(look: Look, s: &State, title: &str, description: Option<&str>, on: bool, toggle: impl Fn(&mut State, bool) + 'static) -> El {
+    check_when(look, s, title, description, on, true, toggle)
+}
+
+/// [`check`] that can be disabled (`SettingCheckbox`'s `disabled`): its box fades and the row takes no press or focus.
+pub fn check_when(
+    look: Look,
+    s: &State,
+    title: &str,
+    description: Option<&str>,
+    on: bool,
+    enabled: bool,
+    toggle: impl Fn(&mut State, bool) + 'static,
+) -> El {
     let t = look.t;
     let control = el().key(format!("{}/box", row_key(title))).child(check_box(look, on));
-    setting(look, s, title, description, control)
-        .role("checkbox")
-        .checked(on)
-        .focusable(true)
-        .no_window_drag()
-        .hover(t.hover)
-        .on_press(move |s: &mut State| toggle(s, !on))
+    let control = if enabled { control } else { control.layer_opacity(DISABLED_OPACITY) };
+    let row = setting(look, s, title, description, control).role("checkbox").checked(on).no_window_drag();
+    if !enabled {
+        return row.disabled(true);
+    }
+    row.focusable(true).hover(t.hover).on_press(move |s: &mut State| toggle(s, !on))
 }
 
 /// One choice card: `label` and `description`, chosen when `on`.
@@ -205,7 +234,7 @@ pub fn cards(
                 .child(text(card.description).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap())
                 .on_press(move |s: &mut State| pick(s, &id));
             if lit(s, card.label) {
-                c = c.fill(t.hover2);
+                c = light(s, card.label, c);
             } else if !on {
                 c = c.hover(t.hover);
             }
@@ -381,5 +410,5 @@ pub fn toggle_pill(look: Look, key: String, label: &str, on: bool, disabled: boo
         .no_window_drag()
         .child(text(label).font(look.ui(weight(TEXT_12, MEDIUM))).color(if on { t.on_ink } else { t.ink2 }));
     b = if on { b.fill(t.ink).border(1.0, t.ink) } else { b.border(1.0, t.line).hover(t.hover) };
-    if disabled { b.opacity(0.4) } else { b.on_press(press) }
+    if disabled { b.layer_opacity(DISABLED_OPACITY).disabled(true) } else { b.on_press(press) }
 }

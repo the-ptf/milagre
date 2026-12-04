@@ -234,3 +234,37 @@ fn enabling_a_local_client_sends_its_scope() {
     assert_eq!(calls[0].args[1]["grants"]["projects"]["projectPaths"], serde_json::json!(["/Users/you/Code/milagre"]));
     assert!(tree_after(&mut rt).contains("1 Project · Read only"));
 }
+
+#[test]
+fn the_local_editors_radio_groups_run_across_as_mains_horizontal_ones() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.state.connectors_tab(Tab::Mcp);
+    let _ = tree_after(&mut rt);
+    press(&mut rt, "settings/local-mcp/enable/codex");
+    for group in ["settings/local-mcp/kind", "settings/local-mcp/connectors"] {
+        let at = |i: usize| rt.find(&format!("{group}/{i}")).unwrap_or_else(|| panic!("{group}/{i} is drawn"));
+        let (first, second, third) = (at(0), at(1), at(2));
+        assert!((first.1 - second.1).abs() < 1.0 && (second.1 - third.1).abs() < 1.0, "{group} on one line");
+        assert!(first.0 < second.0 && second.0 < third.0, "{group} left to right");
+    }
+}
+
+#[test]
+fn the_add_sheet_keeps_inside_a_narrow_window() {
+    assert_eq!(super::sheet::size([1240.0, 820.0]), (860.0, 620.0));
+    let fixture = FixtureSource::new();
+    let mut state = State::on_fixture(fixture.clone());
+    state.open_settings(Some(Section::Mcp));
+    state.settings.query.focused = false;
+    let mut rt = Runtime::new(state, crate::workspace::view, (700.0, 600.0), Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
+    rt.frame(0.0);
+    rt.state.connectors_add(None);
+    rt.frame(1.0);
+    rt.frame(1.0);
+    let sheet = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("settings/connectors/sheet")).expect("the sheet");
+    assert!((sheet.rect[2] - 668.0).abs() < 1.0 && (sheet.rect[3] - 536.0).abs() < 1.0, "{:?}", sheet.rect);
+    let close = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("settings/connectors/sheet/close")).expect("Close");
+    assert!((sheet.rect[0] + sheet.rect[2] - (close.rect[0] + close.rect[2]) - 16.0).abs() < 1.0, "Close keeps 16 from the right edge");
+}

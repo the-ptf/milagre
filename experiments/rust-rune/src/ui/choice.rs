@@ -181,7 +181,7 @@ impl Checkbox {
     }
 }
 
-/// A radio group: one choice out of a few, as round checkboxes.
+/// A radio group: one choice out of a few, as round checkboxes, one under another.
 pub fn radio_group<S: 'static>(
     look: Look,
     key: &str,
@@ -190,9 +190,33 @@ pub fn radio_group<S: 'static>(
     selected: usize,
     on_select: impl Fn(&mut S, usize, &mut Tx) + 'static,
 ) -> El {
+    radios(look, col().gap(8.0), key, label, items, selected, on_select)
+}
+
+/// [`radio_group`] with `orientation="horizontal"`: the choices side by side, 16 apart.
+pub fn radio_row<S: 'static>(
+    look: Look,
+    key: &str,
+    label: &str,
+    items: &[&str],
+    selected: usize,
+    on_select: impl Fn(&mut S, usize, &mut Tx) + 'static,
+) -> El {
+    radios(look, row().gap(16.0).center_y(), key, label, items, selected, on_select)
+}
+
+fn radios<S: 'static>(
+    look: Look,
+    group: El,
+    key: &str,
+    label: &str,
+    items: &[&str],
+    selected: usize,
+    on_select: impl Fn(&mut S, usize, &mut Tx) + 'static,
+) -> El {
     let t = look.t;
     let on_select: Select<S> = Rc::new(on_select);
-    let mut group = col().key(key).role("radiogroup").label(label).focus_group().gap(8.0);
+    let mut group = group.key(key).role("radiogroup").label(label).focus_group();
     for (i, item) in items.iter().enumerate() {
         let on = i == selected;
         let radio = row()

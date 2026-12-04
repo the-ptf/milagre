@@ -10,7 +10,7 @@ use crate::app::State;
 use crate::data::LOCAL;
 use crate::icons::{self, IconSize};
 use crate::settings::nav::NAV_WIDTH;
-use crate::settings::rows::{check, group, group_with, page_title, row_key, setting};
+use crate::settings::rows::{check, check_when, group, group_with, page_title, row_key, setting};
 use crate::settings::{DIALOG_MARGIN, DIALOG_WIDTH, PAGE_WIDTH};
 use crate::theme::Look;
 use crate::theme::metrics::ROW_TWO_LINE;
@@ -100,18 +100,14 @@ fn others(look: Look, s: &State) -> El {
             add.build(look),
         ));
     }
-    let ready = delegation.ready;
-    let mut delegate = col().w_full().child(check(
+    let mut delegate = col().w_full().child(check_when(
         look,
         s,
         "Delegate to other computers",
         Some("A Chat's agent can hand work to a Project on another paired computer. That computer runs the turn, and this Chat shows it as it runs. Needs Drive other computers on."),
         delegation.enabled,
-        move |s, on| {
-            if ready {
-                s.computers_set_delegation(on);
-            }
-        },
+        delegation.ready && !s.settings_loading(super::DELEGATION),
+        |s, on| s.computers_set_delegation(on),
     ));
     if let Some(error) = &delegation.error {
         delegate = delegate.child(

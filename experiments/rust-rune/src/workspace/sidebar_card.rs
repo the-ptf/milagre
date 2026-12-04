@@ -53,7 +53,7 @@ fn plan_usage(s: &State, look: Look) -> El {
 }
 
 fn pull_requests(s: &State, look: Look) -> El {
-    button(s, look, "sidebar/pull-requests", &icons::GIT_PULL_REQUEST, "Pull requests", None)
+    button(s, look, "sidebar/pull-requests", &icons::GIT_PULL_REQUEST, "Pull requests", Some(Command::OpenPullRequests))
 }
 
 fn settings(s: &State, look: Look) -> El {

@@ -148,6 +148,11 @@ impl State {
         self.palette.selected = None;
     }
 
+    /// `messages.search` (⇧⌘K): opens the palette on message search, or closes it.
+    pub fn palette_toggle_messages(&mut self, tx: &mut Tx) {
+        if self.palette.open && self.palette.mode == Mode::Messages { self.palette_close() } else { self.palette_open(Mode::Messages, tx) }
+    }
+
     /// ⌘K: opens the palette on commands, or closes it.
     pub fn palette_toggle(&mut self, tx: &mut Tx) {
         if self.palette.open { self.palette_close() } else { self.palette_open(Mode::Commands, tx) }
@@ -298,34 +303,15 @@ impl State {
     }
 }
 
-fn messages_chord(ev: &KeyEvent) -> bool {
-    ev.mods.cmd && ev.mods.shift && !ev.mods.alt && matches!(ev.key, Key::Command('k') | Key::Command('K'))
-}
-
-/// Main's defaults for the commands this port's keybinding catalog doesn't list yet.
-const UNLISTED: [(&str, &str); 4] = [
-    ("messages.search", "mod+shift+k"),
-    ("worktree.new", "mod+shift+n"),
-    ("pull-requests.open", "mod+shift+p"),
-    ("orchestrator.open", "mod+shift+space"),
-];
-
 /// The keys a row shows for the command `id` ("⇧⌘K"), from the window's keymap.
 pub fn chord_label(s: &State, id: &str) -> Option<String> {
-    let chord = match crate::platform::commands::Command::from_id(id) {
-        Some(command) => s.host.keymap.menu_chord(command)?.to_string(),
-        None => UNLISTED.iter().find(|(unlisted, _)| *unlisted == id)?.1.to_string(),
-    };
+    let command = crate::platform::commands::Command::from_id(id)?;
+    let chord = s.host.keymap.menu_chord(command)?.to_string();
     crate::logic::keybindings::keys::key_label_for(&chord, cfg!(target_os = "macos"))
 }
 
 /// The palette's keys, before its field sees them.
 pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if messages_chord(ev) {
-        let next = if s.palette.mode == Mode::Messages { Mode::Commands } else { Mode::Messages };
-        s.palette_mode(next, tx);
-        return true;
-    }
     let plain = !(ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo);
     match ev.key {
         Key::Backspace if plain && s.palette.mode == Mode::Messages && s.palette.query.text.is_empty() => {
@@ -348,23 +334,15 @@ pub fn keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
                     s.palette_close();
                     true
                 }
+                Some("messages.search") => {
+                    let next = if s.palette.mode == Mode::Messages { Mode::Commands } else { Mode::Messages };
+                    s.palette_mode(next, tx);
+                    true
+                }
                 Some(id) => s.palette_shortcut(id, tx),
                 None => false,
             };
         }
-    }
-    true
-}
-
-/// `AppSpec::on_key`: ⌘⇧K opens message search from anywhere.
-pub fn window_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
-    if !messages_chord(ev) {
-        return false;
-    }
-    if s.palette.open && s.palette.mode == Mode::Messages {
-        s.palette_close();
-    } else {
-        s.palette_open(Mode::Messages, tx);
     }
     true
 }

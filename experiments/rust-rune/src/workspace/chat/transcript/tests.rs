@@ -387,3 +387,15 @@ fn the_rows_are_reachable_by_assistive_tech() {
         assert!(tree.contains(label), "{label} is not in the tree");
     }
 }
+
+#[test]
+fn a_narrow_chat_cuts_a_step_title_at_its_end_not_its_first_word() {
+    let title = "chat/fold/live.g/step/live-3/title";
+    let wide = runtime_with(|_| {}).0;
+    let narrow = runtime_with(crate::workspace::panel::designs::scenes::canvas).0;
+    let width = |rt: &Runtime<State>, part: usize| rt.presented(&format!("{title}/{part}")).expect("a title part").0[2];
+    assert_eq!(width(&narrow, 0), width(&wide, 0), "\"Run \" keeps its width beside an open panel");
+    assert!(width(&narrow, 1) < width(&wide, 1), "the command chip gives way instead");
+    let browser = runtime_with(|s| s.toggle_dock(crate::workspace::dock::PanelKind::Browser)).0;
+    assert_eq!(width(&browser, 0), width(&wide, 0), "and beside the Browser panel");
+}

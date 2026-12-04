@@ -1,5 +1,5 @@
 //! The editor's selects (`Select`): a field (`variant="field"`, a surface with `shadow-btn`) or a chip
-//! (`variant="chip"`, a field chip with a chevron), over a menu of ticked choices.
+//! (`variant="chip"`, a field chip with a chevron), over a menu of ticked choices, or the searchable picker panel ([`searchable`]).
 
 use std::rc::Rc;
 
@@ -14,6 +14,7 @@ use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_13, weight};
 use crate::ui::chip::{Chip, ChipKind};
 use crate::ui::overlay::menu::menu;
+use crate::ui::overlay::picker::{self, Entry};
 use crate::ui::overlay::{Access, Layer, Spot};
 
 /// One choice: its label, the note under it, the heading it sits under, a lead glyph, and whether it can be picked.
@@ -123,18 +124,7 @@ pub fn select(
     layer: &mut Layer,
 ) -> El {
     let spot = Spot::of(&s.surfaces, key, label);
-    let value = options.get(selected).map(|option| option.label.clone()).unwrap_or_default();
-    let shown = match trigger {
-        Trigger::Field { full, width } => field_trigger(look, key, label, &value, spot.open, full, width),
-        Trigger::Chip { icon, invalid } => chip(look, key, icon, &value, spot.open, invalid).label(format!("{label}: {value}")),
-        Trigger::Compact => Chip::new(format!("{key}-value"), value.clone())
-            .kind(ChipKind::Field)
-            .menu(spot.open)
-            .build(look)
-            .max_w(340.0)
-            .label(format!("{label}: {value}")),
-        Trigger::Text => text_trigger(look, key, label, &value, spot.open),
-    };
+    let shown = shown(look, spot, label, trigger, &options, selected);
     let on_select: Chosen = Rc::new(on_select);
     let key_owned = key.to_string();
     let rows = move |mut m: Menu| {
@@ -166,7 +156,50 @@ pub fn select(
         }
         m
     };
-    let e = menu(look, spot, shown, rows, ACCESS, layer);
+    stretched(menu(look, spot, shown, rows, ACCESS, layer), trigger)
+}
+
+/// [`select`] with `searchable`: its panel, `width` wide, filters the options by what is typed in its Search field.
+#[allow(clippy::too_many_arguments)]
+pub fn searchable(
+    s: &State,
+    look: Look,
+    key: &str,
+    label: &str,
+    trigger: Trigger,
+    options: Vec<Opt>,
+    selected: usize,
+    width: f32,
+    on_select: impl Fn(&mut State, usize, &mut Tx) + 'static,
+    layer: &mut Layer,
+) -> El {
+    let spot = Spot::of(&s.surfaces, key, label);
+    let shown = shown(look, spot, label, trigger, &options, selected);
+    let entries: Vec<Entry> = options
+        .into_iter()
+        .map(|option| Entry { label: option.label, description: option.description, group: option.group, disabled: option.disabled })
+        .collect();
+    let e = picker::searchable(look, spot, &s.surfaces, shown, &entries, selected, width, ACCESS, on_select, layer);
+    stretched(e, trigger)
+}
+
+fn shown(look: Look, spot: Spot, label: &str, trigger: Trigger, options: &[Opt], selected: usize) -> El {
+    let key = spot.key;
+    let value = options.get(selected).map(|option| option.label.clone()).unwrap_or_default();
+    match trigger {
+        Trigger::Field { full, width } => field_trigger(look, key, label, &value, spot.open, full, width),
+        Trigger::Chip { icon, invalid } => chip(look, key, icon, &value, spot.open, invalid).label(format!("{label}: {value}")),
+        Trigger::Compact => Chip::new(format!("{key}-value"), value.clone())
+            .kind(ChipKind::Field)
+            .menu(spot.open)
+            .build(look)
+            .max_w(340.0)
+            .label(format!("{label}: {value}")),
+        Trigger::Text => text_trigger(look, key, label, &value, spot.open),
+    }
+}
+
+fn stretched(e: El, trigger: Trigger) -> El {
     match trigger {
         Trigger::Field { full: true, .. } => e.w_full(),
         _ => e,

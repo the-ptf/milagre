@@ -12,7 +12,7 @@ use rune::{El, col, row, text};
 use serde_json::{Value, json};
 
 use super::nav::Section;
-use super::rows::{Opt, check, choice_group, lit, row_key, select_opts, setting};
+use super::rows::{Opt, check, choice_group, light, row_key, select_opts, setting};
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::logic::keybindings::key_label_for;
@@ -235,7 +235,7 @@ fn card(look: Look, rows: Vec<El>) -> El {
 fn heading(look: Look, s: &State, title: &str) -> El {
     let t = look.t;
     let e = text(title).key(row_key(title)).font(look.ui(weight(TEXT_14, SEMIBOLD))).color(t.ink).px(4.0).role("heading").level(3);
-    if lit(s, title) { e.fill(t.hover2) } else { e }
+    light(s, title, e)
 }
 
 /// A select that can't be opened now (`Select disabled`): its trigger, dimmed.

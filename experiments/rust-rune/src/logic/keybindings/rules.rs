@@ -1,6 +1,6 @@
 //! Rules: reading, compiling, matching, conflicts and the merging of a user's edits with the defaults.
 
-use super::catalog::{KEYBINDING_COMMANDS, KeybindingCommand};
+use super::catalog::{KEYBINDING_COMMANDS, KeybindingCommand, MOVED_DEFAULTS, RETIRED_COMMANDS};
 use super::keys::{KeyEvent, KeyShortcut, canonical_key, event_matches, has_command_modifier, parse_key};
 use super::when::{WhenContext, WhenNode, evaluate_when, parse_when};
 use std::collections::HashSet;
@@ -114,6 +114,9 @@ pub fn read_rules(entries: &[RawRule]) -> (Vec<KeybindingRule>, Vec<String>) {
         if rules.len() >= MAX_KEYBINDINGS {
             issues.push(format!("Only the first {MAX_KEYBINDINGS} rules are read."));
             break;
+        }
+        if RETIRED_COMMANDS.contains(&entry.command.as_str()) {
+            continue;
         }
         match read_rule(entry) {
             Ok(rule) => rules.push(rule),
@@ -268,6 +271,7 @@ pub fn add_new_defaults(rules: &[KeybindingRule], seen: &[String]) -> AddedDefau
     }
     let mut known_set: HashSet<String> = known.iter().cloned().collect();
     let mut added: Vec<KeybindingRule> = Vec::new();
+    let mut moved = rules.to_vec();
     for command in KEYBINDING_COMMANDS {
         if known_set.contains(command.id) {
             continue;
@@ -278,11 +282,19 @@ pub fn add_new_defaults(rules: &[KeybindingRule], seen: &[String]) -> AddedDefau
             continue;
         }
         added.extend(command.defaults.iter().map(|key| KeybindingRule::new(key, command.id)));
+        for give in MOVED_DEFAULTS.iter().filter(|give| give.to_command == command.id) {
+            for rule in moved.iter_mut().filter(|rule| rule.command == give.command && rule.key == give.from && rule.when_text().is_none())
+            {
+                rule.key = give.to.to_string();
+            }
+        }
     }
     let did_add = !added.is_empty();
-    let mut next = rules.to_vec();
-    next.extend(added);
-    AddedDefaults { rules: next, seen: known, added: did_add }
+    if !did_add {
+        return AddedDefaults { rules: rules.to_vec(), seen: known, added: false };
+    }
+    moved.extend(added);
+    AddedDefaults { rules: moved, seen: known, added: true }
 }
 
 /// The `chat.jump.N` command's Chat index (from 0), or `None` for any other command.

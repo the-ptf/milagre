@@ -74,6 +74,12 @@ impl State {
         self.dictation_draft_changed();
     }
 
+    /// `chat.sendStay` (⌘Enter): sends as Enter does; staying put only differs in the new-worktree box.
+    fn composer_send_stay_key(&self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        let context = crate::platform::keys::context(self, true);
+        self.host.keymap.command_id(&context, |chord| chord.matches_tx(key, tx)) == Some("chat.sendStay")
+    }
+
     /// A key in the editor before the editor sees it; `true` when the composer took it.
     pub fn composer_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let mods = key.mods;
@@ -97,6 +103,10 @@ impl State {
                 }
                 _ => {}
             }
+        }
+        if !plain && self.composer_send_stay_key(key, tx) {
+            self.composer_submit(tx);
+            return true;
         }
         let c = &mut self.composer;
         match &key.key {

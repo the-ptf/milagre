@@ -37,6 +37,8 @@ pub struct Model {
     pub code_errors: BTreeMap<String, String>,
     /// Antigravity's CLI state on the computer (`agent:cli-status`), once read.
     pub antigravity: Option<String>,
+    /// Pi's install command was copied; Copy reads Copied from then on (`InstallOffer`).
+    pub pi_copied: bool,
     /// `None` until read.
     pub auto_switch: Option<bool>,
     pub switch_error: Option<String>,

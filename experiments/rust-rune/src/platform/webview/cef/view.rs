@@ -5,7 +5,7 @@ use std::ffi::c_void;
 
 use objc2::encode::{Encode, Encoding};
 use objc2::msg_send;
-use objc2::runtime::{AnyObject, Bool};
+use objc2::runtime::{AnyClass, AnyObject, Bool};
 use rune::raw_window_handle::RawWindowHandle;
 
 #[repr(C)]
@@ -75,6 +75,29 @@ pub fn set_hidden(view: *mut c_void, hidden: bool) {
     // SAFETY: an NSView setter on the main thread.
     unsafe {
         let _: () = msg_send![view, setHidden: Bool::new(hidden)];
+    }
+}
+
+/// Gives the keyboard back to `parent` (Rune's view) when the window's first responder sits in `view`: a hidden or
+/// closing page must not keep Escape, ⌘K and the other app keys from reaching Rune.
+pub fn reclaim_focus(view: *mut c_void, parent: *mut c_void) {
+    let (Some(view), Some(parent)) = (object(view), object(parent)) else { return };
+    let Some(ns_view) = AnyClass::get(c"NSView") else { return };
+    // SAFETY: NSWindow and NSView queries and `makeFirstResponder:` on the main thread; the responder is only asked
+    // `isDescendantOf:` once it is known to be a view.
+    unsafe {
+        let window: *mut AnyObject = msg_send![view, window];
+        let Some(window) = window.as_ref() else { return };
+        let responder: *mut AnyObject = msg_send![window, firstResponder];
+        let Some(responder) = responder.as_ref() else { return };
+        let is_view: Bool = msg_send![responder, isKindOfClass: ns_view];
+        if !is_view.as_bool() {
+            return;
+        }
+        let inside: Bool = msg_send![responder, isDescendantOf: view];
+        if inside.as_bool() {
+            let _: Bool = msg_send![window, makeFirstResponder: parent];
+        }
     }
 }
 

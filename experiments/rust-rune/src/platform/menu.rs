@@ -40,6 +40,10 @@ const GO: Place = Place::Menu("Go");
 const WINDOW: Place = Place::After("Window", "performMiniaturize:");
 const HELP: Place = Place::Menu("Help");
 
+/// Catalogue commands with no item: `chat.sendStay` belongs to the composer, and the others open surfaces this port
+/// doesn't draw yet (the new-worktree box, the Angelo box, the pull requests page).
+pub const NOT_IN_MENU: &[Command] = &[Command::NewWorktree, Command::OpenOrchestrator, Command::OpenPullRequests, Command::SendStay];
+
 /// The menu bar, in order within each menu.
 pub const ENTRIES: &[Entry] = &[
     item(Place::App, "Check for Updates…", Command::CheckForUpdates),
@@ -56,12 +60,13 @@ pub const ENTRIES: &[Entry] = &[
     item(VIEW, "Show or Hide Sidebar", Command::ToggleSidebar),
     item(VIEW, "Canvas", Command::OpenCanvas),
     item(VIEW, "Search Commands, Chats and Projects…", Command::CommandPalette),
+    item(VIEW, "Search Messages…", Command::SearchMessages),
     Entry::Separator(VIEW),
     item(VIEW, "Changes", Command::ToggleChanges),
     item(VIEW, "Terminals", Command::ToggleTerminal),
     item(VIEW, "Artifacts", Command::ToggleArtifacts),
-    item(VIEW, "Designs", Command::ToggleDesigns),
     item(VIEW, "Browser", Command::ToggleBrowser),
+    item(VIEW, "Reopen Closed Browser Tab", Command::ReopenBrowserTab),
     item(VIEW, "Simulator", Command::ToggleSimulator),
     item(VIEW, "Fill the Window with the Simulator", Command::FocusSimulator),
     Entry::Separator(VIEW),

@@ -397,6 +397,26 @@ fn a_shell_block_runs_in_a_new_terminal_and_a_failure_names_its_button() {
 }
 
 #[test]
+fn a_read_only_chat_offers_no_run_in_terminal() {
+    use crate::data::ComputerState;
+    use crate::data::fixture::ATLAS;
+    let mut run = Run::new(|_| {});
+    let button = format!("{}/run", shell_block_key(&run));
+    assert!(run.rt.find(&button).is_some());
+    let on_atlas = crate::data::ScopeKey::project(ATLAS, "/fixture/atlas/milagre-ade").chat_key(1);
+    run.rt.update(move |s, _| s.open = Some(on_atlas));
+    run.frames(1);
+    assert!(run.rt.find(&button).is_none(), "an offline computer's Chat is its last copy, with nothing to run");
+    run.rt.update(|s, _| {
+        if let Some(atlas) = s.sidebar.data.computers.computers.iter_mut().find(|c| c.id.as_ref() == ATLAS) {
+            atlas.state = ComputerState::Reconnecting;
+        }
+    });
+    run.frames(1);
+    assert!(run.rt.find(&button).is_some(), "a reconnecting computer's Chat still runs");
+}
+
+#[test]
 fn shell_fences_run_their_trimmed_code() {
     assert_eq!(terminal_command(Some("bash"), "  npm test\r\n"), Some("npm test".to_owned()));
     assert_eq!(terminal_command(Some("ZSH title"), "ls"), Some("ls".to_owned()));

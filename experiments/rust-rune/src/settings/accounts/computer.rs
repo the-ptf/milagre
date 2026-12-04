@@ -10,7 +10,7 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::identity::capabilities::provider_capabilities;
 use crate::logic::usage::limit::account_type;
-use crate::settings::rows::{lit, row_key};
+use crate::settings::rows::{light, row_key};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
@@ -113,7 +113,7 @@ fn antigravity_row(look: Look, s: &State, remote: Option<&str>) -> El {
         .child(text(detail).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).role("status"))
 }
 
-fn pi_offer(look: Look, provider: &str) -> El {
+fn pi_offer(look: Look, s: &State, provider: &str) -> El {
     let t = look.t;
     let [title, detail, command, after] = PI_OFFER;
     col()
@@ -133,14 +133,35 @@ fn pi_offer(look: Look, provider: &str) -> El {
         )
         .child(text(detail).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().wrap())
         .child(
-            row().radius(RADIUS_CONTROL).fill(t.inset).py(4.0).pl(8.0).pr(4.0).center_y().child(
-                text(command)
-                    .font(look.ui(TEXT_11).family(look.ap.mono_font.map_or(rune::Family::SystemMono, rune::Family::Named)))
-                    .color(t.ink)
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .wrap(),
-            ),
+            row()
+                .radius(RADIUS_CONTROL)
+                .fill(t.inset)
+                .py(4.0)
+                .pl(8.0)
+                .pr(4.0)
+                .gap(8.0)
+                .center_y()
+                .child(
+                    text(command)
+                        .font(look.ui(TEXT_11).family(look.ap.mono_font.map_or(rune::Family::SystemMono, rune::Family::Named)))
+                        .color(t.ink)
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .wrap(),
+                )
+                .child(
+                    Button::new(
+                        format!("settings/accounts/{provider}/offer/copy"),
+                        if s.settings.pages.accounts.pi_copied { "Copied" } else { "Copy" },
+                    )
+                    .variant(Variant::Secondary)
+                    .size(Size::Xs)
+                    .on_press(move |s: &mut State, tx: &mut Tx| {
+                        crate::platform::clipboard::copy_rich_text(tx, command, None);
+                        s.settings.pages.accounts.pi_copied = true;
+                    })
+                    .build(look),
+                ),
         )
         .child(text(after).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).w_full().wrap())
 }
@@ -342,7 +363,7 @@ fn provider_card(look: Look, s: &State, group: &Group, first_add: bool, remote: 
                 s.settings.pages.accounts.label = rune::TextEdit::default();
             })
             .build(look);
-        if first_add && lit(s, "Add account") { b.fill(t.hover2) } else { b }
+        if first_add { light(s, "Add account", b) } else { b }
     });
     let header = row()
         .px(16.0)
@@ -370,7 +391,7 @@ fn provider_card(look: Look, s: &State, group: &Group, first_add: bool, remote: 
         .clip_rounded(RADIUS_CARD)
         .child(header)
         .children((group.provider == "antigravity").then(|| antigravity_row(look, s, remote)))
-        .children((!group.installed && group.provider == "pi").then(|| pi_offer(look, &group.provider)));
+        .children((!group.installed && group.provider == "pi").then(|| pi_offer(look, s, &group.provider)));
     if !group.installed {
         return card.pb(12.0);
     }

@@ -237,6 +237,10 @@ impl CefHost {
         }
         if let Some(host) = page.browser.host() {
             let ns_view = host.window_handle();
+            if let Some(parent) = view::content_view() {
+                view::reclaim_focus(ns_view, parent);
+            }
+            host.set_focus(0);
             host.close_browser(1);
             view::remove(ns_view);
         }
@@ -298,6 +302,10 @@ fn place(page: &mut Page, spec: &WebSpec, parent: *mut std::ffi::c_void) {
         page.placed = Some((spec.rect, height));
     }
     if page.applied.visible != spec.visible {
+        if !spec.visible {
+            view::reclaim_focus(ns_view, parent);
+            host.set_focus(0);
+        }
         view::set_hidden(ns_view, !spec.visible);
         host.was_hidden(i32::from(!spec.visible));
     }

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use crate::logic::keybindings::KEYBINDING_COMMANDS;
 use crate::platform::commands::Command;
 use crate::platform::keys::Keymap;
-use crate::platform::menu::{ENTRIES, Entry, Place, items};
+use crate::platform::menu::{ENTRIES, Entry, NOT_IN_MENU, Place, items};
 
 fn menu_of(place: Place) -> &'static str {
     match place {
@@ -27,7 +27,7 @@ fn every_catalogue_command_has_a_menu_item() {
     let commands = commands();
     for command in KEYBINDING_COMMANDS {
         let app = Command::from_id(command.id).expect("app command");
-        assert!(commands.contains(&app), "{} has no menu item", command.id);
+        assert!(commands.contains(&app) != NOT_IN_MENU.contains(&app), "{} has no menu item, or one it shouldn't", command.id);
     }
 }
 

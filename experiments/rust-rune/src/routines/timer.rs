@@ -1,47 +1,41 @@
-//! Every timer the Routines pages wait on, behind [`due`] so a scheduler can take them over:
+//! Every timer the Routines pages wait on, on the window's shared scheduler ([`crate::ui::timers`]):
 //!
-//! - [`DISPLAY_NOW_SECS`]: the pages redraw "12 min ago" and "Next 10:45" every 30 seconds while open
-//!   (`useDisplayNow(30_000)` and `RoutinePage`'s interval).
+//! - [`DISPLAY_NOW_SECS`]: the list and a Routine's page redraw "12 min ago" and "Next 10:45" every 30 seconds while
+//!   open (`useDisplayNow(30_000)` and `RoutinePage`'s interval); a flow's page every [`FLOW_NOW_SECS`] (`FlowPage`'s).
 //! - [`AUTOSAVE_SECS`]: a flow's draft saves 600 ms after its last change (`FlowPage`'s autosave).
 //! - [`COPIED_SECS`]: Copy reads Copied for 1.5 seconds (`HookUrl`).
-
-use rune::Tx;
 
 use crate::app::State;
 use crate::data::Millis;
 
 pub const DISPLAY_NOW_SECS: f64 = 30.0;
+pub const FLOW_NOW_SECS: f64 = 15.0;
 pub const AUTOSAVE_SECS: f64 = 0.6;
 pub const COPIED_SECS: f64 = 1.5;
 
-/// When each timer fires next, in the window's clock.
-#[derive(Clone, Debug, Default)]
-pub struct Timers {
-    pub display_at: Option<f64>,
-    pub autosave_at: Option<f64>,
-    pub copied_until: Option<f64>,
-    /// The clock of the last poll, which a handler schedules from.
-    pub last_clock: f64,
-}
+pub const DISPLAY: &str = "routines/display-now";
+pub const AUTOSAVE: &str = "routines/autosave";
+pub const COPIED: &str = "routines/copied";
 
-impl Timers {
+impl State {
     /// A draft changed: it saves [`AUTOSAVE_SECS`] after this, unless it changes again first.
-    pub fn draft_changed(&mut self) {
-        self.autosave_at = Some(self.last_clock + AUTOSAVE_SECS);
+    pub fn routines_draft_changed(&mut self) {
+        self.timers.after(AUTOSAVE, AUTOSAVE_SECS, State::flow_autosave);
     }
 
-    pub fn copied(&mut self, clock: f64) {
-        self.copied_until = Some(clock + COPIED_SECS);
+    /// The pending autosave, dropped because the draft saves now or is thrown away.
+    pub fn routines_drop_autosave(&mut self) {
+        self.timers.cancel(AUTOSAVE);
     }
 
-    pub fn is_copied(&self) -> bool {
-        self.copied_until.is_some()
+    /// Copy was pressed: it reads Copied for [`COPIED_SECS`].
+    pub fn routines_copied(&mut self) {
+        self.timers.after(COPIED, COPIED_SECS, |_| {});
     }
-}
 
-/// Whether a timer set for `at` has fired by `clock`; one not set never does.
-pub fn due(at: Option<f64>, clock: f64) -> bool {
-    at.is_some_and(|at| clock >= at)
+    pub fn routines_is_copied(&self) -> bool {
+        self.timers.pending(COPIED)
+    }
 }
 
 /// The system clock in milliseconds.
@@ -49,32 +43,12 @@ pub fn system_now() -> Millis {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as Millis)
 }
 
-pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = false;
-    let timers = &mut s.routines.timers;
-    timers.last_clock = clock;
-    if s.routines.open && s.routines.clock.is_none() {
-        if due(timers.display_at, clock) || timers.display_at.is_none() {
-            changed |= timers.display_at.is_some();
-            timers.display_at = Some(clock + DISPLAY_NOW_SECS);
-        }
-    } else {
-        timers.display_at = None;
+/// Keeps the display clock ticking while the pages show on the system clock, at the flow page's pace there.
+pub fn arm(s: &mut State) {
+    if !s.routines.open || s.routines.clock.is_some() {
+        s.timers.cancel(DISPLAY);
+        return;
     }
-    if due(timers.copied_until, clock) {
-        timers.copied_until = None;
-        changed = true;
-    }
-    let save = due(timers.autosave_at, clock);
-    if save {
-        timers.autosave_at = None;
-    }
-    for at in [timers.display_at, timers.copied_until, timers.autosave_at].into_iter().flatten() {
-        tx.wake_at(at);
-    }
-    if save {
-        s.flow_autosave();
-        changed = true;
-    }
-    changed
+    let flow = s.routines.current().is_some_and(|routine| routine.flow.is_some());
+    s.timers.every(DISPLAY, if flow { FLOW_NOW_SECS } else { DISPLAY_NOW_SECS }, |s| s.routines.open);
 }

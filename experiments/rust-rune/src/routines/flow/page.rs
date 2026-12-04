@@ -233,7 +233,7 @@ fn created(s: &State, look: Look, url: &str) -> El {
                     .build(look),
             ),
         )
-        .child(hook_url(look, Some(url), "", s.routines.timers.is_copied(), None, None))
+        .child(hook_url(look, Some(url), "", s.routines_is_copied(), None, None))
 }
 
 fn banner(s: &State, look: Look, routine: &Routine) -> Option<El> {

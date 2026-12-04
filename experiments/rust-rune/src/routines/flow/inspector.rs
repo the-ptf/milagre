@@ -11,7 +11,7 @@ use crate::data::routines::{AgentStep, FieldType, FlowStep, Routine, StepBody, S
 use crate::icons::{self, IconSize};
 use crate::logic::routines::flow_look::{trigger_kind, trigger_title};
 use crate::logic::routines::ops::{Readable, fields_before, step_reads, trigger_fields};
-use crate::routines::editor::pick::{Opt, Trigger, select};
+use crate::routines::editor::pick::{Opt, Trigger, searchable, select};
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_card, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
@@ -109,6 +109,9 @@ pub(super) fn agent_of(step: &mut FlowStep) -> Option<&mut AgentStep> {
         _ => None,
     }
 }
+
+/// The most readable fields an If's Field select lists before it takes a search field (`fields.length > 8`).
+pub const SEARCH_FIELDS: usize = 8;
 
 #[allow(clippy::too_many_arguments)]
 pub(super) fn pick(
@@ -279,30 +282,19 @@ fn if_body(s: &State, look: Look, step: &FlowStep, fields: &[Readable], layer: &
     }
     let picked = refs.iter().position(|r| *r == branching.field).unwrap_or(0);
     let choose = refs.clone();
-    let mut rows = vec![line(
-        look,
-        "Field",
-        pick(
-            s,
-            look,
-            "field",
-            "Field",
-            options,
-            picked,
-            280.0,
-            move |s, i| {
-                let next = choose[i].clone();
-                forget(s, "value");
-                change(s, |step| {
-                    if let StepBody::If(branching) = &mut step.body {
-                        branching.field = next;
-                        branching.value = Some(String::new());
-                    }
-                })
-            },
-            layer,
-        ),
-    )];
+    let on = move |s: &mut State, i: usize, _: &mut Tx| {
+        let next = choose[i].clone();
+        forget(s, "value");
+        change(s, |step| {
+            if let StepBody::If(branching) = &mut step.body {
+                branching.field = next;
+                branching.value = Some(String::new());
+            }
+        })
+    };
+    let choose_field = if fields.len() > SEARCH_FIELDS { searchable } else { select };
+    let field = choose_field(s, look, "flow/inspector/field", "Field", Trigger::Text, options, picked, 280.0, on, layer);
+    let mut rows = vec![line(look, "Field", field)];
     let tests = Test::ALL.iter().map(|test| Opt::new(test.words())).collect();
     let picked = Test::ALL.iter().position(|test| *test == branching.test).unwrap_or(0);
     rows.push(line(

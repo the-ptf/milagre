@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::super::PAGE_WIDTH;
 use super::super::nav::NAV_WIDTH;
-use super::super::rows::{Opt, check_box, lit, row_key, select_opts};
+use super::super::rows::{Opt, check_box, light, row_key, select_opts};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
@@ -256,7 +256,7 @@ fn words(look: Look, title: &str, description: &str) -> El {
 
 fn divided(look: Look, s: &State, title: &str) -> El {
     let e = row().key(row_key(title)).w_full().padding(16.0).gap(24.0).center_y().border_sides([1.0, 0.0, 0.0, 0.0], look.t.line);
-    if lit(s, title) { e.fill(look.t.hover2) } else { e }
+    light(s, title, e)
 }
 
 fn check_row(
@@ -452,7 +452,7 @@ fn thresholds(look: Look, s: &State, value: Values, shown: Values, disabled: boo
         .no_window_drag()
         .child(text("Reset to defaults").font(look.ui(weight(TEXT_11, REGULAR))).color(t.accent_ink));
     let reset = enable(
-        if lit(s, "Reset to defaults") { reset.fill(t.hover2) } else { reset },
+        light(s, "Reset to defaults", reset),
         disabled,
         Some(Box::new(|e: El| {
             e.on_press(|s: &mut State| s.context_save(json!({ "buttonThreshold": DEFAULTS.button, "autoThreshold": DEFAULTS.auto })))
@@ -491,7 +491,7 @@ fn thresholds(look: Look, s: &State, value: Values, shown: Values, disabled: boo
                 .child(text("Auto compact stays at least 5% above the button.").font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3))
                 .child(reset),
         );
-    if lit(s, title) { block.fill(t.hover2) } else { block }
+    light(s, title, block)
 }
 
 /// The card.

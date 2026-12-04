@@ -14,7 +14,7 @@ use crate::settings::rows;
 use crate::theme::Look;
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_17, weight};
 use crate::ui::button::{Button, Size, Variant};
-use crate::ui::choice::radio_group;
+use crate::ui::choice::radio_row;
 
 /// One app Milagre can set up (`LocalMcpClient`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -283,7 +283,7 @@ fn scope_fields(look: Look, status: &Status, d: &Draft) -> El {
     let mut out = col().w_full().gap(10.0).child(labelled(
         look,
         "Allow access to",
-        radio_group(
+        radio_row(
             look,
             "settings/local-mcp/kind",
             "Allow access to",
@@ -356,7 +356,7 @@ fn connector_fields(look: Look, s: &State, d: &Draft) -> El {
         .gap(8.0)
         .child(text("Connectors").font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2))
         .child(muted(look, "Lets this app use the tools of the Connectors on this computer, through Milagre."))
-        .child(radio_group(
+        .child(radio_row(
             look,
             "settings/local-mcp/connectors",
             "Connectors",

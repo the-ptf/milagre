@@ -1,6 +1,7 @@
 //! Menus on rune-kit's `Menu` in [`super::overlay_kit`]'s look: the dropdown menu, the context menu at a
 //! pointer and the `Select` (a field-like trigger over a menu of checked rows). Rows close the menu before they
-//! act, so a row never leaves its menu open.
+//! act, so a row never leaves its menu open. A row made with `.disabled(true)` fades, takes no focus and ignores a
+//! press, leaving its menu open (`MenuRow`'s `disabled`).
 
 use std::rc::Rc;
 

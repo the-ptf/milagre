@@ -8,7 +8,7 @@ use super::model::permission_missing;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::devices::phone::link;
-use crate::settings::rows::{check, group};
+use crate::settings::rows::{check, check_when, group};
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
@@ -78,7 +78,7 @@ pub fn page(s: &State, look: Look) -> El {
     if let Some(status) = &page.computer_use {
         let on = status.enabled && status.supported;
         let supported = status.supported;
-        let mut rows = vec![check(
+        let mut rows = vec![check_when(
             look,
             s,
             "Computer use",
@@ -86,11 +86,8 @@ pub fn page(s: &State, look: Look) -> El {
                 "Agents can see and operate apps on this computer. They ask before each new app, and never move your pointer or take focus.",
             ),
             status.enabled,
-            move |s, enabled| {
-                if supported {
-                    s.computer_use_save(json!({ "enabled": enabled }));
-                }
-            },
+            supported,
+            |s, enabled| s.computer_use_save(json!({ "enabled": enabled })),
         )];
         if on {
             rows.push(check(

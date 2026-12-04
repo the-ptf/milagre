@@ -17,7 +17,7 @@ use crate::icons::{self, IconSize};
 use crate::logic::keybindings::KEYBINDING_COMMANDS;
 use crate::logic::keybindings::catalog::{CommandGroup, KeybindingCommand};
 use crate::logic::keybindings::rules::{RuleDraft, is_default};
-use crate::settings::rows::{Opt, check, group, lit, page_title, row_key, select_menu};
+use crate::settings::rows::{Opt, check, group, light, page_title, row_key, select_menu};
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CARD, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_13, weight};
@@ -289,7 +289,7 @@ fn command_row(look: Look, s: &State, command: &'static KeybindingCommand) -> El
         );
     }
     let body = body.key(row_key(command.title));
-    if lit(s, command.title) { body.fill(t.hover2) } else { body }
+    light(s, command.title, body)
 }
 
 fn scope(look: Look, s: &State, layer: &mut Layer) -> El {
@@ -457,7 +457,7 @@ fn reset_all(look: Look, s: &State) -> El {
     let keys = &s.settings.keys;
     let line =
         row().key(row_key("Reset all to defaults")).mt(24.0).px(4.0).w_full().gap(8.0).center_y().justify_end().radius(RADIUS_CONTROL);
-    let line = if lit(s, "Reset all to defaults") { line.fill(t.hover2) } else { line };
+    let line = light(s, "Reset all to defaults", line);
     if keys.confirm_reset {
         let every = keys.computer == ALL && s.settings_computers().iter().any(|(_, _, online)| *online);
         return line

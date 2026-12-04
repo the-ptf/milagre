@@ -83,8 +83,21 @@ fn a_row_a_search_hit_jumps_to_stays_lit_for_its_fade_and_then_goes_back() {
     rt.state.settings_jump(&entry, &mut rune::Tx::default());
     rt.frame(0.0);
     assert!(super::rows::lit(&rt.state, &entry.title));
-    rt.frame(super::FOUND_FOR - 0.1);
+    let key = super::rows::row_key(&entry.title);
+    let fill = |rt: &Runtime<State>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key.as_str())).map(|e| e.fill);
+    let accent = rt.state.look(true).t.accent;
+    rt.frame(super::GLOW_AFTER);
+    rt.frame(0.016);
+    let held = fill(&rt).expect("the row is drawn");
+    assert!((held.a - 0.24).abs() < 0.01 && (held.r - accent.r).abs() < 0.01, "accent at 24%: {held:?}");
+    rt.frame(super::FOUND_HOLD - 0.1);
+    assert!((fill(&rt).expect("drawn").a - 0.24).abs() < 0.01, "held through 45% of the fade");
+    rt.frame(0.6);
+    let easing = fill(&rt).expect("drawn").a;
+    assert!(easing > 0.02 && easing < 0.2, "easing out: {easing}");
+    rt.frame(super::FOUND_FOR - super::FOUND_HOLD - 0.6 - 0.1);
     assert!(super::rows::lit(&rt.state, &entry.title), "still lit just before the fade ends");
+    assert!(fill(&rt).expect("drawn").a < 0.01, "faded out by the end");
     rt.frame(0.2);
     assert!(!super::rows::lit(&rt.state, &entry.title), "the light fades after 2.6 seconds");
     assert_eq!(rt.state.settings.highlight.as_deref(), Some(entry.title.as_str()), "the page still knows the row it jumped to");
@@ -98,6 +111,76 @@ fn escape_clears_the_search_before_it_closes_settings() {
     assert!(rt.state.settings.query.text.is_empty());
     rt.state.close_settings();
     assert!(!rt.state.settings.open);
+}
+
+fn opened_from_the_window() -> Runtime<State> {
+    let mut rt = rune::App::new(crate::app::spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt.update(|s, _| s.open_settings(None));
+    rt.frame(1.0);
+    rt.frame(1.0);
+    rt
+}
+
+fn type_text(rt: &mut Runtime<State>, text: &str) {
+    for c in text.chars() {
+        rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
+        rt.frame(0.016);
+    }
+}
+
+#[test]
+fn enter_in_the_search_opens_the_highlighted_hit() {
+    let mut rt = opened_from_the_window();
+    type_text(&mut rt, "theme");
+    assert_eq!(rt.state.settings.query.text, "theme", "typing lands in the search");
+    let hits = rt.state.settings_hits();
+    assert!(hits.len() > 1);
+    key(&mut rt, Key::Down);
+    assert_eq!(rt.state.settings_active(hits.len()), Some(1));
+    key(&mut rt, Key::Enter);
+    assert_eq!(rt.state.settings.section, hits[1].entry.page);
+    assert!(rt.state.settings.query.text.is_empty(), "opening a hit clears the search");
+}
+
+#[test]
+fn a_second_escape_closes_settings_once_the_search_lets_go() {
+    let mut rt = opened_from_the_window();
+    type_text(&mut rt, "dots");
+    key(&mut rt, Key::Escape);
+    assert!(rt.state.settings.open && rt.state.settings.query.text.is_empty(), "the first clears the search");
+    key(&mut rt, Key::Escape);
+    assert!(!rt.state.settings.open, "with the search empty, Escape closes Settings");
+}
+
+#[test]
+fn command_k_over_settings_puts_the_palette_on_top() {
+    let mut rt = opened_from_the_window();
+    rt.key(KeyEvent { key: Key::Command('k'), mods: Mods { cmd: true, ..Mods::default() } });
+    rt.frame(1.0);
+    rt.frame(1.0);
+    assert!(rt.state.palette.open && rt.state.settings.open);
+    let drawn: Vec<String> = rt.elements().into_iter().filter_map(|e| e.key).collect();
+    let at = |key: &str| drawn.iter().position(|k| k == key).unwrap_or_else(|| panic!("{key} is drawn"));
+    assert!(at("palette") > at("settings"), "the palette draws over Settings");
+    assert_eq!(drawn.iter().filter(|k| k.ends_with("-scrim")).count(), 2, "{drawn:?}");
+    type_text(&mut rt, "theme");
+    assert_eq!(rt.state.palette.query.text, "theme", "typing lands in the palette");
+    assert!(rt.state.settings.query.text.is_empty());
+    key(&mut rt, Key::Escape);
+    assert!(!rt.state.palette.open && rt.state.settings.open, "Escape closes the palette first");
+}
+
+#[test]
+fn search_hits_read_as_buttons_with_the_active_one_current() {
+    let rt = runtime(|s| s.settings.query = focused("theme"));
+    let tree = rt.accessibility_tree();
+    let hits: Vec<_> = tree.nodes.iter().filter(|(_, node)| node.label().is_some_and(|l| l.to_lowercase().contains("theme"))).collect();
+    assert!(!hits.is_empty());
+    for (_, node) in &hits {
+        assert_ne!(node.role(), rune::accesskit::Role::Switch, "{node:?}");
+        assert!(node.toggled().is_none(), "a hit is not a toggle: {node:?}");
+    }
 }
 
 #[test]

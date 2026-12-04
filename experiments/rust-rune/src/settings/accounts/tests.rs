@@ -68,6 +68,20 @@ fn the_page_lists_each_providers_accounts_and_the_switches() {
 }
 
 #[test]
+fn copy_puts_pis_install_command_on_the_clipboard() {
+    let clipboard = rune::clipboard::memory();
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.use_clipboard(&clipboard);
+    press(&mut rt, "settings/accounts/pi/offer/copy");
+    rt.frame(0.0);
+    let copied = clipboard.content().map(|content| content.text().to_owned());
+    assert_eq!(copied.as_deref(), Some("npm install -g @earendil-works/pi-coding-agent"));
+    assert!(rt.state.settings.pages.accounts.pi_copied);
+    assert!(tree(&rt).contains("Copied"));
+}
+
+#[test]
 fn choosing_an_account_makes_it_the_default() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);

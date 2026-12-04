@@ -79,11 +79,13 @@ pub fn shimmer(look: Look, key: &str, label: &str, style: TextStyle) -> El {
 }
 
 /// `CODE_CHIP`: inline code in a title, `hover-2` behind mono at 0.875 em.
-fn code_chip(look: Look, part: String, style: TextStyle, color: rune::Color) -> El {
+fn code_chip(look: Look, part: String, style: TextStyle, color: rune::Color, last: bool) -> El {
     let t = look.t;
     let code = look.ap.code();
     let font = TextStyle { size: style.size * 0.875, line_height: style.line_height, weight: REGULAR, ..code };
-    el().px(4.0).radius(RADIUS_INLINE).fill(t.hover2).shrink().child(text(part).font(font).color(color).truncate())
+    let words = text(part).font(font).color(color).nowrap();
+    let chip = el().px(4.0).radius(RADIUS_INLINE).fill(t.hover2);
+    if last { chip.shrink().child(words.truncate()) } else { chip.child(words) }
 }
 
 /// A step's title: backticked parts as code chips; a running one sweeps.
@@ -94,11 +96,19 @@ pub fn title(look: Look, key: &str, step: &ChatStep, running: bool, waiting: boo
     if running && !waiting {
         return shimmer(look, &format!("{key}/title"), &label.replace('`', ""), style).grow(1.0);
     }
-    row().key(format!("{key}/title")).gap(0.0).items_center().grow(1.0).min_w(0.0).shrink().children(title_spans(&label).into_iter().map(
-        |(part, code)| {
-            if code { code_chip(look, part, style, t.ink) } else { text(part).font(style).color(t.ink2).nowrap().truncate() }
-        },
-    ))
+    let spans = title_spans(&label);
+    let last = spans.len().saturating_sub(1);
+    row().key(format!("{key}/title")).gap(0.0).items_center().grow(1.0).min_w(0.0).shrink().clip_rounded(0.0).children(
+        spans.into_iter().enumerate().map(|(i, (part, code))| {
+            let part = if code {
+                code_chip(look, part, style, t.ink, i == last)
+            } else {
+                let words = text(part).font(style).color(t.ink2).nowrap();
+                if i == last { words.truncate() } else { words }
+            };
+            part.key(format!("{key}/title/{i}"))
+        }),
+    )
 }
 
 /// `WaitingForApproval`: an orange dot and the words, in `orange-ink`.

@@ -205,6 +205,26 @@ fn sharing_toggles_a_computer() {
 }
 
 #[test]
+fn every_sharing_box_waits_disabled_while_a_change_saves() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    let faded = |rt: &Runtime<State>, id: &str| {
+        let key = format!("settings/secrets/share/{id}/box");
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key.as_str())).is_some_and(|e| e.layer_opacity < 1.0)
+    };
+    assert!(!faded(&rt, ATLAS));
+    fixture.settings_host().hold("secrets:share");
+    press(&mut rt, &format!("settings/secrets/share/{HARBOR}"));
+    assert!(faded(&rt, HARBOR) && faded(&rt, ATLAS), "every box waits for the change");
+    assert!(!rt.accessibility_action(&format!("settings/secrets/share/{ATLAS}"), rune::accesskit::Action::Click, None));
+    fixture.settings_host().release("secrets:share");
+    rt.frame(1.0);
+    rt.frame(2.0);
+    assert!(!faded(&rt, ATLAS));
+    assert_eq!(fixture.settings_host().calls_of("secrets:share").len(), 1);
+}
+
+#[test]
 fn the_locked_vault_hides_the_lists() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);

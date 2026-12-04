@@ -3,12 +3,14 @@
 
 pub mod analytics;
 pub mod plan;
+pub mod prefs;
 pub mod report;
 
 #[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use rune::{El, col, row, text};
 use serde_json::json;
@@ -16,7 +18,7 @@ use serde_json::json;
 use super::nav::Section;
 use super::rows::{row_key, select_w};
 use crate::app::State;
-use crate::data::LOCAL;
+use crate::data::{ChatId, LOCAL, ScopeKey};
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_card, with_shadows};
 use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL};
@@ -49,6 +51,12 @@ pub struct Model {
     pub range: String,
     /// Days picked on the calendar, both included.
     pub days: Option<(String, String)>,
+    /// The day under the pointer, which the calendar's detail line describes.
+    pub hovered: Option<String>,
+    /// Days swept so far by a drag across the calendar, from the pressed one to the one under the pointer.
+    pub drag: Option<(String, String)>,
+    /// Where Cost or Tokens and the period persist ([`prefs::file`]).
+    pub prefs_file: Option<PathBuf>,
     pub report: Option<Report>,
     pub report_error: Option<String>,
     /// Where it went: Projects toggled open or shut, and those showing every Chat.
@@ -100,14 +108,10 @@ pub fn now() -> i64 {
 /// Reads the page's data into the window's settings.
 pub fn load(s: &mut State) {
     let previous = std::mem::take(&mut s.settings.pages.usage);
-    s.settings.pages.usage = Model {
-        tab: previous.tab,
-        computer: LOCAL.into(),
-        metric: previous.metric,
-        range: if previous.range.is_empty() { "7d".into() } else { previous.range },
-        now: shown_now(s),
-        ..Model::default()
-    };
+    let prefs_file = previous.prefs_file.or_else(prefs::file);
+    let (metric, range) = if previous.range.is_empty() { prefs::read(prefs_file.as_deref()) } else { (previous.metric, previous.range) };
+    s.settings.pages.usage =
+        Model { tab: previous.tab, computer: LOCAL.into(), metric, range, prefs_file, now: shown_now(s), ..Model::default() };
     s.timers.every("settings/usage/now", NOW_EVERY, tick_now);
     s.usage_read_plan(false);
     if s.settings.pages.usage.tab == Tab::Analytics {
@@ -236,6 +240,12 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
         )
         .child(toolbar(s, look, layer))
         .child(body.role("tabpanel"));
+    let page = &s.settings.pages.usage;
+    let content = if page.tab == Tab::Analytics && page.days.is_some() {
+        content.on_escape(|s: &mut State, _: &mut rune::Tx| s.usage_pick_days(None))
+    } else {
+        content
+    };
     scroll_area(look, "settings/usage-scroll", row().w_full().justify_center().child(content), 0.0).grow(1.0).h_full()
 }
 
@@ -260,6 +270,17 @@ pub fn scene_day(s: &mut State) {
     let day =
         s.settings.pages.usage.report.as_ref().and_then(|r| r.calendar.iter().rev().find(|d| d.cost_usd > 0.0)).map(|d| d.key.clone());
     s.usage_pick_days(day.map(|d| (d.clone(), d)));
+}
+
+/// A drag sweeping the last week of the calendar, the pointer over its last day.
+pub fn scene_sweep(s: &mut State) {
+    scene_analytics(s);
+    let keys: Vec<String> =
+        s.settings.pages.usage.report.as_ref().map(|r| r.calendar.iter().map(|d| d.key.clone()).collect()).unwrap_or_default();
+    if let [.., from, _, _, _, _, _, to] = keys.as_slice() {
+        s.settings.pages.usage.drag = Some((from.clone(), to.clone()));
+        s.settings.pages.usage.hovered = Some(to.clone());
+    }
 }
 
 /// The paired computer with no token usage yet.
@@ -392,13 +413,16 @@ impl State {
     }
 
     pub fn usage_set_metric(&mut self, metric: Metric) {
-        self.settings.pages.usage.metric = metric;
+        let page = &mut self.settings.pages.usage;
+        page.metric = metric;
+        prefs::write(page.prefs_file.as_deref(), page.metric, &page.range);
     }
 
     pub fn usage_set_range(&mut self, range: &str) {
         let page = &mut self.settings.pages.usage;
         page.range = range.into();
         page.days = None;
+        prefs::write(page.prefs_file.as_deref(), page.metric, &page.range);
         if page.tab == Tab::Analytics {
             self.usage_read_report();
         }
@@ -408,6 +432,13 @@ impl State {
     pub fn usage_pick_days(&mut self, days: Option<(String, String)>) {
         self.settings.pages.usage.days = days.map(|(a, b)| if a <= b { (a, b) } else { (b, a) });
         self.usage_read_report();
+    }
+
+    /// A Chat named under Where it went: Settings closes on that Chat, on the computer whose transcripts it reads.
+    pub fn usage_open_chat(&mut self, project: &str, session: ChatId) {
+        let key = ScopeKey::project(&self.settings.pages.usage.computer, project).chat_key(session);
+        self.close_settings();
+        self.open_chat(&key);
     }
 
     /// Shows `computer`'s usage, its picked days cleared.

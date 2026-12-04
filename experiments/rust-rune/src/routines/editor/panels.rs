@@ -4,7 +4,7 @@
 use rune::{El, HasPopup, Icon, TextEdit, Tx, col, row, text, text_input};
 use rune_kit::{Placement, popover, scrim_tx};
 
-use super::pick::{Opt, Trigger, chip, select};
+use super::pick::{Opt, Trigger, chip, searchable, select};
 use super::{Editor, Panel, text_of, with};
 use crate::app::State;
 use crate::data::routines::model::LinearEvent;
@@ -142,7 +142,7 @@ fn timezone(s: &State, editor: &Editor, look: Look, layer: &mut Layer) -> El {
         }
     }
     let options = zones.iter().map(|zone| Opt::new(zone.replace('_', " "))).collect();
-    let picked = select(
+    let picked = searchable(
         s,
         look,
         "routines/editor/timezone",
@@ -613,7 +613,7 @@ fn hook(s: &State, editor: &Editor, look: Look) -> El {
                     .build(look),
             )
     });
-    super::super::page::hook_url(look, url, placeholder, s.routines.timers.is_copied(), rotate, question)
+    super::super::page::hook_url(look, url, placeholder, s.routines_is_copied(), rotate, question)
 }
 
 /// `WebhookRows`: the URL, the signature header and secret, and whether to check the signature.

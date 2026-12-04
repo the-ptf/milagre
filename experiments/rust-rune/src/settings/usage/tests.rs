@@ -208,3 +208,138 @@ fn analytics_shows_empty_and_failed_reads() {
     redraw(&mut rt);
     assert!(tree(&rt).contains("Couldn't read token usage: Could not reach atlas-mini."));
 }
+
+fn analytics(fixture: &FixtureSource) -> Runtime<State> {
+    let mut rt = runtime(fixture);
+    press(&mut rt, "settings/usage/tab/analytics");
+    rt.frame(1.0);
+    rt
+}
+
+fn calendar(rt: &Runtime<State>) -> Vec<String> {
+    rt.state.settings.pages.usage.report.as_ref().map(|r| r.calendar.iter().map(|d| d.key.clone()).collect()).unwrap_or_default()
+}
+
+fn detail(rt: &Runtime<State>) -> String {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some("settings/usage/day-detail")).and_then(|e| e.text).unwrap_or_default()
+}
+
+fn escape(rt: &mut Runtime<State>) {
+    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+    rt.frame(0.0);
+}
+
+#[test]
+fn cost_or_tokens_and_the_period_persist_but_picked_days_do_not() {
+    let file = std::env::temp_dir().join(format!("milagre-rune-usage-prefs-{}.json", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    assert_eq!(super::prefs::read(Some(&file)), (Metric::Cost, "7d".to_string()), "Cost over 7 days unless saved");
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.state.settings.pages.usage.prefs_file = Some(file.clone());
+    press(&mut rt, "settings/usage/tab/analytics");
+    press(&mut rt, "settings/usage/metric/1");
+    press(&mut rt, "settings/usage/range/2");
+    let day = calendar(&rt).pop().unwrap_or_default();
+    press(&mut rt, &format!("settings/usage/day/{day}"));
+    assert_eq!(super::prefs::read(Some(&file)), (Metric::Tokens, "30d".to_string()));
+    let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap_or_default()).unwrap_or_default();
+    assert_eq!(saved, json!({ super::prefs::KEY: { "metric": "tokens", "range": "30d" } }), "main's localStorage key and shape");
+    let mut state = State::on_fixture(fixture.clone());
+    state.settings.pages.usage = super::Model { prefs_file: Some(file.clone()), ..super::Model::default() };
+    super::load(&mut state);
+    let page = &state.settings.pages.usage;
+    assert_eq!((page.metric, page.range.as_str(), page.days.clone()), (Metric::Tokens, "30d", None));
+    std::fs::write(&file, r#"{"milagre.tokenUsage":{"metric":"bytes","range":"1y"}}"#).unwrap();
+    assert_eq!(super::prefs::read(Some(&file)), (Metric::Cost, "7d".to_string()), "unknown values fall back");
+    let _ = std::fs::remove_file(&file);
+}
+
+#[test]
+fn escape_clears_picked_days_before_it_closes_settings() {
+    let fixture = FixtureSource::new();
+    let mut rt = analytics(&fixture);
+    let day = calendar(&rt).pop().unwrap_or_default();
+    press(&mut rt, &format!("settings/usage/day/{day}"));
+    assert!(rt.state.settings.pages.usage.days.is_some());
+    escape(&mut rt);
+    assert_eq!(rt.state.settings.pages.usage.days, None);
+    assert!(rt.state.settings.open, "the first Escape only clears the days");
+    let request = fixture.settings_host().calls_of("token-usage:read").last().map(|call| call.args[0].clone()).unwrap_or_default();
+    assert!(request.get("days").is_none(), "the period is read again");
+    escape(&mut rt);
+    assert!(!rt.state.settings.open);
+}
+
+#[test]
+fn hovering_a_day_tells_its_cost_and_tokens() {
+    let fixture = FixtureSource::new();
+    let mut rt = analytics(&fixture);
+    let summary = detail(&rt);
+    assert!(summary.contains("active days"), "{summary}");
+    let busy = rt.state.settings.pages.usage.report.as_ref().and_then(|r| r.calendar.iter().rev().find(|d| d.cost_usd > 0.0).cloned());
+    let day = busy.expect("a busy day");
+    let (x, y) = rt.find(&format!("settings/usage/day/{}", day.key)).expect("the day is drawn");
+    rt.pointer_move(x, y);
+    rt.frame(1.0);
+    assert_eq!(rt.state.settings.pages.usage.hovered.as_deref(), Some(day.key.as_str()));
+    let expected = format!("{}: {} · {} tokens", day_label(&day.key, true), format_usd(day.cost_usd), format_tokens(day.tokens));
+    assert!(detail(&rt).contains(&expected), "{}", detail(&rt));
+    rt.pointer_move(1.0, 1.0);
+    rt.frame(1.0);
+    assert!(detail(&rt).contains("active days"), "leaving the day brings the summary back");
+}
+
+#[test]
+fn dragging_across_days_picks_them_all() {
+    let fixture = FixtureSource::new();
+    let mut rt = analytics(&fixture);
+    let keys = calendar(&rt);
+    let (from, to) = (keys[keys.len() - 10].clone(), keys[keys.len() - 3].clone());
+    let (fx, fy) = rt.find(&format!("settings/usage/day/{from}")).expect("first day");
+    let (tx, ty) = rt.find(&format!("settings/usage/day/{to}")).expect("last day");
+    let reads = || fixture.settings_host().calls_of("token-usage:read").len();
+    let before = reads();
+    rt.pointer_down(fx, fy);
+    rt.frame(0.0);
+    rt.pointer_move((fx + tx) / 2.0, (fy + ty) / 2.0);
+    rt.frame(0.0);
+    rt.pointer_move(tx, ty);
+    rt.frame(1.0);
+    assert_eq!(rt.state.settings.pages.usage.drag, Some((from.clone(), to.clone())), "the sweep follows the pointer");
+    let opacity = |rt: &Runtime<State>, key: &str| {
+        let key = format!("settings/usage/day/{key}");
+        rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key.as_str())).map(|e| e.opacity)
+    };
+    assert_eq!(opacity(&rt, &keys[keys.len() - 6]), Some(1.0), "days inside the sweep light up");
+    assert_eq!(opacity(&rt, &keys[keys.len() - 1]), Some(0.35), "days outside it fade");
+    rt.pointer_up(tx, ty);
+    rt.frame(0.0);
+    assert_eq!(rt.state.settings.pages.usage.days, Some((from.clone(), to.clone())));
+    assert_eq!(rt.state.settings.pages.usage.drag, None);
+    assert_eq!(reads(), before + 1, "one read for the whole sweep");
+    let request = fixture.settings_host().calls_of("token-usage:read").last().map(|call| call.args[0].clone()).unwrap_or_default();
+    assert_eq!(request["days"], json!({ "from": from, "to": to }));
+    let (x, y) = rt.find(&format!("settings/usage/day/{to}")).expect("a day");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.0);
+    assert_eq!(rt.state.settings.pages.usage.days, Some((to.clone(), to.clone())), "a click picks one day");
+    assert_eq!(reads(), before + 2, "a click reads once");
+}
+
+#[test]
+fn a_chat_under_where_it_went_opens_and_settings_closes() {
+    let fixture = FixtureSource::new();
+    let mut rt = analytics(&fixture);
+    if let Some(report) = rt.state.settings.pages.usage.report.as_mut() {
+        report.projects[0].chats[0].session_id = Some(62);
+    }
+    redraw(&mut rt);
+    let archived = rt.state.settings.pages.usage.report.as_ref().map(|r| r.projects[0].chats[2].clone()).expect("an archived Chat");
+    assert_eq!(archived.kind, "archived");
+    assert!(archived.session_id.is_none_or(|id| rt.find(&format!("settings/usage/chat/{id}")).is_none()), "only live Chats open");
+    press(&mut rt, "settings/usage/chat/62");
+    assert!(!rt.state.settings.open);
+    assert_eq!(rt.state.open.as_deref(), Some("/fixture/milagre-ade#62"));
+}
