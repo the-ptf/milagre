@@ -46,6 +46,10 @@ cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size
 | `details`           | The Details glass overlay                                      |
 | `details-folded`    | Details with a section folded                                  |
 | `panel-changes`     | The Changes panel card (also `panel-browser`, `panel-artifact`) |
+| `panel-browser-tabs` | The Browser panel with two tabs, an address and the page       |
+| `panel-browser-servers` | A new tab's start page: this Chat's servers and other browsers |
+| `panel-browser-error` | A page that failed to load, with Try again                     |
+| `panel-browser-expanded` | The Browser card maximized over the Chat                     |
 | `terminal`          | The Terminals drawer under the Chat                            |
 | `sidebar-search`    | The sidebar's Search filtering the rows                        |
 

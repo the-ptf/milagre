@@ -14,3 +14,14 @@ Neither holds code from MonoCode (hardbeat920/monocode); its MIT notice stays wi
   `src/workspace/panel/designs/data/lucide.json`.
 - Here: `src/logic/design_ops/lucide.json`, unchanged.
 - Licence: ISC, Copyright (c) 2026 Lucide Icons and Contributors. Full text: `src/logic/design_ops/LUCIDE-LICENSE.txt`.
+
+## wry
+
+- Source: the `wry` crate 0.57 from crates.io (tauri-apps/wry), a dependency on macOS only, not copied code. Listed
+  here because the Browser panel and the web content host (`src/platform/webview/`) depend on it.
+- Licence: Apache-2.0 OR MIT, Copyright (c) 2020-2023 Tauri Programme within The Commons Conservancy. The texts ship
+  in the crate's package.
+- Platform: on macOS it adds a WKWebView as a child NSView of the window's content view. A data store per computer
+  (`with_data_store_identifier`) and the SOCKS5 proxy for another computer's pages use macOS 14 APIs; below 14 wry
+  falls back to the default data store, so every computer's pages share one sign-in. Other platforms get no webview:
+  the panel draws its stand-in.

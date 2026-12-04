@@ -156,18 +156,24 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         .pb(if s.terminal_open { GUTTER } else { 0.0 })
         .child(panel::diff::card(s, look, layer).unwrap_or_else(|| chat::card(s, look, layer)))
         .children(s.terminal_open.then(|| terminal(s, look)));
-    row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(chat).child(
-        row().key("main/dock").h_full().pb(GUTTER).children(dock::cards::cards_with(
+    row()
+        .key("main")
+        .absolute(left, CHROME_HEIGHT)
+        .w(room)
+        .h((s.window[1] - CHROME_HEIGHT).max(0.0))
+        .child(chat)
+        .child(row().key("main/dock").h_full().pb(GUTTER).children(dock::cards::cards_with(
             look,
             &s.dock,
             room,
             |kind| match kind {
                 PanelKind::Changes => (Some(panel::changes::header(s, look)), panel::changes::panel(s, look, layer)),
+                PanelKind::Browser => panel::browser::content(s, look, !s.browser.expanded),
                 kind => (None, panel_body(look, kind)),
             },
             |s: &mut State| &mut s.dock,
-        )),
-    )
+        )))
+        .children(panel::browser::expanded_card(s, look))
 }
 
 /// The whole window.
