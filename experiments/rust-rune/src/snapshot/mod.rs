@@ -215,6 +215,7 @@ pub const SCENES: &[Scene] = &[
     ("routine-run-chat", crate::routines::scenes::run_chat),
     ("routine-editor", crate::routines::scenes::editor_new),
     ("routine-editor-schedule", crate::routines::scenes::editor_schedule),
+    ("routine-editor-timezone", crate::routines::scenes::editor_timezone),
     ("routine-editor-linear", crate::routines::scenes::editor_linear),
     ("routine-editor-edit", crate::routines::scenes::editor_edit),
     ("flow-page", crate::routines::scenes::flow_page),

@@ -68,6 +68,12 @@ pub fn editor_schedule(s: &mut State) {
     });
 }
 
+pub fn editor_timezone(s: &mut State) {
+    editor_schedule(s);
+    s.surfaces.open("routines/editor/timezone");
+    s.surfaces.query = rune::TextEdit::new("america");
+}
+
 pub fn editor_linear(s: &mut State) {
     editor_new(s);
     super::editor::with(s, |editor| {

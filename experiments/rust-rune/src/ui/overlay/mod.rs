@@ -10,6 +10,7 @@
 
 pub mod dialog;
 pub mod menu;
+pub mod picker;
 pub mod popover;
 pub mod toast;
 
@@ -27,10 +28,11 @@ use crate::theme::{Look, kit};
 use crate::ui::motion::{SWAP, spring};
 
 /// The one transient surface open in a window (a popover, a menu, a select's list, a context menu), by key, with
-/// the point a context menu opened at.
+/// the point a context menu opened at, and what is typed in a searchable select's field ([`picker`]).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Surfaces {
     open: Option<(String, Option<(f32, f32)>)>,
+    pub query: rune::TextEdit,
 }
 
 /// How a view reaches its window's [`Surfaces`] from handlers.
@@ -53,11 +55,13 @@ impl Surfaces {
     /// Opens `key`, closing whatever else was open.
     pub fn open(&mut self, key: &str) {
         self.open = Some((key.to_owned(), None));
+        self.query = rune::TextEdit::default();
     }
 
     /// Opens `key` at a window point, as a context menu opens.
     pub fn open_at(&mut self, key: &str, x: f32, y: f32) {
         self.open = Some((key.to_owned(), Some((x, y))));
+        self.query = rune::TextEdit::default();
     }
 
     /// A trigger's press: opens `key`, or closes it when it is the one open.

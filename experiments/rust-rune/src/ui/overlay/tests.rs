@@ -2,6 +2,7 @@ use rune::{El, Env, Key, KeyEvent, Mods, Runtime, Tx, col, el, text};
 
 use super::dialog::{DialogSpec, dialog};
 use super::menu::{Choice, action, context_menu, menu, select};
+use super::picker::{Entry, searchable};
 use super::popover::{hover_card, popover};
 use super::toast::{ToastSpec, Toasts, region};
 use super::*;
@@ -20,6 +21,7 @@ struct App {
     dialog: bool,
     toasts: Toasts,
     card: bool,
+    zone: usize,
 }
 
 fn surfaces(s: &mut App) -> &mut Surfaces {
@@ -31,6 +33,11 @@ const CHOICES: [Choice<'static>; 3] = [
     Choice { group: Some("Anthropic"), label: "Sonnet" },
     Choice { group: Some("OpenAI"), label: "GPT" },
 ];
+
+fn zones() -> Vec<Entry> {
+    let entry = |group: &str, label: &str| Entry { group: Some(group.into()), label: label.into(), ..Entry::default() };
+    vec![entry("America", "New York"), entry("America", "Sao Paulo"), entry("Europe", "Lisbon"), entry("Europe", "Paris")]
+}
 
 fn view(s: &App, cx: &mut rune::Cx<App>) -> El {
     let look = look();
@@ -71,6 +78,18 @@ fn view(s: &App, cx: &mut rune::Cx<App>) -> El {
             s.picked,
             surfaces,
             |s: &mut App, i, _| s.picked = i,
+            &mut layer,
+        ))
+        .child(searchable(
+            look,
+            Spot::of(&s.surfaces, "zone", "Timezone"),
+            &s.surfaces,
+            Button::new("zone-button", "Timezone").variant(Variant::Secondary).build(look),
+            &zones(),
+            s.zone,
+            260.0,
+            surfaces,
+            |s: &mut App, i, _| s.zone = i,
             &mut layer,
         ))
         .child(context_menu(
@@ -203,6 +222,52 @@ fn a_select_ticks_and_picks() {
     click(&mut rt, "model/2");
     assert_eq!(rt.state.picked, 2);
     assert!(!rt.state.surfaces.any_open());
+}
+
+fn type_text(rt: &mut Runtime<App>, text: &str) {
+    for c in text.chars() {
+        rt.key(KeyEvent { key: Key::Text(c.to_string()), mods: Mods::default() });
+        rt.frame(0.016);
+    }
+}
+
+#[test]
+fn a_searchable_select_filters_by_label_keeping_order_and_headings() {
+    let mut rt = runtime();
+    click(&mut rt, "zone-button");
+    assert!(rt.state.surfaces.is_open("zone"));
+    assert_eq!(rt.presented_focus_key(), Some("zone/search"), "the search field takes focus");
+    for i in 0..4 {
+        assert!(rt.find(&format!("zone/{i}")).is_some());
+    }
+    type_text(&mut rt, "PA");
+    assert_eq!(rt.state.surfaces.query.text, "PA");
+    assert!(rt.find("zone/0").is_none() && rt.find("zone/2").is_none());
+    let (_, sao) = rt.find("zone/1").expect("Sao Paulo holds pa");
+    let (_, paris) = rt.find("zone/3").expect("Paris holds pa");
+    assert!(sao < paris, "the options keep their order");
+    let tree = format!("{:?}", rt.accessibility_tree());
+    assert!(tree.contains("America") && tree.contains("Europe"), "each shown option keeps its heading");
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    rt.frame(0.016);
+    assert_eq!(rt.state.zone, 1, "Enter picks the first row shown");
+    assert!(!rt.state.surfaces.any_open());
+}
+
+#[test]
+fn a_searchable_select_reads_no_matches_and_starts_empty_next_time() {
+    let mut rt = runtime();
+    click(&mut rt, "zone-button");
+    type_text(&mut rt, "tokyo");
+    assert!(rt.find("zone/empty").is_some());
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
+    rt.frame(0.016);
+    assert_eq!(rt.state.zone, 0, "nothing to pick");
+    escape(&mut rt);
+    click(&mut rt, "zone-button");
+    assert_eq!(rt.state.surfaces.query.text, "");
+    click(&mut rt, "zone/3");
+    assert_eq!(rt.state.zone, 3);
 }
 
 #[test]
