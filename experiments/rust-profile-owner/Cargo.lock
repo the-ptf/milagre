@@ -726,6 +726,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "milagre-acp"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "milagre-agent-providers"
 version = "0.1.0"
 dependencies = [
@@ -733,6 +744,7 @@ dependencies = [
  "chrono",
  "getrandom 0.4.3",
  "libc",
+ "milagre-acp",
  "milagre-owner-store",
  "regex",
  "serde_json",

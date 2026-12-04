@@ -5,9 +5,10 @@
 //! FILE is the owner's launch capture, a JSON object with exactly `skillsDirectory` (Milagre's bundled skills) and at
 //! least one provider. `claude` and `codex` are each `{program, home, configDirectory, path, user}`: the CLI as an
 //! absolute path, the `HOME` and account folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) it reads its own sign-in from, its
-//! `PATH` and the user name. `pi` has the same keys, its `configDirectory` the Milagre-owned Pi profile
-//! (`PI_CODING_AGENT_DIR`). `opencode` has no account folder in Milagre and is `{program, home, path, user}`. The owner
-//! never reads the sign-in itself, and no request field can choose any of these.
+//! `PATH` and the user name. `pi`, `antigravity` and `grok` have the same keys, their `configDirectory` the folder
+//! Milagre owns and prepares for them (`PI_CODING_AGENT_DIR`, `GEMINI_HOME`, `GROK_HOME`). `opencode` and `kiro` have
+//! no account folder in Milagre and are `{program, home, path, user}`. The owner never reads the sign-in itself, and
+//! no request field can choose any of these.
 use crate::{
     handler::{DataLock, Drains},
     providers::{claude_key, codex_key, tldr_key, Make, Router},
@@ -17,7 +18,7 @@ use milagre_owner_store::{chat_host::Provider, Isolation};
 pub use milagre_rust_runtime::agent_providers::AgentLaunch;
 pub use milagre_rust_runtime::profile_providers::Launch;
 use milagre_rust_runtime::{
-    agent_providers,
+    agent_providers::{self, Vendor},
     profile_providers::{self, Check},
 };
 use serde_json::Value;
@@ -37,7 +38,21 @@ pub struct RealProviders {
     pub codex: Option<Launch>,
     pub opencode: Option<AgentLaunch>,
     pub pi: Option<Launch>,
+    pub antigravity: Option<Launch>,
+    pub kiro: Option<AgentLaunch>,
+    pub grok: Option<Launch>,
 }
+
+/// The providers a launch capture may name.
+const PROVIDERS: [&str; 7] = [
+    "claude",
+    "codex",
+    "opencode",
+    "pi",
+    "antigravity",
+    "kiro",
+    "grok",
+];
 
 /// The providers a launch file may name, and the keys each entry holds.
 const ACCOUNT_KEYS: [&str; 5] = ["program", "home", "configDirectory", "path", "user"];
@@ -168,15 +183,23 @@ pub fn parse_launch(value: &Value) -> Result<RealProviders, String> {
     let object = value
         .as_object()
         .ok_or("The provider launch must be an object")?;
-    if object.keys().any(|key| {
-        !matches!(
-            key.as_str(),
-            "skillsDirectory" | "claude" | "codex" | "opencode" | "pi"
-        )
-    }) {
-        return Err(
-            "The provider launch holds only skillsDirectory, claude, codex, opencode and pi".into(),
-        );
+    if object
+        .keys()
+        .any(|key| key != "skillsDirectory" && !PROVIDERS.contains(&key.as_str()))
+    {
+        return Err(format!(
+            "The provider launch holds only skillsDirectory and {}",
+            PROVIDERS.join(", ")
+        ));
+    }
+    if !PROVIDERS
+        .iter()
+        .any(|provider| object.contains_key(*provider))
+    {
+        return Err(format!(
+            "Name at least one of {} in the provider launch",
+            PROVIDERS.join(", ")
+        ));
     }
     let real = RealProviders {
         skills_directory: absolute(value, "skillsDirectory", true)?,
@@ -184,13 +207,10 @@ pub fn parse_launch(value: &Value) -> Result<RealProviders, String> {
         codex: launch(value, "codex")?,
         opencode: agent_launch(value, "opencode")?,
         pi: launch(value, "pi")?,
+        antigravity: launch(value, "antigravity")?,
+        kiro: agent_launch(value, "kiro")?,
+        grok: launch(value, "grok")?,
     };
-    if real.claude.is_none() && real.codex.is_none() && real.opencode.is_none() && real.pi.is_none()
-    {
-        return Err(
-            "Name at least one of claude, codex, opencode and pi in the provider launch".into(),
-        );
-    }
     Ok(real)
 }
 
@@ -220,8 +240,38 @@ fn owned(data_lock: &DataLock) -> Check {
     })
 }
 
+/// A router whose adapters are per folder and TLDR choice, made by `make`.
+fn tldr_router(
+    name: &str,
+    isolation: &Isolation,
+    drains: &Drains,
+    make: impl Fn(bool) -> Result<profile_providers::Adapter, String> + Send + Sync + 'static,
+) -> Box<dyn Provider> {
+    let isolation = isolation.clone();
+    let make: Make = Arc::new(move |request| {
+        folder(&isolation, request)?;
+        let adapter = make(request["tldrEnabled"].as_bool().unwrap_or(true))?;
+        Ok((adapter.provider, adapter.stopped))
+    });
+    Box::new(Router::new(name, tldr_key, make, drains.clone()))
+}
+
+fn agent(launch: Launch) -> (AgentLaunch, Option<PathBuf>) {
+    let profile = Some(launch.config_directory);
+    (
+        AgentLaunch {
+            program: launch.program,
+            home: launch.home,
+            path: launch.path,
+            user_name: launch.user_name,
+        },
+        profile,
+    )
+}
+
 fn compose(
     real: RealProviders,
+    app_version: String,
     isolation: &Isolation,
     data_lock: &DataLock,
     drains: Drains,
@@ -255,55 +305,73 @@ fn compose(
         )));
     }
     if let Some(launch) = real.opencode {
-        let (isolation, skills, lifetime, check) = (
-            isolation.clone(),
+        let (skills, lifetime, check) = (
             real.skills_directory.clone(),
             lifetime.clone(),
             owned(data_lock),
         );
         let servers = agent_providers::OpenCodeServers::default();
-        let make: Make = Arc::new(move |request| {
-            folder(&isolation, request)?;
-            let tldr = request["tldrEnabled"].as_bool().unwrap_or(true);
-            let adapter = agent_providers::opencode(
+        providers.push(tldr_router("opencode", isolation, &drains, move |tldr| {
+            agent_providers::opencode(
                 &launch,
                 &skills,
                 tldr,
                 servers.clone(),
                 lifetime.clone(),
                 check.clone(),
-            )?;
-            Ok((adapter.provider, adapter.stopped))
-        });
-        providers.push(Box::new(Router::new(
-            "opencode",
-            tldr_key,
-            make,
-            drains.clone(),
-        )));
+            )
+        }));
     }
     if let Some(launch) = real.pi {
-        let (isolation, skills, lifetime, check) = (
-            isolation.clone(),
+        let (skills, lifetime, check) = (
             real.skills_directory.clone(),
             lifetime.clone(),
             owned(data_lock),
         );
         let models = agent_providers::pi_models();
-        let make: Make = Arc::new(move |request| {
-            folder(&isolation, request)?;
-            let tldr = request["tldrEnabled"].as_bool().unwrap_or(true);
-            let adapter = agent_providers::pi(
+        providers.push(tldr_router("pi", isolation, &drains, move |tldr| {
+            agent_providers::pi(
                 &launch,
                 &skills,
                 tldr,
                 models.clone(),
                 lifetime.clone(),
                 check.clone(),
-            )?;
-            Ok((adapter.provider, adapter.stopped))
-        });
-        providers.push(Box::new(Router::new("pi", tldr_key, make, drains.clone())));
+            )
+        }));
+    }
+    let acp = [
+        (Vendor::Antigravity, real.antigravity.map(agent)),
+        (Vendor::Kiro, real.kiro.map(|launch| (launch, None))),
+        (Vendor::Grok, real.grok.map(agent)),
+    ];
+    for (vendor, launch) in acp {
+        let Some((launch, profile)) = launch else {
+            continue;
+        };
+        let (skills, lifetime, check, version) = (
+            real.skills_directory.clone(),
+            lifetime.clone(),
+            owned(data_lock),
+            app_version.clone(),
+        );
+        providers.push(tldr_router(
+            vendor.provider(),
+            isolation,
+            &drains,
+            move |tldr| {
+                agent_providers::acp(
+                    vendor,
+                    &launch,
+                    profile.as_deref(),
+                    &skills,
+                    tldr,
+                    &version,
+                    lifetime.clone(),
+                    check.clone(),
+                )
+            },
+        ));
     }
     if let Some(launch) = real.codex {
         let (isolation, skills, check) =
@@ -332,10 +400,11 @@ fn compose(
 /// [`crate::start`] with real provider Chats: the Chat commands of the `chat-fixture` constructors, with turns run by
 /// the CLIs `real` names.
 pub fn start_with_real_providers(options: &Options, real: RealProviders) -> Result<Owner, String> {
+    let version = options.app_version.clone();
     crate::start_composed(
         options,
         Box::new(move |isolation, data_lock, drains| {
-            Ok(compose(real, isolation, data_lock, drains))
+            Ok(compose(real, version, isolation, data_lock, drains))
         }),
         Arc::new(crate::accounts::NoIdentities),
     )
@@ -394,6 +463,13 @@ mod tests {
         assert_eq!(parsed.opencode.unwrap().home, root);
         let parsed = parse_launch(&json!({"skillsDirectory": dir, "pi": entry})).unwrap();
         assert_eq!(parsed.pi.unwrap().config_directory, root);
+        let parsed = parse_launch(
+            &json!({"skillsDirectory": dir, "antigravity": entry, "kiro": agent, "grok": entry}),
+        )
+        .unwrap();
+        assert_eq!(parsed.antigravity.unwrap().config_directory, root);
+        assert_eq!(parsed.kiro.unwrap().home, root);
+        assert_eq!(parsed.grok.unwrap().config_directory, root);
         let mut extra = entry.clone();
         extra["token"] = json!("x");
         let mut missing = entry.clone();
@@ -415,6 +491,8 @@ mod tests {
             json!({"skillsDirectory": dir, "claude": entry, "gemini": entry}),
             json!({"skillsDirectory": dir, "opencode": entry}),
             json!({"skillsDirectory": dir, "pi": agent}),
+            json!({"skillsDirectory": dir, "kiro": entry}),
+            json!({"skillsDirectory": dir, "grok": agent}),
             json!([]),
         ] {
             assert!(parse_launch(&bad).is_err(), "{bad}");

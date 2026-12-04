@@ -5,8 +5,10 @@ use crate::{
     instructions::Bundle,
     profile_providers::{Adapter, Check, Launch},
 };
+pub use milagre_agent_providers::acp::Vendor;
 pub use milagre_agent_providers::pi::ModelSource as PiModels;
 use milagre_agent_providers::{
+    acp,
     opencode::{self, lease::Servers},
     pi,
 };
@@ -172,4 +174,55 @@ impl OpenCodeServers {
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
             .is_ok()
     }
+}
+
+/// Antigravity, Kiro or Grok with TLDR on or off. `profile` is the folder Milagre owns for the agent: Antigravity's
+/// account folder (`GEMINI_HOME`) and Grok's profile (`GROK_HOME`), both already prepared by the app; Kiro has none
+/// and reads `~/.kiro` from `HOME`.
+#[allow(clippy::too_many_arguments)] // -- one launch capture plus the per-adapter choices, as `codex` takes them
+pub fn acp(
+    vendor: Vendor,
+    launch: &AgentLaunch,
+    profile: Option<&Path>,
+    skills_directory: &Path,
+    tldr_enabled: bool,
+    client_version: &str,
+    lifetime: Arc<dyn Send + Sync>,
+    check: Check,
+) -> Result<Adapter, String> {
+    let mut env = launch.env();
+    let variable = match vendor {
+        Vendor::Antigravity => Some("GEMINI_HOME"),
+        Vendor::Grok => Some("GROK_HOME"),
+        Vendor::Kiro => None,
+    };
+    match (variable, profile) {
+        (Some(variable), Some(profile)) => {
+            env.push((variable.into(), profile.to_string_lossy().into_owned()))
+        }
+        (None, None) => {}
+        _ => return Err(format!("{} has the wrong profile folder", vendor.name())),
+    }
+    let skills = skills_directory.canonicalize().map_err(text)?;
+    let mut config = acp::AcpConfig::new(
+        Some(launch.program.to_string_lossy().into_owned()),
+        env,
+        bundle(&skills)?.milagre_instructions(tldr_enabled, None, false),
+    );
+    config.skills_directory = Some(skills.to_string_lossy().into_owned());
+    config.client_version = client_version.to_owned();
+    if vendor == Vendor::Antigravity {
+        config.temp_root = Some(
+            std::env::temp_dir()
+                .canonicalize()
+                .map_err(text)?
+                .join("milagre-antigravity"),
+        );
+    }
+    let adapter = acp::adapter(vendor, config, Some(check), Some(lifetime));
+    let monitor = adapter.monitor();
+    Ok(Adapter {
+        provider: Box::new(adapter),
+        stopped: Box::new(move |timeout| monitor.wait_stopped(timeout)),
+    })
 }
