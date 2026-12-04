@@ -155,6 +155,8 @@ function scenario({ root, alpha, beta }) {
     list(`${alpha}#x`),
     list(chat(99)),
     list(chat(1, beta)),
+    list(`${alpha}/#1`),
+    list(`${alpha}//#1`),
     list(chat(3)),
     list(chat(1)),
     describe(chat(1)),
@@ -243,6 +245,14 @@ function scenario({ root, alpha, beta }) {
     { state: true },
     { state: beta },
     { disk: true },
+    { chmod: ["chat-grants.json", 0o644] },
+    run(4, "project_list", {}),
+    run(4, "chat_list", { projectPath: beta }),
+    { chmod: ["chat-grants.json", 0o600] },
+    { chmod: ["operations.json", 0o640] },
+    tool("chat_create", { projectPath: alpha, worktreeId: 1, requestId: "r1" }),
+    { chmod: ["operations.json", 0o600] },
+    tool("chat_create", { projectPath: alpha, worktreeId: 1, requestId: "r1" }),
     run(3, "linked_overview", {}),
     run(7, "linked_overview", {}),
     tool("chat_stop", { projectPath: alpha, chatId: chat(2) }),
@@ -256,6 +266,9 @@ function scenario({ root, alpha, beta }) {
     { idle: true },
     tool("chat_stop", { projectPath: alpha, chatId: chat(4) }),
     tool("chat_read", { projectPath: alpha, chatId: chat(4) }),
+    { state: true },
+    tool("chat_update", { projectPath: alpha, chatId: chat(1), archived: true }),
+    tool("chat_list", { projectPath: alpha }),
     { state: true },
   ];
 }
@@ -329,6 +342,10 @@ async function run(layout, client, emit) {
       const { state } = await client.call("state:read", [step.state === true ? layout.alpha : step.state]);
       for (const worktree of Object.values(state.worktrees ?? {})) delete worktree.diff;
       cases.push({ state: normalize(state) });
+      continue;
+    }
+    if (step.chmod) {
+      fs.chmodSync(path.join(layout.dataDir, "local-mcp", step.chmod[0]), step.chmod[1]);
       continue;
     }
     if (step.disk) {

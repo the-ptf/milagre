@@ -197,6 +197,15 @@ fn queue_status(count: usize, held: bool, running: bool) -> &'static str {
     }
 }
 
+/// local-mcp-store.cjs privateJson read: `{}` for a missing file.
+fn private_json(core: &Core, name: &str) -> Tool<Value> {
+    match core.settings.files.read(name) {
+        Ok(bytes) => jsjson::parse_bytes(&bytes).map_err(ToolError),
+        Err(error) if error.code == "ENOENT" => Ok(json!({})),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// local-mcp-operations.cjs canonical: objects with their keys sorted (by UTF-16 code units, as Array.sort does).
 fn canonical(value: &Value) -> Value {
     match value {
@@ -279,6 +288,7 @@ impl Profile {
                 milagre_tools::schema::parse(&contract().parsing[name], &input)
                     .map_err(ToolError)
                     .and_then(|input| self.run_tool(core, &chat, name, &input, publication))
+                    .and_then(|text| self.still_active(core, &path, id, name).map(|()| text))
             }
         };
         let (text, error) = match outcome {
@@ -311,7 +321,11 @@ impl Profile {
         }
         let (project, id) = chat.and_then(chat_parts).ok_or_else(refused)?;
         let path = PathBuf::from(&project);
-        if !core.loaded.contains_key(&path) {
+        if !core
+            .loaded
+            .get_key_value(&path)
+            .is_some_and(|(key, _)| key.as_os_str() == project.as_str())
+        {
             return Err(refused());
         }
         let state = self.state(core, &path, &project)?;
@@ -319,6 +333,22 @@ impl Profile {
             return Err(refused());
         }
         Ok((path, id))
+    }
+
+    /// local-mcp-registry.cjs: a management tool checks its caller's Chat again once it has run.
+    fn still_active(&self, core: &mut Core, path: &Path, id: i64, name: &str) -> Tool<()> {
+        if matches!(
+            name,
+            "linked_overview" | "tasks_read" | "tasks_set" | "task_update" | "phase_set"
+        ) {
+            return Ok(());
+        }
+        let state = self.state(core, path, &path.to_string_lossy())?;
+        let session = state["sessions"].get(id.to_string());
+        if !jsjson::truthy(session) || jsjson::truthy(session.and_then(|s| s.get("archived"))) {
+            return Err("Chat is unavailable or archived".into());
+        }
+        Ok(())
     }
 
     fn run_tool(
@@ -361,7 +391,7 @@ impl Profile {
                 })
             }
             "project_list" => {
-                let scope = self.scope_paths(core, chat);
+                let scope = self.scope_paths(core, chat)?;
                 let projects = self
                     .listed_projects()?
                     .into_iter()
@@ -490,8 +520,13 @@ impl Profile {
             }
             "chat_update" => self.update_chat(core, input, publication),
             "chat_create" => {
-                let result =
-                    self.operation(core, chat, name, input, |profile, core, operation| {
+                let result = self.operation(
+                    core,
+                    chat,
+                    name,
+                    input,
+                    publication,
+                    |profile, core, operation| {
                         profile.tool_project(core, project, publication)?;
                         profile.admit_chat_project(core, project)?;
                         let made = core
@@ -500,7 +535,8 @@ impl Profile {
                             .map_err(store);
                         profile.publish_chat_notices(core, publication)?;
                         Ok(json!({"chatId": format!("{project}#{}", made?)}))
-                    })?;
+                    },
+                )?;
                 text(result)
             }
             other => Err(format!("Command unavailable for this caller: {other}").into()),
@@ -515,6 +551,7 @@ impl Profile {
         chat: &str,
         name: &str,
         input: &Value,
+        publication: &Publication<'_>,
         execute: impl FnOnce(&Self, &mut Core, &str) -> Tool<Value>,
     ) -> Tool<Value> {
         use sha2::Digest;
@@ -530,11 +567,7 @@ impl Profile {
             &json!({"operation": name, "input": args}),
         )));
         const FILE: &str = "local-mcp/operations.json";
-        let records = match core.settings.files.read(FILE) {
-            Ok(bytes) => jsjson::parse_bytes(&bytes).map_err(ToolError)?,
-            Err(error) if error.code == "ENOENT" => json!({}),
-            Err(error) => return Err(error.into()),
-        };
+        let records = private_json(core, FILE)?;
         let save = |core: &Core, record: Value| -> Tool<()> {
             let mut next = records.as_object().cloned().unwrap_or_default();
             next.insert(id.clone(), record);
@@ -552,7 +585,7 @@ impl Profile {
         }
         if previous.is_some() {
             let project = input["projectPath"].as_str().unwrap_or_default();
-            let state = self.state(core, Path::new(project), project)?;
+            let state = self.tool_project(core, project, publication)?;
             let found = jsjson::js_entries(state["sessions"].as_object().unwrap_or(&Map::new()))
                 .into_iter()
                 .find(|(_, session)| {
@@ -585,9 +618,9 @@ impl Profile {
     }
 
     /// local-mcp.cjs agentScope: the Chat's own Project and the Projects granted to it.
-    fn scope_paths(&self, core: &Core, chat: &str) -> Vec<String> {
+    fn scope_paths(&self, core: &Core, chat: &str) -> Tool<Vec<String>> {
         let mut paths = vec![project_of_key(chat).to_owned()];
-        let grants = core.settings.files.value("local-mcp/chat-grants.json");
+        let grants = private_json(core, "local-mcp/chat-grants.json")?;
         for granted in grants[chat].as_array().into_iter().flatten() {
             if let Some(path) = granted
                 .as_str()
@@ -596,7 +629,7 @@ impl Profile {
                 paths.push(path.to_owned());
             }
         }
-        paths
+        Ok(paths)
     }
 
     /// local-mcp-wiring.cjs projects(): the registered Projects without the Chats home.
@@ -614,7 +647,7 @@ impl Profile {
     /// local-mcp-tools.cjs reachProject for the Chat's own agent.
     fn permit(&self, core: &mut Core, chat: &str, project: &str) -> Tool<()> {
         let in_scope = self
-            .scope_paths(core, chat)
+            .scope_paths(core, chat)?
             .iter()
             .any(|path| path == project);
         self.validate_project(project)?;
@@ -631,7 +664,7 @@ impl Profile {
             .iter()
             .any(|entry| entry["path"] == project);
         match std::fs::canonicalize(project) {
-            Ok(real) if registered && real == Path::new(project) => Ok(()),
+            Ok(real) if registered && real.as_os_str() == project => Ok(()),
             _ => Err(OUTSIDE.into()),
         }
     }
@@ -718,15 +751,13 @@ impl Profile {
         {
             return Ok(Vec::new());
         }
-        let all = core
-            .host
-            .states
-            .call("chat:all-messages", &[json!(project)])
-            .map_err(store)?;
-        Ok(all
-            .as_array()
-            .into_iter()
-            .flatten()
+        let key = Path::new(project);
+        core.host.states.assert_owned(key).map_err(store)?;
+        let state = core.host.states.load(key, &[id]).map_err(store)?;
+        Ok(state
+            .message_list()
+            .iter()
+            .map(|message| message.value())
             .filter(|message| message.get("session_id").and_then(Value::as_f64) == Some(id as f64))
             .cloned()
             .collect())
@@ -741,6 +772,10 @@ impl Profile {
         {
             return Ok(json!([]));
         }
+        core.host
+            .states
+            .assert_owned(Path::new(project))
+            .map_err(store)?;
         let options = json!({"limit": input["limit"], "archived": input["archived"]});
         Ok(core
             .host

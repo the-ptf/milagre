@@ -419,12 +419,25 @@ Commits `a4b606c35`..HEAD (on `30f0b4c2f`). Fake providers only; no real turn, n
 and Node's `starterChat` rule (also used by `send`), and `chat:search` honours `archived`.
 
 **Evidence:** `tests/cp5b_differential.rs` + `cp5b-differential.cjs`, two seeded Git Projects and a grant, the same
-script on Node's daemon and on the owner: **120 cases (83 `command:run`), 0 differences** on repeated runs; the
+script on Node's daemon and on the owner: **129 cases (89 `command:run`), 0 differences** on repeated runs; the
 CP5a differential still at 0. Strict Clippy on profile-owner (default, `chat-fixture`, `real-providers`),
 rust-owner (all features) and rust-tools, and `cargo fmt --check`, are clean. rust-owner's full suite has the same
 pass and fail counts as before (the known `chat`, `cli`, `images`, `runtime`, `writer` oracle drift). rust-tools'
 conformance has two failures from before this checkpoint (its `contract.json` for `design_show` and
 `artifact_resolve_comment` is stale against current Node).
+
+**Independent review:** a cold opus review found 2 P1, 4 P2 and 3 P3, each covered by a differential case where
+Node can be compared. Fixed: P1 a `chat_create` retry with a pending journal record for a registered Project that
+isn't open panicked the handler (it now gets the owner's "Open this project in Milagre first.", the
+unopened-Project gap, where Node reads the Project); P1 a caller key spelled another
+way (`/p/#1`) matched the open Project and could write under an alias key (now "Open an existing Chat before
+using commands.", as Node's exact-string lookup); P2 a management tool now rechecks its caller afterwards, so a
+Chat archiving itself gets "Chat is unavailable or archived" as in Node; P2 private writes (the journal) fsync the
+file and its folder as local-mcp-store.cjs does; P2 `chat_read` loads one Chat and both it and `chat_search` check
+the Project is still owned; P2 `empty_chat` refuses `adoptionPending` and `releasedAt`. Not taken: the review's
+mode-0600 check on reading the journal and grants (Node's running daemon keeps using loose-mode files, which the
+differential now shows); ENOENT text for a registered Project whose folder is gone (Node's registry drops it, so
+the "outside scope" answer matches); the 800-line cap (`agent_tools.rs` is Rust, outside oxlint).
 
 **Left after CP5b:**
 

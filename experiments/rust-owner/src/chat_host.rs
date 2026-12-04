@@ -3846,6 +3846,13 @@ impl ChatHost {
                 .ok_or_else(|| {
                     StoreError::Invalid("That worktree is no longer in the project.".into())
                 })?;
+            if jsjson::truthy(latest.get("adoptionPending"))
+                || jsjson::truthy(latest.get("releasedAt"))
+            {
+                return Err(StoreError::Invalid(
+                    "This Link is changing Chat mode or has returned to separate Chats.".into(),
+                ));
+            }
             if jsjson::truthy(worktree.get("sharedChat")) {
                 return Err(StoreError::Invalid(
                     "This Worktree belongs to a shared Link Chat. Open its Link instead.".into(),
