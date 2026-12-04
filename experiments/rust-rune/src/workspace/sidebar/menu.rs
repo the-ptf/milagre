@@ -116,7 +116,11 @@ pub fn lines(ctx: &MenuContext, editor: Option<&str>) -> Vec<Line> {
         if ctx.pinned { item(A::Unpin, "Unpin", &icons::PIN_OFF) } else { item(A::Pin, "Pin", &icons::PIN) },
         if ctx.done { item(A::Reopen, "Reopen", &icons::UNDO_02) } else { item(A::Done, "Mark Done", &icons::TICK_02) },
     ]);
-    let mut chat = vec![item(A::Rename, "Rename", &icons::PENCIL_EDIT_02), item(A::Reload, "Reload Chat", &icons::REFRESH_01)];
+    let mut chat = Vec::new();
+    if !ctx.done {
+        chat.push(item(A::Rename, "Rename", &icons::PENCIL_EDIT_02));
+    }
+    chat.push(item(A::Reload, "Reload Chat", &icons::REFRESH_01));
     if ctx.linkable && ctx.path.is_some() {
         chat.push(item(A::LinkWith, "Link with…", &icons::LINK_04));
     }

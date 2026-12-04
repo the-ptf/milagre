@@ -291,7 +291,7 @@ fn diff_text(look: Look, (added, removed): (u64, u64)) -> El {
         .child(text(format!("−{}", format_line_count(removed as f64))).font(small).color(look.t.diff_remove))
 }
 
-fn computer_icon(r: &Row) -> &'static Icon {
+pub(super) fn computer_icon(r: &Row) -> &'static Icon {
     let name = r.computer.to_lowercase();
     if r.offline {
         &icons::CLOUD_OFF

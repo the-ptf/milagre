@@ -10,10 +10,12 @@
 //! | `menu.rs`   | A row's context menu                                                            |
 //! | `undo.rs`   | The undo book and its toast                                                     |
 //! | `drag.rs`   | Drag and drop, by pointer and by keyboard                                       |
+//! | `done.rs`   | The Done section: its toggle, countdowns, computer lines and Reopen             |
 //! | `links.rs`  | Canvas Links: the rules, the Create Link popover and the pickers               |
 //! | `search.rs` | The search row and the Filters menu                                             |
 //! | `scenes.rs` | Its snapshot scenes                                                             |
 
+pub mod done;
 pub mod drag;
 pub mod links;
 pub mod list;
@@ -45,7 +47,7 @@ use crate::data::Provider;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
-use crate::theme::typography::{REGULAR, TEXT_12, TEXT_13, TEXT_14, weight};
+use crate::theme::typography::{REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::{TOP_BUTTON, icon_button};
 
 /// The Chat list's scroll view.
@@ -53,9 +55,6 @@ pub const LIST_SCROLL: &str = "sidebar/scroll";
 pub const ROW_INSET: f32 = 8.0;
 pub const ROW_GAP: f32 = 1.0;
 pub const GROUP_ROW: f32 = 32.0;
-pub const DONE_ROW: f32 = 36.0;
-/// The open Done section's tallest, before it scrolls.
-pub const DONE_LIST: f32 = 240.0;
 pub const USAGE_ROW: f32 = 32.0;
 pub const FOOTER: f32 = 44.0;
 pub const METER: f32 = 48.0;
@@ -131,43 +130,6 @@ fn list(s: &State, look: Look) -> El {
             )
             .virtual_rows_version(version),
     )
-}
-
-fn done(s: &State, look: Look) -> El {
-    let t = look.t;
-    let open = s.sidebar.done_open;
-    let rows = &s.sidebar.lists.done;
-    let header = row()
-        .key("sidebar/done")
-        .h(DONE_ROW)
-        .mx(ROW_INSET)
-        .px(10.0)
-        .gap(8.0)
-        .items_center()
-        .radius(RADIUS_CONTROL)
-        .hover(t.hover)
-        .role("button")
-        .label(format!("Done, {}", rows.len()))
-        .expanded(open)
-        .on_press(|s: &mut State| s.sidebar_toggle_done())
-        .child(icons::glyph(if open { &icons::ARROW_DOWN_01 } else { &icons::ARROW_RIGHT_01 }, IconSize::S12, t.ink3))
-        .child(text("Done").font(look.sidebar(TEXT_14)).color(t.ink2))
-        .child(text(rows.len().to_string()).font(look.sidebar(weight(TEXT_14, REGULAR))).color(t.ink4));
-    let mut section = col().key("sidebar/done-section").w_full().child(header);
-    if open {
-        section = section.child(
-            col()
-                .key("sidebar/done-list")
-                .role("list")
-                .label("Done")
-                .w_full()
-                .max_h(DONE_LIST)
-                .gap(ROW_GAP)
-                .scroll(ScrollSpec::default())
-                .children(rows.iter().map(|row| chat_row(s, look, row, 0, None))),
-        );
-    }
-    section
 }
 
 fn provider_logo(provider: Provider) -> &'static rune::Icon {
@@ -262,7 +224,7 @@ pub fn view(s: &State, look: Look) -> El {
         .child(search::view(s, look, &kit))
         .child(list(s, look))
         .child(undo::toast(look, &s.sidebar.book))
-        .child(done(s, look).mt(4.0))
+        .children(done::section(s, look))
         .child(usage(s, look))
         .child(footer(look))
 }

@@ -3,8 +3,8 @@ use rune::{App, Env, Key, KeyEvent, Mods, Runtime, Tx};
 
 use super::list::{Entry, Grouping};
 use crate::app::{State, WINDOW_SIZE, spec};
-use crate::data::HostWrite;
 use crate::data::fixture::{DONE_CHATS, FixtureSource, LISTED_ROWS};
+use crate::data::{ChatPatch, HostWrite};
 
 pub(super) const PINNED: &str = "/fixture/milagre-ade#62";
 pub(super) const SECOND_PIN: &str = "/fixture/milagre-ade#55";
@@ -254,6 +254,32 @@ fn the_done_section_opens_with_its_count() {
     assert_eq!(label, DONE_CHATS);
     run.press("sidebar/done");
     assert!(!run.shown("sidebar/done-list"));
+}
+
+#[test]
+fn a_done_row_counts_down_names_its_computer_and_reopens() {
+    let mut run = Run::new();
+    run.press("sidebar/done");
+    let done = run.read(|s| s.sidebar.lists.done[0].key.clone());
+    let height = run.rt.presented(&done).expect("the row is drawn").0[3];
+    assert_eq!(height, super::done::DONE_ROW_COMPUTER, "two computers put the computer under the title");
+    assert!(run.shown("sidebar/countdown"));
+    run.hover(&done);
+    run.press(&format!("sidebar/reopen/{done}"));
+    assert!(matches!(run.writes().last(), Some(HostWrite::PatchChat { chat, patch: ChatPatch::DoneAt(None) }) if *chat == done));
+    assert!(!run.read(|s| s.sidebar.lists.done.iter().any(|row| row.key == done)));
+    assert!(run.keys().contains(&done));
+}
+
+#[test]
+fn a_done_rows_menu_has_no_rename() {
+    let mut run = Run::new();
+    run.press("sidebar/done");
+    let done = run.read(|s| s.sidebar.lists.done[0].key.clone());
+    run.open_menu(&done);
+    assert!(run.shown("menu/reopen"));
+    assert!(run.shown("menu/delete"));
+    assert!(!run.shown("menu/rename"));
 }
 
 #[test]
