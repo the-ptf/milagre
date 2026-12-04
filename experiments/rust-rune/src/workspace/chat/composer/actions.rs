@@ -46,6 +46,7 @@ impl State {
         self.composer.follow_ups = follow_ups;
         self.composer.pr_dismissed = dismissed;
         self.composer.edit.focused = focused;
+        self.dictation_composer_changed();
     }
 
     /// The prompt changed: typed names become chips (and edited chips text), the menu follows the caret's token, a
@@ -64,6 +65,7 @@ impl State {
         {
             let _ = ready_now(self.source.save_draft(chat.key.as_str().into(), c.prompt().into()));
         }
+        self.dictation_draft_changed();
     }
 
     /// A key in the editor before the editor sees it; `true` when the composer took it.
@@ -269,7 +271,7 @@ impl State {
         }
     }
 
-    fn composer_send(&mut self, action: SendAction) {
+    pub(crate) fn composer_send(&mut self, action: SendAction) {
         if self.composer_side_question() {
             return;
         }

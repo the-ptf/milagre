@@ -1,7 +1,7 @@
 //! The macOS menu bar. Electron sets no menu of its own, so Milagre shows Electron's default one; Rune keeps
 //! AppKit's app menu (About, Services, Hide, Hide Others, Show All, Quit) and its standard Edit and Window items, and
 //! this adds the rest of Electron's (Window › Zoom, Help) plus Milagre's commands where a Mac app keeps them:
-//! Settings and Check for Updates in the app menu, File for what makes something new, Edit for Find and Quote, View
+//! Settings and Check for Updates in the app menu, File for what makes something new, Edit for Find, Quote and Dictate, View
 //! for the sidebar, the panels and the appearance, Go for Chats.
 //!
 //! Every item shows the key the keymap gives its command ([`super::keys::Keymap::menu_chord`]) and lets the window's
@@ -52,6 +52,7 @@ pub const ENTRIES: &[Entry] = &[
     Entry::Separator(EDIT),
     item(EDIT, "Find in Chat", Command::FindInChat),
     item(EDIT, "Quote Selection", Command::QuoteSelection),
+    item(EDIT, "Dictate", Command::Dictate),
     item(VIEW, "Show or Hide Sidebar", Command::ToggleSidebar),
     item(VIEW, "Search Commands, Chats and Projects…", Command::CommandPalette),
     Entry::Separator(VIEW),

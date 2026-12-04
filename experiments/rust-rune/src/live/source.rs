@@ -245,6 +245,9 @@ impl DataSource for LiveSource {
     }
 
     fn settings_call(&self, computer: ComputerId, method: String, args: Value) -> DataFuture<Value> {
+        if method.starts_with("app:dictation-") && &*computer == crate::data::LOCAL {
+            return crate::platform::speech::host().call(&method, &args);
+        }
         self.live.request(SETTINGS, &computer, &method, args)
     }
 

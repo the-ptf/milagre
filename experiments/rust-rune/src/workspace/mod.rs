@@ -149,6 +149,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .key("window")
         .w_full()
         .h_full()
+        .on_key_up(chat::composer::dictation::shortcut::key_up)
         .fill(look.t.page)
         .on_layout(|s: &mut State, rect: [f32; 4]| {
             if [rect[2], rect[3]] != s.window {

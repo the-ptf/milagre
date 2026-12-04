@@ -27,6 +27,8 @@ pub struct SendState {
     pub follow_ups: Delivery,
     pub compacting: bool,
     pub blocked: bool,
+    /// A dictation take is under way: the button waits for its words, Enter doesn't.
+    pub dictating: bool,
 }
 
 impl SendState {
@@ -39,6 +41,9 @@ impl SendState {
     pub fn button(&self) -> SendAction {
         if self.running && !self.can_send {
             return SendAction::Stop;
+        }
+        if self.dictating {
+            return SendAction::Nothing;
         }
         self.enter()
     }

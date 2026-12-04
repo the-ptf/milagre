@@ -70,7 +70,7 @@ fn dots(look: Look, label: &str, value: u8) -> El {
 
 /// The download ring's track and filled arc on a 24-unit grid, quantised to 2% (icons are static, so each step is
 /// built once).
-fn ring_icons(progress: f32) -> (&'static Icon, Option<&'static Icon>) {
+pub fn ring_icons(progress: f32) -> (&'static Icon, Option<&'static Icon>) {
     static TRACK: Icon = Icon {
         name: "voice-ring-track",
         view: 24.0,

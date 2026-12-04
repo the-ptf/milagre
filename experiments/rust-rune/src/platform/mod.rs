@@ -8,6 +8,7 @@
 //! notification, badge, panel or spawned app ([`background`]).
 
 pub mod actions;
+pub mod audio;
 pub mod clipboard;
 pub mod commands;
 pub mod deep_link;
@@ -17,6 +18,7 @@ pub mod launch;
 pub mod menu;
 pub mod notify;
 pub mod openers;
+pub mod speech;
 pub mod updates;
 pub mod video;
 pub mod webview;

@@ -62,6 +62,7 @@ pub fn input(s: &State, look: Look) -> El {
         .caret(t.ink, t.accent.alpha(0.25))
         .pill_style(prompt::pill_style(look))
         .pill_copy_text(prompt::pill_copy)
+        .spans(super::dictation::view::provisional_spans(s, look))
         .on_edit(|s: &mut State| &mut s.composer.edit)
         .on_input_change(|s: &mut State, _| s.composer_changed())
         .on_input_key(|s: &mut State, key, tx| s.composer_key(key, tx))

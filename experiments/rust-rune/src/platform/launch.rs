@@ -51,6 +51,8 @@ pub fn configure(app: App<State>) -> App<State> {
     let dir = super::state_dir().filter(|_| !rune::is_headless());
     let waker = handle.clone();
     super::webview::install(move || waker.wake(), dir.clone());
+    let waker = handle.clone();
+    super::speech::install_wake(std::sync::Arc::new(move || waker.wake()));
     handle.update(move |s, _| {
         s.host.window_file = file;
         if let Some(dir) = dir {

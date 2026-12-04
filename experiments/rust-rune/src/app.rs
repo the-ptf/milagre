@@ -12,7 +12,7 @@ use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
 use crate::theme::{Appearance, ColorMode, Look};
 use crate::ui::gallery::{self, Gallery};
 use crate::ui::overlay::Surfaces;
-use crate::workspace::chat::composer::Composer;
+use crate::workspace::chat::composer::{Composer, dictation};
 use crate::workspace::dock::{Dock, PanelKind};
 use crate::workspace::layout::Layout;
 use crate::workspace::{self, ShellModel};
@@ -61,6 +61,8 @@ pub struct State {
     pub settings: crate::settings::Settings,
     /// The open Chat's composer, or the new-Chat tray's.
     pub composer: Composer,
+    /// The composer's dictation: the take, its words in the draft, the microphone's states and the shortcut.
+    pub dictation: crate::workspace::chat::composer::dictation::DictationState,
     /// Which menu, picker or hover card is open.
     pub surfaces: Surfaces,
     /// The sidebar's data, choices and what it has open (`workspace::sidebar`).
@@ -133,6 +135,7 @@ impl State {
             review,
             settings: crate::settings::Settings::default(),
             composer: Composer::default(),
+            dictation: Default::default(),
             surfaces: Surfaces::default(),
             sidebar,
             chat_column: Default::default(),
@@ -260,7 +263,9 @@ pub fn run() {
     let app = App::new(spec())
         .chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true })
         .keep_running()
-        .on_key_capture(workspace::panel::simulator::capture)
+        .on_key_capture(dictation::shortcut::capture)
+        .on_modifiers(dictation::shortcut::modifiers)
+        .on_focus(dictation::shortcut::focus)
         .on_quit_request_with_reason(quit_request);
     crate::platform::launch::configure(app).run();
 }
@@ -298,6 +303,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let terminals = crate::routines::poll(s, clock, tx) | terminals | crate::workspace::panel::simulator::poll(s, clock, tx);
     let terminals = crate::workspace::panel::designs::poll(s, clock, tx) | terminals;
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
+    let terminals = dictation::poll(s, clock, tx) | terminals;
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
     gallery || markdown || column || live || sidebar || review || browser || terminals || timers
 }

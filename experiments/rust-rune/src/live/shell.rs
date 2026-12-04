@@ -84,6 +84,7 @@ impl State {
         let (shell, model) = LiveShell::connect(profile);
         let source: Arc<dyn DataSource> = Arc::new(shell.source.clone());
         let mut state = State { live: Some(shell), ..State::with_model(model, source, &[]) };
+        state.dictation.recorder = Arc::new(crate::platform::speech::take::Microphone { host: crate::platform::speech::host().clone() });
         state.sidebar.wall = Some(now_ms);
         state.sidebar.now = now_ms();
         state.sidebar.refresh();
