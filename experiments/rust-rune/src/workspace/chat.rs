@@ -17,7 +17,8 @@ use crate::ui::overlay::Layer;
 
 /// The space under the last message and around the composer.
 pub const COMPOSER_GAP: f32 = 16.0;
-pub const COMPOSER_HEIGHT: f32 = 126.0;
+/// The composer's height at rest, until layout has measured it.
+const COMPOSER_HEIGHT: f32 = 126.0;
 /// The composer's distance from the window's bottom.
 pub const COMPOSER_BOTTOM: f32 = 24.0;
 pub const BUBBLE_RADIUS: f32 = 18.0;
@@ -28,6 +29,15 @@ const PANEL_LIFT: f32 = 8.0;
 /// What draws over the whole window from the Chat column: the image lightbox.
 pub fn overlays(s: &State, look: Look, cx: &rune::Cx<State>) -> Option<El> {
     transcript::images::lightbox(s, look, cx)
+}
+
+/// How far above the Chat card's foot a pill's panel ends: over the pill row, which sits on the composer as layout
+/// measured it (its rest height and bottom gap before the first layout).
+fn panel_bottom(s: &State) -> f32 {
+    let [_, chat_y, _, chat_h] = s.composer.anchors.chat;
+    let [_, dock_y, _, dock_h] = s.composer.anchors.dock;
+    let composer = if chat_h > 0.0 && dock_h > 0.0 { chat_y + chat_h - dock_y } else { COMPOSER_HEIGHT + COMPOSER_BOTTOM };
+    composer + pills::ROW_HEIGHT + pills::ROW_GAP + PANEL_LIFT
 }
 
 /// The card, filling the space between the left column and the panel.
@@ -54,5 +64,5 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         })
         .children(find::bar(s, look))
         .children(find::quote_button(s, look).filter(|_| !s.chat_column.find.open))
-        .children(pills::overlay(s, look, column, COMPOSER_HEIGHT + COMPOSER_BOTTOM + pills::ROW_HEIGHT + pills::ROW_GAP + PANEL_LIFT))
+        .children(pills::overlay(s, look, column, panel_bottom(s)))
 }

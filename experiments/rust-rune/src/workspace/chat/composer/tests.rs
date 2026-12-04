@@ -393,8 +393,12 @@ fn enter_in_the_picker_search_takes_the_first_row() {
 #[test]
 fn the_picker_sits_over_the_chip_and_stays_inside_the_chat_card() {
     let mut s = State::on_fixture(FixtureSource::new());
-    s.composer.anchors =
-        Anchors { chat: [305.0, 46.0, 810.0, 854.0], card: [442.0, 757.0, 536.0, 124.0], model_chip: [750.0, 842.0, 115.0, 28.0] };
+    s.composer.anchors = Anchors {
+        chat: [305.0, 46.0, 810.0, 854.0],
+        card: [442.0, 757.0, 536.0, 124.0],
+        model_chip: [750.0, 842.0, 115.0, 28.0],
+        ..Anchors::default()
+    };
     assert_eq!(super::picker::place(&s.composer), Some((527.0, 365.0, 380.0)), "too wide for the composer: kept 8 inside the Chat card");
     s.composer.anchors.card = [250.0, 757.0, 760.0, 124.0];
     assert_eq!(super::picker::place(&s.composer), Some((285.0, 365.0, 380.0)), "right-aligned to the chip over a wide composer");
@@ -671,6 +675,30 @@ fn the_controls_are_labelled() {
     for label in ["Prompt", "Attach files", "Model: Opus 5.5 \u{b7} High", "Send"] {
         assert!(tree.contains(label), "{label}");
     }
+}
+
+fn undo_panel_bottom(queued: bool) -> (f32, f32) {
+    let (mut rt, _) = crate::workspace::chat::transcript::tests::runtime_with(|_| {});
+    rt.update(move |s, _| {
+        s.composer.queued.clear();
+        if queued {
+            crate::workspace::chat::composer::scenes::running_queue(s);
+        }
+        crate::workspace::chat::pills::toggle_undo(s);
+    });
+    for _ in 0..60 {
+        rt.frame(0.016);
+    }
+    let panel = rt.presented("pills/undo/panel").expect("the Undo panel").0;
+    (panel[1] + panel[3], rt.state.composer.anchors.dock[3])
+}
+
+#[test]
+fn the_pill_panels_sit_on_the_composer_as_measured() {
+    let (bare, bare_dock) = undo_panel_bottom(false);
+    let (queued, queued_dock) = undo_panel_bottom(true);
+    assert!(queued_dock > bare_dock, "a queue makes the composer taller");
+    assert!((bare - queued - (queued_dock - bare_dock)).abs() < 0.5, "the panel rises with the composer: {bare} {queued}");
 }
 
 fn escape_after(rt: &mut Runtime<State>, seconds: f64) {

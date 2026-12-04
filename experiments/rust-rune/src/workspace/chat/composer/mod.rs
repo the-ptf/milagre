@@ -73,10 +73,13 @@ impl Block {
     }
 }
 
-/// Where layout put the Chat card, the composer card and the model chip, in window points, for the picker's placement.
+/// Where layout put the Chat card, the composer and its card, and the model chip, in window points: the picker's
+/// placement and the pill panels' lift read them.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Anchors {
     pub chat: [f32; 4],
+    /// The composer with what docks on it (PR pill, queue, note).
+    pub dock: [f32; 4],
     pub card: [f32; 4],
     pub model_chip: [f32; 4],
 }
@@ -389,6 +392,7 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
     let c = &s.composer;
     col()
         .key("composer/dock")
+        .on_layout(|s: &mut State, rect| s.composer.anchors.dock = rect)
         .w_full()
         .max_w(column)
         .mb(COMPOSER_BOTTOM)
