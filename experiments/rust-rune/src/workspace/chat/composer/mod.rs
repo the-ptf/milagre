@@ -72,9 +72,10 @@ impl Block {
     }
 }
 
-/// Where layout put the card and the model chip, in window points, for the picker's placement.
+/// Where layout put the Chat card, the composer card and the model chip, in window points, for the picker's placement.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Anchors {
+    pub chat: [f32; 4],
     pub card: [f32; 4],
     pub model_chip: [f32; 4],
 }
