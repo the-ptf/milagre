@@ -140,7 +140,8 @@ pub fn antigravity_families(options: &Value, current: Option<&str>) -> Vec<Value
         };
         let family = &mut families[at];
         let key = level.clone().unwrap_or_default();
-        if family["variants"].get(&key).is_some() {
+        // Node checks `key in family.variants`, which Object.prototype's `constructor` also passes.
+        if family["variants"].get(&key).is_some() || key == "constructor" {
             continue;
         }
         family["variants"][&key] = json!(value);
@@ -178,7 +179,7 @@ pub fn antigravity_families(options: &Value, current: Option<&str>) -> Vec<Value
         };
         let current_level = current
             .filter(|current| own(current))
-            .and_then(|current| levels.iter().find(|(value, _)| value == current))
+            .and_then(|current| levels.iter().rev().find(|(value, _)| value == current))
             .map(|(_, level)| level.clone());
         let default = current_level.unwrap_or_else(|| {
             if efforts.iter().any(|level| level == "high") {

@@ -4,7 +4,7 @@ use super::models::{
 };
 use regex::Regex;
 use serde_json::{json, Value};
-use std::{path::Path, sync::OnceLock};
+use std::sync::OnceLock;
 
 /// One of the three ACP agents.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -429,9 +429,8 @@ pub fn antigravity_env(
             set(&mut next, "TMP", tmpdir.to_owned());
         }
     }
-    let harness = harness.filter(|harness| !harness.is_empty());
-    let command = command.filter(|command| !command.is_empty());
-    if harness.is_some() || command.is_some() {
+    let filled = |text: Option<&str>| text.is_some_and(|text| !text.is_empty());
+    if filled(harness) || filled(command) {
         let path = match harness {
             Some(harness) => harness.to_owned(),
             None => {
@@ -440,18 +439,50 @@ pub fn antigravity_env(
                 } else {
                     "localharness_external"
                 };
-                let directory = Path::new(command.unwrap_or_default())
-                    .parent()
-                    .map(|parent| parent.to_string_lossy().into_owned())
-                    .unwrap_or_default();
-                match directory.as_str() {
-                    "" | "." => name.to_owned(),
-                    root if root.ends_with('/') => format!("{root}{name}"),
-                    directory => format!("{directory}/{name}"),
-                }
+                posix_normalize(&format!(
+                    "{}/{name}",
+                    posix_dirname(command.unwrap_or_default())
+                ))
             }
         };
         set(&mut next, "ANTIGRAVITY_HARNESS_PATH", path);
     }
     next
+}
+
+/// Node's `path.posix.dirname`.
+fn posix_dirname(path: &str) -> String {
+    let trimmed = path.trim_end_matches('/');
+    if trimmed.is_empty() {
+        return if path.starts_with('/') { "/" } else { "." }.to_owned();
+    }
+    match trimmed.rfind('/') {
+        None => ".".to_owned(),
+        Some(at) => match trimmed[..at].trim_end_matches('/') {
+            "" => "/".to_owned(),
+            parent => parent.to_owned(),
+        },
+    }
+}
+
+/// Node's `path.posix.normalize` for a path that doesn't end in a slash.
+fn posix_normalize(path: &str) -> String {
+    let absolute = path.starts_with('/');
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            ".." if absolute => {}
+            part => parts.push(part),
+        }
+    }
+    let joined = parts.join("/");
+    match (absolute, joined.is_empty()) {
+        (true, _) => format!("/{joined}"),
+        (false, true) => ".".to_owned(),
+        (false, false) => joined,
+    }
 }
