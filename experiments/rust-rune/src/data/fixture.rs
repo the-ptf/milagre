@@ -816,16 +816,18 @@ pub struct FixtureSource {
     data: Arc<FixtureData>,
     /// The fixture switch for a Mac with no Project yet: `project:current` answers `None` and onboarding shows.
     no_project: bool,
+    /// Settings and keybindings saved while the window runs.
+    settings: Arc<MemorySettings>,
 }
 
 impl FixtureSource {
     pub fn new() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: false }
+        Self { data: Arc::new(FixtureData::new()), no_project: false, settings: Arc::default() }
     }
 
     /// The fixture of a first launch: the same data, but no current Project, so the window opens on onboarding.
     pub fn without_project() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: true }
+        Self { data: Arc::new(FixtureData::new()), no_project: true, settings: Arc::default() }
     }
 
     pub fn data(&self) -> &FixtureData {
@@ -898,5 +900,30 @@ impl DataSource for FixtureSource {
 
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
         ready(Ok(if computer.as_ref() == LOCAL { self.data.usage.clone() } else { UsageSnapshot::default() }))
+    }
+
+    fn read_settings(&self) -> DataFuture<SettingsMap> {
+        ready(Ok(self.settings.read()))
+    }
+
+    fn save_settings(&self, patch: SettingsMap) -> DataFuture<SettingsMap> {
+        ready(Ok(self.settings.save(patch)))
+    }
+
+    fn read_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.keybindings(&computer)))
+    }
+
+    fn set_keybinding_command(
+        &self,
+        computer: ComputerId,
+        command: String,
+        rules: Vec<crate::logic::keybindings::rules::RuleDraft>,
+    ) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.set_command(&computer, &command, &rules)))
+    }
+
+    fn reset_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.reset(&computer)))
     }
 }

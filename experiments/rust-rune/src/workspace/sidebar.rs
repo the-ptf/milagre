@@ -197,7 +197,10 @@ fn footer(look: Look) -> El {
         .child(icon_button(look, "sidebar/add-project", &icons::FOLDER_ADD, "Add Project", CONTROL_MD))
         .child(filter)
         .child(el().grow(1.0))
-        .child(icon_button(look, "sidebar/settings", &icons::SETTINGS_01, "Settings", CONTROL_MD))
+        .child(
+            icon_button(look, "sidebar/settings", &icons::SETTINGS_01, "Settings", CONTROL_MD)
+                .on_press(|s: &mut State| s.open_settings(None)),
+        )
 }
 
 /// The open sidebar.
@@ -208,9 +211,9 @@ pub fn view(s: &State, look: Look) -> El {
         .h_full()
         .child(list(s, look))
         .child(done_row(s, look).mt(4.0))
-        .child(
-            col().key("sidebar/usage").pt(8.0).children(s.model.usage.iter().filter(|u| !u.windows.is_empty()).map(|u| usage_row(look, u))),
-        )
+        .children((s.settings.store.sidebar_usage_pick() != "off").then(|| {
+            col().key("sidebar/usage").pt(8.0).children(s.model.usage.iter().filter(|u| !u.windows.is_empty()).map(|u| usage_row(look, u)))
+        }))
         .child(footer(look))
 }
 
@@ -225,5 +228,7 @@ pub fn rail(look: Look) -> El {
         .pb(6.0)
         .child(icon_button(look, "rail/new-chat", &icons::PENCIL_EDIT_02, "New Chat", TOP_BUTTON))
         .child(el().grow(1.0))
-        .child(icon_button(look, "rail/settings", &icons::SETTINGS_01, "Settings", CONTROL_MD))
+        .child(
+            icon_button(look, "rail/settings", &icons::SETTINGS_01, "Settings", CONTROL_MD).on_press(|s: &mut State| s.open_settings(None)),
+        )
 }

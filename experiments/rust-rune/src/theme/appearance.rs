@@ -3,8 +3,24 @@
 
 use rune::{Family, TextStyle};
 
-use super::Scheme;
 use super::typography::{CHAT_TEXT, CODE_TEXT, resize};
+use super::{Scheme, Theme};
+
+/// A theme's two schemes, built once and kept for the window's life (`settings::appearance` interns them).
+#[derive(Debug, PartialEq)]
+pub struct ThemePair {
+    pub light: Theme,
+    pub dark: Theme,
+}
+
+impl ThemePair {
+    pub fn get(&self, scheme: Scheme) -> &Theme {
+        match scheme {
+            Scheme::Light => &self.light,
+            Scheme::Dark => &self.dark,
+        }
+    }
+}
 
 /// Light, dark, or the system's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -56,6 +72,9 @@ pub struct Appearance {
     /// The Appearance box's width; `None` lets the column fill the card.
     pub chat_width: Option<f32>,
     pub motion: MotionSpeed,
+    /// The colours Settings › Appearance built: another theme, a custom one or a diff pair. `None` draws Milagre
+    /// Blue from [`super::colors`].
+    pub themes: Option<&'static ThemePair>,
 }
 
 impl Default for Appearance {
@@ -69,6 +88,7 @@ impl Default for Appearance {
             sidebar_delta: 0.0,
             chat_width: Some(DEFAULT_CHAT_WIDTH),
             motion: MotionSpeed::Normal,
+            themes: None,
         }
     }
 }

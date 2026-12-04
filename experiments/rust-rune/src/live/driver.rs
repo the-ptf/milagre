@@ -154,6 +154,12 @@ impl Live {
         }
     }
 
+    /// A renderer command on `computer` (this one, or a paired one through `computers:invoke`), waited for on this
+    /// thread: Settings' reads and writes.
+    pub fn command(&self, computer: &str, method: &str, args: Value) -> anyhow::Result<Value> {
+        if computer == LOCAL { block_on(self.daemon.call(method, args)) } else { block_on(self.daemon.invoke(computer, method, args)) }
+    }
+
     /// Closes this window's connections and stops the service. The daemon keeps running.
     pub fn stop(&self) {
         self.send(Command::Stop);

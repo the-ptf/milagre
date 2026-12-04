@@ -30,6 +30,7 @@ impl State {
                 super::dialogs::choose_folder(tx, None, |s, folder, _| s.host.project_folders.extend(folder));
                 self.host.pending.push(command);
             }
+            Command::OpenSettings => self.open_settings(None),
             Command::CheckForUpdates => {
                 self.host.updates.check();
                 self.host.updates.unavailable();

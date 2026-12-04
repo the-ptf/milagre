@@ -98,6 +98,7 @@ impl State {
             live: Some(shell),
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
+            settings: crate::settings::Settings::default(),
         }
     }
 }

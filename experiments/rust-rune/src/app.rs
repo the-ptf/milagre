@@ -49,6 +49,8 @@ pub struct State {
     pub gallery: Option<Box<Gallery>>,
     /// The transcript's markdown: Copy ticks, diagrams showing their Source, the reply being written.
     pub markdown: crate::markdown::MarkdownState,
+    /// Settings: open or not, its page, and every value it edits.
+    pub settings: crate::settings::Settings,
 }
 
 impl State {
@@ -72,17 +74,18 @@ impl State {
             live: None,
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
+            settings: crate::settings::Settings::default(),
         }
     }
 
     /// The window's first state: the fixture, or Milagre's daemon when the `live` feature is on and
     /// `MILAGRE_RUNE_SOURCE` is not `fixture`.
     pub fn start() -> State {
-        #[cfg(feature = "live")]
+        #[cfg(all(feature = "live", not(test)))]
         if let crate::live::Choice::Daemon(profile) = crate::live::Choice::from_env() {
-            return State::live(profile);
+            return State::live(profile).with_saved_settings();
         }
-        State::fixture()
+        State::fixture().with_saved_settings()
     }
 
     /// What this frame draws with; remembers the scheme for [`State::toggle_theme`].
