@@ -417,8 +417,11 @@ pub fn specs(s: &State) -> Vec<WebSpec> {
 }
 
 /// Makes the native pages match the state: remembers the front tab as shown, then syncs, loads and runs what was
-/// asked.
+/// asked. Nothing while the window's first frame is [`BrowserState::held`].
 pub fn flush(s: &mut State) {
+    if s.browser.held {
+        return;
+    }
     if showing(s)
         && let Some(id) = s.browser_tab().filter(|tab| !tab.blank()).map(|tab| tab.id.clone())
     {
@@ -574,9 +577,7 @@ pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= sync_address(s, tx);
-    if !s.browser.held {
-        flush(s);
-    }
+    flush(s);
     s.browser.tabs.save();
     let loading = s.browser.recent.iter().any(|id| s.browser.tab(id).is_some_and(|(_, tab)| tab.loading));
     if loading && webview::live() {

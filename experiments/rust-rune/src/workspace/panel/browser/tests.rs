@@ -115,6 +115,20 @@ fn no_page_opens_before_the_first_frame_is_on_screen() {
 }
 
 #[test]
+fn a_page_open_at_launch_waits_for_the_first_frame_too() {
+    let mut rt = runtime(|s| {
+        s.open_browser();
+        s.open_in_browser_panel("http://localhost:3000/");
+        s.browser.held = true;
+    });
+    assert!(rt.presented("browser/page").is_some(), "the page's slot was laid out");
+    assert!(specs().is_empty(), "laying out its slot doesn't start Chromium");
+    rt.update(|s, _| s.browser.held = false);
+    step(&mut rt);
+    assert!(specs()[0].visible, "and the page opens once the window is up");
+}
+
+#[test]
 fn a_page_hides_while_anything_draws_over_it() {
     let mut rt = runtime(State::open_browser);
     load(&mut rt, "http://localhost:3000/");
