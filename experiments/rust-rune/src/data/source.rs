@@ -25,8 +25,12 @@ use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
+use super::review::pr::{PrWrite, PullRequestDetail, RepoLabel};
+use super::review::repo::{CommitResult, GeneratedText, GitChanges, OpenPrResult, PushResult};
+use super::review::{DiffQuery, PrFileRef};
 use super::{ChatId, ChatRuns, ComputerId, ComputersSnapshot, MessagePage, OpenProject, PageRequest, Project, PullRequestSnapshot};
 use super::{ScopeKey, StateRead, UsageSnapshot};
+use crate::logic::diff::git::{DiffFileResult, DiffFilesResult, GitHistory};
 
 /// A boxed `Send` future of a daemon call's result.
 pub type DataFuture<T> = Pin<Box<dyn Future<Output = anyhow::Result<T>> + Send + 'static>>;
@@ -68,6 +72,80 @@ pub trait DataSource: Send + Sync + 'static {
 
     /// `usage:cached` on `computer` → `UsageSnapshot`: the last plan usage read, without reading again.
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot>;
+
+    /// `pr:detail [{ cwd, number }]` → `PullRequestDetail`: one PR with its checks, reviewers, files and threads.
+    fn pr_detail(&self, cwd: Arc<str>, number: u32) -> DataFuture<PullRequestDetail> {
+        not_read("pr:detail", &cwd, number)
+    }
+
+    /// `pr:diff-file [{ cwd, base, head, path, oldPath }]` → `DiffFileResult`: a PR's patch for one file.
+    fn pr_diff_file(&self, cwd: Arc<str>, file: PrFileRef) -> DataFuture<DiffFileResult> {
+        not_read("pr:diff-file", &cwd, file.path)
+    }
+
+    /// `pr:labels [{ cwd }]` → `RepoLabel[]`: the labels of the PR's repository, for the picker.
+    fn pr_labels(&self, cwd: Arc<str>) -> DataFuture<Vec<RepoLabel>> {
+        not_read("pr:labels", &cwd, "")
+    }
+
+    /// `pr:reviewer-candidates [{ cwd }]` → `string[]`: the logins a review can be requested from.
+    fn pr_reviewer_candidates(&self, cwd: Arc<str>) -> DataFuture<Vec<String>> {
+        not_read("pr:reviewer-candidates", &cwd, "")
+    }
+
+    /// A write to a PR (`pr:merge`, `pr:ready`, `pr:labels:set`, `pr:request-reviewers`, `pr:reply`, `pr:comment`,
+    /// `pr:resolve-thread`, `pr:delete-comment`, `pr:submit-review`); the error says why GitHub refused it.
+    fn pr_write(&self, cwd: Arc<str>, number: u32, write: PrWrite) -> DataFuture<()> {
+        let _ = write;
+        not_read("a PR write", &cwd, number)
+    }
+
+    /// `git:diff-files [{ cwd, mode, base, commit }]` → `DiffFilesResult`: a Worktree's changed files.
+    fn diff_files(&self, cwd: Arc<str>, query: DiffQuery) -> DataFuture<DiffFilesResult> {
+        not_read("git:diff-files", &cwd, format!("{:?}", query.mode))
+    }
+
+    /// `git:diff-file [{ cwd, mode, base, commit, path, oldPath }]` → `DiffFileResult`: one file's patch.
+    fn diff_file(&self, cwd: Arc<str>, query: DiffQuery, path: String, old_path: Option<String>) -> DataFuture<DiffFileResult> {
+        let _ = (query, old_path);
+        not_read("git:diff-file", &cwd, path)
+    }
+
+    /// `git:history [{ cwd, base }]` → `GitHistory`: the branch, its comparison base, the branches and the commits.
+    fn history(&self, cwd: Arc<str>, base: Option<String>) -> DataFuture<GitHistory> {
+        not_read("git:history", &cwd, base.unwrap_or_default())
+    }
+
+    /// `git:changes [{ cwd }]` → `GitChanges`: what the "Commit and open PR" dialog can do in a folder.
+    fn repo_changes(&self, cwd: Arc<str>) -> DataFuture<GitChanges> {
+        not_read("git:changes", &cwd, "")
+    }
+
+    /// `git:generate [{ cwd }]` → `GitTextResult`: a commit message and PR text written from the diff.
+    fn repo_generate(&self, cwd: Arc<str>) -> DataFuture<GeneratedText> {
+        not_read("git:generate", &cwd, "")
+    }
+
+    /// `git:commit [{ cwd, message }]` → the short SHA or why it failed. A write.
+    fn repo_commit(&self, cwd: Arc<str>, message: String) -> DataFuture<CommitResult> {
+        let _ = message;
+        not_read("git:commit", &cwd, "")
+    }
+
+    /// `git:push [{ cwd }]` → the branch and remote, or why it failed. A write.
+    fn repo_push(&self, cwd: Arc<str>) -> DataFuture<PushResult> {
+        not_read("git:push", &cwd, "")
+    }
+
+    /// `git:open-pr [{ cwd, title, body }]` → the PR's URL and number, or why it failed. A write.
+    fn repo_open_pr(&self, cwd: Arc<str>, title: String, body: String) -> DataFuture<OpenPrResult> {
+        let _ = (title, body);
+        not_read("git:open-pr", &cwd, "")
+    }
+}
+
+fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {
+    ready(Err(anyhow::anyhow!("This window doesn't run {method} ({cwd} {what}).")))
 }
 
 /// A future that is already done, for sources that answer synchronously (the fixture, tests).

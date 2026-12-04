@@ -35,6 +35,7 @@ mod message;
 mod pr;
 mod project;
 mod provider;
+pub mod review;
 mod runs;
 mod source;
 mod usage;
