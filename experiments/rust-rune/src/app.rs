@@ -49,6 +49,8 @@ pub struct State {
     pub gallery: Option<Box<Gallery>>,
     /// The transcript's markdown: Copy ticks, diagrams showing their Source, the reply being written.
     pub markdown: crate::markdown::MarkdownState,
+    /// The Chat column: folds, answers, pills, find and quotes.
+    pub chat_column: crate::workspace::chat::transcript::ColumnState,
 }
 
 impl State {
@@ -72,6 +74,7 @@ impl State {
             live: None,
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
+            chat_column: Default::default(),
         }
     }
 
@@ -145,9 +148,10 @@ pub fn run() {
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let gallery = gallery::poll(s, clock, tx);
     let markdown = crate::markdown::poll(s, clock, tx);
+    let column = crate::workspace::chat::transcript::state::poll(s, clock, tx) | crate::workspace::chat::pills::poll(s);
     #[cfg(feature = "live")]
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
-    gallery || markdown || live
+    gallery || markdown || column || live
 }

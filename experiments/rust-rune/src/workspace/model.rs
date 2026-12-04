@@ -10,9 +10,7 @@ use std::collections::HashSet;
 use rune::Color;
 
 use crate::data::fixture::NOW;
-use crate::data::{
-    ChatMessage, ChatRuns, ComputerId, DataSource, Millis, Outcome, PageRequest, Project, Provider, Role, ScopeState, StepStatus, now,
-};
+use crate::data::{ChatRuns, ComputerId, DataSource, Millis, Outcome, PageRequest, Project, Provider, ScopeState, now};
 use crate::logic::identity::chats_home::CHATS_GROUP_LABEL;
 use crate::logic::identity::project_list::project_initial;
 use crate::logic::lists::chat_row::activity_ago;
@@ -50,11 +48,14 @@ pub struct UsageRow {
 pub enum TranscriptItem {
     User(String),
     Assistant(String),
-    /// A turn's steps, summed up: "read 8 files · ran 2 commands".
+    /// A turn's steps, summed up: "read 8 files · ran 2 commands"; `fold` holds the steps the fold opens on.
     Activity {
         summary: String,
         running: bool,
+        fold: Option<Box<crate::workspace::chat::transcript::Fold>>,
     },
+    /// A divider or a card: a handoff, a PR action, a Linear issue, images, an artifact, a usage limit.
+    Card(Box<crate::workspace::chat::transcript::Card>),
 }
 
 /// One row of a Details panel section: what it is and its value.
@@ -80,6 +81,8 @@ pub struct OpenChat {
     pub items: Vec<TranscriptItem>,
     pub running: bool,
     pub details: Vec<DetailSection>,
+    /// The page read, the live turn, the plan, agents and PRs the Chat column draws from.
+    pub thread: crate::workspace::chat::transcript::Thread,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -203,7 +206,7 @@ fn open_chat(source: &dyn DataSource, scopes: &[Scope], rows: &[ChatRow], key: &
     });
     let Some((scope, chat)) = found else { return OpenChat::default() };
     let page = now(source.chat_messages(scope.project.scope(), chat.id, PageRequest::OPEN)).unwrap_or_default();
-    let items = transcript(&page.messages);
+    let (items, keys) = crate::workspace::chat::transcript::build::rows(&page.messages);
     let worktree = scope.state.worktree_of(chat);
     let mut environment = vec![DetailRow {
         icon: &crate::icons::COMPUTER,
@@ -245,28 +248,37 @@ fn open_chat(source: &dyn DataSource, scopes: &[Scope], rows: &[ChatRow], key: &
         items,
         running: runs.get(key).is_some(),
         details,
+        thread: thread(source, scope, chat, page, keys, runs, at),
     }
 }
 
-fn transcript(messages: &[ChatMessage]) -> Vec<TranscriptItem> {
-    let mut items = Vec::new();
-    for message in messages {
-        match message.role {
-            Role::User => items.push(TranscriptItem::User(message.body.to_string())),
-            Role::Assistant => {
-                if !message.steps.is_empty() {
-                    let running = message.steps.iter().any(|step| step.status == StepStatus::Running);
-                    let summary = match message.steps.len() {
-                        1 => message.steps[0].title.to_string(),
-                        n => format!("{n} steps"),
-                    };
-                    items.push(TranscriptItem::Activity { summary, running });
-                }
-                if !message.body.trim().is_empty() {
-                    items.push(TranscriptItem::Assistant(message.body.to_string()));
-                }
-            }
-        }
+fn thread(
+    source: &dyn DataSource,
+    scope: &Scope,
+    chat: &crate::data::Chat,
+    page: crate::data::MessagePage,
+    keys: Vec<String>,
+    runs: &ChatRuns,
+    at: Millis,
+) -> crate::workspace::chat::transcript::Thread {
+    let key = scope.project.scope().chat_key(chat.id);
+    let pull_requests = match (scope.state.worktree_of(chat), chat.summary.as_ref()) {
+        (Some(worktree), Some(summary)) => now(source.pull_requests(scope.project.scope()))
+            .map(|snapshot| snapshot.chat_pull_requests(&worktree.path, &summary.pull_requests))
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    crate::workspace::chat::transcript::Thread {
+        scope: Some(scope.project.scope()),
+        chat_id: chat.id,
+        has_more: page.has_more,
+        total: page.total,
+        messages: page.messages,
+        keys,
+        run: runs.get(&key).cloned(),
+        chat: Some(chat.clone()),
+        subchats: crate::workspace::chat::transcript::build::subchats(&scope.project.scope(), &scope.state, chat.id, runs),
+        pull_requests,
+        at,
     }
-    items
 }
