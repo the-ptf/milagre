@@ -1,7 +1,7 @@
 use rune::{Env, Runtime};
 
 use super::layout::{Layout, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH};
-use super::sidebar::{ROW_HEIGHT, ROW_INSET};
+use super::sidebar::{CLASSIC_HEIGHT, ROW_INSET};
 use super::*;
 use crate::app::{State, WINDOW_SIZE};
 use crate::logic::marks::ChatMark;
@@ -88,7 +88,7 @@ fn rows_sit_inset_in_the_sidebar() {
     let rt = runtime(|_| {});
     let first = rt.state.model.rows[0].key.clone();
     let r = rect(&rt, &first);
-    assert_eq!([r[0], r[2], r[3]], [GUTTER + ROW_INSET, SIDEBAR_MIN_WIDTH - 2.0 * ROW_INSET, ROW_HEIGHT]);
+    assert_eq!([r[0], r[2], r[3]], [GUTTER + ROW_INSET, SIDEBAR_MIN_WIDTH - 2.0 * ROW_INSET, CLASSIC_HEIGHT]);
 }
 
 #[test]
@@ -203,16 +203,6 @@ fn the_sidebar_edge_resizes_and_resets() {
     rt.frame(0.1);
     assert_eq!(rt.state.layout.sidebar_width, SIDEBAR_MIN_WIDTH, "a double press resets it");
     let _ = std::fs::remove_file(&path);
-}
-
-#[test]
-fn search_filters_the_rows() {
-    let rt = runtime(|s| s.search = rune::TextEdit::new("no chat is called this"));
-    assert!(sidebar::visible_rows(&rt.state).is_empty());
-    assert!(rt.presented(&rt.state.model.rows[0].key).is_none());
-    let title = rt.state.model.rows[3].title.to_lowercase();
-    let rt = runtime(move |s| s.search = rune::TextEdit::new(&title));
-    assert!(sidebar::visible_rows(&rt.state).contains(&3));
 }
 
 #[test]

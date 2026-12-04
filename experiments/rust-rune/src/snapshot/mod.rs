@@ -8,6 +8,7 @@ use crate::theme::ColorMode;
 use crate::ui::gallery;
 use crate::workspace::chat::composer::scenes as composer;
 use crate::workspace::dock::PanelKind;
+use crate::workspace::sidebar::scenes as sidebar;
 
 fn shell(_: &mut State) {}
 
@@ -65,10 +66,6 @@ fn terminal(s: &mut State) {
     s.terminal_open = true;
 }
 
-fn search(s: &mut State) {
-    s.search = rune::TextEdit::new("fix");
-}
-
 fn appearance_large(s: &mut State) {
     s.ap.chat_size = 16.0;
     s.ap.sidebar_delta = 2.0;
@@ -92,7 +89,6 @@ pub const SCENES: &[Scene] = &[
     ("panel-browser", panel_browser),
     ("panel-artifact", panel_artifact),
     ("terminal", terminal),
-    ("search", search),
     ("composer-idle", composer::idle),
     ("composer-pills", composer::pills),
     ("composer-menu-at", composer::menu_at),
@@ -130,6 +126,31 @@ pub const SCENES: &[Scene] = &[
     ("settings-this-mac", settings::this_mac),
     ("settings-project", settings::project),
     ("settings-search", settings::search),
+    ("sidebar-menu", sidebar::menu),
+    ("sidebar-menu-open-in", sidebar::menu_open_in),
+    ("sidebar-rename", sidebar::rename),
+    ("sidebar-toast", sidebar::toast),
+    ("sidebar-group-project", sidebar::group_project),
+    ("sidebar-scope-menu", sidebar::scope_menu),
+    ("sidebar-pin-zone", sidebar::pin_zone),
+    ("sidebar-remove-project", sidebar::remove_project),
+    ("sidebar-title-first", sidebar::title_first),
+    ("sidebar-search", sidebar::search),
+    ("sidebar-search-empty", sidebar::search_empty),
+    ("sidebar-done-open", sidebar::done_open),
+    ("sidebar-link-popover", sidebar::link_popover),
+    ("sidebar-link-picker", sidebar::link_picker),
+    ("sidebar-drag", sidebar::drag),
+    ("sidebar-drag-link", sidebar::drag_link),
+    ("sidebar-hidden", sidebar::hidden),
+    ("sidebar-filters", sidebar::filters),
+    ("sidebar-filters-projects", sidebar::filters_projects),
+    ("sidebar-filters-computers", sidebar::filters_computers),
+    ("chat-fold", crate::workspace::chat::transcript::scenes::fold_open),
+    ("chat-tasks", crate::workspace::chat::transcript::scenes::tasks),
+    ("chat-agents", crate::workspace::chat::transcript::scenes::agents),
+    ("chat-undo", crate::workspace::chat::transcript::scenes::undo),
+    ("chat-find", crate::workspace::chat::transcript::scenes::find),
 ];
 
 #[cfg(test)]

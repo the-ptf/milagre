@@ -1,4 +1,4 @@
-//! The model picker (`ModelPicker.tsx`): a 380-high card 8 above the composer, right-aligned to the model chip,
+//! The model picker (`ModelPicker.tsx`): a card up to 380 high, 12 above the composer, placed as `anchorTo` does,
 //! 580 wide when the model has settings and 300 without. Down its left side an `inset` rail of provider tiles; then
 //! "Search models…" over the shown provider's models (grouped where a provider has several sources, each with its
 //! context window or Kiro's rate); then Thinking effort on a slider with its caption, and the Fast mode and Ultracode
@@ -34,6 +34,10 @@ const TILE: f32 = 32.0;
 /// The settings column's `px-3`, and the slider that fills it.
 const SETTINGS_PAD: f32 = 12.0;
 const SLIDER: f32 = WIDE - RAIL - LIST - 2.0 * SETTINGS_PAD;
+/// `POPOVER_GAP` above the composer, `POPOVER_EDGE` inside the Chat card, `POPOVER_TOP_INSET` from the window's top.
+const ROOT_GAP: f32 = 12.0;
+const EDGE: f32 = 8.0;
+const TOP_INSET: f32 = 48.0;
 /// The permissions menu's `width={220}`.
 const PERMISSIONS_WIDTH: f32 = 220.0;
 pub const SEARCH: &str = "composer/picker/search";
@@ -344,7 +348,7 @@ fn permissions(s: &State, look: Look, layer: &mut Layer) -> El {
 }
 
 /// The picker's card.
-fn card(s: &State, look: Look, layer: &mut Layer) -> El {
+fn card(s: &State, look: Look, height: f32, layer: &mut Layer) -> El {
     let t = look.t;
     let c = &s.composer;
     let settings = has_settings(c);
@@ -383,7 +387,7 @@ fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .role("dialog")
         .label("Model")
         .w(if settings { WIDE } else { NARROW })
-        .h(HEIGHT)
+        .h(height)
         .radius(RADIUS_CARD)
         .clip_rounded(RADIUS_CARD)
         .fill(t.surface)
@@ -394,20 +398,28 @@ fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     with_shadows(panel, shadow_raised(t))
 }
 
-/// Where the card goes (`anchorTo`): 8 above the composer, right-aligned to the chip when that keeps it over the
-/// composer, else left-aligned to the chip, and kept inside the composer's width when it fits.
-fn place(c: &Composer) -> Option<(f32, f32)> {
-    let [cx, cy, cw, _] = c.anchors.card;
+/// Where the card goes and how high it is, in window points (`anchorTo`). It is right-aligned to the chip, else
+/// left-aligned to it. A card that fits the composer stays over the composer; a wider one stays inside the Chat card,
+/// 8 from its edges. Its bottom sits 12 above the composer and its top at least 48 below the window's top.
+pub(super) fn place(c: &Composer) -> Option<(f32, f32, f32)> {
+    let [rx, ry, rw, _] = c.anchors.card;
     let [bx, _, bw, _] = c.anchors.model_chip;
-    if cw <= 0.0 || bw <= 0.0 {
+    if rw <= 0.0 || bw <= 0.0 {
         return None;
     }
+    let [kx, _, kw, _] = if c.anchors.chat[2] > 0.0 { c.anchors.chat } else { c.anchors.card };
     let width = if has_settings(c) { WIDE } else { NARROW };
-    let fits = width <= cw;
-    let align_right = bx + bw - width >= cx || !fits;
-    let wanted = if align_right { bx + bw - width } else { bx };
-    let left = if fits { wanted.clamp(cx, cx + cw - width) } else { wanted };
-    Some((left, (cy - GAP - HEIGHT).max(GAP)))
+    let min = kx + EDGE - rx;
+    let max = kx + kw - EDGE - rx - width;
+    let fits = width <= rw;
+    let right = bx + bw - width - rx;
+    let align_right = right >= if fits { 0.0 } else { min };
+    let lowest = if fits { 0.0 } else { min.min(0.0) };
+    let highest = if fits { rw - width } else { max.max(rw - width) };
+    let left = (if align_right { right } else { bx - rx }).min(highest).max(lowest);
+    let edge = ry - ROOT_GAP;
+    let height = HEIGHT.min(edge - TOP_INSET).max(CONTROL_MD);
+    Some((rx + left, edge - height, height))
 }
 
 /// The model chip opening the picker above it.
@@ -425,10 +437,12 @@ pub fn view(s: &State, look: Look, chip: El, layer: &mut Layer) -> El {
     }
     layer.push(scrim_tx(format!("{MODEL_CHIP}-scrim"), |s: &mut State, _: &mut Tx| s.surfaces.close()));
     let mut menus = Layer::new();
-    let surface = card(s, look, &mut menus);
     match place(&s.composer) {
-        Some((x, y)) => layer.push(surface.absolute(x, y)),
-        None => layer.push(popover::anchored(&overlay_kit(look), surface, &anchor, Placement::TopEnd, GAP)),
+        Some((x, y, height)) => layer.push(card(s, look, height, &mut menus).absolute(x, y)),
+        None => {
+            let surface = card(s, look, HEIGHT, &mut menus);
+            layer.push(popover::anchored(&overlay_kit(look), surface, &anchor, Placement::TopEnd, GAP));
+        }
     }
     layer.extend(menus);
     trigger

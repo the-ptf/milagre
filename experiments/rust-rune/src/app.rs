@@ -36,8 +36,6 @@ pub struct State {
     pub dock: Dock,
     /// The Terminals drawer under the Chat.
     pub terminal_open: bool,
-    /// The sidebar's Search field.
-    pub search: rune::TextEdit,
     /// The Details sections folded this session, by title.
     pub details_folds: std::collections::HashSet<&'static str>,
     /// Whether the sidebar collapsed itself because the window got narrow, so widening it opens it again.
@@ -63,6 +61,10 @@ pub struct State {
     pub composer: Composer,
     /// Which menu, picker or hover card is open.
     pub surfaces: Surfaces,
+    /// The sidebar's data, choices and what it has open (`workspace::sidebar`).
+    pub sidebar: workspace::sidebar::SidebarState,
+    /// The Chat column: folds, answers, pills, find and quotes.
+    pub chat_column: crate::workspace::chat::transcript::ColumnState,
 }
 
 impl State {
@@ -74,13 +76,16 @@ impl State {
     /// The window on `fixture`, which tests keep a handle on to read what the window recorded.
     pub fn on_fixture(fixture: FixtureSource) -> State {
         let open = fixture.data().open_chat.clone();
+        let families = fixture.data().open_families.clone();
         let source: Arc<dyn DataSource> = Arc::new(fixture);
         let model = ShellModel::load(source.as_ref(), Some(&open)).unwrap_or_default();
-        State::with_model(model, source)
+        State::with_model(model, source, &families)
     }
 
-    /// A window showing `model`, read from `source`, with nothing persisted.
-    pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>) -> State {
+    /// A window showing `model`, read from `source`, with `open_families` unfolded in the sidebar and nothing
+    /// persisted.
+    pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>, open_families: &[String]) -> State {
+        let sidebar = workspace::sidebar::SidebarState::load(Arc::clone(&source), open_families);
         State {
             ap: Appearance::default(),
             sidebar_open: true,
@@ -88,7 +93,6 @@ impl State {
             layout: Layout::default(),
             dock: Dock::default(),
             terminal_open: false,
-            search: rune::TextEdit::new(""),
             details_folds: Default::default(),
             auto_collapsed: false,
             open: Some(model.chat.key.clone()).filter(|key| !key.is_empty()),
@@ -103,6 +107,8 @@ impl State {
             settings: crate::settings::Settings::default(),
             composer: Composer::default(),
             surfaces: Surfaces::default(),
+            sidebar,
+            chat_column: Default::default(),
         }
         .with_composer()
     }
@@ -165,6 +171,12 @@ impl State {
         self.layout.set_details_open(!self.layout.details_open);
     }
 
+    /// Opens a dock panel, closing others that no longer fit; an open one stays as it is.
+    pub fn open_dock(&mut self, kind: PanelKind) {
+        let room = workspace::close_room(self);
+        self.dock.open(kind, room);
+    }
+
     /// A dock panel's corner toggle or shortcut.
     pub fn toggle_dock(&mut self, kind: PanelKind) {
         let room = workspace::close_room(self);
@@ -186,7 +198,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    crate::platform::keys::route(s, key, tx)
+    workspace::sidebar::undo_key(s, key, tx) || crate::platform::keys::route(s, key, tx)
 }
 
 /// The window's spec, shared by the app and the headless runs (`--snap`, tests).
@@ -234,9 +246,11 @@ fn quit_request(_: &mut State, reason: QuitReason, _: &mut Tx) -> QuitResponse {
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let gallery = gallery::poll(s, clock, tx);
     let markdown = crate::markdown::poll(s, clock, tx);
+    let column = crate::workspace::chat::transcript::state::poll(s, clock, tx) | crate::workspace::chat::pills::poll(s);
     #[cfg(feature = "live")]
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
-    gallery || markdown || live
+    let sidebar = s.sidebar_poll(clock, tx);
+    gallery || markdown || column || live || sidebar
 }

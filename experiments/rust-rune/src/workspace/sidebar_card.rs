@@ -2,12 +2,12 @@
 //! points in from the window's left and bottom, under the 44-point strip, 224 to 420 wide and resized on its right
 //! edge, or a 44-point rail when collapsed.
 //!
-//! - Open: the Search row (Search, Filters, Add Project, New chat), the Chat list, Done, then the footer (Plan usage
-//!   and Pull requests on the left, Settings on the right).
+//! - Open: [`sidebar`]'s Search row, Chat list, Done and plan usage, then the footer (Plan usage and Pull requests on
+//!   the left, Settings on the right).
 //! - Collapsed: a tile per Chat and New chat at the top; Settings, Pull requests, Plan usage, Filters and Add Project
 //!   up from the bottom.
 
-use rune::{Color, Cursor, El, Phase, ScrollSpec, col, el, row, text_input};
+use rune::{Color, Cursor, El, Phase, ScrollSpec, col, el, row};
 
 use super::layout::SIDEBAR_MIN_WIDTH;
 use super::{CHROME_HEIGHT, GUTTER, backdrop, shortcut, sidebar, sidebar_width};
@@ -16,13 +16,10 @@ use crate::icons::{self, IconSize};
 use crate::platform::commands::Command;
 use crate::theme::Look;
 use crate::theme::elevation::{lifted, shadow_card};
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL, RADIUS_WINDOW};
-use crate::theme::typography::{REGULAR, TEXT_13, weight};
+use crate::theme::metrics::{RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::ui::button::{IconButton, IconSide};
 use crate::ui::project_tile;
 
-/// The Search row's height under its 8-point inset (`mx-2 mb-1 h-9`).
-pub const SEARCH_ROW: f32 = 36.0;
 pub const INSET: f32 = 8.0;
 /// The footer's vertical padding (`py-1.5`).
 pub const FOOTER_PAD: f32 = 6.0;
@@ -63,59 +60,6 @@ fn settings(s: &State, look: Look) -> El {
     button(s, look, "sidebar/settings", &icons::SETTINGS_01, "Settings", Some(Command::OpenSettings))
 }
 
-/// The bare search field: a Search glyph, then the query; a Clear button while there is one.
-fn search_field(s: &State, look: Look) -> El {
-    let t = look.t;
-    let input = text_input(&s.search, look.sidebar(weight(TEXT_13, REGULAR)))
-        .key("sidebar/search")
-        .label("Search Chats")
-        .placeholder("Search", t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
-        .single_line()
-        .grow(1.0)
-        .min_w(0.0)
-        .on_edit(|s: &mut State| &mut s.search);
-    let clear = (!s.search.text.is_empty()).then(|| {
-        el().key("sidebar/search-clear")
-            .size(16.0, 16.0)
-            .center()
-            .no_window_drag()
-            .hover_group_pointer()
-            .role("button")
-            .label("Clear search")
-            .on_press(|s: &mut State| s.search = rune::TextEdit::new(""))
-            .child(icons::glyph(&icons::CANCEL_01, IconSize::S14, t.ink3).group_color(t.ink))
-    });
-    row()
-        .key("sidebar/search-box")
-        .h(CONTROL_MD)
-        .grow(1.0)
-        .min_w(0.0)
-        .pl(8.0)
-        .pr(6.0)
-        .gap(8.0)
-        .items_center()
-        .radius(RADIUS_CONTROL)
-        .child(icons::glyph(&icons::SEARCH_01, IconSize::S16, t.ink3))
-        .child(input)
-        .children(clear)
-}
-
-fn search_row(s: &State, look: Look) -> El {
-    row()
-        .key("sidebar/search-row")
-        .h(SEARCH_ROW)
-        .mx(INSET)
-        .mb(4.0)
-        .gap(2.0)
-        .items_center()
-        .child(search_field(s, look))
-        .child(filters(s, look))
-        .child(add_project(s, look))
-        .child(button(s, look, "sidebar/new-chat", &icons::PENCIL_EDIT_02, "New chat", Some(Command::NewChat)))
-}
-
 fn footer(s: &State, look: Look) -> El {
     row()
         .key("sidebar/footer")
@@ -129,13 +73,7 @@ fn footer(s: &State, look: Look) -> El {
 }
 
 fn open(s: &State, look: Look) -> El {
-    col()
-        .w_full()
-        .h_full()
-        .child(search_row(s, look))
-        .child(sidebar::list(s, look))
-        .child(sidebar::done_row(s, look).mt(4.0))
-        .child(footer(s, look))
+    sidebar::view(s, look, footer(s, look))
 }
 
 fn rail_tile(s: &State, look: Look, i: usize) -> El {

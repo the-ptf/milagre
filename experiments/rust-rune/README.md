@@ -47,7 +47,7 @@ cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size
 | `details-folded`    | Details with a section folded                                  |
 | `panel-changes`     | The Changes panel card (also `panel-browser`, `panel-artifact`) |
 | `terminal`          | The Terminals drawer under the Chat                            |
-| `search`            | The sidebar's Search filtering the rows                        |
+| `sidebar-search`    | The sidebar's Search filtering the rows                        |
 
 ## Bundle
 

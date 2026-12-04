@@ -26,8 +26,9 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use super::{Action, AgentModels};
+use super::{ActionReply, ChatAction, Checkpoint};
 use super::{ChatId, ChatRuns, ComputerId, ComputersSnapshot, MessagePage, OpenProject, PageRequest, Project, PullRequestSnapshot};
-use super::{NewChatRequest, OutgoingMessage, ScopeKey, Skill, StateRead, UsageSnapshot};
+use super::{HostWrite, NewChatRequest, OutgoingMessage, ScopeKey, Skill, StateRead, UsageSnapshot};
 
 /// A boxed `Send` future of a daemon call's result.
 pub type DataFuture<T> = Pin<Box<dyn Future<Output = anyhow::Result<T>> + Send + 'static>>;
@@ -124,6 +125,30 @@ pub trait DataSource: Send + Sync + 'static {
     /// The composer's other writes ([`Action::Compact`], [`Action::PrAction`], [`Action::SideQuestion`],
     /// [`Action::Restore`]): `chat:send` with `compact` or a `prAction` context, `btw:ask`, `chat:update`.
     fn write(&self, action: Action) -> DataFuture<()>;
+
+    /// One write to the host ([`HostWrite`] names each daemon method). A source that can't write answers an error.
+    fn host_write(&self, write: HostWrite) -> DataFuture<()> {
+        ready(Err(anyhow::anyhow!("This source can't write: {write:?}")))
+    }
+
+    /// Sends one Chat column request ([`ChatAction::method`] names the daemon method). A source that can't act
+    /// answers with an error the column shows.
+    fn act(&self, action: ChatAction) -> DataFuture<ActionReply> {
+        ready(Err(anyhow::anyhow!("This computer can't {} yet.", action.method())))
+    }
+
+    /// `checkpoint:list [chatKey]` → `Checkpoint[]`: the turns of a Chat that changed files, newest first.
+    fn checkpoints(&self, chat_key: String) -> DataFuture<Vec<Checkpoint>> {
+        let _ = chat_key;
+        ready(Ok(Vec::new()))
+    }
+
+    /// `pull-requests:review [projectPath, url]` → the number of open review threads on a PR (the review
+    /// comments pill).
+    fn review_threads(&self, scope: ScopeKey, url: Arc<str>) -> DataFuture<u32> {
+        let _ = (scope, url);
+        ready(Ok(0))
+    }
 }
 
 /// A future that is already done, for sources that answer synchronously (the fixture, tests).

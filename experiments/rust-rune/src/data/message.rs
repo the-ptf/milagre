@@ -66,6 +66,8 @@ pub struct ChatStep {
     pub kind: Option<StepKind>,
     /// What it did, e.g. "Ran `npm test`"; text between backticks is code.
     pub title: Arc<str>,
+    /// A command's own description ("Run the onboarding check"), its title while it runs.
+    pub description: Option<Arc<str>>,
     pub status: StepStatus,
     pub started_at: Option<Millis>,
     pub ended_at: Option<Millis>,

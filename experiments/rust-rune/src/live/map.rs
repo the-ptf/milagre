@@ -570,6 +570,7 @@ pub fn step(value: &Value, path: &str) -> Result<ChatStep> {
         id: o.str("id")?,
         kind: o.known("kind", step_kind)?,
         title: o.str("title")?,
+        description: o.opt_str("description")?,
         status: o
             .known("status", |s| {
                 Some(match s {

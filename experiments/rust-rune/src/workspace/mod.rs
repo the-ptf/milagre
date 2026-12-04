@@ -64,6 +64,11 @@ pub fn sidebar_width(s: &State) -> f32 {
     if s.sidebar_open { s.layout.sidebar_width } else { RAIL_WIDTH }
 }
 
+/// The sidebar card's right edge.
+pub fn sidebar_right(s: &State) -> f32 {
+    GUTTER + sidebar_width(s)
+}
+
 /// Where the Chat area starts: right of the sidebar card and its gutter.
 pub fn main_left(s: &State) -> f32 {
     GUTTER + sidebar_width(s) + GUTTER
@@ -184,6 +189,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(sidebar_card::view(s, look))
         .children(details::view(s, look))
         .child(top_bar::view(s, look));
+    layer.extend(sidebar::overlays(s, look));
+    layer.extend(chat::overlays(s, look, cx));
     let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
     crate::settings::mount(s, look, window, cx)
 }

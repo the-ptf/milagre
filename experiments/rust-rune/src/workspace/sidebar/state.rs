@@ -1,0 +1,493 @@
+//! The sidebar's own state on [`State`]: its copy of the data, this device's choices, the lists drawn from them,
+//! and what is open (a menu, a rename, the Link popovers, a drag). Every action applies its change here at once and
+//! sends its [`HostWrite`] through the [`crate::data::DataSource`]; a write that does not answer at once is polled
+//! from `AppSpec::poll`.
+
+use std::rc::Rc;
+
+use rune::{PointerPress, TextEdit, Tx};
+
+use super::drag::DragState;
+use super::links::LinkOverlay;
+use super::list::{ListPrefs, Lists, SidebarData, lists};
+use super::undo::{Op, UndoBook, toast_secs};
+use crate::app::State;
+use crate::data::fixture::NOW;
+use crate::data::{ChatPatch, DataFuture, DataSource, HostWrite, Millis, Polled, poll_once};
+use crate::logic::lists::chat_row::{ChatRowField, ChatRowShow, DESKTOP_CHAT_ROW_SHOW};
+use crate::logic::lists::chats::pin_order_at;
+use crate::logic::lists::pins::{Pinnable, sessions_with_pins, set_pin};
+use crate::logic::lists::undo_history::ToastButton;
+use crate::platform::openers::{DetectedEditor, SearchPaths, detect_editors};
+
+/// How a row draws (Settings › Appearance › Sidebar rows): Classic (the Project icon at the left, the default) or
+/// Title first (the title on top, every Subchat family folded).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RowStyle {
+    TitleFirst,
+    #[default]
+    Classic,
+}
+
+/// Reload Chat's notice once the host has it.
+pub const RELOADED: &str = "Chat reloaded. Your next message starts a fresh agent.";
+
+/// A row's open context menu: its Chat, where it opened, and which submenu shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenMenu {
+    pub key: String,
+    pub at: PointerPress,
+    pub submenu: Option<&'static str>,
+}
+
+pub struct SidebarState {
+    pub data: SidebarData,
+    pub prefs: ListPrefs,
+    pub lists: Rc<Lists>,
+    /// Counts the times the lists were drawn, for the virtual rows.
+    pub generation: u64,
+    /// The list goes back to its top on the next frame: it was regrouped, reordered or searched.
+    pub rewind: bool,
+    pub show: ChatRowShow,
+    pub style: RowStyle,
+    /// The lists' "now" for a row's recency.
+    pub now: Millis,
+    pub menu: Option<OpenMenu>,
+    /// The Filters menu and its open submenu.
+    pub filters: Option<Option<&'static str>>,
+    /// The Chat being renamed and its field.
+    pub renaming: Option<(String, TextEdit)>,
+    pub search: TextEdit,
+    /// A field no view shows, for a kit input whose overlay closed this frame.
+    pub scratch: TextEdit,
+    pub book: UndoBook,
+    /// When the toast on screen goes, on the window's clock, and its id.
+    pub toast_until: Option<(u64, f64)>,
+    /// The toast drawn once at its full time left, so its line has somewhere to run down from.
+    toast_drawn: Option<u64>,
+    pub drag: Option<DragState>,
+    /// What the keyboard drag last said, for screen readers.
+    pub announcement: String,
+    pub links_open: Option<LinkOverlay>,
+    pub next_link: usize,
+    pub done_open: bool,
+    /// The heading whose More menu is open.
+    pub scope_menu: Option<String>,
+    /// The Project the Remove dialog asks about.
+    pub removing: Option<super::scope::Removing>,
+    pub editors: Vec<DetectedEditor>,
+    pending: Vec<DataFuture<()>>,
+    loading: Option<DataFuture<SidebarData>>,
+    /// The last write the host refused.
+    pub error: Option<String>,
+}
+
+impl SidebarState {
+    /// Reads the sidebar's data; a source that does not answer at once fills it in from `poll`.
+    pub fn load(source: std::sync::Arc<dyn DataSource>, open_families: &[String]) -> SidebarState {
+        let (data, loading) = match poll_once(SidebarData::load(source)) {
+            Polled::Ready(result) => (result.unwrap_or_default(), None),
+            Polled::Pending(future) => (SidebarData::default(), Some(future)),
+        };
+        let prefs = ListPrefs { open_families: open_families.iter().cloned().collect(), ..ListPrefs::default() };
+        let mut state = SidebarState {
+            data,
+            prefs,
+            lists: Rc::default(),
+            generation: 0,
+            rewind: false,
+            show: DESKTOP_CHAT_ROW_SHOW,
+            style: RowStyle::default(),
+            now: NOW,
+            menu: None,
+            filters: None,
+            renaming: None,
+            search: TextEdit::new(""),
+            scratch: TextEdit::new(""),
+            book: UndoBook::default(),
+            toast_until: None,
+            toast_drawn: None,
+            drag: None,
+            announcement: String::new(),
+            links_open: None,
+            next_link: 0,
+            done_open: false,
+            scope_menu: None,
+            removing: None,
+            editors: detect_editors(&SearchPaths::system()),
+            pending: Vec::new(),
+            loading,
+            error: None,
+        };
+        state.refresh();
+        state
+    }
+
+    /// Draws the lists again from the data and the choices.
+    pub fn refresh(&mut self) {
+        self.prefs.query = self.search.text.clone();
+        self.lists = Rc::new(lists(&self.data, &self.prefs, self.now));
+        self.generation += 1;
+    }
+
+    /// The open Chat's topmost listed ancestor when the open Chat itself sits in a folded family: that row shows as
+    /// open (`standInRow`).
+    pub fn stand_in(&self, open: Option<&str>) -> Option<String> {
+        let open = open?;
+        let shown = |key: &str| self.lists.entries.iter().filter_map(|entry| entry.row()).any(|row| row.key == key);
+        if shown(open) {
+            return None;
+        }
+        let (scope, _) = self.data.locate(open)?;
+        let scope_key = self.data.scopes[scope].project.scope();
+        let mut at = self.data.chat(open)?.parent.map(|id| scope_key.chat_key(id));
+        let mut root = None;
+        while let Some(key) = at {
+            if shown(&key) {
+                root = Some(key.clone());
+            }
+            at = self.data.chat(&key).and_then(|chat| chat.parent).map(|id| scope_key.chat_key(id));
+        }
+        root
+    }
+
+    /// The row a key names, from the lists or the Done section.
+    pub fn row(&self, key: &str) -> Option<&super::list::Row> {
+        self.lists.entries.iter().filter_map(|entry| entry.row()).chain(self.lists.done.iter()).find(|row| row.key == key)
+    }
+
+    /// The Chat's pin as this device shows it.
+    pub fn pin_of(&self, key: &str) -> Option<f64> {
+        let (scope, id) = self.data.locate(key)?;
+        let data = &self.data.scopes[scope];
+        let scope_key = data.project.scope();
+        let pinned = sessions_with_pins(&data.state.sessions, scope_key.as_str(), &self.prefs.pins);
+        let chat = pinned.as_ref().unwrap_or(&data.state.sessions).get(&id)?;
+        chat.pinned().then(|| chat.pin_order().unwrap_or(0.0))
+    }
+
+    /// The pin orders of the scope's other pinned Chats, lowest first.
+    pub fn pin_orders(&self, key: &str) -> Vec<f64> {
+        let Some((scope, id)) = self.data.locate(key) else { return Vec::new() };
+        let data = &self.data.scopes[scope];
+        let scope_key = data.project.scope();
+        let pinned = sessions_with_pins(&data.state.sessions, scope_key.as_str(), &self.prefs.pins);
+        let mut orders: Vec<f64> = pinned
+            .as_ref()
+            .unwrap_or(&data.state.sessions)
+            .values()
+            .filter(|chat| chat.id != id && chat.pinned() && !chat.archived)
+            .map(|chat| chat.pin_order().unwrap_or(0.0))
+            .collect();
+        orders.sort_by(f64::total_cmp);
+        orders
+    }
+}
+
+impl State {
+    /// Sends a write; one that does not answer at once is polled until it does.
+    pub fn sidebar_send(&mut self, write: HostWrite) {
+        match poll_once(self.source.host_write(write)) {
+            Polled::Ready(Ok(())) => {}
+            Polled::Ready(Err(error)) => self.sidebar.error = Some(error.to_string()),
+            Polled::Pending(future) => self.sidebar.pending.push(future),
+        }
+    }
+
+    /// `AppSpec::poll`: the clock for the undo book, writes and a load still on their way, and the toast's timer.
+    pub fn sidebar_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        let sidebar = &mut self.sidebar;
+        sidebar.book.tick(clock);
+        if std::mem::take(&mut sidebar.rewind) {
+            tx.scroll_to_instant(super::LIST_SCROLL, 0.0, 0.0);
+        }
+        let mut changed = false;
+        if let Some(future) = sidebar.loading.take() {
+            match poll_once(future) {
+                Polled::Ready(result) => {
+                    sidebar.data = result.unwrap_or_default();
+                    sidebar.refresh();
+                    changed = true;
+                }
+                Polled::Pending(future) => sidebar.loading = Some(future),
+            }
+        }
+        for future in std::mem::take(&mut sidebar.pending) {
+            match poll_once(future) {
+                Polled::Ready(Ok(())) => {}
+                Polled::Ready(Err(error)) => {
+                    sidebar.error = Some(error.to_string());
+                    changed = true;
+                }
+                Polled::Pending(future) => sidebar.pending.push(future),
+            }
+        }
+        let shown = sidebar.book.history.toast().map(|toast| (toast.id, toast_secs(toast)));
+        match (shown, sidebar.toast_until) {
+            (Some((id, _)), Some((until_id, until))) if id == until_id => {
+                if clock >= until {
+                    sidebar.book.history.dismiss(id);
+                    sidebar.toast_until = None;
+                    changed = true;
+                } else {
+                    tx.wake_at(until);
+                }
+            }
+            (Some((id, _)), _) if sidebar.toast_drawn != Some(id) => {
+                sidebar.toast_drawn = Some(id);
+                tx.wake_at(clock);
+                changed = true;
+            }
+            (Some((id, secs)), _) => {
+                sidebar.toast_until = Some((id, clock + secs));
+                tx.animated();
+                tx.wake_at(clock + secs);
+                changed = true;
+            }
+            (None, _) => sidebar.toast_until = None,
+        }
+        changed
+    }
+
+    /// Applies what the book queued and draws the lists again.
+    pub fn sidebar_after_book(&mut self) {
+        for op in self.sidebar.book.drain() {
+            match op {
+                Op::Done(key) => self.sidebar_set_done(&key, true),
+                Op::Reopen(key) => self.sidebar_set_done(&key, false),
+                Op::Pin(key, order) => self.sidebar_set_pin(&key, order),
+                Op::Archive(key) => self.sidebar_set_archived(&key, true),
+                Op::Unarchive(key) => self.sidebar_set_archived(&key, false),
+                Op::RemoveLink(id) => self.sidebar_remove_link(&id, false),
+                Op::RestoreLink(link) => self.sidebar_restore_link(link),
+            }
+        }
+        self.sidebar.refresh();
+    }
+
+    /// ⌘Z: takes the latest step back.
+    pub fn sidebar_undo(&mut self) -> bool {
+        let undone = self.sidebar.book.history.undo();
+        self.sidebar_after_book();
+        undone
+    }
+
+    /// ⇧⌘Z: does the latest undone step again.
+    pub fn sidebar_redo(&mut self) -> bool {
+        let redone = self.sidebar.book.history.redo();
+        self.sidebar_after_book();
+        redone
+    }
+
+    pub fn sidebar_toast_button(&mut self, button: ToastButton) {
+        match button {
+            ToastButton::Undo => self.sidebar_undo(),
+            ToastButton::Redo => self.sidebar_redo(),
+        };
+    }
+
+    fn sidebar_patch(&mut self, key: &str, patch: ChatPatch) {
+        self.sidebar_send(HostWrite::PatchChat { chat: key.to_owned(), patch });
+    }
+
+    fn sidebar_set_done(&mut self, key: &str, done: bool) {
+        let at = done.then_some(self.sidebar.now);
+        let Some(chat) = self.sidebar.data.chat_mut(key) else { return };
+        chat.done_at = at;
+        self.sidebar_patch(key, ChatPatch::DoneAt(at));
+    }
+
+    fn sidebar_set_pin(&mut self, key: &str, order: Option<f64>) {
+        let Some((scope, id)) = self.sidebar.data.locate(key) else { return };
+        let data = &self.sidebar.data.scopes[scope];
+        let sessions: Vec<_> = data.state.sessions.values().cloned().collect();
+        self.sidebar.prefs.pins = set_pin(&self.sidebar.prefs.pins, data.project.scope().as_str(), &sessions, id, order);
+        self.sidebar_send(HostWrite::Pin { chat: key.to_owned(), order });
+    }
+
+    fn sidebar_set_archived(&mut self, key: &str, archived: bool) {
+        let Some(chat) = self.sidebar.data.chat_mut(key) else { return };
+        chat.archived = archived;
+        let write =
+            if archived { HostWrite::ArchiveChat { chat: key.to_owned() } } else { HostWrite::UnarchiveChat { chat: key.to_owned() } };
+        self.sidebar_send(write);
+    }
+
+    /// Mark Done: the Chat leaves the list for the Done section; ⌘Z brings it back.
+    pub fn sidebar_done(&mut self, key: &str) {
+        self.sidebar.menu = None;
+        self.sidebar_set_done(key, true);
+        self.sidebar.book.done(key);
+        self.sidebar_after_book();
+    }
+
+    pub fn sidebar_reopen(&mut self, key: &str) {
+        self.sidebar.menu = None;
+        self.sidebar_set_done(key, false);
+        self.sidebar.book.reopen(key);
+        self.sidebar_after_book();
+    }
+
+    /// Pins the Chat at `order` (`None` unpins); a change of pinned-ness is a step ⌘Z takes back.
+    pub fn sidebar_pin_at(&mut self, key: &str, order: Option<f64>) {
+        self.sidebar.menu = None;
+        let before = self.sidebar.pin_of(key);
+        self.sidebar_set_pin(key, order);
+        self.sidebar.book.pin(key, before, order);
+        self.sidebar_after_book();
+    }
+
+    /// Pin: after the scope's last pinned Chat.
+    pub fn sidebar_pin(&mut self, key: &str) {
+        let orders = self.sidebar.pin_orders(key);
+        self.sidebar_pin_at(key, Some(pin_order_at(&orders, orders.len())));
+    }
+
+    /// Delete: hides the Chat at once (`HIDE_ONLY`); the toast's Undo takes it back for six seconds.
+    pub fn sidebar_delete(&mut self, key: &str) {
+        self.sidebar.menu = None;
+        self.sidebar_set_archived(key, true);
+        self.sidebar.book.delete(key);
+        self.sidebar_after_book();
+    }
+
+    pub fn sidebar_detach(&mut self, key: &str) {
+        self.sidebar.menu = None;
+        let Some(chat) = self.sidebar.data.chat_mut(key) else { return };
+        chat.parent = None;
+        self.sidebar_patch(key, ChatPatch::Detach);
+        self.sidebar.refresh();
+    }
+
+    pub fn sidebar_reload(&mut self, key: &str) {
+        self.sidebar.menu = None;
+        self.sidebar.error = None;
+        self.sidebar_send(HostWrite::ReloadChat { chat: key.to_owned() });
+        if self.sidebar.error.is_none() {
+            self.sidebar.book.history.notify(RELOADED, None);
+        }
+    }
+
+    /// Starts renaming: the title becomes a field holding it.
+    pub fn sidebar_rename(&mut self, key: &str, tx: &mut Tx) {
+        self.sidebar.menu = None;
+        let Some(row) = self.sidebar.row(key) else { return };
+        let mut edit = TextEdit::new(row.title.clone());
+        edit.anchor = 0;
+        edit.focus = edit.text.len();
+        self.sidebar.renaming = Some((key.to_owned(), edit));
+        tx.focus(super::row::RENAME_FIELD, false);
+    }
+
+    /// Enter or a click away: the new name, or the generated one back when it is empty.
+    pub fn sidebar_commit_rename(&mut self) {
+        let Some((key, edit)) = self.sidebar.renaming.take() else { return };
+        let title: String = edit.text.trim().chars().take(super::row::RENAME_MAX).collect();
+        let Some(chat) = self.sidebar.data.chat_mut(&key) else { return };
+        if chat.display_title(&[]) == title {
+            return;
+        }
+        chat.title = (!title.is_empty()).then(|| title.as_str().into());
+        self.sidebar_patch(&key, ChatPatch::Title(title));
+        self.sidebar.refresh();
+    }
+
+    /// The row that shows as open for a Subchat hidden in a folded family.
+    pub fn sidebar_stand_in(&self) -> Option<String> {
+        self.sidebar.stand_in(self.open.as_deref())
+    }
+
+    pub fn sidebar_cancel_rename(&mut self) {
+        self.sidebar.renaming = None;
+    }
+
+    /// Copies the Chat's Worktree path or branch.
+    pub fn sidebar_copy(&mut self, key: &str, branch: bool, tx: &mut Tx) {
+        self.sidebar.menu = None;
+        let Some(row) = self.sidebar.row(key) else { return };
+        let Some(value) = (if branch { row.branch.clone() } else { row.path.clone() }) else { return };
+        crate::platform::clipboard::copy_rich_text(tx, &value, None);
+    }
+
+    /// Shows the Chat's Worktree in Finder.
+    pub fn sidebar_reveal(&mut self, key: &str, tx: &mut Tx) {
+        self.sidebar.menu = None;
+        let Some(path) = self.sidebar.row(key).and_then(|row| row.path.clone()) else { return };
+        if let Err(error) = tx.reveal_path(&path) {
+            self.sidebar.error = Some(error.to_string());
+        }
+    }
+
+    /// Opens the Chat's Worktree in the `at`th editor found on this computer.
+    pub fn sidebar_open_in_editor(&mut self, key: &str, at: usize) {
+        self.sidebar.menu = None;
+        let Some(path) = self.sidebar.row(key).and_then(|row| row.path.clone()) else { return };
+        let Some(editor) = self.sidebar.editors.get(at) else { return };
+        if let Some(command) = crate::platform::openers::open_command(editor, std::path::Path::new(&path), None, true) {
+            crate::platform::openers::spawn(&command);
+        }
+    }
+
+    pub fn sidebar_toggle_family(&mut self, key: &str) {
+        let open = !self.sidebar.prefs.open_families.remove(key);
+        if open {
+            self.sidebar.prefs.open_families.insert(key.to_owned());
+        }
+        self.sidebar_send(HostWrite::SetFamilyOpen { chat: key.to_owned(), open });
+        self.sidebar.refresh();
+    }
+
+    pub fn sidebar_toggle_group(&mut self, id: &str) {
+        if !self.sidebar.prefs.folded.remove(id) {
+            self.sidebar.prefs.folded.insert(id.to_owned());
+        }
+        self.sidebar.refresh();
+    }
+
+    pub fn sidebar_toggle_done(&mut self) {
+        self.sidebar.done_open = !self.sidebar.done_open;
+    }
+
+    pub fn sidebar_set_field(&mut self, field: ChatRowField, shown: bool) {
+        let show = &mut self.sidebar.show;
+        *show = match field {
+            ChatRowField::Computer => ChatRowShow { computer: shown, ..*show },
+            ChatRowField::PullRequests => ChatRowShow { pull_requests: shown, ..*show },
+            ChatRowField::LinearIssue => ChatRowShow { linear_issue: shown, ..*show },
+            ChatRowField::Branch => ChatRowShow { branch: shown, ..*show },
+            ChatRowField::Diff => ChatRowShow { diff: shown, ..*show },
+            ChatRowField::LastActivity => ChatRowShow { last_activity: shown, ..*show },
+        };
+        self.sidebar_send(HostWrite::SetRowField { field: field.id(), shown });
+    }
+
+    pub fn sidebar_set_computer_hidden(&mut self, computer: &str, hidden: bool) {
+        if hidden {
+            self.sidebar.prefs.hidden_computers.insert(computer.to_owned());
+        } else {
+            self.sidebar.prefs.hidden_computers.remove(computer);
+        }
+        self.sidebar_send(HostWrite::SetComputerHidden { computer: computer.to_owned(), hidden });
+        self.sidebar.refresh();
+    }
+
+    pub fn sidebar_set_project_hidden(&mut self, scope: usize, hidden: bool) {
+        let Some(data) = self.sidebar.data.scopes.get_mut(scope) else { return };
+        data.project.hidden = hidden;
+        let scope = data.project.scope().as_str().to_owned();
+        self.sidebar_send(HostWrite::SetProjectHidden { scope, hidden });
+        self.sidebar.refresh();
+    }
+
+    /// The search field changed.
+    pub fn sidebar_search_changed(&mut self) {
+        self.sidebar.rewind = true;
+        self.sidebar.refresh();
+    }
+
+    pub fn sidebar_clear_search(&mut self) {
+        self.sidebar.search.clear();
+        self.sidebar.rewind = true;
+        self.sidebar.refresh();
+    }
+}
