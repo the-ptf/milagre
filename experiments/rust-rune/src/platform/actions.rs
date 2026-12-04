@@ -21,9 +21,13 @@ impl State {
             }
             Command::ToggleTheme => self.toggle_theme(),
             Command::NewChat => self.composer_new_chat(tx),
-            Command::ToggleArtifacts | Command::ToggleDesigns => self.toggle_dock(PanelKind::Artifacts),
+            Command::ToggleArtifacts => self.toggle_dock(PanelKind::Artifacts),
             Command::ToggleChanges => self.toggle_dock(PanelKind::Changes),
             Command::ToggleBrowser => self.toggle_dock(PanelKind::Browser),
+            Command::ReopenBrowserTab => {
+                self.browser_reopen_closed();
+            }
+            Command::SendStay => {}
             Command::ToggleSimulator if self.simulator.offered() => crate::workspace::panel::simulator::toggle(self),
             Command::ToggleSimulator => {}
             Command::FocusSimulator => crate::workspace::panel::simulator::toggle_focus(self),
@@ -35,6 +39,7 @@ impl State {
                 }
             }
             Command::CommandPalette => self.palette_toggle(tx),
+            Command::SearchMessages => self.palette_toggle_messages(tx),
             Command::AddProject => self.dialogs.open_add_project(),
             Command::OpenUsage => self.open_settings(Some(crate::settings::nav::Section::Usage)),
             Command::OpenSettings => self.open_settings(None),

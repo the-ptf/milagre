@@ -108,7 +108,6 @@ pub fn context(s: &State, text_focused: bool) -> WhenContext {
 pub fn route(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     if crate::onboarding::intro_key(s, key, tx)
         || crate::workspace::chat::find::window_key(s, key, tx)
-        || crate::palette::window_key(s, key, tx)
         || crate::routines::escape_key(s, key, tx)
         || (tx.focused().is_none() && s.composer_escape(key, tx))
     {

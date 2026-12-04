@@ -63,7 +63,11 @@ fn default_keys_run_their_commands() {
     let typing = context(false);
     let cases = [
         (cmd('b'), Command::ToggleSidebar),
-        (shift_cmd('t'), Command::ToggleTheme),
+        (shift_cmd('m'), Command::ToggleTheme),
+        (shift_cmd('t'), Command::ReopenBrowserTab),
+        (shift_cmd('k'), Command::SearchMessages),
+        (shift_cmd('p'), Command::OpenPullRequests),
+        (shift_cmd('n'), Command::NewWorktree),
         (cmd('k'), Command::CommandPalette),
         (cmd('n'), Command::NewChat),
         (cmd(','), Command::OpenSettings),
@@ -74,7 +78,6 @@ fn default_keys_run_their_commands() {
         (shift_cmd('d'), Command::ToggleChanges),
         (cmd('j'), Command::ToggleTerminal),
         (cmd('t'), Command::NewTerminal),
-        (shift_cmd('e'), Command::ToggleDesigns),
     ];
     for (key, command) in cases {
         assert_eq!(keymap.command_for(&key, &typing), Some(command), "{key:?}");
@@ -129,7 +132,7 @@ fn the_window_routes_keys_to_commands() {
     assert!(read(&mut rt, |s| s.sidebar_open));
 
     let before = read(&mut rt, |s| s.ap.mode);
-    press(&mut rt, shift_cmd('t'));
+    press(&mut rt, shift_cmd('m'));
     assert_ne!(read(&mut rt, |s| s.ap.mode), before);
 
     let second = read(&mut rt, |s| s.model.rows.get(1).map(|row| row.key.clone()));
@@ -141,6 +144,27 @@ fn the_window_routes_keys_to_commands() {
     press(&mut rt, cmd('k'));
     assert!(read(&mut rt, |s| s.palette.open));
     assert!(read(&mut rt, |s| s.host.pending.is_empty()));
+}
+
+#[test]
+fn shift_cmd_k_toggles_message_search_and_shift_cmd_t_reopens_a_closed_browser_tab() {
+    use crate::palette::Mode;
+    let mut rt = runtime();
+    press(&mut rt, shift_cmd('k'));
+    assert!(read(&mut rt, |s| s.palette.open && s.palette.mode == Mode::Messages));
+    press(&mut rt, shift_cmd('k'));
+    assert!(read(&mut rt, |s| s.palette.mode == Mode::Commands), "pressed in the palette, it goes back to commands");
+    press(&mut rt, KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.update(|s, _| s.open_in_browser_panel("http://localhost:3000/"));
+    rt.frame(1.0);
+    rt.update(|s, _| {
+        let tab = s.browser_tab().map(|tab| tab.id.clone()).expect("a tab");
+        s.browser_close_tab(&tab);
+    });
+    rt.frame(1.0);
+    assert!(!read(&mut rt, |s| s.dock.is_open(crate::workspace::dock::PanelKind::Browser)));
+    press(&mut rt, shift_cmd('t'));
+    assert!(read(&mut rt, |s| s.dock.is_open(crate::workspace::dock::PanelKind::Browser)), "the closed tab came back");
 }
 
 #[test]

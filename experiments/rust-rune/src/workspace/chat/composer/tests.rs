@@ -121,6 +121,15 @@ fn at_opens_the_menu_and_a_pick_becomes_a_pill() {
 }
 
 #[test]
+fn cmd_enter_sends_as_enter_does() {
+    let (mut rt, recorder) = runtime(|_| {});
+    type_text(&mut rt, "ship it");
+    rt.key(KeyEvent { key: Key::Enter, mods: Mods { cmd: true, ..Mods::default() } });
+    rt.frame(0.0);
+    assert_eq!(sent(&recorder).first().map(|(body, _)| body.as_str()), Some("ship it"), "chat.sendStay sends from a Chat's composer");
+}
+
+#[test]
 fn the_menu_follows_arrows_and_escape_closes_it() {
     let (mut rt, _) = runtime(|_| {});
     type_text(&mut rt, "@src/");
