@@ -3,6 +3,7 @@ use serde_json::{Value, json};
 use crate::data::ChatMessage;
 
 mod choice;
+mod fake;
 mod held;
 mod map;
 mod patch;
@@ -11,6 +12,7 @@ mod settings_file;
 mod store;
 mod terminals;
 mod windows;
+mod writes;
 
 pub const PATH: &str = "/work/app";
 

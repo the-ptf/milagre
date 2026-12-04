@@ -162,15 +162,18 @@ impl Live {
     }
 
     /// A renderer command on `computer` on `lane`'s connection, as a future that runs when polled and never blocks
-    /// the thread polling it.
+    /// the thread polling it. The window wakes when it answers.
     pub fn request(&self, lane: &str, computer: &str, method: &str, args: Value) -> crate::data::DataFuture<Value> {
         let (daemon, lane, computer, method) = (self.daemon.clone(), lane.to_owned(), computer.to_owned(), method.to_owned());
+        let store = self.store.clone();
         Box::pin(async move {
-            if computer == LOCAL {
+            let answer = if computer == LOCAL {
                 daemon.call_on(&lane, &method, args).await
             } else {
                 daemon.invoke_on(&lane, &computer, &method, args).await
-            }
+            };
+            store.wake();
+            answer
         })
     }
 

@@ -2,10 +2,10 @@
 //! once, read from the [`super::store::LiveStore`] the driver keeps current; what is not held yet (a Chat's window) is
 //! asked of the driver and answered as missing until it lands and the window draws again.
 //!
-//! Read-only for Chats: `project:open` is refused, pull requests are not read (an empty snapshot). The composer's
-//! writes are kept in a [`Recorder`] and never reach the daemon; files and skills come back empty, and models are this
-//! computer's `agent:models`, read with the recent Projects. Settings' calls and the Terminals reach the daemon as
-//! futures that run when polled ([`Live::request`]) on connections of their own, and wake the window when they land.
+//! Every write goes to the daemon as main's desktop sends it ([`super::writes`]), started at once on the Chat's
+//! computer. Drafts stay in this window's memory ([`Recorder`]); models are this computer's `agent:models`, read with
+//! the recent Projects. Reads that are not held reach the daemon as futures that run when polled ([`Live::request`]) on
+//! connections of their own, and wake the window when they land.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -14,9 +14,11 @@ use anyhow::anyhow;
 
 use serde_json::{Value, json};
 
+use super::context::LiveContext;
 use super::daemon::SETTINGS;
 use super::driver::Live;
 use super::terminals::{self, Commands};
+use super::writes::{self, Archives};
 use crate::data::terminal::{OpenTerminal, TerminalInfo, TerminalProfiles, TerminalRead};
 use crate::data::{Action, ActionReply, AgentModels, NewChatRequest, OutgoingMessage, Recorder, Skill, Write};
 use crate::data::{
@@ -40,6 +42,7 @@ pub struct LiveSource {
     settings: Arc<MemorySettings>,
     settings_file: Option<PathBuf>,
     recorder: Recorder,
+    archives: Arc<Archives>,
 }
 
 impl LiveSource {
@@ -51,7 +54,13 @@ impl LiveSource {
     /// The live source keeping the window's own settings in `file`, or only in memory without one.
     pub fn with_settings_file(live: Arc<Live>, file: Option<PathBuf>) -> LiveSource {
         let saved = file.as_deref().map(read_settings_file).unwrap_or_default();
-        LiveSource { live, settings: Arc::new(MemorySettings::with_saved(saved)), settings_file: file, recorder: Recorder::default() }
+        LiveSource {
+            live,
+            settings: Arc::new(MemorySettings::with_saved(saved)),
+            settings_file: file,
+            recorder: Recorder::default(),
+            archives: Arc::new(Archives::new(writes::after())),
+        }
     }
 
     pub fn live(&self) -> &Arc<Live> {
@@ -62,9 +71,17 @@ impl LiveSource {
         self.live.clone()
     }
 
-    /// The composer's writes this window kept instead of sending them.
+    /// The drafts this window keeps.
     pub fn recorder(&self) -> &Recorder {
         &self.recorder
+    }
+
+    fn context(&self) -> LiveContext<'_> {
+        LiveContext { store: &self.live.store, settings: &self.settings }
+    }
+
+    fn composer(&self, action: Action) -> DataFuture<ActionReply> {
+        writes::composer(&self.commands(), &self.context(), action)
     }
 
     fn projects(&self, computer: &str) -> Vec<Project> {
@@ -163,28 +180,23 @@ impl DataSource for LiveSource {
     }
 
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
-        self.recorder.record(Action::Send { scope, chat, message });
-        ready(Ok(()))
+        then(self.composer(Action::Send { scope, chat, message }), |_| Ok(()))
     }
 
     fn start_chat(&self, request: NewChatRequest) -> DataFuture<()> {
-        self.recorder.record(Action::StartChat(request));
-        ready(Ok(()))
+        then(self.composer(Action::StartChat(request)), |_| Ok(()))
     }
 
     fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()> {
-        self.recorder.record(Action::Interrupt { scope, chat });
-        ready(Ok(()))
+        then(self.composer(Action::Interrupt { scope, chat }), |_| Ok(()))
     }
 
     fn send_queued_now(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
-        self.recorder.record(Action::SendQueuedNow { scope, chat, id });
-        ready(Ok(()))
+        then(self.composer(Action::SendQueuedNow { scope, chat, id }), |_| Ok(()))
     }
 
     fn remove_queued(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
-        self.recorder.record(Action::RemoveQueued { scope, chat, id });
-        ready(Ok(()))
+        then(self.composer(Action::RemoveQueued { scope, chat, id }), |_| Ok(()))
     }
 
     fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels> {
@@ -194,10 +206,9 @@ impl DataSource for LiveSource {
 
     fn write(&self, write: Write) -> DataFuture<ActionReply> {
         match write {
-            Write::Composer(action) => {
-                self.recorder.record(action);
-                ready(Ok(ActionReply::default()))
-            }
+            Write::Composer(action) => self.composer(action),
+            Write::Chat(action) => writes::chat(&self.commands(), action),
+            Write::Host(write) => writes::host(&self.commands(), &self.context(), &self.archives, write),
             other => ready(Err(anyhow!("This computer can't {} yet.", other.method()))),
         }
     }
