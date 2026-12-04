@@ -27,7 +27,8 @@ fn refresh(rt: &mut Runtime<State>) {
 }
 
 fn poll_at(rt: &mut Runtime<State>, clock: f64) {
-    crate::routines::poll(&mut rt.state, clock, &mut rune::Tx::default());
+    crate::routines::poll(&mut rt.state);
+    crate::ui::timers::poll(&mut rt.state, |s| &mut s.timers, clock, &mut rune::Tx::default());
     rt.invalidate();
     rt.frame(clock);
 }
@@ -71,7 +72,7 @@ fn an_edited_name_saves_the_draft_once_the_autosave_timer_fires() {
     poll_at(&mut rt, 1.1);
     assert_eq!(find_step(&rt.state.routines.flow.steps, "classify").map(|step| step.name.as_str()), Some("Size it"));
     assert!(rt.state.routines.flow.unsaved);
-    assert!(rt.state.routines.timers.autosave_at.is_some());
+    assert!(rt.state.timers.pending(crate::routines::timer::AUTOSAVE));
     poll_at(&mut rt, 1.2);
     assert!(rt.state.routines.flow.unsaved);
     poll_at(&mut rt, 1.2 + crate::routines::timer::AUTOSAVE_SECS);
@@ -220,4 +221,32 @@ fn back_remembers_the_tab_for_next_time() {
     rt.state.open_routine(scenes::local("rt-review"));
     refresh(&mut rt);
     assert_eq!(rt.state.routines.flow.tab, Tab::Runs);
+}
+
+#[test]
+fn the_flow_page_ticks_its_clock_every_15_seconds_and_the_list_every_30() {
+    use crate::routines::timer::{DISPLAY, DISPLAY_NOW_SECS, FLOW_NOW_SECS};
+    let mut rt = runtime(scenes::flow_page);
+    rt.state.routines.clock = None;
+    let armed = |rt: &mut Runtime<State>, clock: f64| {
+        let from = rt.state.timers.now();
+        poll_at(rt, clock);
+        rt.state.timers.due(DISPLAY).map(|due| due - from)
+    };
+    assert_eq!(armed(&mut rt, 1.0), Some(FLOW_NOW_SECS));
+    press(&mut rt, "flow/back");
+    assert_eq!(armed(&mut rt, 2.0), Some(DISPLAY_NOW_SECS));
+    rt.state.leave_routines();
+    poll_at(&mut rt, 3.0);
+    assert!(!rt.state.timers.pending(DISPLAY), "closed, nothing ticks");
+}
+
+#[test]
+fn copied_reads_for_a_second_and_a_half() {
+    let mut rt = runtime(scenes::flow_page);
+    poll_at(&mut rt, 1.0);
+    rt.state.routines_copied();
+    assert!(rt.state.routines_is_copied());
+    poll_at(&mut rt, 1.0 + crate::routines::timer::COPIED_SECS);
+    assert!(!rt.state.routines_is_copied());
 }

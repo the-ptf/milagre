@@ -151,7 +151,7 @@ pub fn hook_url(look: Look, url: Option<&str>, placeholder: &str, copied: bool, 
                 .icon(if copied { &icons::TICK_02 } else { &icons::COPY_01 })
                 .on_press(move |s: &mut State, tx| {
                     crate::platform::clipboard::copy_rich_text(tx, &url, None);
-                    s.routines.timers.copied(s.routines.timers.last_clock);
+                    s.routines_copied();
                 })
                 .build(look),
         );
@@ -191,7 +191,7 @@ fn created(s: &State, look: Look, url: &str) -> El {
                     .build(look),
             ),
         )
-        .child(hook_url(look, Some(url), "", s.routines.timers.is_copied(), None, None))
+        .child(hook_url(look, Some(url), "", s.routines_is_copied(), None, None))
 }
 
 pub fn view(s: &State, routine: &Routine, look: Look, layer: &mut Layer, narrow: bool) -> El {

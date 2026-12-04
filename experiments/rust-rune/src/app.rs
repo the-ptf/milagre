@@ -300,7 +300,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
-    let terminals = crate::routines::poll(s, clock, tx) | terminals | crate::workspace::panel::simulator::poll(s, clock, tx);
+    let terminals = crate::routines::poll(s) | terminals | crate::workspace::panel::simulator::poll(s, clock, tx);
     let terminals = crate::workspace::panel::designs::poll(s, clock, tx) | terminals;
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
     let terminals = dictation::poll(s, clock, tx) | terminals;

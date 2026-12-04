@@ -613,7 +613,7 @@ fn hook(s: &State, editor: &Editor, look: Look) -> El {
                     .build(look),
             )
     });
-    super::super::page::hook_url(look, url, placeholder, s.routines.timers.is_copied(), rotate, question)
+    super::super::page::hook_url(look, url, placeholder, s.routines_is_copied(), rotate, question)
 }
 
 /// `WebhookRows`: the URL, the signature header and secret, and whether to check the signature.

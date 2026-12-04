@@ -106,7 +106,6 @@ pub struct Routines {
     /// A text field's edits when no editor is open to take them.
     pub scratch: rune::TextEdit,
     pub flow: flow::FlowState,
-    pub timers: timer::Timers,
 }
 
 impl Routines {
@@ -295,7 +294,7 @@ impl State {
 }
 
 /// `AppSpec::poll`: changes and reads that answered, and the timers.
-pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State) -> bool {
     let mut changed = false;
     for list in s.routines.lists.values_mut() {
         changed |= list.land();
@@ -317,7 +316,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     changed |= editor::poll(s);
     changed |= flow::poll(s);
-    changed | timer::poll(s, clock, tx)
+    timer::arm(s);
+    changed
 }
 
 /// Escape on the Routines pages: closes the run pane, then the editor, then the page, then Routines.

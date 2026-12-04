@@ -380,7 +380,7 @@ fn receipt(s: &State, look: Look, name: &str, receipt: &Receipt, readers: &[Stri
     }
     if let Some(url) = receipt.url() {
         let (open_url, copy_url) = (url.to_string(), url.to_string());
-        let copied = s.routines.timers.is_copied();
+        let copied = s.routines_is_copied();
         let open = if matches!(receipt, Receipt::PullRequest { .. }) { "Open on GitHub" } else { "Open on Linear" };
         out.push(
             row()
@@ -395,7 +395,7 @@ fn receipt(s: &State, look: Look, name: &str, receipt: &Receipt, readers: &[Stri
                     false,
                     move |s: &mut State, tx: &mut Tx| {
                         crate::platform::clipboard::copy_rich_text(tx, &copy_url, None);
-                        s.routines.timers.copied(s.routines.timers.last_clock);
+                        s.routines_copied();
                     },
                 )),
         );
