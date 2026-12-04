@@ -72,6 +72,10 @@ pub enum HostWrite {
     NewChat,
     /// Filters › Computers › Add computer: the pairing sheet.
     AddComputer,
+    /// `chat:new` in a given Project, by scope key; `None` starts a Chat without a Project.
+    NewChatIn { scope: Option<String> },
+    /// `project:forget`: Remove Project, by scope key. Its files, Worktrees and saved Chats stay on disk.
+    RemoveProject { scope: String },
     /// `canvas:link-add [a, b]`.
     AddLink { a: LinkEnd, b: LinkEnd },
     /// `canvas:link-remove`.

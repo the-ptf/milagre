@@ -29,6 +29,9 @@ pub enum RowStyle {
     Classic,
 }
 
+/// Reload Chat's notice once the host has it.
+pub const RELOADED: &str = "Chat reloaded. Your next message starts a fresh agent.";
+
 /// A row's open context menu: its Chat, where it opened, and which submenu shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenMenu {
@@ -66,6 +69,10 @@ pub struct SidebarState {
     pub links_open: Option<LinkOverlay>,
     pub next_link: usize,
     pub done_open: bool,
+    /// The heading whose More menu is open.
+    pub scope_menu: Option<String>,
+    /// The Project the Remove dialog asks about.
+    pub removing: Option<super::scope::Removing>,
     pub editors: Vec<DetectedEditor>,
     pending: Vec<DataFuture<()>>,
     loading: Option<DataFuture<SidebarData>>,
@@ -102,6 +109,8 @@ impl SidebarState {
             links_open: None,
             next_link: 0,
             done_open: false,
+            scope_menu: None,
+            removing: None,
             editors: detect_editors(&SearchPaths::system()),
             pending: Vec::new(),
             loading,
@@ -342,8 +351,11 @@ impl State {
 
     pub fn sidebar_reload(&mut self, key: &str) {
         self.sidebar.menu = None;
+        self.sidebar.error = None;
         self.sidebar_send(HostWrite::ReloadChat { chat: key.to_owned() });
-        self.sidebar.book.history.notify("Reloading Chat…", None);
+        if self.sidebar.error.is_none() {
+            self.sidebar.book.history.notify(RELOADED, None);
+        }
     }
 
     /// Starts renaming: the title becomes a field holding it.
@@ -385,7 +397,6 @@ impl State {
         let Some(row) = self.sidebar.row(key) else { return };
         let Some(value) = (if branch { row.branch.clone() } else { row.path.clone() }) else { return };
         crate::platform::clipboard::copy_rich_text(tx, &value, None);
-        self.sidebar.book.history.notify(if branch { "Branch name copied" } else { "Path copied" }, None);
     }
 
     /// Shows the Chat's Worktree in Finder.

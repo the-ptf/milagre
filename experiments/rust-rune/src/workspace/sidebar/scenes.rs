@@ -33,6 +33,17 @@ pub fn toast(s: &mut State) {
 
 pub fn group_project(s: &mut State) {
     s.sidebar_set_grouping(Grouping::Project);
+    s.sidebar_toggle_group(&format!("project:{}", super::list::CHATS_GROUP_ID));
+}
+
+pub fn scope_menu(s: &mut State) {
+    group_project(s);
+    s.sidebar_toggle_scope_menu("project:github.com/the-ptf/milagre-ade");
+}
+
+pub fn remove_project(s: &mut State) {
+    group_project(s);
+    s.sidebar.removing = Some(super::scope::Removing { scope: "/fixture/milagre-ade".into(), name: "milagre-ade".into() });
 }
 
 pub fn title_first(s: &mut State) {

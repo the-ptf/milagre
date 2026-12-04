@@ -102,6 +102,7 @@ fn reload_sends_its_write() {
     run.open_menu(PLAIN);
     run.press("menu/reload");
     assert_eq!(run.writes().last(), Some(&HostWrite::ReloadChat { chat: PLAIN.into() }));
+    assert!(run.shown("sidebar/toast"));
 }
 
 #[test]
@@ -148,7 +149,7 @@ fn copy_path_and_branch_reach_the_clipboard() {
     run.hover("menu/copy");
     run.press("menu/copy-branch");
     assert_eq!(run.clipboard.content().expect("copied").text(), "milagre/fix-linux-onboarding-intro");
-    assert!(run.shown("sidebar/toast"));
+    assert!(!run.shown("sidebar/toast"), "a copy shows no toast");
 }
 
 #[test]

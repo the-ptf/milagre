@@ -13,6 +13,7 @@
 //! | `done.rs`   | The Done section: its toggle, countdowns, computer lines and Reopen             |
 //! | `links.rs`  | Canvas Links: the rules, the Create Link popover and the pickers               |
 //! | `search.rs` | The search row and the Filters menu                                             |
+//! | `scope.rs`  | A Project heading, its More menu and the Remove Project dialog                 |
 //! | `scenes.rs` | Its snapshot scenes                                                             |
 
 pub mod done;
@@ -22,6 +23,7 @@ pub mod list;
 pub mod menu;
 pub mod row;
 pub mod scenes;
+pub mod scope;
 pub mod search;
 pub mod state;
 pub mod undo;
@@ -30,6 +32,8 @@ pub mod undo;
 mod drag_tests;
 #[cfg(test)]
 mod menu_tests;
+#[cfg(test)]
+mod scope_tests;
 #[cfg(test)]
 mod tests;
 
@@ -44,9 +48,9 @@ use self::list::Entry;
 use super::{RAIL_WIDTH, SIDEBAR_WIDTH};
 use crate::app::State;
 use crate::data::Provider;
-use crate::icons::{self, IconSize};
+use crate::icons;
 use crate::theme::Look;
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
+use crate::theme::metrics::CONTROL_MD;
 use crate::theme::typography::{REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::{TOP_BUTTON, icon_button};
 
@@ -54,7 +58,6 @@ use crate::ui::{TOP_BUTTON, icon_button};
 pub const LIST_SCROLL: &str = "sidebar/scroll";
 pub const ROW_INSET: f32 = 8.0;
 pub const ROW_GAP: f32 = 1.0;
-pub const GROUP_ROW: f32 = 32.0;
 pub const USAGE_ROW: f32 = 32.0;
 pub const FOOTER: f32 = 44.0;
 pub const METER: f32 = 48.0;
@@ -62,39 +65,16 @@ pub const METER: f32 = 48.0;
 pub const LIST_FADE: f32 = 24.0;
 pub const METER_GAP: f32 = 8.0;
 
-fn group_row(look: Look, id: &str, label: &str, count: usize, folded: bool, offline: bool) -> El {
-    let t = look.t;
-    let glyph = if folded { &icons::ARROW_RIGHT_01 } else { &icons::ARROW_DOWN_01 };
-    let toggle = id.to_owned();
-    let name = if offline { format!("{label}, offline") } else { label.to_owned() };
-    row()
-        .key(format!("sidebar/group/{id}"))
-        .h(GROUP_ROW)
-        .mx(ROW_INSET)
-        .px(10.0)
-        .gap(6.0)
-        .items_center()
-        .radius(RADIUS_CONTROL)
-        .hover(t.hover)
-        .role("button")
-        .label(name.clone())
-        .expanded(!folded)
-        .on_press(move |s: &mut State| s.sidebar_toggle_group(&toggle))
-        .child(icons::glyph(glyph, IconSize::S12, t.ink3))
-        .child(text(name).font(look.sidebar(TEXT_13)).color(if offline { t.orange } else { t.ink2 }).truncate().shrink())
-        .child(text(count.to_string()).font(look.sidebar(weight(TEXT_13, REGULAR))).color(t.ink4))
-}
-
 fn item_key(entry: &Entry) -> String {
     match entry {
-        Entry::Group { .. } => entry.key(),
+        Entry::Group(_) => entry.key(),
         Entry::Chat { row, .. } => format!("sidebar/item/{}", row.key),
     }
 }
 
 fn entry(s: &State, look: Look, entry: &Entry) -> El {
     match entry {
-        Entry::Group { id, label, count, folded, offline } => group_row(look, id, label, *count, *folded, *offline),
+        Entry::Group(group) => scope::head(s, look, group),
         Entry::Chat { row, depth, family } => chat_row(s, look, row, *depth, *family),
     }
 }
@@ -251,6 +231,7 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     }
     let kit = crate::theme::kit(look);
     menu::overlay(s, &kit, &mut layer);
+    scope::overlay(s, &kit, &mut layer);
     search::overlay(s, &kit, &mut layer);
     layer.extend(links::overlay(s, look, &kit));
     layer

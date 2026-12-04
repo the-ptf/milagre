@@ -192,14 +192,8 @@ pub struct Family {
 /// One line of the list.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Entry {
-    /// A Project or computer heading, foldable.
-    Group {
-        id: String,
-        label: String,
-        count: usize,
-        folded: bool,
-        offline: bool,
-    },
+    /// A Project heading, foldable.
+    Group(Box<GroupHead>),
     Chat {
         row: Box<Row>,
         depth: usize,
@@ -211,7 +205,7 @@ impl Entry {
     /// The key the list and the tests find it by.
     pub fn key(&self) -> String {
         match self {
-            Entry::Group { id, .. } => format!("sidebar/group/{id}"),
+            Entry::Group(group) => format!("sidebar/group/{}", group.id),
             Entry::Chat { row, .. } => row.key.clone(),
         }
     }
@@ -219,9 +213,38 @@ impl Entry {
     pub fn row(&self) -> Option<&Row> {
         match self {
             Entry::Chat { row, .. } => Some(row.as_ref()),
-            Entry::Group { .. } => None,
+            Entry::Group(_) => None,
         }
     }
+
+    pub fn group(&self) -> Option<&GroupHead> {
+        match self {
+            Entry::Group(group) => Some(group.as_ref()),
+            Entry::Chat { .. } => None,
+        }
+    }
+}
+
+/// A Project heading in a grouped list: one per Git origin, over that Project's copies on every computer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroupHead {
+    pub id: String,
+    pub label: String,
+    /// The entries under it.
+    pub count: usize,
+    pub folded: bool,
+    /// Every copy's computer is offline.
+    pub offline: bool,
+    /// The Chats heading (Chats without a Project).
+    pub home: bool,
+    pub initial: String,
+    /// The copy More and New chat act on, the one on this computer when there is one: its scope key, its folder
+    /// and whether it is on another computer.
+    pub scope: String,
+    pub path: String,
+    pub remote: bool,
+    /// Each copy's scope key, and whether a Chat in it waits for an answer.
+    pub copies: Vec<(String, bool)>,
 }
 
 /// The sidebar's lists.
@@ -406,11 +429,33 @@ fn search(scopes: &[Vec<Row>], prefs: &ListPrefs) -> Vec<Entry> {
         .collect()
 }
 
-fn group_id(data: &SidebarData, scope: usize) -> (String, String, bool) {
+/// The one Chats heading over every computer's Chats home (`CHATS_GROUP_KEY`).
+pub const CHATS_GROUP_ID: &str = "chats";
+
+fn group_head(data: &SidebarData, scope: usize, rows: &[Row]) -> GroupHead {
     let project = &data.scopes[scope].project;
-    let label = if project.is_chats_home() { CHATS_GROUP_LABEL.to_owned() } else { project.name.to_string() };
-    let id = project.origin.as_deref().map(str::to_owned).unwrap_or_else(|| project.scope().as_str().to_owned());
-    (format!("project:{id}"), label, data.computers.is_offline(&project.computer))
+    let home = project.is_chats_home();
+    let label = if home { CHATS_GROUP_LABEL.to_owned() } else { project.name.to_string() };
+    let id = match project.origin.as_deref() {
+        _ if home => CHATS_GROUP_ID.to_owned(),
+        Some(origin) => origin.to_owned(),
+        None => project.scope().as_str().to_owned(),
+    };
+    let key = project.scope().as_str().to_owned();
+    let asking = rows.iter().any(|row| matches!(row.mark, ChatMark::Question | ChatMark::Waiting));
+    GroupHead {
+        id: format!("project:{id}"),
+        label,
+        count: 0,
+        folded: false,
+        offline: data.computers.is_offline(&project.computer),
+        home,
+        initial: project_initial(&project.name),
+        scope: key.clone(),
+        path: project.path.to_string(),
+        remote: project.computer.as_ref() != LOCAL,
+        copies: vec![(key, asking)],
+    }
 }
 
 /// The sidebar's lists: the entries (headings, rows, open Subchats) and the Done section.
@@ -440,19 +485,20 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
         let rows: Vec<Vec<Row>> = live.into_iter().map(|(_, rows)| rows).collect();
         return Lists { entries: nested(&rows, prefs, &parents), done, no_match: false };
     }
-    let mut groups: Vec<(String, String, bool, Vec<Vec<Row>>)> = Vec::new();
+    let mut groups: Vec<(GroupHead, Vec<Vec<Row>>)> = Vec::new();
     for (ix, rows) in live {
-        push_group(&mut groups, group_id(data, ix), rows);
+        push_group(&mut groups, group_head(data, ix, &rows), rows);
     }
     let mut entries = Vec::new();
-    for (id, label, offline, scopes) in groups {
+    for (mut head, scopes) in groups {
         let inner = nested(&scopes, prefs, &parents);
-        let count = inner.len();
-        if count == 0 {
+        head.count = inner.len();
+        if head.count == 0 {
             continue;
         }
-        let folded = prefs.folded.contains(&id);
-        entries.push(Entry::Group { id, label, count, folded, offline });
+        head.folded = prefs.folded.contains(&head.id);
+        let folded = head.folded;
+        entries.push(Entry::Group(Box::new(head)));
         if !folded {
             entries.extend(inner);
         }
@@ -460,11 +506,17 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
     Lists { entries, done, no_match: false }
 }
 
-type Group = (String, String, bool, Vec<Vec<Row>>);
-
-fn push_group(groups: &mut Vec<Group>, (id, label, offline): (String, String, bool), rows: Vec<Row>) {
-    match groups.iter_mut().find(|group| group.0 == id) {
-        Some(group) => group.3.push(rows),
-        None => groups.push((id, label, offline, vec![rows])),
+fn push_group(groups: &mut Vec<(GroupHead, Vec<Vec<Row>>)>, head: GroupHead, rows: Vec<Row>) {
+    let Some((group, scopes)) = groups.iter_mut().find(|(group, _)| group.id == head.id) else {
+        groups.push((head, vec![rows]));
+        return;
+    };
+    group.offline &= head.offline;
+    if group.remote && !head.remote {
+        group.scope.clone_from(&head.scope);
+        group.path.clone_from(&head.path);
+        group.remote = false;
     }
+    group.copies.extend(head.copies);
+    scopes.push(rows);
 }
