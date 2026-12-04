@@ -7,7 +7,7 @@ pub(super) const WAITS_ON_THE_USER: &str = "This Subchat is waiting on the user,
 /// local-mcp-store.cjs privateJson read: `{}` for a missing file.
 pub(super) fn private_json(core: &Core, name: &str) -> Tool<Value> {
     match core.settings.files.read(name) {
-        Ok(bytes) => jsjson::parse_bytes(&bytes).map_err(ToolError),
+        Ok(bytes) => jsjson::parse_bytes(&bytes).map_err(ToolError::Failed),
         Err(error) if error.code == "ENOENT" => Ok(json!({})),
         Err(error) => Err(error.into()),
     }
@@ -51,7 +51,7 @@ impl Profile {
         if in_scope || self.caller_mode(core, chat) == "full" {
             return Ok(());
         }
-        Err("Asking the user to let this Chat reach another Project isn't supported by the Rust owner yet.".into())
+        self.request_scope(core, chat, project)
     }
 
     /// local-mcp-host.cjs validateProject.
@@ -66,12 +66,14 @@ impl Profile {
         }
     }
 
-    /// local-mcp-host.cjs callerMode: the caller's latest turn settings, else its saved mode.
+    /// local-mcp-host.cjs callerMode: the caller's live session's mode, else its latest turn settings, else its saved
+    /// mode.
     pub(super) fn caller_mode(&self, core: &mut Core, chat: &str) -> &'static str {
-        let latest = core
-            .host
-            .turn_settings(chat)
-            .and_then(|settings| present(settings.get("permissionMode")).cloned());
+        let latest = core.sessions.mode(chat).map(Value::String).or_else(|| {
+            core.host
+                .turn_settings(chat)
+                .and_then(|settings| present(settings.get("permissionMode")).cloned())
+        });
         let mode = latest.or_else(|| {
             let project = project_of_key(chat);
             let id = session_of_key(chat)?;

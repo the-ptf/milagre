@@ -91,7 +91,10 @@ fn background_busy(count: usize) -> String {
 
 impl Profile {
     /// The command prologue every step runs: owner checked, Project readiness and pending notices current.
-    fn begin(&self, publication: &Publication<'_>) -> Result<MutexGuard<'_, Core>, RpcError> {
+    pub(super) fn begin(
+        &self,
+        publication: &Publication<'_>,
+    ) -> Result<MutexGuard<'_, Core>, RpcError> {
         self.check_owned()?;
         let mut core = locked(&self.core);
         if core.closed {

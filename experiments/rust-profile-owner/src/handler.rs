@@ -142,6 +142,10 @@ pub(crate) struct Core {
     naming: Vec<(PathBuf, i64)>,
     /// Projects whose first read resumed their waiting titles (runtime.cjs `readOnce`).
     titles_resumed: HashSet<PathBuf>,
+    /// The approval decisions the running agent command already got.
+    replay: agent_tools::Replay,
+    /// The answers and mode changes the host settled for commands still waiting on them.
+    settled: answers::Settled,
     /// Projects whose first read refreshed their Worktrees' diff line counts (runtime.cjs `readOnce`).
     diffs_read: HashSet<PathBuf>,
 }
@@ -251,6 +255,8 @@ impl Profile {
                 drains: Drains::default(),
                 naming: Vec::new(),
                 titles_resumed: HashSet::new(),
+                replay: Default::default(),
+                settled: Default::default(),
                 diffs_read: HashSet::new(),
             }),
         })
@@ -849,6 +855,7 @@ impl Handler for Profile {
                     .chain(crate::chats::LIFECYCLE)
                     .chain(checkpoint_handler::METHODS)
                     .chain(agent_tools::METHODS)
+                    .chain(answers::METHODS)
                     .map(|s| s.to_string()),
             );
         }
@@ -872,6 +879,10 @@ impl Handler for Profile {
         }
         let result = if chats && crate::chats::LIFECYCLE.contains(&method) {
             self.lifecycle_invoke(method, args, context)
+        } else if chats && agent_tools::METHODS.contains(&method) {
+            self.agent_invoke(method, args, context)
+        } else if chats && answers::METHODS.contains(&method) {
+            self.answer_invoke(method, args, context)
         } else {
             context
                 .events
@@ -1092,6 +1103,8 @@ impl Profile {
 
 #[path = "agent_tools/mod.rs"]
 mod agent_tools;
+#[path = "answers.rs"]
+mod answers;
 #[path = "chat_handler.rs"]
 mod chat_handler;
 #[path = "checkpoint_handler.rs"]
