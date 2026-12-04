@@ -56,7 +56,6 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .on_layout(|s: &mut State, rect| s.composer.anchors.chat = rect)
         .children(s.composer.new_chat.is_none().then(|| transcript::transcript(s, column)))
         .children(s.composer.new_chat.is_none().then(|| pills::row_view(s, look, column)))
-        .children(transcript::question::dock(s, look, column).filter(|_| s.composer.new_chat.is_none()))
         .child(if s.composer.new_chat.is_some() {
             composer::new_chat_view(s, look, column, layer)
         } else {

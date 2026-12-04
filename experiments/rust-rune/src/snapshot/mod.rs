@@ -60,6 +60,7 @@ pub const SCENES: &[Scene] = &[
     ("composer-menu-slash", composer::menu_slash),
     ("composer-attachments", composer::attachments),
     ("composer-running-queue", composer::running_queue),
+    ("composer-question", composer::question),
     ("composer-picker", composer::picker),
     ("composer-picker-pi", composer::picker_pi),
     ("composer-context-card", composer::context_card),

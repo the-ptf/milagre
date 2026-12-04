@@ -252,6 +252,20 @@ fn a_lone_question_sends_on_its_pick() {
 }
 
 #[test]
+fn the_question_heads_the_composer_and_its_answer_takes_the_prompts_place() {
+    let (rt, _) = runtime_with(asking(vec![question("q1", &["Silent"], true)]));
+    let card = rt.presented("composer").expect("the composer").0;
+    let banner = rt.presented("chat/question/question-9").expect("the question").0;
+    let field = rt.presented("chat/question/question-9/field").expect("the answer").0;
+    let inside = |r: [f32; 4]| r[1] >= card[1] && r[1] + r[3] <= card[1] + card[3];
+    assert!(inside(banner) && inside(field), "both sit in the composer card");
+    assert!(banner[1] < field[1], "the banner heads it");
+    assert!(rt.presented("composer/input").is_none(), "the prompt gives way to the answer");
+    assert!(rt.presented("composer/send").is_none(), "Send answers instead");
+    assert!(rt.presented("chat/question/question-9/send").is_some());
+}
+
+#[test]
 fn several_questions_advance_on_each_pick_and_send_together() {
     let (mut rt, source) = runtime_with(asking(vec![question("q1", &["Silent", "Say so"], false), question("q2", &["Yes", "No"], false)]));
     press(&mut rt, "chat/question/question-9/q1/Say so");
