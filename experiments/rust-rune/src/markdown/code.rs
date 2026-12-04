@@ -228,6 +228,26 @@ pub fn code_block(look: Look, key: &str, label: &str, source: &str, copied: bool
     frame(look, key, label, copy_button(look, key, source, copied, "Copy code"), card)
 }
 
+/// A shell code block's Run in Terminal: types `command` into a new Terminal in the open Chat. A failure stays on
+/// its label, `error` ("Couldn't run in Terminal: …"), until the next press.
+pub fn run_button(look: Look, key: &str, command: &str, error: Option<&str>) -> El {
+    let (block, command) = (key.to_string(), command.to_string());
+    icon_button(look, &format!("{key}/run"), &icons::PLAY, error.unwrap_or(RUN_LABEL), CONTROL_XS).on_press(move |s: &mut State| {
+        s.terminals.run_error = None;
+        crate::workspace::panel::terminal::open_new(s, Some(command.clone()), Some(block.clone()));
+    })
+}
+
+/// The Run button's label while nothing failed.
+pub const RUN_LABEL: &str = "Run in Terminal";
+
+/// A shell code block: Run in Terminal before Copy, as `CodeBlock` puts them.
+pub fn shell_block(look: Look, key: &str, label: &str, source: &str, copied: bool, run: (&str, Option<&str>), card: El) -> El {
+    let buttons =
+        row().items_center().child(run_button(look, key, run.0, run.1)).child(copy_button(look, key, source, copied, "Copy code"));
+    frame(look, key, label, buttons, card)
+}
+
 /// A kit code card for `source` with no fence of its own (generative UI's fallback when it is not a fence).
 pub fn plain_card(look: Look, source: &str) -> El {
     let fence = "`".repeat(source.split('\n').map(|line| line.chars().take_while(|c| *c == '`').count()).max().unwrap_or(0).max(2) + 1);
