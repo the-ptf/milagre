@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { CancelCircleIcon, CheckmarkCircle02Icon, Clock01Icon, HelpCircleIcon, Pulse01Icon, StopCircleIcon } from "@hugeicons/core-free-icons";
+import { CancelCircleIcon, CheckmarkCircle02Icon, Clock01Icon, HelpCircleIcon, Pulse01Icon, StopCircleIcon } from "./icon-data";
 import type { ChatMessage } from "@milagre/shared/model";
 import {
   deeperSubchats,

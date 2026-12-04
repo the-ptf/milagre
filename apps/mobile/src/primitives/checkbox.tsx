@@ -1,5 +1,5 @@
 import { Pressable, Text, View, type ColorValue } from "react-native";
-import { Tick02Icon } from "@hugeicons/core-free-icons";
+import { Tick02Icon } from "../icon-data";
 import { Icon } from "../icons";
 import { radius, type } from "../design-tokens";
 import { pressStyle } from "./press-style";

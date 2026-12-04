@@ -3,6 +3,8 @@ import type { DiffHunk, DiffLine } from "./diff-parse.ts";
 export type SplitRow = { left?: DiffLine; right?: DiffLine };
 export type Range = [start: number, end: number];
 
+export const LARGE_DIFF_LINES = 3000;
+
 /** Old on the left, new on the right; each block of removals is paired with the additions that follow it. */
 export function splitRows(hunk: DiffHunk): SplitRow[] {
   const rows: SplitRow[] = [];

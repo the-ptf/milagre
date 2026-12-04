@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Linking, Platform, Share, StyleSheet, Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "./icon-data";
 import { createDesignPageSharing, type ShareScope } from "./design-page-sharing";
 import type { Client } from "./client";
 import { sharePublicNotice, shareScopeLabel, shareSheetTitle, shareStateLabel, shareStatusLine, type DesignPageShare } from "@milagre/shared/artifact";

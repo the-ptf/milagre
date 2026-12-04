@@ -1,4 +1,4 @@
-import { MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { MoreHorizontalIcon } from "./icon-data";
 import type { DesignLibrary, HtmlArtifact } from "@milagre/shared/artifact";
 import { openArtifactShare, showArtifactPage } from "./artifact-page-menu";
 import { addToLibrary, isLibraryAdd, libraryAddSections } from "./design-library";

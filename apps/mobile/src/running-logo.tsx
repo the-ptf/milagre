@@ -1,7 +1,7 @@
 import { memo, useEffect, useMemo, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { formatElapsed } from "@milagre/shared/display-clock";
 import { AccessibilityInfo, Animated, Easing, Pressable, StyleSheet, Text, View, type EasingFunction, type TextStyle } from "react-native";
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon } from "./icon-data";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { pressStyle } from "./primitives/press-style";

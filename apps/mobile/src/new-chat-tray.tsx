@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIcon, LaptopIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, BubbleChatIcon, ComputerIcon, GitBranchIcon, GitForkIcon, LaptopIcon } from "./icon-data";
 import { CHATS_TRAY_LABEL } from "@milagre/shared/chats-home";
 import { GithubLogo, Icon, LinearLogo } from "./icons";
 import { DISABLED_OPACITY, PullDown, pressStyle, useStyles } from "./ui";

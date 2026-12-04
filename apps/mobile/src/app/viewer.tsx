@@ -15,7 +15,7 @@ import {
 } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "../icon-data";
 import { Icon } from "../icons";
 import { useTheme } from "../theme";
 import { lineHeight, radius, type } from "../design-tokens";

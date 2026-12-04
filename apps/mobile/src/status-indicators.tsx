@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from "react-native";
 import { backgroundLabel } from "@milagre/shared/chat-activity";
-import { BubbleChatIcon, GitMergeIcon, GitPullRequestIcon, ShieldAlertIcon, Alert02Icon, Link04Icon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon, GitMergeIcon, GitPullRequestIcon, ShieldAlertIcon, Alert02Icon, Link04Icon } from "./icon-data";
 
 import type { ModelProvider, PullRequest, Subagent } from "@milagre/shared/model";
 import { subagentPillLabel, subagentTally } from "@milagre/shared/subagent-identity";

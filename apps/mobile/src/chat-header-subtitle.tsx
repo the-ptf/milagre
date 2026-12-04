@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { GitBranchIcon } from "@hugeicons/core-free-icons";
+import { GitBranchIcon } from "./icon-data";
 import type { PullRequest } from "@milagre/shared/model";
 import { lineHeight, space, type } from "./design-tokens";
 import { Icon } from "./icons";

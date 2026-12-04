@@ -18,7 +18,7 @@ import {
   SparklesIcon,
   Alert02Icon,
   TextIcon,
-} from "@hugeicons/core-free-icons";
+} from "../icon-data";
 import {
   FLOW_LIMITS,
   durationText,

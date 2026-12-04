@@ -13,7 +13,7 @@ import {
   SentIcon,
   SidebarLeftIcon,
   Tick02Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import {
   COLOR_GROUPS,
   PLATFORM_NAMES,

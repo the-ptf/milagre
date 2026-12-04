@@ -26,8 +26,7 @@ import { ConnectorEditSheet } from "./ConnectorEditSheet";
 import { ConnectorTile } from "./ConnectorTile";
 import { useConnectors, type ConnectorsState } from "./useConnectors";
 import type { MilagreBridge } from "../../electron";
-
-const card = "divide-y divide-line overflow-hidden rounded-card border border-line bg-surface";
+import { SETTINGS_CARD } from "./SettingsGroup";
 
 function ConnectorRow({
   connector,
@@ -99,7 +98,7 @@ function MoveSection({ state }: { state: ConnectorsState }) {
   return (
     <section className="space-y-2">
       <SectionLabel className="px-1">Move to Connectors · {state.movable.length}</SectionLabel>
-      <div className={card}>
+      <div className={SETTINGS_CARD}>
         {state.movable.map((server) => (
           <div key={server.name} data-connector-movable={server.name} className="flex min-h-15 items-center gap-3 px-4 py-3">
             <ConnectorTile iconPath={connectorPreset(server)?.iconPath} command={!server.url} />
@@ -150,7 +149,7 @@ function ConnectorsList({ title, tabs }: { title: string; tabs: ReactNode }) {
         {state.connectors?.length ? (
           <section className="space-y-2">
             <SectionLabel className="px-1">Connected · {state.connectors.length}</SectionLabel>
-            <div className={card}>
+            <div className={SETTINGS_CARD}>
               {state.connectors.map((connector) => (
                 <ConnectorRow
                   key={connector.id}
@@ -247,7 +246,7 @@ export function RemoteConnectors({ bridge, name }: { bridge: MilagreBridge; name
       {state.error && !state.connectors ? <p className="px-1 text-12 text-ink-3">Update Milagre on {name} to see its connectors here.</p> : null}
       {state.connectors ? <InlineError>{state.error}</InlineError> : null}
       {state.connectors?.length ? (
-        <div className={card}>
+        <div className={SETTINGS_CARD}>
           {state.connectors.map((connector) => (
             <ConnectorRow
               key={connector.id}

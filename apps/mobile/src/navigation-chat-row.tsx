@@ -2,7 +2,7 @@ import { radius, space } from "./design-tokens";
 import { ChatSwipeRow } from "./chat-swipe-row";
 import { type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { GitBranchIcon, Link04Icon, MoreHorizontalIcon, PinIcon } from "@hugeicons/core-free-icons";
+import { GitBranchIcon, Link04Icon, MoreHorizontalIcon, PinIcon } from "./icon-data";
 import { chatMarkTone } from "@milagre/shared/chats";
 import type { PullRequest } from "@milagre/shared/model";
 import { CHATS_GROUP_LABEL, NO_PROJECT_LABEL } from "@milagre/shared/chats-home";

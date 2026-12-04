@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { Cancel01Icon, MessageSquareQuoteIcon, StopIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, MessageSquareQuoteIcon, StopIcon } from "./icon-data";
 import type { BtwState } from "@milagre/shared/model";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, SpinnerRing } from "./icons";

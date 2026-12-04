@@ -1,6 +1,6 @@
 import { memo, useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon } from "./icon-data";
 import type { DiffLine } from "@milagre/shared/diff-parse";
 import type { Range } from "@milagre/shared/diff-layout";
 import type { DiffFileResult, DiffFilesResult } from "@milagre/shared/git-diff";

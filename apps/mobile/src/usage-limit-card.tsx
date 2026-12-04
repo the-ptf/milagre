@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Alert02Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon } from "./icon-data";
 import type { ProjectAccountsSnapshot, UsageLimitContext, LimitResume } from "@milagre/shared/model";
 import { providerCapabilities } from "@milagre/shared/provider-capabilities";
 import { limitChoices, limitHeadline, limitResumeLabel, switchedText } from "@milagre/shared/usage-limit";

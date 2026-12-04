@@ -176,6 +176,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
   vm.runInNewContext(compiled, {
     exports,
     require: (id) => {
+      if (/^\.\.?\/(?:\.\.\/)*icon-data(?:\.ts)?$/.test(id)) id = "@hugeicons/core-free-icons";
       // The sidebar's pure rows (navigation-rows.ts) name their imports with extensions for Node's own tests.
       if (file === "navigation-rows.ts" && /^\.\/.+\.ts$/.test(id)) id = id.slice(0, -3);
       if (/^\.\.?\/offline-tray$/.test(id) && !(id in modules))

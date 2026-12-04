@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createProviderUpdateDismissals } from "./provider-update-dismissals.ts";
-
-function storage() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItemAsync: async (key: string) => values.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => {
-      values.set(key, value);
-    },
-  };
-}
+import { memoryStorage as storage } from "./test-storage.ts";
 
 test("dismissed provider releases are kept per computer, without the computer's address", async () => {
   const store = storage();

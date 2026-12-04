@@ -9,7 +9,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { scaledTiming, useMotionScale } from "./motion";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import { File, Paths } from "expo-file-system";
-import { Cancel01Icon, ClipboardPasteIcon, ComputerTerminal01Icon, KeyboardOffIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, ClipboardPasteIcon, ComputerTerminal01Icon, KeyboardOffIcon } from "./icon-data";
 import * as Clipboard from "expo-clipboard";
 import type { LinkChatSession } from "@milagre/shared/model";
 import type { TerminalInfo, TerminalList, TerminalProfiles } from "@milagre/shared/terminal";

@@ -16,7 +16,7 @@ import {
   Tablet01Icon,
   Tv01Icon,
   VrGlassesIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import {
   isCabledIPhone,
   SIMLOCK_DEVICE_PREFIX,

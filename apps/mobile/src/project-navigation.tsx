@@ -8,7 +8,7 @@ import { type SnoozeMark } from "./snooze-actions";
 import { useSnoozeMinutes } from "./snooze-setting";
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View, type TextInputInstance } from "react-native";
-import { ArrowLeft01Icon, Cancel01Icon, GitPullRequestIcon, MoreHorizontalIcon, RepeatIcon, Settings01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Cancel01Icon, GitPullRequestIcon, MoreHorizontalIcon, RepeatIcon, Settings01Icon } from "./icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { chatMarkTone, chatPullRequests } from "@milagre/shared/chats";
 import { unreadRunRoutines } from "@milagre/shared/routines";

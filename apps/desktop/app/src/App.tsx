@@ -174,7 +174,7 @@ import { openStorage } from "./lib/storage-open";
 
 const CanvasView = lazyView(() => import("./components/CanvasView").then((module) => module.CanvasView));
 const RoutinesPage = lazyView(() => import("./components/routines/RoutinesPage").then((module) => module.RoutinesPage));
-const LAZY_VIEWS = [DiffView, GitActionsDialog, SettingsNav, CommandPalette, MediaLightbox, PermissionCard, QuestionCard];
+const LAZY_VIEWS = [DiffView, GitActionsDialog, SettingsNav, CommandPalette, MediaLightbox, PermissionCard, QuestionCard, OrchestratorPage];
 
 function latestSessionId(state: CoordinatorState) {
   const sessions = Object.values(state.sessions).filter((session) => !session.archived);

@@ -15,7 +15,7 @@ import {
   Tag01Icon,
   UserMultipleIcon,
   WebhookIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { EVERY_HOURS, EVERY_MINUTES, type RoutineFormField, type RoutineFormState, type RoutineLinearEvent } from "@milagre/shared/routine-form";
 import type { ModelProvider } from "@milagre/shared/model";
 import type { RoutineWithRuns } from "./use-routines";

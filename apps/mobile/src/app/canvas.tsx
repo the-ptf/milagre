@@ -3,7 +3,7 @@ import { useDisplayNow } from "../display-clock";
 import { Pressable, RefreshControl, Text, View } from "react-native";
 import { lineHeight, radius, type } from "../design-tokens";
 import { Redirect, Stack, router, type Href } from "expo-router";
-import { ArrowRight01Icon, GitBranchIcon, Link04Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, GitBranchIcon, Link04Icon } from "../icon-data";
 import {
   CHAT_MODE_COPY,
   chatModeActions,

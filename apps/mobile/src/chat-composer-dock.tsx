@@ -2,7 +2,7 @@ import { useRef, type ReactNode } from "react";
 import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
-import { ArrowUp01Icon, Attachment01Icon, Cancel01Icon, File01Icon, StopIcon, Video01Icon } from "@hugeicons/core-free-icons";
+import { ArrowUp01Icon, Attachment01Icon, Cancel01Icon, File01Icon, StopIcon, Video01Icon } from "./icon-data";
 import type { ChatMessage, ContextUsage } from "@milagre/shared/model";
 import { compactionContext } from "@milagre/shared/compaction";
 import { NO_PROJECT_LABEL } from "@milagre/shared/chats-home";

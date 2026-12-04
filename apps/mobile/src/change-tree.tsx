@@ -1,16 +1,6 @@
 import { createContext, useContext, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import {
-  ArrowDown01Icon,
-  ArrowRight01Icon,
-  ArrowLeft01Icon,
-  File01Icon,
-  GitBranchIcon,
-  GitCommitIcon,
-  CloudIcon,
-  Cancel01Icon,
-  Copy01Icon,
-} from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight01Icon, ArrowLeft01Icon, File01Icon, GitBranchIcon, GitCommitIcon, CloudIcon, Cancel01Icon, Copy01Icon } from "./icon-data";
 import * as Clipboard from "expo-clipboard";
 import {
   branchName,

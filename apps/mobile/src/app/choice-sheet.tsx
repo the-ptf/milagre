@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { FlatList, Platform, RefreshControl, StyleSheet, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Cancel01Icon, GitBranchIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, GitBranchIcon } from "../icon-data";
 import { EdgeFade } from "../bottom-fade";
 import { currentChoice, type ChoiceItem } from "../choice-store";
 import { Icon } from "../icons";

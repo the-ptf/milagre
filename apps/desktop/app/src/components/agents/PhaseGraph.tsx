@@ -1,21 +1,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CheckmarkCircle02Icon, EyeIcon, Flag01Icon, GitMergeIcon, Rocket01Icon, Target02Icon, TestTube01Icon, Wrench01Icon } from "@hugeicons/core-free-icons";
-import { PHASES } from "@milagre/shared/chat-plan";
+import { PHASE_LABELS, PHASES } from "@milagre/shared/chat-plan";
 import { phaseGraph, phaseGraphLayout } from "@milagre/shared/phase-graph";
-import type { ChatPhase, ChatPlan } from "../../model";
+import type { ChatPlan } from "../../model";
 import { Icon } from "../primitives/Icon";
 import { SectionLabel } from "../primitives/SectionLabel";
 
-export const PHASE_LABELS: Record<ChatPhase, string> = {
-  start: "Start",
-  plan: "Plan",
-  build: "Build",
-  test: "Test",
-  review: "Review",
-  merge: "Merge",
-  release: "Release",
-  done: "Done",
-};
 const PHASE_ICONS = {
   start: Flag01Icon,
   plan: Target02Icon,

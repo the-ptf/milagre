@@ -15,7 +15,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "./icon-data";
 import { useSession } from "./session";
 import { ProjectNavigation } from "./project-navigation";
 import { ClosesLeftContext, hideRevealed } from "./chat-swipe-row";

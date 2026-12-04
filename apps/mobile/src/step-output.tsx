@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Copy01Icon, Tick02Icon } from "./icon-data";
 import type { ChatStep } from "@milagre/shared/model";
 import { stepSections } from "@milagre/shared/tool-activity";
 import { lineHeight, type } from "./design-tokens";

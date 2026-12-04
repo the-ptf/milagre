@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Pulse01Icon } from "@hugeicons/core-free-icons";
+import { Pulse01Icon } from "./icon-data";
 import { triggerText } from "@milagre/shared/routines";
 import type { ChatStep } from "@milagre/shared/model";
 import { useSession } from "./session";

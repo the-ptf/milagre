@@ -12,7 +12,7 @@ import {
   StopCircleIcon,
   StopIcon,
   Tick02Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import {
   VALIDATION_RESULT_WORDS,
   formatValidationDuration,

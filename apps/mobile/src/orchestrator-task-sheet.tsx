@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowMoveUpRightIcon, ShuffleIcon, SidebarLeftIcon } from "@hugeicons/core-free-icons";
+import { ArrowMoveUpRightIcon, ShuffleIcon, SidebarLeftIcon } from "./icon-data";
 import { activeRoles, type OrchestratorSettings, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";

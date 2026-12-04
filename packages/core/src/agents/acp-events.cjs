@@ -1,6 +1,6 @@
 const path = require("node:path");
-const { capText } = require("./permissions.cjs");
-const { capOutput, code, routineRef, skillStep, thinkingEnd, thinkingStep } = require("./steps.cjs");
+const { capText, compact } = require("./permissions.cjs");
+const { capOutput, closeThinking, code, now, routineRef, skillStep, textDelta, thinkingStep } = require("./steps.cjs");
 const { bundledSkillRead } = require("../bundled-skills.cjs");
 const { acpPlanTasks } = require("./tasks.cjs");
 const { toolMetadata } = require("@milagre/shared/tool-activity");
@@ -13,7 +13,6 @@ const first = (object, keys) => {
   for (const key of keys) if (typeof object?.[key] === "string" && object[key]) return object[key];
   return undefined;
 };
-const now = (state) => (state.now ?? Date.now)();
 const normalize = (value) => text(value).replace(/\r\n/g, "\n");
 
 const COMMAND_KEYS = ["CommandLine", "command_line", "commandLine", "command", "cmd"];
@@ -102,10 +101,6 @@ function toolName(call) {
   return /^(?:Running|Run)\s+([\w.:-]+)\??$/.exec(title)?.[1] ?? title;
 }
 
-function compact(object) {
-  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
-}
-
 function acpStep(call, diffs = diffsOf(call)) {
   const id = String(call.toolCallId);
   const file = fileOf(call);
@@ -160,22 +155,6 @@ function acpStepResult(call, diffs = diffsOf(call)) {
     if (routine) return compact({ id, status, routine, detail: detail ? capText(detail) : undefined });
   }
   return compact({ id, status, detail: output ? capText(output) : undefined });
-}
-
-function textDelta(state, value) {
-  const events = [];
-  if (state.hasText && state.textBreak) events.push({ type: "text-delta", messageId: state.turnId, text: "\n\n", startsMessage: true });
-  state.textBreak = false;
-  state.hasText = true;
-  events.push({ type: "text-delta", messageId: state.turnId, text: value });
-  return events;
-}
-
-function closeThinking(state) {
-  const thinking = state.thinking;
-  if (!thinking) return [];
-  state.thinking = null;
-  return [{ type: "step-completed", ...thinkingEnd(thinking.id, now(state) - thinking.startedAt, thinking.text) }];
 }
 
 function toolEvents(update, state) {

@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { Tick02Icon } from "@hugeicons/core-free-icons";
+import { Tick02Icon } from "../icon-data";
 import { Icon } from "../icons";
 import { lineHeight, space, type } from "../design-tokens";
 import { useTheme } from "../theme";

@@ -16,7 +16,7 @@ import {
   Search01Icon,
   Tick02Icon,
   WrenchIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { subagentActivityLabel } from "@milagre/shared/agent-activity";
 import { subagentByline, subagentIdentity, subagentState } from "@milagre/shared/subagent-identity";
 import { SubagentFace } from "./subagent-face";

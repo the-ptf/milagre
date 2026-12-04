@@ -1,6 +1,6 @@
 import { Stack } from "expo-router";
 import { ActionSheetIOS, Alert, Platform, Pressable, Text, View } from "react-native";
-import { Cancel01Icon, MoreHorizontalIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, MoreHorizontalIcon, Tick02Icon } from "../../icon-data";
 import { SPEECH_MODELS, type WhisperModel } from "@milagre/shared/dictation";
 import { useDictationModel } from "../../chat-display-setting";
 import { lineHeight, radius, space, type } from "../../design-tokens";

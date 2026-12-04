@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "./icon-data";
 import type { QueuedMessage } from "@milagre/shared/model";
 import { queueStatus } from "@milagre/shared/queued-messages";
 import { hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";

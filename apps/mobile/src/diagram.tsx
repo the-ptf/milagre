@@ -3,7 +3,7 @@ import { Pressable, ScrollView, Text, useWindowDimensions, View } from "react-na
 import { useInPanel, useOpenPage, usePageClose } from "./panel-page";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SvgXml } from "react-native-svg";
-import { ArrowExpand01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ArrowExpand01Icon, Cancel01Icon } from "./icon-data";
 import { render } from "pele";
 import { diagramLabel, diagramTheme, nativeDiagramSvg } from "@milagre/shared/diagram";
 import { MarkdownStreamingContext } from "./genui/GenerativeUI";

@@ -6,7 +6,7 @@ import { Platform } from "react-native";
 import { appVersionLine } from "./app-version";
 import * as Clipboard from "expo-clipboard";
 import type { Href } from "expo-router";
-import { LaptopIcon } from "@hugeicons/core-free-icons";
+import { LaptopIcon } from "./icon-data.ts";
 import { chatTitle } from "@milagre/shared/chats";
 import type { AgentSession } from "@milagre/shared/model";
 import type { Client } from "./client";

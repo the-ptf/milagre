@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import Svg, { Path } from "react-native-svg";
 import { router } from "expo-router";
-import { QrCodeIcon } from "@hugeicons/core-free-icons";
+import { QrCodeIcon } from "./icon-data";
 import { LEFT, RIGHT, STAR } from "./logo";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { PillButton } from "./ui";

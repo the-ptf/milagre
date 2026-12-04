@@ -17,7 +17,7 @@ import {
   type ViewInstance,
 } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { Copy01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Copy01Icon, Tick02Icon } from "./icon-data";
 import { router } from "expo-router";
 import { useOpenFile } from "./panel-page";
 import { TrailingFade } from "./bottom-fade";

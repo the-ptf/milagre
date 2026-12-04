@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyHiddenProjects, boundedHidden, createHiddenProjectsStore } from "./hidden-projects-store.ts";
-
-function storage() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItemAsync: async (key: string) => values.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => {
-      values.set(key, value);
-    },
-  };
-}
+import { memoryStorage as storage } from "./test-storage.ts";
 
 test("applyHiddenProjects ignores the computer's hidden flag and applies the phone's hidden set", () => {
   const result = applyHiddenProjects(new Set(["/code/b", "milagre-link:checkout"]), [

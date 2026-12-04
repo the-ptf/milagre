@@ -5,7 +5,7 @@ import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
-import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CommentAdd01Icon, File01Icon, PaintBoardIcon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, Cancel01Icon, CheckmarkCircle02Icon, CommentAdd01Icon, File01Icon, PaintBoardIcon } from "./icon-data";
 import {
   artifactShell,
   artifactTab,

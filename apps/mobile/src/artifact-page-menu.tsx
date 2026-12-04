@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
-import { UnfoldMoreIcon } from "@hugeicons/core-free-icons";
+import { UnfoldMoreIcon } from "./icon-data";
 import { designGroups, libraryProject, type Artifact, type ArtifactPageKind, type ArtifactSummary, type DesignLibrary } from "@milagre/shared/artifact";
 import {
   OPEN_DESIGN_LIBRARY,

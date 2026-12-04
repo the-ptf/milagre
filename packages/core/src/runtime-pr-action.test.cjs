@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
-const { waitUntil } = require("./agents/test-helpers.cjs");
+const { waitUntil, fakeTurnSession } = require("./agents/test-helpers.cjs");
 
 const url = "https://github.com/the-ptf/milagre-ade/pull/77";
 
@@ -22,18 +22,7 @@ async function fixture(t) {
     environmentReady: Promise.resolve(),
     titleModels: {},
     agentCli: async () => ({ command: "fixture" }),
-    createSession(_provider, options) {
-      return {
-        turnActive: false,
-        startTurn: async (request) => {
-          turns.push(request);
-          options.emit({ type: "turn-started", turnId: "turn" });
-          return { turnId: "turn" };
-        },
-        interrupt: async () => options.emit({ type: "turn-cancelled" }),
-        close: async () => {},
-      };
-    },
+    createSession: (_provider, options) => fakeTurnSession(options, turns),
   });
   t.after(async () => {
     await runtime.close();

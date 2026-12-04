@@ -12,7 +12,7 @@ import {
   GridViewIcon,
   PaintBoardIcon,
   PlusSignIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { chatTitle, isHiddenRunChat, isHiddenTaskChat } from "@milagre/shared/chats";
 import type { AgentSession } from "@milagre/shared/model";
 import {

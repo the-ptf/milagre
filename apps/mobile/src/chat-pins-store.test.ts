@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boundedPins, createChatPinsStore } from "./chat-pins-store.ts";
-
-function storage() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItemAsync: async (key: string) => values.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => {
-      values.set(key, value);
-    },
-  };
-}
+import { memoryStorage as storage } from "./test-storage.ts";
 
 const sessions = [{ id: 1, pinned: true, pin_order: 0 }, { id: 2 }, { id: 3 }];
 

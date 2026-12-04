@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
 import Animated, { FadeIn } from "react-native-reanimated";
-import { ArrowDown01Icon, CheckmarkCircle02Icon, GitMergeIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, CheckmarkCircle02Icon, GitMergeIcon } from "./icon-data";
 import { cheerLabel, newlyDone } from "@milagre/shared/orchestrator-thread";
 import { duration, lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";

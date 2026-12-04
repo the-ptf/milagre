@@ -31,4 +31,4 @@ export function wordSegments(text: string, words: Range[]): { text: string; chan
   return segments;
 }
 
-export const LARGE_DIFF_LINES = 3000;
+export { LARGE_DIFF_LINES } from "@milagre/shared/diff-layout";

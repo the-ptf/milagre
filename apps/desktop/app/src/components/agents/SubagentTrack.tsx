@@ -44,15 +44,6 @@ import { EmptyState } from "../primitives/EmptyState";
 import { InlineError } from "../primitives/InlineError";
 import { PillMorph } from "../motion/PillMorph";
 
-const labels: Record<Subagent["status"], string> = {
-  initializing: "Starting",
-  running: "Running",
-  waiting: "Waiting",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Stopped",
-  unknown: "Status unavailable",
-};
 const chipIcons: Record<ToolCategory, typeof CommandLineIcon> = {
   commands: CommandLineIcon,
   images: Image01Icon,
@@ -611,7 +602,7 @@ export function SubagentTrack({
         data-subagent-open
         data-subagent-id={agent.id}
         onClick={() => setSelected(agent.id)}
-        title={`${agent.title} (${labels[agent.status]})`}
+        title={`${agent.title} (${subagentActivityLabel(agent)})`}
         className="flex min-w-0 flex-1 py-2 pl-1 text-left text-13"
         style={item?.depth ? { paddingLeft: 4 + item.depth * INDENT } : undefined}
       >

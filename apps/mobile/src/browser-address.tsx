@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
-import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, CommentAdd01Icon, MoreHorizontalIcon, Refresh01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, Cancel01Icon, CommentAdd01Icon, MoreHorizontalIcon, Refresh01Icon } from "./icon-data";
 import { addressText, addressToUrl } from "@milagre/shared/browser";
 import { Icon, type IconData } from "./icons";
 import { lineHeight, radius, space, type } from "./design-tokens";

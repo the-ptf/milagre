@@ -10,7 +10,7 @@ import {
   MagicWand01Icon,
   PaintBoardIcon,
   ReactIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
 import { imageLabel, projectMentionLabel, skillLabel } from "@milagre/shared/prompt-parts";
 import { withAlpha } from "@milagre/shared/themes";

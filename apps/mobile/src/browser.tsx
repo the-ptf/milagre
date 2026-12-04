@@ -17,7 +17,7 @@ import {
   Refresh01Icon,
   Sent02Icon,
   WifiDisconnected01Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import type { BrowserList, BrowserTarget } from "@milagre/shared/browser";
 import { PAGE_PICK_CANCEL, pagePickScript, pagePinsScript, type PagePin, type PagePinPosition } from "@milagre/shared/page-picker";
 import { pageKey, type PageElement, type SavedPageComment } from "@milagre/shared/page-comments";

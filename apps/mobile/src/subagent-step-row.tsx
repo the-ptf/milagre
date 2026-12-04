@@ -1,6 +1,6 @@
 import { createContext, use, useMemo, type ReactNode } from "react";
 import { router } from "expo-router";
-import { UserMultipleIcon } from "@hugeicons/core-free-icons";
+import { UserMultipleIcon } from "./icon-data";
 import { formatElapsed } from "@milagre/shared/display-clock";
 import type { ChatStep, ModelProvider, Subagent } from "@milagre/shared/model";
 import { subagentOutcome } from "@milagre/shared/subagent-glance";

@@ -1,4 +1,14 @@
 export const PHASES = Object.freeze(["start", "plan", "build", "test", "review", "merge", "release", "done"]);
+export const PHASE_LABELS = {
+  start: "Start",
+  plan: "Plan",
+  build: "Build",
+  test: "Test",
+  review: "Review",
+  merge: "Merge",
+  release: "Release",
+  done: "Done",
+};
 const MAX_DEPTH = 3;
 const MAX_TASKS = 100;
 const MAX_PHASES = 200;

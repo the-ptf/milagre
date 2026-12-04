@@ -1,7 +1,7 @@
 import { StyleSheet, TextInput, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
-import { Search01Icon } from "@hugeicons/core-free-icons";
+import { Search01Icon } from "./icon-data";
 import { EdgeFade } from "./bottom-fade";
 import { GlassSurface } from "./primitives/glass-surface";
 import { Icon } from "./icons";

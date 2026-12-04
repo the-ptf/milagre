@@ -17,7 +17,7 @@ import {
   PencilEdit02Icon,
   SearchRemoveIcon,
   Settings01Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { type SettingsRoute } from "./settings-index";
 import type { AgentSession } from "@milagre/shared/model";
 import type { Client } from "./client";

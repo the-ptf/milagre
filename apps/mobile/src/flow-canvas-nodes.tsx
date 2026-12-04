@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { Add01Icon, Alert02Icon, ArrowDown01Icon, ArrowRight01Icon, SplitIcon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Alert02Icon, ArrowDown01Icon, ArrowRight01Icon, SplitIcon } from "./icon-data";
 import type { FlowStep, FlowStepRun } from "@milagre/shared/model";
 import type { FlowGraphNode, FlowPlace } from "@milagre/shared/routine-flow-graph";
 import { conditionText, stepTitle } from "@milagre/shared/routine-flows";

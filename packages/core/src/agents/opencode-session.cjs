@@ -11,7 +11,17 @@ const { commandRisk } = require("./command-risk.cjs");
 const { leaseOpenCodeServer, locationQuery, realDirectory } = require("./opencode-server.cjs");
 const { asClaudeTool, closeThinking, contextUsage, errorText, isLoginError, isUsageLimit, limitReset, mapOpenCodeEvent } = require("./opencode-events.cjs");
 const { capText } = require("./permissions.cjs");
-const { RESUME_FAILED_MESSAGE, crashMessage, failedWith, loginMessage, missingCliMessage, sessionInstructions, usageLimit } = require("./events.cjs");
+const {
+  RESUME_FAILED_MESSAGE,
+  crashMessage,
+  failedWith,
+  loginMessage,
+  missingCliMessage,
+  sessionInstructions,
+  usageLimit,
+  sessionClosedError,
+  workspaceNote,
+} = require("./events.cjs");
 const { watchStart } = require("./start-watch.cjs");
 const {
   PendingPermissions,
@@ -35,8 +45,6 @@ const UNSHOWN = "Milagre couldn't show this question. Ask it in your reply inste
 const ENDS = new Set(["session.execution.succeeded", "session.execution.failed", "session.execution.interrupted"]);
 // Tools that only read, plan or ask run without asking Milagre; everything else asks, and Milagre's mode answers.
 const ALLOWED = ["read", "grep", "glob", "list", "lsp", "codesearch", "question", "subagent", "task", "skill", "todowrite", "todoread"];
-
-const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
 
 /**
  * The session's permission rules: ask for every tool but the read-only ones, and only this Chat's own Milagre server. A
@@ -63,11 +71,6 @@ function promptBody(prompt, images = []) {
     }
   }
   return { text: text.join(""), ...(files.length ? { files } : {}) };
-}
-
-function workspaceNote(cwd, roots = []) {
-  const others = roots.filter((root) => root !== cwd);
-  return [`Your working directory is ${cwd}.`, ...(others.length ? [`You may also work in: ${others.join(", ")}.`] : [])].join(" ");
 }
 
 function mcpConfig(def) {

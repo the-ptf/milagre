@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { BubbleChatQuestionIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatQuestionIcon } from "./icon-data";
 import type { AnsweredQuestion } from "@milagre/shared/model";
 import { Icon } from "./icons";
 import { lineHeight, radius, type } from "./design-tokens";

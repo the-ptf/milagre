@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { Cancel01Icon, PlusSignIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, PlusSignIcon } from "./icon-data";
 import {
   nextSnoozePreset,
   normalizeSnoozePresets,

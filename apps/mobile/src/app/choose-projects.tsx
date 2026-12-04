@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Search01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Search01Icon, Tick02Icon } from "../icon-data";
 import { matchesProjectQuery } from "@milagre/shared/project-list";
 import { lineHeight, type } from "../design-tokens";
 import { useSession } from "../session";

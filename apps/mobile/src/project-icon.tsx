@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Image, Text, View } from "react-native";
-import { BubbleChatIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon } from "./icon-data";
 import { PROJECT_AVATAR, projectAvatarRadius, projectInitial } from "@milagre/shared/project-list";
 import type { Client } from "./client";
 import { lineHeight, type } from "./design-tokens";

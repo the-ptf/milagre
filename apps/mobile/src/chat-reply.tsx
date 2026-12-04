@@ -1,5 +1,5 @@
 import { InlineError, pressStyle, TranscriptDivider, useStyles } from "./ui";
-import { Alert02Icon, ArrowDown01Icon, ArrowRight01Icon, GitForkIcon, Link04Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowDown01Icon, ArrowRight01Icon, GitForkIcon, Link04Icon } from "./icon-data";
 import { MessageToolbar } from "./message-toolbar";
 import { SendLaunch } from "./send-launch";
 import { memo, useCallback, useMemo, useRef, useState, type ComponentProps } from "react";

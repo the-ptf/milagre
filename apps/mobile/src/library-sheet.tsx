@@ -3,7 +3,7 @@ import { Alert, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { DomWebViewRef } from "@expo/dom-webview";
-import { Cancel01Icon, ContrastIcon, DashboardSquare01Icon, MoreHorizontalIcon, PlayIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, ContrastIcon, DashboardSquare01Icon, MoreHorizontalIcon, PlayIcon } from "./icon-data";
 import {
   artifactDocument,
   designGroups,

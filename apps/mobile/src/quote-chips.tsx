@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Cancel01Icon, MessageSquareQuoteIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, MessageSquareQuoteIcon } from "./icon-data";
 import type { ComposerQuote } from "@milagre/shared/prompt-parts";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";

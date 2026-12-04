@@ -1,5 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
-import { Alert02Icon, Delete02Icon, Tick02Icon, Undo02Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, Delete02Icon, Tick02Icon, Undo02Icon } from "./icon-data.ts";
 import { toastMs, toneOf, undoHistory, type ToastKind } from "@milagre/shared/undo-history";
 
 /**
