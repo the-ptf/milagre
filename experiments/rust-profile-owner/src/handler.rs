@@ -160,6 +160,7 @@ pub struct Profile {
     runtime: tokio::runtime::Runtime,
     titles: titles::Titles,
     turn_defaults: Arc<Mutex<crate::turn_defaults::TurnDefaults>>,
+    checkpoints: Arc<Mutex<crate::checkpoints::Store>>,
 }
 
 impl Profile {
@@ -212,6 +213,7 @@ impl Profile {
         }));
         Ok(Self {
             titles: Default::default(),
+            checkpoints: checkpoint_handler::new_store(&data_dir),
             turn_defaults: Arc::new(Mutex::new(crate::turn_defaults::TurnDefaults::new(
                 defaults,
             ))),
@@ -439,6 +441,11 @@ impl Profile {
                 return Err(error);
             }
         };
+        if git {
+            if let Err(error) = crate::project_ignore::ensure(key) {
+                eprintln!("Milagre couldn't write the Project's .milagre/.gitignore: {error}");
+            }
+        }
         let unsummarized = ProjectStore::new(key)
             .read_raw()
             .ok()
@@ -815,6 +822,7 @@ impl Handler for Profile {
                 crate::chats::METHODS
                     .iter()
                     .chain(crate::chats::LIFECYCLE)
+                    .chain(checkpoint_handler::METHODS)
                     .map(|s| s.to_string()),
             );
         }
@@ -905,6 +913,9 @@ impl Profile {
                     core.host.require_project_ready(path).map_err(store)?;
                 }
             }
+        }
+        if core.chats_enabled && checkpoint_handler::METHODS.contains(&method) {
+            return self.checkpoint_command(core, method, args, publication);
         }
         if core.chats_enabled && crate::chats::METHODS.contains(&method) {
             return self.chat_command(core, method, args, publication);
@@ -1048,6 +1059,8 @@ impl Profile {
 
 #[path = "chat_handler.rs"]
 mod chat_handler;
+#[path = "checkpoint_handler.rs"]
+mod checkpoint_handler;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "titles.rs"]

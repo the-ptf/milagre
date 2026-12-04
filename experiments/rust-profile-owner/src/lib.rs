@@ -20,6 +20,7 @@ pub mod image;
 pub mod keybindings;
 pub mod origin;
 pub mod policy;
+mod project_ignore;
 #[cfg(any(test, feature = "real-providers"))]
 pub mod providers;
 #[cfg(feature = "real-providers")]

@@ -1,5 +1,6 @@
 //! Providers registered with the shared `ChatHost`, wrapped so the owner can end one Chat's agent session
-//! (Node's `agents.closeChat`): reload, delete and stopping a subagent's whole session.
+//! (Node's `agents.closeChat`): reload, delete and stopping a subagent's whole session, and add the notes Milagre
+//! tells the agent to the next turn it starts (runtime.cjs `agentNotes`).
 use milagre_owner_store::{
     chat_host::{
         AnswerId, ImageInput, ModeChangeId, Provider, ProviderError, ProviderEvent, TurnId,
@@ -14,6 +15,7 @@ use std::{
 
 type Shared = Arc<Mutex<Box<dyn Provider>>>;
 type Latest = Arc<Mutex<HashMap<String, TurnId>>>;
+type Notes = Arc<Mutex<HashMap<String, Vec<String>>>>;
 
 fn locked<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -25,6 +27,7 @@ fn locked<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Default)]
 pub struct Sessions {
     providers: Vec<(Shared, Latest)>,
+    notes: Notes,
 }
 
 impl Sessions {
@@ -38,7 +41,16 @@ impl Sessions {
             name,
             inner: shared,
             latest,
+            notes: self.notes.clone(),
         })
+    }
+
+    /// `agentNotes` `tell`: a `<milagre_note>` the Chat's next turn starts with, after its prompt.
+    pub fn tell(&self, chat: &str, text: String) {
+        locked(&self.notes)
+            .entry(outbound(chat))
+            .or_default()
+            .push(text);
     }
 
     /// Whether a provider still holds a session for the Chat (Node's live agent session).
@@ -75,9 +87,42 @@ struct Closable {
     name: String,
     inner: Shared,
     latest: Latest,
+    notes: Notes,
 }
 
 impl Closable {
+    /// runtime.cjs startTurn: the prompt, then the notes waiting for the Chat, each after a blank line. The notes go
+    /// back in front of any told meanwhile when the start fails.
+    fn with_notes(
+        &self,
+        request: &RawJson,
+        start: impl FnOnce(&RawJson) -> Result<(), ProviderError>,
+    ) -> Result<(), ProviderError> {
+        let chat = request
+            .0
+            .get("chatId")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let notes = locked(&self.notes).remove(chat).unwrap_or_default();
+        if notes.is_empty() {
+            return start(request);
+        }
+        let mut changed = request.0.clone();
+        let prompt = changed.get("prompt").and_then(Value::as_str).unwrap_or("");
+        let text: Vec<&str> = std::iter::once(prompt)
+            .chain(notes.iter().map(String::as_str))
+            .filter(|part| !part.is_empty())
+            .collect();
+        changed["prompt"] = Value::String(text.join("\n\n"));
+        let result = start(&RawJson(changed));
+        if result.is_err() {
+            let mut waiting = locked(&self.notes);
+            let later = waiting.remove(chat).unwrap_or_default();
+            waiting.insert(chat.to_owned(), notes.into_iter().chain(later).collect());
+        }
+        result
+    }
+
     fn started(&self, turn: TurnId, request: &RawJson) {
         if let Some(chat) = request.0.get("chatId").and_then(Value::as_str) {
             locked(&self.latest).insert(chat.to_owned(), turn);
@@ -105,12 +150,16 @@ impl Provider for Closable {
         request: &RawJson,
         images: &[ImageInput],
     ) -> Result<(), ProviderError> {
-        locked(&self.inner).start_turn_with_images(turn, request, images)?;
+        let inner = self.inner.clone();
+        self.with_notes(request, |request| {
+            locked(&inner).start_turn_with_images(turn, request, images)
+        })?;
         self.started(turn, request);
         Ok(())
     }
     fn start_turn(&mut self, turn: TurnId, request: &RawJson) -> Result<(), ProviderError> {
-        locked(&self.inner).start_turn(turn, request)?;
+        let inner = self.inner.clone();
+        self.with_notes(request, |request| locked(&inner).start_turn(turn, request))?;
         self.started(turn, request);
         Ok(())
     }

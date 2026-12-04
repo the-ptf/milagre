@@ -549,9 +549,7 @@ impl Store {
             "before": before,
             "excluded": excluded,
         });
-        if let Some(message) =
-            message.filter(|m| m.as_i64().is_some_and(|n| n.abs() < (1 << 53)))
-        {
+        if let Some(message) = message.filter(|m| m.as_i64().is_some_and(|n| n.abs() < (1 << 53))) {
             item["messageId"] = message.clone();
         }
         if let Some(prompt) = prompt
