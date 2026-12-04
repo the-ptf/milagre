@@ -20,7 +20,7 @@ use rune::{Cx, El, HelpLook, Tx};
 use rune_kit::{Kit, MenuMetrics, PopoverMetrics, PopupRowMetrics};
 
 use crate::icons;
-use crate::theme::elevation::{shadow_overlay, shadow_raised, with_shadows};
+use crate::theme::elevation::{painted, shadow_overlay, shadow_raised, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::theme::{Look, kit};
@@ -120,7 +120,7 @@ pub fn overlay_kit(look: Look) -> Kit {
     k.radius.lg = RADIUS_CARD;
     k.glyph.check_small = &icons::TICK_02;
     k.glyph.caret_right = &icons::ARROW_RIGHT_01;
-    k.elevation.floating = shadow_raised(t);
+    k.elevation.floating = painted(shadow_raised(t));
     k.motion.overlay = spring(SWAP, look.ap.motion);
     k.popover_escape = true;
     k.metrics.popup_row = Some(PopupRowMetrics { height: 32.0, radius: RADIUS_INLINE });
@@ -152,7 +152,7 @@ pub fn help_look(look: Look) -> HelpLook {
         .font(look.ui(TEXT_12))
         .max_width(Some(280.0))
         .delay(0.4)
-        .shadows(shadow_overlay(t))
+        .shadows(painted(shadow_overlay(t)))
 }
 
 /// Sets this frame's tooltip look, focus ring and motion speed.

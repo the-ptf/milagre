@@ -151,6 +151,12 @@ pub fn lifted(frame: El, radius: f32, shadows: impl IntoIterator<Item = Shadow>,
 /// Draws `shadows`, in CSS order, under `el`. CSS paints a list's first shadow on top and Rune paints its first at
 /// the bottom, so they go to Rune reversed: the ring stays over the drops as it does in the desktop.
 pub fn with_shadows(el: El, shadows: impl IntoIterator<Item = Shadow>) -> El {
-    let shadows: Vec<Shadow> = shadows.into_iter().collect();
-    shadows.into_iter().rev().fold(el, El::box_shadow)
+    painted(shadows).into_iter().fold(el, El::box_shadow)
+}
+
+/// `shadows` in Rune's paint order, bottom first: what rune-kit's `elevation` slots and `HelpLook::shadows` take.
+pub fn painted(shadows: impl IntoIterator<Item = Shadow>) -> Vec<Shadow> {
+    let mut shadows: Vec<Shadow> = shadows.into_iter().collect();
+    shadows.reverse();
+    shadows
 }
