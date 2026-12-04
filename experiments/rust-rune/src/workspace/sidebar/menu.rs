@@ -8,7 +8,7 @@
 use rune::El;
 use rune_kit::{Kit, MenuEntry, MenuItem, context_menu};
 
-use super::links::PickMode;
+use super::links::{Anchor, PickMode};
 use super::state::OpenMenu;
 use crate::app::State;
 use crate::icons;
@@ -209,8 +209,8 @@ impl State {
             MenuAction::Reopen => self.sidebar_reopen(key),
             MenuAction::Rename => self.sidebar_rename(key, tx),
             MenuAction::Reload => self.sidebar_reload(key),
-            MenuAction::LinkWith => self.sidebar_pick_link(key, PickMode::Link, open.at.y),
-            MenuAction::RemoveLink => self.sidebar_pick_link(key, PickMode::Remove, open.at.y),
+            MenuAction::LinkWith => self.sidebar_pick_link_at(key, PickMode::Link, Anchor { left: open.at.x, top: open.at.y }),
+            MenuAction::RemoveLink => self.sidebar_pick_link_at(key, PickMode::Remove, Anchor { left: open.at.x, top: open.at.y }),
             MenuAction::Detach => self.sidebar_detach(key),
             MenuAction::CopyPath => self.sidebar_copy(key, false, tx),
             MenuAction::CopyBranch => self.sidebar_copy(key, true, tx),

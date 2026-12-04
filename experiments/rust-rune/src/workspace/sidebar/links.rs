@@ -6,20 +6,13 @@
 //!   with…" pickers, and the writes (`canvas:link-add`, `linked:grant`, the ask, `canvas:link-remove`,
 //!   `canvas:link-restore`), each with an undo step in the toast where React offers one.
 
-use rune::{El, TextEdit, col, el, row, text};
-use rune_kit::{Kit, TextInput};
+use rune::TextEdit;
 
 use super::SIDEBAR_WIDTH;
 use crate::app::State;
 use crate::data::{CanvasLink, HostWrite, LOCAL, LinkEnd};
-use crate::icons::{self, IconSize};
-use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
-use crate::theme::typography::{REGULAR, TEXT_12, TEXT_13, weight};
-use crate::theme::{Look, elevation};
 
-/// The popovers' width (`w-80`).
-pub const POPOVER_WIDTH: f32 = 320.0;
-/// The space between the sidebar and a popover beside it.
+/// The space between the sidebar and a popover a drop opens beside it (`aside.right + 8`).
 pub const POPOVER_GAP: f32 = 8.0;
 
 /// What a new Link joins (`LinkScope`).
@@ -164,10 +157,43 @@ pub struct PickEntry {
     pub problem: Option<LinkProblem>,
 }
 
-/// The Link popover or a picker, open beside the sidebar at `top`.
+/// Where a popover opens: beside the sidebar at a dropped row's top, or where a row's menu was opened.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Anchor {
+    pub left: f32,
+    pub top: f32,
+}
+
+impl Anchor {
+    /// Beside the sidebar, at `top` (`anchorAt`).
+    pub fn beside(top: f32) -> Self {
+        Anchor { left: SIDEBAR_WIDTH + POPOVER_GAP, top: top.max(POPOVER_GAP) }
+    }
+}
+
+/// The Create Link popover or a picker, open at its anchor.
 pub enum LinkOverlay {
-    Ask { source: LinkChat, target: Box<LinkChat>, projects: bool, scope: LinkScope, allow: bool, ask: Box<TextEdit>, top: f32 },
-    Pick { mode: PickMode, source: LinkChat, entries: Vec<PickEntry>, top: f32 },
+    Ask { source: LinkChat, target: Box<LinkChat>, projects: bool, scope: LinkScope, allow: bool, ask: Box<TextEdit>, at: Anchor },
+    Pick { mode: PickMode, source: LinkChat, entries: Vec<PickEntry>, query: Box<TextEdit>, active: usize, at: Anchor },
+}
+
+/// The picker's lines a search keeps: every word in the title or detail, any case.
+pub fn shown_entries<'a>(entries: &'a [PickEntry], query: &str) -> Vec<&'a PickEntry> {
+    let query = query.to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
+    entries
+        .iter()
+        .filter(|entry| {
+            let hay = format!("{} {}", entry.title, entry.detail.as_deref().unwrap_or_default()).to_lowercase();
+            words.iter().all(|word| hay.contains(word))
+        })
+        .collect()
+}
+
+/// The line the arrows highlight, among the shown lines that can be picked.
+pub fn active_entry<'a>(entries: &'a [PickEntry], query: &str, active: usize) -> Option<&'a PickEntry> {
+    let pickable: Vec<&PickEntry> = shown_entries(entries, query).into_iter().filter(|entry| entry.problem.is_none()).collect();
+    pickable.get(active.min(pickable.len().saturating_sub(1))).copied()
 }
 
 impl State {
@@ -228,8 +254,12 @@ impl State {
             .collect()
     }
 
-    /// Opens the Create Link popover: `source` asks to be linked with `target`.
+    /// Opens the Create Link popover beside the sidebar at `top`: `source` asks to be linked with `target`.
     pub fn sidebar_ask_link(&mut self, source: &str, target: &str, top: f32) {
+        self.sidebar_ask_link_at(source, target, Anchor::beside(top));
+    }
+
+    pub fn sidebar_ask_link_at(&mut self, source: &str, target: &str, at: Anchor) {
         let (Some(source), Some(target)) = (self.sidebar_link_chat(source), self.sidebar_link_chat(target)) else { return };
         let projects = match (&source.end, &target.end) {
             (Some(a), Some(b)) => can_link_projects(&a.project_id, &b.project_id),
@@ -241,14 +271,19 @@ impl State {
             target: Box::new(target),
             projects,
             scope: LinkScope::Worktrees,
-            allow: true,
+            allow: false,
             ask: Box::new(TextEdit::new("")),
-            top,
+            at,
         });
     }
 
-    /// Opens "Link with…" (every other Chat with a Worktree) or "Remove Link with…" (the Chat's Links).
+    /// Opens "Link with…" (every other Chat with a Worktree) or "Remove Link with…" (the Chat's Links) beside the
+    /// sidebar at `top`.
     pub fn sidebar_pick_link(&mut self, source: &str, mode: PickMode, top: f32) {
+        self.sidebar_pick_link_at(source, mode, Anchor::beside(top));
+    }
+
+    pub fn sidebar_pick_link_at(&mut self, source: &str, mode: PickMode, at: Anchor) {
         let Some(chat) = self.sidebar_link_chat(source) else { return };
         let entries = match mode {
             PickMode::Remove => self
@@ -259,7 +294,34 @@ impl State {
             PickMode::Link => self.sidebar_link_candidates(&chat),
         };
         self.sidebar.menu = None;
-        self.sidebar.links_open = Some(LinkOverlay::Pick { mode, source: chat, entries, top });
+        self.sidebar.links_open =
+            Some(LinkOverlay::Pick { mode, source: chat, entries, query: Box::new(TextEdit::new("")), active: 0, at });
+    }
+
+    /// The search changed: the highlight goes back to the first line.
+    pub fn sidebar_link_query_changed(&mut self) {
+        if let Some(LinkOverlay::Pick { active, .. }) = &mut self.sidebar.links_open {
+            *active = 0;
+        }
+    }
+
+    /// ↓ or ↑ in "Link with…": the highlight moves through the lines that can be picked, round the ends.
+    pub fn sidebar_link_move(&mut self, down: bool) {
+        let Some(LinkOverlay::Pick { mode: PickMode::Link, entries, query, active, .. }) = &mut self.sidebar.links_open else { return };
+        let count = shown_entries(entries, &query.text).iter().filter(|entry| entry.problem.is_none()).count();
+        if count == 0 {
+            return;
+        }
+        let at = (*active).min(count - 1);
+        *active = if down { (at + 1) % count } else { (at + count - 1) % count };
+    }
+
+    /// Return in the search: the highlighted line.
+    pub fn sidebar_link_pick_active(&mut self) {
+        let Some(LinkOverlay::Pick { entries, query, active, .. }) = &self.sidebar.links_open else { return };
+        if let Some(key) = active_entry(entries, &query.text, *active).map(|entry| entry.key.clone()) {
+            self.sidebar_pick(&key);
+        }
     }
 
     /// `linkCandidates`: every other Chat with a Worktree, newest first, each saying why it can't be picked.
@@ -295,14 +357,14 @@ impl State {
 
     /// A picker line chosen: remove that Link, or ask to link with that Chat.
     pub fn sidebar_pick(&mut self, key: &str) {
-        let Some(LinkOverlay::Pick { mode, source, entries, top }) = self.sidebar.links_open.take() else { return };
+        let Some(LinkOverlay::Pick { mode, source, entries, query, active, at }) = self.sidebar.links_open.take() else { return };
         if entries.iter().any(|entry| entry.key == key && entry.problem.is_some()) {
-            self.sidebar.links_open = Some(LinkOverlay::Pick { mode, source, entries, top });
+            self.sidebar.links_open = Some(LinkOverlay::Pick { mode, source, entries, query, active, at });
             return;
         }
         match mode {
             PickMode::Remove => self.sidebar_remove_link(key, true),
-            PickMode::Link => self.sidebar_ask_link(&source.key, key, top),
+            PickMode::Link => self.sidebar_ask_link_at(&source.key, key, at),
         }
     }
 
@@ -354,186 +416,4 @@ impl State {
     pub fn sidebar_close_links(&mut self) {
         self.sidebar.links_open = None;
     }
-}
-
-fn surface(look: Look, key: &str, label: &str, top: f32, body: El) -> El {
-    let t = look.t;
-    let card = col()
-        .key(key)
-        .role("dialog")
-        .label(label)
-        .w(POPOVER_WIDTH)
-        .padding(12.0)
-        .gap(10.0)
-        .radius(RADIUS_CARD)
-        .fill(t.surface)
-        .absolute(SIDEBAR_WIDTH + POPOVER_GAP, top.max(POPOVER_GAP))
-        .on_key(|s: &mut State, key: &rune::KeyEvent, _| {
-            if key.key == rune::Key::Escape {
-                s.sidebar_close_links();
-                return true;
-            }
-            false
-        })
-        .child(body);
-    elevation::with_shadows(card, elevation::shadow_raised(t))
-}
-
-fn button(look: Look, key: &str, label: &str, primary: bool, on: impl Fn(&mut State) + 'static) -> El {
-    let t = look.t;
-    let (fill, ink) = if primary { (t.accent, t.on_accent) } else { (t.field, t.ink) };
-    row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .h(CONTROL_SM)
-        .px(12.0)
-        .items_center()
-        .radius(RADIUS_CONTROL)
-        .fill(fill)
-        .hover(t.hover)
-        .press(t.hover2)
-        .on_press(on)
-        .child(text(label.to_owned()).font(look.ui(TEXT_13)).color(ink))
-}
-
-fn choice(look: Look, key: &str, label: &str, on: bool, press: impl Fn(&mut State) + 'static) -> El {
-    let t = look.t;
-    let mark = if on {
-        icons::glyph(&icons::CHECKMARK_SQUARE_02, IconSize::S16, t.accent)
-    } else {
-        icons::glyph(&icons::SQUARE, IconSize::S16, t.ink3)
-    };
-    row()
-        .key(key)
-        .role("checkbox")
-        .label(label)
-        .checked(on)
-        .gap(8.0)
-        .items_center()
-        .on_press(press)
-        .child(mark)
-        .child(text(label.to_owned()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2))
-}
-
-fn ask_view(look: Look, kit: &Kit, overlay: &LinkOverlay) -> Option<El> {
-    let LinkOverlay::Ask { source, target, projects, scope, allow, ask, top } = overlay else { return None };
-    let t = look.t;
-    let mut body = col().gap(10.0).child(text("Create Link").font(look.ui(TEXT_13)).color(t.ink)).child(
-        text(format!("“{}” and “{}” can delegate work to each other.", source.side_name(), target.side_name()))
-            .font(look.ui(weight(TEXT_12, REGULAR)))
-            .color(t.ink3)
-            .wrap(),
-    );
-    if *projects {
-        let segment = |key: &str, label: &str, value: LinkScope| {
-            let on = *scope == value;
-            row()
-                .key(key)
-                .role("radio")
-                .label(label)
-                .checked(on)
-                .h(CONTROL_SM)
-                .px(10.0)
-                .grow(1.0)
-                .center()
-                .radius(RADIUS_CHIP)
-                .fill(if on { t.surface } else { rune::Color::TRANSPARENT })
-                .on_press(move |s: &mut State| {
-                    if let Some(LinkOverlay::Ask { scope, .. }) = &mut s.sidebar.links_open {
-                        *scope = value;
-                    }
-                })
-                .child(text(label.to_owned()).font(look.ui(TEXT_12)).color(if on { t.ink } else { t.ink3 }))
-        };
-        body = body.child(
-            row()
-                .key("sidebar/link-scope")
-                .role("radiogroup")
-                .label("Link")
-                .padding(2.0)
-                .gap(2.0)
-                .radius(RADIUS_CONTROL)
-                .fill(t.field)
-                .child(segment("sidebar/link-scope-worktrees", "These Worktrees", LinkScope::Worktrees))
-                .child(segment("sidebar/link-scope-projects", "Whole Projects", LinkScope::Projects)),
-        );
-    }
-    body = body
-        .child(choice(look, "sidebar/link-allow", "Always allow Delegations", *allow, |s: &mut State| {
-            if let Some(LinkOverlay::Ask { allow, .. }) = &mut s.sidebar.links_open {
-                *allow = !*allow;
-            }
-        }))
-        .child(
-            el().key("sidebar/link-ask").w_full().child(
-                TextInput::new(ask)
-                    .placeholder(format!("Ask “{}” something (optional)", source.side_name()))
-                    .label("Ask")
-                    .width(None)
-                    .on_edit(|s: &mut State| match &mut s.sidebar.links_open {
-                        Some(LinkOverlay::Ask { ask, .. }) => ask.as_mut(),
-                        _ => &mut s.sidebar.scratch,
-                    })
-                    .on_submit(|s: &mut State, _| s.sidebar_create_link())
-                    .build(kit),
-            ),
-        );
-    let confirm = if ask.text.trim().is_empty() { "Create Link" } else { "Link and ask" };
-    body = body.child(
-        row()
-            .gap(8.0)
-            .child(el().grow(1.0))
-            .child(button(look, "sidebar/link-cancel", "Cancel", false, |s: &mut State| s.sidebar_close_links()))
-            .child(button(look, "sidebar/link-confirm", confirm, true, |s: &mut State| s.sidebar_create_link())),
-    );
-    Some(surface(look, "sidebar/link-popover", "Create Link", *top, body))
-}
-
-fn pick_view(look: Look, overlay: &LinkOverlay) -> Option<El> {
-    let LinkOverlay::Pick { mode, source, entries, top } = overlay else { return None };
-    let t = look.t;
-    let title = match mode {
-        PickMode::Link => format!("Link “{}” with…", source.side_name()),
-        PickMode::Remove => format!("Remove a Link of “{}”", source.side_name()),
-    };
-    let lines = entries.iter().enumerate().map(|(at, entry)| {
-        let key = entry.key.clone();
-        let disabled = entry.problem.is_some();
-        let mut line = row()
-            .key(format!("sidebar/link-pick/{at}"))
-            .role("option")
-            .label(entry.title.clone())
-            .min_h(CONTROL_SM)
-            .px(8.0)
-            .py(4.0)
-            .gap(8.0)
-            .items_center()
-            .radius(RADIUS_CONTROL)
-            .child(
-                col()
-                    .grow(1.0)
-                    .shrink()
-                    .child(text(entry.title.clone()).font(look.ui(TEXT_13)).color(if disabled { t.ink4 } else { t.ink }).truncate())
-                    .children(
-                        entry.detail.clone().map(|detail| text(detail).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink4).truncate()),
-                    ),
-            );
-        if let Some(problem) = entry.problem {
-            line = line.child(text(problem.label()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink4));
-        } else {
-            line = line.hover(t.hover).on_press(move |s: &mut State| s.sidebar_pick(&key));
-        }
-        line
-    });
-    let list = col().key("sidebar/link-pick").max_h(320.0).scroll(rune::ScrollSpec::default()).children(lines);
-    let empty = entries.is_empty().then(|| text("No Chats to link with").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink4));
-    let body = col().gap(8.0).child(text(title.clone()).font(look.ui(TEXT_13)).color(t.ink)).children(empty).child(list);
-    Some(surface(look, "sidebar/link-picker", &title, *top, body))
-}
-
-/// The open Link popover or picker, for the window's overlay layer.
-pub fn overlay(s: &State, look: Look, kit: &Kit) -> Option<El> {
-    let open = s.sidebar.links_open.as_ref()?;
-    ask_view(look, kit, open).or_else(|| pick_view(look, open))
 }

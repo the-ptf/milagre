@@ -3,6 +3,10 @@ use rune::{Key, KeyEvent, Mods};
 use super::drag::zone_at;
 use super::links::{LinkOverlay, PickMode};
 use super::tests::{OTHER, PINNED, PLAIN, REMOTE, Run, cmd, plain};
+
+fn cmd_key(key: Key) -> KeyEvent {
+    KeyEvent { key, mods: Mods { cmd: true, ..Mods::default() } }
+}
 use crate::data::HostWrite;
 use crate::logic::lists::order::DropZone;
 
@@ -96,7 +100,7 @@ fn dropping_on_a_rows_middle_opens_create_link() {
     drag(&mut run, PLAIN, OTHER, 0.5);
     assert!(run.shown("sidebar/link-popover"));
     assert!(run.shown("sidebar/link-confirm"));
-    run.press("sidebar/link-allow");
+    assert!(run.read(|s| matches!(&s.sidebar.links_open, Some(LinkOverlay::Ask { allow: false, .. }))), "Always allow starts off");
     run.press("sidebar/link-confirm");
     let writes = run.writes();
     assert!(matches!(writes.last(), Some(HostWrite::AddLink { .. })), "{writes:?}");
@@ -111,8 +115,10 @@ fn dropping_on_a_rows_middle_opens_create_link() {
 fn create_link_grants_and_asks_when_told_to() {
     let mut run = Run::new();
     run.act(|s, _| s.sidebar_ask_link(PLAIN, OTHER, 120.0));
+    run.press("sidebar/link-allow");
     run.press("sidebar/link-ask");
     run.key(plain(Key::Text("check the logs".into())));
+    assert!(run.shown_text("Create Link and ask"));
     run.press("sidebar/link-confirm");
     let writes = run.writes();
     assert!(writes.iter().any(|write| matches!(write, HostWrite::GrantDelegations { chat, .. } if chat == PLAIN)), "{writes:?}");
@@ -125,11 +131,59 @@ fn create_link_grants_and_asks_when_told_to() {
 }
 
 #[test]
-fn escape_closes_the_link_popover() {
+fn cancel_or_escape_closes_the_link_popover_and_command_return_creates() {
     let mut run = Run::new();
     run.act(|s, _| s.sidebar_ask_link(PLAIN, OTHER, 120.0));
     run.press("sidebar/link-cancel");
     assert!(run.read(|s| s.sidebar.links_open.is_none()));
+    run.act(|s, _| s.sidebar_ask_link(PLAIN, OTHER, 120.0));
+    run.key(plain(Key::Escape));
+    assert!(run.read(|s| s.sidebar.links_open.is_none()));
+    assert!(!run.writes().iter().any(|write| matches!(write, HostWrite::AddLink { .. })));
+    run.act(|s, _| s.sidebar_ask_link(PLAIN, OTHER, 120.0));
+    run.key(cmd_key(Key::Enter));
+    assert!(matches!(run.writes().last(), Some(HostWrite::AddLink { .. })));
+}
+
+#[test]
+fn link_with_searches_and_the_arrows_pick() {
+    let mut run = Run::new();
+    run.act(|s, _| s.sidebar_pick_link(PLAIN, PickMode::Link, 120.0));
+    assert!(run.shown("sidebar/link-search"));
+    let count = run.read(|s| match &s.sidebar.links_open {
+        Some(LinkOverlay::Pick { entries, .. }) => entries.iter().filter(|entry| entry.problem.is_none()).count(),
+        _ => 0,
+    });
+    assert!(count > 1, "{count}");
+    run.key(plain(Key::Text("zzzz no such chat".into())));
+    assert!(run.shown_text("No chats match."));
+    run.act(|s, _| {
+        if let Some(LinkOverlay::Pick { query, .. }) = &mut s.sidebar.links_open {
+            **query = rune::TextEdit::new("");
+        }
+    });
+    run.key(plain(Key::Down));
+    let second = run.read(|s| match &s.sidebar.links_open {
+        Some(LinkOverlay::Pick { entries, query, active, .. }) => {
+            super::links::active_entry(entries, &query.text, *active).map(|e| e.key.clone())
+        }
+        _ => None,
+    });
+    assert!(run.read(|s| matches!(&s.sidebar.links_open, Some(LinkOverlay::Pick { active: 1, .. }))));
+    run.key(plain(Key::Enter));
+    let target = run.read(|s| match &s.sidebar.links_open {
+        Some(LinkOverlay::Ask { target, .. }) => Some(target.key.clone()),
+        _ => None,
+    });
+    assert_eq!(target, second);
+}
+
+#[test]
+fn remove_link_with_and_no_links_say_so() {
+    let mut run = Run::new();
+    run.act(|s, _| s.sidebar_pick_link(PLAIN, PickMode::Remove, 120.0));
+    assert!(!run.shown("sidebar/link-search"));
+    assert!(run.shown_text("No Links."));
 }
 
 #[test]

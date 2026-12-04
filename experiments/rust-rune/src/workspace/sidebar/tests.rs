@@ -53,6 +53,10 @@ impl Run {
         self.rt.presented(key).is_some()
     }
 
+    pub fn shown_text(&self, copy: &str) -> bool {
+        self.rt.a11y_json().contains(copy)
+    }
+
     pub fn at(&self, key: &str) -> (f32, f32) {
         self.rt.find(key).unwrap_or_else(|| panic!("{key} is not drawn"))
     }

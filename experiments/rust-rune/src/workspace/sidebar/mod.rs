@@ -18,6 +18,7 @@
 
 pub mod done;
 pub mod drag;
+pub mod link_popover;
 pub mod links;
 pub mod list;
 pub mod menu;
@@ -281,7 +282,7 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     menu::overlay(s, &kit, &mut layer);
     scope::overlay(s, &kit, &mut layer);
     search::overlay(s, &kit, &mut layer);
-    layer.extend(links::overlay(s, look, &kit));
+    link_popover::overlay(s, look, &kit, &mut layer);
     layer
 }
 
