@@ -349,6 +349,10 @@ impl Settings {
             remote,
         })
     }
+    /// context-settings `compactWindow`, which every turn starts with (ChatHost's `contextSettings()`).
+    pub fn compact_window(&self) -> Value {
+        normalized("context", &self.files.value("context-settings.json"))["compactWindow"].clone()
+    }
     pub fn call(
         &mut self,
         method: &str,

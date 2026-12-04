@@ -26,7 +26,9 @@ pub mod real;
 pub mod reconcile;
 mod sessions;
 pub mod settings;
+mod turn_defaults;
 
+pub use handler::TitleModel;
 use handler::{DataLock, Profile};
 use milagre_owner_store::{
     ownership::{OwnerGuard, RustOwnerLock},
@@ -252,6 +254,25 @@ pub fn start_with_fixture(
     start_inner(options, providers, identities)
 }
 
+/// [`start_with_fixture`] whose Chats are named by `titles` (Node's `titleModels` runtime option).
+#[cfg(feature = "chat-fixture")]
+pub fn start_with_title_model(
+    options: &Options,
+    providers: Vec<Box<dyn milagre_owner_store::chat_host::Provider>>,
+    identities: Arc<dyn accounts::Identities>,
+    titles: Arc<dyn TitleModel>,
+) -> Result<Owner, String> {
+    if providers.is_empty() {
+        return Err("Pass at least one synthetic provider".into());
+    }
+    start_titled(
+        options,
+        Box::new(move |_, _, _| Ok(providers)),
+        identities,
+        Some(titles),
+    )
+}
+
 fn start_inner(
     options: &Options,
     providers: Vec<Box<dyn milagre_owner_store::chat_host::Provider>>,
@@ -264,6 +285,15 @@ pub(crate) fn start_composed(
     options: &Options,
     compose: Compose,
     identities: Arc<dyn accounts::Identities>,
+) -> Result<Owner, String> {
+    start_titled(options, compose, identities, None)
+}
+
+fn start_titled(
+    options: &Options,
+    compose: Compose,
+    identities: Arc<dyn accounts::Identities>,
+    titles: Option<Arc<dyn TitleModel>>,
 ) -> Result<Owner, String> {
     let data_dir = std::fs::canonicalize(&options.data_dir).map_err(|error| {
         format!(
@@ -320,6 +350,9 @@ pub(crate) fn start_composed(
             options.app_version.clone(),
         )?);
         let drains = profile.drains();
+        if let Some(titles) = titles {
+            profile.set_title_model(titles);
+        }
         let providers = compose(&isolation, &data_lock, drains.clone())?;
         profile.register_providers(providers, identities);
         let server = Server::bind_data_dir(endpoint, profile.clone(), Config::default())
