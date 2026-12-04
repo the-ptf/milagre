@@ -70,6 +70,8 @@ pub enum HostWrite {
     AddProject,
     /// `chat:new`: a new Chat in the current Project.
     NewChat,
+    /// Filters › Computers › Add computer: the pairing sheet.
+    AddComputer,
     /// `canvas:link-add [a, b]`.
     AddLink { a: LinkEnd, b: LinkEnd },
     /// `canvas:link-remove`.

@@ -20,11 +20,12 @@ use crate::logic::lists::pins::{Pinnable, sessions_with_pins, set_pin};
 use crate::logic::lists::undo_history::ToastButton;
 use crate::platform::openers::{DetectedEditor, SearchPaths, detect_editors};
 
-/// How a row draws: Title first (two lines, title on top, the default) or Classic (the Project tile at the left).
+/// How a row draws (Settings › Appearance › Sidebar rows): Classic (the Project icon at the left, the default) or
+/// Title first (the title on top, every Subchat family folded).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RowStyle {
-    #[default]
     TitleFirst,
+    #[default]
     Classic,
 }
 
@@ -115,6 +116,27 @@ impl SidebarState {
         self.prefs.query = self.search.text.clone();
         self.lists = Rc::new(lists(&self.data, &self.prefs, self.now));
         self.generation += 1;
+    }
+
+    /// The open Chat's topmost listed ancestor when the open Chat itself sits in a folded family: that row shows as
+    /// open (`standInRow`).
+    pub fn stand_in(&self, open: Option<&str>) -> Option<String> {
+        let open = open?;
+        let shown = |key: &str| self.lists.entries.iter().filter_map(|entry| entry.row()).any(|row| row.key == key);
+        if shown(open) {
+            return None;
+        }
+        let (scope, _) = self.data.locate(open)?;
+        let scope_key = self.data.scopes[scope].project.scope();
+        let mut at = self.data.chat(open)?.parent.map(|id| scope_key.chat_key(id));
+        let mut root = None;
+        while let Some(key) = at {
+            if shown(&key) {
+                root = Some(key.clone());
+            }
+            at = self.data.chat(&key).and_then(|chat| chat.parent).map(|id| scope_key.chat_key(id));
+        }
+        root
     }
 
     /// The row a key names, from the lists or the Done section.
@@ -342,14 +364,17 @@ impl State {
     pub fn sidebar_rename(&mut self, key: &str, tx: &mut Tx) {
         self.sidebar.menu = None;
         let Some(row) = self.sidebar.row(key) else { return };
-        self.sidebar.renaming = Some((key.to_owned(), TextEdit::new(row.title.clone())));
+        let mut edit = TextEdit::new(row.title.clone());
+        edit.anchor = 0;
+        edit.focus = edit.text.len();
+        self.sidebar.renaming = Some((key.to_owned(), edit));
         tx.focus(super::row::RENAME_FIELD, false);
     }
 
     /// Enter or a click away: the new name, or the generated one back when it is empty.
     pub fn sidebar_commit_rename(&mut self) {
         let Some((key, edit)) = self.sidebar.renaming.take() else { return };
-        let title = edit.text.trim().to_owned();
+        let title: String = edit.text.trim().chars().take(super::row::RENAME_MAX).collect();
         let Some(chat) = self.sidebar.data.chat_mut(&key) else { return };
         if chat.display_title(&[]) == title {
             return;
@@ -357,6 +382,11 @@ impl State {
         chat.title = (!title.is_empty()).then(|| title.as_str().into());
         self.sidebar_patch(&key, ChatPatch::Title(title));
         self.sidebar.refresh();
+    }
+
+    /// The row that shows as open for a Subchat hidden in a folded family.
+    pub fn sidebar_stand_in(&self) -> Option<String> {
+        self.sidebar.stand_in(self.open.as_deref())
     }
 
     pub fn sidebar_cancel_rename(&mut self) {
@@ -449,7 +479,7 @@ impl State {
     }
 
     pub fn sidebar_clear_search(&mut self) {
-        self.sidebar.search = TextEdit::new("");
+        self.sidebar.search.clear();
         self.sidebar.rewind = true;
         self.sidebar.refresh();
     }

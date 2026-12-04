@@ -1,6 +1,6 @@
 use rune::{Env, Runtime};
 
-use super::sidebar::{ROW_HEIGHT, ROW_INSET};
+use super::sidebar::{CLASSIC_HEIGHT, ROW_INSET};
 use super::top_bar::BAR_END;
 use super::*;
 use crate::app::{State, WINDOW_SIZE};
@@ -67,7 +67,7 @@ fn rows_sit_inset_in_the_sidebar() {
     let rt = runtime(|_| {});
     let first = rt.state.model.rows[0].key.clone();
     let r = rect(&rt, &first);
-    assert_eq!([r[0], r[2], r[3]], [ROW_INSET, SIDEBAR_WIDTH - 2.0 * ROW_INSET, ROW_HEIGHT]);
+    assert_eq!([r[0], r[2], r[3]], [ROW_INSET, SIDEBAR_WIDTH - 2.0 * ROW_INSET, CLASSIC_HEIGHT]);
 }
 
 #[test]

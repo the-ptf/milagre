@@ -12,8 +12,7 @@ use std::sync::Arc;
 use rune::Color;
 
 use crate::data::{
-    CanvasLink, Chat, ChatRuns, ComputerId, ComputersSnapshot, DataFuture, DataSource, LOCAL, Millis, Outcome, Project,
-    PullRequestSnapshot, ScopeState,
+    CanvasLink, Chat, ChatRuns, ComputersSnapshot, DataFuture, DataSource, LOCAL, Millis, Outcome, Project, PullRequestSnapshot, ScopeState,
 };
 use crate::logic::identity::chats_home::CHATS_GROUP_LABEL;
 use crate::logic::identity::project_list::project_initial;
@@ -86,13 +85,12 @@ impl SidebarData {
     }
 }
 
-/// How the list is grouped (Filters › Group by).
+/// How the list is laid out (Settings › Chat list): One list, or Grouped by Project.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Grouping {
     #[default]
     None,
     Project,
-    Computer,
 }
 
 /// What this device keeps that shapes the lists.
@@ -102,12 +100,12 @@ pub struct ListPrefs {
     pub pins: DevicePins,
     /// Computers whose Projects the list leaves out (Filters › Computers).
     pub hidden_computers: HashSet<String>,
-    /// Hidden Projects show, dimmed (Filters › Show hidden Projects).
-    pub show_hidden: bool,
     pub order: ChatOrder,
     pub grouping: Grouping,
     /// The Subchat families this device opened, by the parent's key (`milagre.subchatsOpen`).
     pub open_families: HashSet<String>,
+    /// Every family folded, as Title first rows draw them (`ALL_FOLDED`).
+    pub all_folded: bool,
     /// The groups folded, by group id.
     pub folded: HashSet<String>,
     /// The search field's text.
@@ -119,10 +117,10 @@ impl Default for ListPrefs {
         Self {
             pins: DevicePins::default(),
             hidden_computers: HashSet::new(),
-            show_hidden: false,
             order: ChatOrder::Recent,
             grouping: Grouping::None,
             open_families: HashSet::new(),
+            all_folded: false,
             folded: HashSet::new(),
             query: String::new(),
         }
@@ -318,7 +316,7 @@ fn row_of(data: &SidebarData, scope: usize, chat: &Chat, marks: &RunMarks, now: 
 }
 
 fn scope_shown(data: &ScopeData, prefs: &ListPrefs) -> bool {
-    (!data.project.hidden || prefs.show_hidden) && !prefs.hidden_computers.contains(data.project.computer.as_ref())
+    !data.project.hidden && !prefs.hidden_computers.contains(data.project.computer.as_ref())
 }
 
 /// `scopeChats`: a scope's listed Chats (this device's pins in place, archived ones and empty starters out) in the
@@ -373,7 +371,7 @@ fn nested(scopes: &[Vec<Row>], prefs: &ListPrefs, parents: &HashMap<String, Stri
         merge(scopes, prefs.order, true).into_iter().map(|row| Entry::Chat { row: Box::new(row), depth: 0, family: None }).collect();
     let rest = merge(scopes, prefs.order, false);
     for group in nest_subchats(&rest, |row| row.key.clone(), |key| parents.get(key).cloned()) {
-        let open = prefs.open_families.contains(&group.row.key);
+        let open = !prefs.all_folded && prefs.open_families.contains(&group.row.key);
         let family = (!group.children.is_empty()).then_some(Family { count: group.children.len(), open });
         out.push(Entry::Chat { row: Box::new(group.row), depth: 0, family });
         if open {
@@ -405,19 +403,11 @@ fn search(scopes: &[Vec<Row>], prefs: &ListPrefs) -> Vec<Entry> {
         .collect()
 }
 
-fn group_id(data: &SidebarData, scope: usize, grouping: Grouping) -> (String, String, bool) {
+fn group_id(data: &SidebarData, scope: usize) -> (String, String, bool) {
     let project = &data.scopes[scope].project;
-    match grouping {
-        Grouping::Computer => {
-            let id = project.computer.to_string();
-            (format!("computer:{id}"), data.computers.name_of(&id).to_string(), data.computers.is_offline(&id))
-        }
-        _ => {
-            let label = if project.is_chats_home() { CHATS_GROUP_LABEL.to_owned() } else { project.name.to_string() };
-            let id = project.origin.as_deref().map(str::to_owned).unwrap_or_else(|| project.scope().as_str().to_owned());
-            (format!("project:{id}"), label, data.computers.is_offline(&project.computer))
-        }
-    }
+    let label = if project.is_chats_home() { CHATS_GROUP_LABEL.to_owned() } else { project.name.to_string() };
+    let id = project.origin.as_deref().map(str::to_owned).unwrap_or_else(|| project.scope().as_str().to_owned());
+    (format!("project:{id}"), label, data.computers.is_offline(&project.computer))
 }
 
 /// The sidebar's lists: the entries (headings, rows, open Subchats) and the Done section.
@@ -448,17 +438,8 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
         return Lists { entries: nested(&rows, prefs, &parents), done, no_match: false };
     }
     let mut groups: Vec<(String, String, bool, Vec<Vec<Row>>)> = Vec::new();
-    if prefs.grouping == Grouping::Computer {
-        let rank: HashMap<ComputerId, usize> = data.computers.ids().into_iter().enumerate().map(|(at, id)| (id, at)).collect();
-        let mut sorted = live.clone();
-        sorted.sort_by_key(|(ix, _)| rank.get(&data.scopes[*ix].project.computer).copied().unwrap_or(usize::MAX));
-        for (ix, rows) in sorted {
-            push_group(&mut groups, group_id(data, ix, prefs.grouping), rows);
-        }
-    } else {
-        for (ix, rows) in live {
-            push_group(&mut groups, group_id(data, ix, prefs.grouping), rows);
-        }
+    for (ix, rows) in live {
+        push_group(&mut groups, group_id(data, ix), rows);
     }
     let mut entries = Vec::new();
     for (id, label, offline, scopes) in groups {

@@ -129,14 +129,11 @@ fn rename_types_into_the_title_and_enter_keeps_it() {
     run.open_menu(PLAIN);
     run.press("menu/rename");
     assert!(run.shown(super::row::RENAME_FIELD));
-    run.key(plain(Key::Text(" now".into())));
+    run.key(plain(Key::Text("Linux intro hang".into())));
     run.key(plain(Key::Enter));
     assert!(run.read(|s| s.sidebar.renaming.is_none()));
-    assert_eq!(
-        run.writes().last(),
-        Some(&HostWrite::PatchChat { chat: PLAIN.into(), patch: ChatPatch::Title("Fix Linux onboarding intro hang now".into()) })
-    );
-    assert_eq!(run.read(|s| s.sidebar.row(PLAIN).map(|row| row.title.clone())).as_deref(), Some("Fix Linux onboarding intro hang now"));
+    assert_eq!(run.writes().last(), Some(&HostWrite::PatchChat { chat: PLAIN.into(), patch: ChatPatch::Title("Linux intro hang".into()) }));
+    assert_eq!(run.read(|s| s.sidebar.row(PLAIN).map(|row| row.title.clone())).as_deref(), Some("Linux intro hang"));
 }
 
 #[test]

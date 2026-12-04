@@ -35,12 +35,8 @@ pub fn group_project(s: &mut State) {
     s.sidebar_set_grouping(Grouping::Project);
 }
 
-pub fn group_computer(s: &mut State) {
-    s.sidebar_set_grouping(Grouping::Computer);
-}
-
-pub fn classic(s: &mut State) {
-    s.sidebar_set_style(RowStyle::Classic);
+pub fn title_first(s: &mut State) {
+    s.sidebar_set_style(RowStyle::TitleFirst);
 }
 
 fn search_for(s: &mut State, text: &str) {
@@ -87,23 +83,17 @@ pub fn drag_link(s: &mut State) {
 }
 
 pub fn hidden(s: &mut State) {
-    s.sidebar_toggle_show_hidden();
-    s.sidebar_set_grouping(Grouping::Project);
-    let folded: Vec<String> = s
-        .sidebar
-        .lists
-        .entries
-        .iter()
-        .filter_map(|entry| match entry {
-            super::list::Entry::Group { id, .. } if !id.contains("scratch") => Some(id.clone()),
-            _ => None,
-        })
-        .collect();
-    for id in folded {
-        s.sidebar_toggle_group(&id);
-    }
+    s.sidebar_set_computer_hidden("tianxu-mini", true);
 }
 
 pub fn filters(s: &mut State) {
-    s.sidebar.filters = Some(Some("group"));
+    s.sidebar.filters = Some(Some("show"));
+}
+
+pub fn filters_projects(s: &mut State) {
+    s.sidebar.filters = Some(Some("projects"));
+}
+
+pub fn filters_computers(s: &mut State) {
+    s.sidebar.filters = Some(Some("computers"));
 }

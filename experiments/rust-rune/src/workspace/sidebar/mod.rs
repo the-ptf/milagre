@@ -35,7 +35,7 @@ use std::borrow::Cow;
 
 use rune::{El, GrowthSpec, KeyEvent, ScrollSpec, Tx, col, el, row, text};
 
-pub use self::row::{ROW_HEIGHT, ROW_PAD_TOP, ROW_PAD_X, chat_row, row_height};
+pub use self::row::{CLASSIC_HEIGHT, ROW_HEIGHT, ROW_PAD_TOP, ROW_PAD_X, chat_row, row_height};
 pub use self::state::{RowStyle, SidebarState};
 
 use self::list::Entry;
@@ -51,7 +51,7 @@ use crate::ui::{TOP_BUTTON, icon_button};
 /// The Chat list's scroll view.
 pub const LIST_SCROLL: &str = "sidebar/scroll";
 pub const ROW_INSET: f32 = 8.0;
-pub const ROW_GAP: f32 = 2.0;
+pub const ROW_GAP: f32 = 1.0;
 pub const GROUP_ROW: f32 = 32.0;
 pub const DONE_ROW: f32 = 36.0;
 /// The open Done section's tallest, before it scrolls.
@@ -86,6 +86,13 @@ fn group_row(look: Look, id: &str, label: &str, count: usize, folded: bool, offl
         .child(text(count.to_string()).font(look.sidebar(weight(TEXT_13, REGULAR))).color(t.ink4))
 }
 
+fn item_key(entry: &Entry) -> String {
+    match entry {
+        Entry::Group { .. } => entry.key(),
+        Entry::Chat { row, .. } => format!("sidebar/item/{}", row.key),
+    }
+}
+
 fn entry(s: &State, look: Look, entry: &Entry) -> El {
     match entry {
         Entry::Group { id, label, count, folded, offline } => group_row(look, id, label, *count, *folded, *offline),
@@ -118,8 +125,8 @@ fn list(s: &State, look: Look) -> El {
             .growth(GrowthSpec::default())
             .virtual_rows(
                 count,
-                row_height(look, s.sidebar.style) + ROW_GAP,
-                |s: &State, i| Cow::Owned(s.sidebar.lists.entries[i].key()),
+                row::row_pitch(look, s.sidebar.style) + ROW_GAP,
+                |s: &State, i| Cow::Owned(item_key(&s.sidebar.lists.entries[i])),
                 move |s: &State, i| entry(s, look, &s.sidebar.lists.entries[i]),
             )
             .virtual_rows_version(version),

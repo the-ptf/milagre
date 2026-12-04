@@ -143,6 +143,37 @@ fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
 }
 
 #[test]
+fn title_first_folds_every_family_and_its_root_stands_in_for_an_open_subchat() {
+    let mut run = Run::new();
+    run.act(|s, _| s.open = Some(CHILD.into()));
+    run.act(|s, _| s.sidebar_set_style(super::RowStyle::TitleFirst));
+    assert!(!run.keys().contains(&CHILD.to_string()));
+    assert_eq!(run.read(|s| s.sidebar_stand_in()).as_deref(), Some(PARENT));
+    run.act(|s, _| s.sidebar_set_style(super::RowStyle::Classic));
+    assert!(run.keys().contains(&CHILD.to_string()));
+    assert_eq!(run.read(|s| s.sidebar_stand_in()), None);
+}
+
+#[test]
+fn the_done_button_on_a_row_marks_it_done() {
+    let mut run = Run::new();
+    let button = format!("sidebar/done/{PLAIN}");
+    assert!(run.shown(&button));
+    run.press(&button);
+    assert!(run.read(|s| s.sidebar.row(PLAIN).is_some_and(super::list::Row::done)));
+    assert!(!run.keys().contains(&PLAIN.to_string()));
+}
+
+#[test]
+fn the_age_shows_only_with_last_activity() {
+    let mut run = Run::new();
+    assert!(!run.shown("sidebar/ago"));
+    run.act(|s, _| s.sidebar_set_field(crate::logic::lists::chat_row::ChatRowField::LastActivity, true));
+    run.settle();
+    assert!(run.shown("sidebar/ago"));
+}
+
+#[test]
 fn grouping_by_project_adds_headings_that_fold() {
     let mut run = Run::new();
     run.act(|s, _| s.sidebar_set_grouping(Grouping::Project));
@@ -158,14 +189,6 @@ fn grouping_by_project_adds_headings_that_fold() {
 }
 
 #[test]
-fn grouping_by_computer_heads_each_computer() {
-    let mut run = Run::new();
-    run.act(|s, _| s.sidebar_set_grouping(Grouping::Computer));
-    let headings: Vec<String> = run.keys().into_iter().filter(|key| key.starts_with("sidebar/group/computer:")).collect();
-    assert_eq!(headings.len(), 3, "{headings:?}");
-}
-
-#[test]
 fn a_hidden_computer_leaves_the_list() {
     let mut run = Run::new();
     assert!(run.keys().iter().any(|key| key == REMOTE));
@@ -175,13 +198,50 @@ fn a_hidden_computer_leaves_the_list() {
 }
 
 #[test]
-fn hidden_projects_show_only_when_asked() {
+fn filters_projects_shows_a_hidden_project_again() {
     let mut run = Run::new();
     let scratch = |run: &mut Run| run.keys().iter().any(|key| key.starts_with("/fixture/scratch#"));
     assert!(!scratch(&mut run));
-    run.act(|s, _| s.sidebar_toggle_show_hidden());
-    assert!(scratch(&mut run));
     assert!(run.read(|s| s.sidebar_filtered()));
+    run.press("sidebar/filters");
+    assert!(run.shown("filters/projects"));
+    assert!(run.shown("filters/show"));
+    run.hover("filters/projects");
+    let at = run.read(|s| s.sidebar.data.scopes.iter().position(|scope| scope.project.hidden)).expect("a hidden Project");
+    run.press(&format!("filters/project-{at}"));
+    assert!(scratch(&mut run));
+    assert!(run.writes().iter().any(|write| matches!(write, HostWrite::SetProjectHidden { hidden: false, .. })));
+}
+
+#[test]
+fn filters_show_turns_a_row_fact_on() {
+    let mut run = Run::new();
+    run.press("sidebar/filters");
+    run.hover("filters/show");
+    run.press("filters/show-diff");
+    assert!(run.read(|s| s.sidebar.show.diff));
+    assert_eq!(run.writes().last(), Some(&HostWrite::SetRowField { field: "diff", shown: true }));
+}
+
+#[test]
+fn the_filters_label_counts_what_it_hides() {
+    assert_eq!(super::search::filters_label(0, 0), "Filters");
+    assert_eq!(super::search::filters_label(1, 2), "Filters (1 computer hidden, 2 Projects hidden)");
+}
+
+#[test]
+fn escape_in_search_clears_it_then_leaves_it() {
+    let mut run = Run::new();
+    run.press("sidebar/search");
+    run.key(plain(Key::Text("port".into())));
+    assert!(run.shown("sidebar/search-clear"));
+    let focused = |run: &mut Run| run.read(|s| s.sidebar.search.focused);
+    assert!(focused(&mut run));
+    run.key(plain(Key::Escape));
+    assert!(run.read(|s| s.sidebar.search.text.is_empty()));
+    assert!(focused(&mut run));
+    run.key(plain(Key::Escape));
+    assert!(!focused(&mut run));
 }
 
 #[test]
