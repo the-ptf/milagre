@@ -423,6 +423,7 @@ pub fn checkpoints(chat: ChatId, first_at: Millis) -> Vec<Checkpoint> {
         files: files.iter().map(|f| Arc::<str>::from(*f)).collect(),
         added,
         removed,
+        changed: files.len() as u32,
     };
     vec![
         point("cp-3", "Resolve the conflicts on pull request #1019.", 70, &["apps/desktop/electron/shell-env.ts"], 4, 2),

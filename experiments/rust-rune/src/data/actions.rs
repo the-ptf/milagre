@@ -76,4 +76,6 @@ pub struct Checkpoint {
     pub files: Vec<Arc<str>>,
     pub added: u32,
     pub removed: u32,
+    /// `changed`: how many files the turn changed (the host's list names none of them).
+    pub changed: u32,
 }

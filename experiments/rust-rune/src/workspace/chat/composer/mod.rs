@@ -276,15 +276,20 @@ impl Composer {
                 }))
                 .collect();
         }
-        composer.files = ready_now(source.project_files(chat.scope.clone())).and_then(Result::ok).unwrap_or_default();
-        composer.skills = ready_now(source.skills(chat.scope.clone())).and_then(Result::ok).unwrap_or_default();
-        composer.skill_names = menu::command_names(&composer.skills);
+        composer.read_lists(source, &chat.scope);
         let draft = ready_now(source.draft(key.into())).and_then(Result::ok).flatten();
         composer.chat = Some(chat);
         if let Some(draft) = draft {
             composer.edit = prompt::edit_from(&draft, composer.known());
         }
         composer
+    }
+
+    /// The `@` files and `/` skills of `scope`, as far as the source holds them yet.
+    pub fn read_lists(&mut self, source: &dyn DataSource, scope: &ScopeKey) {
+        self.files = ready_now(source.project_files(scope.clone())).and_then(Result::ok).unwrap_or_default();
+        self.skills = ready_now(source.skills(scope.clone())).and_then(Result::ok).unwrap_or_default();
+        self.skill_names = menu::command_names(&self.skills);
     }
 
     /// What turns names in the prompt into chips.

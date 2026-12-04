@@ -53,9 +53,15 @@ impl State {
     /// history walk ends, the draft is kept.
     pub fn composer_changed(&mut self) {
         let c = &mut self.composer;
+        let token = prompt::prompt_token(&c.edit);
+        if token.is_some()
+            && (c.files.is_empty() || c.skills.is_empty())
+            && let Some(scope) = c.chat.as_ref().map(|chat| chat.scope.clone())
+        {
+            c.read_lists(self.source.as_ref(), &scope);
+        }
         let (edit, known) = c.edit_known();
         prompt::rechip(edit, known);
-        let token = prompt::prompt_token(&c.edit);
         c.menu.follow(token.as_ref());
         if !c.history.shows(&c.prompt()) {
             c.history.reset();
