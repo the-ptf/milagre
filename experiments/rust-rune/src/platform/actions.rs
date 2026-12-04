@@ -21,6 +21,7 @@ impl State {
             Command::ToggleTheme => self.toggle_theme(),
             Command::ToggleArtifacts => self.toggle_panel_tab(PanelTab::Artifact),
             Command::ToggleDesigns => self.toggle_panel_tab(PanelTab::Designs),
+            Command::ToggleChanges => self.toggle_panel_tab(PanelTab::PullRequest),
             Command::JumpToChat(index) => {
                 if let Some(key) = self.model.rows.get(usize::from(index)).map(|row| row.key.clone()) {
                     self.open_chat(&key);

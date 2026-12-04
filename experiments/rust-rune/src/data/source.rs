@@ -111,8 +111,10 @@ pub trait DataSource: Send + Sync + 'static {
         not_read("git:diff-file", &cwd, path)
     }
 
-    /// `git:history [{ cwd, base }]` → `GitHistory`: the branch, its comparison base, the branches and the commits.
-    fn history(&self, cwd: Arc<str>, base: Option<String>) -> DataFuture<GitHistory> {
+    /// `git:history [{ cwd, base, recordedBase, limit }]` → `GitHistory`: the branch, its comparison base, the
+    /// branches and up to `limit` commits (none at 0: the Files view reads only the base and branches).
+    fn history(&self, cwd: Arc<str>, base: Option<String>, recorded: Option<String>, limit: u32) -> DataFuture<GitHistory> {
+        let _ = (recorded, limit);
         not_read("git:history", &cwd, base.unwrap_or_default())
     }
 

@@ -49,6 +49,8 @@ pub struct State {
     pub gallery: Option<Box<Gallery>>,
     /// The transcript's markdown: Copy ticks, diagrams showing their Source, the reply being written.
     pub markdown: crate::markdown::MarkdownState,
+    /// The Changes, PR and diff panels.
+    pub review: crate::workspace::panel::changes::Review,
 }
 
 impl State {
@@ -58,6 +60,7 @@ impl State {
         let open = fixture.data().open_chat.clone();
         let source: Arc<dyn DataSource> = Arc::new(fixture);
         let model = ShellModel::load(source.as_ref(), Some(&open)).unwrap_or_default();
+        let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.chat.project);
         State {
             ap: Appearance::default(),
             sidebar_open: true,
@@ -72,6 +75,7 @@ impl State {
             live: None,
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
+            review,
         }
     }
 
@@ -145,9 +149,10 @@ pub fn run() {
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let gallery = gallery::poll(s, clock, tx);
     let markdown = crate::markdown::poll(s, clock, tx);
+    let review = crate::workspace::panel::changes::poll(s, clock, tx) | crate::workspace::panel::diff::poll(s, tx);
     #[cfg(feature = "live")]
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
-    gallery || markdown || live
+    gallery || markdown || live || review
 }

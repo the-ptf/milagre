@@ -945,8 +945,8 @@ impl DataSource for FixtureSource {
         ready(Ok(self.review(|review| review.diff_file(&path)).unwrap_or_default()))
     }
 
-    fn history(&self, _cwd: Arc<str>, _base: Option<String>) -> DataFuture<GitHistory> {
-        ready(Ok(self.review(|review| review.history())))
+    fn history(&self, _cwd: Arc<str>, _base: Option<String>, _recorded: Option<String>, limit: u32) -> DataFuture<GitHistory> {
+        ready(Ok(self.review(|review| review.history(limit))))
     }
 
     fn repo_changes(&self, _cwd: Arc<str>) -> DataFuture<GitChanges> {

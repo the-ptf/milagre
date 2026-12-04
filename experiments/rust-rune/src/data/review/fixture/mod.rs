@@ -70,11 +70,18 @@ impl ReviewFixture {
         }
     }
 
-    pub fn history(&self) -> GitHistory {
+    /// `git:history` with up to `limit` commits, and `has_more` when it holds back some.
+    pub fn history(&self, limit: u32) -> GitHistory {
         match changes::data(self.changes) {
             ChangesData::NotRepo(message) => GitHistory::NotRepo { message },
             ChangesData::Loading => GitHistory::Repo(Box::default()),
-            ChangesData::Ready(changes) => GitHistory::Repo(Box::new(changes.history.clone())),
+            ChangesData::Ready(changes) => {
+                let mut history = changes.history.clone();
+                let limit = limit as usize;
+                history.has_more = history.has_more || history.commits.len() > limit;
+                history.commits.truncate(limit);
+                GitHistory::Repo(Box::new(history))
+            }
         }
     }
 

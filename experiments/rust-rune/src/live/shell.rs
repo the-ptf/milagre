@@ -98,6 +98,7 @@ impl State {
             live: Some(shell),
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
+            review: crate::workspace::panel::changes::Review::new(),
         }
     }
 }
