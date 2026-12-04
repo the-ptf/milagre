@@ -1,36 +1,138 @@
-//! DESIGN.md "Elevation": a ring plus a soft drop. Light rings with a line colour, dark with white at low alpha.
+//! DESIGN.md "Elevation" as `styles.css` writes it: each token is a 1px ring plus a drop. Light drops are the
+//! `shadow-plugin` stacks Tailwind's `--shadow-xs`…`--shadow-lg` map to; dark has its own, deeper ones.
+//!
+//! Also the two glass looks of floating controls: the composer (`.promptbar-surface`) and the Details overlay
+//! (`.details-glass`), the surface at 76% over [`BLUR_CHIP`].
 
 use rune::{Color, El, Shadow};
 
 use super::Theme;
+use super::colors::color;
 
-fn ring(color: Color) -> Shadow {
-    Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: false }
+fn ring(color: Color, spread: f32) -> Shadow {
+    Shadow { x: 0.0, y: 0.0, blur: 0.0, spread, color, inset: false }
 }
 
-fn drop(y: f32, blur: f32, alpha: f32) -> Shadow {
-    Shadow { x: 0.0, y, blur, spread: 0.0, color: Color::BLACK.alpha(alpha), inset: false }
+fn drop(y: f32, blur: f32, spread: f32, color: Color) -> Shadow {
+    Shadow { x: 0.0, y, blur, spread, color, inset: false }
 }
 
-/// `--shadow-btn`: buttons and chips that sit on a surface.
-pub fn shadow_btn(t: &Theme) -> [Shadow; 2] {
-    if t.is_dark() { [ring(Color::WHITE.alpha(0.10)), drop(1.0, 2.0, 0.30)] } else { [ring(t.line_strong), drop(1.0, 2.0, 0.05)] }
+fn black(alpha: f32) -> Color {
+    Color::BLACK.alpha(alpha)
 }
 
-/// `--shadow-raised`: cards, popovers and menus over the page.
-pub fn shadow_raised(t: &Theme) -> [Shadow; 2] {
-    if t.is_dark() { [ring(Color::WHITE.alpha(0.13)), drop(2.0, 10.0, 0.22)] } else { [ring(t.line), drop(2.0, 10.0, 0.08)] }
+fn white(alpha: f32) -> Color {
+    Color::WHITE.alpha(alpha)
+}
+
+/// `oklch(0.24 0.008 258 / alpha)`: the cool near-black the light glass shadows use.
+fn cool(alpha: f32) -> Color {
+    color("#1b1e23").alpha(alpha)
+}
+
+/// `--shadow-xs`.
+fn xs() -> Vec<Shadow> {
+    vec![drop(0.0, 4.0, 0.0, black(0.04))]
+}
+
+/// `--shadow-sm`.
+fn sm() -> Vec<Shadow> {
+    vec![
+        drop(18.0, 47.0, 0.0, black(0.03)),
+        drop(7.5, 19.0, 0.0, black(0.02)),
+        drop(4.0, 10.5, 0.0, black(0.02)),
+        drop(2.3, 5.8, 0.0, black(0.01)),
+        drop(1.2, 3.1, 0.0, black(0.01)),
+        drop(0.5, 1.3, 0.0, black(0.01)),
+    ]
+}
+
+/// `--shadow-md`.
+fn md() -> Vec<Shadow> {
+    vec![
+        drop(17.54, 23.39, 0.0, black(0.04)),
+        drop(9.4, 12.5, 0.0, black(0.03)),
+        drop(5.25, 7.0, 0.0, black(0.02)),
+        drop(2.79, 3.72, -2.0, black(0.01)),
+        drop(1.16, 1.5, 0.0, black(0.01)),
+    ]
+}
+
+/// `--shadow-lg`.
+fn lg() -> Vec<Shadow> {
+    vec![
+        drop(25.0, 50.0, 0.0, black(0.05)),
+        drop(12.0, 24.0, 0.0, black(0.04)),
+        drop(6.0, 12.0, 0.0, black(0.03)),
+        drop(3.0, 6.0, 0.0, black(0.02)),
+        drop(1.5, 3.0, 0.0, black(0.02)),
+    ]
+}
+
+fn ringed(ring_color: Color, drops: Vec<Shadow>) -> Vec<Shadow> {
+    std::iter::once(ring(ring_color, 1.0)).chain(drops).collect()
+}
+
+/// `--shadow-hairline`: a flat panel's 1px ring.
+pub fn shadow_hairline(t: &Theme) -> Vec<Shadow> {
+    vec![ring(t.line, 1.0)]
+}
+
+/// `--shadow-btn`: secondary buttons and chips that sit on a surface.
+pub fn shadow_btn(t: &Theme) -> Vec<Shadow> {
+    if t.is_dark() { vec![ring(white(0.10), 1.0), drop(1.0, 2.0, 0.0, black(0.30))] } else { ringed(t.line_strong, xs()) }
+}
+
+/// `--shadow-card`: inline transcript cards, the sidebar and the side panel cards.
+pub fn shadow_card(t: &Theme) -> Vec<Shadow> {
+    if t.is_dark() {
+        vec![ring(white(0.11), 1.0), drop(1.0, 2.0, 0.0, black(0.20)), drop(2.0, 6.0, 0.0, black(0.20))]
+    } else {
+        ringed(t.line, sm())
+    }
+}
+
+/// `--shadow-raised`: menus and pickers.
+pub fn shadow_raised(t: &Theme) -> Vec<Shadow> {
+    if t.is_dark() { vec![ring(white(0.13), 1.0), drop(2.0, 10.0, 0.0, black(0.22))] } else { ringed(t.line, md()) }
 }
 
 /// `--shadow-overlay`: dialogs, the command palette, toasts.
-pub fn shadow_overlay(t: &Theme) -> [Shadow; 2] {
-    if t.is_dark() { [ring(Color::WHITE.alpha(0.15)), drop(8.0, 28.0, 0.34)] } else { [ring(t.line), drop(8.0, 28.0, 0.12)] }
+pub fn shadow_overlay(t: &Theme) -> Vec<Shadow> {
+    if t.is_dark() { vec![ring(white(0.15), 1.0), drop(8.0, 28.0, 0.0, black(0.34))] } else { ringed(t.line, lg()) }
 }
 
-/// `--shadow-card`: inline transcript cards.
-pub fn shadow_card(t: &Theme) -> [Shadow; 2] {
-    if t.is_dark() { [ring(Color::WHITE.alpha(0.11)), drop(2.0, 6.0, 0.20)] } else { [ring(t.line), drop(1.0, 3.0, 0.06)] }
+/// `--shadow-pin`: a numbered pin over content, ringed in the surface.
+pub fn shadow_pin(t: &Theme) -> Vec<Shadow> {
+    if t.is_dark() {
+        vec![ring(t.surface, 1.5), drop(1.0, 2.0, 0.0, black(0.20)), drop(2.0, 6.0, 0.0, black(0.20))]
+    } else {
+        std::iter::once(ring(t.surface, 1.5)).chain(sm()).collect()
+    }
 }
+
+/// `.details-glass`: the Details overlay's ring and faint drop.
+pub fn shadow_glass(t: &Theme) -> Vec<Shadow> {
+    let shade = if t.is_dark() { black(0.16) } else { cool(0.04) };
+    vec![ring(t.line, 1.0), drop(1.0, 2.0, 0.0, shade)]
+}
+
+/// `.promptbar-surface`: the composer's low shadow, with no ring (its border is `line`).
+pub fn shadow_composer(t: &Theme) -> Vec<Shadow> {
+    if t.is_dark() {
+        vec![drop(1.0, 2.0, 0.0, black(0.24)), drop(3.0, 9.0, 0.0, black(0.20))]
+    } else {
+        vec![drop(1.0, 2.0, 0.0, cool(0.045)), drop(3.0, 9.0, 0.0, cool(0.055))]
+    }
+}
+
+/// The glass fill of a floating control: the surface at 76%, over [`BLUR_CHIP`].
+pub fn glass(t: &Theme) -> Color {
+    t.surface.alpha(t.surface.a * GLASS_ALPHA)
+}
+
+/// How much of the surface a glass control keeps.
+pub const GLASS_ALPHA: f32 = 0.76;
 
 /// `backdrop-blur-overlay`: the scrim behind a dialog, the palette or a viewer.
 pub const BLUR_OVERLAY: f32 = 3.0;
@@ -40,6 +142,6 @@ pub const BLUR_CHIP: f32 = 8.0;
 pub const BLUR_EDGE: f32 = 4.0;
 
 /// Draws `shadows` under `el`.
-pub fn with_shadows(el: El, shadows: [Shadow; 2]) -> El {
+pub fn with_shadows(el: El, shadows: impl IntoIterator<Item = Shadow>) -> El {
     shadows.into_iter().fold(el, El::box_shadow)
 }

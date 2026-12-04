@@ -120,7 +120,7 @@ pub fn overlay_kit(look: Look) -> Kit {
     k.radius.lg = RADIUS_CARD;
     k.glyph.check_small = &icons::TICK_02;
     k.glyph.caret_right = &icons::ARROW_RIGHT_01;
-    k.elevation.floating = shadow_raised(t).into();
+    k.elevation.floating = shadow_raised(t);
     k.motion.overlay = spring(SWAP, look.ap.motion);
     k.popover_escape = true;
     k.metrics.popup_row = Some(PopupRowMetrics { height: 32.0, radius: RADIUS_INLINE });

@@ -35,10 +35,12 @@ impl MotionSpeed {
     }
 }
 
-/// The Chat column's width while the Appearance box is at its default.
-pub const DEFAULT_COLUMN: f32 = 536.0;
-/// The Appearance box's default width.
+/// The Appearance box's default width: `--chat-width`, the `.chat-column`'s max width.
 pub const DEFAULT_CHAT_WIDTH: f32 = 704.0;
+/// The `.chat-column`'s side padding (`px-3`) inside that width.
+pub const COLUMN_PAD: f32 = 12.0;
+/// The Chat column's text width while the Appearance box is at its default.
+pub const DEFAULT_COLUMN: f32 = DEFAULT_CHAT_WIDTH - 2.0 * COLUMN_PAD;
 /// The narrowest the Chat column gets.
 pub const MIN_COLUMN: f32 = 240.0;
 
@@ -114,7 +116,7 @@ impl Appearance {
     /// The Chat column's width inside a card `card_width` wide.
     pub fn column_width(&self, card_width: f32) -> f32 {
         match self.chat_width {
-            Some(width) => (DEFAULT_COLUMN + width - DEFAULT_CHAT_WIDTH).max(MIN_COLUMN).min(card_width),
+            Some(width) => (width - 2.0 * COLUMN_PAD).max(MIN_COLUMN).min(card_width),
             None => card_width,
         }
     }
