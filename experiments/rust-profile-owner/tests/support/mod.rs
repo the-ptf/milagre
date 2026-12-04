@@ -281,7 +281,7 @@ impl Script<'static> {
 }
 
 fn turn_end(kind: &str) -> bool {
-    kind.starts_with("turn-") && kind != "turn-started"
+    matches!(kind, "turn-completed" | "turn-failed" | "turn-cancelled")
 }
 
 fn agent_events(events: &Mutex<Vec<Value>>, chat: &str, from: usize) -> Vec<String> {
