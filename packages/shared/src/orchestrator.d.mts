@@ -326,7 +326,7 @@ export function recordTrust(
 ): Record<string, { answered: number; corrected: number }>;
 export function pickAccount(input: {
   mode: "least-used" | "project";
-  accounts: readonly { id: string; usedPercent?: number; limited?: boolean }[];
+  accounts: readonly { id: string; usedPercent?: number | null; limited?: boolean }[];
   projectAccountId: string | null;
 }): { accountId: string | null; reason: string };
 export function pickComputer<T extends { id: string; online: boolean; local: boolean; cpu?: number; memoryFree?: number; agents?: number }>(input: {

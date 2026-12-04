@@ -162,10 +162,17 @@ Undo toast first; the phone asks to confirm. A task on another computer forwards
 names a Project that isn't listed, keyword matching on names and hints decides. With no Project, the task waits in Needs you
 unless Settings say Best guess.
 
-The role sets provider, model and effort. The account is the least used one under its limit, pinned on the task Chat as
-`orchestrator.accounts[provider]`: `startAgentTurn` resolves it through `taskAccounts` in `runtime/orchestrator-wiring.cjs`
-instead of the Project's account, and the limit-resume check compares against it too. Every task gets its own Worktree; when
-making one fails it runs in the Project folder.
+The role sets provider, model and effort. Angelo ranks signed-in accounts by the fullest window in their cached usage.
+An account with measured room takes precedence over one with no reading. When the owner chooses to use the Project's
+account, it stays preferred until it reaches its limit. Angelo pins the chosen account on the task Chat as
+`orchestrator.accounts[provider]`, leaving the Project's account assignment in place.
+
+Every task gets its own Worktree, or runs in the Project folder when making one fails. If a usage limit stops the first
+turn before it produces output or runs a tool, Angelo stops and archives that Chat before sending the task on another
+account in the same Worktree. When the provider is full, a role on another available provider can take it. If every
+usable account is full, the conversation shows which providers are limited and the next known reset. A limit after
+work begins stays with its Chat. Paired computers apply the same routing on the host running the task and pick up
+replacement Chats and exhaustion notices on the next board sweep.
 
 ## Choosing an analysis agent
 
@@ -213,7 +220,7 @@ within it keep the analysis and handoff instructions. A reply carrying a new ana
 The selection is stored on the task, separate from the router's role. Project selection, rerouting, restarts and
 handoff to another computer preserve it. Models are checked again on the destination before creating a Chat.
 Computers that don't advertise `analysisSelection` cannot receive these requests; they stay on a compatible computer.
-A usage limit leaves the analysis failed or limited for the owner to resolve, without falling back to another model.
+A first-turn usage limit can move an analysis to another account for its selected provider and model.
 
 ## Routines
 

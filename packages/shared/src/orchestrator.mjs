@@ -691,13 +691,20 @@ export function recordTrust(trust, kind, outcome) {
   return { ...trust, [kind]: outcome === "corrected" ? { ...entry, corrected: entry.corrected + 1 } : { ...entry, answered: entry.answered + 1 } };
 }
 
-/** Picks among a provider's saved accounts: the least used one under its limit, else the Project's. */
+const knownUse = (account) => (Number.isFinite(account.usedPercent) ? account.usedPercent : Infinity);
+
+/** Picks among a provider's saved accounts: the least used one with room, accounts with a usage reading first; in project mode the Project's unless it is at its limit. */
 export function pickAccount({ mode, accounts, projectAccountId }) {
   const usable = accounts.filter((account) => !account.limited);
-  if (mode === "project" || usable.length === 0) return { accountId: projectAccountId ?? null, reason: "The Project's account" };
-  const sorted = [...usable].sort((a, b) => (a.usedPercent ?? 0) - (b.usedPercent ?? 0));
-  const pick = sorted[0];
-  return { accountId: pick.id, reason: Number.isFinite(pick.usedPercent) ? `Least used today (${Math.round(pick.usedPercent)}%)` : "Least used today" };
+  const projectLimited = accounts.some((account) => account.id === projectAccountId && account.limited);
+  if (usable.length === 0 || (mode === "project" && !projectLimited)) return { accountId: projectAccountId ?? null, reason: "The Project's account" };
+  const [least] = usable.sort((a, b) => knownUse(a) - knownUse(b));
+  const pick = Number.isFinite(least.usedPercent) ? least : (usable.find((account) => account.id === projectAccountId) ?? least);
+  const use = Number.isFinite(pick.usedPercent) ? `Least used today (${Math.round(pick.usedPercent)}%)` : "No usage reading yet";
+  return {
+    accountId: pick.id,
+    reason: mode === "project" ? `The Project's account is at its usage limit, so ${use.charAt(0).toLowerCase()}${use.slice(1)}` : use,
+  };
 }
 
 const PREFERENCE_WEIGHT = { prefer: 1.25, normal: 1, less: 0.6, manual: 0, never: 0 };

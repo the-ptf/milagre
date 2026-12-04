@@ -197,6 +197,20 @@ test("accounts: least used under its limit, else the Project's", () => {
   assert.equal(pickAccount({ mode: "least-used", accounts: [], projectAccountId: "team" }).accountId, "team");
 });
 
+test("accounts: a usage reading with room beats an unknown one, and project mode leaves a limited Project account", () => {
+  const accounts = [
+    { id: "unread", usedPercent: null },
+    { id: "busy", usedPercent: 85 },
+    { id: "team", usedPercent: 100, limited: true },
+  ];
+  assert.equal(pickAccount({ mode: "least-used", accounts, projectAccountId: "team" }).accountId, "busy");
+  assert.equal(pickAccount({ mode: "least-used", accounts: [accounts[0], accounts[2]], projectAccountId: "team" }).accountId, "unread");
+  const moved = pickAccount({ mode: "project", accounts, projectAccountId: "team" });
+  assert.equal(moved.accountId, "busy");
+  assert.match(moved.reason, /The Project's account is at its usage limit/);
+  assert.equal(pickAccount({ mode: "project", accounts: [accounts[2]], projectAccountId: "team" }).accountId, "team");
+});
+
 test("computers: the one with most room wins, preferences weigh it, manual ones are skipped", () => {
   const candidates = [
     { id: "this", local: true, online: true, cpu: 0.6, memoryFree: 0.3 },
