@@ -65,6 +65,11 @@ pub const SCENES: &[Scene] = &[
     ("md-genui", crate::markdown::corpus::genui),
     ("md-prompts", crate::markdown::corpus::prompts),
     ("md-streaming", crate::markdown::corpus::streaming),
+    ("chat-fold", crate::workspace::chat::transcript::scenes::fold_open),
+    ("chat-tasks", crate::workspace::chat::transcript::scenes::tasks),
+    ("chat-agents", crate::workspace::chat::transcript::scenes::agents),
+    ("chat-undo", crate::workspace::chat::transcript::scenes::undo),
+    ("chat-find", crate::workspace::chat::transcript::scenes::find),
 ];
 
 #[cfg(test)]

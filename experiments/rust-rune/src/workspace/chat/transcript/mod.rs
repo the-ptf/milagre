@@ -15,6 +15,7 @@
 //! | `cards.rs` | Dividers and cards |
 //! | `images.rs` | Thumbnails, generated images and the lightbox |
 //! | `state.rs` | [`ColumnState`], actions through the source, loading earlier pages |
+//! | `scenes.rs` | Snapshot scenes: an open fold, the pill panels, the find bar |
 
 mod approval;
 pub mod build;
@@ -25,6 +26,7 @@ pub mod images;
 pub mod live;
 mod output;
 pub mod question;
+pub mod scenes;
 pub mod state;
 pub mod summary;
 mod view;
