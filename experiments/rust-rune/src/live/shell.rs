@@ -97,6 +97,7 @@ impl State {
             host: crate::platform::Host::default(),
             live: Some(shell),
             gallery: None,
+            markdown: crate::markdown::MarkdownState::default(),
         }
     }
 }

@@ -47,6 +47,8 @@ pub struct State {
     pub live: Option<crate::live::shell::LiveShell>,
     /// The kit gallery, drawn instead of the shell while set.
     pub gallery: Option<Box<Gallery>>,
+    /// The transcript's markdown: Copy ticks, diagrams showing their Source, the reply being written.
+    pub markdown: crate::markdown::MarkdownState,
 }
 
 impl State {
@@ -69,6 +71,7 @@ impl State {
             #[cfg(feature = "live")]
             live: None,
             gallery: None,
+            markdown: crate::markdown::MarkdownState::default(),
         }
     }
 
@@ -141,9 +144,10 @@ pub fn run() {
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let gallery = gallery::poll(s, clock, tx);
+    let markdown = crate::markdown::poll(s, clock, tx);
     #[cfg(feature = "live")]
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
-    gallery || live
+    gallery || markdown || live
 }

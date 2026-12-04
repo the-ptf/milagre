@@ -59,6 +59,12 @@ pub const SCENES: &[Scene] = &[
     ("gallery-dialog", gallery::scene_dialog),
     ("gallery-sheet", gallery::scene_sheet),
     ("gallery-dock", gallery::scene_dock),
+    ("md", crate::markdown::corpus::rich),
+    ("md-kinds", crate::markdown::corpus::kinds),
+    ("md-diagrams", crate::markdown::corpus::diagrams),
+    ("md-genui", crate::markdown::corpus::genui),
+    ("md-prompts", crate::markdown::corpus::prompts),
+    ("md-streaming", crate::markdown::corpus::streaming),
 ];
 
 #[cfg(test)]
