@@ -230,6 +230,10 @@ impl DataSource for LiveSource {
         then(read, |answer| Ok(reads::checkpoints(&answer)))
     }
 
+    fn browser_proxy(&self, computer: ComputerId) -> DataFuture<u16> {
+        super::browser::proxy(self.live.as_ref(), &computer)
+    }
+
     fn review_threads(&self, scope: ScopeKey, url: Arc<str>) -> DataFuture<u32> {
         review::review_threads(&self.commands(), scope.as_str(), &url)
     }

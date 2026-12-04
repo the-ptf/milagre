@@ -318,6 +318,16 @@ impl Driver {
             self.retry();
             return false;
         }
+        if generation > 1
+            && let Some(requests) = super::browser::last()
+        {
+            let daemon = self.daemon.clone();
+            drop(std::thread::Builder::new().name("milagre-live-browser".into()).spawn(move || {
+                for (method, args) in requests {
+                    drop(block_on(daemon.call(method, args)));
+                }
+            }));
+        }
         self.act(effect);
         true
     }

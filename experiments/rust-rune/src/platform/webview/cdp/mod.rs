@@ -210,6 +210,22 @@ pub fn publication(endpoint: Option<&Endpoint>, pages: &[PageInfo]) -> Value {
     }
 }
 
+/// Who hears each new publication besides the discovery file: the live window sends it to the host.
+pub type Publisher = Box<dyn Fn(&Value) + Send + Sync>;
+
+static PUBLISHER: Mutex<Option<Publisher>> = Mutex::new(None);
+
+pub fn set_publisher(publisher: Publisher) {
+    *PUBLISHER.lock().unwrap_or_else(PoisonError::into_inner) = Some(publisher);
+}
+
+/// Hands a new publication to the publisher, when one is set.
+pub fn announce(publication: &Value) {
+    if let Some(publisher) = PUBLISHER.lock().unwrap_or_else(PoisonError::into_inner).as_ref() {
+        publisher(publication);
+    }
+}
+
 /// Writes `publication` to the discovery file in `state`, readable by this user only.
 pub fn write_discovery(state: &Path, publication: &Value) -> std::io::Result<()> {
     let path = state.join(DISCOVERY_FILE);

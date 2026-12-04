@@ -12,6 +12,7 @@
 //! anything else reads the daemon; `MILAGRE_RUNE_PROFILE=<data folder>` adopts a throwaway Milagre's daemon instead of
 //! the installed one.
 
+pub mod browser;
 pub mod calls;
 pub mod context;
 pub mod daemon;

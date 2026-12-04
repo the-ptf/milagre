@@ -72,6 +72,11 @@ pub trait DataSource: Send + Sync + 'static {
     /// Project's Worktrees and the PRs its Chats name.
     fn pull_requests(&self, scope: ScopeKey) -> DataFuture<PullRequestSnapshot>;
 
+    /// `computers:browser-proxy [computerId]` → `{ port }`: the local port that reaches a paired computer's pages.
+    fn browser_proxy(&self, computer: ComputerId) -> DataFuture<u16> {
+        ready(Err(anyhow::anyhow!("This window reaches no other computer ({computer}).")))
+    }
+
     /// How many times the host pushed on `channel` ([`HOST_SETTINGS`] moves when the host's own settings land) (`routines:changed`, `design-library:changed`, ...): a page that
     /// reads that data reads it again when the number moves. Sources without pushes stay at 0.
     fn topic(&self, channel: &str) -> u64 {

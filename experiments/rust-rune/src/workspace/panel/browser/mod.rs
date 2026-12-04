@@ -30,6 +30,7 @@ use crate::app::State;
 use crate::platform::webview::{self, PageCommand, PageEvent, PageKey, Session, WebSource, WebSpec};
 use crate::theme::metrics::RADIUS_WINDOW;
 use crate::workspace::dock::PanelKind;
+use crate::workspace::panel::changes::load::Read;
 use address::{BLANK, address_text, address_to_url, is_page_url, same_page};
 use feed::{Feed, FeedRequest};
 use model::{BrowserTab, Browsers, TabPatch};
@@ -53,6 +54,8 @@ pub struct BrowserState {
     pub feeds: HashMap<String, Feed>,
     /// The local SOCKS port that reaches each paired computer, or why it can't, by computer id.
     pub proxies: HashMap<String, Result<u16, String>>,
+    /// `computers:browser-proxy` reads in flight, by computer id.
+    proxy_reads: HashMap<String, Read<u16>>,
     /// Asks for the data source to send.
     pub requests: Vec<FeedRequest>,
     /// Maximize browser.
@@ -328,9 +331,13 @@ impl State {
         self.browser.outbox.push((tab.id, PageCommand::Reload));
     }
 
-    /// Try again under a page that didn't load.
+    /// Try again under a page that didn't load: a computer that couldn't be reached is asked for its route again.
     pub fn browser_try_again(&mut self) {
         let (Some(key), Some(tab)) = (self.browser_key(), self.browser_tab().cloned()) else { return };
+        let computer = crate::logic::identity::scopes::computer_of_key(&key);
+        if self.browser.proxies.get(computer).is_some_and(Result::is_err) {
+            self.browser.proxies.remove(computer);
+        }
         self.browser.tabs.navigate(&key, &tab.id, &tab.url);
     }
 
@@ -511,10 +518,44 @@ fn sync_address(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// Each frame: the dock and the Chat's panel together, the pages' news into their tabs, the address bar, the
-/// native pages, and the tabs saved.
+/// Asks for the route to each paired computer whose Chats have pages in the panel, and lands the answers.
+fn read_proxies(s: &mut State) -> bool {
+    let wanted: HashSet<String> = s
+        .browser
+        .tabs
+        .all()
+        .filter(|(key, chat)| remote(key) && chat.tabs.iter().any(|tab| !tab.blank()))
+        .map(|(key, _)| crate::logic::identity::scopes::computer_of_key(key).to_owned())
+        .collect();
+    for computer in wanted {
+        if !s.browser.proxies.contains_key(&computer) && !s.browser.proxy_reads.contains_key(&computer) {
+            let mut read = Read::default();
+            read.start(s.source.browser_proxy(computer.as_str().into()));
+            s.browser.proxy_reads.insert(computer, read);
+        }
+    }
+    let mut changed = false;
+    s.browser.proxy_reads.retain(|computer, read| {
+        read.land();
+        if read.loading() {
+            return true;
+        }
+        let route = match (read.ok(), read.error()) {
+            (Some(port), _) => Ok(*port),
+            (None, error) => Err(error.unwrap_or("no route to it is open").to_owned()),
+        };
+        s.browser.proxies.insert(computer.clone(), route);
+        changed = true;
+        false
+    });
+    changed
+}
+
+/// Each frame: the dock and the Chat's panel together, the routes to other computers, the pages' news into their
+/// tabs, the address bar, the native pages, and the tabs saved.
 pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
     let mut changed = sync_dock(s);
+    changed |= read_proxies(s);
     for event in webview::drain() {
         apply(s, event, tx);
         changed = true;
