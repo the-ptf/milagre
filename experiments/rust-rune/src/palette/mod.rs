@@ -4,11 +4,13 @@
 //! - [`commands`]: the row type and the rules that pick and group rows.
 //! - [`build`]: every row, in `buildCommands`' order.
 //! - [`search`]: message search and its rows.
+//! - [`host`]: message search on a host that searches its own Chats.
 //! - `view`: the dialog.
 
 pub mod build;
 pub mod commands;
 pub mod corpus;
+pub mod host;
 pub mod scenes;
 pub mod search;
 mod view;
@@ -68,6 +70,7 @@ pub struct Palette {
     /// The messages of this opening, for message search.
     pub corpus: Rc<corpus::Corpus>,
     found: RefCell<Option<Found>>,
+    host: host::HostSearch,
     /// Commands whose surface this port doesn't draw, by id, oldest first.
     pub waiting: Vec<&'static str>,
 }
@@ -125,6 +128,7 @@ impl State {
         palette.selected = None;
         palette.recent = palette.read_recent();
         palette.found.replace(None);
+        palette.host = host::HostSearch::default();
         self.palette.items = Rc::new(build::build(self));
         self.palette.corpus = Rc::new(corpus::Corpus::read(self));
     }
@@ -174,7 +178,7 @@ impl State {
         {
             return items.clone();
         }
-        let items = Rc::new(palette.corpus.hits(&key.0, key.1));
+        let items = Rc::new(if self.source.searches_messages() { self.palette_host_rows() } else { palette.corpus.hits(&key.0, key.1) });
         palette.found.replace(Some((key.0, key.1, items.clone())));
         items
     }

@@ -10,6 +10,7 @@ mod map;
 mod patch;
 mod review;
 mod runs;
+mod search;
 mod settings_file;
 mod store;
 mod terminals;

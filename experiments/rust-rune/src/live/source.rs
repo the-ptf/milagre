@@ -264,6 +264,20 @@ impl DataSource for LiveSource {
         self.live.store.read(|reducer| reducer.notice.clone())
     }
 
+    fn searches_messages(&self) -> bool {
+        true
+    }
+
+    fn search_messages(
+        &self,
+        computer: ComputerId,
+        query: String,
+        scope: Option<String>,
+        archived: bool,
+    ) -> DataFuture<crate::data::MessageSearch> {
+        super::search::search(self.commands().as_ref(), &computer, &query, scope.as_deref(), archived)
+    }
+
     fn browser_proxy(&self, computer: ComputerId) -> DataFuture<u16> {
         super::browser::proxy(self.live.as_ref(), &computer)
     }

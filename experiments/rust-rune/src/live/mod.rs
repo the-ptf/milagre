@@ -26,6 +26,7 @@ pub mod reads;
 pub mod review;
 pub mod routines;
 pub mod runs;
+pub mod search;
 pub mod shell;
 pub mod source;
 pub mod store;

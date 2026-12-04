@@ -78,6 +78,25 @@ pub trait DataSource: Send + Sync + 'static {
     /// Project's Worktrees and the PRs its Chats name.
     fn pull_requests(&self, scope: ScopeKey) -> DataFuture<PullRequestSnapshot>;
 
+    /// Whether the host searches messages ([`Self::search_messages`]); without it the palette searches the
+    /// messages the window holds.
+    fn searches_messages(&self) -> bool {
+        false
+    }
+
+    /// `chats:search [query, { scope?, archived, limit: 100 }]` on `computer` → [`super::MessageSearch`]: the
+    /// palette's message search in `scope` or every Project there.
+    fn search_messages(
+        &self,
+        computer: ComputerId,
+        query: String,
+        scope: Option<String>,
+        archived: bool,
+    ) -> DataFuture<super::MessageSearch> {
+        let _ = (query, scope, archived);
+        ready(Err(anyhow::anyhow!("{computer}'s host doesn't search messages here yet.")))
+    }
+
     /// `computers:browser-proxy [computerId]` → `{ port }`: the local port that reaches a paired computer's pages.
     fn browser_proxy(&self, computer: ComputerId) -> DataFuture<u16> {
         ready(Err(anyhow::anyhow!("This window reaches no other computer ({computer}).")))

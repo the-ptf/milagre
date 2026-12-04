@@ -242,3 +242,69 @@ fn message_search_needs_two_letters() {
     state.palette_type("t");
     assert!(state.palette_results().0.is_empty());
 }
+
+fn wanted(query: &str, here: bool) -> super::host::Wanted {
+    (query.into(), super::Filters { here, archived: false })
+}
+
+fn found(failed: &[&str]) -> crate::data::MessageSearch {
+    crate::data::MessageSearch {
+        hits: vec![crate::data::MessageHit {
+            chat: "/work/app#3".into(),
+            project: "app".into(),
+            title: "Relay deploys".into(),
+            archived: true,
+            last_at: Some(crate::data::fixture::NOW - 5 * 60_000),
+            message: 9,
+            snippet: "the relay deploys".into(),
+            highlight: (4, 9),
+            term: "relay".into(),
+        }],
+        failed: failed.iter().map(|line| line.to_string()).collect(),
+    }
+}
+
+#[test]
+fn the_host_is_asked_once_a_query_settles_and_only_its_answer_to_the_query_on_screen_shows() {
+    use super::host::{HostSearch, Timer};
+    let mut host = HostSearch::default();
+    assert_eq!(host.poll(Some(&wanted("re", false))).1, Timer::Arm);
+    assert_eq!(host.poll(Some(&wanted("re", false))).1, Timer::Keep);
+    assert_eq!(host.poll(Some(&wanted("relay", false))).1, Timer::Arm, "typing moves the wait");
+    assert!(host.status(Some(&wanted("relay", false))).searching);
+    host.ask(wanted("relay", false), crate::data::ready(Ok(found(&["Couldn't search gone: Open the Project first."]))));
+    assert_eq!(host.poll(Some(&wanted("relay", false))).1, Timer::Keep);
+    assert_eq!(host.answer(Some(&wanted("relay", false))).map(|found| found.hits.len()), Some(1));
+    let status = host.status(Some(&wanted("relay", false)));
+    assert!(!status.searching);
+    assert_eq!(status.failed, ["Couldn't search gone: Open the Project first."]);
+    assert!(host.answer(Some(&wanted("relay", true))).is_none(), "another filter waits for its own answer");
+    assert!(host.status(Some(&wanted("relays", false))).searching);
+    assert_eq!(host.poll(None).1, Timer::Cancel);
+    host.ask(wanted("gone", false), crate::data::ready(Err(anyhow::anyhow!("the host stopped"))));
+    assert_eq!(host.status(Some(&wanted("gone", false))).error.as_deref(), Some("the host stopped"));
+}
+
+#[test]
+fn host_hits_name_their_chat_project_and_age_and_mark_an_archived_chat() {
+    let now = crate::data::fixture::NOW;
+    let everywhere = super::host::hit_items(&found(&[]), false, now);
+    assert_eq!(everywhere[0].id, "hit:/work/app#9");
+    assert_eq!(everywhere[0].label, "the relay deploys");
+    assert_eq!(everywhere[0].detail.as_deref(), Some("Relay deploys · app · 5m"));
+    assert_eq!(everywhere[0].highlight, Some((4, 9)));
+    assert_eq!(everywhere[0].badge.as_deref(), Some(super::corpus::copy::ARCHIVED_BADGE));
+    assert!(matches!(&everywhere[0].action, Action::Message(chat, term) if chat == "/work/app#3" && term == "relay"));
+    let here = super::host::hit_items(&found(&[]), true, now);
+    assert_eq!(here[0].detail.as_deref(), Some("Relay deploys · 5m"));
+}
+
+#[test]
+fn a_window_that_searches_its_own_messages_never_asks_the_host() {
+    let mut state = State::fixture();
+    state.palette_show(Mode::Messages);
+    state.palette_type("the");
+    assert!(!state.palette_search_poll());
+    assert_eq!(state.palette_search_status(), super::host::Status::default());
+    assert!(!state.palette_results().0.is_empty());
+}
