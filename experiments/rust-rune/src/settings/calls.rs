@@ -153,6 +153,34 @@ impl State {
     }
 }
 
+/// Both calls at once, answering when the slower one does (`Promise.all` over two calls that each may fail).
+pub fn both<A: Send + 'static, B: Send + 'static>(
+    mut a: DataFuture<A>,
+    mut b: DataFuture<B>,
+) -> DataFuture<(anyhow::Result<A>, anyhow::Result<B>)> {
+    let (mut left, mut right) = (None, None);
+    Box::pin(std::future::poll_fn(move |cx| {
+        if left.is_none()
+            && let Poll::Ready(answer) = a.as_mut().poll(cx)
+        {
+            left = Some(answer);
+        }
+        if right.is_none()
+            && let Poll::Ready(answer) = b.as_mut().poll(cx)
+        {
+            right = Some(answer);
+        }
+        match (left.take(), right.take()) {
+            (Some(l), Some(r)) => Poll::Ready(Ok((l, r))),
+            (l, r) => {
+                left = l;
+                right = r;
+                Poll::Pending
+            }
+        }
+    }))
+}
+
 /// `AppSpec::poll`: hands every answer that landed to its page and runs the window effects they asked for. True when
 /// one did.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {

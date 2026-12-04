@@ -183,7 +183,7 @@ pub fn gauges(resources: &Value) -> Option<(Gauge, Option<Gauge>)> {
 /// One computer's row as the list shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResourceComputer {
-    /// The computer `settings_call` reads it on: [`crate::data::LOCAL`] for this one.
+    /// The computer its memory and disk are read on: [`crate::data::LOCAL`] for this one.
     pub id: String,
     pub name: String,
     pub detail: String,

@@ -111,12 +111,28 @@ pub struct Button {
     size: Size,
     icon: Option<&'static Icon>,
     disabled: bool,
+    busy: bool,
     bind: Option<Bind>,
 }
 
 impl Button {
     pub fn new(key: impl Into<String>, label: impl Into<String>) -> Button {
-        Button { key: key.into(), label: label.into(), variant: Variant::Primary, size: Size::Md, icon: None, disabled: false, bind: None }
+        Button {
+            key: key.into(),
+            label: label.into(),
+            variant: Variant::Primary,
+            size: Size::Md,
+            icon: None,
+            disabled: false,
+            busy: false,
+            bind: None,
+        }
+    }
+
+    /// A `SpinnerRing` before the label while its work runs.
+    pub fn busy(mut self, busy: bool) -> Self {
+        self.busy = busy;
+        self
     }
 
     pub fn variant(mut self, variant: Variant) -> Self {
@@ -158,6 +174,7 @@ impl Button {
             .no_window_drag()
             .role(if self.variant == Variant::Link { "link" } else { "button" })
             .label(self.label.clone())
+            .children(self.busy.then(|| super::spinner(t, 12.0)))
             .children(self.icon.map(|icon| icons::glyph(icon, IconSize::S14, ink)))
             .child(text(self.label).font(look.ui(self.size.text())).color(ink).nowrap());
         if let Some(fill) = fill {

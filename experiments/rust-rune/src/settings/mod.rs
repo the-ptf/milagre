@@ -5,7 +5,8 @@
 //! - `nav.rs` and `search.rs`: the pages, the list and the search over pages and rows.
 //! - `rows.rs`: groups, rows, checkboxes, choice cards and selects in `SettingsGroup.tsx`'s look.
 //! - One module per page. A page reads its data when it opens (`State::settings_go` runs its `load`) into
-//!   [`Pages`], through [`crate::data::DataSource::settings_call`] for the daemon methods main's page calls.
+//!   [`Pages`], through [`State::settings_request`] (`calls.rs`) for the daemon methods main's page calls: the
+//!   answers land from the app's poll, so no page waits on the UI thread.
 
 pub mod about;
 pub mod accounts;
@@ -223,8 +224,8 @@ impl State {
             .unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))
     }
 
-    /// One daemon call a page makes on `computer`, answered at once by a synchronous source (the fixture, the
-    /// live source); a source still working answers that it is loading.
+    /// One daemon call answered in place, for snapshot scenes that set the fixture up before a page opens. Pages
+    /// call through [`State::settings_request`]; a source still working answers that it is loading.
     pub fn settings_call(&self, computer: &str, method: &str, args: serde_json::Value) -> anyhow::Result<serde_json::Value> {
         match poll_once(self.source.settings_call(computer.into(), method.into(), args)) {
             Polled::Ready(answer) => answer,

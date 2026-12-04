@@ -8,7 +8,7 @@
 //! - `map.rs`: the computer map.
 //! - `model.rs`: the daemon's answers and the words about them.
 //!
-//! Reads and writes go through [`State::settings_call`] with main's methods: `computers:list`, `computers:rename`,
+//! Reads and writes go through [`State::settings_request`] with main's methods: `computers:list`, `computers:rename`,
 //! `computers:remove`, `computers:set-enabled`, `computer:resources:read`, `linked:remote-enabled:*`,
 //! `computer-use:*`, `devices:list`, and on the paired computer `daemon:status`, `project:recent` and `app-update:*`.
 
@@ -129,75 +129,142 @@ impl Model {
     }
 }
 
-fn read_resources(s: &State, computer: &str) -> ResourceRead {
-    match s.settings_call(computer, "computer:resources:read", json!([])) {
-        Ok(value) => ResourceRead { resources: Some(value), error: None },
-        Err(error) => ResourceRead { resources: None, error: Some(error.to_string()) },
-    }
+/// The slot Computer use's status reads in.
+pub(super) const COMPUTER_USE: &str = "computers/computer-use";
+
+/// Calls `method` on `computer` and hands the answer on while Settings still shows the page and computer it was
+/// asked for.
+pub(super) fn read(
+    s: &mut State,
+    slot: impl Into<String>,
+    computer: &str,
+    method: &str,
+    args: Value,
+    then: impl FnOnce(&mut State, anyhow::Result<Value>) + 'static,
+) {
+    let place = (s.settings.section, s.settings.target.clone());
+    s.settings_request(slot, computer, method, args, move |s, answer| {
+        if s.settings.section == place.0 && s.settings.target == place.1 {
+            then(s, answer);
+        }
+    });
 }
 
-/// Reads the page's data into the window's settings.
+/// Reads a computer's memory and disk; the row keeps what it showed until the answer lands.
+pub(super) fn read_resources(s: &mut State, computer: &str) {
+    let id = computer.to_owned();
+    read(s, format!("computers/resources/{id}"), computer, "computer:resources:read", json!([]), move |s, answer| {
+        let read = match answer {
+            Ok(value) => ResourceRead { resources: Some(value), error: None },
+            Err(error) => ResourceRead { resources: None, error: Some(error.to_string()) },
+        };
+        s.settings.pages.computers.resources.insert(id, read);
+    });
+}
+
+pub(super) fn read_devices(s: &mut State) {
+    read(s, "computers/devices", LOCAL, "devices:list", json!([]), |s, answer| {
+        if let Ok(value) = answer {
+            s.settings.pages.computers.devices = PairedDevice::read_list(&value);
+        }
+    });
+}
+
+fn read_computer_use(s: &mut State) {
+    read(s, COMPUTER_USE, LOCAL, "computer-use:status", json!([]), |s, answer| {
+        if let Ok(value) = answer {
+            s.settings.pages.computers.computer_use = Some(ComputerUse::read(&value));
+        }
+        ticks::arm_recheck(s);
+    });
+}
+
+/// Reads the page's data into the window's settings: the computers first, then what the page shows of them.
 pub fn load(s: &mut State) {
-    let mut model = Model { now: s.settings.clock.unwrap_or_else(system_now), ..Model::default() };
-    if let Ok(list) = s.settings_call(LOCAL, "computers:list", json!([])) {
-        model.this_mac = list.get("thisMac").and_then(Value::as_str).unwrap_or_default().to_owned();
-        model.computers = ComputerView::read_list(&list);
-    }
-    if model.this_mac.is_empty() {
-        model.this_mac = s.settings_this_mac();
-    }
-    match s.settings.section {
-        Section::Computer => load_computer(s, &mut model),
-        _ => load_this_mac(s, &mut model),
-    }
-    s.settings.pages.computers = model;
+    let now = s.settings.clock.unwrap_or_else(system_now);
+    let this_mac = s.settings_this_mac();
+    s.settings.pages.computers = Model { now, this_mac, ..Model::default() };
     ticks::arm(s);
+    read(s, "computers/list", LOCAL, "computers:list", json!([]), |s, answer| {
+        if let Ok(list) = answer {
+            let page = &mut s.settings.pages.computers;
+            if let Some(name) = list.get("thisMac").and_then(Value::as_str).filter(|name| !name.is_empty()) {
+                page.this_mac = name.to_owned();
+            }
+            page.computers = ComputerView::read_list(&list);
+        }
+        match s.settings.section {
+            Section::Computer => load_computer(s),
+            _ => load_this_mac(s),
+        }
+    });
 }
 
-fn load_this_mac(s: &State, model: &mut Model) {
-    model.devices = s.settings_call(LOCAL, "devices:list", json!([])).map(|v| PairedDevice::read_list(&v)).unwrap_or_default();
-    model.resources.insert(LOCAL.into(), read_resources(s, LOCAL));
+fn load_this_mac(s: &mut State) {
+    read_devices(s);
+    read_resources(s, LOCAL);
     if s.settings.store.other_computers {
-        for computer in model.computers.iter().filter(|c| c.online()) {
-            model.resources.insert(computer.id.clone(), read_resources(s, &computer.id));
+        let online: Vec<String> = s.settings.pages.computers.computers.iter().filter(|c| c.online()).map(|c| c.id.clone()).collect();
+        for id in online {
+            read_resources(s, &id);
         }
     }
-    model.delegation = match s.settings_call(LOCAL, "linked:remote-enabled:read", json!([])) {
-        Ok(value) => Delegation { enabled: value.get("enabled") == Some(&Value::Bool(true)), ready: true, error: None },
-        Err(_) => Delegation { enabled: false, ready: true, error: Some("Could not read this setting.".into()) },
-    };
-    match s.settings_call(LOCAL, "computer-use:status", json!([])) {
-        Ok(value) => model.computer_use = Some(ComputerUse::read(&value)),
-        Err(error) => model.computer_use_error = Some(error.to_string()),
-    }
+    read(s, "computers/delegation", LOCAL, "linked:remote-enabled:read", json!([]), |s, answer| {
+        s.settings.pages.computers.delegation = match answer {
+            Ok(value) => Delegation { enabled: value.get("enabled") == Some(&Value::Bool(true)), ready: true, error: None },
+            Err(_) => Delegation { enabled: false, ready: true, error: Some("Could not read this setting.".into()) },
+        };
+    });
+    read(s, COMPUTER_USE, LOCAL, "computer-use:status", json!([]), |s, answer| {
+        match answer {
+            Ok(value) => s.settings.pages.computers.computer_use = Some(ComputerUse::read(&value)),
+            Err(error) => s.settings.pages.computers.computer_use_error = Some(error.to_string()),
+        }
+        ticks::arm_recheck(s);
+    });
 }
 
-fn load_computer(s: &State, model: &mut Model) {
-    let Some(computer) = model.computer(&s.settings.target).cloned() else { return };
-    model.name = TextEdit::new(computer.name.clone());
-    model.open = Some(computer.id.clone());
+fn load_computer(s: &mut State) {
+    let page = &mut s.settings.pages.computers;
+    let Some(computer) = page.computer(&s.settings.target).cloned() else { return };
+    page.name = TextEdit::new(computer.name.clone());
+    page.open = Some(computer.id.clone());
     if !computer.online() {
         return;
     }
     let id = computer.id.as_str();
-    let version =
-        s.settings_call(id, "daemon:status", json!([])).ok().and_then(|v| v.get("version").and_then(Value::as_str).map(str::to_owned));
-    let recent = s.settings_call(id, "project:recent", json!([])).unwrap_or(Value::Array(Vec::new()));
-    let projects = recent
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|p| p.get("hidden") != Some(&Value::Bool(true)))
-        .filter_map(|p| p.get("name").and_then(Value::as_str).map(str::to_owned))
-        .collect();
-    model.about = Some(About { version, projects });
-    model.resources.insert(computer.id.clone(), read_resources(s, id));
-    model.update = match s.settings_call(id, "app-update:state", json!([])) {
-        Ok(value) => HostUpdate::read(&value).map_or(Update::NoApp, Update::Shown),
-        Err(_) => Update::Hidden,
-    };
-    model.auto_update =
-        s.settings_call(id, "app-update:auto:read", json!([])).ok().map(|v| v.get("autoUpdate") == Some(&Value::Bool(true)));
+    let about = super::calls::both(
+        s.source.settings_call(id.into(), "daemon:status".into(), json!([])),
+        s.source.settings_call(id.into(), "project:recent".into(), json!([])),
+    );
+    let place = s.settings.target.clone();
+    s.settings_await(format!("computers/about/{id}"), about, move |s, answer| {
+        let Ok((status, recent)) = answer else { return };
+        if s.settings.target != place {
+            return;
+        }
+        let version = status.ok().and_then(|v| v.get("version").and_then(Value::as_str).map(str::to_owned));
+        let recent = recent.unwrap_or(Value::Array(Vec::new()));
+        let projects = recent
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|p| p.get("hidden") != Some(&Value::Bool(true)))
+            .filter_map(|p| p.get("name").and_then(Value::as_str).map(str::to_owned))
+            .collect();
+        s.settings.pages.computers.about = Some(About { version, projects });
+    });
+    read_resources(s, id);
+    read(s, format!("computers/update/{id}"), id, "app-update:state", json!([]), |s, answer| {
+        s.settings.pages.computers.update = match answer {
+            Ok(value) => HostUpdate::read(&value).map_or(Update::NoApp, Update::Shown),
+            Err(_) => Update::Hidden,
+        };
+        ticks::arm_follow(s);
+    });
+    read(s, format!("computers/auto-update/{id}"), id, "app-update:auto:read", json!([]), |s, answer| {
+        s.settings.pages.computers.auto_update = answer.ok().map(|v| v.get("autoUpdate") == Some(&Value::Bool(true)));
+    });
 }
 
 impl State {
@@ -234,12 +301,11 @@ impl State {
     /// Drive other computers.
     pub fn computers_set_driving(&mut self, on: bool) {
         self.settings_change(|store| store.other_computers = on);
-        let _ = self.settings_call(LOCAL, "computers:set-enabled", json!([on]));
+        self.settings_request("computers/set-enabled", LOCAL, "computers:set-enabled", json!([on]), |_, _| {});
         if on {
             let ids: Vec<String> = self.settings.pages.computers.computers.iter().filter(|c| c.online()).map(|c| c.id.clone()).collect();
             for id in ids {
-                let read = read_resources(self, &id);
-                self.computers_page().resources.insert(id, read);
+                read_resources(self, &id);
             }
         }
     }
@@ -251,42 +317,38 @@ impl State {
 
     /// Delegate to other computers.
     pub fn computers_set_delegation(&mut self, on: bool) {
-        let result = self.settings_call(LOCAL, "linked:remote-enabled:save", json!([on]));
-        let delegation = &mut self.computers_page().delegation;
-        match result {
-            Ok(value) => {
-                delegation.enabled = value.get("enabled") == Some(&Value::Bool(true));
-                delegation.error = None;
+        read(self, "computers/delegation", LOCAL, "linked:remote-enabled:save", json!([on]), |s, answer| {
+            let delegation = &mut s.computers_page().delegation;
+            match answer {
+                Ok(value) => {
+                    delegation.enabled = value.get("enabled") == Some(&Value::Bool(true));
+                    delegation.error = None;
+                }
+                Err(error) => delegation.error = Some(error.to_string()),
             }
-            Err(error) => delegation.error = Some(error.to_string()),
-        }
+        });
     }
 
     /// Computer use's switches: `enabled` or `cursor`.
     pub fn computer_use_save(&mut self, patch: Value) {
         self.computers_page().computer_use_error = None;
-        match self.settings_call(LOCAL, "computer-use:settings:save", json!([patch])) {
+        read(self, "computers/computer-use-save", LOCAL, "computer-use:settings:save", json!([patch]), |s, answer| match answer {
             Ok(saved) => {
-                let fresh = self.settings_call(LOCAL, "computer-use:status", json!([])).ok().map(|v| ComputerUse::read(&v));
-                let page = self.computers_page();
-                page.computer_use = fresh.or_else(|| page.computer_use.take().map(|c| c.with_settings(&saved)));
-                ticks::arm_recheck(self);
+                let page = s.computers_page();
+                page.computer_use = page.computer_use.take().map(|c| c.with_settings(&saved));
+                read_computer_use(s);
             }
-            Err(error) => self.computers_page().computer_use_error = Some(error.to_string()),
-        }
+            Err(error) => s.computers_page().computer_use_error = Some(error.to_string()),
+        });
     }
 
     /// Grant: System Settings at the missing permission.
     pub fn computer_use_grant(&mut self) {
         self.computers_page().computer_use_error = None;
-        match self.settings_call(LOCAL, "computer-use:guide", json!([])) {
-            Ok(_) => {
-                if let Ok(value) = self.settings_call(LOCAL, "computer-use:status", json!([])) {
-                    self.computers_page().computer_use = Some(ComputerUse::read(&value));
-                }
-            }
-            Err(error) => self.computers_page().computer_use_error = Some(error.to_string()),
-        }
+        read(self, "computers/computer-use-guide", LOCAL, "computer-use:guide", json!([]), |s, answer| match answer {
+            Ok(_) => read_computer_use(s),
+            Err(error) => s.computers_page().computer_use_error = Some(error.to_string()),
+        });
     }
 
     /// Opens or leaves This Mac's Computer use page.

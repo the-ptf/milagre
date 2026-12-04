@@ -4,13 +4,20 @@
 use rune::{El, Tx, col, row, text};
 use serde_json::{Value, json};
 
-use super::model::{MEMORY_GROUPS, Note, memory_call, notes_count, read_from, save};
+use super::model::{MEMORY_GROUPS, Note, memory_call, memory_running, notes_count, read_from, save};
 use crate::app::State;
 use crate::icons;
 use crate::settings::rows::{check, check_box, group, setting};
 use crate::theme::Look;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
+
+const IMPORT: &str = "orchestrator:memory:import";
+const FORGET: &str = "orchestrator:memory:forget";
+
+fn busy(s: &State) -> bool {
+    memory_running(s, IMPORT) || memory_running(s, FORGET)
+}
 
 fn save_notes(s: &mut State, notes: Vec<Value>) {
     memory_call(s, "orchestrator:memory:save", json!([notes]));
@@ -110,9 +117,10 @@ fn forget(look: Look, s: &State) -> El {
             Button::new("settings/angelo-forget/confirm", "Forget")
                 .variant(Variant::Danger)
                 .size(Size::Sm)
+                .disabled(busy(s))
                 .on_press(|s: &mut State, _: &mut Tx| {
                     s.settings.pages.angelo.confirm_forget = false;
-                    memory_call(s, "orchestrator:memory:forget", json!([]));
+                    memory_call(s, FORGET, json!([]));
                 })
                 .build(look),
         )
@@ -130,7 +138,9 @@ pub fn page(look: Look, s: &State) -> El {
     let read = Button::new("settings/angelo-memory-read", "Read again")
         .variant(Variant::Secondary)
         .size(Size::Sm)
-        .on_press(|s: &mut State, _: &mut Tx| memory_call(s, "orchestrator:memory:import", json!([])))
+        .busy(memory_running(s, IMPORT))
+        .disabled(busy(s))
+        .on_press(|s: &mut State, _: &mut Tx| memory_call(s, IMPORT, json!([])))
         .build(look);
     let mut rows = vec![
         setting(look, s, "What it knows about you", Some(&known), read),
