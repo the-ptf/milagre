@@ -1,289 +1,206 @@
-//! The turn still running: its fold and text, the approval it waits on (Deny / Always allow / Allow once), the
-//! questions it asks, and the Working line with its timer. Sources: `ApprovalCard`, `QuestionCard`,
-//! `RunningIndicator` in `apps/desktop/app/src/chat/`.
+//! The turn still running: its reply drawn like a saved one as it streams, the approval card no tool row claims, and
+//! the run indicator under them. The indicator is the running logo and the elapsed time; while the reply runs calls
+//! after its last text it names the current one instead and opens on them, and the transcript leaves them out.
+//! Sources: `ThinkingIndicator.tsx` (`RunIndicator`, `RunningLogo`), `ChatComposer.tsx` and `lib/live-activity.ts` in
+//! `apps/desktop/app/src/`.
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
 
-use rune::{El, LoopSpec, col, el, row, text};
+use rune::{Cycle, El, col, el, row, text};
 
-use super::build::Fold;
-use super::state::{Then, act};
-use super::summary::format_duration;
+use super::build::live_rows as reply_rows;
+use super::summary::{current_step, format_elapsed};
 use crate::app::State;
-use crate::data::{AgentRun, ChatAction, PermissionKind, PermissionRequest, QuestionRequest, SentAnswer};
+use crate::data::{AgentRun, ChatStep, StepStatus};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{CODE_TEXT, MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, Size, Variant};
-use crate::ui::field::{FieldLook, FieldSize, field};
+use crate::theme::metrics::RADIUS_CONTROL;
+use crate::theme::typography::{REGULAR, TEXT_12, weight};
+use crate::workspace::model::TranscriptItem;
 
-fn card(look: Look, key: String, label: &str) -> El {
+const LOGO: f32 = 16.0;
+const GLOW: [(f32, f32); 12] = [
+    (0.0, 0.15),
+    (0.0333, 0.214),
+    (0.0667, 0.388),
+    (0.1, 0.528),
+    (0.12, 0.55),
+    (0.22, 0.55),
+    (0.2667, 0.494),
+    (0.3, 0.388),
+    (0.3333, 0.264),
+    (0.3667, 0.178),
+    (0.4, 0.15),
+    (1.0, 0.15),
+];
+const TWINKLE: [(f32, f32); 9] =
+    [(0.0, 0.45), (0.5, 0.45), (0.5667, 0.532), (0.6, 0.725), (0.6333, 0.918), (0.7, 1.0), (0.85, 1.0), (0.9333, 0.642), (1.0, 0.45)];
+const LOGO_PERIOD: f32 = 2.4;
+const LOGO_FPS: f32 = 12.5;
+
+/// The steps that wait, or waited this turn, for an approval.
+pub fn waited(s: &State) -> BTreeSet<String> {
+    let mut waited = s.chat_column.waited.clone();
+    waited.extend(super::fold::waiting_steps(s));
+    waited
+}
+
+/// Whether the turn waits on an approval or a question not yet answered here.
+pub fn asking(s: &State, run: &AgentRun) -> bool {
+    let open = |id: &str| !s.chat_column.sent.contains_key(id);
+    run.approvals.iter().any(|r| open(&r.request_id)) || run.questions.iter().any(|q| open(&q.request_id))
+}
+
+/// The running turn's rows and keys, and the calls the indicator holds.
+pub struct LiveTurn {
+    pub items: Vec<TranscriptItem>,
+    pub keys: Vec<String>,
+    pub loader: Vec<ChatStep>,
+}
+
+/// The running turn, drawn as its reply would be.
+pub fn live_turn(s: &State) -> Option<LiveTurn> {
+    let run = s.model.chat.thread.run.as_ref()?;
+    let (items, keys, loader) = reply_rows(run, &waited(s), asking(s, run));
+    Some(LiveTurn { items, keys, loader })
+}
+
+/// `RunningLogo`: the two legs glowing in turn and the star twinkling, 16 px in `ink`.
+pub fn running_logo(look: Look) -> El {
     let t = look.t;
-    col()
-        .key(key)
-        .w_full()
-        .gap(10.0)
-        .padding(14.0)
-        .radius(RADIUS_CARD)
-        .fill(t.surface)
-        .border(1.0, t.line_strong)
-        .role("group")
-        .label(label.to_owned())
-}
-
-fn respond(s: &mut State, request: &Arc<str>, answer: SentAnswer) {
-    s.chat_column.sent.insert(request.to_string(), answer);
-    let chat = s.model.chat.key.clone();
-    act(s, ChatAction::RespondPermission { chat, request_id: request.clone(), answer }, Then::Nothing);
-}
-
-/// An approval: what the agent wants to run or change, and the three answers.
-pub fn approval(_s: &State, look: Look, request: &PermissionRequest) -> El {
-    let t = look.t;
-    let key = format!("chat/approval/{}", request.request_id);
-    let heading = match request.kind {
-        PermissionKind::Command => "Run this command?",
-        PermissionKind::Edit => "Make this edit?",
-        _ => "Allow this?",
-    };
-    let shown = request.command.clone().or_else(|| request.diff.clone()).or_else(|| request.detail.clone());
-    let id = request.request_id.clone();
-    let (deny, always, once) = (id.clone(), id.clone(), id);
-    let mut buttons = row().w_full().gap(8.0).justify_end().child(
-        Button::new(format!("{key}/deny"), "Deny")
-            .variant(Variant::DangerGhost)
-            .size(Size::Sm)
-            .on_press(move |s: &mut State, _| {
-                respond(s, &deny, SentAnswer::Deny);
-            })
-            .build(look),
-    );
-    if request.allow_for_chat {
-        buttons = buttons.child(
-            Button::new(format!("{key}/always"), "Always allow")
-                .variant(Variant::Secondary)
-                .size(Size::Sm)
-                .on_press(move |s: &mut State, _| {
-                    respond(s, &always, SentAnswer::AllowForChat);
-                })
-                .build(look),
-        );
-    }
-    buttons = buttons.child(
-        Button::new(format!("{key}/once"), "Allow once")
-            .variant(Variant::Primary)
-            .size(Size::Sm)
-            .on_press(move |s: &mut State, _| {
-                respond(s, &once, SentAnswer::Allow);
-            })
-            .build(look),
-    );
-    card(look, key, heading)
-        .child(
-            row()
-                .gap(8.0)
-                .items_center()
-                .child(icons::glyph(&icons::SHIELD_QUESTION_MARK, IconSize::S16, t.orange_ink))
-                .child(text(heading).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                .child(el().grow(1.0))
-                .child(text(request.tool.to_string()).font(look.ui(TEXT_12)).color(t.ink4)),
-        )
-        .children(shown.map(|code| {
-            el().w_full()
-                .px(10.0)
-                .py(8.0)
-                .radius(RADIUS_CONTROL)
-                .fill(t.field)
-                .child(text(code.to_string()).font(look.ui(CODE_TEXT)).color(t.ink).wrap().selectable(true))
-        }))
-        .children(request.description.as_ref().map(|d| text(d.to_string()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).wrap()))
-        .children(request.cwd.as_ref().map(|cwd| text(format!("in {cwd}")).font(look.ui(TEXT_12)).color(t.ink4)))
-        .child(buttons)
-}
-
-fn pick_key(request: &str, question: &str) -> String {
-    format!("{request}/{question}")
-}
-
-/// A question card: each question with its options (one or several), an Other field, Dismiss and Submit.
-pub fn question(s: &State, look: Look, request: &QuestionRequest) -> El {
-    let t = look.t;
-    let key = format!("chat/question/{}", request.request_id);
-    let mut body = card(look, key.clone(), "Question");
-    for q in &request.questions {
-        let picked = s.chat_column.picks.get(&pick_key(&request.request_id, &q.id));
-        body = body
-            .child(text(q.header.to_uppercase()).font(look.ui(TEXT_12)).color(t.ink4))
-            .child(text(q.question.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).wrap());
-        for option in &q.options {
-            let on = picked.is_some_and(|set| set.contains(&option.label));
-            let (rid, qid, label, multi) = (request.request_id.to_string(), q.id.clone(), option.label.clone(), q.multi_select);
-            let mark = if on { &icons::CHECKMARK_CIRCLE_02 } else { &icons::CIRCLE };
-            body = body.child(
-                row()
-                    .key(format!("{key}/{}/{}", q.id, option.label))
-                    .w_full()
-                    .gap(8.0)
-                    .px(10.0)
-                    .py(6.0)
-                    .radius(RADIUS_CONTROL)
-                    .border(1.0, if on { t.ink3 } else { t.line })
-                    .hover(t.hover)
-                    .role(if multi { "checkbox" } else { "radio" })
-                    .label(option.label.clone())
-                    .on_press(move |s: &mut State| {
-                        let set = s.chat_column.picks.entry(pick_key(&rid, &qid)).or_default();
-                        if !multi {
-                            let had = set.contains(&label);
-                            set.clear();
-                            if !had {
-                                set.insert(label.clone());
-                            }
-                        } else if !set.remove(&label) {
-                            set.insert(label.clone());
-                        }
-                    })
-                    .child(icons::glyph(mark, IconSize::S14, if on { t.ink } else { t.ink4 }))
-                    .child(
-                        col()
-                            .shrink()
-                            .child(text(option.label.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                            .children(option.description.as_ref().map(|d| text(d.clone()).font(look.ui(TEXT_12)).color(t.ink3).wrap())),
-                    ),
-            );
+    let part = |icon: &'static rune::Icon, stops: &'static [(f32, f32)], phase: f32, still: f32| {
+        let glyph = rune::icon(icon, LOGO).color(t.ink).absolute(0.0, 0.0);
+        if look.ap.motion == crate::theme::MotionSpeed::Off {
+            glyph.opacity(still)
+        } else {
+            glyph.cycle(Cycle { period: LOGO_PERIOD, phase, stops, still, fps: LOGO_FPS })
         }
-        if q.allow_other {
-            let spec = FieldLook { placeholder: "Other…", ..FieldLook::default() };
-            body = body.child(field(look, &format!("{key}/other"), &s.chat_column.other, FieldSize::Sm, spec, |s: &mut State| {
-                &mut s.chat_column.other
-            }));
-        }
-    }
-    let (dismiss, submit) = (request.request_id.clone(), request.request_id.clone());
-    let ready =
-        request.questions.iter().all(|q| s.chat_column.picks.get(&pick_key(&request.request_id, &q.id)).is_some_and(|set| !set.is_empty()))
-            || !s.chat_column.other.text.trim().is_empty();
-    body.child(
-        row()
-            .w_full()
-            .gap(8.0)
-            .justify_end()
-            .child(
-                Button::new(format!("{key}/dismiss"), "Dismiss")
-                    .variant(Variant::Ghost)
-                    .size(Size::Sm)
-                    .on_press(move |s: &mut State, _| {
-                        s.chat_column.sent.insert(dismiss.to_string(), SentAnswer::Dismissed);
-                        let chat = s.model.chat.key.clone();
-                        act(s, ChatAction::AnswerQuestion { chat, request_id: dismiss.clone(), answers: None }, Then::Nothing);
-                    })
-                    .build(look),
-            )
-            .child(
-                Button::new(format!("{key}/submit"), "Submit")
-                    .size(Size::Sm)
-                    .disabled(!ready)
-                    .on_press(move |s: &mut State, _| {
-                        submit_answers(s, &submit);
-                    })
-                    .build(look),
-            ),
-    )
-}
-
-fn submit_answers(s: &mut State, request_id: &Arc<str>) {
-    let Some(request) = s.model.chat.thread.run.as_ref().and_then(|run| run.questions.iter().find(|q| q.request_id == *request_id)) else {
-        return;
     };
-    let other = s.chat_column.other.text.trim().to_owned();
-    let answers = request
-        .questions
-        .iter()
-        .map(|q| {
-            let mut picked: Vec<Arc<str>> = s
-                .chat_column
-                .picks
-                .get(&pick_key(request_id, &q.id))
-                .map(|set| set.iter().map(|label| Arc::from(label.as_str())).collect())
-                .unwrap_or_default();
-            if !other.is_empty() {
-                picked.push(other.as_str().into());
-            }
-            (Arc::from(q.id.as_str()), picked)
-        })
-        .collect();
-    s.chat_column.sent.insert(request_id.to_string(), SentAnswer::Answered);
-    let chat = s.model.chat.key.clone();
-    act(s, ChatAction::AnswerQuestion { chat, request_id: request_id.clone(), answers: Some(answers) }, Then::Nothing);
+    el().size(LOGO, LOGO)
+        .a11y_hidden()
+        .child(part(&icons::UI_RUNNING_LEG_LEFT, &GLOW, 0.0, 0.15))
+        .child(part(&icons::UI_RUNNING_LEG_RIGHT, &GLOW, 0.1, 0.15))
+        .child(part(&icons::UI_RUNNING_STAR, &TWINKLE, 0.0, 0.45))
 }
 
-/// The Working line: a turning ring, the shimmering word and how long the turn has run.
-pub fn working(s: &State, look: Look, run: &AgentRun) -> El {
+fn elapsed(s: &State, run: &AgentRun) -> String {
+    let now = s.model.chat.thread.at + s.chat_column.elapsed_ms();
+    let start = run.started_at.unwrap_or(s.model.chat.thread.at);
+    format_elapsed(now - start)
+}
+
+/// The indicator's label: "Waiting on subagents" or "Working with" the model.
+pub fn label(run: &AgentRun) -> String {
+    if run.waiting_for_subagents { "Waiting on subagents".into() } else { format!("Working with {}", run.model) }
+}
+
+fn dot(look: Look) -> El {
+    el().size(3.0, 3.0).radius(1.5).fill(look.t.ink4).a11y_hidden()
+}
+
+fn live_title(s: &State, look: Look, steps: &[ChatStep]) -> El {
     let t = look.t;
-    let elapsed = run.started_at.map(|start| {
-        let at = s.model.chat.thread.at + s.chat_column.elapsed_ms();
-        format_duration((at - start).max(0) as f64)
-    });
-    let waiting = run.approvals.iter().any(|r| !s.chat_column.sent.contains_key(r.request_id.as_ref()))
-        || run.questions.iter().any(|q| !s.chat_column.sent.contains_key(q.request_id.as_ref()));
-    let word = if waiting { "Waiting for you" } else { "Working" };
-    row()
-        .key("chat/working")
-        .h(28.0)
+    let running = steps.iter().filter(|step| step.status == StepStatus::Running).count();
+    if running > 1 {
+        return text(format!("Running {running} calls")).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).nowrap().truncate().shrink();
+    }
+    let waiting = super::fold::waiting_steps(s);
+    let refs: Vec<&str> = waiting.iter().map(String::as_str).collect();
+    current_step(steps, &refs).or(steps.last()).map_or_else(el, |step| {
+        super::fold::title(look, "chat/run/title", step, step.status == StepStatus::Running, false).grow(0.0).shrink()
+    })
+}
+
+/// `RunIndicator`: the logo and elapsed time, or with live calls the current call, the count and a chevron that opens
+/// them.
+pub fn indicator(s: &State, look: Look, run: &AgentRun, steps: &[ChatStep]) -> El {
+    let t = look.t;
+    let label = label(run);
+    let time = text(elapsed(s, run)).key("chat/run/elapsed").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap().a11y_hidden();
+    if steps.is_empty() {
+        return row().key("chat/run").gap(8.0).py(4.0).pr(4.0).items_center().role("status").label(label).child(running_logo(look)).child(time);
+    }
+    let open = s.chat_column.live_calls_open;
+    let all_running = steps.len() > 1 && steps.iter().all(|step| step.status == StepStatus::Running);
+    let calls = if steps.len() == 1 { "1 call".to_owned() } else { format!("{} calls", steps.len()) };
+    let mut button = row()
+        .key("chat/run/calls")
+        .max_w(f32::INFINITY)
         .gap(8.0)
+        .py(4.0)
+        .pr(6.0)
         .items_center()
-        .role("status")
-        .label(format!("{word}{}", elapsed.as_ref().map(|e| format!(", {e}")).unwrap_or_default()))
-        .child(crate::ui::spinner(t, 14.0).looping(LoopSpec::rotation(0.9)))
-        .child(super::fold::shimmer(look, "chat/working/word", word, look.ui(weight(TEXT_13, MEDIUM))))
-        .children(elapsed.map(|e| text(e).key("chat/working/timer").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink4)))
+        .radius(RADIUS_CONTROL)
+        .hover(t.hover)
+        .role("button")
+        .label(format!("{label}. {} running calls", if open { "Hide" } else { "Show" }))
+        .expanded(open)
+        .on_press(|s: &mut State| s.chat_column.live_calls_open = !s.chat_column.live_calls_open)
+        .child(running_logo(look))
+        .child(live_title(s, look, steps));
+    if !all_running {
+        button = button.child(dot(look)).child(text(calls).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap());
+    }
+    button = button
+        .child(dot(look))
+        .child(time)
+        .child(icons::glyph(if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 }, IconSize::S12, t.ink3));
+    col().key("chat/run").min_w(0.0).child(button).children(open.then(|| {
+        col()
+            .key("chat/run/steps")
+            .role("group")
+            .label("Running calls")
+            .min_w(0.0)
+            .children(steps.iter().map(|step| super::fold::step_row(s, look, &format!("chat/run/step/{}", step.id), step, false, None)))
+    }))
 }
 
 /// The live rows after the saved ones, in order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveRow {
-    Fold,
-    Text,
-    /// An approval no step of the fold shows.
-    Approval(usize),
-    Question(usize),
-    Working,
+    /// A row of the running reply.
+    Item(usize),
+    /// The approval card no tool row of the turn shows.
+    Approval,
+    Indicator,
 }
 
 /// Which live rows the running turn draws.
-pub fn live_rows(s: &State) -> Vec<LiveRow> {
-    let Some(run) = s.model.chat.thread.run.as_ref() else { return Vec::new() };
-    let mut rows = Vec::new();
-    if !run.steps.is_empty() {
-        rows.push(LiveRow::Fold);
+pub fn live_rows(s: &State, turn: Option<&LiveTurn>) -> Vec<LiveRow> {
+    let (Some(run), Some(turn)) = (s.model.chat.thread.run.as_ref(), turn) else { return Vec::new() };
+    let mut rows: Vec<LiveRow> = (0..turn.items.len()).map(LiveRow::Item).collect();
+    if unclaimed_approval(s, run, turn) {
+        rows.push(LiveRow::Approval);
     }
-    if !run.text.trim().is_empty() {
-        rows.push(LiveRow::Text);
+    if !asking(s, run) {
+        rows.push(LiveRow::Indicator);
     }
-    for (ix, request) in run.approvals.iter().enumerate() {
-        let inline = request.step_id.as_ref().is_some_and(|id| run.steps.iter().any(|step| step.id == *id));
-        if !inline && !s.chat_column.sent.contains_key(request.request_id.as_ref()) {
-            rows.push(LiveRow::Approval(ix));
-        }
-    }
-    for (ix, request) in run.questions.iter().enumerate() {
-        if !s.chat_column.sent.contains_key(request.request_id.as_ref()) {
-            rows.push(LiveRow::Question(ix));
-        }
-    }
-    rows.push(LiveRow::Working);
     rows
 }
 
+fn shown_steps(turn: &LiveTurn) -> impl Iterator<Item = &ChatStep> {
+    turn.items.iter().filter_map(|item| match item {
+        TranscriptItem::Activity { fold: Some(fold), .. } => Some(fold.steps.iter()),
+        _ => None,
+    })
+    .flatten()
+}
+
+fn unclaimed_approval(s: &State, run: &AgentRun, turn: &LiveTurn) -> bool {
+    let Some(request) = run.approvals.first() else { return false };
+    if s.chat_column.sent.contains_key(request.request_id.as_ref()) {
+        return false;
+    }
+    let claimed = request.step_id.as_ref().is_some_and(|id| shown_steps(turn).any(|step| step.id == *id));
+    !claimed
+}
+
 /// A live row's element.
-pub fn live_row(s: &State, look: Look, row: LiveRow, text_ix: usize) -> El {
+pub fn live_row(s: &State, look: Look, row: LiveRow, turn: &LiveTurn) -> El {
     let Some(run) = s.model.chat.thread.run.as_ref() else { return el() };
     match row {
-        LiveRow::Fold => super::fold::fold(s, look, "chat/live/fold", &Fold::new(run.steps.clone(), None), true),
-        LiveRow::Text => crate::markdown::reply(s, look, text_ix, &run.text),
-        LiveRow::Approval(ix) => approval(s, look, &run.approvals[ix]),
-        LiveRow::Question(ix) => question(s, look, &run.questions[ix]),
-        LiveRow::Working => working(s, look, run),
+        LiveRow::Item(ix) => super::view::item_el(s, look, &format!("chat/item/{}", s.model.chat.items.len() + ix), &turn.keys[ix], &turn.items[ix], true),
+        LiveRow::Approval => run.approvals.first().map_or_else(el, |request| super::approval::card(s, look, request)),
+        LiveRow::Indicator => indicator(s, look, run, &turn.loader),
     }
 }

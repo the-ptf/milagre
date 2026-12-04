@@ -1,232 +1,322 @@
-//! The activity fold and its tool rows. The fold's header sums the reply's steps up ("Thought for 13s · read 8
-//! files · ran 2 commands"); open, each step is a row with its icon, title and time, and a row opens on its details:
-//! the command and its output, the diff, the thinking or the MCP call. A running step's title shimmers. Sources:
-//! `ActivityFold`, `StepRow`, `StepDetail` in `apps/desktop/app/src/chat/`.
+//! The activity fold and its tool rows. The fold's 24 px header shows the reply's sources as stacked marks and sums
+//! its steps up ("Thought for 13s · read 8 files · ran 2 commands"); while the turn runs it names the current call,
+//! sweeping. Open, the steps and the text between them list as 24 px rows; a row opens on its details. Rows sit at
+//! the reply's text edge and their hover fill bleeds 13 px past it. Sources: `ActivityBlock.tsx`, `StepRow.tsx`,
+//! `ActivitySource.tsx` and `primitives/SweepText.tsx` in `apps/desktop/app/src/components/`.
 
-use rune::{Easing, El, LoopSpec, col, el, row, text};
+use rune::{Easing, El, LoopSpec, TextStyle, col, el, row, text};
 
-use super::build::Fold;
-use super::summary::{diff_counts, step_display_title, step_duration, step_icon, title_spans};
+use super::build::{Fold, FoldEntry};
+use super::summary::{Source, activity_duration, activity_sources, current_step, source_icon, step_display_title, step_duration, step_source, title_spans};
 use crate::app::State;
 use crate::data::{ChatStep, PermissionRequest, StepKind, StepStatus};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::metrics::{RADIUS_CARD, RADIUS_INLINE};
-use crate::theme::typography::{CODE_TEXT, MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
+use crate::theme::metrics::{RADIUS_CONTROL, RADIUS_INLINE};
+use crate::theme::typography::{REGULAR, TEXT_11, TEXT_12, weight};
 
-/// How far the shimmer's band travels a second, in points.
-const SHIMMER_SPEED: f32 = 90.0;
-const SHIMMER_BAND: f32 = 36.0;
-/// The tallest a step's detail grows before it scrolls.
-const DETAIL_MAX: f32 = 280.0;
-const STEP_GAP: f32 = 6.0;
+/// A row's height.
+pub const ROW: f32 = 24.0;
+/// How far a row's hover fill reaches past the text edge (`--row-bleed`).
+pub const BLEED: f32 = 13.0;
+/// The row text's inset inside an approval card (`--row-inset`).
+pub const CARD_INSET: f32 = 12.0;
+const SWEEP_TILE: f32 = 320.0;
+const SWEEP_WINDOW: f32 = 100.0;
+const SWEEP_PERIOD: f64 = 1.2;
+const DETAIL_MAX: f32 = 384.0;
+const MARK: f32 = 20.0;
+const MARK_OVERLAP: f32 = 6.0;
 
-/// `text` with a band of light sweeping across it, the desktop's `.shimmer` on a running step's title.
-pub fn shimmer(look: Look, key: &str, label: &str, style: rune::TextStyle) -> El {
-    let t = look.t;
-    let base = text(label.to_owned()).font(style).color(t.ink3).nowrap();
-    if look.ap.motion == crate::theme::MotionSpeed::Off {
-        return row().key(key.to_owned()).child(base);
+/// Where a row's text starts and how far its hover fill bleeds: 0 and 13 in the transcript, 12 and 0 in a card.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Inset {
+    pub inset: f32,
+    pub bleed: f32,
+}
+
+impl Inset {
+    pub const ROW: Inset = Inset { inset: 0.0, bleed: BLEED };
+    pub const CARD: Inset = Inset { inset: CARD_INSET, bleed: 0.0 };
+
+    /// A row at this inset: its text `inset` in, its fill `bleed` past the edge on both sides.
+    pub fn row(self) -> El {
+        row().h(ROW).mx(-self.bleed).px(self.bleed + self.inset).gap(8.0).items_center().radius(RADIUS_CONTROL)
     }
-    let width = (label.chars().count() as f32 * style.size * 0.56).max(SHIMMER_BAND);
-    let period = f64::from((width + SHIMMER_BAND) / SHIMMER_SPEED);
+}
+
+/// `SweepText`: `label` in `ink-3` with a brighter copy seen through a 100 px soft window that crosses it every
+/// 320 px at 1.2 s a tile; still under reduced motion.
+pub fn shimmer(look: Look, key: &str, label: &str, style: TextStyle) -> El {
+    let t = look.t;
+    let base = text(label.to_owned()).font(style).color(t.ink3).nowrap().truncate();
+    if look.ap.motion == crate::theme::MotionSpeed::Off {
+        return row().key(key.to_owned()).min_w(0.0).shrink().child(base);
+    }
+    let width = (label.chars().count() as f32 * style.size * 0.56).max(SWEEP_WINDOW);
+    let tiles = ((width + SWEEP_WINDOW) / SWEEP_TILE).ceil().max(1.0);
+    let period = SWEEP_PERIOD * f64::from(tiles);
+    let travel = tiles * SWEEP_TILE / SWEEP_WINDOW;
     let spec = |a: f32, b: f32| LoopSpec::slide(period, [a, 0.0], [b, 0.0]).easing(Easing::LINEAR);
     let lit = el()
         .absolute(0.0, 0.0)
-        .w(SHIMMER_BAND)
+        .w(SWEEP_WINDOW)
         .h_full()
-        .looping(spec(1.0, -width / SHIMMER_BAND))
+        .looping(spec(1.0, 1.0 - travel))
         .child(text(label.to_owned()).font(style).color(t.ink).nowrap().absolute(0.0, 0.0));
-    let sheen = el()
+    let sweep = el()
         .key(format!("{key}/sheen"))
         .absolute(0.0, 0.0)
-        .w(SHIMMER_BAND)
+        .w(SWEEP_WINDOW)
         .h_full()
-        .clip_fade(SHIMMER_BAND / 2.0, 0.0, SHIMMER_BAND / 2.0, 0.0)
-        .looping(spec(-1.0, width / SHIMMER_BAND))
+        .clip_fade(SWEEP_WINDOW / 2.0, 0.0, SWEEP_WINDOW / 2.0, 0.0)
+        .looping(spec(-1.0, travel - 1.0))
         .a11y_hidden()
         .child(lit);
-    row().key(key.to_owned()).child(base).child(sheen)
+    row().key(key.to_owned()).min_w(0.0).shrink().clip_rounded(0.0).child(base).child(sweep)
 }
 
-fn title(look: Look, key: &str, step: &ChatStep, running: bool) -> El {
+/// `CODE_CHIP`: inline code in a title, `hover-2` behind mono at 0.875 em.
+fn code_chip(look: Look, part: String, style: TextStyle, color: rune::Color) -> El {
     let t = look.t;
-    let label = step_display_title(step, running);
-    let style = look.ui(weight(TEXT_13, REGULAR));
-    if running {
-        return shimmer(look, &format!("{key}/title"), &label.replace('`', ""), style);
+    let code = look.ap.code();
+    let font = TextStyle { size: style.size * 0.875, line_height: style.line_height, weight: REGULAR, ..code };
+    el().px(4.0).radius(RADIUS_INLINE).fill(t.hover2).shrink().child(text(part).font(font).color(color).truncate())
+}
+
+/// A step's title: backticked parts as code chips; a running one sweeps.
+pub fn title(look: Look, key: &str, step: &ChatStep, running: bool, waiting: bool) -> El {
+    let t = look.t;
+    let label = step_display_title(step, running && !waiting, waiting);
+    let style = look.ui(weight(TEXT_12, REGULAR));
+    if running && !waiting {
+        return shimmer(look, &format!("{key}/title"), &label.replace('`', ""), style).grow(1.0);
     }
-    let color = if step.status == StepStatus::Failed { t.red_ink } else { t.ink2 };
-    row().key(format!("{key}/title")).gap(4.0).items_center().shrink().children(title_spans(&label).into_iter().map(|(part, code)| {
-        if code {
-            el().px(4.0).radius(RADIUS_INLINE).fill(t.field).child(text(part).font(look.ui(CODE_TEXT)).color(color).truncate()).shrink()
-        } else {
-            text(part).font(style).color(color).truncate()
-        }
+    row().key(format!("{key}/title")).gap(0.0).items_center().grow(1.0).min_w(0.0).shrink().children(title_spans(&label).into_iter().map(|(part, code)| {
+        if code { code_chip(look, part, style, t.ink) } else { text(part).font(style).color(t.ink2).nowrap().truncate() }
     }))
 }
 
-fn diff_lines(look: Look, diff: &str) -> El {
+/// `WaitingForApproval`: an orange dot and the words, in `orange-ink`.
+pub fn waiting_badge(look: Look) -> El {
     let t = look.t;
-    col().w_full().children(diff.lines().filter(|line| !line.starts_with("+++") && !line.starts_with("---")).map(|line| {
-        let (fill, ink) = if line.starts_with('+') {
-            (t.green_tint, t.green_ink)
-        } else if line.starts_with('-') {
-            (t.red_tint, t.red_ink)
-        } else if line.starts_with("@@") {
-            (t.field, t.ink3)
-        } else {
-            (rune::Color::TRANSPARENT, t.ink2)
-        };
-        el().w_full().px(10.0).fill(fill).child(text(line.to_owned()).font(look.ui(CODE_TEXT)).color(ink).selectable(true))
-    }))
+    row()
+        .gap(6.0)
+        .items_center()
+        .a11y_hidden()
+        .child(el().size(6.0, 6.0).radius(3.0).fill(t.orange))
+        .child(text("Waiting for approval").font(look.ui(TEXT_11)).color(t.orange_ink).nowrap())
 }
 
-fn detail(look: Look, key: &str, step: &ChatStep) -> El {
-    let t = look.t;
-    let mut body = col().w_full().gap(6.0);
-    if let Some(input) = &step.input {
-        body = body.child(text(input.to_string()).font(look.ui(CODE_TEXT)).color(t.ink3).px(10.0).wrap().selectable(true));
-    }
-    if let Some(summary) = &step.summary {
-        body = body.child(text(summary.to_string()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).px(10.0).wrap().selectable(true));
-    }
-    match (step.kind, step.detail.as_deref()) {
-        (Some(StepKind::Edit), Some(diff)) => body = body.child(diff_lines(look, diff)),
-        (Some(StepKind::Thinking), Some(thought)) => {
-            body = body.child(text(thought.to_owned()).font(look.ap.chat()).color(t.ink3).px(10.0).wrap().selectable(true));
-        }
-        (_, Some(output)) => {
-            body = body.child(text(output.to_owned()).font(look.ui(CODE_TEXT)).color(t.ink2).px(10.0).wrap().selectable(true))
-        }
-        (_, None) if step.has_detail => body = body.child(text("Loading the output…").font(look.ui(TEXT_12)).color(t.ink4).px(10.0)),
-        _ => {}
-    }
-    if let Some(error) = &step.error {
-        body = body.child(text(error.to_string()).font(look.ui(TEXT_12)).color(t.red_ink).px(10.0));
-    }
-    col()
-        .key(format!("{key}/detail"))
-        .w_full()
-        .max_h(DETAIL_MAX)
-        .scroll(rune::ScrollSpec::default())
-        .py(8.0)
-        .radius(RADIUS_CARD)
-        .fill(t.surface)
-        .border(1.0, t.line)
-        .clip_rounded(RADIUS_CARD)
-        .child(body)
+fn source_glyph(source: &Source, size: IconSize, color: rune::Color) -> El {
+    icons::glyph(source_icon(source), size, color)
 }
 
-/// One step: its row, its details when open, and the approval it waits on.
-pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, approval: Option<&PermissionRequest>) -> El {
+/// A step's icon at 14 in `color`.
+pub fn step_glyph(step: &ChatStep, color: rune::Color) -> El {
+    source_glyph(&step_source(step), IconSize::S14, color)
+}
+
+fn chevron(look: Look, open: bool) -> El {
+    icons::glyph(if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 }, IconSize::S12, look.t.ink3)
+}
+
+fn failed_mark(look: Look, label: Option<String>) -> El {
+    let t = look.t;
+    row()
+        .gap(4.0)
+        .items_center()
+        .child(icons::glyph(&icons::ALERT_02, IconSize::S12, t.red_ink))
+        .children(label.map(|label| text(label).font(look.ui(TEXT_11)).color(t.red_ink).nowrap()))
+}
+
+fn now(s: &State) -> crate::data::Millis {
+    s.model.chat.thread.at + s.chat_column.elapsed_ms()
+}
+
+/// Whether a row opens on details.
+pub fn expandable(step: &ChatStep) -> bool {
+    step.detail.is_some() || step.has_detail || step.input.is_some()
+}
+
+fn toggle_step(key: String) -> impl Fn(&mut State) + 'static {
+    move |s: &mut State| {
+        if !s.chat_column.open_steps.remove(&key) {
+            s.chat_column.open_steps.insert(key.clone());
+        }
+    }
+}
+
+fn details(s: &State, look: Look, key: &str, step: &ChatStep, inset: Inset) -> El {
+    let t = look.t;
+    let body = match (step.kind, step.detail.as_deref()) {
+        (Some(StepKind::Thinking), Some(thought)) => text(thought.to_owned())
+            .font(TextStyle { line_height: 12.0 * 1.55, ..look.ui(weight(TEXT_12, REGULAR)) })
+            .color(t.ink2)
+            .wrap()
+            .selectable(true)
+            .px(inset.inset)
+            .py(4.0),
+        (_, None) if step.has_detail && step.input.is_none() => text("Loading output…")
+            .font(look.ui(weight(TEXT_12, REGULAR)))
+            .color(t.ink3)
+            .role("status")
+            .py(4.0)
+            .pl(inset.inset + 22.0),
+        _ => super::output::step_output(s, look, key, step),
+    };
+    col().key(format!("{key}/detail")).w_full().max_h(DETAIL_MAX).scroll(rune::ScrollSpec::default()).child(body)
+}
+
+/// `StepRow`: icon, title, summary or note, the failure or the wait, the chevron and the time; the error under it,
+/// the details when open, and the approval card around it when it hosts one.
+pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool, approval: Option<&PermissionRequest>) -> El {
+    let inset = if approval.is_some() { Inset::CARD } else { Inset::ROW };
     let t = look.t;
     let running = step.status == StepStatus::Running;
     let open = s.chat_column.open_steps.contains(key);
-    let openable = step.detail.is_some() || step.input.is_some() || step.summary.is_some() || step.has_detail;
-    let at = s.model.chat.thread.run.as_ref().and_then(|run| run.started_at).unwrap_or(0) + s.chat_column.elapsed_ms();
-    let lead = if running {
-        crate::ui::spinner(t, 14.0).looping(LoopSpec::rotation(0.9))
-    } else if step.status == StepStatus::Failed {
-        icons::glyph(&icons::ALERT_CIRCLE, IconSize::S14, t.red_ink)
-    } else {
-        icons::glyph(step_icon(step.kind), IconSize::S14, t.ink3)
-    };
-    let mut line = row()
+    let openable = expandable(step);
+    let duration = step_duration(step, now(s));
+    let mut line = inset
+        .row()
         .key(key.to_owned())
-        .w_full()
-        .h(26.0)
-        .gap(8.0)
-        .items_center()
-        .px(4.0)
-        .radius(RADIUS_INLINE)
-        .child(lead)
-        .child(title(look, key, step, running));
-    if let (Some(StepKind::Edit), Some(diff)) = (step.kind, step.detail.as_deref()) {
-        let (added, removed) = diff_counts(diff);
-        line = line
-            .child(text(format!("+{added}")).font(look.ui(TEXT_12)).color(t.green_ink))
-            .child(text(format!("−{removed}")).font(look.ui(TEXT_12)).color(t.red_ink));
+        .child(step_glyph(step, t.ink2))
+        .child(title(look, key, step, running, waiting))
+        .children((!running).then(|| step.summary.as_ref().or(step.note.as_ref())).flatten().map(|note| {
+            let color = if step.status == StepStatus::Failed { t.red_ink } else { t.ink3 };
+            text(note.to_string()).key(format!("{key}/note")).font(look.ui(TEXT_11)).color(color).truncate().max_w(240.0)
+        }));
+    if waiting {
+        line = line.child(waiting_badge(look));
+    } else if step.status == StepStatus::Failed {
+        line = line.child(failed_mark(look, step.summary.is_none().then(|| "Failed".to_owned())));
     }
-    let note = step.note.as_ref().map(|note| note.to_string()).or_else(|| step_duration(step, at));
-    line = line.child(el().grow(1.0)).children(note.map(|note| text(note).font(look.ui(TEXT_12)).color(t.ink4).nowrap()));
     if openable {
-        let toggle = key.to_owned();
-        line = line
-            .child(icons::glyph(if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 }, IconSize::S12, t.ink4))
-            .hover(t.hover)
-            .role("button")
-            .label(step_display_title(step, running).replace('`', ""))
-            .on_press(move |s: &mut State| {
-                if !s.chat_column.open_steps.remove(&toggle) {
-                    s.chat_column.open_steps.insert(toggle.clone());
-                }
-            });
+        line = line.child(chevron(look, open));
+    } else if duration.is_some() {
+        line = line.child(el().w(12.0));
     }
+    line = line.children(duration.map(|d| text(d).font(look.ui(TEXT_11)).color(t.ink3).nowrap().min_w(40.0).align(rune::Align::End)));
+    let state = if waiting {
+        ", Waiting for approval"
+    } else if running {
+        ", Running"
+    } else if step.status == StepStatus::Failed {
+        ", Failed"
+    } else {
+        ""
+    };
+    if openable {
+        line = line.hover(t.hover).role("button").label(format!("{}{state}", step.title.replace('`', ""))).on_press(toggle_step(key.to_owned()));
+    }
+    let line = match approval {
+        Some(request) => super::approval::inline(s, look, request, &step_display_title(step, false, true), line),
+        None => line,
+    };
     col()
+        .key(format!("{key}/step"))
         .w_full()
-        .gap(4.0)
         .child(line)
-        .children(open.then(|| detail(look, key, step)))
-        .children(approval.map(|request| super::live::approval(s, look, request)))
+        .children(step.error.as_ref().map(|error| {
+            text(error.to_string())
+                .key(format!("{key}/error"))
+                .font(TextStyle { size: 11.0, line_height: 11.0 * 1.625, ..super::output::code_font(look) })
+                .color(t.ink2)
+                .wrap()
+                .selectable(true)
+                .ml(inset.inset + 22.0)
+                .mb(4.0)
+                .pl(8.0)
+                .border_sides([0.0, 0.0, 0.0, 2.0], t.red)
+        }))
+        .children((open && openable).then(|| details(s, look, key, step, inset)))
 }
 
-/// A reply's fold: the summary line, and its steps once opened. `live` is the turn still running: folded, it shows
-/// the running step under the summary. A lone step draws as its row.
+/// `ActivitySources`: up to four 20 px marks, overlapping by 6, a 2 px `page` ring around each.
+fn sources(look: Look, steps: &[ChatStep]) -> El {
+    let t = look.t;
+    row().pl(MARK_OVERLAP).items_center().a11y_hidden().children(activity_sources(steps).iter().map(|source| {
+        el().ml(-MARK_OVERLAP).size(MARK + 4.0, MARK + 4.0).radius(MARK).fill(t.page).center().child(
+            el().size(MARK, MARK).radius(MARK / 2.0).fill(t.field).center().child(source_glyph(source, IconSize::S12, t.ink2)),
+        )
+    }))
+}
+
+/// The ids of the steps waiting on an approval the reader hasn't answered.
+pub fn waiting_steps(s: &State) -> Vec<String> {
+    let Some(run) = s.model.chat.thread.run.as_ref() else { return Vec::new() };
+    run.approvals.iter().filter_map(|request| request.step_id.as_ref().map(|id| id.to_string())).collect()
+}
+
+fn approval_for<'a>(s: &'a State, step: &ChatStep) -> Option<&'a PermissionRequest> {
+    let run = s.model.chat.thread.run.as_ref()?;
+    run.approvals.first().filter(|request| request.step_id.as_deref() == Some(step.id.as_ref()))
+}
+
+/// `ActivityBlock`: a reply's activity under its header. `live` is the turn still running; a lone step draws as
+/// its row.
 pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
     let t = look.t;
-    let run = s.model.chat.thread.run.as_ref();
-    let approval_for = |step: &ChatStep| {
-        run.filter(|_| live)
-            .and_then(|run| run.approvals.iter().find(|request| request.step_id.as_deref() == Some(step.id.as_ref())))
-            .filter(|request| !s.chat_column.sent.contains_key(request.request_id.as_ref()))
-    };
+    let waiting_ids = if live { waiting_steps(s) } else { Vec::new() };
+    let waiting_refs: Vec<&str> = waiting_ids.iter().map(String::as_str).collect();
     let step_key = |step: &ChatStep| format!("{key}/step/{}", step.id);
-    if fold.steps.len() == 1 {
-        let step = &fold.steps[0];
-        return col().key(key.to_owned()).w_full().child(step_row(s, look, &step_key(step), step, approval_for(step)));
+    let is_waiting = |step: &ChatStep| waiting_refs.contains(&step.id.as_ref());
+    if fold.entries.len() == 1
+        && let [step] = fold.steps.as_slice()
+    {
+        let approval = if is_waiting(step) { approval_for(s, step) } else { None };
+        return col().key(key.to_owned()).w_full().child(step_row(s, look, &step_key(step), step, is_waiting(step), approval));
     }
-    let open = if live { s.chat_column.live_open } else { s.chat_column.open_folds.contains(key) };
-    let running = fold.running();
-    let at = run.and_then(|run| run.started_at).unwrap_or(0) + s.chat_column.elapsed_ms();
-    let duration = super::summary::activity_duration(&fold.steps, running, at);
-    let style = look.ui(weight(TEXT_13, MEDIUM));
-    let summary = if fold.summary.is_empty() { "Working".to_owned() } else { fold.summary.clone() };
+    let open = s.chat_column.open_folds.contains(key);
+    let current = if live { current_step(&fold.steps, &waiting_refs) } else { None };
+    let waiting = current.is_some_and(is_waiting);
+    let running_count = fold.steps.iter().filter(|step| step.status == StepStatus::Running).count();
+    let duration = activity_duration(&fold.steps, live, now(s));
+    let label_style = look.ui(weight(TEXT_12, REGULAR));
+    let label: El = match current {
+        Some(_) if running_count > 1 && !waiting => text(format!("Running {running_count} calls")).font(label_style).color(t.ink2).truncate(),
+        Some(step) => title(look, &format!("{key}/current"), step, !waiting, waiting),
+        None if live => text("Working").font(label_style).color(t.ink2).truncate(),
+        None => text(fold.summary.clone()).font(label_style).color(t.ink2).truncate(),
+    };
     let toggle = key.to_owned();
-    let header = row()
+    let mut header = Inset::ROW
+        .row()
         .key(format!("{key}/header"))
-        .h(26.0)
-        .gap(6.0)
-        .items_center()
-        .px(4.0)
-        .radius(RADIUS_INLINE)
         .hover(t.hover)
         .role("button")
-        .label(summary.clone())
+        .label(fold.summary.clone())
         .on_press(move |s: &mut State| {
-            if live {
-                s.chat_column.live_open = !s.chat_column.live_open;
-            } else if !s.chat_column.open_folds.remove(&toggle) {
+            if !s.chat_column.open_folds.remove(&toggle) {
                 s.chat_column.open_folds.insert(toggle.clone());
             }
         })
-        .child(if running { shimmer(look, &format!("{key}/summary"), &summary, style) } else { text(summary).font(style).color(t.ink3) })
-        .children(duration.map(|d| text(format!("· {d}")).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink4)))
-        .children(
-            (fold.failed > 0).then(|| text(format!("· {} failed", fold.failed)).font(look.ui(weight(TEXT_13, REGULAR))).color(t.red_ink)),
-        )
-        .child(icons::glyph(if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 }, IconSize::S12, t.ink4));
-    let steps = open.then(|| {
-        col()
-            .w_full()
-            .gap(STEP_GAP)
-            .pl(10.0)
-            .border_sides([0.0, 0.0, 0.0, 1.0], t.line)
-            .children(fold.steps.iter().map(|step| step_row(s, look, &step_key(step), step, approval_for(step))))
+        .child(match current.filter(|_| waiting) {
+            Some(step) => step_glyph(step, t.ink3),
+            None => sources(look, &fold.steps),
+        })
+        .child(el().min_w(0.0).shrink().child(label))
+        .children(waiting.then(|| waiting_badge(look)))
+        .children((fold.failed > 0).then(|| failed_mark(look, Some(format!("{} failed", fold.failed)))))
+        .children((live && !waiting).then(|| text(format!("{} calls", fold.steps.len())).font(look.ui(TEXT_11)).color(t.ink3).nowrap()))
+        .children(duration.map(|d| text(d).key(format!("{key}/duration")).font(look.ui(TEXT_11)).color(t.ink3).nowrap()))
+        .child(chevron(look, open));
+    if waiting && let Some(request) = current.and_then(|step| approval_for(s, step)) {
+        header = super::approval::inline(s, look, request, &step_display_title(current.unwrap_or(&fold.steps[0]), false, true), header);
+    }
+    let body = open.then(|| {
+        let mut steps = fold.steps.iter();
+        col().key(format!("{key}/body")).w_full().mt(2.0).role("group").label("Activity").children(fold.entries.iter().filter_map(|entry| match entry {
+            FoldEntry::Text(note) => Some(
+                text(note.clone())
+                    .font(TextStyle { line_height: 12.0 * 1.55, ..look.ui(weight(TEXT_12, REGULAR)) })
+                    .color(t.ink2)
+                    .wrap()
+                    .selectable(true)
+                    .py(4.0),
+            ),
+            FoldEntry::Step => steps.next().map(|step| step_row(s, look, &step_key(step), step, is_waiting(step) && !waiting, None)),
+        }))
     });
-    let current = (!open && running)
-        .then(|| fold.steps.iter().rev().find(|step| step.status == StepStatus::Running))
-        .flatten()
-        .map(|step| step_row(s, look, &step_key(step), step, approval_for(step)));
-    col().key(key.to_owned()).w_full().gap(4.0).child(header).children(steps).children(current)
+    col().key(key.to_owned()).w_full().child(header).children(body)
 }

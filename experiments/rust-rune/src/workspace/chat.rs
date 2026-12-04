@@ -80,6 +80,7 @@ pub fn card(s: &State, look: Look) -> El {
         .clip_corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
         .child(transcript::transcript(s, column))
         .child(pills::row_view(s, look, column))
+        .children(transcript::question::dock(s, look, column))
         .child(composer(s, look, column))
         .children(find::bar(s, look))
         .children(find::quote_button(s, look).filter(|_| !s.chat_column.find.open))

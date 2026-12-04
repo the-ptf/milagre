@@ -2,30 +2,43 @@
 //! images and artifacts, and its answer. Sources: `buildTranscriptItems` in `apps/desktop/app/src/chat/items.ts`;
 //! ported from `rust-gpui/src/workspace/chat/transcript/cards/build.rs`.
 
+use std::collections::BTreeSet;
+
 use crate::data::{
-    AgentRun, AnsweredQuestion, Chat, ChatContext, ChatId, ChatMessage, ChatRuns, Outcome, Provider, PullRequest, Role, ScopeKey,
-    ScopeState, StepKind, StepStatus,
+    AgentRun, AnsweredQuestion, Chat, ChatContext, ChatId, ChatMessage, ChatRuns, ChatStep, Outcome, Provider, PullRequest, Role,
+    ScopeKey, ScopeState, StepKind, StepStatus,
 };
 use crate::logic::prs::action::pr_action;
 use crate::logic::prs::blockers::Blocker;
-use crate::logic::usage::limit::{account_switch_text, limit_reset_text};
-use crate::logic::usage::tokens::format_tokens;
 use crate::workspace::model::TranscriptItem;
 
 use super::summary::activity_summary;
 
-/// A reply's tool calls and thinking, folded under one summary line.
+/// One entry of a fold, in order: the next step, or text the agent wrote between steps.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FoldEntry {
+    Step,
+    Text(String),
+}
+
+/// A reply's tool calls and thinking, and the text between them, folded under one summary line.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fold {
     pub steps: Vec<crate::data::ChatStep>,
+    pub entries: Vec<FoldEntry>,
     pub summary: String,
     pub failed: usize,
 }
 
 impl Fold {
     pub fn new(steps: Vec<crate::data::ChatStep>, credits: Option<f64>) -> Fold {
+        let entries = vec![FoldEntry::Step; steps.len()];
+        Fold::with_entries(steps, entries, credits)
+    }
+
+    pub fn with_entries(steps: Vec<crate::data::ChatStep>, entries: Vec<FoldEntry>, credits: Option<f64>) -> Fold {
         let (summary, failed) = activity_summary(&steps, credits);
-        Fold { steps, summary, failed }
+        Fold { steps, entries, summary, failed }
     }
 
     pub fn running(&self) -> bool {
@@ -45,14 +58,33 @@ pub enum DividerKind {
     Linked,
     Restore,
     Babysit,
+    Fork,
+    Edit,
+}
+
+/// One piece of a divider's line, in the order it reads.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DividerPart {
+    Plain(String),
+    /// A name in medium `ink-2`.
+    Strong(String),
+    /// Token counts or a branch in mono at 11.
+    Mono(String),
+    /// A failure in `orange-ink`.
+    Warn(String),
+    Logo(Provider),
+    /// The spinner of a handoff or compaction still preparing, in place of the icon.
+    Spinner,
 }
 
 /// A transcript row that isn't the user's text or a reply's answer.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Card {
+    /// `TranscriptDivider`: hairlines either side of the line; `text` is what it says, `parts` how it draws.
     Divider {
         kind: DividerKind,
         text: String,
+        parts: Vec<DividerPart>,
     },
     /// A PR-blocker pill the user pressed: "Resolve conflicts · #1019".
     PrAction {
@@ -97,6 +129,10 @@ pub enum Card {
     Limit {
         provider: Provider,
     },
+    /// The last thinking of a finished reply, when no text came after it (`unspokenThought`).
+    Thought(String),
+    /// "Turn stopped" under a reply the user stopped.
+    Stopped,
 }
 
 /// The kind of a Subchat's state on the Agents pill.
@@ -135,30 +171,11 @@ pub struct Thread {
     pub at: crate::data::Millis,
 }
 
-fn divider(kind: DividerKind, text: impl Into<String>) -> Card {
-    Card::Divider { kind, text: text.into() }
-}
-
 fn context_card(context: &ChatContext, body: &str) -> Option<(Card, bool)> {
+    if let Some(card) = super::dividers::divider(context) {
+        return Some((card, false));
+    }
     let card = match context {
-        ChatContext::Handoff { from, to, to_model, .. } => {
-            let model = to_model.as_deref().map(|m| format!(" · {m}")).unwrap_or_default();
-            (divider(DividerKind::Handoff, format!("Handed off from {} to {}{model}", from.name(), to.name())), true)
-        }
-        ChatContext::Compaction { automatic, before, after, .. } => {
-            let how = if *automatic { "Compacted automatically" } else { "Compacted" };
-            let tokens = match (before, after) {
-                (Some(b), Some(a)) => format!(" · {} → {} tokens", format_tokens(*b as f64), format_tokens(*a as f64)),
-                _ => String::new(),
-            };
-            (divider(DividerKind::Compaction, format!("{how}{tokens}")), false)
-        }
-        ChatContext::Reload => (divider(DividerKind::Reload, "Reloaded the agent"), false),
-        ChatContext::AccountSwitch { label, .. } => (divider(DividerKind::AccountSwitch, account_switch_text(label)), true),
-        ChatContext::LimitReset => (divider(DividerKind::LimitReset, limit_reset_text()), false),
-        ChatContext::RoutineRun { name, label, .. } => {
-            (divider(DividerKind::Routine, label.as_deref().map_or_else(|| format!("Routine · {name}"), str::to_owned)), true)
-        }
         ChatContext::PullRequestAction { action, pr, url } => {
             let label = Blocker::from_key(action).map_or("Pull request", |blocker| pr_action(blocker).label);
             (Card::PrAction { label: label.into(), number: *pr, url: url.to_string() }, false)
@@ -171,7 +188,7 @@ fn context_card(context: &ChatContext, body: &str) -> Option<(Card, bool)> {
                 note: note.as_deref().map(str::to_owned),
                 url: url.to_string(),
             },
-            true,
+            false,
         ),
         ChatContext::DelegationReport { from_label, status, .. } => {
             (Card::Report { from: from_label.to_string(), status: status.to_string(), body: body.to_owned() }, false)
@@ -179,16 +196,7 @@ fn context_card(context: &ChatContext, body: &str) -> Option<(Card, bool)> {
         ChatContext::Delegation { from_label, .. } => {
             (Card::Report { from: from_label.to_string(), status: "delegated".into(), body: body.to_owned() }, false)
         }
-        ChatContext::Other { kind, raw } => {
-            let field = |name: &str| raw.get(name).and_then(|v| v.as_str()).unwrap_or_default().to_owned();
-            match kind.as_ref() {
-                "worktree-linked" => (divider(DividerKind::Linked, format!("Linked to {}", field("label"))), false),
-                "checkpoint-restore" => (divider(DividerKind::Restore, format!("Restored files to before “{}”", field("prompt"))), false),
-                "babysit-stopped" => (divider(DividerKind::Babysit, "Stopped babysitting the pull request"), false),
-                _ => return None,
-            }
-        }
-        ChatContext::Limit { .. } | ChatContext::GitAction | ChatContext::Handover => return None,
+        _ => return None,
     };
     Some(card)
 }
@@ -230,61 +238,248 @@ fn user(rows: &mut Rows, message: &ChatMessage) {
         rows.card(format!("m{id}.a"), Card::Answered(message.answered.clone()));
         bubble = false;
     }
-    if !message.images.is_empty() || !message.files.is_empty() {
-        let images = message.images.iter().map(|image| image.name.to_string()).collect();
-        let files = message.files.iter().map(|file| base_name(file)).collect();
-        rows.card(format!("m{id}.i"), Card::Attachments { images, files });
+    let bubble = bubble && !message.body.trim().is_empty();
+    if !bubble && (!message.images.is_empty() || !message.files.is_empty()) {
+        rows.card(format!("m{id}.i"), attachments(message));
     }
-    if bubble && !message.body.trim().is_empty() {
+    if bubble {
         rows.push(format!("m{id}"), TranscriptItem::User(message.body.to_string()));
     }
 }
 
-fn reply(rows: &mut Rows, message: &ChatMessage) {
-    let id = message.id;
-    if let Some(ChatContext::Limit { provider, .. }) = &message.context {
-        rows.card(format!("m{id}.l"), Card::Limit { provider: *provider });
-        if message.body.trim().is_empty() {
-            return;
+/// A user message's images and files: inside its bubble, or alone when it has none.
+pub fn attachments(message: &ChatMessage) -> Card {
+    let images = message.images.iter().map(|image| image.name.to_string()).collect();
+    let files = message.files.iter().map(|file| base_name(file)).collect();
+    Card::Attachments { images, files }
+}
+
+/// A reply's text and steps in order: a step sits at its `offset` (UTF-16 units into the text), steps side by side
+/// form one group, whitespace-only text is left out (`replyParts`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Part {
+    Text(String),
+    Steps(Vec<ChatStep>),
+}
+
+fn byte_at(body: &str, utf16: usize) -> usize {
+    let mut units = 0;
+    for (i, c) in body.char_indices() {
+        if units >= utf16 {
+            return i;
+        }
+        units += c.len_utf16();
+    }
+    body.len()
+}
+
+/// `replyParts`.
+pub fn reply_parts(body: &str, steps: &[ChatStep]) -> Vec<Part> {
+    let mut parts: Vec<Part> = Vec::new();
+    let mut cursor = 0;
+    for step in steps {
+        let at = step.offset.map_or(body.len(), |offset| byte_at(body, offset)).clamp(cursor, body.len());
+        let text = &body[cursor..at];
+        cursor = at;
+        if !text.trim().is_empty() {
+            parts.push(Part::Text(text.to_owned()));
+        }
+        match parts.last_mut() {
+            Some(Part::Steps(group)) => group.push(step.clone()),
+            _ => parts.push(Part::Steps(vec![step.clone()])),
         }
     }
-    let mut tools = Vec::new();
-    let mut viewed = Vec::new();
-    let mut media = Vec::new();
-    for step in &message.steps {
-        match step.kind {
-            Some(StepKind::Image) if step.image_origin.as_deref() == Some("viewed") => {
-                viewed.push(step.source_file.as_deref().map_or_else(|| base_name(step.file.as_deref().unwrap_or("image")), str::to_owned));
+    let rest = &body[cursor..];
+    if !rest.trim().is_empty() {
+        parts.push(Part::Text(rest.to_owned()));
+    }
+    parts
+}
+
+fn artifact_card(step: &ChatStep) -> bool {
+    step.kind == Some(StepKind::Artifact) && step.status == StepStatus::Done && step.artifact.is_some()
+}
+
+/// `replyActivity`: the answer is the reply's last text, the activity everything else, split where the answer sits.
+pub struct ReplyActivity {
+    pub setup: Vec<ChatStep>,
+    pub before: (Vec<ChatStep>, Vec<FoldEntry>),
+    pub after: (Vec<ChatStep>, Vec<FoldEntry>),
+    pub answer: String,
+}
+
+fn entries_of(parts: &[Part]) -> (Vec<ChatStep>, Vec<FoldEntry>) {
+    let (mut steps, mut entries) = (Vec::new(), Vec::new());
+    for part in parts {
+        match part {
+            Part::Text(text) => entries.push(FoldEntry::Text(text.clone())),
+            Part::Steps(group) => {
+                entries.extend(group.iter().map(|_| FoldEntry::Step));
+                steps.extend(group.iter().cloned());
             }
-            Some(StepKind::Image) => media.push(Card::Generated(base_name(step.file.as_deref().unwrap_or("image.png")))),
-            Some(StepKind::Artifact) => {
-                if let Some(artifact) = &step.artifact {
-                    media.push(Card::Artifact {
-                        id: artifact.id.to_string(),
-                        title: artifact.title.to_string(),
-                        format: artifact.format.as_deref().unwrap_or("design").to_owned(),
-                        version: artifact.version,
-                        group: artifact.group.as_deref().map(str::to_owned),
-                    });
+        }
+    }
+    (steps, entries)
+}
+
+/// `replyActivity`.
+pub fn reply_activity(body: &str, all: &[ChatStep]) -> ReplyActivity {
+    let setup = all.iter().filter(|step| step.kind == Some(StepKind::Setup)).cloned().collect();
+    let tools: Vec<ChatStep> =
+        all.iter().filter(|step| !matches!(step.kind, Some(StepKind::Setup | StepKind::Image)) && !artifact_card(step)).cloned().collect();
+    let parts = reply_parts(body, &tools);
+    let answer_ix = parts.iter().rposition(|part| matches!(part, Part::Text(_)));
+    let answer = answer_ix.and_then(|ix| match &parts[ix] {
+        Part::Text(text) => Some(text.clone()),
+        Part::Steps(_) => None,
+    });
+    match (answer_ix, answer) {
+        (Some(ix), Some(answer)) if !answer.trim().is_empty() => {
+            ReplyActivity { setup, before: entries_of(&parts[..ix]), after: entries_of(&parts[ix + 1..]), answer }
+        }
+        _ => ReplyActivity { setup, before: entries_of(&parts), after: (Vec::new(), Vec::new()), answer: String::new() },
+    }
+}
+
+/// `unspokenThought`: the last thinking, when no text came after it.
+pub fn unspoken_thought(body: &str, steps: &[ChatStep]) -> String {
+    let kept: Vec<ChatStep> = steps.iter().filter(|step| !matches!(step.kind, Some(StepKind::Setup | StepKind::Image))).cloned().collect();
+    for part in reply_parts(body, &kept).iter().rev() {
+        match part {
+            Part::Text(_) => return String::new(),
+            Part::Steps(group) => {
+                let thought = group.iter().rev().find(|step| {
+                    step.kind == Some(StepKind::Thinking) && step.status != StepStatus::Running && step.detail.as_deref().is_some_and(|d| !d.trim().is_empty())
+                });
+                if let Some(thought) = thought {
+                    return thought.detail.as_deref().unwrap_or_default().trim().to_owned();
                 }
             }
-            _ => tools.push(step.clone()),
         }
     }
-    if !tools.is_empty() || message.credits.is_some() {
-        rows.fold(format!("m{id}.f"), Fold::new(tools, message.credits));
+    String::new()
+}
+
+/// How the running turn draws its reply: whether the agent is asking, and whether the loader under the transcript
+/// holds its live calls instead of the fold.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Live {
+    pub asking: bool,
+    pub holds: bool,
+}
+
+/// One reply's body, steps and cost, keyed under `id` (`m12`, or `live` for the running turn).
+pub struct ReplySource<'a> {
+    pub id: &'a str,
+    pub body: &'a str,
+    pub steps: &'a [ChatStep],
+    pub credits: Option<f64>,
+    pub failed: bool,
+}
+
+fn reply(rows: &mut Rows, message: &ChatMessage) {
+    let id = format!("m{}", message.id);
+    if let Some(card) = message.context.as_ref().and_then(super::dividers::divider) {
+        rows.card(format!("{id}.c"), card);
+        return;
     }
+    let failed = message.outcome == Some(Outcome::Failed) && message.context.is_none() && message.steps.is_empty();
+    reply_rows(rows, &ReplySource { id: &id, body: &message.body, steps: &message.steps, credits: message.credits, failed }, None);
+    if message.outcome == Some(Outcome::Cancelled) {
+        rows.card(format!("{id}.x"), Card::Stopped);
+    }
+    if let Some(ChatContext::Limit { provider, .. }) = &message.context {
+        rows.card(format!("{id}.l"), Card::Limit { provider: *provider });
+    }
+}
+
+/// `ReplyContent`: setup rows, the activity before the answer, viewed and generated images, artifacts, the answer, the
+/// activity after it and an unspoken thought. While the turn runs, the loader can hold the live calls and the thought
+/// waits for the turn to end or ask.
+fn reply_rows(rows: &mut Rows, source: &ReplySource<'_>, live: Option<Live>) {
+    let ReplySource { id, body, steps, credits, failed } = *source;
+    let activity = reply_activity(body, steps);
+    for step in &activity.setup {
+        rows.fold(format!("{id}.s{}", step.id), Fold::new(vec![step.clone()], None));
+    }
+    let holds = live.is_some_and(|live| live.holds);
+    let answered = !activity.answer.trim().is_empty();
+    let after_credits = !activity.after.0.is_empty();
+    if !activity.before.1.is_empty() && !(holds && !answered) {
+        let (steps, entries) = activity.before;
+        rows.fold(format!("{id}.f"), Fold::with_entries(steps, entries, if after_credits { None } else { credits }));
+    }
+    let viewed: Vec<String> = steps
+        .iter()
+        .filter(|step| step.kind == Some(StepKind::Image) && step.image_origin.as_deref() == Some("viewed"))
+        .map(|step| step.source_file.as_deref().map_or_else(|| base_name(step.file.as_deref().unwrap_or("Viewed image")), base_name))
+        .collect();
     if !viewed.is_empty() {
-        rows.card(format!("m{id}.v"), Card::Viewed(viewed));
+        rows.card(format!("{id}.v"), Card::Viewed(viewed));
     }
-    for (n, card) in media.into_iter().enumerate() {
-        rows.card(format!("m{id}.m{n}"), card);
+    for (n, card) in media_cards(steps).into_iter().enumerate() {
+        rows.card(format!("{id}.m{n}"), card);
     }
-    if !message.body.trim().is_empty() {
-        rows.push(format!("m{id}"), TranscriptItem::Assistant(message.body.to_string()));
-    } else if message.outcome == Some(Outcome::Failed) && message.context.is_none() {
-        rows.push(format!("m{id}"), TranscriptItem::Assistant("_The turn failed._".into()));
+    if answered {
+        rows.push(id.to_owned(), TranscriptItem::Assistant(activity.answer.clone()));
+    } else if failed {
+        rows.push(id.to_owned(), TranscriptItem::Assistant("_The turn failed._".into()));
     }
+    if after_credits && !holds {
+        let (steps, entries) = activity.after;
+        rows.fold(format!("{id}.g"), Fold::with_entries(steps, entries, credits));
+    }
+    let thought = if live.is_none_or(|live| live.asking) { unspoken_thought(body, steps) } else { String::new() };
+    if !thought.is_empty() {
+        rows.card(format!("{id}.t"), Card::Thought(thought));
+    }
+}
+
+/// `liveActivity`: the calls the reply is running now, the steps after its last text while no text followed them.
+pub fn live_activity(body: &str, steps: &[ChatStep]) -> Vec<ChatStep> {
+    let activity = reply_activity(body, steps);
+    if activity.answer.trim().is_empty() { activity.before.0 } else { activity.after.0 }
+}
+
+/// `loaderActivity`: the live calls the loader shows in place of their fold, unless one of them waits or waited for
+/// approval, which keeps the group in the transcript beside its card.
+pub fn loader_activity(body: &str, steps: &[ChatStep], waited: &BTreeSet<String>) -> Vec<ChatStep> {
+    let live = live_activity(body, steps);
+    if live.iter().any(|step| waited.contains(step.id.as_ref())) { Vec::new() } else { live }
+}
+
+/// The running turn's rows, keyed `live…`, and the calls the loader holds.
+pub fn live_rows(run: &AgentRun, waited: &BTreeSet<String>, asking: bool) -> (Vec<TranscriptItem>, Vec<String>, Vec<ChatStep>) {
+    let loader = if asking { Vec::new() } else { loader_activity(&run.text, &run.steps, waited) };
+    let mut rows = Rows { items: Vec::new(), keys: Vec::new() };
+    let source = ReplySource { id: "live", body: &run.text, steps: &run.steps, credits: None, failed: false };
+    reply_rows(&mut rows, &source, Some(Live { asking, holds: !loader.is_empty() }));
+    (rows.items, rows.keys, loader)
+}
+
+fn media_cards(steps: &[ChatStep]) -> Vec<Card> {
+    let mut media = Vec::new();
+    for step in steps {
+        if step.kind == Some(StepKind::Image) && step.image_origin.as_deref() != Some("viewed") {
+            media.push(Card::Generated(base_name(step.file.as_deref().unwrap_or("image.png"))));
+        }
+    }
+    let mut artifacts: Vec<&crate::data::ArtifactRef> = Vec::new();
+    for artifact in steps.iter().filter(|step| artifact_card(step)).filter_map(|step| step.artifact.as_ref()) {
+        match artifacts.iter().position(|seen| seen.id == artifact.id) {
+            Some(at) if artifacts[at].version < artifact.version => artifacts[at] = artifact,
+            Some(_) => {}
+            None => artifacts.push(artifact),
+        }
+    }
+    media.extend(artifacts.into_iter().map(|artifact| Card::Artifact {
+        id: artifact.id.to_string(),
+        title: artifact.title.to_string(),
+        format: artifact.format.as_deref().unwrap_or("design").to_owned(),
+        version: artifact.version,
+        group: artifact.group.as_deref().map(str::to_owned),
+    }));
+    media
 }
 
 /// The rows of `messages`, oldest first, with a stable key for each.

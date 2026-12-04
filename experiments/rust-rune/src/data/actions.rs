@@ -34,6 +34,8 @@ pub enum ChatAction {
     CreateAdvisor { chat: String, prompt: Arc<str>, provider: Option<Provider> },
     /// `checkpoint:restore [chatKey, checkpointId]`: puts the files back as they were before that turn.
     RestoreCheckpoint { chat: String, checkpoint: Arc<str> },
+    /// `chat:fork [projectPath, sessionId, { messageId }]`: a new Chat with the history up to that message.
+    ForkChat { chat: String, message: MessageId },
 }
 
 impl ChatAction {
@@ -49,6 +51,7 @@ impl ChatAction {
             ChatAction::CreateSubchat { .. } => "subchat:create",
             ChatAction::CreateAdvisor { .. } => "advisor:create",
             ChatAction::RestoreCheckpoint { .. } => "checkpoint:restore",
+            ChatAction::ForkChat { .. } => "chat:fork",
         }
     }
 }

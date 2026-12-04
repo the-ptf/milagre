@@ -33,14 +33,20 @@ pub struct ColumnState {
     pub chat: String,
     pub open_folds: BTreeSet<String>,
     pub open_steps: BTreeSet<String>,
-    /// The live turn's fold, opened by the reader (folded, it shows the running step).
-    pub live_open: bool,
+    /// The loader's running calls, opened by the reader.
+    pub live_calls_open: bool,
+    /// Steps that waited for an approval this turn: their group stays in the transcript beside its card.
+    pub waited: BTreeSet<String>,
     /// Approvals and questions answered here, by request id, until the run drops them.
     pub sent: BTreeMap<String, SentAnswer>,
     /// The options picked on each question, by `request id/question id`.
     pub picks: BTreeMap<String, BTreeSet<String>>,
-    /// The typed "Other" answer of the question being answered.
-    pub other: TextEdit,
+    /// The answer typed for each question, by `request id/question id`.
+    pub typed: BTreeMap<String, TextEdit>,
+    /// The question shown when several are asked together.
+    pub question_tab: usize,
+    /// The message whose Copy and Fork show, picked by a click, and the transcript state it was picked in.
+    pub selected: Option<(String, String)>,
     /// The image shown large, by name.
     pub preview: Option<String>,
     pub zoom: ImageZoom,
@@ -141,7 +147,8 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     if column.zoom.poll(clock, tx) {
         changed = true;
     }
-    if s.model.chat.thread.run.is_some() {
+    if let Some(run) = s.model.chat.thread.run.as_ref() {
+        column.waited.extend(run.approvals.iter().filter_map(|request| request.step_id.as_ref().map(|id| id.to_string())));
         let second = column.clock.floor();
         column.clock = clock;
         if clock.floor() > second {
