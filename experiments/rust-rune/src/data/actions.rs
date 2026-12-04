@@ -76,4 +76,30 @@ pub struct Checkpoint {
     pub files: Vec<Arc<str>>,
     pub added: u32,
     pub removed: u32,
+    /// `changed`: how many files the turn changed (the host's list names none of them).
+    pub changed: u32,
+}
+
+/// One message the host's search found (`ChatSearchMatch`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MessageHit {
+    /// The Chat's key, `scope#id`.
+    pub chat: String,
+    pub project: String,
+    pub title: String,
+    pub archived: bool,
+    pub last_at: Option<Millis>,
+    pub message: MessageId,
+    pub snippet: String,
+    /// The matched text in `snippet`, in characters.
+    pub highlight: (usize, usize),
+    /// The text that matched, as the message writes it, for Find in Chat.
+    pub term: String,
+}
+
+/// `chats:search`'s answer: the hits, and one line per Project it couldn't read.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MessageSearch {
+    pub hits: Vec<MessageHit>,
+    pub failed: Vec<String>,
 }

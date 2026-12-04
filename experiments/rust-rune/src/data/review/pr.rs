@@ -332,7 +332,7 @@ impl PrWrite {
             PrWrite::Merge { .. } => "pr:merge",
             PrWrite::Ready { .. } => "pr:ready",
             PrWrite::Reviewers { .. } => "pr:request-reviewers",
-            PrWrite::Labels { .. } => "pr:labels:set",
+            PrWrite::Labels { .. } => "pr:set-labels",
             PrWrite::Reply { .. } => "pr:reply",
             PrWrite::Comment { .. } => "pr:comment",
             PrWrite::Resolve { .. } => "pr:resolve-thread",

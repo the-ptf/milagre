@@ -181,11 +181,12 @@ fn escape_folds_the_card_and_the_pill_opens_it_again() {
 }
 
 #[test]
-fn save_failures_show_a_card_per_project_and_retry_says_why_it_cant() {
+fn save_failures_show_a_card_per_project_and_retry_asks_the_host_to_save_again() {
     let mut state = State::fixture();
     scenes::save_failure(&mut state);
     let unsaved = super::save::unsaved(&state);
     assert_eq!(unsaved.len(), 1);
     state.save_retry(&unsaved[0].scope);
-    assert_eq!(state.notices.save_errors.len(), 1);
+    assert!(state.notices.retries.is_empty());
+    assert!(state.notices.save_errors.is_empty());
 }

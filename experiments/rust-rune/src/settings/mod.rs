@@ -135,6 +135,8 @@ pub struct Settings {
     /// Church shows Angelo's page.
     pub angelo: bool,
     pub pages: Pages,
+    /// The [`crate::data::HOST_SETTINGS`] reads the store was read after.
+    pub host_read: u64,
 }
 
 impl Settings {
@@ -160,6 +162,7 @@ impl State {
     /// This state with the saved settings applied: the store, the Appearance it draws with, Auto update and this
     /// computer's keybindings in the key router.
     pub fn with_saved_settings(mut self) -> State {
+        self.settings.host_read = self.source.topic(crate::data::HOST_SETTINGS);
         if let Polled::Ready(Ok(saved)) = poll_once(self.source.read_settings()) {
             self.settings.store = SettingsStore::read(&saved);
         }
@@ -243,6 +246,19 @@ impl State {
     }
 
     /// Writes the store into what the window draws with.
+    /// Reads the settings again once the ones the host keeps have landed, and applies them. True when it did.
+    pub fn follow_host_settings(&mut self) -> bool {
+        let read = self.source.topic(crate::data::HOST_SETTINGS);
+        if read == self.settings.host_read {
+            return false;
+        }
+        self.settings.host_read = read;
+        let Polled::Ready(Ok(saved)) = poll_once(self.source.read_settings()) else { return false };
+        self.settings.store = SettingsStore::read(&saved);
+        self.apply_settings();
+        true
+    }
+
     pub fn apply_settings(&mut self) {
         self.settings.store.appearance.apply(&mut self.ap);
         self.host.updates.set_auto(self.settings.store.auto_update);

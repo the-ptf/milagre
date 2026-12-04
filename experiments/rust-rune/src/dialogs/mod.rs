@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use rune::{El, TextEdit, Tx, col, el, row, text};
 
 use crate::app::State;
-use crate::data::{LOCAL, Polled, poll_once};
+use crate::data::{LOCAL, NewProject, OpenProject};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
@@ -18,6 +18,7 @@ use crate::ui::button::{Button, Variant};
 use crate::ui::field::{FieldLook, FieldSize, field};
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::dialog::{DialogSpec, dialog};
+use crate::workspace::panel::changes::load::Read;
 
 /// The dialog's key.
 pub const ADD_PROJECT: &str = "add-project";
@@ -33,17 +34,19 @@ pub enum AddMode {
 }
 
 /// Add Project while it is open.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct AddProject {
     pub mode: AddMode,
     pub url: TextEdit,
     /// The folder a clone goes into; `None` is `~/Code`.
     pub parent: Option<PathBuf>,
     pub error: Option<String>,
+    /// The folder the host is opening (`Some`) or the clone it is running (`None`).
+    pub adding: Option<(Option<PathBuf>, Read<OpenProject>)>,
 }
 
 /// The dialogs open in the window.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Dialogs {
     pub add_project: Option<AddProject>,
 }
@@ -58,27 +61,54 @@ impl State {
     /// A folder chosen in Open a folder: the host opens it as a Project and the dialog closes.
     pub fn dialogs_open_folder(&mut self, folder: PathBuf) {
         let path = folder.to_string_lossy().into_owned();
-        let result = poll_once(self.source.open_project(LOCAL.into(), path.into()));
-        let error = match result {
-            Polled::Ready(Err(error)) => Some(error.to_string()),
-            _ => None,
-        };
-        match (error, self.dialogs.add_project.as_mut()) {
-            (Some(error), Some(dialog)) => dialog.error = Some(error),
-            _ => {
+        let mut read = Read::default();
+        read.start(self.source.open_project(LOCAL.into(), path.into()));
+        let Some(dialog) = self.dialogs.add_project.as_mut() else {
+            if read.ok().is_some() {
                 self.host.project_folders.push(folder);
-                self.dialogs.add_project = None;
             }
-        }
+            return;
+        };
+        dialog.error = None;
+        dialog.adding = Some((Some(folder), read));
+        self.dialogs_land();
     }
 
-    /// Clone: this port's source can't clone yet, which the dialog says.
+    /// Clone: the host clones the address into the chosen folder and opens it; the dialog closes once it has.
     pub fn dialogs_clone(&mut self) {
         let Some(dialog) = self.dialogs.add_project.as_mut() else { return };
-        if dialog.url.text.trim().is_empty() {
+        let url = dialog.url.text.trim().to_owned();
+        if url.is_empty() || dialog.adding.is_some() {
             return;
         }
-        dialog.error = Some("Couldn't clone: this computer's host doesn't answer project:clone here yet.".into());
+        let parent = dialog.parent.as_ref().map(|parent| parent.to_string_lossy().into_owned());
+        let mut read = Read::default();
+        read.start(self.source.new_project(LOCAL.into(), NewProject::Clone { url, parent }));
+        dialog.error = None;
+        dialog.adding = Some((None, read));
+        self.dialogs_land();
+    }
+
+    /// Lands the folder or clone when the host answered; whether it did.
+    pub fn dialogs_land(&mut self) -> bool {
+        let Some(dialog) = self.dialogs.add_project.as_mut() else { return false };
+        let Some((_, read)) = dialog.adding.as_mut() else { return false };
+        read.land();
+        if read.loading() {
+            return false;
+        }
+        let Some((folder, read)) = dialog.adding.take() else { return false };
+        match (read.ok(), read.error()) {
+            (Some(opened), _) => {
+                self.host.project_folders.push(folder.unwrap_or_else(|| PathBuf::from(opened.project.path.as_ref())));
+                self.dialogs.add_project = None;
+            }
+            (None, error) => {
+                let error = error.unwrap_or("the host didn't answer.");
+                dialog.error = Some(if folder.is_some() { error.to_owned() } else { format!("Couldn't clone: {error}") });
+            }
+        }
+        true
     }
 }
 
@@ -232,8 +262,8 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
     ];
     if dialog.mode == AddMode::Clone {
         buttons.push(
-            Button::new("add-project/clone", "Clone")
-                .disabled(dialog.url.text.trim().is_empty())
+            Button::new("add-project/clone", if dialog.adding.is_some() { "Cloning…" } else { "Clone" })
+                .disabled(dialog.url.text.trim().is_empty() || dialog.adding.is_some())
                 .on_press(|s: &mut State, _: &mut Tx| s.dialogs_clone())
                 .build(look),
         );

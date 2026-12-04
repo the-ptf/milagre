@@ -21,19 +21,21 @@ pub struct DiffQuery {
     pub mode: DiffMode,
     pub base: Option<String>,
     pub commit: Option<String>,
+    /// For one file's patch: the file is untracked, so the host diffs it against nothing.
+    pub untracked: bool,
 }
 
 impl DiffQuery {
     pub fn uncommitted() -> DiffQuery {
-        DiffQuery { mode: DiffMode::Uncommitted, base: None, commit: None }
+        DiffQuery { mode: DiffMode::Uncommitted, base: None, commit: None, untracked: false }
     }
 
     pub fn committed(base: Option<String>) -> DiffQuery {
-        DiffQuery { mode: DiffMode::Committed, base, commit: None }
+        DiffQuery { mode: DiffMode::Committed, base, commit: None, untracked: false }
     }
 
     pub fn commit(sha: &str) -> DiffQuery {
-        DiffQuery { mode: DiffMode::Committed, base: None, commit: Some(sha.to_string()) }
+        DiffQuery { mode: DiffMode::Committed, base: None, commit: Some(sha.to_string()), untracked: false }
     }
 }
 

@@ -157,6 +157,17 @@ fn group(s: &State, look: Look, name: &str, items: &[Item], selected: Option<&st
         .children(items.iter().map(|item| item_row(s, look, item, selected == Some(item.id.as_str()))))
 }
 
+const FAILED_LINE: f32 = 20.0;
+
+fn failed(look: Look, line: String) -> El {
+    col()
+        .role("status")
+        .w_full()
+        .px(10.0)
+        .pt(4.0)
+        .child(text(line.clone()).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).truncate().label(line))
+}
+
 fn empty(look: Look, words: String) -> El {
     col().role("status").w_full().px(12.0).py(24.0).center().child(text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3))
 }
@@ -267,12 +278,19 @@ fn list(s: &State, look: Look, room: f32) -> El {
     let (rows, index) = s.palette_results();
     let selected = index.and_then(|i| rows.get(i)).map(|item| item.id.clone());
     let query = s.palette.text().trim().to_string();
+    let status = s.palette_search_status();
     let state = if s.palette.mode == Mode::Messages {
-        if query.chars().count() < 2 { Some(copy::TOO_SHORT.to_string()) } else { rows.is_empty().then(|| copy::none(&query)) }
+        if query.chars().count() < 2 {
+            Some(copy::TOO_SHORT.to_string())
+        } else if let Some(error) = &status.error {
+            Some(format!("Couldn't search: {error}"))
+        } else {
+            (rows.is_empty() && !status.searching).then(|| copy::none(&query))
+        }
     } else {
         rows.is_empty().then(|| format!("No results for “{}”", s.palette.text()))
     };
-    let natural = list_height(&groups, selected.as_deref(), state.is_some());
+    let natural = list_height(&groups, selected.as_deref(), state.is_some()) + FAILED_LINE * status.failed.len() as f32;
     let height = natural.min(room);
     let content = col()
         .key("palette/list")
@@ -284,7 +302,8 @@ fn list(s: &State, look: Look, room: f32) -> El {
         .pr(if natural > room { SCROLLBAR_WIDTH } else { 0.0 })
         .pb(8.0)
         .children(groups.iter().map(|(name, items)| group(s, look, name, items, selected.as_deref())))
-        .children(state.map(|words| empty(look, words)));
+        .children(state.map(|words| empty(look, words)))
+        .children(status.failed.into_iter().map(|line| failed(look, line)));
     scroll_area(look, "palette/scroll", content, 16.0).h(height)
 }
 

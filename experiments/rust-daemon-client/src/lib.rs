@@ -14,6 +14,8 @@ mod computer_unlock;
 #[cfg(feature = "installed-owner")]
 mod daemon_launch;
 #[cfg(feature = "installed-owner")]
+mod host_commands;
+#[cfg(feature = "installed-owner")]
 mod installed_actions;
 #[cfg(feature = "installed-owner")]
 mod installed_owner;

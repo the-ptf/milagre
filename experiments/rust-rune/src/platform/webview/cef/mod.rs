@@ -265,6 +265,7 @@ impl CefHost {
         if let Some(state) = &self.state {
             drop(cdp::write_discovery(state, &publication));
         }
+        cdp::announce(&publication);
     }
 
     fn devtools(&mut self) {

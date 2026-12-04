@@ -403,7 +403,7 @@ fn undo_panel(s: &State, look: Look) -> El {
         .then(|| text("No task has changed files yet").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).px(12.0).py(8.0));
     let rows = points.into_iter().map(|point| {
         let id = point.id.clone();
-        let files = match point.files.len() {
+        let files = match point.changed {
             1 => "1 file".to_owned(),
             n => format!("{n} files"),
         };

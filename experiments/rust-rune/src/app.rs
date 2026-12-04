@@ -189,7 +189,8 @@ impl State {
             self.close_canvas();
         }
         self.leave_link();
-        if let Ok(model) = ShellModel::load(self.source.as_ref(), Some(key)) {
+        let at = self.sidebar.wall.map_or(crate::data::fixture::NOW, |wall| wall());
+        if let Ok(model) = ShellModel::load_at(self.source.as_ref(), Some(key), at) {
             self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
             self.model = Rc::new(model);
             self.reload_composer();
@@ -318,6 +319,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
     let terminals = dictation::poll(s, clock, tx) | terminals;
     let canvas = crate::canvas::poll(s, clock, tx) | crate::link::poll(s, tx);
-    let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
+    let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx) | s.dialogs_land() | s.onboarding_land();
+    let timers = s.palette_search_poll() | timers;
     gallery || markdown || column || live || sidebar || review || browser || terminals || canvas || timers
 }

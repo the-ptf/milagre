@@ -54,6 +54,12 @@ pub trait DataSource: Send + Sync + 'static {
     /// (registering it and putting it at the top of the recent list) and returns it with its state.
     fn open_project(&self, computer: ComputerId, folder: Arc<str>) -> DataFuture<OpenProject>;
 
+    /// [`NewProject`] on `computer` → `OpenProject`: the folder the host cloned or made, opened as a Project.
+    fn new_project(&self, computer: ComputerId, how: super::NewProject) -> DataFuture<OpenProject> {
+        let _ = computer;
+        ready(Err(anyhow::anyhow!("this computer's host doesn't answer {} here yet.", how.method())))
+    }
+
     /// `project:read [path, { state }]` on `computer` → `OpenProject` with its stamp, or with `with_state: false`
     /// `ProjectRead`: the Project and the number of its last state, without the state.
     fn read_project(&self, computer: ComputerId, path: Arc<str>, with_state: bool) -> DataFuture<OpenProject>;
@@ -71,6 +77,43 @@ pub trait DataSource: Send + Sync + 'static {
     /// `pull-requests:snapshot [projectPath]` → `PullRequestSnapshot`: the PRs the host's poll last found for a
     /// Project's Worktrees and the PRs its Chats name.
     fn pull_requests(&self, scope: ScopeKey) -> DataFuture<PullRequestSnapshot>;
+
+    /// Whether the host searches messages ([`Self::search_messages`]); without it the palette searches the
+    /// messages the window holds.
+    fn searches_messages(&self) -> bool {
+        false
+    }
+
+    /// `chats:search [query, { scope?, archived, limit: 100 }]` on `computer` → [`super::MessageSearch`]: the
+    /// palette's message search in `scope` or every Project there.
+    fn search_messages(
+        &self,
+        computer: ComputerId,
+        query: String,
+        scope: Option<String>,
+        archived: bool,
+    ) -> DataFuture<super::MessageSearch> {
+        let _ = (query, scope, archived);
+        ready(Err(anyhow::anyhow!("{computer}'s host doesn't search messages here yet.")))
+    }
+
+    /// `computers:browser-proxy [computerId]` → `{ port }`: the local port that reaches a paired computer's pages.
+    fn browser_proxy(&self, computer: ComputerId) -> DataFuture<u16> {
+        ready(Err(anyhow::anyhow!("This window reaches no other computer ({computer}).")))
+    }
+
+    /// Why the window isn't connected to its host now (main's `RuntimeConnection` with `connected: false`); `None`
+    /// while it is.
+    fn disconnected(&self) -> Option<String> {
+        None
+    }
+
+    /// How many times the host pushed on `channel` ([`HOST_SETTINGS`] moves when the host's own settings land) (`routines:changed`, `design-library:changed`, ...): a page that
+    /// reads that data reads it again when the number moves. Sources without pushes stay at 0.
+    fn topic(&self, channel: &str) -> u64 {
+        let _ = channel;
+        0
+    }
 
     /// `usage:cached` on `computer` → `UsageSnapshot`: the last plan usage read, without reading again.
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot>;
@@ -308,6 +351,10 @@ pub trait DataSource: Send + Sync + 'static {
         false
     }
 }
+
+/// The [`DataSource::topic`] that moves when the settings the host keeps (follow-ups, Done retention, device notes,
+/// Auto update) have been read into [`DataSource::read_settings`].
+pub const HOST_SETTINGS: &str = "settings:host";
 
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {
     ready(Err(anyhow::anyhow!("This window doesn't run {method} ({cwd} {what}).")))
