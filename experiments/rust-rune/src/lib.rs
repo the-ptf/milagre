@@ -15,6 +15,7 @@ pub mod icons;
 pub mod live;
 pub mod logic;
 pub mod markdown;
+pub mod notices;
 pub mod onboarding;
 pub mod palette;
 pub mod platform;

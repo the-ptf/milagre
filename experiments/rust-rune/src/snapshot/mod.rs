@@ -186,6 +186,15 @@ pub const SCENES: &[Scene] = &[
     ("onboarding-project", crate::onboarding::scenes::project),
     ("onboarding-project-create", crate::onboarding::scenes::project_create),
     ("first-chat", crate::onboarding::scenes::first_chat),
+    ("update-card", crate::notices::scenes::update_card),
+    ("update-pill", crate::notices::scenes::update_pill),
+    ("update-downloading", crate::notices::scenes::update_downloading),
+    ("update-failed", crate::notices::scenes::update_failed),
+    ("provider-update", crate::notices::scenes::provider_update),
+    ("updates-list", crate::notices::scenes::updates_list),
+    ("notice", crate::notices::scenes::notice),
+    ("toasts", crate::notices::scenes::toasts),
+    ("save-failure", crate::notices::scenes::save_failure),
 ];
 
 #[cfg(test)]

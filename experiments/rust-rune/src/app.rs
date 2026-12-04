@@ -71,6 +71,8 @@ pub struct State {
     pub palette: crate::palette::Palette,
     /// Add Project and the other small dialogs.
     pub dialogs: crate::dialogs::Dialogs,
+    /// The update pill and card, the notice over the composer, toasts and failed saves.
+    pub notices: crate::notices::Notices,
     /// First launch: the Dawn intro, the Agent and Project steps, the first Chat's starters.
     pub onboarding: crate::onboarding::Onboarding,
 }
@@ -122,6 +124,7 @@ impl State {
             chat_column: Default::default(),
             palette: Default::default(),
             dialogs: Default::default(),
+            notices: Default::default(),
             onboarding,
         }
         .with_composer()
@@ -267,5 +270,6 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     #[cfg(not(feature = "live"))]
     let live = false;
     let sidebar = s.sidebar_poll(clock, tx);
+    let sidebar = crate::notices::poll(s, clock, tx) | sidebar;
     gallery || markdown || column || live || sidebar || review
 }

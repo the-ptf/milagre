@@ -198,6 +198,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(top_bar::view(s, look));
     layer.extend(sidebar::overlays(s, look));
     layer.extend(chat::overlays(s, look, cx));
+    crate::notices::overlay(s, look, &mut layer);
     panel::pr::commit::dialog(s, look, &mut layer);
     crate::dialogs::overlay(s, look, &mut layer);
     crate::palette::overlay(s, look, &mut layer);
