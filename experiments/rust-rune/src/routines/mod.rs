@@ -216,7 +216,8 @@ impl State {
         self.routines.page = None;
         self.routines.run_chat = None;
         self.routines.created_hook = None;
-        self.routines.flow = flow::FlowState::default();
+        self.routines.editor = None;
+        self.routines.flow = self.routines.flow.closed();
     }
 
     /// Sends `call` to `computer`; its answer when it lands at once. The computer's list is read again after it.
@@ -312,6 +313,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.routines_reload(&computer);
     }
     changed |= editor::poll(s);
+    changed |= flow::poll(s);
     changed | timer::poll(s, clock, tx)
 }
 
@@ -342,7 +344,7 @@ pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
 }
 
 fn content(s: &State, look: Look, layer: &mut Layer, narrow: bool) -> El {
-    if let Some(editing) = &s.routines.editor {
+    if let Some(editing) = s.routines.editor.as_ref().filter(|_| !flow::embeds_editor(s)) {
         return editor::view(s, editing, look, layer);
     }
     match s.routines.current() {

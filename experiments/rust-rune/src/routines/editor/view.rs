@@ -151,15 +151,15 @@ fn discard(look: Look) -> El {
         )
 }
 
-fn models() -> Vec<&'static ModelOption> {
+pub fn models() -> Vec<&'static ModelOption> {
     Provider::ALL.iter().flat_map(|provider| CATALOG.iter().filter(move |model| model.provider == provider.id())).collect()
 }
 
-fn provider_lead(model: &ModelOption, look: Look) -> El {
+pub fn provider_lead(model: &ModelOption, look: Look) -> El {
     logo(model.provider, 14.0, look.t.ink2)
 }
 
-fn group_of(model: &ModelOption) -> Option<String> {
+pub fn group_of(model: &ModelOption) -> Option<String> {
     Provider::from_id(model.provider).map(|provider| provider.name().to_string())
 }
 
@@ -579,10 +579,17 @@ fn kind_pickers(editor: &Editor, look: Look, zone: &dyn crate::logic::usage::tim
 }
 
 pub fn view(s: &State, editor: &Editor, look: Look, layer: &mut Layer) -> El {
+    page_scroll(look, "routines/editor-scroll", form(s, editor, look, layer, false))
+}
+
+/// The form; `embedded` is a flow page's Settings tab, where the page scrolls it and gives it no padding.
+pub fn form(s: &State, editor: &Editor, look: Look, layer: &mut Layer, embedded: bool) -> El {
     let zone = s.routines.zone();
     let editing = editor.editing.is_some();
     let name_error = problem(editor, zone, &[Field::Name]);
-    let mut form = page_column("routines/editor", 680.0, false)
+    let column =
+        if embedded { col().key("routines/editor").w_full().max_w(680.0).pb(40.0) } else { page_column("routines/editor", 680.0, false) };
+    let mut form = column
         .role("form")
         .label(if editing { "Edit Routine" } else { "New Routine" })
         .child(header(editor, look, name_error.is_some()))
@@ -629,5 +636,5 @@ pub fn view(s: &State, editor: &Editor, look: Look, layer: &mut Layer) -> El {
     if !editing && !editor.flow {
         form = form.child(runs_placeholder(s, editor, look));
     }
-    page_scroll(look, "routines/editor-scroll", form)
+    form
 }

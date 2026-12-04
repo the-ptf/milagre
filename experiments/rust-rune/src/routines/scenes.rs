@@ -82,3 +82,43 @@ pub fn editor_edit(s: &mut State) {
     page(s);
     s.routine_edit(&local(NIGHTLY));
 }
+
+pub fn flow_page(s: &mut State) {
+    pin(s);
+    s.open_routine(local("rt-review"));
+    s.flow_set_tab(super::flow::Tab::Steps);
+}
+
+pub fn flow_inspector(s: &mut State) {
+    flow_page(s);
+    s.flow_select("classify");
+}
+
+pub fn flow_run(s: &mut State) {
+    flow_page(s);
+    let waiting = s.routines.current().and_then(|routine| super::flow::waiting_runs(routine).first().map(|run| run.id.clone()));
+    if let Some(run) = waiting {
+        s.flow_open_run(&run);
+    }
+}
+
+pub fn flow_publish(s: &mut State) {
+    flow_page(s);
+    s.routines.flow.pop = Some(super::flow::Pop::Publish);
+}
+
+pub fn flow_runs(s: &mut State) {
+    flow_page(s);
+    s.flow_set_tab(super::flow::Tab::Runs);
+    s.routines.flow.run_open = false;
+}
+
+pub fn flow_settings(s: &mut State) {
+    flow_page(s);
+    s.flow_set_tab(super::flow::Tab::Settings);
+}
+
+pub fn flow_empty(s: &mut State) {
+    pin(s);
+    s.open_routine(local("rt-flow"));
+}

@@ -11,7 +11,7 @@ use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_13, weight};
 use crate::ui::chip::{Chip, ChipKind};
 use crate::ui::overlay::menu::menu;
 use crate::ui::overlay::{Access, Layer, Spot};
@@ -49,6 +49,10 @@ pub enum Trigger {
     Field { full: bool, width: Option<f32> },
     /// A chip with its leading glyph.
     Chip { icon: &'static Icon, invalid: bool },
+    /// A chip with no glyph (`compact`).
+    Compact,
+    /// `variant="text"`: the value in 13 ink with a chevron, filled only under the pointer.
+    Text,
 }
 
 type Chosen = Rc<dyn Fn(&mut State, usize, &mut Tx)>;
@@ -80,6 +84,24 @@ fn field_trigger(look: Look, key: &str, label: &str, value: &str, open: bool, fu
     with_shadows(e, shadow_btn(t))
 }
 
+fn text_trigger(look: Look, key: &str, label: &str, value: &str, open: bool) -> El {
+    let t = look.t;
+    let e = row()
+        .key(format!("{key}-value"))
+        .role("button")
+        .label(format!("{label}: {value}"))
+        .h(28.0)
+        .px(8.0)
+        .gap(4.0)
+        .center_y()
+        .min_w(0.0)
+        .radius(RADIUS_CONTROL)
+        .no_window_drag()
+        .child(text(value.to_string()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).min_w(0.0).truncate())
+        .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S12, t.ink3));
+    if open { e.fill(t.hover2) } else { e.hover(t.hover) }
+}
+
 /// The chip a select or popover shows: a field chip with a chevron, red-edged when its fields have a problem.
 pub fn chip(look: Look, key: &str, icon: &'static Icon, value: &str, open: bool, invalid: bool) -> El {
     let e = Chip::new(format!("{key}-value"), value).kind(ChipKind::Field).icon(icon).menu(open).build(look).max_w(560.0);
@@ -105,6 +127,13 @@ pub fn select(
     let shown = match trigger {
         Trigger::Field { full, width } => field_trigger(look, key, label, &value, spot.open, full, width),
         Trigger::Chip { icon, invalid } => chip(look, key, icon, &value, spot.open, invalid).label(format!("{label}: {value}")),
+        Trigger::Compact => Chip::new(format!("{key}-value"), value.clone())
+            .kind(ChipKind::Field)
+            .menu(spot.open)
+            .build(look)
+            .max_w(340.0)
+            .label(format!("{label}: {value}")),
+        Trigger::Text => text_trigger(look, key, label, &value, spot.open),
     };
     let on_select: Chosen = Rc::new(on_select);
     let key_owned = key.to_string();
