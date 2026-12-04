@@ -173,8 +173,8 @@ releasing it), so neither Node nor another owner can open the profile under a li
 
 Known differences from Node (also in MIGRATION-STATUS.md, CP4c):
 
-- New Chats on real providers settle `titlePending` without a title: no title model is wired for the real CLIs
-  yet (CP5a names Chats only with an injected title model; see below).
+- New Chats on real providers keep `titlePending`: no title model is wired for the real CLIs yet (CP5a names
+  Chats only with an injected title model; see below). Node names them.
 - Account identities are `NoIdentities`: `accounts:list` reports no signed-in identity.
 - The CLIs get only `HOME`, the account folder, `PATH`, `USER` and `LOGNAME` (Codex also `LANG`); Node passes its
   whole environment and, for the default account, no `CLAUDE_CONFIG_DIR`.
@@ -184,8 +184,6 @@ Known differences from Node (also in MIGRATION-STATUS.md, CP4c):
   (about 50k tokens against Node's 115k on the same turn).
 - Node writes `local-mcp/endpoint.json`, `relay-identity.json` and `secrets-bin/` during these turns; this owner
   doesn't. (`checkpoints/`, `turn-defaults.json` and `.milagre/.gitignore` are written since CP5a.)
-- Claude refuses a turn whose `compactWindow` (Settings' auto-compact window) isn't null: the Rust adapter doesn't
-  pass `autoCompactWindow` to the CLI yet. Codex ignores it, as Node's does.
 
 `tests/real_providers.rs` drives the composition with a stand-in Codex (Milagre's fake app server) through the
 unchanged `InstalledOwner` client: the opt-in boundary, a bad launch file refused before the profile is taken,
@@ -211,17 +209,22 @@ on a throwaway Git Project:
 
 - **Native turn records.** Each typed user message gets `native` once its turn starts (`{provider: "claude",
   prompt}` from the start's `promptId`, `{provider: "codex", turn}` from its `turnId`), as runtime.cjs's
-  `chatEdits.started` writes it. Steered and queued messages keep their place.
+  `chatEdits.started` writes it. Steered and queued messages keep their place. The real Claude adapter returns the
+  sent user message's uuid as `promptId`, as claude-provider.cjs does.
 - **Titles.** A new Chat's `titlePending` resolves like Node's title flow: the title model is asked with Node's
   system prompt and the first message, the reply read as chat-title.cjs reads it (`{"title"}` JSON, trimmed and cut
   to Node's length), `generatedTitle` set and `titlePending` dropped; an unusable reply or a Chat renamed meanwhile
-  drops `titlePending` with no title. `start_with_title_model` injects the model; the real-provider build has none
-  yet.
+  drops `titlePending` with no title. `start_with_title_model` injects the model. The real-provider build has none
+  yet, so its new Chats keep `titlePending` (and their first-message title line) until an owner with a title model
+  names them, instead of losing the title for good.
 - **Turn defaults.** `turn-defaults.json` is read and written like turn-defaults.cjs: a send without its own reply
   style or TL;DR setting takes the last one chosen (`beforeSend`), and every turn starts with `compactWindow` from
-  context settings.
+  context settings. Claude launches with it as Claude Code's `autoCompactWindow` flag setting, as claude-provider.cjs
+  does (0 or null leaves Claude Code's own); Codex ignores it, as Node's Codex provider does.
 - **Checkpoints.** A port of checkpoints.cjs, checkpoint-files.cjs and checkpoint-runtime.cjs: each new task
-  captures its Worktree before the turn (`beforeTask`) and finishes when the turn ends. Manifests go to
+  captures its Worktree before the turn (`beforeTask`) and finishes when the turn ends, before a message queued
+  behind that turn begins its own checkpoint (ChatHost `set_turn_ended`; Node's checkpoint queue runs them in that
+  order). Manifests go to
   `<data>/checkpoints/<uuid>/manifest.json` and contents to `checkpoints/blobs/<sha256>`, each written to a
   temporary file and renamed, folders 0700, files 0600, keys in Node's order. Capture lists files with
   `git ls-files -z --cached --others --exclude-standard` (filters, hooks, fsmonitor and submodules off, `GIT_*`
@@ -229,7 +232,8 @@ on a throwaway Git Project:
   over 5 MiB, more than 100 MiB in all, and `.milagre/checkpoint-ignore` globs (Node's `path.matchesGlob`, ported
   with brace, class and extglob semantics). `checkpoint:list`, `checkpoint:preview` (token, 10 minutes, at most
   100), `checkpoint:restore` (a recovery checkpoint first, then each file only if it still holds what the preview
-  saw) and `checkpoint:rewind` keep Node's results and error strings. A restore that changed files adds Node's
+  saw) and `checkpoint:rewind` keep Node's results and error strings. A restore refuses a read-only shared Chat and
+  a Link changing Chat mode, as runtime.cjs's `assertWritable` does. A restore that changed files adds Node's
   `checkpoint-restore` note to the transcript and a `<milagre_note>` to the Chat's next prompt (runtime.cjs
   `agentNotes`).
 - **`.milagre/.gitignore`.** Opening a Git Project writes Node's runtime-state rules once (project-ignore.cjs),
@@ -238,11 +242,13 @@ on a throwaway Git Project:
   folder, which the differential checks.
 
 **Evidence.** `tests/cp5a_differential.rs` with `tests/cp5a-differential.cjs`: one seeded Node-format profile and
-Git Project (tracked, untracked, executable, ignored, secret and checkpoint-ignored files), the same 56 steps on
+Git Project (tracked, untracked, executable, ignored, secret and checkpoint-ignored files), the same 60 cases on
 Node's daemon with fake Claude, Codex and title models and on this owner with `MockProvider`s and the same title
 function, compared result by result: sends, titles, native records, turn defaults, prompts and `compactWindow`
-the providers got, checkpoint list/preview/restore/rewind including errors, the files on disk after each restore
-and the channels each command announced. 0 differences, 12 runs in a row. Then Node reopens the Rust profile and
+the providers got, checkpoint list/preview/restore/rewind including errors, a message queued behind a running turn
+with its own checkpoint, a restore on a read-only Chat, the files on disk after each restore and the channels each
+command announced: 8 call, 6 state, 41 checkpoint, 5 disk and 7 provider-turn cases. 0 differences, 5 runs in a row
+after the last change. Then Node reopens the Rust profile and
 reads the same checkpoint list, preview files, sessions and messages. `tests/checkpoint_node.rs` checks 1,107 glob
 and path pairs against Node's `path.matchesGlob` and the secret and artifact patterns read out of
 checkpoint-files.cjs (it found 14 differences first).
@@ -258,14 +264,32 @@ checkpoint-files.cjs (it found 14 differences first).
 - `tests/support/mod.rs` `idle()` waits for every sent turn's end event, no run and no queue, not 1.5 s of quiet.
 
 Found on the way: the ChatHost's new `compactWindow` and `messageId` start fields made both configured adapters
-refuse every turn ("Unsupported fixture turn configuration"); they now accept them (Claude only a null window).
-rust-runtime's chat:patch oracle read Node's handlers from runtime.cjs after Node moved them to
-`runtime/chat-lifecycle.cjs`; it now reads them there and passes.
+refuse every turn ("Unsupported fixture turn configuration"); they now accept them. rust-runtime's chat:patch oracle
+read Node's handlers from runtime.cjs after Node moved them to `runtime/chat-lifecycle.cjs`; it now reads them there
+and passes.
+
+**Cold review, fixed with failing-first tests:**
+
+- A queued message's turn began while the previous checkpoint was still open, so it got none and the previous
+  checkpoint's "after" snapshot caught the queued turn's edits. The turn end now closes the checkpoint inside the
+  ChatHost's event fold, before the queued message starts.
+- Real Claude turns never got `native` records: the adapter's start result had no `promptId`.
+- The real-provider build cleared every new Chat's `titlePending` with no title.
+- Claude refused every turn once a compact window was set in Settings.
+- An adapter still being made when the owner stopped was dropped without `shutdown()` and outside the drain. A
+  making thread now hands its adapter over through a slot; once the Router has shut down it shuts the adapter down
+  itself, and the drain waits for that and the adapter's processes.
+- Claude rechecked the owner's authority only before a worker's first turn; it now checks before every turn.
+- `tests/support/mod.rs` counted any `turn-*` event but `turn-started` as a turn end.
+- `checkpoint:restore` had no `assertWritable` (the Link-free part is ported).
 
 **Known gaps (CP5b):** diff-refresh's `worktrees[*].diff` after a turn (the differential strips it); checkpoint
-capture and restore run synchronously under the profile lock; one root per Worktree (Link roots are CP5b);
-`assertWritable` and canvas modes; checkpoint discard on chat:edit and limit-resume; real title models; a prompt cut
-at 300 UTF-16 units that splits a surrogate pair becomes U+FFFD where Node keeps the lone surrogate.
+capture and restore run synchronously under the profile lock; one root per Worktree (Link roots are CP5b), and
+`checkpoint:list`, `preview` and `rewind` admit the Project where Node's `rootsFor` reads it read-only; the Worktree
+parts of `assertWritable` (a Worktree changing Chat mode or in a shared Chat), which need Links; checkpoint discard,
+which Node does only for an aborted limit-resume; real title models, and a title model call isn't cancelled when its
+15 s timeout fires (`TitleModel` has no cancel); Claude's `state.compactWindow` from usage for the context meter; a
+prompt cut at 300 UTF-16 units that splits a surrogate pair becomes U+FFFD where Node keeps the lone surrogate.
 
 ## Checks
 
