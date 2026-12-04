@@ -137,6 +137,8 @@ pub const SCENES: &[Scene] = &[
     ("settings-browser", crate::settings::browser::scene),
     ("settings-worktrees", crate::settings::worktrees::scene),
     ("settings-devices", crate::settings::devices::scene),
+    ("settings-devices-pairing", crate::settings::devices::scene_pairing),
+    ("settings-devices-off", crate::settings::devices::scene_off),
     ("settings-computer", crate::settings::computers::scene_computer),
     ("settings-angelo", crate::settings::angelo::scene),
     ("sidebar-menu", sidebar::menu),
