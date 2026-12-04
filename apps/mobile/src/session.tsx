@@ -4,21 +4,11 @@ import { keepOrder } from "@milagre/shared/stable-order";
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState } from "react-native";
 import type { AgentRun } from "@milagre/shared/agent-runs";
-import {
-  createClient,
-  type ClientHost,
-  type Client,
-  type OpenProject,
-  type RecentProject,
-  type Runs,
-  type RunsReply,
-  type Snapshot,
-  type ProjectPreview,
-} from "./client";
+import { createClient, type ClientHost, type Client, type OpenProject, type RecentProject, type Runs, type Snapshot, type ProjectPreview } from "./client";
 import { relayRuntime } from "./relay-native";
 import { learnRoutes, lanRoutes } from "./routes-native";
 import { syncProject } from "./live";
-import { mergeRunsReply } from "./runs-reply";
+import { RunsStore } from "./session-runs-store.ts";
 import { RunShapeReader, type RunShape } from "./run-shape";
 import { visibleRunChats, watchVisibleRunChats } from "./visible-run-chats";
 import { refreshLinks } from "./use-links";
@@ -30,7 +20,9 @@ import { isLinkScopeKey, scopeKey as keyOfScope } from "@milagre/shared/chat-sco
 import { isDeletedLinkState, isLinkGone } from "@milagre/shared/worktree-link";
 import { pendingChatSessionId, type PendingChat } from "@milagre/shared/chats";
 import { READ_RETRY_BUDGET, retryKind, retrySend } from "@milagre/shared/send-retry";
-import { noteChatProjectOpening, prefetchChatPage } from "./chat-pages";
+import { noteChatProjectOpening, prefetchChatPage, recallChatPage } from "./chat-pages";
+import { compactProject, computerChatDisk, usePhoneChatCache, type UnconfirmedProject } from "./computer-chat-disk";
+import { applyHiddenProjects } from "./hidden-projects-store.ts";
 import { pullRequestsChanged } from "./pr-status";
 import { designLibraryChanged } from "./design-library";
 import { ComposerProvider } from "./composer";
@@ -46,63 +38,6 @@ const hostOf = (url: string) =>
         .replace(/[:/].*$/, "") || "Computer";
 /** A computer to connect to: a saved one, a scanned pairing, or an address and token typed in. */
 export type HostLink = ClientHost & { name?: string };
-
-/**
- * The open Project's streaming turns, kept apart from its snapshot. A streaming turn sends a runs signal up to every
- * 150 ms; putting each read into the snapshot replaced the object every screen reads, re-rendering all of them and
- * re-reading the open Chat's messages. Each update is stamped, and so is each snapshot put on screen (a whole read
- * carries the runs too): whichever is later is what shows, so a turn's end (its saved reply and its run gone, in one
- * snapshot) never shows half-applied.
- */
-class RunsStore {
-  private key: string | null = null;
-  private runs: Runs | null = null;
-  private stamp = 0;
-  private clock = 0;
-  private stamps = new WeakMap<Snapshot, number>();
-  private listeners = new Set<() => void>();
-  /** Moves on each change of what any snapshot of this store shows as its runs. */
-  version = 0;
-  subscribe = (listener: () => void) => {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  };
-  private changed() {
-    this.version++;
-    for (const listener of Array.from(this.listeners)) listener();
-  }
-  /** Whether `snapshot` is one this store's session put on screen (the Chat beside keeps its own runs in its snapshot). */
-  owns(snapshot: Snapshot) {
-    return this.stamps.has(snapshot);
-  }
-  /** A snapshot just put on screen, read whole or from the cache: its runs show until a later runs read. */
-  confirm(snapshot: Snapshot) {
-    this.stamps.set(snapshot, ++this.clock);
-    this.changed();
-  }
-  clear() {
-    this.key = null;
-    this.runs = null;
-    this.changed();
-  }
-  /** The runs of `snapshot`, of the Project `key` names ("computer|path"): a later runs read's, else its own. */
-  runsFor(key: string, snapshot: Snapshot): Runs {
-    return key === this.key && this.runs && this.stamp > (this.stamps.get(snapshot) ?? 0) ? this.runs : snapshot.runs;
-  }
-  /** Runs read on their own while `snapshot` shows; an answer older (by seq) than what shows now is dropped. */
-  update(key: string, snapshot: Snapshot, runs: RunsReply) {
-    const current = this.runsFor(key, snapshot);
-    const next = mergeRunsReply(current, runs);
-    if (next === current) return false;
-    this.key = key;
-    this.runs = next;
-    this.stamp = ++this.clock;
-    this.changed();
-    return true;
-  }
-}
 
 const NO_SUBSCRIBE = () => () => {};
 // The snapshots useSession hands out read their runs live; each one's own snapshot, for the store's checks.
@@ -168,6 +103,62 @@ function useLiveRuns(session: Session | null): Session | null {
   return session ? reader.wrap(session, version) : null;
 }
 
+const projectReads = new WeakMap<Client, Promise<RecentProject[]>>();
+function readProjects(client: Client) {
+  const pending = projectReads.get(client);
+  if (pending) return pending;
+  const hidden = savedHiddenProjects.load(client.url);
+  const work = Promise.all([client.recentScopes().then((projects) => savedProjectOrder.apply(client.url, projects)), hidden])
+    .then(([projects, paths]) => applyHiddenProjects(paths, projects))
+    .finally(() => projectReads.delete(client));
+  projectReads.set(client, work);
+  return work;
+}
+
+function missingChat(state: Snapshot, chatId: number) {
+  const chat = state.project.state.sessions[chatId];
+  return chat && !chat.archived ? "" : "This Chat is no longer available on your computer.";
+}
+
+function openForChat(client: Client, path: string, chatId?: number) {
+  const opened = client.open(path);
+  if (chatId !== undefined) {
+    noteChatProjectOpening(client, path, opened);
+    prefetchChatPage(client, path, chatId);
+  }
+  return opened;
+}
+
+async function saveComputer(host: HostLink, address: string, name: string) {
+  try {
+    await savedHosts.save({ name, address, token: host.token.trim(), access: host.access, relay: host.relay });
+  } catch {
+    throw new Error("Could not save this computer on your device. Try pairing again.");
+  }
+}
+
+function useSavedHosts() {
+  const [hosts, setHosts] = useState<SavedHost[]>([]);
+  const [booted, setBooted] = useState(false);
+  const [lastLocation, setLastLocation] = useState<ChatLocation | null>(null);
+  const loadHosts = useCallback(async () => {
+    const list = await savedHosts.list();
+    setHosts(list);
+    for (const saved of list) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
+    return list;
+  }, []);
+  // Saved computers are read once at launch; the startup splash waits for them.
+  useEffect(() => {
+    void Promise.all([
+      Promise.resolve()
+        .then(loadHosts)
+        .catch(() => {}),
+      savedNavigation.read().then(setLastLocation),
+    ]).finally(() => setBooted(true));
+  }, [loadHosts]);
+  return { hosts, booted, lastLocation, setLastLocation, loadHosts };
+}
+
 function useSessionState() {
   const [client, setClient] = useState<Client | null>(null);
   const [recent, setRecent] = useState<RecentProject[]>([]);
@@ -197,10 +188,9 @@ function useSessionState() {
   const [models, setModels] = useState<AgentModels | null>(null);
   const [cliStatus, setCliStatus] = useState<AgentCliStatus | null>(null);
   const [providerError, setProviderError] = useState("");
-  const [hosts, setHosts] = useState<SavedHost[]>([]);
+  const { hosts, booted, lastLocation, setLastLocation, loadHosts } = useSavedHosts();
   const [hostName, setHostName] = useState("");
-  const [booted, setBooted] = useState(false);
-  const [lastLocation, setLastLocation] = useState<ChatLocation | null>(null);
+  const unconfirmed = useRef<UnconfirmedProject | null>(null);
   const busyUntil = useRef(0);
   const generation = useRef(0);
   // The Links this phone is deleting now (`host|scope`), and the last open Link it left because another device deleted it.
@@ -282,26 +272,6 @@ function useSessionState() {
       subscription.remove();
     };
   }, [refreshProviders, invalidateProviders]);
-  const loadHosts = useCallback(async () => {
-    const list = await savedHosts.list();
-    setHosts(list);
-    for (const saved of list) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
-    return list;
-  }, []);
-  // Saved computers are read once at launch; the startup splash waits for them.
-  useEffect(() => {
-    void Promise.all([
-      savedHosts
-        .list()
-        .then((list) => {
-          setHosts(list);
-          for (const saved of list) lanRoutes.set(saved.id, saved.token, saved.routes?.lan);
-          return list;
-        })
-        .catch(() => {}),
-      savedNavigation.read().then(setLastLocation),
-    ]).finally(() => setBooted(true));
-  }, []);
   const rememberChat = useCallback(
     (chatId: number) => {
       if (!client || !snapshot || !Number.isSafeInteger(chatId) || chatId <= 0) return;
@@ -312,104 +282,90 @@ function useSessionState() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [client, snapshot?.project.path],
   );
-  const connect = async (host: HostLink, remember = true, target?: { projectPath: string; onOpen: (state: Snapshot) => void }) => {
+  const adopt = (next: Client, name: string, state: Snapshot | null, projects?: RecentProject[]) => {
+    setModels(null);
+    setCliStatus(null);
+    setProviderError("");
+    autoOpen.current = false;
+    selection.current = state ? { client: next, path: state.project.path } : null;
+    setOpening(null);
+    setClient(next);
+    listedFor.current = projects ? next.url : null;
+    setRecent(projects ?? []);
+    putSnapshot(state);
+    setError("");
+    setHostName(name);
+  };
+  const connect = async (host: HostLink, remember = true, target?: { projectPath: string; chatId?: number; onOpen: (state: Snapshot) => void }) => {
     const next = createClient(host, undefined, undefined, relayRuntime);
-    const name = host.name || "";
     const current = ++generation.current;
     const previous = selection.current;
     try {
-      await next.call("daemon:status");
-      const projects = await savedProjectOrder.apply(next.url, await savedHiddenProjects.apply(next.url, await next.recentScopes()));
+      const projectRead = target ? openForChat(next, target.projectPath, target.chatId) : Promise.resolve(null);
+      const [projects, state] = await Promise.all([readProjects(next), target?.chatId === undefined ? projectRead : projectRead.catch(() => null)]);
       if (current !== generation.current) return false;
-      // A draft changing computers keeps its current page until the destination is ready. Commit its route and
-      // Project together, without clearing the snapshot (which would unmount the composer and dismiss the keyboard).
-      const state = target ? await next.open(target.projectPath) : null;
-      if (current !== generation.current) return false;
-      if (process.env.EXPO_PUBLIC_DEMO !== "1") {
-        if (remember) {
-          try {
-            await savedHosts.save({
-              name: name || hosts.find((saved) => saved.id === next.url)?.name || hostOf(next.url),
-              address: next.url,
-              token: host.token.trim(),
-              ...(host.access ? { access: host.access } : {}),
-              ...(host.relay ? { relay: host.relay } : {}),
-            });
-          } catch {
-            throw new Error("Could not save this computer on your device. Try pairing again.");
-          }
-          void loadHosts().catch(() => {});
-        }
+      const saved = hosts.find((entry) => entry.id === next.url);
+      const label = host.name || saved?.name || hostOf(next.url);
+      if (remember && process.env.EXPO_PUBLIC_DEMO !== "1") {
+        await saveComputer(host, next.url, label);
+        void loadHosts().catch(() => {});
       }
       if (current !== generation.current) return false;
-      if (state && target) target.onOpen(state);
+      if (state && target) {
+        target.onOpen(state);
+        seen.current.set(`${next.url}|${target.projectPath}`, state).set(`${next.url}|${state.project.path}`, state);
+      }
       if (process.env.EXPO_PUBLIC_DEMO !== "1") void learnRoutes(next, { token: host.token.trim(), relay: host.relay }).catch(() => {});
-      setModels(null);
-      setCliStatus(null);
-      setProviderError("");
-      autoOpen.current = false;
-      selection.current = state ? { client: next, path: state.project.path } : null;
-      if (state && target) seen.current.set(`${next.url}|${target.projectPath}`, state).set(`${next.url}|${state.project.path}`, state);
-      setOpening(null);
-      setClient(next);
-      listedFor.current = next.url;
-      setRecent(projects);
-      putSnapshot(state);
-      setError("");
-      setHostName(name || hosts.find((saved) => saved.id === next.url)?.name || hostOf(next.url));
+      adopt(next, label, state, projects);
       return true;
     } catch (error) {
       if (current === generation.current) selection.current = previous;
       throw error;
     }
   };
-  /** Adopt a previously opened Chat before routing, without waiting for its computer. Summaries aren't full snapshots. */
-  const openCachedChat = (projectPath: string, sessionId: number, host?: SavedHost): Client | null => {
+  /** Adopt a previously read Chat before routing, then refresh it from its computer. */
+  const openCachedChat = (projectPath: string, sessionId: number, host?: SavedHost, preview?: Snapshot | ProjectPreview): Client | null => {
     const next = host ? createClient(host, undefined, undefined, relayRuntime) : client;
     if (!next) return null;
     const sameProject = next === client && latest.current?.project.path === projectPath;
-    const cached = sameProject ? latest.current : seen.current.get(`${next.url}|${projectPath}`);
-    if (!cached?.project.state.sessions[sessionId]) return null;
+    const key = `${next.url}|${projectPath}`;
+    const copy = preview ?? listed.current.get(key);
+    const cached = sameProject ? latest.current : ((preview && !preview.previewOnly ? preview : seen.current.get(key)) ?? (copy ? compactProject(copy) : null));
+    const chat = cached?.project.state.sessions[sessionId];
+    if (!cached || cached.project.path !== projectPath || !chat || chat.archived) return null;
     if (sameProject && selection.current?.client === next && selection.current.path === projectPath) {
       if (cached.project.state.messagesInChats) prefetchChatPage(next, projectPath, sessionId);
       return next;
     }
-    autoOpen.current = false;
     generation.current++;
-    const selected = { client: next, path: cached.project.path };
-    selection.current = selected;
-    setOpening(null);
-    if (next !== client) {
-      setModels(null);
-      setCliStatus(null);
-      setProviderError("");
-      setClient(next);
-      listedFor.current = null;
-      setRecent([]);
-      setHostName(host!.name);
+    if (next !== client) adopt(next, host!.name, cached);
+    else {
+      selection.current = { client: next, path: cached.project.path };
+      setOpening(null);
+      putSnapshot(cached);
     }
-    putSnapshot(cached);
-    setError("");
-    const opened = next.open(projectPath);
-    noteChatProjectOpening(next, projectPath, opened);
-    if (cached.project.state.messagesInChats) prefetchChatPage(next, projectPath, sessionId);
+    const selected = selection.current;
+    setError("Reconnecting to your computer…");
+    const opened = openForChat(next, projectPath, cached.project.state.messagesInChats ? sessionId : undefined);
+    const pending: UnconfirmedProject = { snapshot: cached, opening: opened, chatId: sessionId };
+    unconfirmed.current = pending;
     // The route handoff cancels pending navigation; this selection is already committed. Guard background reads by
     // selection instead, and don't replace a newer live snapshot with the answer to this earlier open.
     void opened
       .then((state) => {
         if (selection.current !== selected || latest.current !== cached) return;
         seen.current.set(`${next.url}|${projectPath}`, state).set(`${next.url}|${state.project.path}`, state);
+        unconfirmed.current = null;
         putSnapshot(reconcileState(cached, state));
-        setError(state.project.state.sessions[sessionId] ? "" : "This Chat is no longer available on your computer.");
+        setError(missingChat(state, sessionId));
         return undefined;
       })
       .catch((cause) => {
         if (selection.current === selected && latest.current === cached) setError(cause instanceof Error ? cause.message : String(cause));
+        pending.opening = null;
       });
     if (host) {
-      void next
-        .recentScopes()
-        .then(async (projects) => savedProjectOrder.apply(next.url, await savedHiddenProjects.apply(next.url, projects)))
+      void readProjects(next)
         .then((projects) => {
           if (selection.current !== selected) return;
           listedFor.current = next.url;
@@ -420,31 +376,56 @@ function useSessionState() {
     }
     return next;
   };
+  const restoreHost = async (host: SavedHost, location: ChatLocation | null, ready: (chat?: ChatLocation) => void) => {
+    const current = ++generation.current;
+    const target = location?.hostId === host.id ? location : null;
+    if (target) void recallChatPage(`${host.id}|${target.projectPath}#${target.chatId}`);
+    const [list, diskProject] = await Promise.all([computerChatDisk.readList(host), target && computerChatDisk.readProject(host)]);
+    if (current !== generation.current) return;
+    if (target) {
+      const { projectPath, chatId } = target;
+      const copy = diskProject?.project.path === projectPath ? diskProject : list?.copies.find(([path]) => path === projectPath)?.[1];
+      const restored = copy && openCachedChat(projectPath, chatId, host, copy);
+      if (restored) {
+        ready(target);
+        return;
+      }
+    }
+    if (list) {
+      const next = createClient(host, undefined, undefined, relayRuntime);
+      adopt(next, host.name, null);
+      ready();
+      if (target) void openForChat(next, target.projectPath, target.chatId).catch(() => {});
+      return;
+    }
+    let chat: ChatLocation | undefined;
+    const connected = await connect(
+      host,
+      false,
+      target
+        ? {
+            ...target,
+            onOpen(state) {
+              const saved = state.project.state.sessions[target.chatId];
+              if (saved && !saved.archived) chat = { ...target, projectPath: state.project.path };
+            },
+          }
+        : undefined,
+    );
+    if (connected) ready(chat);
+  };
   const openNotificationTarget = async (host: SavedHost, projectPath: string, sessionId: number) => {
     autoOpen.current = false;
     const current = ++generation.current;
     const next = createClient(host, undefined, undefined, relayRuntime);
     try {
-      await next.call("daemon:status");
-      if (current !== generation.current) return false;
       if (process.env.EXPO_PUBLIC_DEMO !== "1") void learnRoutes(next, { token: host.token, relay: host.relay }).catch(() => {});
-      const projects = await savedProjectOrder.apply(next.url, await savedHiddenProjects.apply(next.url, await next.recentScopes()));
-      const state = await next.open(projectPath);
+      const [projects, state] = await Promise.all([readProjects(next), openForChat(next, projectPath, sessionId)]);
       const project = state.project;
       if (current !== generation.current) return false;
       if (!state.project.state.sessions[sessionId]) throw new Error("This Chat is no longer available on your computer.");
-      selection.current = { client: next, path: project.path };
       seen.current.set(`${next.url}|${projectPath}`, state).set(`${next.url}|${project.path}`, state);
-      setOpening(null);
-      setModels(null);
-      setCliStatus(null);
-      setProviderError("");
-      setClient(next);
-      listedFor.current = next.url;
-      setRecent(projects);
-      putSnapshot(state);
-      setError("");
-      setHostName(host.name);
+      adopt(next, host.name, state, projects);
       return true;
     } catch (error) {
       if (current !== generation.current) return false;
@@ -550,7 +531,7 @@ function useSessionState() {
   const reloadProjects = useCallback(async () => {
     if (!client) return;
     const current = generation.current;
-    const projects = await savedHiddenProjects.apply(client.url, await client.recentScopes());
+    const projects = await readProjects(client);
     // Opening a Chat opens its Project, which moves it to the top of the host's recent list; rows keep their place.
     if (current === generation.current) {
       listedFor.current = client.url;
@@ -647,12 +628,15 @@ function useSessionState() {
         setDeletedLink({ hostId: client.url, path: projectPath, name: name || "This Link" });
     };
     try {
-      const state = await client.snapshot(projectPath);
+      const pending = unconfirmed.current;
+      const cached = pending?.snapshot === latest.current ? pending : null;
+      const state = cached && !cached.opening ? await client.open(projectPath) : await client.snapshot(projectPath);
       if (current === selection.current) {
         if (linked && isDeletedLinkState(state.project.state)) return await leave();
         seen.current.set(`${client.url}|${projectPath}`, state);
+        unconfirmed.current = null;
         putSnapshot(reconcileState(latest.current ?? undefined, state));
-        setError("");
+        setError(cached ? missingChat(state, cached.chatId) : "");
         if (lost.current) {
           lost.current = false;
           setReconnects((count) => count + 1);
@@ -668,7 +652,7 @@ function useSessionState() {
   /** Fetches only the Project's streaming turns: they go to the runs store, and the snapshot on screen stays as it is. */
   const refreshRuns = useCallback(async () => {
     const current = selection.current;
-    if (!client || !projectPath || current?.client !== client || current.path !== projectPath) return;
+    if (!client || !projectPath || current?.client !== client || current.path !== projectPath || latest.current === unconfirmed.current?.snapshot) return;
     try {
       const runs = await client.runs(projectPath, visibleRunChats(client, projectPath));
       const shown = latest.current;
@@ -696,6 +680,7 @@ function useSessionState() {
       // All Chats can open Canvas before a Project is selected; Links still change on that computer.
       connect: (options) => client.live(projectPath ?? "", options),
       snapshot: refresh,
+      skipInitialPull: true,
       runs: refreshRuns,
       watchRuns: (listener) => (projectPath ? watchVisibleRunChats(client, projectPath, listener) : () => {}),
       accounts: () => {
@@ -719,6 +704,7 @@ function useSessionState() {
       },
     });
   }, [client, projectPath, refresh, refreshRuns, refreshProviders, runsStore]);
+  usePhoneChatCache(client, hosts, snapshot, unconfirmed);
   const selected = selection.current;
   const isSelected = () => selected !== null && selection.current === selected;
   const disconnect = () => {
@@ -764,6 +750,7 @@ function useSessionState() {
     refreshProviders,
     providerRevision,
     connect,
+    restoreHost,
     open,
     openCachedChat,
     openNotificationTarget,

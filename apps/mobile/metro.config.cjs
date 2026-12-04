@@ -23,4 +23,9 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   return resolution;
 };
 
+const getTransformOptions = config.transformer.getTransformOptions;
+config.transformer.getTransformOptions = async (...args) => {
+  const options = await getTransformOptions(...args);
+  return { ...options, transform: { ...options.transform, inlineRequires: true } };
+};
 module.exports = config;

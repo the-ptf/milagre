@@ -47,6 +47,8 @@ function validate(value: unknown): SavedHost {
   };
 }
 const sorted = (hosts: SavedHost[]) => [...hosts].sort((a, b) => b.lastUsed - a.lastUsed);
+const pairingOf = ({ name, address, token, access, relay }: SavedHost) => JSON.stringify([name, address, token, access, relay]);
+const routeOf = (lan?: LanRoute) => JSON.stringify([lan?.hostId, lan?.key, lan?.endpoints]);
 
 export function createHostsStore(storage: SecureStorage, now = () => Date.now()) {
   // A late native write must finish before a later Forget removes its token.
@@ -94,19 +96,18 @@ export function createHostsStore(storage: SecureStorage, now = () => Date.now())
         const hosts = await read();
         const saved = validate({ ...host, lastUsed: now() });
         const known = hosts.find((item) => item.id === saved.id);
+        if (known?.lastUsed && pairingOf(known) === pairingOf(saved)) return known;
         const next = { ...saved, ...(known?.routes ? { routes: known.routes } : {}), ...(known?.hidden ? { hidden: true } : {}) };
         await write([next, ...hosts.filter((item) => item.id !== saved.id)]);
         return next;
       }),
     learn: (id: string, lan: LanRoute | undefined) =>
       ordered(async () => {
-        await write(
-          (await read()).map((item) => {
-            if (item.id !== id) return item;
-            const { routes: _old, ...rest } = item;
-            return lan ? { ...rest, routes: { lan } } : rest;
-          }),
-        );
+        const hosts = await read();
+        const found = hosts.find((item) => item.id === id);
+        if (!found || routeOf(found.routes?.lan) === routeOf(lan)) return;
+        const { routes: _old, ...rest } = found;
+        await write(hosts.map((item) => (item === found ? (lan ? { ...rest, routes: { lan } } : rest) : item)));
       }),
     rename: (id: string, name: string) =>
       ordered(async () => {

@@ -38,10 +38,13 @@ export default function ComputersScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [, setRouteTick] = useState(0);
   const autoOpened = useRef(false);
-  const check = useCallback(async (hosts: SavedHost[]) => {
-    setStatus(Object.fromEntries(hosts.map((host) => [host.id, "checking"])));
+  const checked = useRef(false);
+  const { booted, hosts, lastLocation } = session;
+  const autoHost = hosts.find((host) => host.id === lastLocation?.hostId) ?? (hosts.length === 1 ? hosts[0] : null);
+  const check = useCallback(async (savedHosts: SavedHost[]) => {
+    setStatus(Object.fromEntries(savedHosts.map((host) => [host.id, "checking"])));
     await Promise.all(
-      hosts.map(async (host) => {
+      savedHosts.map(async (host) => {
         const next = await pingComputer(host);
         setStatus((current) => ({ ...current, [host.id]: next }));
       }),
@@ -49,30 +52,40 @@ export default function ComputersScreen() {
   }, []);
   const load = useCallback(async () => {
     try {
-      const hosts = await loadHosts();
+      const saved = await loadHosts();
       setError("");
-      void check(hosts);
-      return hosts;
+      void check(saved);
     } catch (e) {
       setError((e as Error).message);
-      return [];
     }
   }, [loadHosts, check]);
   async function open(host: HostLink, resume = false) {
     setBusy(host.address);
     setError("");
     try {
-      if (await session.connect(host, !DEMO)) router.replace({ pathname: "/projects", params: { resume: resume ? "1" : "0" } });
+      if ("id" in host && !DEMO) {
+        await session.restoreHost(host as SavedHost, resume ? session.lastLocation : null, (chat) =>
+          router.replace(chat ? { pathname: "/chat", params: { id: String(chat.chatId), projectPath: chat.projectPath, hostId: chat.hostId } } : "/projects"),
+        );
+      } else if (await session.connect(host, !DEMO)) router.replace("/projects");
     } catch (e) {
       setError((e as Error).message);
+      if (resume) {
+        checked.current = true;
+        void check(hosts);
+      }
     } finally {
       setBusy("");
     }
   }
   useFocusEffect(
     useCallback(() => {
-      void load();
-    }, [load]),
+      if (!booted) return;
+      const first = !checked.current;
+      checked.current = true;
+      if (first && (autoHost || DEMO)) return;
+      void check(hosts);
+    }, [booted, autoHost, hosts, check]),
   );
   useEffect(() => {
     const unsubscribe = session.hosts.map((host) => lanRoutes.subscribe(host.id, () => setRouteTick((tick) => tick + 1)));
@@ -84,15 +97,13 @@ export default function ComputersScreen() {
       DEMO && process.env.EXPO_PUBLIC_DAEMON_URL && process.env.EXPO_PUBLIC_DAEMON_TOKEN
         ? { address: process.env.EXPO_PUBLIC_DAEMON_URL, token: process.env.EXPO_PUBLIC_DAEMON_TOKEN, name: "Demo host" }
         : !session.client
-          ? (session.hosts.find((host) => host.id === session.lastLocation?.hostId) ?? (session.hosts.length === 1 ? session.hosts[0] : null))
+          ? autoHost
           : null;
     if (!target || !session.claimAutoOpen()) return;
     autoOpened.current = true;
     const version = session.navigationVersion();
-    void Promise.resolve().then(() => {
-      if (session.navigationVersion() === version) void open(target, true);
-    });
-  }, [session.hosts, session.booted]); // eslint-disable-line react-hooks/exhaustive-deps
+    void Promise.resolve().then(() => (session.navigationVersion() === version ? open(target, true) : undefined));
+  }, [autoHost, booted]); // eslint-disable-line react-hooks/exhaustive-deps -- only boot or its saved target can trigger the claimed launch
   function manage(host: SavedHost, action: string) {
     if (action === "rename") renameComputer(host, { onRenamed: load, onError: setError });
     if (action === "forget") forgetComputer(host, { session, push, onForgotten: load, onError: setError });

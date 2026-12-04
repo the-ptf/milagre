@@ -1,3 +1,4 @@
+import { useRenderValues } from "../render-values";
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { withReportPrompt } from "@milagre/shared/bug-report";
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
@@ -133,7 +134,7 @@ import { useLinear } from "../use-linear";
 import { useRoutines } from "../use-routines";
 import { useActivityClock } from "../chat-row-store";
 import { useWorktreeLinearIssues } from "../use-worktree-linear-issues";
-import { savedChatDefaults } from "../hosts-native";
+import { savedChatDefaults, useChatTarget } from "../hosts-native";
 import { showChoiceSheet } from "../choice-store";
 import { allComputers, chatsHomePath, useComputerViews, useNewChatProjects, useNoProjectChoice } from "../all-computers";
 import { isChatsHomeProject, JUST_CHAT_HEADING, NO_PROJECT_FOLDER, NO_PROJECT_LABEL, NO_PROJECT_LINE } from "@milagre/shared/chats-home";
@@ -175,11 +176,10 @@ type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" 
 
 const NO_QUOTES: ComposerQuote[] = [];
 
-const mentionComputersKey = (hostName: string, views: ReturnType<typeof useComputerViews>, host: string | undefined) =>
-  JSON.stringify([
-    ...(hostName && !views.some((view) => view.hostId === host) ? [{ id: host ?? "this", name: hostName, online: true, self: true }] : []),
-    ...views.map((view) => ({ id: view.hostId, name: view.name, online: view.state === "online", self: view.hostId === host })),
-  ]);
+const computerMentions = (hostName: string, views: ReturnType<typeof useComputerViews>, host: string | undefined): MentionComputer[] => [
+  ...(hostName && !views.some((view) => view.hostId === host) ? [{ id: host ?? "this", name: hostName, online: true, self: true }] : []),
+  ...views.map((view) => ({ id: view.hostId, name: view.name, online: view.state === "online", self: view.hostId === host })),
+];
 
 export default function ChatScreen() {
   const { colors } = useTheme();
@@ -348,15 +348,12 @@ function ChatPane({
   const reachableHost = useReachableHost(session.client?.url);
   const targetProject = params.projectPath || session.snapshot?.project.path || "";
   const targetScope = JSON.stringify([targetHost, targetProject]);
-  const [targetChoice, setTargetChoice] = useState(() => ({ scope: targetScope, ...savedChatDefaults.readTarget(targetHost, targetProject) }));
-  const target = targetChoice.scope === targetScope ? targetChoice : { scope: targetScope, ...savedChatDefaults.readTarget(targetHost, targetProject) };
-  if (targetChoice.scope !== targetScope) setTargetChoice(target);
+  const target = useChatTarget(targetHost, targetProject, !params.id);
   const { isolation: pickedIsolation, baseBranch = "" } = target;
   const [explicitBase, setExplicitBase] = useState<{ scope: string; branch: string } | null>(null);
   const [projectGit, setProjectGit] = useState<{ client: Client; path: string; base: string } | null>(null);
   const chooseTarget = (patch: Partial<typeof target>) => {
     if (patch.baseBranch !== undefined) setExplicitBase({ scope: targetScope, branch: patch.baseBranch });
-    setTargetChoice({ ...target, ...patch });
     void savedChatDefaults.saveTarget(targetHost, targetProject, patch);
   };
   const [branchList, setBranchList] = useState<{ client: Client; path: string; items: string[]; error?: string } | null>(null);
@@ -450,14 +447,13 @@ function ChatPane({
   const liveRun = useRunShape(params.id && projectPath ? `${projectPath}#${params.id}` : undefined);
   const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id);
   useVisibleRunChatKeys(session.client, params.id && projectPath ? [`${projectPath}#${params.id}`] : []);
-  const mentionKey = useMemo(() => JSON.stringify(mentionState && !mentionLink ? chatMentionChoices(mentionState) : []), [mentionState, mentionLink]);
-  const mentionChats = useMemo(() => JSON.parse(mentionKey) as ReturnType<typeof chatMentionChoices>, [mentionKey]);
-  const replyChatsKey = useMemo(() => JSON.stringify(mentionChats.map(({ id, title, available }) => ({ id, title, available }))), [mentionChats]);
-  const replyChats = useMemo(() => JSON.parse(replyChatsKey) as ReplyChat[], [replyChatsKey]);
+  const mentionChats = useRenderValues(useMemo(() => (mentionState && !mentionLink ? chatMentionChoices(mentionState) : []), [mentionState, mentionLink]));
+  const replyChats: ReplyChat[] = useRenderValues(useMemo(() => mentionChats.map(({ id, title, available }) => ({ id, title, available })), [mentionChats]));
   const computerViews = useComputerViews();
   const mentionHost = connected?.url;
-  const mentionComputerKey = useMemo(() => mentionComputersKey(session.hostName, computerViews, mentionHost), [session.hostName, computerViews, mentionHost]);
-  const mentionComputers = useMemo(() => JSON.parse(mentionComputerKey) as MentionComputer[], [mentionComputerKey]);
+  const mentionComputers = useRenderValues(
+    useMemo(() => computerMentions(session.hostName, computerViews, mentionHost), [session.hostName, computerViews, mentionHost]),
+  );
   const { active: linearActive } = useLinear(connected);
   const { routines, enabled: routinesOn } = useRoutines(connected);
   const beating = routinesOn === true && routines.some((routine) => routine.enabled && routine.target.kind === "chat");
@@ -1079,8 +1075,10 @@ function ChatPane({
         }
         const group = projectGroups[Number(id)];
         if (!group || group.copies.some(isOpenCopy)) return;
-        const copy = preferredCopy(group, group.origin ? savedChatDefaults.readOriginComputer(group.origin) : null, client.url);
-        void switchProject(copy.hostId, copy.path, otherCopies(group, copy, client.url));
+        void savedChatDefaults.loadOriginComputers().then(() => {
+          const copy = preferredCopy(group, group.origin ? savedChatDefaults.readOriginComputer(group.origin) : null, client.url);
+          void switchProject(copy.hostId, copy.path, otherCopies(group, copy, client.url));
+        });
       },
     });
   }

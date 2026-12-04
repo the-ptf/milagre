@@ -1,3 +1,4 @@
+import { sameRenderValues } from "./render-values";
 import { InlineError, pressStyle, TranscriptDivider, useStyles } from "./ui";
 import { Alert02Icon, ArrowDown01Icon, ArrowRight01Icon, GitForkIcon, Link04Icon } from "./icon-data";
 import { MessageToolbar } from "./message-toolbar";
@@ -656,4 +657,4 @@ export const ChatRow = memo(function ChatRow({ onSelectActions, ...props }: Chat
       <ChatReply {...props} onShowActions={showActions} />
     </Pressable>
   );
-});
+}, sameRenderValues);

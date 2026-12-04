@@ -97,6 +97,19 @@ test("no learned route, or nothing answering, stays on the primary route", async
   assert.equal((await harness({ answers: {} }).supervisor.check()).kind, "primary");
 });
 
+test("a new connection prefers the last working endpoint while it is still advertised", async () => {
+  const { supervisor, state } = harness({ answers: { [A]: false, [B]: true } });
+  await supervisor.check();
+  supervisor.suspend();
+  state.answers[A] = true;
+  await supervisor.check();
+  assert.deepEqual(state.opened, [B, B]);
+  supervisor.suspend();
+  state.lan = route([A]);
+  await supervisor.check();
+  assert.deepEqual(state.opened, [B, B, A]);
+});
+
 test("an endpoint that answers but refuses the hello is held back for five minutes", async () => {
   const { supervisor, state, clock } = harness({
     answers: { [A]: true },

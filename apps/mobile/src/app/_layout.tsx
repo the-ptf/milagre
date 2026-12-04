@@ -17,7 +17,7 @@ import { useTheme } from "../theme";
 import { UpdateShell } from "../update-sheet";
 import { stackScreenOptions } from "../stack-options";
 import { SidePanelsHost, SidePanelsProvider, enterUnderPanel } from "../side-panels";
-import { TAB_SWITCH } from "../workspace-tabs-panel";
+import { TAB_SWITCH } from "../workspace-tabs-kinds";
 import { setConfirmPresenter } from "../confirm-store";
 import { setChoicePresenter } from "../choice-store";
 import { setPromptPresenter } from "../text-prompt";

@@ -1,6 +1,7 @@
 // Dependency-free on purpose: runs in Node and in Hermes, which has no Buffer.
 const CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-const INDEX = new Map([...CHARS].map((char, i) => [char, i]));
+const INDEX = new Int8Array(128).fill(-1);
+for (let i = 0; i < CHARS.length; i++) INDEX[CHARS.charCodeAt(i)] = i;
 export const CHUNK = 256 * 1024;
 export const MAX_RESPONSE = 64 * 1024 * 1024;
 
@@ -19,9 +20,9 @@ export function fromBase64(text) {
   let bits = 0,
     value = 0,
     j = 0;
-  for (const char of clean) {
-    const index = INDEX.get(char);
-    if (index === undefined) throw new Error("Not base64");
+  for (let i = 0; i < clean.length; i++) {
+    const index = INDEX[clean.charCodeAt(i)] ?? -1;
+    if (index < 0) throw new Error("Not base64");
     value = ((value << 6) | index) & 0xffffff;
     bits += 6;
     if (bits >= 8) {

@@ -536,7 +536,8 @@ function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
   const { busy, setError, currentHostId, currentPath, onNavigate, clientOf, alive, views, rowShow, setShow } = ctx;
   const { enter } = open;
   const { startAddProject } = project;
-  function startNewChat(prefill?: string) {
+  async function startNewChat(prefill?: string) {
+    await savedChatDefaults.loadLastProject();
     const target = pickNewChatProject(
       newChatProjects(views),
       savedChatDefaults.readLastProject(),
@@ -550,6 +551,7 @@ function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
     void enter(target.hostId, target.path, undefined, undefined, prefill);
   }
   async function startWithoutProject() {
+    await savedChatDefaults.loadLastComputer();
     const choice = noProjectChoice(views, savedChatDefaults.readLastComputer(), currentHostId);
     const copy = choice?.copies.find((item) => item.hostId === choice.computerId);
     const client = copy && !copy.offline ? clientOf(copy.hostId) : null;
@@ -567,6 +569,7 @@ function newChatActions(ctx: NavigationActionsContext, open: ReturnType<typeof o
     }
   }
   async function startTriage() {
+    await savedChatDefaults.loadLastProject();
     const target = pickNewChatProject(
       newChatProjects(views),
       savedChatDefaults.readLastProject(),
