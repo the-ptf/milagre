@@ -79,6 +79,8 @@ mod operations;
 mod progress;
 #[path = "scope.rs"]
 mod scope;
+#[path = "steering.rs"]
+mod steering;
 use progress::*;
 
 impl Profile {
@@ -373,6 +375,8 @@ impl Profile {
                 text(json!({"chatId": key, "stopped": running}))
             }
             "chat_update" => self.update_chat(core, input, publication),
+            "chat_set_mode" => text(self.set_chat_mode(core, chat, input, publication)?),
+            "chat_respond" => text(self.respond(core, chat, input, publication)?),
             "chat_create" => {
                 let result = self.operation(
                     core,

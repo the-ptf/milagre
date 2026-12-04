@@ -104,20 +104,6 @@ pub(crate) struct Loaded {
     unsaved: Option<OwnedProject>,
 }
 
-/// Node's key order for a Chat whose summary was made on read: last, after what reconcile added.
-fn summaries_last(mut state: Value, unsummarized: &HashSet<String>) -> Value {
-    if let Some(Value::Object(sessions)) = state.get_mut("sessions") {
-        for id in unsummarized {
-            if let Some(Value::Object(session)) = sessions.get_mut(id) {
-                if let Some(summary) = session.shift_remove("summary") {
-                    session.insert("summary".into(), summary);
-                }
-            }
-        }
-    }
-    state
-}
-
 pub(crate) struct Core {
     host: milagre_owner_store::chat_host::ChatHost,
     chats_enabled: bool,
@@ -533,7 +519,7 @@ impl Profile {
             )
             .to_value()
         };
-        summaries_last(state, &loaded.unsummarized)
+        crate::reconcile::summaries_last(state, &loaded.unsummarized)
     }
 
     /// `{ path, name, git, state }` of a Project open here.

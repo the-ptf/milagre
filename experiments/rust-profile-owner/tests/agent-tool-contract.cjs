@@ -32,6 +32,8 @@ const SERVED = [
   "chat_search",
   "chat_create",
   "chat_stop",
+  "chat_set_mode",
+  "chat_respond",
   "chat_update",
 ];
 

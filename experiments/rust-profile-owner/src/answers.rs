@@ -29,6 +29,14 @@ impl Settled {
         self.answers.push((id, result));
     }
 
+    pub(super) fn take_answer(&mut self, id: u64) -> Option<RpcResult> {
+        take(&mut self.answers, id)
+    }
+
+    pub(super) fn take_mode(&mut self, id: u64) -> Option<RpcResult> {
+        take(&mut self.modes, id)
+    }
+
     pub(super) fn mode(&mut self, id: u64, result: &ModeResult) {
         let result = match result {
             ModeResult::Applied => Ok(Value::Null),
@@ -44,7 +52,7 @@ impl Settled {
     }
 }
 
-enum Ticket {
+pub(super) enum Ticket {
     Done(Value),
     Answer(u64),
     Mode(u64),
@@ -89,8 +97,8 @@ impl Profile {
             let settled = context.events.transaction(|publication| {
                 let mut core = self.begin(publication)?;
                 Ok(match wanted {
-                    Ticket::Answer(id) => take(&mut core.settled.answers, id),
-                    Ticket::Mode(id) => take(&mut core.settled.modes, id),
+                    Ticket::Answer(id) => core.settled.take_answer(id),
+                    Ticket::Mode(id) => core.settled.take_mode(id),
                     Ticket::Done(_) => None,
                 })
             })?;
@@ -100,13 +108,19 @@ impl Profile {
         }
     }
 
-    fn answer_command(
+    pub(super) fn answer_command(
         &self,
         core: &mut Core,
         method: &str,
         args: &[Value],
     ) -> Result<Ticket, RpcError> {
         let request = args.first().cloned().unwrap_or(Value::Null);
+        if method == "agent:answer-question" {
+            return Ok(match core.host.answer_question(&request).map_err(store)? {
+                AnswerTicket::Settled(answered) => Ticket::Done(json!(answered)),
+                AnswerTicket::Pending(answer) => Ticket::Answer(answer.0),
+            });
+        }
         if method == "agent:set-permission-mode" {
             if let Some(chat) = request.get("chatId").and_then(Value::as_str).filter(|_| {
                 request

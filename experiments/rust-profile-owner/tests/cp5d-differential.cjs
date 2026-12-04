@@ -96,6 +96,78 @@ function scenario(layout) {
     { finish: "ended" },
     { idle: true },
     { state: true },
+    ...steering(layout),
+  ];
+}
+
+function steering({ alpha }) {
+  const chat = (id) => `${alpha}#${id}`;
+  const tool = (caller, name, input) => ({ call: ["command:run", [{ chatId: chat(caller), name, input: { projectPath: alpha, ...input } }]] });
+  const start = (as, caller, name, input) => ({ start: ["command:run", [{ chatId: chat(caller), name, input: { projectPath: alpha, ...input } }]], as });
+  const send = (session, body, id, permissionMode) => ({
+    call: [
+      "chat:send",
+      [{ projectPath: alpha, sessionId: session, provider: "claude", model: "m", body, prompt: body, images: [], files: [], clientMessageId: id, permissionMode }],
+    ],
+    quiet: true,
+  });
+  const mode = (caller, target, permissionMode) => tool(caller, "chat_set_mode", { chatId: chat(target), permissionMode });
+  const respond = (caller, target, input) => tool(caller, "chat_respond", { chatId: chat(target), ...input });
+  const card = (decision) => ({ card: { chatId: chat(1), decision } });
+  const question = (requestId) => ({
+    type: "question-request",
+    requestId,
+    questions: [{ id: "a", header: "Pick", question: "Which?", options: [{ label: "x" }, { label: "y" }] }],
+  });
+  return [
+    mode(1, 9, "auto"),
+    mode(1, 99, "auto"),
+    send(9, "Busy", "cm-9"),
+    { emit: [9, { type: "session-started", nativeId: "native-9" }] },
+    send(1, "Steer", "cm-3", "ask"),
+    { emit: [1, { type: "session-started", nativeId: "native-1" }] },
+    mode(1, 9, "ask"),
+    start("deny", 1, "chat_set_mode", { chatId: chat(9), permissionMode: "full" }),
+    card("deny"),
+    { finish: "deny" },
+    start("raise", 1, "chat_set_mode", { chatId: chat(9), permissionMode: "auto" }),
+    card("allow"),
+    { finish: "raise" },
+    mode(7, 9, "full"),
+    { emit: [9, { type: "permission-request", requestId: "perm-1", kind: "command", tool: "Bash", title: "Run this command?", command: "ls" }] },
+    { emit: [9, question("q-1")] },
+    respond(9, 9, { requestId: "perm-1", decision: "allow" }),
+    respond(1, 9, { requestId: "nope", decision: "allow" }),
+    respond(1, 9, { requestId: "perm-1" }),
+    respond(1, 9, { requestId: "perm-1", decision: "allow", suggest: true }),
+    tool(1, "chat_read", { chatId: chat(9) }),
+    start("allow", 1, "chat_respond", { chatId: chat(9), requestId: "perm-1", decision: "allow" }),
+    card("allow"),
+    { finish: "allow" },
+    respond(1, 9, { requestId: "perm-1", decision: "deny" }),
+    start("answers", 1, "chat_respond", { chatId: chat(9), requestId: "q-1", answers: { a: ["x", "y"] } }),
+    card("allow"),
+    { finish: "answers" },
+    respond(1, 9, { requestId: "q-1" }),
+    respond(1, 9, { requestId: "q-1", answers: null }),
+    respond(2, 9, { requestId: "perm-1", decision: "allow-for-chat" }),
+    respond(2, 9, { requestId: "q-1", answers: { a: ["y"], b: ["z"] } }),
+    start("auto", 1, "chat_list", { projectPath: alpha.replace(/alpha$/, "beta") }),
+    card(undefined),
+    mode(2, 1, "full"),
+    { finish: "auto" },
+    mode(2, 9, "full"),
+    { emit: [1, { type: "permission-request", requestId: "perm-2", kind: "command", tool: "Bash", title: "Run this command?", command: "pwd" }] },
+    { emit: [1, question("q-2")] },
+    respond(4, 1, { requestId: "perm-2", decision: "allow" }),
+    respond(4, 1, { requestId: "q-2", answers: null }),
+    respond(4, 1, { requestId: "q-2", answers: { a: ["  "] } }),
+    respond(4, 1, { requestId: "q-2", answers: { a: ["x"] } }),
+    respond(2, 1, { requestId: "q-2", answers: { a: ["x"] } }),
+    { emit: [9, { type: "turn-completed" }] },
+    { emit: [1, { type: "turn-completed" }] },
+    { idle: true },
+    { state: true },
   ];
 }
 

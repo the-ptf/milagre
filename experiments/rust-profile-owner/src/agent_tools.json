@@ -588,6 +588,107 @@
       }
     },
     {
+      "name": "chat_set_mode",
+      "description": "Switch a running Chat's permission mode. More than the caller's own needs the user's approval. The call can wait minutes for the user's answer on that card: wait for its result, don't end the turn or move on.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "chatId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "permissionMode": {
+            "type": "string",
+            "enum": [
+              "ask",
+              "auto",
+              "full"
+            ]
+          }
+        },
+        "required": [
+          "projectPath",
+          "chatId",
+          "permissionMode"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "chat_respond",
+      "description": "Answer an approval or question another Chat waits on (requestId from chat_read). Approvals take decision; questions take answers (labels or typed text per question id, or null to dismiss). Unless the caller runs in Full permission, the user approves first. The call can wait minutes for the user's answer on that card: wait for its result, don't end the turn or move on. In your own family of Subchats: suggest: true with answers puts a card in this Chat for the human to send and returns at once, with no approval. That is all a Chat not in Full can do there; a Chat in Full may also answer a question alone. No agent answers a family member's approval or secret, or dismisses its question.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "chatId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "allow-for-chat",
+              "deny"
+            ]
+          },
+          "answers": {
+            "anyOf": [
+              {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {
+                  "maxItems": 20,
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "maxLength": 2000
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggest": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "projectPath",
+          "chatId",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "chat_update",
       "description": "Rename a Chat or archive it (archived: false brings it back). Stop a running Chat before archiving it.",
       "inputSchema": {
@@ -1120,6 +1221,97 @@
       "required": [
         "projectPath",
         "chatId"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_set_mode": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "permissionMode": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "auto",
+            "full"
+          ]
+        }
+      },
+      "required": [
+        "projectPath",
+        "chatId",
+        "permissionMode"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_respond": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "decision": {
+          "type": "string",
+          "enum": [
+            "allow",
+            "allow-for-chat",
+            "deny"
+          ]
+        },
+        "answers": {
+          "anyOf": [
+            {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "maxLength": 2000
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "suggest": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "projectPath",
+        "chatId",
+        "requestId"
       ],
       "additionalProperties": false,
       "x-object-mode": "strict"

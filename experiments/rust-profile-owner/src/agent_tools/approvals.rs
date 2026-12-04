@@ -1,80 +1,132 @@
 //! The approval cards a tool raises in its caller's Chat (local-mcp-host.cjs `approve`, `confirm` and
-//! `requestProjectScope`). A command waiting on one runs again from its start once the card closed, outside the
-//! publication lock, with the decisions it already got.
+//! `requestProjectScope`), and the agents' answers it waits on. A command waiting on one runs again from its start
+//! once it settled, outside the publication lock, with what its earlier runs already got.
 use super::*;
 use crate::asks::Asked;
 use milagre_owner_wire::ClientContext;
 
-/// The decisions a command's earlier runs got, by card, and the card its latest run waits on.
+/// What a command waits on: a card it raised, or a permission-mode change or answer it handed to an agent.
+enum Wait {
+    Card(String),
+    Mode(u64),
+    Answer(u64),
+}
+
+/// What handing a mode change or answer to an agent came to at once, or what to wait for.
+pub(super) enum Handed {
+    Done(Value),
+    Mode(u64),
+    Answer(u64),
+}
+
+/// What a command's earlier runs got, by what they waited on, and what its latest run waits on.
 #[derive(Default)]
 pub(crate) struct Replay {
-    answers: Vec<(String, String)>,
+    answers: Vec<(String, Value)>,
     used: Vec<bool>,
-    card: Option<(String, String)>,
+    wait: Option<(String, Wait)>,
 }
 
 fn card_key(request: &Value) -> String {
     format!(
-        "{}\0{}",
+        "card\0{}\0{}",
         jsjson::to_string(&request["title"]),
         jsjson::to_string(&request["detail"])
     )
 }
 
+fn settled(result: RpcResult) -> Value {
+    result.unwrap_or_else(|error| json!({"failed": error.message}))
+}
+
 impl Profile {
-    /// command:list, command:describe and command:run: a card the command waits on is waited for here.
+    /// command:list, command:describe and command:run: what the command waits on is waited for here.
     pub(in crate::handler) fn agent_invoke(
         &self,
         method: &str,
         args: &[Value],
         context: &ClientContext,
     ) -> RpcResult {
-        let mut answers: Vec<(String, String)> = Vec::new();
+        let mut answers: Vec<(String, Value)> = Vec::new();
         loop {
-            let (result, card): (RpcResult, Option<(String, String)>) =
+            let (result, wait): (RpcResult, Option<(String, Wait)>) =
                 context.events.transaction(|publication| {
                     let mut core = self.begin(publication)?;
                     core.replay = Replay {
                         used: vec![false; answers.len()],
                         answers: answers.clone(),
-                        card: None,
+                        wait: None,
                     };
                     let result = self.agent_command(&mut core, method, args, publication);
-                    Ok((result, core.replay.card.take()))
+                    Ok((result, core.replay.wait.take()))
                 })?;
-            let Some((key, id)) = card else {
+            let Some((key, wait)) = wait else {
                 return result;
             };
-            answers.push((key, self.await_card(&id, context)?));
+            answers.push((key, self.await_settled(&wait, context)?));
         }
     }
 
-    fn await_card(&self, id: &str, context: &ClientContext) -> Result<String, RpcError> {
+    fn await_settled(&self, wait: &Wait, context: &ClientContext) -> Result<Value, RpcError> {
         loop {
-            let decided = context.events.transaction(|publication| {
+            let done = context.events.transaction(|publication| {
                 let mut core = self.begin(publication)?;
-                let decided = core.sessions.decided(id);
-                if decided.is_some() {
+                let done = match wait {
+                    Wait::Card(id) => core.sessions.decided(id).map(Value::String),
+                    Wait::Mode(id) => core.settled.take_mode(*id).map(settled),
+                    Wait::Answer(id) => core.settled.take_answer(*id).map(settled),
+                };
+                if done.is_some() {
                     self.pump_chats(&mut core, publication)?;
                 }
-                Ok(decided)
+                Ok(done)
             })?;
-            if let Some(decision) = decided {
-                return Ok(decision);
+            if let Some(done) = done {
+                return Ok(done);
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
 
+    /// What an earlier run of the command got for `key`, once per run.
+    fn replayed(core: &mut Core, key: &str) -> Option<Value> {
+        let replay = &mut core.replay;
+        let index = (0..replay.answers.len())
+            .find(|&index| !replay.used[index] && replay.answers[index].0 == key)?;
+        replay.used[index] = true;
+        Some(replay.answers[index].1.clone())
+    }
+
+    /// A mode change or answer handed to an agent once per command: its result once settled.
+    pub(super) fn hand_over(
+        core: &mut Core,
+        key: String,
+        hand: impl FnOnce(&mut Core) -> Tool<Handed>,
+    ) -> Tool<Value> {
+        if let Some(done) = Self::replayed(core, &key) {
+            return match done.get("failed").and_then(Value::as_str) {
+                Some(message) => Err(message.into()),
+                None => Ok(done),
+            };
+        }
+        let wait = match hand(core)? {
+            Handed::Done(done) => {
+                core.replay.answers.push((key, done.clone()));
+                core.replay.used.push(true);
+                return Ok(done);
+            }
+            Handed::Mode(id) => Wait::Mode(id),
+            Handed::Answer(id) => Wait::Answer(id),
+        };
+        core.replay.wait = Some((key, wait));
+        Err(ToolError::Waits)
+    }
+
     /// session-manager.cjs askApproval through the caller's session: the decision, or the card to wait on.
     pub(super) fn approve(&self, core: &mut Core, chat: &str, request: Value) -> Tool<String> {
         let key = card_key(&request);
-        let replay = &mut core.replay;
-        if let Some(index) = (0..replay.answers.len())
-            .find(|&index| !replay.used[index] && replay.answers[index].0 == key)
-        {
-            replay.used[index] = true;
-            return Ok(replay.answers[index].1.clone());
+        if let Some(decision) = Self::replayed(core, &key) {
+            return Ok(decision.as_str().unwrap_or_default().to_owned());
         }
         let mut card = json!({
             "requestId": format!("mcp-{}", milagre_owner_store::ownership::random_uuid()),
@@ -87,14 +139,28 @@ impl Profile {
         }
         match core.sessions.ask(chat, card) {
             Asked::Decided(decision) => {
-                core.replay.answers.push((key, decision.clone()));
+                core.replay.answers.push((key, json!(decision)));
                 core.replay.used.push(true);
                 Ok(decision)
             }
             Asked::Waiting(id) => {
-                core.replay.card = Some((key, id));
+                core.replay.wait = Some((key, Wait::Card(id)));
                 Err(ToolError::Waits)
             }
+        }
+    }
+
+    /// local-mcp-host.cjs confirm: the user approves on a card in the caller's Chat.
+    pub(super) fn confirm(&self, core: &mut Core, chat: &str, request: Value) -> Tool<()> {
+        let title = request["title"].as_str().unwrap_or_default();
+        let action = title.strip_suffix('?').unwrap_or(title).to_owned();
+        if core.sessions.mode(chat).is_none() {
+            return Err(format!("PERMISSION_APPROVAL_REQUIRED: {action} needs the user's approval on a card in the calling Chat, which has no running agent to show it. Nobody declined. Run the calling Chat in a mode that allows this (Full permission does), or do it in Milagre.").into());
+        }
+        match self.approve(core, chat, request)?.as_str() {
+            "cancelled" => Err(format!("APPROVAL_CANCELLED: the card for {action} closed before anyone answered it (the calling Chat's turn ended). Nobody declined.").into()),
+            "allow" | "allow-for-chat" => Ok(()),
+            _ => Err("The user declined.".into()),
         }
     }
 
