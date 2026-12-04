@@ -95,6 +95,8 @@ pub struct SettingsStore {
     pub dictation_symbols: bool,
     pub dictation_fix_up: bool,
     pub dictation_fix_model: String,
+    /// This Mac shows its computers as a map or a list.
+    pub computers_view: String,
 }
 
 impl Default for SettingsStore {
@@ -145,6 +147,7 @@ impl Default for SettingsStore {
             dictation_symbols: false,
             dictation_fix_up: true,
             dictation_fix_model: "auto".into(),
+            computers_view: "map".into(),
         }
     }
 }
@@ -204,6 +207,7 @@ impl SettingsStore {
             dictation_symbols: settings.get("dictationSymbols") == Some(&Value::Bool(true)),
             dictation_fix_up: flag("dictationFixUp", d.dictation_fix_up),
             dictation_fix_model: text("dictationFixModel", &d.dictation_fix_model),
+            computers_view: if text("computersView", "") == "list" { "list".into() } else { d.computers_view },
         }
     }
 
@@ -253,6 +257,7 @@ impl SettingsStore {
             ("dictationSymbols", json!(self.dictation_symbols)),
             ("dictationFixUp", json!(self.dictation_fix_up)),
             ("dictationFixModel", json!(self.dictation_fix_model)),
+            ("computersView", json!(self.computers_view)),
         ] {
             out.insert(key.into(), value);
         }
