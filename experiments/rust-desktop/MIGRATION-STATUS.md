@@ -467,6 +467,16 @@ differences** on repeated runs; CP5a and CP5b (134 cases) still at 0. Strict Cli
 rust-owner's `tests/chat.rs` `rust_chat_host_matches_node` fails (6 of 262 steps, chat-summaries `open`); the
 only rust-owner change here is one added function, so it is the known oracle drift.
 
+**Independent review:** a cold opus review found 1 P1, 3 P2 and several P3. Fixed: P1 the linked Git reads had
+no timeout or output cap while holding the owner (now checkpoints' bounded runner, shared: 10 s, 16 MiB, SIGKILL,
+Node's failure texts); P2 `linked_overview` with remote delegation on now refuses instead of leaving out Node's
+other-computers section; P2 a Chat titled by a missing `agent_name` reads `""` in the summary and a title Node
+can't make fails `read_linked_chat`; P2 (also in Node) `log.showSignature=false`, and filter drivers are emptied
+through `GIT_CONFIG_KEY_n`/`VALUE_n` so a driver named with `=` can't escape (unit test); P3 JS whitespace in
+`clip`, the four linked reads exempt from the caller recheck, ranges and limits read as numbers, `undefined` for
+missing names, labels and diff counts, Node's fs error texts. Not taken: a `receive-only` suffix (no receive-only
+Chats here) and lone surrogates after a cut.
+
 **Left after CP5c:**
 
 - MCP tools: `chat_start`, `chat_set_mode`, `chat_respond`, `chat_edit`, `worktree_create/remove/link/unlink`,
