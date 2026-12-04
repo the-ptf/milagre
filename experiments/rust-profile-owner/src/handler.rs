@@ -715,7 +715,8 @@ impl Profile {
             return Ok(());
         }
         core.host.shutdown(true).map_err(store)?;
-        let mut result = Self::drain_agents(&core.drains);
+        Self::drain_agents(&core.drains)?;
+        let mut result = Ok(());
         for (_, loaded) in core.loaded.drain() {
             if let Some(owner) = loaded.unsaved {
                 if let Err(error) = owner.release() {
@@ -742,9 +743,10 @@ impl Profile {
 
     fn drain_agents(drains: &Drains) -> Result<(), RpcError> {
         let deadline = Instant::now() + DRAIN_TIMEOUT;
-        let stopped = locked(drains)
-            .iter()
-            .all(|stopped| stopped(deadline.saturating_duration_since(Instant::now())));
+        let mut stopped = true;
+        for drained in locked(drains).iter() {
+            stopped &= drained(deadline.saturating_duration_since(Instant::now()));
+        }
         if stopped {
             Ok(())
         } else {

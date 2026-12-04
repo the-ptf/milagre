@@ -122,6 +122,7 @@ pub fn usage() -> &'static str {
 pub struct Owner {
     pub server: Arc<Server>,
     data_lock: DataLock,
+    drains: handler::Drains,
     ready: serde_json::Value,
 }
 
@@ -137,7 +138,8 @@ impl Owner {
     /// out: the owner's work (Project and repository locks) ended with the stop and no command is admitted any more; a
     /// socket file left behind is a stale endpoint the next owner removes under its own lock. Only a server that never
     /// stopped keeps the lock, and the error says so: this process then still owns D until it exits, after which the
-    /// lock names a dead process (Node takes that over; this owner refuses it until an operator removes it).
+    /// lock names a dead process (Node takes that over; this owner refuses it until an operator removes it). An agent
+    /// process this owner started that is still running keeps the lock the same way.
     pub fn finish(self) -> Result<(), String> {
         let server = Arc::downgrade(&self.server);
         let finished = Server::finish(self.server).map_err(|error| error.to_string());
@@ -147,6 +149,19 @@ impl Owner {
                     "{error}; the owner didn't stop, so the data directory's runtime.lock stays held by this process"
                 ));
             }
+        }
+        let mut drained = true;
+        for stopped in self
+            .drains
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .iter()
+        {
+            drained &= stopped(std::time::Duration::ZERO);
+        }
+        if !drained {
+            std::mem::forget(self.data_lock);
+            return Err("An agent process is still running, so the data directory's runtime.lock stays held by this process".into());
         }
         let guard = self
             .data_lock
@@ -304,16 +319,17 @@ pub(crate) fn start_composed(
             data_lock.clone(),
             options.app_version.clone(),
         )?);
-        let providers = compose(&isolation, &data_lock, profile.drains())?;
+        let drains = profile.drains();
+        let providers = compose(&isolation, &data_lock, drains.clone())?;
         profile.register_providers(providers, identities);
         let server = Server::bind_data_dir(endpoint, profile.clone(), Config::default())
             .map_err(|error| error.to_string())?;
         profile.watch_keybindings(server.events());
         profile.watch_chats(server.events());
-        Ok::<_, String>(server)
+        Ok::<_, String>((server, drains))
     })();
-    let server = match started {
-        Ok(server) => Arc::new(server),
+    let (server, drains) = match started {
+        Ok((server, drains)) => (Arc::new(server), drains),
         Err(error) => {
             release(&data_lock);
             return Err(error);
@@ -328,6 +344,7 @@ pub(crate) fn start_composed(
     Ok(Owner {
         server,
         data_lock,
+        drains,
         ready,
     })
 }
@@ -386,5 +403,34 @@ mod tests {
         ] {
             assert!(parse_args(&args(bad)).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn an_agent_process_still_running_keeps_the_data_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap();
+        milagre_owner_store::Isolation::create(&root, &policy::owner_policy()).unwrap();
+        let data_dir = root.join("profile");
+        std::fs::create_dir_all(&data_dir).unwrap();
+        let options = Options {
+            data_dir: data_dir.clone(),
+            app_version: "cp4c".into(),
+            chats_home: Some(root.join("chats")),
+            worktree_root: Some(root.join("worktrees")),
+            cwd: None,
+        };
+        let owner = start_composed(
+            &options,
+            Box::new(|_, _, drains| {
+                drains.lock().unwrap().push(Box::new(|_| false));
+                Ok(Vec::new())
+            }),
+            Arc::new(accounts::NoIdentities),
+        )
+        .unwrap();
+        assert_eq!(owner.server.shutdown().unwrap_err().code, "AGENTS_RUNNING");
+        let error = owner.finish().unwrap_err();
+        assert!(error.contains("runtime.lock stays held"), "{error}");
+        assert!(data_dir.join("runtime.lock").exists());
     }
 }

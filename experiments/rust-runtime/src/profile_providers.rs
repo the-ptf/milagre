@@ -79,7 +79,7 @@ pub fn claude(
     let monitor = provider.monitor();
     Ok(Adapter {
         provider: Box::new(provider),
-        stopped: Box::new(move |timeout| monitor.wait_stopped(timeout)),
+        stopped: Box::new(move |timeout| monitor.wait_drained(timeout)),
     })
 }
 
@@ -123,6 +123,6 @@ pub fn codex(
     let monitor = provider.monitor();
     Ok(Adapter {
         provider: Box::new(provider),
-        stopped: Box::new(move |timeout| monitor.wait_stopped(timeout)),
+        stopped: Box::new(move |timeout| monitor.wait_drained(timeout)),
     })
 }
