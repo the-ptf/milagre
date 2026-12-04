@@ -22,6 +22,26 @@ use crate::workspace::sidebar_right;
 pub const SURFACE_KEY: &str = "canvas";
 /// The room the zoomed layer keeps around everything, for the lines' bends and the dots.
 const MARGIN: f32 = 48.0;
+/// `ZoomControls`' inset from the surface's bottom-left corner (`margin: 0 0 20px 24px`).
+const ZOOM_BAR_INSET: (f32, f32) = (24.0, 20.0);
+/// The zoom bar's size: its padding, three 28 px pills, the 48 px percentage, the divider and the gaps between.
+const ZOOM_BAR_SIZE: (f32, f32) = (2.0 * 4.0 + 3.0 * 28.0 + 48.0 + 5.0 + 4.0 * 2.0, 36.0);
+/// How far the cards beside the zoom bar keep from it.
+const ZOOM_BAR_CLEARANCE: f32 = 16.0;
+
+/// A fitted view moved right so the cards in the zoom bar's row start past it, as far as the surface has room.
+pub fn clear_of_zoom_bar(view: View, bounds: Rect, size: (f32, f32)) -> View {
+    let bar_top = size.1 - ZOOM_BAR_INSET.1 - ZOOM_BAR_SIZE.1;
+    let clear = ZOOM_BAR_INSET.0 + ZOOM_BAR_SIZE.0 + ZOOM_BAR_CLEARANCE;
+    let left = view.x + bounds.x * view.zoom;
+    let right = view.x + (bounds.x + bounds.w) * view.zoom;
+    let bottom = view.y + (bounds.y + bounds.h) * view.zoom;
+    if bottom <= bar_top || left >= clear {
+        return view;
+    }
+    let shift = (clear - left).min((size.0 - ZOOM_BAR_INSET.0 - right).max(0.0));
+    View { x: view.x + shift, ..view }
+}
 
 /// The surface's size: from the sidebar card's edge to the window's right and bottom edges.
 pub fn surface_size(s: &State) -> (f32, f32) {
@@ -266,7 +286,7 @@ fn zoom_bar(look: Look, view: View, height: f32) -> El {
         )
         .child(divider(look))
         .child(pill(look, "canvas/fit", "Fit everything", &icons::FIT_TO_SCREEN, true).on_press(|s: &mut State| s.canvas_fit()));
-    el().absolute(24.0, height - 20.0 - 36.0).child(with_shadows(bar, shadow_raised(t)))
+    el().absolute(ZOOM_BAR_INSET.0, height - ZOOM_BAR_INSET.1 - ZOOM_BAR_SIZE.1).child(with_shadows(bar, shadow_raised(t)))
 }
 
 fn floating_error(look: Look, words: &str, width: f32) -> El {
