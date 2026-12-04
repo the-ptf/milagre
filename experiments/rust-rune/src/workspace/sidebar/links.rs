@@ -8,7 +8,6 @@
 
 use rune::TextEdit;
 
-use super::SIDEBAR_WIDTH;
 use crate::app::State;
 use crate::data::{CanvasLink, HostWrite, LOCAL, LinkEnd};
 
@@ -165,9 +164,9 @@ pub struct Anchor {
 }
 
 impl Anchor {
-    /// Beside the sidebar, at `top` (`anchorAt`).
-    pub fn beside(top: f32) -> Self {
-        Anchor { left: SIDEBAR_WIDTH + POPOVER_GAP, top: top.max(POPOVER_GAP) }
+    /// Beside the sidebar card, whose right edge is at `edge`, at `top` (`anchorAt`).
+    pub fn beside(edge: f32, top: f32) -> Self {
+        Anchor { left: edge + POPOVER_GAP, top: top.max(POPOVER_GAP) }
     }
 }
 
@@ -256,7 +255,7 @@ impl State {
 
     /// Opens the Create Link popover beside the sidebar at `top`: `source` asks to be linked with `target`.
     pub fn sidebar_ask_link(&mut self, source: &str, target: &str, top: f32) {
-        self.sidebar_ask_link_at(source, target, Anchor::beside(top));
+        self.sidebar_ask_link_at(source, target, Anchor::beside(crate::workspace::sidebar_right(self), top));
     }
 
     pub fn sidebar_ask_link_at(&mut self, source: &str, target: &str, at: Anchor) {
@@ -280,7 +279,7 @@ impl State {
     /// Opens "Link with…" (every other Chat with a Worktree) or "Remove Link with…" (the Chat's Links) beside the
     /// sidebar at `top`.
     pub fn sidebar_pick_link(&mut self, source: &str, mode: PickMode, top: f32) {
-        self.sidebar_pick_link_at(source, mode, Anchor::beside(top));
+        self.sidebar_pick_link_at(source, mode, Anchor::beside(crate::workspace::sidebar_right(self), top));
     }
 
     pub fn sidebar_pick_link_at(&mut self, source: &str, mode: PickMode, at: Anchor) {

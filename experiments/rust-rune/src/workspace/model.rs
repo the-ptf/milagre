@@ -58,18 +58,58 @@ pub enum TranscriptItem {
     Card(Box<crate::workspace::chat::transcript::Card>),
 }
 
-/// One row of a Details panel section: what it is and its value.
+/// One row of a Details section: its glyph, its text (cut in the middle when long) and its value.
 #[derive(Clone, Debug)]
 pub struct DetailRow {
     pub icon: &'static rune::Icon,
     pub label: String,
     pub value: String,
+    /// The whole text, which the row copies and shows as its tooltip when `label` is cut; empty for a row that
+    /// doesn't copy.
+    pub full: String,
+    /// The value in `orange-ink` (an offline computer).
+    pub warn: bool,
+}
+
+impl DetailRow {
+    fn plain(icon: &'static rune::Icon, label: impl Into<String>, value: impl Into<String>) -> DetailRow {
+        DetailRow { icon, label: label.into(), value: value.into(), full: String::new(), warn: false }
+    }
+
+    fn copy(icon: &'static rune::Icon, text: &str, max: usize) -> DetailRow {
+        DetailRow { icon, label: middle(text, max), value: String::new(), full: text.to_owned(), warn: false }
+    }
+}
+
+/// A path or branch cut in its middle so both ends show (`middle` in `DetailsPanel`).
+pub fn middle(text: &str, max: usize) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.len() <= max {
+        return text.to_owned();
+    }
+    let half = (max - 1) / 2;
+    let tail = max - 1 - half;
+    format!("{}…{}", chars[..half].iter().collect::<String>(), chars[chars.len() - tail..].iter().collect::<String>())
+}
+
+/// How long since `since`, as the Details rows say it: `42s`, `5m`, `1h 20m`.
+pub fn elapsed(since: Millis, at: Millis) -> String {
+    let seconds = ((at - since) as f64 / 1000.0).round().max(0.0) as i64;
+    if seconds < 60 {
+        return format!("{seconds}s");
+    }
+    let minutes = seconds / 60;
+    if minutes < 60 { format!("{minutes}m") } else { format!("{}h {}m", minutes / 60, minutes % 60) }
 }
 
 #[derive(Clone, Debug)]
 pub struct DetailSection {
     pub title: &'static str,
     pub rows: Vec<DetailRow>,
+    /// Its heading folds it (Lineage, Background tasks, Links); Environment doesn't.
+    pub foldable: bool,
+    /// What it says with no rows.
+    pub empty: Option<&'static str>,
 }
 
 /// The open Chat.
@@ -208,39 +248,30 @@ fn open_chat(source: &dyn DataSource, scopes: &[Scope], rows: &[ChatRow], key: &
     let page = now(source.chat_messages(scope.project.scope(), chat.id, PageRequest::OPEN)).unwrap_or_default();
     let (items, keys) = crate::workspace::chat::transcript::build::rows(&page.messages);
     let worktree = scope.state.worktree_of(chat);
-    let mut environment = vec![DetailRow {
-        icon: &crate::icons::COMPUTER,
-        label: row.map(|row| row.computer.clone()).unwrap_or_default(),
-        value: if row.is_some_and(|row| row.offline) { "Offline".into() } else { "Online".into() },
-    }];
-    if let Some(origin) = &scope.project.origin {
-        environment.push(DetailRow { icon: &crate::icons::FOLDER_GIT, label: origin.to_string(), value: String::new() });
+    let (state, offline) = match row {
+        _ if scope.computer.as_ref() == crate::data::LOCAL => ("This computer", false),
+        Some(row) if row.offline => ("Offline", true),
+        _ => ("Paired", false),
+    };
+    let computer = row.map(|row| row.computer.clone()).unwrap_or_default();
+    let mut environment = vec![DetailRow { warn: offline, ..DetailRow::plain(&crate::icons::COMPUTER, computer, state) }];
+    if !scope.project.name.is_empty() {
+        environment.push(DetailRow::copy(&crate::icons::FOLDER_GIT, &scope.project.name, usize::MAX));
     }
     if let Some(worktree) = worktree {
         let branch = worktree.generated_branch.clone().unwrap_or_else(|| worktree.name.clone());
-        environment.push(DetailRow { icon: &crate::icons::GIT_BRANCH, label: branch.to_string(), value: String::new() });
-        environment.push(DetailRow { icon: &crate::icons::FOLDER_01, label: worktree.path.to_string(), value: String::new() });
+        environment.push(DetailRow::copy(&crate::icons::GIT_BRANCH, &branch, 34));
+        environment.push(DetailRow::copy(&crate::icons::FOLDER_01, &worktree.path, 26));
     }
-    let mut details = vec![DetailSection { title: "Environment", rows: environment }];
-    if let Some(usage) = chat.context_usage.as_ref().filter(|usage| usage.size > 0.0) {
-        let share = (usage.used / usage.size * 100.0).round();
-        details.push(DetailSection {
-            title: "Context",
-            rows: vec![DetailRow { icon: &crate::icons::RAM_MEMORY, label: "Context".into(), value: format!("{share}%") }],
-        });
-    }
-    if !chat.background_tasks.is_empty() {
-        let rows = chat
-            .background_tasks
-            .iter()
-            .map(|task| DetailRow {
-                icon: &crate::icons::BOT,
-                label: task.title.to_string(),
-                value: activity_ago(task.started_at as f64, at as f64),
-            })
-            .collect();
-        details.push(DetailSection { title: "Background tasks", rows });
-    }
+    let tasks = chat
+        .background_tasks
+        .iter()
+        .map(|task| DetailRow::plain(&crate::icons::COMMAND_LINE, task.title.to_string(), elapsed(task.started_at, at)))
+        .collect();
+    let details = vec![
+        DetailSection { title: "Environment", rows: environment, foldable: false, empty: None },
+        DetailSection { title: "Background tasks", rows: tasks, foldable: true, empty: Some("Nothing running") },
+    ];
     OpenChat {
         key: key.to_owned(),
         title: row.map(|row| row.title.clone()).unwrap_or_else(|| chat.display_title(&page.messages)),

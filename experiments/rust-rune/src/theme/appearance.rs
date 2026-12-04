@@ -51,10 +51,12 @@ impl MotionSpeed {
     }
 }
 
-/// The Chat column's width while the Appearance box is at its default.
-pub const DEFAULT_COLUMN: f32 = 536.0;
-/// The Appearance box's default width.
+/// The Appearance box's default width: `--chat-width`, the `.chat-column`'s max width.
 pub const DEFAULT_CHAT_WIDTH: f32 = 704.0;
+/// The `.chat-column`'s side padding (`px-3`) inside that width.
+pub const COLUMN_PAD: f32 = 12.0;
+/// The Chat column's text width while the Appearance box is at its default.
+pub const DEFAULT_COLUMN: f32 = DEFAULT_CHAT_WIDTH - 2.0 * COLUMN_PAD;
 /// The narrowest the Chat column gets.
 pub const MIN_COLUMN: f32 = 240.0;
 
@@ -72,6 +74,10 @@ pub struct Appearance {
     /// The Appearance box's width; `None` lets the column fill the card.
     pub chat_width: Option<f32>,
     pub motion: MotionSpeed,
+    /// Settings › Appearance › Film grain: the noise over the window and the cards.
+    pub grain: bool,
+    /// Settings › Appearance › Background dots: the window's dot grid.
+    pub dots: bool,
     /// The colours Settings › Appearance built: another theme, a custom one or a diff pair. `None` draws Milagre
     /// Blue from [`super::colors`].
     pub themes: Option<&'static ThemePair>,
@@ -88,6 +94,8 @@ impl Default for Appearance {
             sidebar_delta: 0.0,
             chat_width: Some(DEFAULT_CHAT_WIDTH),
             motion: MotionSpeed::Normal,
+            grain: true,
+            dots: true,
             themes: None,
         }
     }
@@ -131,10 +139,17 @@ impl Appearance {
         }
     }
 
+    /// The left padding of the Chat column's box in a Chat area `area` wide (`.chat-column`): 36 while the area is
+    /// narrower than the chosen width, easing to 12 as it widens; the right padding is always [`COLUMN_PAD`].
+    pub fn column_inset(&self, area: f32) -> f32 {
+        let column = self.chat_width.unwrap_or(area);
+        (36.0 - (area - column) / 2.0).clamp(COLUMN_PAD, 36.0)
+    }
+
     /// The Chat column's width inside a card `card_width` wide.
     pub fn column_width(&self, card_width: f32) -> f32 {
         match self.chat_width {
-            Some(width) => (DEFAULT_COLUMN + width - DEFAULT_CHAT_WIDTH).max(MIN_COLUMN).min(card_width),
+            Some(width) => (width - 2.0 * COLUMN_PAD).max(MIN_COLUMN).min(card_width),
             None => card_width,
         }
     }

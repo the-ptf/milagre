@@ -56,9 +56,9 @@ fn help_opens_the_docs_and_window_commands_go_to_the_window() {
 fn surfaces_not_drawn_yet_wait_in_pending() {
     let mut state = State::fixture();
     let mut rt = Runtime::new(State::fixture(), crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.update(|s, tx| s.run_command(Command::ToggleBrowser, tx));
+    rt.update(|s, tx| s.run_command(Command::CommandPalette, tx));
     rt.update(|s, _| std::mem::swap(&mut state.host.pending, &mut s.host.pending));
-    assert_eq!(state.host.take_pending(), [Command::ToggleBrowser]);
+    assert_eq!(state.host.take_pending(), [Command::CommandPalette]);
     assert!(state.host.pending.is_empty());
 }
 

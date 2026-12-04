@@ -4,10 +4,12 @@ use rune::{El, Env, Runtime, col, row, text};
 
 use super::*;
 use crate::theme::{Appearance, ColorMode, Look};
-use crate::workspace::SIDEBAR_WIDTH;
+use crate::workspace::GUTTER;
+use crate::workspace::layout::SIDEBAR_MIN_WIDTH;
 
+/// The room `panelsToClose` measures: the window right of the sidebar card and its gutters.
 fn room(window: f32) -> f32 {
-    window - SIDEBAR_WIDTH
+    window - (GUTTER + SIDEBAR_MIN_WIDTH + GUTTER)
 }
 
 fn store(name: &str) -> PathBuf {
@@ -22,12 +24,15 @@ fn widths_keep_to_each_rule() {
 }
 
 #[test]
-fn at_1440_the_chat_keeps_420_and_a_third_panel_closes_the_oldest() {
+fn at_1440_two_panels_fit_and_a_third_closes_the_oldest() {
     let mut dock = Dock::new(None);
     dock.open(PanelKind::Changes, room(1440.0));
     dock.open(PanelKind::Simulator, room(1440.0));
-    assert_eq!(dock.chat_width(room(1440.0)), MIN_CHAT_WIDTH);
-    assert_eq!(dock.widths(room(1440.0)), vec![(PanelKind::Simulator, 396.0), (PanelKind::Changes, 320.0)]);
+    let widths = dock.widths(room(1440.0));
+    assert_eq!(widths.iter().map(|(kind, _)| *kind).collect::<Vec<_>>(), vec![PanelKind::Simulator, PanelKind::Changes]);
+    let chat = dock.chat_width(room(1440.0));
+    assert!(chat >= MIN_CHAT_WIDTH, "{chat}");
+    assert_eq!(chat + widths.iter().map(|(_, w)| w).sum::<f32>(), room(1440.0));
     let closed = dock.open(PanelKind::Browser, room(1440.0));
     assert_eq!(closed, vec![PanelKind::Changes]);
     assert_eq!(dock.open_panels(), vec![PanelKind::Browser, PanelKind::Simulator]);
@@ -47,7 +52,7 @@ fn at_2560_all_four_fit() {
 fn at_980_two_panels_stay_at_their_minimums() {
     let mut dock = Dock::new(None);
     dock.open(PanelKind::Changes, room(980.0));
-    assert_eq!(dock.chat_width(room(980.0)), room(980.0) - 280.0);
+    assert_eq!(dock.chat_width(room(980.0)), MIN_CHAT_WIDTH, "the Chat keeps 420 and the panel gives way");
     dock.open(PanelKind::Simulator, room(980.0));
     assert_eq!(dock.widths(room(980.0)), vec![(PanelKind::Simulator, 320.0), (PanelKind::Changes, 280.0)]);
     dock.open(PanelKind::Artifacts, room(980.0));

@@ -594,7 +594,7 @@ fn the_new_chat_tray_focuses_its_prompt() {
     let (mut rt, _) = runtime(|_| {});
     rt.update(|_, tx| tx.focus(SEARCH, true));
     rt.frame(0.0);
-    click(&mut rt, "bar/new-chat");
+    click(&mut rt, "sidebar/new-chat");
     type_text(&mut rt, "Start here");
     assert_eq!(rt.state.composer.edit.text, "Start here", "typing lands in the tray's prompt");
 }
@@ -621,7 +621,7 @@ fn reported_models_replace_the_catalog_for_their_provider() {
 fn new_chat_opens_the_tray_and_starts_the_chat() {
     let (mut rt, recorder) = runtime(|_| {});
     let path = rt.state.composer.chat.as_ref().map(|chat| chat.scope.as_str().to_owned()).expect("a Chat");
-    click(&mut rt, "bar/new-chat");
+    click(&mut rt, "sidebar/new-chat");
     assert!(rt.state.composer.new_chat.is_some());
     assert!(rt.find("new-chat/tray").is_some());
     assert!(rt.find("new-chat/heading").is_some());

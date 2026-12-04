@@ -41,10 +41,10 @@ fn resolve_conflicts_asks_the_agent_with_the_skill_once() {
 
 #[test]
 fn review_comments_open_the_pr_panel() {
-    let (mut rt, _) = runtime_with(|s| s.panel_open = false);
+    let (mut rt, _) = runtime_with(|_| {});
+    assert!(!rt.state.dock.is_open(crate::workspace::dock::PanelKind::Changes));
     press(&mut rt, "pills/review");
-    assert!(rt.state.panel_open);
-    assert_eq!(rt.state.panel_tab, crate::app::PanelTab::PullRequest);
+    assert!(rt.state.dock.is_open(crate::workspace::dock::PanelKind::Changes), "the PR shows in the Changes panel");
 }
 
 #[test]

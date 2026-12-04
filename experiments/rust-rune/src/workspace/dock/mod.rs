@@ -8,8 +8,10 @@
 //!   (`panelsToClose`); two panels always fit what they can.
 //! - From the right: Changes, Simulator, Browser, then Artifacts.
 //!
-//! [`view`] draws it on rune-kit's `SplitPane`, one split per open panel.
+//! [`cards`] draws it as the desktop does, floating cards right of the Chat; [`view`] draws it on rune-kit's
+//! `SplitPane`, one split per open panel, for the gallery.
 
+pub mod cards;
 mod view;
 
 #[cfg(test)]
@@ -18,6 +20,7 @@ mod tests;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+pub use cards::{CARD_GAP, cards};
 pub use view::{DIVIDER, DockAccess, toggles, view};
 
 /// The narrowest the Chat column gets while panels are open.

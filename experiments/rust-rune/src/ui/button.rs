@@ -236,11 +236,14 @@ pub enum Toggle {
     Armed,
 }
 
-/// The desktop `IconButton`: `label` names it and is its tooltip.
+/// The desktop `IconButton`: `label` names it and is its tooltip unless [`IconButton::tooltip`] says otherwise. Its
+/// glyph turns `ink` under the pointer, as `hover:text-ink` does.
 pub struct IconButton {
     key: String,
     icon: &'static Icon,
     label: String,
+    tooltip: Option<String>,
+    shortcut: Option<String>,
     size: IconSide,
     toggle: Option<Toggle>,
     expanded: Option<bool>,
@@ -254,6 +257,8 @@ impl IconButton {
             key: key.into(),
             icon,
             label: label.into(),
+            tooltip: None,
+            shortcut: None,
             size: IconSide::S28,
             toggle: None,
             expanded: None,
@@ -264,6 +269,18 @@ impl IconButton {
 
     pub fn size(mut self, size: IconSide) -> Self {
         self.size = size;
+        self
+    }
+
+    /// The tooltip, when it reads differently from the accessible label ("Show Details" on "Toggle details panel").
+    pub fn tooltip(mut self, text: impl Into<String>) -> Self {
+        self.tooltip = Some(text.into());
+        self
+    }
+
+    /// The key hint after the tooltip ("⌘B"), as `Tooltip`'s `shortcut` draws it.
+    pub fn shortcut(mut self, keys: Option<String>) -> Self {
+        self.shortcut = keys;
         self
     }
 
@@ -311,10 +328,14 @@ impl IconButton {
             .press(t.hover2)
             .press_scale(PRESS_SCALE)
             .no_window_drag()
+            .hover_group_pointer()
             .role("button")
             .label(self.label.clone())
-            .help(self.label)
-            .child(icons::glyph(self.icon, self.size.glyph(), ink));
+            .help(self.tooltip.unwrap_or(self.label))
+            .child(icons::glyph(self.icon, self.size.glyph(), ink).group_color(t.ink));
+        if let Some(keys) = self.shortcut {
+            e = e.help_keys([keys]);
+        }
         if let Some(fill) = fill {
             e = e.fill(fill);
         }

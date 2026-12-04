@@ -14,7 +14,7 @@ mod tests;
 
 use rune::{El, Shadow, TextEdit, Tx, el, row, text};
 
-use crate::app::{PanelTab, State};
+use crate::app::State;
 use crate::data::{Checkpoint, Polled, poll_once};
 use crate::icons::{self, IconSize};
 use crate::logic::plan::{current_phase, task_counts};
@@ -25,6 +25,7 @@ use crate::theme::elevation::BLUR_CHIP;
 use crate::theme::metrics::CONTROL_SM;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
 use crate::ui::chip::PillTone;
+use crate::workspace::dock::PanelKind;
 
 pub use agents::{AgentEntry, AgentKind, agents, agents_label, agents_spoken};
 
@@ -151,12 +152,11 @@ pub fn blocker_action(s: &State) -> Option<(u32, String, Blocker)> {
 }
 
 fn pr_panel_shown(s: &State) -> bool {
-    s.panel_open && s.panel_tab == PanelTab::PullRequest
+    s.dock.is_open(PanelKind::Changes)
 }
 
 fn open_pr_panel(s: &mut State) {
-    s.panel_open = true;
-    s.panel_tab = PanelTab::PullRequest;
+    s.open_dock(PanelKind::Changes);
 }
 
 /// `mergePill`: "Merge #N" on an open PR that's ready, while its panel is closed.

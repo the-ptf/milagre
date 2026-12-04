@@ -8,13 +8,14 @@
 use rune::{El, TextStyle, col, el, row, text};
 
 use super::build::{Card, DividerKind, DividerPart};
-use crate::app::{PanelTab, State};
+use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::chip::{PillTone, status_pill};
+use crate::workspace::dock::PanelKind;
 
 /// `max-w-md`.
 pub const CARD_MAX: f32 = 448.0;
@@ -262,7 +263,6 @@ pub fn attachments(look: Look, key: &str, images: &[String], files: &[String]) -
 fn artifact(look: Look, key: &str, id: &str, title: &str, format: &str, version: u64) -> El {
     let t = look.t;
     let html = format == "html";
-    let tab = if html { PanelTab::Artifact } else { PanelTab::Designs };
     let sub = if html { "Artifact".to_owned() } else { format!("Design · Version {version}") };
     col()
         .key(key.to_owned())
@@ -301,8 +301,7 @@ fn artifact(look: Look, key: &str, id: &str, title: &str, format: &str, version:
                         .variant(Variant::Secondary)
                         .size(Size::Sm)
                         .on_press(move |s: &mut State, _| {
-                            s.panel_open = true;
-                            s.panel_tab = tab;
+                            s.open_dock(PanelKind::Artifacts);
                         })
                         .build(look),
                 ),

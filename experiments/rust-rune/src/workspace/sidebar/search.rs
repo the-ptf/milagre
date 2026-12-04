@@ -34,8 +34,12 @@ pub const COMPUTERS_WIDTH: f32 = 272.0;
 pub const PROJECTS_WIDTH: f32 = 256.0;
 pub const SHOW_WIDTH: f32 = 208.0;
 /// The panel opens 6 points under the Filters button, at its left edge.
-pub const FILTERS_MENU_X: f32 = super::SIDEBAR_WIDTH - SEARCH_PAD_X - 3.0 * CONTROL_MD - 2.0 * SEARCH_GAP;
 pub const FILTERS_MENU_GAP: f32 = 6.0;
+
+/// The Filters button's left edge in the window: the third control from the sidebar card's right.
+pub fn filters_menu_x(s: &State) -> f32 {
+    crate::workspace::sidebar_right(s) - SEARCH_PAD_X - 3.0 * CONTROL_MD - 2.0 * SEARCH_GAP
+}
 /// The word desktop copy uses for this computer (`ThisComputer`).
 pub const THIS_COMPUTER: &str = "This Mac";
 
@@ -172,7 +176,7 @@ pub fn view(s: &State, look: Look, kit: &Kit) -> El {
         )
         .child(
             icon_button(look, "sidebar/new-chat", &icons::PENCIL_EDIT_02, "New chat", CONTROL_MD)
-                .on_press(|s: &mut State| s.sidebar_send(HostWrite::NewChat)),
+                .on_press_tx(|s: &mut State, tx: &mut rune::Tx| s.run_command(crate::platform::commands::Command::NewChat, tx)),
         )
 }
 
@@ -297,7 +301,7 @@ pub fn overlay(s: &State, kit: &Kit, layer: &mut Vec<El>) {
             )
         })
         .collect();
-    let at = PointerPress { x: FILTERS_MENU_X, y: super::super::TOP_ROW + SEARCH_ROW + FILTERS_MENU_GAP };
+    let at = PointerPress { x: filters_menu_x(s), y: crate::workspace::CHROME_HEIGHT + SEARCH_ROW + FILTERS_MENU_GAP };
     let mut menu = context_menu("sidebar/filters-menu", el().key("sidebar/filters-menu-anchor").size(0.0, 0.0), Some(at))
         .label("Filters")
         .min_width(FILTERS_WIDTH)

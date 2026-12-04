@@ -23,7 +23,7 @@ pub mod slider;
 #[cfg(test)]
 mod tests;
 
-/// A square icon-only button: no fill at rest, `hover` under the pointer, `hover-2` pressed. `side` is a control
+/// A square icon-only button: no fill at rest, `hover` with an `ink` glyph under the pointer, `hover-2` pressed. `side` is a control
 /// height (28 in the top row, 32 in the footer).
 pub fn icon_button(look: Look, key: &str, icon: &'static Icon, label: &str, side: f32) -> El {
     let t = look.t;
@@ -35,10 +35,11 @@ pub fn icon_button(look: Look, key: &str, icon: &'static Icon, label: &str, side
         .hover(t.hover)
         .press(t.hover2)
         .no_window_drag()
+        .hover_group_pointer()
         .role("button")
         .label(label)
         .help(label)
-        .child(icons::glyph(icon, IconSize::S16, t.ink3))
+        .child(icons::glyph(icon, IconSize::S16, t.ink3).group_color(t.ink))
 }
 
 /// The top row's button size.

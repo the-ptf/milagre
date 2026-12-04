@@ -7,8 +7,9 @@ use super::commands::{Command, HELP_URL};
 use super::deep_link::{parse_chat_link, row_key_for};
 use super::notify::Sink;
 use super::window_state::SavedWindow;
-use crate::app::{PanelTab, State};
+use crate::app::State;
 use crate::logic::marks::chat_mark::ChatMark;
+use crate::workspace::dock::PanelKind;
 
 impl State {
     /// Runs `command`. One whose surface isn't drawn yet waits in [`super::Host::pending`].
@@ -20,8 +21,11 @@ impl State {
             }
             Command::ToggleTheme => self.toggle_theme(),
             Command::NewChat => self.composer_new_chat(tx),
-            Command::ToggleArtifacts => self.toggle_panel_tab(PanelTab::Artifact),
-            Command::ToggleDesigns => self.toggle_panel_tab(PanelTab::Designs),
+            Command::ToggleArtifacts | Command::ToggleDesigns => self.toggle_dock(PanelKind::Artifacts),
+            Command::ToggleChanges => self.toggle_dock(PanelKind::Changes),
+            Command::ToggleBrowser => self.toggle_dock(PanelKind::Browser),
+            Command::ToggleSimulator => self.toggle_dock(PanelKind::Simulator),
+            Command::ToggleTerminal => self.toggle_terminal(),
             Command::JumpToChat(index) => {
                 if let Some(key) = self.model.rows.get(usize::from(index)).map(|row| row.key.clone()) {
                     self.open_chat(&key);
@@ -51,16 +55,6 @@ impl State {
                 }
             }
             _ => self.host.pending.push(command),
-        }
-    }
-
-    /// Shows the panel on `tab`, or closes it when it already shows `tab`.
-    pub fn toggle_panel_tab(&mut self, tab: PanelTab) {
-        if self.panel_open && self.panel_tab == tab {
-            self.panel_open = false;
-        } else {
-            self.panel_open = true;
-            self.panel_tab = tab;
         }
     }
 

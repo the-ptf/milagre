@@ -1,9 +1,23 @@
 # Conventions for the Rune port
 
 How this crate is laid out and the rules every agent working on it follows. What Rune gives for each need is in
-`COMPONENT-FIT.md`; the surfaces and the host boundary are in `../rust-gpui/PORT-MAP.md`; the design rules are the
-repository's `DESIGN.md`. The GPUI crate (`../rust-gpui`) is the reference implementation: port its view models and
-tests, not its GPUI code.
+`COMPONENT-FIT.md`; the surfaces and the host boundary are in `../rust-gpui/PORT-MAP.md`.
+
+The target is main's desktop app as it ships today: `apps/desktop/app/src` and its `styles.css`, with the repository's
+`DESIGN.md` and `docs/agents/ui.md`. Match it value for value (colours in both schemes, fonts and sizes, spacing,
+radii, borders, shadows, hover states, icons, copy, and which elements exist and where), and in behaviour (shortcuts,
+window close and quit, panel resize and persistence, collapsed states). A user switching from the Electron app must not
+notice a difference. The GPUI crate (`../rust-gpui`) is reference only, for view models, logic and tests; its look is
+not the target. Anything main does that Rune can't yet goes in the package report under "Missing compared with main",
+with the reason.
+
+Theme rules every package follows:
+
+- Colours come from `Look::t`, never `Theme::dark()`/`light()` in a view: Settings › Appearance swaps the whole `Theme`
+  through `Appearance::themes`, and its grain and dots switches set `Appearance::grain`/`dots`.
+- Shadows are `theme::elevation`'s `shadow_*` lists, in CSS order; draw them with `with_shadows`, and a clipped card
+  with `lifted`, because Rune's `clip_rounded` also clips the element's own shadows.
+- The Chat column is `Appearance::column_width` inside `.chat-column`'s inset (`column_inset`, right `COLUMN_PAD`).
 
 ## Module layout
 
@@ -84,12 +98,12 @@ Add a scene to `snapshot::SCENES` for each state a package wants to show: a name
 the fixture's first state. `snapshot::tests` renders every scene in both schemes. Render one:
 
 ```sh
-CARGO_TARGET_DIR=target/agent-<name> cargo run -- --snap /tmp/rune-<scene>-dark.png --scene <scene> --theme dark --size 1440x900 --scale 2
+CARGO_TARGET_DIR=target/agent-<name> cargo run -- --snap /tmp/rune-<scene>-dark.png --scene <scene> --theme dark --size 1240x820 --scale 2
 CARGO_TARGET_DIR=target/agent-<name> cargo run -- --list-scenes
 ```
 
-Compare against the GPUI crate's snapshot of the same state (`../rust-gpui`: `MILAGRE_GPUI_SNAPSHOT=/tmp/x.png` with `--features headless-snapshot`, see its README) and say the
-differences in the package report.
+Compare against main's desktop app in the same state at the same window size (1240x820, its default), captured with
+the `verify-milagre` skill on a dev copy, and say the differences in the package report.
 
 ## Folder ownership
 

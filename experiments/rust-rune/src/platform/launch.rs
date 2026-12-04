@@ -8,6 +8,11 @@ use super::keys::Keymap;
 use super::notify::{SystemSink, install_clicks};
 use super::window_state::{SavedWindow, WindowStateFile};
 use crate::app::{MIN_WINDOW, State};
+use crate::workspace::dock::Dock;
+use crate::workspace::layout::Layout;
+
+/// Where the dock keeps its panels' widths, apart from [`Layout`]'s file so neither writes over the other.
+const DOCK_FILE: &str = "dock.json";
 
 fn open_url(s: &mut State, url: &str, _: &mut Tx) {
     s.open_link(url);
@@ -34,10 +39,12 @@ pub fn configure(app: App<State>) -> App<State> {
     if let Some(saved) = saved {
         app = app.window_placement(saved.placement());
     }
+    let dir = super::state_dir().filter(|_| !rune::is_headless());
     handle.update(move |s, _| {
         s.host.window_file = file;
-        if let Some(saved) = saved {
-            s.sidebar_open = !saved.sidebar_collapsed;
+        if let Some(dir) = dir {
+            s.layout = Layout::load(Some(dir.join(crate::workspace::layout::FILE_NAME)));
+            s.dock = Dock::new(Some(dir.join(DOCK_FILE)));
         }
     });
     let ready = handle.clone();
