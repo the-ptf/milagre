@@ -52,6 +52,8 @@ pub struct Keys {
     /// Each condition field as typed, by command and rule, with the saved condition the typing started from.
     pub whens: HashMap<(String, usize), (String, TextEdit)>,
     pub confirm_reset: bool,
+    /// The `keybindings:changed` pushes the rules were read after.
+    pub pushes: u64,
 }
 
 impl Default for Keys {
@@ -69,6 +71,7 @@ impl Default for Keys {
             when_open: Vec::new(),
             whens: HashMap::new(),
             confirm_reset: false,
+            pushes: 0,
         }
     }
 }
@@ -120,6 +123,20 @@ fn recorder(s: &mut State) -> &mut ShortcutRecorderState {
 
 impl State {
     /// Shows `scope`'s keybindings (this computer's under [`ALL`]), and this computer's in the key router.
+    /// The host said its keybindings changed (another window, the phone, a CLI): the rules and the window's keymap
+    /// are read again, unless a shortcut is being recorded or saved.
+    pub fn follow_keybindings(&mut self) -> bool {
+        let pushes = self.source.topic("keybindings:changed");
+        let keys = &self.settings.keys;
+        if pushes == keys.pushes || keys.recording.is_some() || keys.pending.is_some() {
+            return false;
+        }
+        self.settings.keys.pushes = pushes;
+        let computer = self.settings.keys.computer.clone();
+        self.read_keybindings(&computer);
+        true
+    }
+
     pub fn read_keybindings(&mut self, scope: &str) {
         let keys = &mut self.settings.keys;
         let before = keys.shown().to_string();
