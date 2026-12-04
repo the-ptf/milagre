@@ -1,6 +1,8 @@
 //! The Chat card: `page` under the top row with a hairline and rounded top corners, the open Chat's transcript in
-//! the Appearance column, and the composer at its foot. The transcript and composer here are the shell's stand-ins;
-//! the Chat packages replace them with Markdown, tool rows, approvals and the rich composer.
+//! the Appearance column, and the [`composer`] at its foot; while the new-Chat tray is open, the tray instead. The
+//! transcript here is the shell's stand-in; the Chat packages replace it with Markdown, tool rows and approvals.
+
+pub mod composer;
 
 use rune::{El, ScrollSpec, col, el, row, text};
 
@@ -9,8 +11,8 @@ use super::{CARD_BORDER, CARD_RADIUS};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, TEXT_13, weight};
+use crate::ui::overlay::Layer;
 use crate::ui::spinner;
 
 /// The space under the last message and around the composer.
@@ -57,43 +59,8 @@ fn transcript(s: &State, look: Look, column: f32) -> El {
     )
 }
 
-fn composer(s: &State, look: Look, column: f32) -> El {
-    let t = look.t;
-    let send = el()
-        .key("composer/send")
-        .size(SEND_BUTTON, SEND_BUTTON)
-        .radius(SEND_BUTTON / 2.0)
-        .fill(t.ink)
-        .center()
-        .role("button")
-        .label(if s.model.chat.running { "Stop" } else { "Send" })
-        .child(icons::glyph(if s.model.chat.running { &icons::STOP } else { &icons::ARROW_UP_02 }, IconSize::S14, t.on_ink));
-    col()
-        .key("composer")
-        .w_full()
-        .max_w(column)
-        .h(COMPOSER_HEIGHT)
-        .mb(COMPOSER_BOTTOM)
-        .padding(14.0)
-        .radius(RADIUS_CARD)
-        .border(CARD_BORDER, t.line_strong)
-        .fill(t.surface)
-        .justify_between()
-        .child(text("Steer the agent…").font(look.ap.chat()).color(t.ink4).px(2.0).pt(2.0))
-        .child(
-            row()
-                .items_center()
-                .gap(8.0)
-                .child(icons::glyph(&icons::ATTACHMENT_01, IconSize::S16, t.ink3))
-                .child(el().grow(1.0))
-                .child(rune::icon(&icons::LOGO_CLAUDE, 14.0))
-                .child(text("Opus · Medium").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink2))
-                .child(send),
-        )
-}
-
 /// The card, filling the space between the left column and the panel.
-pub fn card(s: &State, look: Look) -> El {
+pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let column = look.ap.column_width(f32::INFINITY);
     col()
@@ -105,6 +72,10 @@ pub fn card(s: &State, look: Look) -> El {
         .corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
         .border_sides([CARD_BORDER, CARD_BORDER, 0.0, CARD_BORDER], t.line)
         .clip_corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
-        .child(transcript(s, look, column))
-        .child(composer(s, look, column))
+        .children(s.composer.new_chat.is_none().then(|| transcript(s, look, column)))
+        .child(if s.composer.new_chat.is_some() {
+            composer::new_chat_view(s, look, column, layer)
+        } else {
+            composer::view(s, look, column, layer)
+        })
 }

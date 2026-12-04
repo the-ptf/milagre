@@ -19,6 +19,7 @@ impl State {
                 self.save_window();
             }
             Command::ToggleTheme => self.toggle_theme(),
+            Command::NewChat => self.composer_new_chat(),
             Command::ToggleArtifacts => self.toggle_panel_tab(PanelTab::Artifact),
             Command::ToggleDesigns => self.toggle_panel_tab(PanelTab::Designs),
             Command::JumpToChat(index) => {

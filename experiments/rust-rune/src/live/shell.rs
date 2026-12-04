@@ -97,7 +97,10 @@ impl State {
             host: crate::platform::Host::default(),
             live: Some(shell),
             gallery: None,
+            composer: Default::default(),
+            surfaces: Default::default(),
         }
+        .with_composer()
     }
 }
 
