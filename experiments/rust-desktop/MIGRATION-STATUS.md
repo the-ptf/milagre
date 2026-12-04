@@ -453,6 +453,40 @@ the "outside scope" answer matches); the 800-line cap (`agent_tools.rs` is Rust,
 
 No installed Milagre, live profile, registered Project or credential touched; nothing pushed.
 
+### CP5b items 2 and 5: the other five providers and CP5a's leftovers (2026-12-04)
+
+Fake providers only; no real CLI run, no login read.
+
+**Providers.** New crate `experiments/rust-agent-providers`: a generic `Adapter` (one task per Chat generation,
+answer receipts that settle once) with ports of Node's OpenCode, Pi and ACP (Antigravity, Kiro, Grok) sessions.
+`milagre_rust_runtime::agent_providers` builds them from the owner's launch capture and the profile owner composes
+them (`--provider-launch` takes `opencode`, `pi`, `antigravity`, `kiro`, `grok`). Each provider is checked by a
+Node differential: Node's session class and the Rust adapter against the same fake CLI, comparing every event, start
+result, answer outcome and launch. OpenCode 19 scenarios, Pi 18 plus `listPiModels` (stand-in Ollama and Pi),
+Antigravity 23, Kiro 7, Grok 6, all identical; model lists and agent configs against 1,000+ recorded Node cases.
+`tests/real_providers.rs` runs a first and a queued turn of each provider through the installed-owner client and
+checks no agent process outlives the owner's stop.
+
+**CP5a leftovers.** Checkpoint capture and restore run off the profile lock (`checkpoint_queue.rs`, the CP5a
+differential at 0 differences over 60 cases), the title model call is cancelled at its 15 s timeout, diffs refresh
+after a turn, Claude's usage-based `compactWindow` reaches the context meter, and an aborted limit-resume discards
+its checkpoint. Limit-resume scheduling itself (`chat:limit-resume`, the 30 s sweep, the continuation) is still
+refused: the ChatHost doesn't record a Chat's `limitTurn`.
+
+**Left:** `agent:models` for every provider; command classifiers (`commandRisk`, `writesRemote`), MCP servers,
+images, advisor and babysit modes for the five providers (each asks or refuses instead); Pi's 6-hourly catalog
+refresh and API keys from the app's environment; making Antigravity's and Grok's profiles (the app must prepare
+them); limit-resume scheduling; focus-triggered diff refresh and `worktree:refresh-diffs`.
+
+**Cold review** (opus, on `edb845a48..HEAD`): no P1. Fixed: Claude reads its compact window again after a model
+switch, as Node does; OpenCode no longer reads `env` or `sessionInstructions` from a turn request; a start capture
+queued by the settle pump no longer leaks into the next command on that thread. Open (P2): a turn sent while a Pi
+generation is ending is cancelled instead of run; Pi's model listing (Ollama, up to 30 s for hosted models) can't
+be interrupted, so an owner stop during a first Pi start can time out its drain; Pi's forced Stop signals only the
+process group (Node also kills escaped descendants); OpenCode and ACP have no 10-minute idle close and no
+`sessionClosed` retry, so per-folder routers can fill their eight slots; latent until steering or guarded turns
+are allowed: a steer jumping a turn that waits for its checkpoint, and Pi ignoring `request.guard`.
+
 Local branch `poc/rust-tauri-local`, parent Chat `/Users/victor/Code/personal/milagre-ade#10904`. Nothing pushed. The migration is **not complete**: the ordinary installed Rust shell still needs the production Node owner; the separate Rust Preview owns its dedicated Rust backend. Keep the existing React UI and retained features. Only browser embedding, voice, floating inbox and decorative effects may be omitted.
 
 Never restart/replace the production host, take over live locks, launch a second live writer or change the native mobile fingerprint without explicit approval. Experimental ownership checks use separate dedicated roots or isolated copies. Real-provider evidence is stated explicitly below; other provider checks remain fake-process evidence. A passing library test is not a production cutover.

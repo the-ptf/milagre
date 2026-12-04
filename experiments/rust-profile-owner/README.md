@@ -349,6 +349,28 @@ The Chats home is left out of `project_list` and `validateProject`, where Node l
 doesn't serve the Chats home at all. `empty_chat` refuses a Project with `adoptionPending` or `releasedAt` as
 Node's `assertWritable` does; the Worktree checks (changing Chat mode, a shared-Chat preparation) wait for Links.
 
+## CP5b: OpenCode, Pi, Antigravity, Kiro and Grok Chats (opt-in, fake providers)
+
+The provider launch also takes `opencode` and `kiro` (`{program, home, path, user}`) and `pi`, `antigravity` and
+`grok` (`{program, home, configDirectory, path, user}`, the folder being the profile Milagre owns for the agent:
+`PI_CODING_AGENT_DIR`, `GEMINI_HOME`, `GROK_HOME`). Their adapters come from `milagre-agent-providers` through
+`milagre_rust_runtime::agent_providers`; a router per provider keys them by folder and `tldrEnabled`, since each
+adapter's instructions are fixed. All OpenCode adapters of one owner share one `opencode serve` per program, stopped
+with the owner; Pi's adapters share `listPiModels`' cache; ACP agents report the owner's `--app-version` in
+`initialize`.
+
+The owner expects the app to have prepared Antigravity's and Grok's profiles (`prepareAntigravityProfile`,
+`prepareGrokProfile`) and never makes them itself. Only HOME, PATH, USER and LOGNAME (plus the profile variable)
+reach these CLIs, so API keys in the app's environment (OpenRouter for Pi, `OLLAMA_HOST`) are not passed; Pi still
+reads the sign-ins in `$HOME/.pi/agent`.
+
+**Evidence:** the providers' differentials in `experiments/rust-agent-providers` (Node session against Rust adapter
+on the same fake) and `tests/real_providers.rs` here: OpenCode, Pi and the three ACP agents each run a first and a
+queued turn through the installed-owner client against their fake CLI, and no process outlives the owner's stop.
+
+**Known gaps:** `agent:models` is not served for any provider (each crate lists its own models); no command
+classifiers, MCP servers, images or advisor modes for these providers (each asks instead, see the crate README).
+
 ## Checks
 
 ```sh
