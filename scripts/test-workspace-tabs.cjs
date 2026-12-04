@@ -7,6 +7,7 @@ const fixture = `
 import React, { Activity, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { WorkspaceTabStrip } from "/src/components/agents/WorkspaceTabStrip";
+import { BrowserPanel } from "/src/components/agents/BrowserPanel";
 import { useDesignsStage, useOfferDesigns } from "/src/components/agents/designs-stage";
 import { useTabMenu } from "/src/components/agents/ChatTopBar";
 import { openBrowserTab } from "/src/lib/browser-panel";
@@ -69,6 +70,7 @@ function Harness() {
         onNewChat={() => { window.newChats += 1; setActive(null); }}
       />
       <StageProbe />
+      <BrowserPanel chatKey="/p#3" ports={[]} />
       <Activity mode={designsShown ? "visible" : "hidden"}>
         <DesignsProbe opened={designs} />
       </Activity>
@@ -237,6 +239,14 @@ async function browserChecks() {
     );
     await waitFor(`!document.querySelector('[data-workspace-tab="${agentTab}"]')`);
     await screenshot("page-tabs");
+    const ownTab = (await tabs()).find((tab) => tab.endsWith("*")).slice(0, -1);
+    await evaluate(
+      `document.querySelector('[data-workspace-tab="${ownTab}"] button[aria-label^="Close"]').dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`,
+    );
+    await expectTabs(["chat:3*"], "closing the page in front brings the tab on its left forward");
+    await waitFor(`document.querySelector("[data-stage]").dataset.stage === ""`);
+    await delay(150);
+    await expectTabs(["chat:3*"], "and no new blank page opens in its place");
 
     const closeButton = (id) =>
       evaluate(
@@ -271,12 +281,12 @@ async function browserChecks() {
     assert.equal(await evaluate(`document.querySelector("[data-stage]").dataset.stage`), "new:null", "the New tab fills the workspace");
     assert.deepEqual(
       await evaluate(`[...document.querySelectorAll("[data-new-tab-launch]")].map((row) => row.dataset.newTabLaunch)`),
-      ["chat", "diff", "canvas"],
+      ["chat", "browser", "diff", "canvas"],
       "the New tab lists a New Chat, then the strip's entries and the Chat's designs",
     );
     assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "chat", "the first row takes the keyboard");
     await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }))`);
-    assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "diff", "the arrow keys move between rows");
+    assert.equal(await evaluate(`document.activeElement?.dataset.newTabLaunch`), "browser", "the arrow keys move between rows");
     await screenshot("new-tab");
     await evaluate(`window.patch(3, { title: "Chat three" })`);
     await delay(100);
@@ -315,7 +325,7 @@ async function browserChecks() {
     assert.equal(await evaluate(`document.querySelector("[data-workspace-tabs]") === null`), true, "a new Chat with no tab open shows no tabs");
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: Chat and Subchat tabs open, switch by click and digit, reorder by drag, close by middle click, ask before the main Chat, move a tab-only Chat to Done on close (asking and stopping it while it runs) and give it back its tab when reopened, open a New tab launcher that lists the Chat's designs and whose pick takes its place, drop archived Chats and show a New Chat draft, keep every button clear of the window drag area, give every tab menu row an icon and paint it over the strip; Browser pages become tabs, unread when the agent opened them, and stage the page in front; a Chat shown again keeps its tab in front instead of its designs",
+      "PASS: Chat and Subchat tabs open, switch by click and digit, reorder by drag, close by middle click, ask before the main Chat, move a tab-only Chat to Done on close (asking and stopping it while it runs) and give it back its tab when reopened, open a New tab launcher that lists the Chat's designs and whose pick takes its place, drop archived Chats and show a New Chat draft, keep every button clear of the window drag area, give every tab menu row an icon and paint it over the strip; Browser pages become tabs, unread when the agent opened them, stage the page in front, and closing it brings the tab on its left forward; a Chat shown again keeps its tab in front instead of its designs",
     );
     app.exit(0);
   } catch (error) {

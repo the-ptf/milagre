@@ -33,6 +33,7 @@ import {
   chatBrowser,
   closeBrowserTab,
   dismissTargets,
+  followStagedPage,
   navigateBrowserTab,
   openBrowserTab,
   registerBrowserHost,
@@ -98,11 +99,8 @@ export function BrowserPanel({
   const stagedPage = staged?.tab.kind === "browser" ? staged.tab.pageId : null;
   const shown = tabsOn ? !!stagedPage : chat.open;
   useEffect(() => {
-    if (!tabsOn) return;
-    if (stagedPage) {
-      if (chat.active !== stagedPage) selectBrowserTab(chatKey, stagedPage);
-      if (!chat.open) setBrowserOpen(chatKey, true);
-    } else if (chat.open) setBrowserOpen(chatKey, false);
+    if (tabsOn) followStagedPage(chatKey, stagedPage);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the page or panel changing elsewhere snaps back to the tab in front
   }, [tabsOn, stagedPage, chatKey, chat.active, chat.open]);
   const listed = useChatBrowserTargets(viewerChatId, chat.open);
   const dismissed = useDismissedTargets(chatKey);

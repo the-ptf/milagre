@@ -8,6 +8,7 @@ import {
   closeBrowserTabs,
   dismissedTargets,
   dismissTargets,
+  followStagedPage,
   navigateBrowserTab,
   openBrowserTab,
   openInBrowserPanel,
@@ -139,4 +140,31 @@ test("closing a Browser panel tab can be undone, newest first, per Chat", () => 
   closeBrowserTabs(chat);
   assert.equal(reopenClosedBrowserTabInPanel(), false, "closing every page at once is not a tab to undo");
   off();
+});
+
+test("the Browser follows the page tab in front, and a page closed from its tab doesn't open a new blank one", () => {
+  const chat = "/p#staged";
+  const left = openBrowserTab(chat, "http://localhost:3000/");
+  const page = openBrowserTab(chat, "about:blank");
+  followStagedPage(chat, left);
+  assert.equal(chatBrowser(chat).active, left);
+  assert.equal(chatBrowser(chat).open, true);
+  followStagedPage(chat, null);
+  assert.equal(chatBrowser(chat).open, false);
+
+  followStagedPage(chat, page);
+  closeBrowserTab(chat, page);
+  followStagedPage(chat, page);
+  assert.deepEqual(
+    chatBrowser(chat).tabs.map((tab) => tab.id),
+    [left],
+  );
+  followStagedPage(chat, left);
+  assert.equal(chatBrowser(chat).active, left);
+
+  closeBrowserTab(chat, left);
+  followStagedPage(chat, left);
+  assert.deepEqual(chatBrowser(chat), { open: false, tabs: [], active: null });
+  followStagedPage(chat, null);
+  assert.deepEqual(chatBrowser(chat), { open: false, tabs: [], active: null });
 });
