@@ -306,6 +306,8 @@ fn ending(script: &mut Script) {
     thinking.detail = Some("Summing up the cause and the fix.".into());
     let thinking = script.timed(thinking, 0, 4_000);
     script.reply(ANSWER, vec![setup, thinking]).credits = None;
+    script.user("Is the fallback logged?");
+    script.reply("Yes: once per launch, at warn level, with the shell that timed out.", Vec::new());
     script.user("Run the onboarding check again with the fresh build.");
 }
 

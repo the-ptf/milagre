@@ -171,8 +171,8 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, approval: Opt
         .children(approval.map(|request| super::live::approval(s, look, request)))
 }
 
-/// A reply's fold: the summary line, and its steps once opened. `live` is the turn still running: open until the
-/// reader folds it. A lone step draws as its row.
+/// A reply's fold: the summary line, and its steps once opened. `live` is the turn still running: folded, it shows
+/// the running step under the summary. A lone step draws as its row.
 pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
     let t = look.t;
     let run = s.model.chat.thread.run.as_ref();
@@ -186,7 +186,7 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
         let step = &fold.steps[0];
         return col().key(key.to_owned()).w_full().child(step_row(s, look, &step_key(step), step, approval_for(step)));
     }
-    let open = if live { !s.chat_column.live_folded } else { s.chat_column.open_folds.contains(key) };
+    let open = if live { s.chat_column.live_open } else { s.chat_column.open_folds.contains(key) };
     let running = fold.running();
     let at = run.and_then(|run| run.started_at).unwrap_or(0) + s.chat_column.elapsed_ms();
     let duration = super::summary::activity_duration(&fold.steps, running, at);
@@ -205,7 +205,7 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
         .label(summary.clone())
         .on_press(move |s: &mut State| {
             if live {
-                s.chat_column.live_folded = !s.chat_column.live_folded;
+                s.chat_column.live_open = !s.chat_column.live_open;
             } else if !s.chat_column.open_folds.remove(&toggle) {
                 s.chat_column.open_folds.insert(toggle.clone());
             }

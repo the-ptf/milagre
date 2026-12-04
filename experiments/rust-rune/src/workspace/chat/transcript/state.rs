@@ -33,8 +33,8 @@ pub struct ColumnState {
     pub chat: String,
     pub open_folds: BTreeSet<String>,
     pub open_steps: BTreeSet<String>,
-    /// The live turn's fold, folded by the reader.
-    pub live_folded: bool,
+    /// The live turn's fold, opened by the reader (folded, it shows the running step).
+    pub live_open: bool,
     /// Approvals and questions answered here, by request id, until the run drops them.
     pub sent: BTreeMap<String, SentAnswer>,
     /// The options picked on each question, by `request id/question id`.
