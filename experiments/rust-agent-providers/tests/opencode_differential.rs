@@ -621,3 +621,15 @@ fn missing_cli() {
         ]),
     );
 }
+
+#[test]
+fn background_subagent() {
+    let node = differential(json!([
+        { "do": "start", "turn": 1, "request": { "prompt": "subagent", "permissionMode": "ask" } },
+        { "do": "wait", "type": "turn-completed" },
+        { "do": "close" },
+    ]));
+    assert!(node.events.iter().any(
+        |event| event["id"] == "call_task" && event["detail"] == "Found the notes in notes.txt"
+    ));
+}

@@ -151,6 +151,27 @@ const scenarios = {
       ["session.execution.succeeded", {}],
     ]);
   },
+  async subagent(sessionID) {
+    const child = `${sessionID}_child`;
+    await steps(sessionID, [
+      ["session.execution.started", {}],
+      ["session.tool.called", { id: "call_task", name: "task", input: { description: "Look around", prompt: "Find the notes", subagent_type: "explore" } }],
+      ["session.created", { sessionID: child, parentID: sessionID }],
+      ["session.tool.success", { id: "call_task", metadata: { sessionID: child }, content: [{ type: "text", text: `sessionID: ${child}` }] }],
+      ["session.execution.succeeded", {}],
+    ]);
+    await steps(child, [
+      ["session.execution.started", {}],
+      ["session.text.delta", { delta: "Found" }],
+      ["session.text.ended", { text: "Found the notes in notes.txt" }],
+      ["session.execution.succeeded", {}],
+    ]);
+    await steps(sessionID, [
+      ["session.execution.started", {}],
+      ["session.text.delta", { delta: "The subagent found them." }],
+      ["session.execution.succeeded", {}],
+    ]);
+  },
   async crash(sessionID) {
     await steps(sessionID, [
       ["session.execution.started", {}],
