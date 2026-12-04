@@ -49,6 +49,46 @@ fn utf16_prefix(text: &str, units: usize) -> String {
     String::from_utf16_lossy(&encoded[..units])
 }
 
+/// antigravity-text.cjs `extractJson`: the fenced block, else the outermost braces, whichever parses; else the text.
+fn extract_json(reply: &str) -> String {
+    let text = crate::tool_activity::js_trim(reply);
+    let mut candidates = Vec::new();
+    if let Some(open) = text.find("```") {
+        let mut start = open + 3;
+        if text
+            .get(start..start + 4)
+            .is_some_and(|tag| tag.eq_ignore_ascii_case("json"))
+        {
+            start += 4;
+        }
+        let rest = &text[start..];
+        let start = start + (rest.len() - rest.trim_start().len());
+        if let Some(close) = text[start..].find("```") {
+            candidates.push(crate::tool_activity::js_trim(&text[start..start + close]).to_string());
+        }
+    }
+    if let (Some(start), Some(end)) = (text.find('{'), text.rfind('}')) {
+        if end > start {
+            candidates.push(text[start..=end].to_string());
+        }
+    }
+    candidates
+        .into_iter()
+        .find(|candidate| jsjson::parse(candidate).is_ok())
+        .unwrap_or_else(|| text.to_string())
+}
+
+/// chat-title.cjs `modelTitle` after the model answered: a one-line title of at most 60 UTF-16 units, or none.
+pub fn title_from_reply(reply: &str) -> Option<String> {
+    let parsed = jsjson::parse(&extract_json(reply)).ok()?;
+    let title = parsed.get("title")?.as_str()?;
+    if title.contains(['\r', '\n', '\t']) {
+        return None;
+    }
+    let title = crate::tool_activity::js_trim(title);
+    (!title.is_empty() && jsjson::utf16_len(title) <= 60).then(|| title.to_string())
+}
+
 impl ChatHost {
     pub fn set_before_send(&mut self, hook: BeforeSend) {
         self.before_send = Some(hook);
@@ -175,20 +215,21 @@ impl ChatHost {
         if !jsjson::truthy(fields.get("titlePending")) {
             return Ok(TitleWork::Nothing);
         }
+        if jsjson::truthy(fields.get("title")) || jsjson::truthy(fields.get("generatedTitle")) {
+            return Ok(TitleWork::Settle);
+        }
         let first = state.message_list().iter().find(|m| {
             m.get("session_id")
                 .is_some_and(|id| jsjson::strict_equals(id, &json!(session)))
                 && m.get("role").and_then(Value::as_str) != Some("assistant")
         });
-        let named =
-            jsjson::truthy(fields.get("title")) || jsjson::truthy(fields.get("generatedTitle"));
         let Some(first) = first else {
             return Ok(TitleWork::Settle);
         };
         let Some(body) = first.get("body").and_then(Value::as_str) else {
             return Ok(TitleWork::Nothing);
         };
-        if named || crate::tool_activity::js_trim(body).is_empty() {
+        if crate::tool_activity::js_trim(body).is_empty() {
             return Ok(TitleWork::Settle);
         }
         let provider = match fields.get("provider") {

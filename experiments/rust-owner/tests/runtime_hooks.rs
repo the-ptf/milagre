@@ -313,3 +313,47 @@ fn a_note_for_a_missing_chat_is_refused() {
         .to_string();
     assert!(error.contains("no longer exists"), "{error}");
 }
+
+#[test]
+fn a_named_chat_with_a_nonstring_first_body_still_settles() {
+    let mut copy = Copy::new(
+        json!({ "1": { "id": 1, "worktree_id": 1, "generatedTitle": "Kept", "titlePending": true } }),
+        json!([{ "id": 3, "session_id": 1, "role": "user", "body": 7 }]),
+    );
+    let project = copy.project.clone();
+    assert_eq!(
+        copy.host.title_work(&project, 1).unwrap(),
+        TitleWork::Settle
+    );
+}
+
+#[test]
+fn a_title_reply_is_read_as_node_reads_it() {
+    use milagre_owner_store::chat_host::title_from_reply;
+    assert_eq!(
+        title_from_reply(r#"{"title":"Fix login"}"#),
+        Some("Fix login".into())
+    );
+    let fence = "`".repeat(3);
+    assert_eq!(
+        title_from_reply(&format!(
+            "Sure:\n{fence}JSON\n{{\"title\": \"  Fenced one \"}}\n{fence}\nbye"
+        )),
+        Some("Fenced one".into())
+    );
+    assert_eq!(
+        title_from_reply("noise {\"title\":\"Braced\"} tail"),
+        Some("Braced".into())
+    );
+    assert_eq!(title_from_reply(r#"{"title":"two\nlines"}"#), None);
+    assert_eq!(title_from_reply(r#"{"title":"   "}"#), None);
+    assert_eq!(title_from_reply(r#"{"title":5}"#), None);
+    assert_eq!(title_from_reply("not json"), None);
+    let long = "é".repeat(60);
+    assert_eq!(
+        title_from_reply(&format!(r#"{{"title":"{long}"}}"#)),
+        Some(long.clone())
+    );
+    let wide = "😀".repeat(31);
+    assert_eq!(title_from_reply(&format!(r#"{{"title":"{wide}"}}"#)), None);
+}

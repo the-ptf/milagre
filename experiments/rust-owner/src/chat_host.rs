@@ -60,7 +60,9 @@ mod runtime_hooks;
 pub use routine_fixture::{
     quiet_summary as routine_quiet_summary, routine_reply_text, RoutineFixtureError,
 };
-pub use runtime_hooks::{BeforeSend, BeforeTask, TitleAsk, TitleWork, TITLE_SYSTEM};
+pub use runtime_hooks::{
+    title_from_reply, BeforeSend, BeforeTask, TitleAsk, TitleWork, TITLE_SYSTEM,
+};
 enum SendAdmission {
     Ordinary,
     #[cfg(feature = "routine-execution-fixture")]
