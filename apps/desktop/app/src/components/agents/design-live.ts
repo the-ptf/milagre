@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
-import { createDesignDraft, designReplay, parsePartialJson, type DesignDraft } from "@milagre/shared/design-draft";
+import type { DesignDraft } from "@milagre/shared/design-draft";
 import type { DesignDocument } from "@milagre/shared/design";
 import type { ArtifactRef, Subagent } from "../../model";
 import { stateEvents, type AgentEventUpdate } from "../../lib/state-events";
@@ -25,7 +25,8 @@ type Draft = {
   live: LiveDesign;
   tool: "design_show" | "design_apply";
   input: string;
-  reader: DesignDraft;
+  reader: DesignDraft | null;
+  loading?: boolean;
   base: { key: string; document: DesignDocument | null } | null;
   timer: ReturnType<typeof setTimeout> | null;
 };
@@ -104,12 +105,34 @@ function drop(chatId: string, key: string) {
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+let draftTools: typeof import("@milagre/shared/design-draft") | undefined;
+
+async function loadDraftTools() {
+  return (draftTools ??= await import("@milagre/shared/design-draft"));
+}
+
 function render(chatId: string, draft: Draft) {
   draft.timer = null;
   const chat = chats.get(chatId);
   if (chat?.drafts.get(draft.live.key) !== draft || !chat.watched) return;
+  if (!draftTools) {
+    if (draft.loading) return;
+    draft.loading = true;
+    void loadDraftTools()
+      .then(() => {
+        draft.loading = false;
+        return schedule(chatId, draft, true);
+      })
+      .catch(() => {
+        if (chat.drafts.get(draft.live.key) === draft) drop(chatId, draft.live.key);
+      });
+    return;
+  }
+  draft.reader ??= draftTools.createDesignDraft(draft.tool);
   if (!draft.base) {
-    const value = parsePartialJson(draft.input) as { id?: unknown; expectedVersion?: unknown; from?: { id?: unknown; version?: unknown } } | undefined;
+    const value = draftTools.parsePartialJson(draft.input) as
+      | { id?: unknown; expectedVersion?: unknown; from?: { id?: unknown; version?: unknown } }
+      | undefined;
     const source =
       draft.tool === "design_apply"
         ? typeof value?.id === "string" && Number.isInteger(value.expectedVersion)
@@ -199,7 +222,7 @@ function receive(chatId: string, event: AgentEventUpdate["event"]) {
         },
         tool: event.tool,
         input: "",
-        reader: createDesignDraft(event.tool),
+        reader: null,
         base: null,
         timer: null,
       };
@@ -257,8 +280,8 @@ function replay(chatId: string, id: string, from: number | null, to: number) {
   const who = { ...(by ? { by } : {}), ...(from === null ? { blank: true } : { hold: from }) };
   put(chatId, { key, kind: "replay", designId: id, title: null, group: null, document: null, changed: [], status: "writing", ...who });
   const stop = () => drop(chatId, key);
-  void Promise.all([from === null ? null : readArtifact(chatId, id, from), readArtifact(chatId, id, to)])
-    .then(([before, after]) => {
+  void Promise.all([from === null ? null : readArtifact(chatId, id, from), readArtifact(chatId, id, to), loadDraftTools()])
+    .then(([before, after, { designReplay }]) => {
       if (after.format !== "design" || !after.document) return stop();
       const start = before === null ? { ...after.document, nodes: [] } : before.format === "design" ? before.document : null;
       if (!start) return stop();
