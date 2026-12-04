@@ -256,7 +256,7 @@
             "skipComments": true
           }
         ],
-        "complexity": ["error", 141]
+        "complexity": ["error", 139]
       }
     },
     {

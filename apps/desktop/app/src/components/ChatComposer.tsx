@@ -66,6 +66,11 @@ import { sideQuestionsBlocked, useSideQuestions } from "./composer/use-side-ques
 
 const EMPTY_SUBAGENTS: Subagent[] = [];
 
+function composerFrameClass(project: boolean, offline: boolean) {
+  if (!project && !offline) return "";
+  return `rounded-window border bg-inset p-1.5 pt-1 ${project ? "border-line" : "border-line-strong"}`;
+}
+
 function useLiveSteps(given: ChatComposerProps["streamingSteps"], streamingKey: string | undefined, statusLabel: string | undefined) {
   const live = useRunSteps(given ? undefined : streamingKey);
   const steps = given ?? live;
@@ -277,7 +282,7 @@ export function ChatComposer({
     onSend(delivery, background);
   });
 
-  const framedComposer = projectNewChat || offlineTray;
+  const trayPlacement = isNewChat ? "centered" : review.view === "preview" ? "hidden" : "docked";
   function handleFileDrop(event: DragEvent<HTMLDivElement>) {
     const files = Array.from(event.dataTransfer.files);
     if (!files.length) return;
@@ -542,10 +547,10 @@ export function ChatComposer({
               {saveNotice}
               {notice && <Notice onDismiss={onDismissNotice}>{notice}</Notice>}
               <PromptMenuFrame
-                centered={isNewChat}
+                placement={trayPlacement}
                 data-composer-tray={projectNewChat || undefined}
                 data-offline-composer={(!projectNewChat && offlineTray) || undefined}
-                className={framedComposer ? `rounded-window border bg-inset p-1.5 pt-1 ${projectNewChat ? "border-line" : "border-line-strong"}` : ""}
+                className={composerFrameClass(projectNewChat, Boolean(offlineTray))}
               >
                 {projectNewChat && (
                   <NewChatHeader
@@ -590,7 +595,7 @@ export function ChatComposer({
                   />
                 )}
                 {!isNewChat && editFlow.card}
-                <div className={`${review.view === "preview" && !isNewChat ? "hidden" : ""}`}>
+                <div className={trayPlacement === "hidden" ? "hidden" : undefined}>
                   <DraftPromptComposer
                     store={store}
                     question={question}

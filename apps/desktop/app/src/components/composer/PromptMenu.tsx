@@ -3,14 +3,18 @@ import { createPortal } from "react-dom";
 import { MentionRowIcon } from "../PromptChip";
 import { ScrollArea } from "../primitives/ScrollArea";
 
-const TraySlot = createContext<HTMLDivElement | null>(null);
+const TraySlot = createContext<HTMLDivElement | null | undefined>(undefined);
 
-export function PromptMenuFrame({ centered, children, ...surface }: HTMLAttributes<HTMLDivElement> & { centered?: boolean }) {
+export function PromptMenuFrame({
+  placement = "docked",
+  children,
+  ...surface
+}: HTMLAttributes<HTMLDivElement> & { placement?: "docked" | "centered" | "hidden" }) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   return (
-    <TraySlot.Provider value={slot}>
+    <TraySlot.Provider value={placement === "hidden" ? null : slot}>
       <div className="prompt-menu-frame relative">
-        <div ref={setSlot} data-tray-slot={centered ? "centered" : "docked"} />
+        <div ref={setSlot} data-tray-slot={placement} />
         <div {...surface}>{children}</div>
       </div>
     </TraySlot.Provider>
@@ -71,7 +75,8 @@ export function PromptMenu({
     else if (target.offsetTop < list.scrollTop) list.scrollTop = target.offsetTop;
     else if (target.offsetTop + target.offsetHeight > list.scrollTop + list.clientHeight)
       list.scrollTop = target.offsetTop + target.offsetHeight - list.clientHeight;
-  }, [selected, rows]);
+  }, [selected, rows, slot]);
+  if (slot === null) return null;
   const panel = (
     <div
       data-picker-panel
