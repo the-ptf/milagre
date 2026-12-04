@@ -581,6 +581,13 @@ impl Provider for CodexFixture {
         let request = &request.0;
         let chat = self.validate(id, request)?;
         let native_request = request.clone();
+        if self
+            .slots
+            .get(&chat)
+            .is_some_and(|slot| slot.done.load(Ordering::Acquire))
+        {
+            self.slots.remove(&chat);
+        }
         let existing = self.slots.contains_key(&chat);
         if !existing {
             if *self.shared.workers.lock().unwrap() >= CHATS {
@@ -835,8 +842,10 @@ impl Worker {
             false,
         );
         self.agent(id, json!({"type":"turn-cancelled"}), true);
+        self.active.store(false, Ordering::Release);
     }
     fn exit(&self, id: TurnId) {
+        self.done.store(true, Ordering::Release);
         self.shared.emit(
             ProviderEvent::Exited {
                 chat: self.chat.clone(),

@@ -126,28 +126,33 @@ fn an_interrupt_before_the_native_turn_starts_cancels_it_as_node_does() {
     ] {
         let mut p = CodexFixture::create(scenario).unwrap();
         let monitor = p.monitor();
-        p.start_turn(TurnId(1), &RawJson(request(&p, "chat")))
-            .unwrap();
-        p.interrupt("chat", TurnId(1)).unwrap();
-        let events = collect(&mut p, |e| {
-            e.iter()
-                .any(|e| terminal(e) || matches!(e, ProviderEvent::StartFailed { .. }))
-        });
-        assert!(
-            events
+        for turn in [TurnId(1), TurnId(2)] {
+            p.start_turn(turn, &RawJson(request(&p, "chat")))
+                .unwrap_or_else(|error| panic!("{scenario:?} {turn:?}: {error:?}"));
+            p.interrupt("chat", turn).unwrap();
+            let hangs = !matches!(scenario, Scenario::Slow);
+            let events = collect(&mut p, |e| {
+                let ended = e
+                    .iter()
+                    .any(|e| terminal(e) || matches!(e, ProviderEvent::StartFailed { .. }));
+                ended && (!hangs || e.iter().any(|e| matches!(e, ProviderEvent::Exited { .. })))
+            });
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, ProviderEvent::Started { turn: t, .. } if *t == turn)),
+                "{scenario:?} {turn:?}: {events:?}"
+            );
+            let ends: Vec<_> = events
                 .iter()
-                .any(|e| matches!(e, ProviderEvent::Started { .. })),
-            "{scenario:?}: {events:?}"
-        );
-        let ends: Vec<_> = events
-            .iter()
-            .filter(|e| terminal(e) || matches!(e, ProviderEvent::StartFailed { .. }))
-            .collect();
-        assert!(
-            matches!(ends[..], [ProviderEvent::Agent { event: RawJson(event), .. }] if event["type"] == "turn-cancelled"),
-            "{scenario:?}: {events:?}"
-        );
-        p.close_chat("chat", TurnId(1)).unwrap();
+                .filter(|e| terminal(e) || matches!(e, ProviderEvent::StartFailed { .. }))
+                .collect();
+            assert!(
+                matches!(ends[..], [ProviderEvent::Agent { event: RawJson(event), turn: t, .. }] if event["type"] == "turn-cancelled" && *t == turn),
+                "{scenario:?} {turn:?}: {events:?}"
+            );
+        }
+        p.close_chat("chat", TurnId(2)).unwrap();
         assert!(monitor.wait_stopped(Duration::from_secs(3)));
     }
 }
