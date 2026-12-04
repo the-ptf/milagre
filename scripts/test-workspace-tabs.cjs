@@ -55,7 +55,7 @@ function Harness() {
   const menu = useTabMenu({ changes: { open: false, toggle: () => {} } }, "/p", active);
   const rows = Object.values(sessions).map((chat) => ({ id: String(chat.id), label: chat.title, mark: chat.mark, ...(chat.parent ? { parent: String(chat.parent) } : {}) }));
   return (
-    <main style={{ position: "relative", height: 300 }}>
+    <main style={{ position: "relative", height: 300, marginLeft: 240 }}>
       <WorkspaceTabStrip
         workspace="/p#wt:1"
         projectPath="/p"
@@ -120,6 +120,13 @@ async function browserChecks() {
     await window.loadURL(process.argv[2]);
     await waitFor(`!!document.querySelector("[data-workspace-tabs]")`);
     await expectTabs(["chat:3*"], "the open Chat gets a tab");
+    assert.equal(
+      await evaluate(
+        `document.querySelector("[data-workspace-tab]").getBoundingClientRect().left - document.querySelector("main").getBoundingClientRect().left`,
+      ),
+      0,
+      "the first tab starts on the content column's left edge",
+    );
     assert.deepEqual(
       await evaluate(
         `[...document.querySelectorAll("[data-workspace-tabs] button")].filter((button) => !button.closest(".no-drag")).map((button) => button.getAttribute("aria-label"))`,

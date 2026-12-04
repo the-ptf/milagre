@@ -38,6 +38,7 @@ import { setTabChatAside } from "../../lib/tab-close";
 import { NewTabPage, newTabLaunches } from "./NewTabPage";
 import { pageIcon, pageLabel, useWorkspaceTabSources, type TabPanels, type TabSession } from "./use-workspace-tab-sources";
 import { setBookmarkReserve } from "../../lib/bookmark-reserve";
+import { shortcutModifier } from "../../lib/shortcut-hints";
 import { useWindowChrome } from "../../lib/window-chrome";
 import { tabSet, updateTabSet, useTabSet } from "../../lib/workspace-tabs-store";
 import { Button, IconButton } from "../primitives/Button";
@@ -120,7 +121,7 @@ function TabStrip({ workspace, projectPath, panels, sessions, belongs, rows, act
     const update = () => {
       measure();
       const column = host.getBoundingClientRect().left;
-      setColumnLeft(column + 12);
+      setColumnLeft(column);
       setBookmarkReserve(box.getBoundingClientRect().right - column + 8);
     };
     update();
@@ -238,12 +239,12 @@ function TabStrip({ workspace, projectPath, panels, sessions, belongs, rows, act
                         <ChatMarkDotInline mark={row.mark} failed={false} background={row.background} />
                       ) : null
                     }
-                    shortcut={tabShortcutDigit(set, id)}
+                    shortcut={row ? undefined : tabShortcutDigit(set, id)}
                     onSelect={() => focus(tab)}
                     onClose={() => requestClose(id)}
                     onDragStart={(event) => startDrag(id, event)}
                     onMenu={(x, y) => setMenuAt({ id, x, y })}
-                    onHover={(element) => row && hover.show(row, element)}
+                    onHover={(element) => row && hover.show(row, element, tabShortcutDigit(set, id))}
                     onLeave={hover.hideSoon}
                   />
                 );
@@ -326,14 +327,7 @@ function TabStrip({ workspace, projectPath, panels, sessions, belongs, rows, act
           )}
           {hover.card &&
             createPortal(
-              <ChatHoverCard
-                item={hover.card.row}
-                linked={[]}
-                position={hover.card.position}
-                onPointerEnter={hover.keep}
-                onPointerLeave={hover.hideSoon}
-                onOpenLink={hover.hide}
-              />,
+              <ChatHoverCard {...hover.card} linked={[]} onPointerEnter={hover.keep} onPointerLeave={hover.hideSoon} onOpenLink={hover.hide} />,
               document.body,
             )}
         </div>,
@@ -475,7 +469,7 @@ function Tab({
       tabIndex={active ? 0 : -1}
       data-workspace-tab={id}
       data-active={active || undefined}
-      title={shortcut ? `⌘${shortcut}` : undefined}
+      title={shortcut ? `${shortcutModifier}${shortcut}` : undefined}
       onPointerEnter={(event) => onHover(event.currentTarget)}
       onPointerLeave={onLeave}
       onPointerDown={(event) => {
@@ -497,7 +491,7 @@ function Tab({
         event.preventDefault();
         onMenu(event.clientX, event.clientY);
       }}
-      className={`group flex h-7 max-w-[200px] shrink-0 items-center gap-1.5 rounded-control pr-1 pl-2.5 text-12 font-medium transition-colors ${
+      className={`group flex h-7 max-w-[200px] shrink-0 items-center gap-1.5 rounded-control pr-1 pl-2.5 text-12 font-medium transition-colors focus-visible:outline-offset-[-2px] ${
         dragging ? "z-10 bg-hover-2 text-ink shadow-raised" : active ? "bg-hover-2 text-ink" : "text-ink-3 hover:bg-hover hover:text-ink-2"
       }`}
     >
@@ -559,7 +553,7 @@ function useTabDrag(workspace: string, scroller: React.RefObject<HTMLDivElement 
 
 function useHoverCard() {
   const timer = useRef<number | null>(null);
-  const [card, setCard] = useState<{ row: SidebarRecent; position: { top: number; left: number; flip: boolean } } | null>(null);
+  const [card, setCard] = useState<{ item: SidebarRecent; shortcut?: string; position: { top: number; left: number; flip: boolean } } | null>(null);
   const clear = () => {
     if (timer.current !== null) window.clearTimeout(timer.current);
     timer.current = null;
@@ -581,12 +575,16 @@ function useHoverCard() {
       clear();
       timer.current = window.setTimeout(() => setCard(null), HOVER_GRACE);
     },
-    show: (row: SidebarRecent, element: HTMLElement) => {
+    show: (row: SidebarRecent, element: HTMLElement, shortcut?: number) => {
       clear();
       if (document.documentElement.hasAttribute("data-chat-drag")) return;
       timer.current = window.setTimeout(() => {
         const rect = element.getBoundingClientRect();
-        setCard({ row, position: { top: rect.bottom + 6, left: Math.min(rect.left, window.innerWidth - HOVER_CARD_WIDTH - 12), flip: false } });
+        setCard({
+          item: row,
+          shortcut: shortcut ? `${shortcutModifier}${shortcut}` : undefined,
+          position: { top: rect.bottom + 6, left: Math.min(rect.left, window.innerWidth - HOVER_CARD_WIDTH - 12), flip: false },
+        });
       }, HOVER_DELAY);
     },
   };

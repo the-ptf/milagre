@@ -8,12 +8,14 @@ import { folderName, formatLineCount } from "@/lib/chat-list";
 import { portComputer, portUrl, unreachablePortReason } from "@/lib/ports";
 import { prLook } from "@/lib/pr-look";
 import { ScrollArea } from "../primitives/ScrollArea";
+import { ShortcutKeys } from "../primitives/ShortcutKeys";
 import { chatMarkTone, markToneClass, HugeIcon, markLabel, ChatMarkDotInline } from "./ChatMarks";
 import type { SidebarRecent } from "./ChatRow";
 import { HOVER_CARD_WIDTH } from "./chat-row-parts";
 
 export function ChatHoverCard({
   item,
+  shortcut,
   linked,
   position,
   onPointerEnter,
@@ -21,6 +23,7 @@ export function ChatHoverCard({
   onOpenLink,
 }: {
   item: SidebarRecent;
+  shortcut?: string;
   linked: LinkedEnd[];
   position: { top: number; left: number; flip: boolean };
   onPointerEnter: () => void;
@@ -53,7 +56,10 @@ export function ChatHoverCard({
         transformOrigin: position.flip ? "bottom left" : "top left",
       }}
     >
-      <div className="line-clamp-3 text-13 font-semibold text-ink">{item.label}</div>
+      <div className="flex items-start gap-2">
+        <div className="line-clamp-3 min-w-0 flex-1 text-13 font-semibold text-ink">{item.label}</div>
+        {shortcut && <ShortcutKeys shortcut={shortcut} data-chat-card-shortcut />}
+      </div>
       <div className="mt-2 flex flex-col gap-1.5 text-12 text-ink-2">
         {status && (
           <CardLine
