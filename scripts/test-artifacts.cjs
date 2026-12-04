@@ -575,7 +575,7 @@ async function browserChecks() {
     const toastText = `(document.querySelector("[data-toast]:popover-open")?.textContent ?? "")`;
     await waitFor(`${toastText}.startsWith("Published.")`);
     assert.equal(await evaluate("document.querySelector('[data-toast]').matches(':popover-open')"), true, "the toast sits in the top layer, over the modal");
-    if ((await evaluate(toastText)).includes("Link copied.")) assert.equal(clipboard.readText(), "https://share.milagre.cloud/s/link-1");
+    if ((await evaluate(toastText)).includes("Link copied.")) assert.equal(await clipboard.readText(), "https://share.milagre.cloud/s/link-1");
     await screenshot("share-live");
     // Paused, the link holds still until Resume; Update now publishes once without resuming.
     await evaluate(`${shareButtonIn("Pause")}.click()`);
@@ -1629,9 +1629,13 @@ async function browserChecks() {
     await evaluate(`${shareDialog}.querySelector("[aria-label='Close']").click()`);
     await waitFor(`!${shareDialog}`);
     await waitFor('!!document.querySelector("[data-artifact=current-artifact]")');
-    const firstReply = 'document.querySelector(\'[data-slot="preview-rail-item"][aria-label^="Go to assistant message 2 of "]\')';
-    await waitFor(firstReply);
-    await evaluate(`${firstReply}.click()`);
+    const transcriptWheel = await evaluate(`(() => {
+      const viewport = document.querySelector('[aria-label="Conversation"]');
+      const rect = viewport.getBoundingClientRect();
+      return { x: rect.right - 6, y: rect.top + 100, deltaX: 0, deltaY: -viewport.scrollHeight };
+    })()`);
+    await input.sendCommand("Input.dispatchMouseEvent", { type: "mouseWheel", ...transcriptWheel });
+    await waitFor("document.querySelector('[aria-label=\"Conversation\"]').scrollTop === 0");
     await waitFor('document.querySelector("[data-artifact=legacy] iframe")?.srcdoc.includes("How this works 2")');
     await waitFor(
       '[...document.querySelectorAll("[data-slot=design-feedback-comment]")].filter(node => /Keep the original wording|Explain the next step/.test(node.textContent)).every(node => node.querySelector("iframe")?.srcdoc.includes("How this works 2"))',
