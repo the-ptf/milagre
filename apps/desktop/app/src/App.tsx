@@ -2010,7 +2010,6 @@ function App() {
     showView("routines");
   });
   const openOrchestrator = useEvent(() => showView("orchestrator"));
-  const openOrchestratorFromLink = useEvent(() => leaveLink("orchestrator"));
   const openPullRequests = useEvent(() => showView("pull-requests"));
   const openUsage = useEvent(() => {
     changes.closeDiff();
@@ -2147,19 +2146,23 @@ function App() {
     window.dispatchEvent(new Event(RECENT_PROJECTS_CHANGED));
     setLastLink((current) => (current?.link.id === id ? null : current));
     if (selectedLinkRef.current?.link.id !== id) return false;
-    leaveLink("chat");
-    return true;
-  }
-  function leaveLink(next: AppView) {
     const navigation = ++projectNavigation.current;
     selectedLinkRef.current = null;
     setSelectedLink(null);
-    showView(next);
+    setView("chat");
     void nextRecentProject().then((path) =>
-      path && navigation === projectNavigation.current && !selectedLinkRef.current && path !== projectRef.current?.path
-        ? switchProject(path, { keepView: true })
-        : undefined,
+      path && navigation === projectNavigation.current && !selectedLinkRef.current && path !== projectRef.current?.path ? switchProject(path) : undefined,
     );
+    return true;
+  }
+  async function openOrchestratorFromLink() {
+    const [loaded, link, navigation] = [projectRef.current?.path, selectedLinkRef.current?.link.id, projectNavigation.current];
+    const path = loaded ?? (await nextRecentProject());
+    if (!path || !link || selectedLinkRef.current?.link.id !== link || navigation !== projectNavigation.current) return;
+    showView("orchestrator");
+    if (path !== loaded) return void switchProject(path, { keepView: true });
+    selectedLinkRef.current = null;
+    setSelectedLink(null);
   }
   async function linkEdited(link: NamedProjectLink) {
     window.dispatchEvent(new Event(RECENT_PROJECTS_CHANGED));
@@ -2281,7 +2284,7 @@ function App() {
       archivingChats={archivingChats}
       onArchiving={trackLinkArchive}
       scopeChatActions={scopeChatActions}
-      onOpenOrchestrator={openOrchestratorFromLink}
+      onOpenOrchestrator={() => void openOrchestratorFromLink()}
     />
   );
   const linkDialogs = (
