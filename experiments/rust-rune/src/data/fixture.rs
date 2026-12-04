@@ -126,6 +126,9 @@ const NOTES: usize = 9;
 /// The scopes filler Chats go to (not the hidden one).
 const FILLER_SCOPES: [usize; 9] = [ADE, HAPPIERGYM, SITE, HOME, MILAGRE, ADE_COPY, RD_CAR, DEER_HOME, NOTES];
 
+/// The Chat the window opens on, whose transcript is [`super::transcript_fixture`]'s.
+const SHOWN: &str = "Fix Linux onboarding intro hang";
+
 /// What a Chat's live turn waits on, if it has one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 enum Live {
@@ -334,8 +337,9 @@ impl FixtureData {
         });
         push(Spec { parent: Some(port), unread: true, ..named(ADE, "Sidebar snapshot check", 3) });
         push(Spec {
-            live: Live::Approval("npm test -- --only test-onboarding"),
+            live: Live::Approval(super::transcript_fixture::LIVE_COMMAND),
             outcome: None,
+            count: super::transcript_fixture::len(),
             prs: vec![1020, 1019],
             ..named(ADE, "Fix Linux onboarding intro hang", 8)
         });
@@ -418,14 +422,20 @@ impl FixtureData {
             let parent = spec.parent.map(|parent| ids[parent]);
             let scope = &mut scopes[spec.scope];
             let worktree = worktree_for(&scope.project, id, &spec.title);
-            let chat = chat_for(spec, id, parent, &worktree);
+            let mut chat = chat_for(spec, id, parent, &worktree);
+            let shown = spec.title == SHOWN;
+            if shown {
+                super::transcript_fixture::decorate(&mut chat, NOW);
+            }
             for number in &spec.prs {
                 let pr = pull_request(&scope.project, *number);
                 scope.pull_requests.chats.entry(worktree.path.clone()).or_default().insert(pr.url.clone().into(), Some(pr));
             }
             if spec.live != Live::Idle && !spec.archived && spec.done.is_none() {
                 let entry = runs.entry(scope.project.computer.clone()).or_insert_with(|| ChatRuns { seq: 1, ..ChatRuns::default() });
-                entry.runs.insert(scope.scope().chat_key(id), run_for(spec));
+                let run = run_for(spec);
+                let run = if shown { super::transcript_fixture::live_run(run, NOW) } else { run };
+                entry.runs.insert(scope.scope().chat_key(id), run);
                 entry.seq += 1;
             }
             scope.state.worktrees.insert(worktree.id, worktree);
@@ -447,7 +457,7 @@ impl FixtureData {
         runs.remove(TIANXU);
         let key_of = |ix: usize| scopes[specs[ix].scope].scope().chat_key(ids[ix]);
         let open_families = vec![key_of(open)];
-        let shown = specs.iter().position(|spec| spec.title == "Fix Linux onboarding intro hang").expect("the Chat on screen");
+        let shown = specs.iter().position(|spec| spec.title == SHOWN).expect("the Chat on screen");
         let open_chat = key_of(shown);
         Self { computers, scopes, runs, usage: usage(), open_families, open_chat, current: ADE }
     }
@@ -475,6 +485,9 @@ impl FixtureData {
     pub fn messages(&self, scope: &ScopeKey, chat: ChatId) -> Option<Vec<ChatMessage>> {
         let session = self.scope_at(scope)?.state.chat(chat)?;
         let summary = session.summary.as_ref()?;
+        if scope.chat_key(chat) == self.open_chat {
+            return Some(super::transcript_fixture::messages(chat, summary.first_at.unwrap_or(NOW)));
+        }
         let mut messages = alternating(chat, summary.count);
         if let (Some(routine), Some(first)) = (&session.routine, messages.first_mut()) {
             first.context = Some(ChatContext::RoutineRun {
@@ -683,6 +696,10 @@ fn pull_request(project: &Project, number: u32) -> PullRequest {
         1020 => pr.checks = Some(Checks::Running),
         1022 => pr.ready_to_merge = true,
         1005 => pr.has_conflicts = true,
+        1019 => {
+            pr.is_draft = true;
+            pr.has_conflicts = true;
+        }
         _ => match number % 4 {
             0 => pr.ready_to_merge = true,
             1 => pr.state = PrState::Merged,
@@ -838,6 +855,8 @@ pub struct FixtureSource {
     recorder: Recorder,
     /// Every [`HostWrite`] sent, in order.
     writes: Arc<std::sync::Mutex<Vec<HostWrite>>>,
+    /// Every [`ChatAction`] sent, oldest first (tests read it through [`FixtureSource::actions`]).
+    actions: Arc<std::sync::Mutex<Vec<ChatAction>>>,
 }
 
 impl FixtureSource {
@@ -848,6 +867,7 @@ impl FixtureSource {
             settings: Arc::default(),
             recorder: Recorder::default(),
             writes: Arc::default(),
+            actions: Arc::default(),
         }
     }
 
@@ -859,7 +879,13 @@ impl FixtureSource {
             settings: Arc::default(),
             recorder: Recorder::default(),
             writes: Arc::default(),
+            actions: Arc::default(),
         }
+    }
+
+    /// The actions sent so far, oldest first.
+    pub fn actions(&self) -> Vec<ChatAction> {
+        self.actions.lock().map(|sent| sent.clone()).unwrap_or_default()
     }
 
     pub fn data(&self) -> &FixtureData {
@@ -1029,6 +1055,38 @@ impl DataSource for FixtureSource {
             writes.push(write);
         }
         ready(Ok(()))
+    }
+
+    fn act(&self, action: ChatAction) -> DataFuture<ActionReply> {
+        let reply = match &action {
+            ChatAction::StopSubagent { id, session: false, .. } if id.as_ref() == "agent-logs" => {
+                ActionReply { requires_session_stop: true, ..ActionReply::default() }
+            }
+            ChatAction::CreateSubchat { parent, .. } => {
+                ActionReply { chat_key: Some(format!("{parent}-subchat")), ..ActionReply::default() }
+            }
+            _ => ActionReply::default(),
+        };
+        if let Ok(mut sent) = self.actions.lock() {
+            sent.push(action);
+        }
+        ready(Ok(reply))
+    }
+
+    fn checkpoints(&self, chat_key: String) -> DataFuture<Vec<Checkpoint>> {
+        let found = self.data.scopes.iter().find_map(|fixture| {
+            let chat = fixture.state.sessions.values().find(|chat| fixture.scope().chat_key(chat.id) == chat_key)?;
+            Some((chat.id, chat.summary.as_ref().and_then(|summary| summary.first_at).unwrap_or(NOW)))
+        });
+        let points = match found {
+            Some((id, first_at)) if chat_key == self.data.open_chat => super::transcript_fixture::checkpoints(id, first_at),
+            _ => Vec::new(),
+        };
+        ready(Ok(points))
+    }
+
+    fn review_threads(&self, _scope: ScopeKey, url: Arc<str>) -> DataFuture<u32> {
+        ready(Ok(if url.ends_with("/1020") { 3 } else { 0 }))
     }
 
     fn write(&self, action: Action) -> DataFuture<()> {

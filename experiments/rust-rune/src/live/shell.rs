@@ -103,6 +103,7 @@ impl State {
             composer: Default::default(),
             surfaces: Default::default(),
             sidebar,
+            chat_column: Default::default(),
         }
         .with_composer()
     }

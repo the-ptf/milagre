@@ -59,6 +59,8 @@ pub struct State {
     pub surfaces: Surfaces,
     /// The sidebar's data, choices and what it has open (`workspace::sidebar`).
     pub sidebar: workspace::sidebar::SidebarState,
+    /// The Chat column: folds, answers, pills, find and quotes.
+    pub chat_column: crate::workspace::chat::transcript::ColumnState,
 }
 
 impl State {
@@ -92,6 +94,7 @@ impl State {
             composer: Composer::default(),
             surfaces: Surfaces::default(),
             sidebar,
+            chat_column: Default::default(),
         }
         .with_composer()
     }
@@ -173,10 +176,11 @@ pub fn run() {
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let gallery = gallery::poll(s, clock, tx);
     let markdown = crate::markdown::poll(s, clock, tx);
+    let column = crate::workspace::chat::transcript::state::poll(s, clock, tx) | crate::workspace::chat::pills::poll(s);
     #[cfg(feature = "live")]
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
     let sidebar = s.sidebar_poll(clock, tx);
-    gallery || markdown || live || sidebar
+    gallery || markdown || column || live || sidebar
 }

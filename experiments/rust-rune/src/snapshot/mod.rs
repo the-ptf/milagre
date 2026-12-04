@@ -111,6 +111,11 @@ pub const SCENES: &[Scene] = &[
     ("sidebar-filters", sidebar::filters),
     ("sidebar-filters-projects", sidebar::filters_projects),
     ("sidebar-filters-computers", sidebar::filters_computers),
+    ("chat-fold", crate::workspace::chat::transcript::scenes::fold_open),
+    ("chat-tasks", crate::workspace::chat::transcript::scenes::tasks),
+    ("chat-agents", crate::workspace::chat::transcript::scenes::agents),
+    ("chat-undo", crate::workspace::chat::transcript::scenes::undo),
+    ("chat-find", crate::workspace::chat::transcript::scenes::find),
 ];
 
 #[cfg(test)]

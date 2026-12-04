@@ -36,6 +36,8 @@ impl State {
                 self.host.updates.check();
                 self.host.updates.unavailable();
             }
+            Command::FindInChat => crate::workspace::chat::find::toggle(self, tx),
+            Command::QuoteSelection => crate::workspace::chat::find::quote(self, tx),
             Command::Minimize => tx.minimize(),
             Command::Zoom => tx.toggle_maximized(),
             Command::ToggleFullScreen => tx.toggle_full_screen(),
