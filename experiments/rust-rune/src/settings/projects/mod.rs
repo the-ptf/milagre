@@ -61,29 +61,35 @@ pub fn load(s: &mut State) {
         .find(|p| *p.path == *path)
         .map(|p| p.name.to_string())
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).to_string());
-    let arg = json!([path]);
-    let hidden = s.settings_call(LOCAL, "project:recent", json!([])).map(|list| general::hidden_in(&list, &path)).unwrap_or(false);
-    let (sync, sync_error) = match s.settings_call(LOCAL, "main-sync:read", arg.clone()) {
-        Ok(sync) => (Some(sync), None),
-        Err(error) => (None, Some(error.to_string())),
-    };
-    let model = Model {
-        name,
-        hidden: Some(hidden),
-        sync,
-        sync_error,
-        now: s.settings_now(),
-        branches: branches::Branches::read(s.settings_call(LOCAL, "project-git:read", arg.clone())),
-        files: files::Files::read(s.settings_call(LOCAL, "files-to-copy:read", arg.clone())),
-        setup: files::Setup::read(s.settings_call(LOCAL, "worktree-setup:read", arg.clone())),
-        validation: validation::Validation::read(s.settings_call(LOCAL, "project-validation:read", arg)),
-        path,
-        ..Model::default()
-    };
-    s.settings.pages.projects = model;
+    s.settings.pages.projects = Model { name, now: s.settings_now(), path: path.clone(), ..Model::default() };
+    let shown = path.clone();
+    s.settings_request("project/recent", LOCAL, "project:recent", json!([]), move |s, answer| {
+        if s.settings.pages.projects.path == shown {
+            s.settings.pages.projects.hidden = Some(answer.map(|list| general::hidden_in(&list, &shown)).unwrap_or(false));
+        }
+    });
+    project_read(s, &path, "main-sync:read", |page, answer| match answer {
+        Ok(sync) => page.sync = Some(sync),
+        Err(error) => page.sync_error = Some(error.to_string()),
+    });
+    project_read(s, &path, "project-git:read", |page, answer| page.branches = branches::Branches::read(answer));
+    project_read(s, &path, "files-to-copy:read", |page, answer| page.files = files::Files::read(answer));
+    project_read(s, &path, "worktree-setup:read", |page, answer| page.setup = files::Setup::read(answer));
+    project_read(s, &path, "project-validation:read", |page, answer| page.validation = validation::Validation::read(answer));
     s.timers.every("settings/project/now", NOW_EVERY, |s| {
         s.settings.pages.projects.now = s.settings_now();
         s.settings_showing(super::nav::Section::Project)
+    });
+}
+
+/// Calls `method` on the Project at `path` and hands its answer to the page, unless the page moved to another Project
+/// meanwhile.
+fn project_read(s: &mut State, path: &str, method: &str, then: impl FnOnce(&mut Model, anyhow::Result<serde_json::Value>) + 'static) {
+    let shown = path.to_string();
+    s.settings_request(format!("project/{method}"), LOCAL, method, json!([path]), move |s, answer| {
+        if s.settings.pages.projects.path == shown {
+            then(&mut s.settings.pages.projects, answer);
+        }
     });
 }
 

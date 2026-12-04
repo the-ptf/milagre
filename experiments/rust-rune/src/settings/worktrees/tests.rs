@@ -17,6 +17,7 @@ fn runtime(fixture: &FixtureSource, change: impl FnOnce(&mut State)) -> Runtime<
     scene(&mut state);
     change(&mut state);
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -88,10 +89,33 @@ fn a_failed_babysit_save_says_so_and_keeps_what_was_shown() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture, |s| s.babysit_open(true));
     let before = rt.state.settings.pages.worktrees.babysit.settings.clone();
-    assert!(!rt.state.babysit_change(json!({ "unknown": 1 })));
+    rt.state.babysit_change(json!({ "unknown": 1 }));
     rt.frame(1.0);
     assert_eq!(rt.state.settings.pages.worktrees.babysit.settings, before);
     assert!(tree(&rt).contains("Could not change this setting."));
+}
+
+#[test]
+fn clean_up_counts_removals_and_stop_keeps_the_rest() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, |_| {});
+    fixture.settings_host().hold("storage:worktrees");
+    press(&mut rt, "settings/worktrees/cleanup");
+    assert!(tree(&rt).contains("Checking worktrees…"));
+    fixture.settings_host().release("storage:worktrees");
+    rt.frame(1.0);
+    assert!(tree(&rt).contains("Remove 4 worktrees"));
+    fixture.settings_host().hold("storage:remove-worktree");
+    press(&mut rt, "settings/cleanup/remove");
+    let shown = tree(&rt);
+    assert!(shown.contains("0 of 4 removed…") && shown.contains("Removing…"), "{shown}");
+    press(&mut rt, "settings/cleanup/stop");
+    assert!(tree(&rt).contains("Stopping…"));
+    fixture.settings_host().release("storage:remove-worktree");
+    rt.frame(1.0);
+    assert!(rt.state.settings.pages.worktrees.cleanup.is_none());
+    assert_eq!(rt.state.settings.pages.worktrees.notice.as_deref(), Some("Removed 1 worktree. Stopped before the rest."));
+    assert_eq!(fixture.settings_host().calls_of("storage:remove-worktree").len(), 1);
 }
 
 #[test]

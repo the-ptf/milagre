@@ -46,9 +46,13 @@ pub struct Model {
 
 /// Reads the page's data into the window's settings.
 pub fn load(s: &mut State) {
-    let sync_main = s.settings_call(LOCAL, "main-sync:default:read", json!([])).ok().and_then(|v| v["syncMain"].as_bool()).unwrap_or(false);
-    let detect = s.settings_call(LOCAL, "folder-repos:detect:read", json!([])).map(|v| v["detectRepositories"] != false).unwrap_or(true);
-    s.settings.pages.worktrees = Model { sync_main, detect, ..Model::default() };
+    s.settings.pages.worktrees = Model { sync_main: false, detect: true, ..Model::default() };
+    s.settings_request("worktrees/sync", LOCAL, "main-sync:default:read", json!([]), |s, answer| {
+        s.settings.pages.worktrees.sync_main = answer.ok().and_then(|v| v["syncMain"].as_bool()).unwrap_or(false);
+    });
+    s.settings_request("worktrees/detect", LOCAL, "folder-repos:detect:read", json!([]), |s, answer| {
+        s.settings.pages.worktrees.detect = answer.map(|v| v["detectRepositories"] != false).unwrap_or(true);
+    });
     s.babysit_read();
 }
 
@@ -56,32 +60,34 @@ impl State {
     /// Sync source branch before new Worktrees: shown at once, put back when the save fails.
     pub fn worktrees_set_sync(&mut self, on: bool) {
         self.settings.pages.worktrees.sync_main = on;
-        let answer = self.settings_call(LOCAL, "main-sync:default:save", json!([on]));
-        let page = &mut self.settings.pages.worktrees;
-        match answer {
-            Ok(v) => {
-                page.sync_main = v["syncMain"].as_bool().unwrap_or(on);
-                page.sync_error = None;
+        self.settings_request("worktrees/sync", LOCAL, "main-sync:default:save", json!([on]), move |s, answer| {
+            let page = &mut s.settings.pages.worktrees;
+            match answer {
+                Ok(v) => {
+                    page.sync_main = v["syncMain"].as_bool().unwrap_or(on);
+                    page.sync_error = None;
+                }
+                Err(error) => {
+                    page.sync_main = !on;
+                    page.sync_error = Some(error.to_string());
+                }
             }
-            Err(error) => {
-                page.sync_main = !on;
-                page.sync_error = Some(error.to_string());
-            }
-        }
+        });
     }
 
     /// Detect repositories in a folder: shown at once, put back when the save fails.
     pub fn worktrees_set_detect(&mut self, on: bool) {
         self.settings.pages.worktrees.detect = on;
-        let answer = self.settings_call(LOCAL, "folder-repos:detect:save", json!([on]));
-        let page = &mut self.settings.pages.worktrees;
-        match answer {
-            Ok(_) => page.detect_error = None,
-            Err(error) => {
-                page.detect = !on;
-                page.detect_error = Some(error.to_string());
+        self.settings_request("worktrees/detect", LOCAL, "folder-repos:detect:save", json!([on]), move |s, answer| {
+            let page = &mut s.settings.pages.worktrees;
+            match answer {
+                Ok(_) => page.detect_error = None,
+                Err(error) => {
+                    page.detect = !on;
+                    page.detect_error = Some(error.to_string());
+                }
             }
-        }
+        });
     }
 }
 

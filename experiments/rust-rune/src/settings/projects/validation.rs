@@ -161,13 +161,16 @@ impl State {
             return;
         }
         let path = model.path.clone();
-        let answer = self.settings_call(LOCAL, "project-validation:save", json!([path, value]));
-        let validation = &mut page(self).validation;
-        validation.sent = value;
-        validation.error = match answer {
-            Ok(_) => String::new(),
-            Err(error) => format!("Couldn't save: {error}"),
-        };
+        page(self).validation.sent = value.clone();
+        let shown = path.clone();
+        self.settings_request("project/validation-save", LOCAL, "project-validation:save", json!([path, value]), move |s, answer| {
+            if page(s).path == shown {
+                page(s).validation.error = match answer {
+                    Ok(_) => String::new(),
+                    Err(error) => format!("Couldn't save: {error}"),
+                };
+            }
+        });
     }
 
     pub fn validation_add(&mut self) {

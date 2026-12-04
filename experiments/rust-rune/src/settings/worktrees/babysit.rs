@@ -113,12 +113,13 @@ pub fn toggle_wake(wake: &[String], kind: &str) -> Vec<String> {
 impl State {
     /// Reads the settings, for the row's On or Off and the sub-page.
     pub fn babysit_read(&mut self) {
-        let answer = self.settings_call(LOCAL, "babysit:settings:read", json!([]));
-        let page = babysit(self);
-        match answer {
-            Ok(settings) => page.take(settings),
-            Err(_) => page.error = Some(READ_ERROR.into()),
-        }
+        self.settings_request("babysit/read", LOCAL, "babysit:settings:read", json!([]), |s, answer| {
+            let page = babysit(s);
+            match answer {
+                Ok(settings) => page.take(settings),
+                Err(_) => page.error = Some(READ_ERROR.into()),
+            }
+        });
     }
 
     pub fn babysit_open(&mut self, open: bool) {
@@ -129,23 +130,32 @@ impl State {
     }
 
     /// Saves `patch` and shows the settings the host answers with; a failed save keeps what was shown.
-    pub fn babysit_change(&mut self, patch: Value) -> bool {
-        let answer = self.settings_call(LOCAL, "babysit:settings:save", json!([patch]));
-        let page = babysit(self);
-        match answer {
-            Ok(settings) => {
-                let (rule, instructions) = (page.own_rule.clone(), page.instructions.clone());
-                page.take(settings);
-                page.own_rule = rule;
-                page.instructions = instructions;
-                page.error = None;
-                true
-            }
-            Err(_) => {
-                page.error = Some(SAVE_ERROR.into());
-                false
-            }
-        }
+    pub fn babysit_change(&mut self, patch: Value) {
+        self.babysit_save(patch, |_, _| {});
+    }
+
+    /// [`State::babysit_change`], then `then` with whether it saved.
+    fn babysit_save(&mut self, patch: Value, then: impl FnOnce(&mut State, bool) + 'static) {
+        let keys: Vec<&str> = patch.as_object().map(|o| o.keys().map(String::as_str).collect()).unwrap_or_default();
+        let slot = format!("babysit/save/{}", keys.join(","));
+        self.settings_request(slot, LOCAL, "babysit:settings:save", json!([patch]), |s, answer| {
+            let page = babysit(s);
+            let saved = match answer {
+                Ok(settings) => {
+                    let (rule, instructions) = (page.own_rule.clone(), page.instructions.clone());
+                    page.take(settings);
+                    page.own_rule = rule;
+                    page.instructions = instructions;
+                    page.error = None;
+                    true
+                }
+                Err(_) => {
+                    page.error = Some(SAVE_ERROR.into());
+                    false
+                }
+            };
+            then(s, saved);
+        });
     }
 
     /// Saves Your own rule's text when it changed.
@@ -155,8 +165,9 @@ impl State {
         if page.settings.as_ref().and_then(|s| s["ownRuleText"].as_str()) == Some(text.as_str()) {
             return;
         }
-        let saved = self.babysit_change(json!({ "ownRuleText": text }));
-        babysit(self).own_rule_state = if saved { SaveState::Saved } else { SaveState::Error };
+        self.babysit_save(json!({ "ownRuleText": text }), |s, saved| {
+            babysit(s).own_rule_state = if saved { SaveState::Saved } else { SaveState::Error };
+        });
     }
 
     /// Saves Your instructions when they changed.
@@ -166,19 +177,22 @@ impl State {
         if page.settings.as_ref().and_then(|s| s["instructions"].as_str()) == Some(text.as_str()) {
             return;
         }
-        let saved = self.babysit_change(json!({ "instructions": text }));
-        babysit(self).instructions_state = if saved { SaveState::Saved } else { SaveState::Error };
+        self.babysit_save(json!({ "instructions": text }), |s, saved| {
+            babysit(s).instructions_state = if saved { SaveState::Saved } else { SaveState::Error };
+        });
     }
 
     /// Reset all to defaults.
     pub fn babysit_reset(&mut self) {
-        if self.babysit_change(babysit_defaults()) {
-            let page = babysit(self);
-            page.own_rule = TextEdit::new("");
-            page.instructions = TextEdit::new("");
-            page.own_rule_state = SaveState::Idle;
-            page.instructions_state = SaveState::Idle;
-        }
+        self.babysit_save(babysit_defaults(), |s, saved| {
+            if saved {
+                let page = babysit(s);
+                page.own_rule = TextEdit::new("");
+                page.instructions = TextEdit::new("");
+                page.own_rule_state = SaveState::Idle;
+                page.instructions_state = SaveState::Idle;
+            }
+        });
     }
 
     pub fn babysit_toggle_wake(&mut self, kind: &str) {
