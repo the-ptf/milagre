@@ -7,6 +7,7 @@ mod held;
 mod map;
 mod patch;
 mod runs;
+mod settings_file;
 mod store;
 mod windows;
 

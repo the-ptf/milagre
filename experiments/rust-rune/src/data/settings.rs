@@ -28,6 +28,11 @@ fn defaults() -> KeybindingsState {
 }
 
 impl MemorySettings {
+    /// Settings that start as `saved`, as a source that keeps them in a file starts.
+    pub fn with_saved(saved: SettingsMap) -> MemorySettings {
+        MemorySettings { settings: Mutex::new(saved), keys: Mutex::default() }
+    }
+
     /// The settings saved so far; keys never saved are left out, so a reader uses its defaults.
     pub fn read(&self) -> SettingsMap {
         self.settings.lock().unwrap_or_else(|p| p.into_inner()).clone()

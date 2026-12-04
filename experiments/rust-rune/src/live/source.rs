@@ -6,6 +6,7 @@
 //! kept in a [`Recorder`] and never reach the daemon; files and skills come back empty, and models are this computer's
 //! `agent:models`, read with the recent Projects.
 
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::anyhow;
@@ -24,17 +25,29 @@ use crate::logic::keybindings::{KeybindingRule, KeybindingsState};
 /// What the sidebar calls this computer while `computers:list` has not answered (the vault is locked).
 pub const THIS_COMPUTER: &str = "This computer";
 
+/// The file in this app's own folder ([`crate::platform::state_dir`]) where the settings Electron keeps in its
+/// preferences store live, since this window must never write Milagre's.
+pub const SETTINGS_FILE: &str = "settings.json";
+
 /// The live [`DataSource`] over a [`Live`] connection.
 #[derive(Clone)]
 pub struct LiveSource {
     live: Arc<Live>,
     settings: Arc<MemorySettings>,
+    settings_file: Option<PathBuf>,
     recorder: Recorder,
 }
 
 impl LiveSource {
+    /// The live source, keeping the window's own settings in [`SETTINGS_FILE`] under this app's folder.
     pub fn new(live: Arc<Live>) -> LiveSource {
-        LiveSource { live, settings: Arc::default(), recorder: Recorder::default() }
+        LiveSource::with_settings_file(live, crate::platform::state_dir().map(|dir| dir.join(SETTINGS_FILE)))
+    }
+
+    /// The live source keeping the window's own settings in `file`, or only in memory without one.
+    pub fn with_settings_file(live: Arc<Live>, file: Option<PathBuf>) -> LiveSource {
+        let saved = file.as_deref().map(read_settings_file).unwrap_or_default();
+        LiveSource { live, settings: Arc::new(MemorySettings::with_saved(saved)), settings_file: file, recorder: Recorder::default() }
     }
 
     pub fn live(&self) -> &Arc<Live> {
@@ -193,7 +206,17 @@ impl DataSource for LiveSource {
                 return ready(Err(error));
             }
         }
-        ready(Ok(self.settings.save(patch)))
+        let saved = self.settings.save(patch);
+        if let Some(file) = &self.settings_file
+            && let Err(error) = write_settings_file(file, &saved)
+        {
+            return ready(Err(anyhow!("Couldn't keep the settings in {}: {error}", file.display())));
+        }
+        ready(Ok(saved))
+    }
+
+    fn settings_call(&self, computer: ComputerId, method: String, args: Value) -> DataFuture<Value> {
+        ready(self.live.command(&computer, &method, args))
     }
 
     fn read_keybindings(&self, computer: ComputerId) -> DataFuture<KeybindingsState> {
@@ -219,7 +242,7 @@ impl DataSource for LiveSource {
 type HostRead = fn(&Value, &mut SettingsMap);
 
 /// The settings the daemon keeps rather than the renderer, and how each answer folds into the settings object.
-const HOST_SETTINGS: [(&str, HostRead); 3] = [
+const HOST_SETTINGS: [(&str, HostRead); 4] = [
     ("context:settings:read", |answer, settings| {
         if let Some(follow_ups) = answer.get("followUps") {
             settings.insert("followUps".into(), follow_ups.clone());
@@ -230,6 +253,11 @@ const HOST_SETTINGS: [(&str, HostRead); 3] = [
             settings.insert("doneRetentionHours".into(), hours.clone());
         }
     }),
+    ("device-notes:read", |answer, settings| {
+        if let Some(on) = answer.get("enabled").and_then(Value::as_bool) {
+            settings.insert("deviceNotes".into(), Value::Bool(on));
+        }
+    }),
     ("app-update:auto:read", |answer, settings| {
         let on = answer.as_bool().or_else(|| answer.get("enabled").and_then(Value::as_bool));
         if let Some(on) = on {
@@ -238,12 +266,25 @@ const HOST_SETTINGS: [(&str, HostRead); 3] = [
     }),
 ];
 
+/// The settings a file kept, or none when it is missing or unreadable.
+pub fn read_settings_file(file: &Path) -> SettingsMap {
+    std::fs::read_to_string(file).ok().and_then(|text| serde_json::from_str::<SettingsMap>(&text).ok()).unwrap_or_default()
+}
+
+/// Keeps `settings` in `file`, without the keys the daemon owns (read from it on every start).
+pub fn write_settings_file(file: &Path, settings: &SettingsMap) -> std::io::Result<()> {
+    let own: SettingsMap =
+        settings.iter().filter(|(key, value)| host_write(key, value).is_none()).map(|(k, v)| (k.clone(), v.clone())).collect();
+    crate::platform::write_json(file, &Value::Object(own))
+}
+
 /// The daemon write a saved setting needs, if the daemon keeps it.
 fn host_write(key: &str, value: &Value) -> Option<(&'static str, Value)> {
     match key {
         "followUps" => Some(("context:settings:save", json!([{ "followUps": value }]))),
         "doneRetentionHours" => Some(("done:settings:save", json!([{ "retentionHours": value }]))),
         "autoUpdate" => Some(("app-update:auto:save", json!([value.as_bool() == Some(true)]))),
+        "deviceNotes" => Some(("device-notes:save", json!([value.as_bool() == Some(true)]))),
         _ => None,
     }
 }

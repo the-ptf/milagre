@@ -1,6 +1,6 @@
 //! ⌘F in Settings: every page, paired computer, recent Project and row (`entries` in `SettingsNav`), ranked by the
 //! rules of `packages/shared/src/settings-search.ts`. The rows come from `settings-index.ts` (`index.json`, generated
-//! from it with this computer's copy and without Voice).
+//! from it with this computer's copy).
 
 use std::collections::HashSet;
 use std::sync::LazyLock;

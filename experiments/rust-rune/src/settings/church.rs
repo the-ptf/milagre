@@ -19,31 +19,7 @@ pub const CANVAS_CHATS_HINT: &str = "A click on a Chat on the canvas opens it in
 pub const REVIEW_AGENT_HINT: &str =
     "Review for me saves findings on this computer. High-severity findings go to an active Babysit Heartbeat for the PR.";
 
-fn angelo_page(look: Look) -> El {
-    let t = look.t;
-    col()
-        .w_full()
-        .child(
-            row()
-                .key("settings/church-back")
-                .role("button")
-                .label("Church")
-                .focusable(true)
-                .gap(4.0)
-                .center_y()
-                .mb(8.0)
-                .child(icons::glyph(&icons::ARROW_LEFT_01, IconSize::S16, t.ink3))
-                .child(text("Church").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2))
-                .on_press(|s: &mut State| s.settings.angelo = false),
-        )
-        .child(page_title(look, "Angelo"))
-        .child(super::rows::note(look, "Angelo's settings are not in this window yet.").mt(8.0))
-}
-
 pub fn page(s: &State, look: Look) -> El {
-    if s.settings.angelo {
-        return angelo_page(look);
-    }
     let t = look.t;
     let store = &s.settings.store;
     let open = row().gap(4.0).center_y().child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink3));
@@ -53,7 +29,7 @@ pub fn page(s: &State, look: Look) -> El {
             .focusable(true)
             .hover(t.hover)
             .no_window_drag()
-            .on_press(|s: &mut State| s.settings.angelo = true),
+            .on_press(|s: &mut State| s.settings_open_angelo()),
         check(look, s, "Floating inbox", Some(FLOATING_INBOX_HINT), store.floating_inbox, |s, on| {
             s.settings_change(|store| store.floating_inbox = on)
         }),

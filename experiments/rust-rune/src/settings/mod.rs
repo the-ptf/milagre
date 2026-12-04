@@ -1,26 +1,40 @@
 //! Settings (WP-39 to WP-41, `components/Settings.tsx` and `settings/SettingsModal.tsx`): an in-window dialog with
-//! the page list on the left, ⌘F search above it, and the page on the right. Voice is not in this window.
+//! the page list on the left, ⌘F search above it, and the page on the right.
 //!
 //! - `store.rs`: every value the pages edit, read from and saved to [`crate::data::DataSource`].
 //! - `nav.rs` and `search.rs`: the pages, the list and the search over pages and rows.
 //! - `rows.rs`: groups, rows, checkboxes, choice cards and selects in `SettingsGroup.tsx`'s look.
-//! - One module per page; `stubs.rs` draws the pages whose data this window doesn't read yet.
+//! - One module per page. A page reads its data when it opens (`State::settings_go` runs its `load`) into
+//!   [`Pages`], through [`crate::data::DataSource::settings_call`] for the daemon methods main's page calls.
 
 pub mod about;
+pub mod accounts;
+pub mod angelo;
 pub mod appearance;
+pub mod browser;
 pub mod chat;
 pub mod church;
+pub mod computers;
+pub mod connectors;
+pub mod devices;
 pub mod editors;
 pub mod general;
 pub mod keybindings;
+pub mod models;
 pub mod nav;
 pub mod notifications;
+pub mod projects;
 pub mod rows;
 pub mod scenes;
 pub mod search;
+pub mod secrets;
+pub mod skills;
 pub mod snooze;
 pub mod store;
 pub mod stubs;
+pub mod usage;
+pub mod voice;
+pub mod worktrees;
 
 #[cfg(test)]
 mod tests;
@@ -69,6 +83,24 @@ pub const PAGE_WIDTH: f32 = 680.0;
 /// The search field's key.
 pub const SEARCH: &str = "settings/search";
 
+/// What each page read when it opened, and what it is editing.
+#[derive(Clone, Debug, Default)]
+pub struct Pages {
+    pub usage: usage::Model,
+    pub models: models::Model,
+    pub accounts: accounts::Model,
+    pub skills: skills::Model,
+    pub connectors: connectors::Model,
+    pub secrets: secrets::Model,
+    pub browser: browser::Model,
+    pub worktrees: worktrees::Model,
+    pub devices: devices::Model,
+    pub computers: computers::Model,
+    pub projects: projects::Model,
+    pub angelo: angelo::Model,
+    pub voice: voice::Model,
+}
+
 /// Settings as the window holds it.
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
@@ -96,6 +128,7 @@ pub struct Settings {
     pub zone: Option<i32>,
     /// Church shows Angelo's page.
     pub angelo: bool,
+    pub pages: Pages,
 }
 
 impl Settings {
@@ -134,10 +167,52 @@ impl State {
     /// Opens Settings, on `section` when given.
     pub fn open_settings(&mut self, section: Option<Section>) {
         self.settings.open = true;
-        if let Some(section) = section {
-            self.settings.go(section, Target::None);
+        match section {
+            Some(section) => self.settings_go(section, Target::None),
+            None => self.settings_load(),
         }
         self.settings.query.focused = true;
+    }
+
+    /// Shows `section`, on `target` for a Computer or Project page, and reads what it shows.
+    pub fn settings_go(&mut self, section: Section, target: Target) {
+        self.settings.go(section, target);
+        self.settings_load();
+    }
+
+    /// Reads the open page's data again.
+    pub fn settings_load(&mut self) {
+        match self.settings.section {
+            Section::Usage => usage::load(self),
+            Section::Models => models::load(self),
+            Section::Accounts => accounts::load(self),
+            Section::Skills => skills::load(self),
+            Section::Mcp => connectors::load(self),
+            Section::Secrets => secrets::load(self),
+            Section::Browser => browser::load(self),
+            Section::Worktrees => worktrees::load(self),
+            Section::Devices => devices::load(self),
+            Section::ThisMac | Section::Computer => computers::load(self),
+            Section::Project => projects::load(self),
+            Section::Voice => voice::load(self),
+            Section::Experimental if self.settings.angelo => angelo::load(self),
+            _ => {}
+        }
+    }
+
+    /// Shows Angelo's page under Church and reads it.
+    pub fn settings_open_angelo(&mut self) {
+        self.settings.angelo = true;
+        angelo::load(self);
+    }
+
+    /// One daemon call a page makes on `computer`, answered at once by a synchronous source (the fixture, the
+    /// live source); a source still working answers that it is loading.
+    pub fn settings_call(&self, computer: &str, method: &str, args: serde_json::Value) -> anyhow::Result<serde_json::Value> {
+        match poll_once(self.source.settings_call(computer.into(), method.into(), args)) {
+            Polled::Ready(answer) => answer,
+            Polled::Pending(_) => Err(anyhow::anyhow!("Still loading.")),
+        }
     }
 
     pub fn close_settings(&mut self) {
@@ -234,7 +309,7 @@ impl State {
 
     /// Opens what a search hit names, lights its row and scrolls to it.
     pub fn settings_jump(&mut self, entry: &Entry, tx: &mut Tx) {
-        self.settings.go(entry.page, entry.target.clone());
+        self.settings_go(entry.page, entry.target.clone());
         let row = entry.target == Target::None && entry.title != entry.page.title();
         if row {
             self.settings.highlight = Some(entry.title.clone());
@@ -404,14 +479,29 @@ fn page_body(s: &State, look: Look, layer: &mut Layer) -> El {
         Section::Chat => chat::page(s, look, layer),
         Section::Notifications => notifications::page(s, look, layer),
         Section::Keybindings => keybindings::page(s, look, layer),
+        Section::Experimental if s.settings.angelo => angelo::page(s, look, layer),
         Section::Experimental => church::page(s, look),
         Section::About => about::page(s, look, layer),
-        other => stubs::page(s, look, other),
+        Section::Usage => usage::page(s, look, layer),
+        Section::Models => models::page(s, look, layer),
+        Section::Accounts => accounts::page(s, look, layer),
+        Section::Skills => skills::page(s, look, layer),
+        Section::Mcp => connectors::page(s, look, layer),
+        Section::Secrets => secrets::page(s, look, layer),
+        Section::Browser => browser::page(s, look, layer),
+        Section::Worktrees => worktrees::page(s, look, layer),
+        Section::Devices => devices::page(s, look, layer),
+        Section::ThisMac | Section::Computer => computers::page(s, look, layer),
+        Section::Project => projects::page(s, look, layer),
+        Section::Voice => voice::page(s, look, layer),
     }
 }
 
 fn content(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
+    if s.settings.section == Section::Usage {
+        return col().key("settings/page/usage").grow(1.0).min_w(0.0).h_full().child(usage::page(s, look, layer));
+    }
     let page = col()
         .key(format!("settings/page/{}", s.settings.section.id()))
         .w_full()

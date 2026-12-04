@@ -18,6 +18,7 @@
 //! | `transcript_fixture.rs` | The open Chat's long transcript: every message, step and context kind |  |
 //! | `source.rs`   | The read-only [`DataSource`] trait, one method per daemon method                 | the daemon methods named on each method                                                       |
 //! | `write.rs`    | [`HostWrite`]: the writes views send through [`DataSource::write`]                |                                                                                               |
+//! | `settings_host/` | [`settings_host::MemoryHost`]: the daemon methods Settings pages call, kept in memory for the fixture | the daemon methods named in each file |
 //! | `fixture.rs`  | [`FixtureSource`]: three computers, their Projects and Chats, behind the trait   |                                                                                               |
 //!
 //! Where a `src/logic` module already had the full TypeScript shape, this module re-exports it instead of copying it
@@ -44,6 +45,7 @@ pub mod review;
 mod runs;
 mod send;
 pub mod settings;
+pub mod settings_host;
 mod source;
 pub mod transcript_fixture;
 mod usage;

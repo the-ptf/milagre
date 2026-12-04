@@ -51,7 +51,7 @@ pub fn this_mac(s: &mut State) {
 pub fn project(s: &mut State) {
     let path = s.settings_projects().first().map(|p| p.path.to_string()).unwrap_or_default();
     open(s, Section::Project);
-    s.settings.go(Section::Project, Target::Project(path));
+    s.settings_go(Section::Project, Target::Project(path));
 }
 
 pub fn search(s: &mut State) {
