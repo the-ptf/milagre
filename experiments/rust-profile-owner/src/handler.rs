@@ -823,6 +823,7 @@ impl Handler for Profile {
                     .iter()
                     .chain(crate::chats::LIFECYCLE)
                     .chain(checkpoint_handler::METHODS)
+                    .chain(agent_tools::METHODS)
                     .map(|s| s.to_string()),
             );
         }
@@ -913,6 +914,9 @@ impl Profile {
                     core.host.require_project_ready(path).map_err(store)?;
                 }
             }
+        }
+        if core.chats_enabled && agent_tools::METHODS.contains(&method) {
+            return self.agent_command(core, method, args, publication);
         }
         if core.chats_enabled && checkpoint_handler::METHODS.contains(&method) {
             return self.checkpoint_command(core, method, args, publication);
@@ -1057,6 +1061,8 @@ impl Profile {
     }
 }
 
+#[path = "agent_tools.rs"]
+mod agent_tools;
 #[path = "chat_handler.rs"]
 mod chat_handler;
 #[path = "checkpoint_handler.rs"]

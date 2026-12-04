@@ -9,7 +9,7 @@ mod feedback;
 pub mod policy;
 mod registry;
 mod registry_schema;
-mod schema;
+pub mod schema;
 use milagre_content_store::{
     design::{self, raster::RasterRenderer, DesignKits, ProjectForChat},
     ActiveCheck, ArtifactStore, Error, Result, Runtime,

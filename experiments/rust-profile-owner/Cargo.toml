@@ -18,6 +18,7 @@ real-providers = ["dep:milagre-rust-runtime"]
 
 [dependencies]
 milagre-owner-store = { path = "../rust-owner" }
+milagre-tools = { path = "../rust-tools" }
 milagre-owner-wire = { path = "../rust-owner-wire" }
 milagre-registry = { path = "../rust-registry" }
 milagre-rust-runtime = { path = "../rust-runtime", features = ["profile-providers"], optional = true }

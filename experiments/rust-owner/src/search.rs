@@ -388,6 +388,7 @@ pub fn chat_search(
     sessions: Option<&Map<String, Value>>,
     query: &str,
     limit: usize,
+    archived: bool,
     all: &[Value],
 ) -> Result<Value> {
     let live = |message: &Value| {
@@ -395,7 +396,8 @@ pub fn chat_search(
         sessions
             .and_then(|sessions| sessions.get(&key))
             .is_some_and(|session| {
-                jsjson::truthy(Some(session)) && !jsjson::truthy(session.get("archived"))
+                jsjson::truthy(Some(session))
+                    && (archived || !jsjson::truthy(session.get("archived")))
             })
     };
     let messages: Vec<Value> = all

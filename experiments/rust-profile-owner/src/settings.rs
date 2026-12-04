@@ -92,7 +92,7 @@ impl Files {
                 leaf.into(),
             ));
         }
-        assert!(matches!(parent, "linear" | "accounts"));
+        assert!(matches!(parent, "linear" | "accounts" | "local-mcp"));
         let name = c(parent);
         if create {
             let rc = unsafe { libc::mkdirat(self.dir.as_raw_fd(), name.as_ptr(), 0o700) };
@@ -223,6 +223,10 @@ impl Files {
         let result = (|| {
             file.write_all(bytes)
                 .map_err(|e| io(e, "write", &self.path.join(name)))?;
+            if private {
+                file.sync_all()
+                    .map_err(|e| io(e, "fsync", &self.path.join(name)))?;
+            }
             self.check()?;
             if unsafe {
                 libc::renameat(
@@ -238,6 +242,10 @@ impl Files {
                     "rename",
                     &self.path.join(name),
                 ));
+            }
+            if private {
+                dir.sync_all()
+                    .map_err(|e| io(e, "fsync", &self.path.join(name)))?;
             }
             Ok(())
         })();
