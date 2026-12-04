@@ -25,6 +25,7 @@ pub mod stubs;
 #[cfg(test)]
 mod tests;
 
+use crate::workspace::CHROME_HEIGHT;
 use rune::{Color, Cx, El, Key, KeyEvent, Transition, Tx, col, el, row, text, text_input};
 
 use crate::app::State;
@@ -52,10 +53,17 @@ pub enum Target {
     Project(String),
 }
 
-/// The dialog's widest and tallest, and its margin from the window's edges.
+/// The dialog's widest and tallest, and its margin from the window's sides (`SettingsModal`). Above and below it
+/// keeps clear of the window strip: the larger of the margin and [`CHROME_HEIGHT`].
 pub const DIALOG_WIDTH: f32 = 1120.0;
 pub const DIALOG_HEIGHT: f32 = 800.0;
 pub const DIALOG_MARGIN: f32 = 24.0;
+
+/// The dialog's size in a `w` by `h` window.
+pub fn dialog_size(w: f32, h: f32) -> (f32, f32) {
+    let vertical = DIALOG_MARGIN.max(CHROME_HEIGHT);
+    ((w - DIALOG_MARGIN * 2.0).min(DIALOG_WIDTH), (h - vertical * 2.0).min(DIALOG_HEIGHT))
+}
 /// The page column's widest.
 pub const PAGE_WIDTH: f32 = 680.0;
 /// The search field's key.
@@ -441,7 +449,7 @@ pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
     let (w, h) = cx.window_size();
     let mut layer = Vec::new();
     let body = content(s, look, &mut layer);
-    let (dw, dh) = ((w - DIALOG_MARGIN * 2.0).min(DIALOG_WIDTH), (h - DIALOG_MARGIN * 2.0).min(DIALOG_HEIGHT));
+    let (dw, dh) = dialog_size(w, h);
     let close = crate::ui::icon_button(look, "settings/close", &icons::CANCEL_01, "Close Settings", CONTROL_SM)
         .absolute(dw - 12.0 - CONTROL_SM, 12.0)
         .on_press(|s: &mut State| s.close_settings());

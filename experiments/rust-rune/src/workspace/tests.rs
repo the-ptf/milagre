@@ -169,6 +169,8 @@ fn the_composer_sits_its_own_margin_above_the_window_foot() {
     let rt = runtime(|_| {});
     let composer = rect(&rt, "composer/dock");
     assert_eq!(composer[1] + composer[3], H - crate::workspace::chat::composer::COMPOSER_BOTTOM);
+    let column = rect(&rt, "chat/column");
+    assert_eq!([column[0], column[2]], [composer[0], composer[2]], "messages and the composer share the column's edges");
 }
 
 #[test]

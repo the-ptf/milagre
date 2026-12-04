@@ -315,3 +315,14 @@ fn small_helpers_follow_main() {
     assert_eq!(editors::pick(&found, "vim").map(|e| e.name.as_str()), Some("Zed"));
     assert_eq!(editors::pick(&[], "vim"), None);
 }
+
+#[test]
+fn the_dialog_keeps_clear_of_the_window_strip() {
+    let mut rt = runtime(|_| {});
+    rt.frame(1.0);
+    let dialog = rt.presented("settings").expect("Settings is drawn").0;
+    let (w, h) = WINDOW_SIZE;
+    let strip = crate::workspace::CHROME_HEIGHT;
+    assert_eq!([dialog[1], dialog[1] + dialog[3]], [strip, h - strip], "44 above and below, as main's SettingsModal");
+    assert_eq!([dialog[0], dialog[2]], [(w - super::DIALOG_WIDTH) / 2.0, super::DIALOG_WIDTH]);
+}
