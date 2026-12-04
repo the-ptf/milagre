@@ -56,6 +56,7 @@ struct Setup {
     log: PathBuf,
     env: Vec<(String, String)>,
     program: Option<PathBuf>,
+    idle_ms: Option<u64>,
 }
 
 fn setup(program: bool) -> Setup {
@@ -85,6 +86,7 @@ fn setup(program: bool) -> Setup {
         log,
         env,
         program: program.then(fake),
+        idle_ms: None,
     }
 }
 
@@ -117,6 +119,7 @@ fn run_node(setup: &Setup, steps: &Value) -> (Outcome, String) {
         "chatId": CHAT,
         "env": env,
         "steps": steps,
+        "idleMs": setup.idle_ms,
     });
     let file = setup.log.with_file_name("scenario.json");
     std::fs::write(&file, scenario.to_string()).unwrap();
@@ -224,6 +227,9 @@ fn run_rust(setup: &Setup, steps: &Value, instructions: String) -> Outcome {
             .into_owned(),
     );
     config.policy = babysit();
+    if let Some(idle) = setup.idle_ms {
+        config.idle = Duration::from_millis(idle);
+    }
     let mut rust = Rust {
         adapter: opencode::adapter(config, None, None),
         seen: Vec::new(),
@@ -272,6 +278,15 @@ fn run_rust(setup: &Setup, steps: &Value, instructions: String) -> Outcome {
             "close" => {
                 rust.adapter.close_chat(CHAT, last).unwrap();
                 assert!(rust.adapter.monitor().wait_stopped(WAIT), "the session didn't stop");
+            }
+            "sleep" => std::thread::sleep(Duration::from_millis(step["ms"].as_u64().unwrap())),
+            "released" => {
+                let deadline = Instant::now() + WAIT;
+                while rust.adapter.holds_session(CHAT) {
+                    assert!(Instant::now() < deadline, "the session never closed itself");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                assert!(rust.adapter.monitor().wait_stopped(WAIT), "the idle session didn't stop");
             }
             other => panic!("unknown step {other}"),
         }
@@ -368,7 +383,10 @@ fn differential(steps: Value) -> Outcome {
 }
 
 fn differential_with(program: bool, steps: Value) -> Outcome {
-    let setup = setup(program);
+    differential_setup(setup(program), steps)
+}
+
+fn differential_setup(setup: Setup, steps: Value) -> Outcome {
     let (node, instructions) = run_node(&setup, &steps);
     let rust = run_rust(&setup, &steps, instructions);
     let (node_events, node_started, node_answers, node_calls) = normalised(&node);
@@ -632,4 +650,55 @@ fn background_subagent() {
     assert!(node.events.iter().any(
         |event| event["id"] == "call_task" && event["detail"] == "Found the notes in notes.txt"
     ));
+}
+
+fn idle_setup(ms: u64) -> Setup {
+    let mut setup = setup(true);
+    setup.idle_ms = Some(ms);
+    setup
+}
+
+#[test]
+fn an_idle_session_closes_and_the_next_turn_opens_a_new_one() {
+    let node = differential_setup(
+        idle_setup(300),
+        json!([
+            { "do": "start", "turn": 1, "request": { "prompt": "plain hello", "permissionMode": "ask" } },
+            { "do": "wait", "type": "turn-completed" },
+            { "do": "released" },
+            { "do": "start", "turn": 2, "request": { "prompt": "plain again", "permissionMode": "ask" } },
+            { "do": "wait", "type": "turn-completed", "count": 2 },
+            { "do": "close" },
+        ]),
+    );
+    assert_eq!(
+        types(&node)
+            .iter()
+            .filter(|kind| *kind == "session-started")
+            .count(),
+        2
+    );
+}
+
+#[test]
+fn a_new_turn_restarts_the_idle_time() {
+    let node = differential_setup(
+        idle_setup(600),
+        json!([
+            { "do": "start", "turn": 1, "request": { "prompt": "plain hello", "permissionMode": "ask" } },
+            { "do": "wait", "type": "turn-completed" },
+            { "do": "sleep", "ms": 350 },
+            { "do": "start", "turn": 2, "request": { "prompt": "plain again", "permissionMode": "ask" } },
+            { "do": "wait", "type": "turn-completed", "count": 2 },
+            { "do": "sleep", "ms": 350 },
+            { "do": "close" },
+        ]),
+    );
+    assert_eq!(
+        types(&node)
+            .iter()
+            .filter(|kind| *kind == "session-started")
+            .count(),
+        1
+    );
 }

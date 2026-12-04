@@ -517,6 +517,11 @@ pub trait Provider: Send {
     fn failed(&self) -> bool {
         false
     }
+    /// Whether a session of `chat` is still open here; one that closed itself (an idle close) leaves its adapter
+    /// free for an owner of several adapters to drop.
+    fn holds_session(&mut self, _chat: &str) -> bool {
+        true
+    }
 }
 
 /// A refused feature: what isn't ported, said as such.
@@ -559,6 +564,8 @@ pub struct MockState {
     pub start_results: std::collections::VecDeque<Value>,
     /// What [`Provider::failed`] reports.
     pub failed: bool,
+    /// Chats whose session closed itself: [`Provider::holds_session`] is false for them.
+    pub released: Vec<String>,
 }
 
 impl MockState {
@@ -769,6 +776,15 @@ impl Provider for MockProvider {
     }
     fn failed(&self) -> bool {
         self.state.lock().unwrap().failed
+    }
+    fn holds_session(&mut self, chat: &str) -> bool {
+        !self
+            .state
+            .lock()
+            .unwrap()
+            .released
+            .iter()
+            .any(|released| released == chat)
     }
     fn take_events(&mut self) -> Vec<ProviderEvent> {
         std::mem::take(&mut self.state.lock().unwrap().events)

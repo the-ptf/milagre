@@ -14,7 +14,7 @@ pub mod start;
 mod starting;
 pub mod steps;
 
-use crate::adapter::{Adapter, Check, Command, Commands, Driver, SessionFuture, Sink};
+use crate::adapter::{sessions, Adapter, Check, Command, Commands, Driver, SessionFuture, Sink};
 use lease::Servers;
 pub use permissions::{BabysitCheck, Policy, RiskCheck};
 use serde_json::Value;
@@ -47,6 +47,8 @@ pub struct Config {
     pub start_slow: Duration,
     pub start_limit: Duration,
     pub catalog_wait: CatalogWait,
+    /// SessionManager's idle close after a turn ends.
+    pub idle: Duration,
 }
 
 impl Config {
@@ -70,6 +72,7 @@ impl Config {
             start_slow: Duration::from_secs(10),
             start_limit: Duration::from_secs(5 * 60),
             catalog_wait: CatalogWait::default(),
+            idle: crate::adapter::IDLE_AFTER,
         }
     }
 
@@ -117,15 +120,21 @@ impl Driver for OpenCodeDriver {
         session::PROVIDER
     }
 
-    fn run(self: Arc<Self>, mut commands: Commands, sink: Sink) -> SessionFuture {
+    fn run(self: Arc<Self>, commands: Commands, sink: Sink) -> SessionFuture {
         let config = self.config.clone();
         Box::pin(async move {
-            let Some(Command::Start { turn, request }) = commands.recv().await else {
-                return;
-            };
-            session::Session::new(config, sink, turn, &request)
-                .run(Command::Start { turn, request }, commands)
-                .await;
+            sessions(commands, &sink, |queued, commands| {
+                let (config, sink) = (config.clone(), sink.clone());
+                async move {
+                    let Some(Command::Start { turn, request }) = queued.front() else {
+                        return (commands, Vec::new());
+                    };
+                    session::Session::new(config, sink, *turn, request)
+                        .run(queued, commands)
+                        .await
+                }
+            })
+            .await
         })
     }
 }

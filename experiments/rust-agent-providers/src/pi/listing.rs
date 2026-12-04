@@ -8,7 +8,7 @@ use super::{
     },
     profile::{link_user_pi, read_json, write_if_changed},
     rpc::{Deliver, Rpc, RpcInput},
-    ModelList, ModelQuery, ModelSource,
+    Cancel, ModelList, ModelQuery, ModelSource,
 };
 use crate::opencode::http::{self, Origin};
 use serde_json::{json, Value};
@@ -37,17 +37,25 @@ type Cloud = Arc<Mutex<HashMap<PathBuf, (Instant, Vec<Value>)>>>;
 /// `listPiModels` as a [`ModelSource`]: the user's Pi folder is `$HOME/.pi/agent` from the query's environment.
 pub fn model_source() -> ModelSource {
     let cloud = Cloud::default();
-    Arc::new(move |query| match tokio::runtime::Handle::try_current() {
-        Ok(handle) => handle.block_on(list(query, &cloud)),
-        Err(_) => tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| error.to_string())?
-            .block_on(list(query, &cloud)),
-    })
+    Arc::new(
+        move |query, cancel| match tokio::runtime::Handle::try_current() {
+            Ok(handle) => handle.block_on(list(query, &cloud, cancel)),
+            Err(_) => tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(list(query, &cloud, cancel)),
+        },
+    )
 }
 
-async fn list(query: &ModelQuery, cloud: &Cloud) -> Result<ModelList, String> {
+/// What a cancelled list answers.
+pub use crate::adapter::SESSION_CLOSED as CANCELLED;
+
+async fn list(query: &ModelQuery, cloud: &Cloud, cancel: &Cancel) -> Result<ModelList, String> {
+    if cancel.is_cancelled() {
+        return Err(CANCELLED.to_owned());
+    }
     let home = query
         .env
         .get("HOME")
@@ -56,7 +64,10 @@ async fn list(query: &ModelQuery, cloud: &Cloud) -> Result<ModelList, String> {
     let user_dir = Path::new(home).join(".pi").join("agent");
     link_user_pi(&query.profile, &user_dir).map_err(|error| error.to_string())?;
     let host = query.env.get("OLLAMA_HOST").map(String::as_str);
-    let local = read_ollama_models(host).await;
+    let local = tokio::select! {
+        local = read_ollama_models(host) => local,
+        () = cancel.cancelled() => return Err(CANCELLED.to_owned()),
+    };
     let config = models_config_text(
         read_json(&user_dir.join("models.json")).as_ref(),
         local.as_deref(),
@@ -68,7 +79,7 @@ async fn list(query: &ModelQuery, cloud: &Cloud) -> Result<ModelList, String> {
     let reported = if query.program.as_os_str().is_empty() {
         Vec::new()
     } else {
-        hosted(query, cloud).await
+        hosted(query, cloud, cancel).await?
     };
     let reported = reported_models(&reported, &hidden);
     Ok(ModelList {
@@ -78,7 +89,7 @@ async fn list(query: &ModelQuery, cloud: &Cloud) -> Result<ModelList, String> {
     })
 }
 
-async fn hosted(query: &ModelQuery, cloud: &Cloud) -> Vec<Value> {
+async fn hosted(query: &ModelQuery, cloud: &Cloud, cancel: &Cancel) -> Result<Vec<Value>, String> {
     let cached = cloud
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
@@ -86,24 +97,33 @@ async fn hosted(query: &ModelQuery, cloud: &Cloud) -> Vec<Value> {
         .cloned();
     if let Some((at, models)) = &cached {
         if at.elapsed() < CLOUD_TTL {
-            return models.clone();
+            return Ok(models.clone());
         }
     }
-    let models = ask_pi_models(&query.program, &query.env)
-        .await
-        .unwrap_or_else(|_| cached.map(|(_, models)| models).unwrap_or_default());
+    let models = match ask_pi_models(&query.program, &query.env, cancel).await {
+        Ok(models) => models,
+        Err(Asked::Cancelled) => return Err(CANCELLED.to_owned()),
+        Err(Asked::Failed) => cached.map(|(_, models)| models).unwrap_or_default(),
+    };
     cloud
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .insert(query.profile.clone(), (Instant::now(), models.clone()));
-    models
+    Ok(models)
+}
+
+/// Why `askPiModels` has no answer.
+enum Asked {
+    Failed,
+    Cancelled,
 }
 
 /// `askPiModels`: `get_available_models` from a Pi started for that one question.
 async fn ask_pi_models(
     program: &Path,
     env: &BTreeMap<String, String>,
-) -> Result<Vec<Value>, String> {
+    cancel: &Cancel,
+) -> Result<Vec<Value>, Asked> {
     let (sender, mut inputs) = tokio::sync::mpsc::unbounded_channel();
     let deliver: Deliver = Arc::new(move |input| {
         let _ = sender.send(input);
@@ -113,51 +133,61 @@ async fn ask_pi_models(
     let mut rpc = Rpc::start(
         program,
         &args,
-        cwd.to_str().ok_or("The temporary folder isn't UTF-8")?,
+        cwd.to_str().ok_or(Asked::Failed)?,
         env,
         deliver,
     );
     let id = rpc.next_id();
     let answer = match rpc.write(&json!({ "id": id, "type": "get_available_models" })) {
-        Err(message) => Err(message),
-        Ok(()) => tokio::time::timeout(LIST_TIMEOUT, async {
-            while let Some(input) = inputs.recv().await {
-                match input {
-                    RpcInput::Lines(lines) => {
-                        for record in lines {
-                            if record["type"] != "response" || record["id"] != json!(id) {
-                                continue;
-                            }
-                            if record["success"] == json!(false) {
-                                return Err(record["error"]
-                                    .as_str()
-                                    .filter(|error| !error.is_empty())
-                                    .map_or_else(
-                                        || "Pi couldn't run get_available_models.".to_owned(),
-                                        str::to_owned,
-                                    ));
-                            }
-                            return Ok(record["data"]["models"]
-                                .as_array()
-                                .cloned()
-                                .unwrap_or_default());
-                        }
-                    }
-                    RpcInput::Exit(exit) => return Err(exit.detail),
-                }
-            }
-            Err("Pi is not running.".to_owned())
-        })
-        .await
-        .unwrap_or_else(|_| {
-            Err(format!(
-                "Pi did not answer get_available_models within {} s.",
-                LIST_TIMEOUT.as_secs()
-            ))
-        }),
+        Err(_) => Err(Asked::Failed),
+        Ok(()) => tokio::select! {
+            answer = answer_of(&mut inputs, &id) => answer.map_err(|_| Asked::Failed),
+            () = cancel.cancelled() => Err(Asked::Cancelled),
+        },
     };
-    let _ = rpc.close().await;
+    let _ = rpc.close(false).await;
     answer
+}
+
+async fn answer_of(
+    inputs: &mut tokio::sync::mpsc::UnboundedReceiver<RpcInput>,
+    id: &str,
+) -> Result<Vec<Value>, String> {
+    tokio::time::timeout(LIST_TIMEOUT, async {
+        while let Some(input) = inputs.recv().await {
+            match input {
+                RpcInput::Lines(lines) => {
+                    for record in lines {
+                        if record["type"] != "response" || record["id"] != json!(id) {
+                            continue;
+                        }
+                        if record["success"] == json!(false) {
+                            return Err(record["error"]
+                                .as_str()
+                                .filter(|error| !error.is_empty())
+                                .map_or_else(
+                                    || "Pi couldn't run get_available_models.".to_owned(),
+                                    str::to_owned,
+                                ));
+                        }
+                        return Ok(record["data"]["models"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default());
+                    }
+                }
+                RpcInput::Exit(exit) => return Err(exit.detail),
+            }
+        }
+        Err("Pi is not running.".to_owned())
+    })
+    .await
+    .unwrap_or_else(|_| {
+        Err(format!(
+            "Pi did not answer get_available_models within {} s.",
+            LIST_TIMEOUT.as_secs()
+        ))
+    })
 }
 
 async fn ollama_call(origin: &Origin, route: &str, body: Option<&Value>) -> Option<Value> {

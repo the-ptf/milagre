@@ -6,7 +6,7 @@ use super::{
     AcpDriver,
 };
 use crate::{
-    adapter::{Command, Commands, Receipt, Sink},
+    adapter::{Command, Commands, Idle, Receipt, Retry, Sink},
     messages::{cli_name, crash_message, failed_with, missing_cli_message, now_ms},
     pending::{PendingPermissions, PendingQuestions, Resolution},
 };
@@ -22,7 +22,7 @@ use std::{collections::VecDeque, future::Future, path::PathBuf, pin::Pin, sync::
 use tokio::time::Instant;
 
 /// `sessionClosedError()`.
-pub(super) const CLOSED_MESSAGE: &str = "The agent session closed before this message was sent.";
+pub(super) use crate::adapter::SESSION_CLOSED as CLOSED_MESSAGE;
 const STATE_UPDATES: [&str; 4] = [
     "usage_update",
     "current_mode_update",
@@ -93,6 +93,8 @@ pub(super) struct Session {
     pub exit_seen: bool,
     pub stopping: bool,
     pub crashed: Option<String>,
+    idle: std::sync::Mutex<Idle>,
+    retry: Retry,
 }
 
 fn strings(value: &Value) -> Option<Vec<String>> {
@@ -138,19 +140,26 @@ async fn prompt_result(prompt: &mut Option<Prompt>) -> (String, Result<Value, Rp
     }
 }
 
-pub(super) fn closed_error() -> ProviderError {
-    ProviderError::new(ProviderErrorKind::Unavailable, CLOSED_MESSAGE)
-}
-
-/// Runs one generation: its first command is the Chat's first `Start`.
-pub(super) async fn run(driver: Arc<AcpDriver>, mut commands: Commands, sink: Sink) {
-    let Some(Command::Start { turn, request }) = commands.recv().await else {
-        return;
+/// Runs one session from its queued commands, the first a `Start`; gives back the commands and the turns it couldn't
+/// take.
+pub(super) async fn run(
+    driver: Arc<AcpDriver>,
+    sink: Sink,
+    mut queued: VecDeque<Command>,
+    commands: Commands,
+) -> (Commands, Retry) {
+    let Some(Command::Start { turn, request }) = queued.pop_front() else {
+        return (commands, Vec::new());
     };
     let mut session = Session::new(driver, commands, sink, turn, &request);
+    session.idle().starting();
     session.start_turn(turn, request).await;
+    for command in queued {
+        session.handle(Some(command)).await;
+    }
     session.serve().await;
-    session.finish().await;
+    let retry = session.finish().await;
+    (session.commands, retry)
 }
 
 impl Session {
@@ -200,6 +209,8 @@ impl Session {
             exit_seen: false,
             stopping: false,
             crashed: None,
+            idle: std::sync::Mutex::new(Idle::new(driver.config.idle)),
+            retry: Vec::new(),
             driver,
         }
     }
@@ -209,13 +220,29 @@ impl Session {
     }
 
     pub(super) fn emit(&self, event: Value) {
+        self.idle().saw(&event, self.turn_active);
         self.sink.agent(self.turn, event);
+    }
+
+    fn idle(&self) -> std::sync::MutexGuard<'_, Idle> {
+        self.idle
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// A start that resolved cancelled.
+    fn cancelled_start(&self, turn: TurnId) {
+        self.idle().cancelled(self.turn_active);
+        self.sink.started(
+            turn,
+            json!({ "turnId": null, "steered": false, "cancelled": true }),
+        );
     }
 
     /// `startTurn(request)`.
     async fn start_turn(&mut self, turn: TurnId, request: Value) {
         if self.closed {
-            return self.sink.start_failed(turn, closed_error());
+            return self.retry.push((turn, request));
         }
         if self.turn_active {
             return self.enqueue(turn, request).await;
@@ -235,7 +262,7 @@ impl Session {
 
     async fn enqueue(&mut self, turn: TurnId, request: Value) {
         if self.closed {
-            return self.sink.start_failed(turn, closed_error());
+            return self.retry.push((turn, request));
         }
         let stops = if self.turn_active {
             for resolution in self.questions.dismiss_all() {
@@ -254,10 +281,7 @@ impl Session {
 
     async fn dequeue(&mut self, next: Queued) {
         if next.stops.is_some_and(|stops| stops != self.stops) {
-            return self.sink.started(
-                next.turn,
-                json!({ "turnId": null, "steered": false, "cancelled": true }),
-            );
+            return self.cancelled_start(next.turn);
         }
         self.start_turn(next.turn, next.request).await;
     }
@@ -277,17 +301,20 @@ impl Session {
                     continue;
                 }
             }
+            let idle_at = self.idle().deadline().map(Instant::from_std);
             tokio::select! {
                 biased;
                 (turn_id, result) = prompt_result(&mut self.prompt) => self.prompt_settled(turn_id, result).await,
                 event = next_event(&mut self.events) => self.on_event(event).await,
                 command = self.commands.recv(), if !self.commands_done => match command {
                     Some(Command::Start { turn, request }) if !self.turn_active && !self.closed => {
+                        self.idle().starting();
                         self.start_turn(turn, request).await
                     }
                     other => self.handle(other).await,
                 },
                 () = until(self.interrupt_deadline) => self.stop_now().await,
+                () = until(idle_at), if !self.closed => self.close(false).await,
             }
         }
     }
@@ -296,7 +323,10 @@ impl Session {
     pub(super) async fn handle(&mut self, command: Option<Command>) {
         match command {
             None => self.commands_done = true,
-            Some(Command::Start { turn, request }) => self.enqueue(turn, request).await,
+            Some(Command::Start { turn, request }) => {
+                self.idle().starting();
+                self.enqueue(turn, request).await
+            }
             Some(Command::Interrupt { .. }) => self.interrupt().await,
             Some(Command::Permission {
                 request_id,
@@ -643,26 +673,13 @@ impl Session {
         }
     }
 
-    /// The generation ends: what the host still sent is refused, queued messages end as Node's waiting ones do.
-    async fn finish(&mut self) {
-        self.commands.close();
-        while let Some(command) = self.commands.recv().await {
-            match command {
-                Command::Start { turn, .. } => self.sink.start_failed(turn, closed_error()),
-                Command::Permission { receipt, .. } | Command::Question { receipt, .. } => {
-                    receipt.settle_bool(false)
-                }
-                Command::Interrupt { .. } | Command::Close => {}
-            }
-        }
+    /// The session ends: a queued message a Stop came after ends cancelled, the rest start on the next session.
+    async fn finish(&mut self) -> Retry {
         for queued in std::mem::take(&mut self.queued) {
             if queued.stops.is_some_and(|stops| stops != self.stops) {
-                self.sink.started(
-                    queued.turn,
-                    json!({ "turnId": null, "steered": false, "cancelled": true }),
-                );
+                self.cancelled_start(queued.turn);
             } else {
-                self.sink.start_failed(queued.turn, closed_error());
+                self.retry.push((queued.turn, queued.request));
             }
         }
         if let Some(rpc) = self.rpc.take() {
@@ -677,5 +694,6 @@ impl Session {
                 ProviderError::new(ProviderErrorKind::Exited, message),
             );
         }
+        std::mem::take(&mut self.retry)
     }
 }

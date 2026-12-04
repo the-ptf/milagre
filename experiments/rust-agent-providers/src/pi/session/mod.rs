@@ -10,9 +10,10 @@ use super::models::resolve_pi_model;
 use super::profile::with_browser_owner;
 use super::rpc::{Deliver, Rpc, RpcInput};
 use super::tools::Skills;
-use super::PiConfig;
+use super::{Cancel, PiConfig};
 use crate::adapter::{Command, Commands, Sink};
 use crate::messages::{failed_with, missing_cli_message, RESUME_FAILED_MESSAGE};
+use crate::opencode::permissions::Escalation;
 use crate::pending::{PendingPermissions, Resolution};
 use milagre_owner_store::chat_host::TurnId;
 use serde_json::{json, Map, Value};
@@ -34,7 +35,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(60);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 const STATS_TIMEOUT: Duration = Duration::from_secs(5);
 const COMPACT_COMMAND: &str = "/compact";
-const CLOSED_MESSAGE: &str = "The agent session closed before this message was sent.";
+use crate::adapter::SESSION_CLOSED as CLOSED_MESSAGE;
 const STOPPED_MESSAGE: &str = "The turn was stopped.";
 const NO_MODELS_MESSAGE: &str = "Pi has no model to run. Start Ollama with a model that can call tools (`ollama pull qwen3`), or connect a provider with `pi auth login <provider>` in a terminal, then send your message again.";
 const HIDDEN_MODEL_MESSAGE: &str = "Milagre doesn't run subscription sign-ins through Pi. Pick this model in its own provider (Claude, Codex or Antigravity).";
@@ -123,6 +124,8 @@ struct State {
     permissions: PendingPermissions<Answer>,
     interrupt_timer: u64,
     idle_timer: u64,
+    guard: Option<Value>,
+    escalation: Option<Escalation>,
 }
 
 struct Core {
@@ -135,8 +138,11 @@ struct Core {
     state: RefCell<State>,
     inbox: mpsc::UnboundedSender<(u64, RpcInput)>,
     flows: Cell<usize>,
+    panicked: Cell<bool>,
     wake: Notify,
     fresh: RefCell<Vec<(TurnId, Value)>>,
+    closing: tokio::sync::watch::Sender<bool>,
+    cancel: Cancel,
 }
 
 fn text(request: &Value, key: &str) -> Option<String> {
@@ -184,11 +190,15 @@ impl Core {
         }
     }
 
+    /// Runs `flow` as one of the session's flows; a flow that panics ends the session.
     fn spawn(self: &Rc<Self>, flow: impl Future<Output = ()> + 'static) {
         self.flows.set(self.flows.get() + 1);
         let core = self.clone();
+        let running = tokio::task::spawn_local(flow);
         tokio::task::spawn_local(async move {
-            flow.await;
+            if running.await.is_err() {
+                core.panicked.set(true);
+            }
             core.flows.set(core.flows.get() - 1);
             core.wake.notify_one();
         });
@@ -209,7 +219,7 @@ impl Core {
                 state.idle_timer == token && !state.turn_active && !state.closed
             };
             if due {
-                core.spawn(core.clone().close());
+                core.close_now(false);
             }
         });
     }
@@ -354,6 +364,21 @@ impl Core {
                 let mut state = self.state.borrow_mut();
                 state.turn_active = true;
                 state.cancel_requested = false;
+                let guard = request
+                    .get("guard")
+                    .filter(|guard| truthy(Some(guard)))
+                    .cloned();
+                let level = guard
+                    .as_ref()
+                    .and_then(|guard| guard.get("level"))
+                    .and_then(Value::as_str);
+                if level == Some("escalation") {
+                    state.guard = None;
+                    state.escalation = guard.map(Escalation::new);
+                } else {
+                    state.guard = guard;
+                    state.escalation = None;
+                }
                 state.ending = Some(Vec::new());
             }
             Ok(self.begin_turn(request).await)
@@ -379,6 +404,12 @@ impl Core {
                 return Err(Closed);
             }
             return self.start_turn(turn, request).await;
+        }
+        if let Some(guard) = request.get("guard").filter(|guard| truthy(Some(guard))) {
+            let mut state = self.state.borrow_mut();
+            if state.escalation.is_none() {
+                state.guard = Some(guard.clone());
+            }
         }
         if let Some(mode) = turn_mode(&request) {
             self.set_mode(&mode);
@@ -536,6 +567,7 @@ impl Core {
                 return;
             }
             state.turn_active = false;
+            state.escalation = None;
             state.interrupt_timer += 1;
             state.ending.take().unwrap_or_default()
         };
@@ -553,10 +585,18 @@ impl Core {
     }
 
     async fn interrupt(self: Rc<Self>) {
+        if self.begin_interrupt() {
+            self.send_abort().await;
+        }
+    }
+
+    /// `interrupt()` up to its first await: marks the Stop, arms the forced stop and cancels the cards. `true` when
+    /// Pi should be asked to abort.
+    pub(super) fn begin_interrupt(self: &Rc<Self>) -> bool {
         let token = {
             let mut state = self.state.borrow_mut();
             if !state.turn_active {
-                return;
+                return false;
             }
             if !state.cancel_requested {
                 state.stops += 1;
@@ -575,13 +615,12 @@ impl Core {
             core.wake.notify_one();
         });
         self.cancel_permissions();
-        let reachable = {
-            let state = self.state.borrow();
-            state.ready && state.process.is_some() && !state.closed
-        };
-        if !reachable {
-            return;
-        }
+        let state = self.state.borrow();
+        state.ready && state.process.is_some() && !state.closed
+    }
+
+    pub(super) async fn send_abort(self: &Rc<Self>) {
+        let grace = self.config.interrupt_grace;
         if self
             .request("clear_queue", json!({}), Some(COMMAND_TIMEOUT))
             .await
@@ -592,23 +631,46 @@ impl Core {
     }
 
     async fn stop_now(self: &Rc<Self>) {
-        self.clone().close().await;
+        if let Some(closing) = self.mark_closed(true) {
+            let _ = closing.await;
+        }
         self.finish_turn(vec![json!({ "type": "turn-cancelled" })]);
     }
 
     async fn close(self: Rc<Self>) {
-        self.cancel_permissions();
-        let closing = {
-            let mut state = self.state.borrow_mut();
-            if state.turn_active {
-                state.cancel_requested = true;
-            }
-            state.closed = true;
-            state.process.as_mut().map(|process| process.rpc.close())
-        };
-        if let Some(closing) = closing {
+        if let Some(closing) = self.mark_closed(false) {
             let _ = closing.await;
         }
+    }
+
+    /// `close({ descendants })` up to its first await: cancels the cards, marks the session closed, stops a model
+    /// list in flight and starts stopping Pi. The handle finishes once Pi is gone.
+    fn mark_closed(self: &Rc<Self>, descendants: bool) -> Option<tokio::task::JoinHandle<()>> {
+        self.cancel_permissions();
+        let _ = self.closing.send(true);
+        let mut state = self.state.borrow_mut();
+        if state.turn_active {
+            state.cancel_requested = true;
+        }
+        state.closed = true;
+        state
+            .process
+            .as_mut()
+            .map(|process| process.rpc.close(descendants))
+    }
+
+    /// Closes the session at once and waits for Pi as one of its flows, so no turn can begin in between.
+    fn close_now(self: &Rc<Self>, descendants: bool) {
+        let closing = self.mark_closed(descendants);
+        self.spawn(async move {
+            if let Some(closing) = closing {
+                let _ = closing.await;
+            }
+        });
+    }
+
+    pub(super) fn cancel(&self) -> Cancel {
+        self.cancel.clone()
     }
 
     fn finished(&self) -> bool {
@@ -645,6 +707,7 @@ pub async fn run(
     let mut env = config.environment();
     with_browser_owner(&chat, &mut env);
     let (inbox, mut inputs) = mpsc::unbounded_channel();
+    let (closing, cancel) = Cancel::new();
     let core = Rc::new(Core {
         skills: config.skills.as_deref().and_then(Skills::new),
         config,
@@ -677,14 +740,23 @@ pub async fn run(
             permissions: PendingPermissions::default(),
             interrupt_timer: 0,
             idle_timer: 0,
+            guard: None,
+            escalation: None,
         }),
         inbox,
         flows: Cell::new(0),
+        panicked: Cell::new(false),
         wake: Notify::new(),
         fresh: RefCell::new(Vec::new()),
+        closing,
+        cancel,
     });
     let mut ended = false;
     loop {
+        if core.panicked.get() {
+            core.mark_closed(false);
+            break;
+        }
         if core.finished() {
             break;
         }
@@ -705,7 +777,7 @@ pub async fn run(
             Next::Input(generation, input) => core.handle_input(generation, input),
             Next::Command(None) => {
                 ended = true;
-                core.spawn(core.clone().close());
+                core.close_now(false);
             }
             Next::Command(Some(command)) => accept(&core, command),
         }
@@ -715,9 +787,12 @@ pub async fn run(
         .borrow_mut()
         .process
         .as_mut()
-        .map(|process| process.rpc.close());
+        .map(|process| process.rpc.close(false));
     if let Some(last) = last {
         let _ = last.await;
+    }
+    if core.panicked.get() {
+        panic!("A flow of Pi's session panicked.");
     }
     core.fresh.take()
 }
@@ -725,9 +800,10 @@ pub async fn run(
 fn accept(core: &Rc<Core>, command: Command) {
     match command {
         Command::Start { turn, request } => {
+            core.state.borrow_mut().idle_timer += 1;
             if js_string(request.get("cwd")) != core.state.borrow().cwd {
                 core.fresh.borrow_mut().push((turn, request));
-                core.spawn(core.clone().close());
+                core.close_now(false);
                 return;
             }
             let flow = core.clone();
@@ -756,6 +832,6 @@ fn accept(core: &Rc<Core>, command: Command) {
             ..
         } => receipt.settle_bool(core.respond_to_permission(&request_id, &decision)),
         Command::Question { receipt, .. } => receipt.settle_bool(false),
-        Command::Close => core.spawn(core.clone().close()),
+        Command::Close => core.close_now(false),
     }
 }

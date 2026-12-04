@@ -35,33 +35,64 @@ async function main() {
   const record = { events: [], started: [], settled: [] };
   let recording = true;
   let session = null;
+  let idleTimer = null;
+  let closing = Promise.resolve();
   const env = withBrowserOwner(setup.chatId, piEnvironment(setup.env, setup.profile));
-  const make = (resumeId) =>
-    new PiSession({
+  const scheduleIdle = () => {
+    clearTimeout(idleTimer);
+    if (!setup.idleMs) return;
+    const idle = session;
+    idleTimer = setTimeout(() => {
+      closing = closing.then(() => (session === idle ? idle.close() : undefined));
+    }, setup.idleMs);
+  };
+  const forward = (owner, event) => {
+    if (recording) record.events.push(JSON.parse(JSON.stringify(event)));
+    if (owner !== session) return;
+    if (event.type === "turn-started") clearTimeout(idleTimer);
+    if (["turn-completed", "turn-cancelled", "turn-failed"].includes(event.type)) scheduleIdle();
+  };
+  const listModels = async () => {
+    if (setup.listDelayMs) await new Promise((resolve) => setTimeout(resolve, setup.listDelayMs));
+    return { local: setup.ollama === false ? null : LOCAL, models: MODELS, hidden: new Set(["openai-codex"]) };
+  };
+  const make = (resumeId) => {
+    const made = new PiSession({
       cwd: setup.cwd,
       resumeId,
       command: setup.installed === false ? undefined : process.execPath,
       args: [setup.wrapper],
       env,
-      emit: (event) => recording && record.events.push(JSON.parse(JSON.stringify(event))),
-      syncModels: async () => ({ local: setup.ollama === false ? null : LOCAL, models: MODELS, hidden: new Set(["openai-codex"]) }),
+      emit: (event) => forward(made, event),
+      syncModels: listModels,
       ...(setup.interruptGraceMs ? { interruptGraceMs: setup.interruptGraceMs } : {}),
     });
+    return made;
+  };
   const turn = (request) => ({
     prompt: request.prompt,
     images: [],
     model: request.model,
     permissionMode: turnMode(request.permissionMode),
     effort: request.effort,
+    ...(request.guard ? { guard: request.guard } : {}),
   });
+  const begin = async (request) => {
+    clearTimeout(idleTimer);
+    const result = await session.startTurn(turn(request));
+    if (result?.cancelled && !session.turnActive) scheduleIdle();
+    return result;
+  };
   const start = async (request) => {
+    if (setup.idleMs) await closing;
     if (!session || session.closed) session = make(request.resumeId);
     try {
-      return await session.startTurn(turn(request));
+      return await begin(request);
     } catch (error) {
       if (!error.sessionClosed) throw error;
+      if (setup.idleMs) await closing;
       session = make(request.resumeId);
-      return session.startTurn(turn(request));
+      return begin(request);
     }
   };
   const count = (type) => record.events.filter((event) => event.type === type).length;
@@ -84,9 +115,13 @@ async function main() {
       void session.interrupt();
     } else if (step.close) {
       await session.close();
+    } else if (step.sleep) {
+      await new Promise((resolve) => setTimeout(resolve, step.sleep));
     }
   }
   recording = false;
+  clearTimeout(idleTimer);
+  await closing;
   await session?.close();
   process.stdout.write(JSON.stringify(record));
 }

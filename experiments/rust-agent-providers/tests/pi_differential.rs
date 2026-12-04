@@ -83,6 +83,12 @@ impl CommandPolicy for Policy {
     fn writes_remote(&self, command: &str) -> bool {
         command.starts_with("git push")
     }
+
+    fn babysit_denial(&self, command: &str, guard: &Value) -> Option<String> {
+        (command.starts_with("git push") && guard["level"].as_u64().unwrap_or(0) < 3).then(|| {
+            "Babysit level Report only doesn't allow pushing to GitHub. Change it in Settings › Worktrees › Babysit PRs.".to_owned()
+        })
+    }
 }
 
 struct Setup {
@@ -93,6 +99,9 @@ struct Setup {
     env: BTreeMap<String, String>,
     ollama: bool,
     installed: bool,
+    idle_ms: Option<u64>,
+    list_delay_ms: Option<u64>,
+    grace_ms: Option<u64>,
 }
 
 fn setup(scenario: &str, extra: &[(&str, &str)]) -> Setup {
@@ -124,6 +133,9 @@ fn setup(scenario: &str, extra: &[(&str, &str)]) -> Setup {
         env,
         ollama: true,
         installed: true,
+        idle_ms: None,
+        list_delay_ms: None,
+        grace_ms: None,
     }
 }
 
@@ -157,6 +169,9 @@ fn run_node(setup: &Setup, steps: &Value) -> Value {
             "chatId": CHAT,
             "ollama": setup.ollama,
             "installed": setup.installed,
+            "idleMs": setup.idle_ms,
+            "listDelayMs": setup.list_delay_ms,
+            "interruptGraceMs": setup.grace_ms,
         },
         "steps": steps,
     });
@@ -183,6 +198,7 @@ fn request(setup: &Setup, start: &Value) -> Value {
         "cwd": setup.cwd,
         "images": [],
         "resumeId": start.get("resumeId").cloned().unwrap_or(Value::Null),
+        "guard": start.get("guard").cloned().unwrap_or(Value::Null),
     })
 }
 
@@ -244,7 +260,15 @@ impl Rust {
 fn run_rust(setup: &Setup, steps: &Value) -> Value {
     let source: pi::ModelSource = {
         let ollama = setup.ollama;
-        Arc::new(move |_query: &pi::ModelQuery| {
+        let slow = setup.list_delay_ms.is_some();
+        Arc::new(move |_query: &pi::ModelQuery, cancel: &pi::Cancel| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while slow && Instant::now() < deadline {
+                if cancel.is_cancelled() {
+                    return Err("The agent session closed before this message was sent.".into());
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
             Ok(ModelList {
                 local: ollama.then(|| {
                     vec![json!({ "name": "qwen3:8b", "capabilities": ["tools", "thinking"], "contextWindow": 65536 })]
@@ -267,6 +291,12 @@ fn run_rust(setup: &Setup, steps: &Value) -> Value {
     config.args = vec![wrapper().display().to_string()];
     config.skills = Some(root().join("../../packages/core/src/bundled-skills"));
     config.commands = Some(Arc::new(Policy));
+    if let Some(idle) = setup.idle_ms {
+        config.idle = Duration::from_millis(idle);
+    }
+    if let Some(grace) = setup.grace_ms {
+        config.interrupt_grace = Duration::from_millis(grace);
+    }
     let mut rust = Rust {
         adapter: pi::adapter(config, None, None),
         events: Vec::new(),
@@ -317,8 +347,16 @@ fn run_rust(setup: &Setup, steps: &Value) -> Value {
         } else if step.get("interrupt").is_some() {
             rust.adapter.interrupt(CHAT, turn).unwrap();
         } else if step.get("close").is_some() {
+            let asked = Instant::now();
             rust.adapter.close_chat(CHAT, turn).unwrap();
             assert!(monitor.wait_stopped(Duration::from_secs(20)));
+            assert!(
+                asked.elapsed() < Duration::from_secs(5),
+                "the close waited {:?}",
+                asked.elapsed()
+            );
+        } else if let Some(ms) = step.get("sleep").and_then(Value::as_u64) {
+            std::thread::sleep(Duration::from_millis(ms));
         }
     }
     rust.pump();
@@ -653,4 +691,126 @@ fn launch_writes_the_extension_into_the_profile() {
     let extension =
         std::fs::read_to_string(Path::new(&setup.profile).join("milagre-extension.mjs")).unwrap();
     assert_eq!(extension, pi::profile::extension_source());
+}
+
+#[test]
+fn idle_close_then_a_new_session() {
+    let mut idle = setup("chat", &[]);
+    idle.idle_ms = Some(300);
+    let record = differential(
+        idle,
+        json!([
+            start("one", LOCAL, "ask"),
+            wait("turn-completed", 1),
+            { "waitStarted": 1 },
+            { "sleep": 900 },
+            { "start": { "prompt": "two", "model": LOCAL, "permissionMode": "ask", "resumeId": "pi-session-1" } },
+            wait("turn-completed", 2),
+            { "waitStarted": 2 },
+        ]),
+    );
+    assert_eq!(record["launches"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_turn_sent_while_the_idle_close_stops_pi_runs() {
+    let mut idle = setup("chat", &[("FAKE_STUBBORN", "1")]);
+    idle.idle_ms = Some(300);
+    let record = differential(
+        idle,
+        json!([
+            start("one", LOCAL, "ask"),
+            wait("turn-completed", 1),
+            { "waitStarted": 1 },
+            { "sleep": 700 },
+            { "start": { "prompt": "two", "model": LOCAL, "permissionMode": "ask", "resumeId": "pi-session-1" } },
+            wait("turn-completed", 2),
+            { "waitStarted": 2 },
+        ]),
+    );
+    assert_eq!(record["started"][1]["turnId"], json!("<uuid>"));
+    assert_eq!(record["launches"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn a_close_stops_the_model_list() {
+    let mut slow = setup("chat", &[]);
+    slow.list_delay_ms = Some(1500);
+    let record = differential(
+        slow,
+        json!([
+            start("hi", LOCAL, "ask"),
+            { "sleep": 300 },
+            { "close": true },
+            wait("turn-cancelled", 1),
+            { "waitStarted": 1 },
+        ]),
+    );
+    assert_eq!(record["launches"], json!([]));
+}
+
+fn gone(pid: i32) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while Instant::now() < deadline {
+        if unsafe { libc::kill(pid, 0) } != 0 {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    false
+}
+
+#[test]
+fn a_forced_stop_kills_escaped_descendants() {
+    let dir = tempfile::tempdir().unwrap();
+    let escaped = dir.path().join("escaped.txt");
+    let escape = escaped.display().to_string();
+    let mut stuck = setup(
+        "hang",
+        &[("FAKE_ESCAPE", escape.as_str()), ("FAKE_DEAF", "abort")],
+    );
+    stuck.grace_ms = Some(400);
+    let record = differential(
+        stuck,
+        json!([
+            start("wait", HOSTED, "ask"),
+            wait("turn-started", 1),
+            { "waitStarted": 1 },
+            { "interrupt": true },
+            wait("turn-cancelled", 1),
+        ]),
+    );
+    assert_eq!(types(&record).last().unwrap(), "turn-cancelled");
+    let pids: Vec<i32> = std::fs::read_to_string(&escaped)
+        .unwrap()
+        .lines()
+        .map(|line| line.parse().unwrap())
+        .collect();
+    assert_eq!(pids.len(), 2, "one escaped child per side");
+    for pid in pids {
+        assert!(gone(pid), "escaped child {pid} outlived the forced stop");
+    }
+}
+
+#[test]
+fn babysit_and_escalation_guards() {
+    let push = r#"{"toolName":"bash","input":{"command":"git push origin main"}}"#;
+    let record = differential(
+        setup("tool", &[("FAKE_TOOL", push)]),
+        json!([
+            { "start": { "prompt": "push", "model": HOSTED, "permissionMode": "full", "guard": { "level": 1, "resolveThreads": false } } },
+            wait("turn-completed", 1),
+            { "waitStarted": 1 },
+        ]),
+    );
+    assert!(pretty(&record["events"]).contains("Babysit level Report only"));
+    let record = differential(
+        setup("tool", &[]),
+        json!([
+            { "start": { "prompt": "ls", "model": HOSTED, "permissionMode": "full", "guard": { "level": "escalation", "requests": [] } } },
+            wait("turn-completed", 1),
+            { "waitStarted": 1 },
+        ]),
+    );
+    assert!(pretty(&record["events"]).contains("only tells the human"));
 }

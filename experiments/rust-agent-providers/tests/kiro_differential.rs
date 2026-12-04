@@ -125,3 +125,54 @@ fn usage_limit() {
     assert_eq!(failed["event"]["limit"]["provider"], "kiro", "{failed}");
     assert!(has(&kinds(&records), "turn-failed"));
 }
+
+#[test]
+fn an_idle_session_closes_and_the_next_turn_opens_a_new_one() {
+    let mut scenario = Scenario::new(
+        Vendor::Kiro,
+        "reply",
+        vec![
+            start("hi"),
+            wait("turn-completed", 1),
+            json!({ "released": true }),
+            start("again"),
+            wait("turn-completed", 2),
+        ],
+    );
+    scenario.idle_ms = Some(300);
+    let kinds = kinds(&differential(scenario));
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| *kind == "session-started")
+            .count(),
+        2,
+        "{kinds:?}"
+    );
+}
+
+#[test]
+fn a_new_turn_restarts_the_idle_time() {
+    let mut scenario = Scenario::new(
+        Vendor::Kiro,
+        "reply",
+        vec![
+            start("hi"),
+            wait("turn-completed", 1),
+            json!({ "sleep": 350 }),
+            start("again"),
+            wait("turn-completed", 2),
+            json!({ "sleep": 350 }),
+        ],
+    );
+    scenario.idle_ms = Some(600);
+    let kinds = kinds(&differential(scenario));
+    assert_eq!(
+        kinds
+            .iter()
+            .filter(|kind| *kind == "session-started")
+            .count(),
+        1,
+        "{kinds:?}"
+    );
+}

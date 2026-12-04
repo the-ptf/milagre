@@ -4,7 +4,7 @@
 mod ask;
 pub mod models;
 pub mod permission;
-mod process;
+pub(crate) mod process;
 mod session;
 mod start;
 pub mod vendor;
@@ -48,6 +48,8 @@ pub struct AcpConfig {
     pub command_risk: Option<CommandRisk>,
     /// The platform whose launch details apply.
     pub platform: Platform,
+    /// SessionManager's idle close after a turn ends.
+    pub idle: Duration,
 }
 
 impl AcpConfig {
@@ -66,6 +68,7 @@ impl AcpConfig {
             writes_remote: None,
             command_risk: None,
             platform: Platform::current(),
+            idle: crate::adapter::IDLE_AFTER,
         }
     }
 }
@@ -92,7 +95,12 @@ impl Driver for AcpDriver {
     }
 
     fn run(self: Arc<Self>, commands: Commands, sink: Sink) -> SessionFuture {
-        Box::pin(session::run(self, commands, sink))
+        Box::pin(async move {
+            crate::adapter::sessions(commands, &sink, |queued, commands| {
+                session::run(self.clone(), sink.clone(), queued, commands)
+            })
+            .await
+        })
     }
 }
 

@@ -26,6 +26,7 @@ pub struct Scenario {
     pub resume_id: Option<&'static str>,
     pub missing_cli: bool,
     pub grace_ms: u64,
+    pub idle_ms: Option<u64>,
 }
 
 impl Scenario {
@@ -37,6 +38,7 @@ impl Scenario {
             resume_id: None,
             missing_cli: false,
             grace_ms: 3000,
+            idle_ms: None,
         }
     }
 }
@@ -108,6 +110,7 @@ fn run_node(scenario: &Scenario, launch: &Launch) -> Vec<Value> {
         "env": env,
         "tempRoot": launch.temp_root.join("node"),
         "graceMs": scenario.grace_ms,
+        "idleMs": scenario.idle_ms,
         "steps": scenario.steps,
     });
     let file = launch.temp_root.with_file_name("scenario.json");
@@ -206,6 +209,9 @@ fn run_rust(scenario: &Scenario, launch: &Launch) -> Vec<Value> {
     config.args = Some(vec![fake_agent()]);
     config.temp_root = Some(launch.temp_root.join("rust"));
     config.interrupt_grace = Duration::from_millis(scenario.grace_ms);
+    if let Some(idle) = scenario.idle_ms {
+        config.idle = Duration::from_millis(idle);
+    }
     config.writes_remote = Some(writes_remote());
     config.command_risk = Some(command_risk());
     config.platform = Platform::current();
@@ -256,6 +262,18 @@ fn run_rust(scenario: &Scenario, launch: &Launch) -> Vec<Value> {
             rust.until("the answer", |rust| rust.count_answers() >= settled);
         } else if step.get("interrupt").is_some() {
             let _ = rust.adapter.interrupt(CHAT, TurnId(turn));
+        } else if let Some(ms) = step.get("sleep").and_then(Value::as_u64) {
+            std::thread::sleep(Duration::from_millis(ms));
+        } else if step.get("released").is_some() {
+            let deadline = Instant::now() + Duration::from_secs(20);
+            while rust.adapter.holds_session(CHAT) {
+                assert!(Instant::now() < deadline, "the session never closed itself");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            assert!(
+                monitor.wait_stopped(Duration::from_secs(20)),
+                "the idle session stops"
+            );
         }
     }
     rust.adapter.close_chat(CHAT, TurnId(turn)).unwrap();

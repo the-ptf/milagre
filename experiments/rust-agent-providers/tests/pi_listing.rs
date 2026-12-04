@@ -1,7 +1,7 @@
 //! `listPiModels` against Node's `createPiModels` over the same fakes: a stand-in Ollama on a loopback port, a
 //! stand-in Pi answering `get_available_models`, and a user Pi folder under a temporary `HOME`. Both sides list the
 //! same models, hide the same providers and write the same profile files.
-use milagre_agent_providers::pi::{listing::model_source, ModelQuery};
+use milagre_agent_providers::pi::{listing::model_source, Cancel, ModelQuery};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
@@ -97,8 +97,10 @@ fn fake_pi(dir: &Path) -> PathBuf {
         &script,
         format!(
             "require('node:fs').appendFileSync(process.env.FAKE_PI_LOG, JSON.stringify(process.argv.slice(2)) + '\\n');\n\
+             if (process.env.FAKE_PI_PIDS) require('node:fs').appendFileSync(process.env.FAKE_PI_PIDS, process.pid + '\\n');\n\
              require('node:readline').createInterface({{ input: process.stdin }}).on('line', (line) => {{\n\
                const record = JSON.parse(line);\n\
+               if (process.env.FAKE_PI_SILENT) return;\n\
                if (record.type === 'get_available_models') process.stdout.write(JSON.stringify({{ type: 'response', id: record.id, command: record.type, success: true, data: {{ models: {reported} }} }}) + '\\n');\n\
              }});\n"
         ),
@@ -230,8 +232,8 @@ fn rust_list(
         profile: profile.to_path_buf(),
         env: env.clone(),
     };
-    let listed = source(&query).unwrap();
-    let again = source(&query).unwrap();
+    let listed = source(&query, &Cancel::never()).unwrap();
+    let again = source(&query, &Cancel::never()).unwrap();
     assert_eq!(
         (&listed.local, &listed.models, &listed.hidden),
         (&again.local, &again.models, &again.hidden),
@@ -298,4 +300,54 @@ fn ollama_down_lists_hosted_models_only() {
     assert_eq!(rust.listed["local"], Value::Null);
     assert_eq!(sorted_hidden(rust.listed), sorted_hidden(node.listed));
     assert_eq!(rust.models_json, node.models_json);
+}
+
+#[test]
+fn a_cancelled_listing_returns_and_stops_its_pi() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(temp.path()).unwrap();
+    let home = base.join("home");
+    fs::create_dir_all(&home).unwrap();
+    user_dir(&home, &json!({}));
+    let program = fake_pi(&base);
+    let pids = base.join("pids.log");
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let env = BTreeMap::from([
+        ("HOME".to_owned(), home.display().to_string()),
+        ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ("OLLAMA_HOST".to_owned(), format!("127.0.0.1:{closed}")),
+        (
+            "FAKE_PI_LOG".to_owned(),
+            base.join("launches.log").display().to_string(),
+        ),
+        ("FAKE_PI_PIDS".to_owned(), pids.display().to_string()),
+        ("FAKE_PI_SILENT".to_owned(), "1".to_owned()),
+    ]);
+    let query = ModelQuery {
+        program,
+        profile: base.join("profile"),
+        env,
+    };
+    let (switch, cancel) = Cancel::new();
+    let listing = std::thread::spawn(move || model_source()(&query, &cancel));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while fs::read_to_string(&pids).unwrap_or_default().is_empty() {
+        assert!(std::time::Instant::now() < deadline, "Pi never started");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let asked = std::time::Instant::now();
+    switch.send(true).unwrap();
+    let listed = listing.join().unwrap();
+    assert!(listed.is_err());
+    assert!(asked.elapsed() < std::time::Duration::from_secs(5));
+    let pid: i32 = fs::read_to_string(&pids).unwrap().trim().parse().unwrap();
+    assert_ne!(
+        unsafe { libc::kill(pid, 0) },
+        0,
+        "the asked Pi outlived the cancel"
+    );
 }

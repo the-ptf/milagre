@@ -10,15 +10,9 @@ mod rpc;
 mod session;
 pub mod tools;
 
-use crate::adapter::{Adapter, Check, Command, Commands, Driver, SessionFuture, Sink};
-use milagre_owner_store::chat_host::TurnId;
+use crate::adapter::{sessions, Adapter, Check, Commands, Driver, SessionFuture, Sink};
 use serde_json::Value;
-use std::{
-    collections::{BTreeMap, VecDeque},
-    path::PathBuf,
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeMap, path::PathBuf, sync::Arc, time::Duration};
 
 /// The two texts `sessionInstructions(...)` gives a Pi session: Milagre's normal prompt for a hosted model and the
 /// small one for a local model (`localModelInstructions`). The owner computes both.
@@ -45,8 +39,43 @@ pub struct ModelList {
     pub hidden: Vec<String>,
 }
 
-/// Lists Pi's models for a session about to start; may block (it runs on a blocking thread).
-pub type ModelSource = Arc<dyn Fn(&ModelQuery) -> Result<ModelList, String> + Send + Sync>;
+/// Lists Pi's models for a session about to start; may block (it runs on a blocking thread). It returns early with an
+/// error once `cancel` fires, leaving no process behind.
+pub type ModelSource = Arc<dyn Fn(&ModelQuery, &Cancel) -> Result<ModelList, String> + Send + Sync>;
+
+/// Fires when the session that asked closes, so a slow model list stops instead of holding the session open.
+#[derive(Clone)]
+pub struct Cancel(tokio::sync::watch::Receiver<bool>);
+
+impl Cancel {
+    /// A cancel and the switch that fires it.
+    pub fn new() -> (tokio::sync::watch::Sender<bool>, Cancel) {
+        let (switch, cancel) = tokio::sync::watch::channel(false);
+        (switch, Cancel(cancel))
+    }
+
+    /// A cancel that never fires.
+    pub fn never() -> Cancel {
+        Cancel::new().1
+    }
+
+    pub fn is_cancelled(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    /// Resolves once fired; never when its switch is dropped unfired.
+    pub async fn cancelled(&self) {
+        let mut watch = self.0.clone();
+        loop {
+            if *watch.borrow_and_update() {
+                return;
+            }
+            if watch.changed().await.is_err() {
+                std::future::pending::<()>().await;
+            }
+        }
+    }
+}
 
 /// The command classifiers Node's session consults: `commandRisk` (`command-risk.cjs`) and `writesRemote`
 /// (`babysit-guard.cjs`). Without one, every command asks in Auto and never offers Always allow in this Chat.
@@ -55,6 +84,11 @@ pub trait CommandPolicy: Send + Sync {
     fn risk(&self, command: &str, cwd: &str, roots: &[String]) -> Option<String>;
     /// Whether the command writes somewhere remote (a push, a PR comment).
     fn writes_remote(&self, command: &str) -> bool;
+    /// `babysitDenial(command, guard)`: why a babysit Run may not run `command`. Without a classifier every command
+    /// of a babysit Run is refused.
+    fn babysit_denial(&self, _command: &str, _guard: &Value) -> Option<String> {
+        Some(crate::opencode::permissions::UNCHECKED_BABYSIT.to_owned())
+    }
 }
 
 /// Everything a Pi session needs, captured once by the owner: nothing is read from the ambient environment.
@@ -163,48 +197,13 @@ impl Driver for PiDriver {
 
 /// One generation: a Pi session per run of turns, a new one for the turns a closed session couldn't take, until
 /// nothing is left to start.
-async fn drive(config: Arc<PiConfig>, mut commands: Commands, sink: Sink) {
-    let mut queued: VecDeque<Command> = VecDeque::new();
-    loop {
-        if !matches!(queued.front(), Some(Command::Start { .. })) {
-            match commands.recv().await {
-                Some(Command::Start { turn, request }) => {
-                    queued.push_front(Command::Start { turn, request })
-                }
-                Some(Command::Permission { receipt, .. } | Command::Question { receipt, .. }) => {
-                    receipt.settle_bool(false);
-                    continue;
-                }
-                Some(Command::Interrupt { .. }) => continue,
-                Some(Command::Close) | None => return,
-            }
+async fn drive(config: Arc<PiConfig>, commands: Commands, sink: Sink) {
+    sessions(commands, &sink, |queued, mut commands| {
+        let (config, sink) = (config.clone(), sink.clone());
+        async move {
+            let fresh = session::run(config, sink, &mut commands, queued).await;
+            (commands, fresh)
         }
-        let fresh = session::run(
-            config.clone(),
-            sink.clone(),
-            &mut commands,
-            std::mem::take(&mut queued),
-        )
-        .await;
-        queued.extend(
-            fresh
-                .into_iter()
-                .map(|(turn, request): (TurnId, Value)| Command::Start { turn, request }),
-        );
-        if queued.is_empty() {
-            commands.close();
-            while let Ok(command) = commands.try_recv() {
-                match command {
-                    Command::Start { .. } => queued.push_back(command),
-                    Command::Permission { receipt, .. } | Command::Question { receipt, .. } => {
-                        receipt.settle_bool(false)
-                    }
-                    Command::Interrupt { .. } | Command::Close => {}
-                }
-            }
-            if queued.is_empty() {
-                return;
-            }
-        }
-    }
+    })
+    .await;
 }

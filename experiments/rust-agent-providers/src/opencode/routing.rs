@@ -1,7 +1,7 @@
 //! How the session follows OpenCode's events, ends its turns and closes: `handleEvent` through `close`.
 use super::events;
 use super::js::{self, str_of};
-use super::session::{closed_error, Internal, Session, PROVIDER};
+use super::session::{Internal, Session, PROVIDER};
 use super::start;
 use crate::messages::{failed_with, now_ms};
 use serde_json::{json, Map, Value};
@@ -324,12 +324,9 @@ impl Session {
         }
         for waiter in std::mem::take(&mut self.waiters) {
             if waiter.stops.is_some_and(|stops| stops != self.stops) {
-                self.sink.started(
-                    waiter.turn,
-                    json!({ "turnId": null, "steered": false, "cancelled": true }),
-                );
+                self.cancelled_start(waiter.turn);
             } else if self.closed {
-                self.sink.start_failed(waiter.turn, closed_error());
+                self.retry.push((waiter.turn, waiter.request));
             } else {
                 self.start_turn(waiter.turn, waiter.request);
             }
