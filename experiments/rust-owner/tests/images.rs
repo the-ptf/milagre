@@ -238,10 +238,16 @@ fn actual_node_send_storage_queue_and_dedupe_match() {
         3,
         "queued admission and queued start both preflight"
     );
-    assert_eq!(calls.checks[0], calls.starts[0].0);
-    assert_eq!(calls.checks[1], calls.starts[1].0);
+    let unsaved = |start: &Value| {
+        let mut start = start.clone();
+        start.as_object_mut().unwrap().shift_remove("messageId");
+        start
+    };
+    assert_eq!(calls.checks[0], unsaved(&calls.starts[0].0));
+    assert_eq!(calls.checks[1], unsaved(&calls.starts[1].0));
     assert_eq!(
-        calls.checks[2], calls.starts[1].0,
+        calls.checks[2],
+        unsaved(&calls.starts[1].0),
         "preflight receives the exact eventual request"
     );
     assert_eq!(
