@@ -20,7 +20,10 @@ impl State {
                 self.save_window();
             }
             Command::ToggleTheme => self.toggle_theme(),
+            Command::NewChat if self.link.open.is_some() => self.link_pick(None),
             Command::NewChat => self.composer_new_chat(tx),
+            Command::OpenCanvas => self.toggle_canvas(),
+            Command::ToggleChanges | Command::FindInChat if self.canvas.open => {}
             Command::ToggleArtifacts | Command::ToggleDesigns => self.toggle_dock(PanelKind::Artifacts),
             Command::ToggleChanges => self.toggle_dock(PanelKind::Changes),
             Command::ToggleBrowser => self.toggle_dock(PanelKind::Browser),

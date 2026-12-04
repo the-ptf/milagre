@@ -89,6 +89,10 @@ pub struct State {
     pub routines: crate::routines::Routines,
     /// Paradise and the Designs page: the Chat's designs, the view, comments and choices (`workspace::panel::designs`).
     pub designs: crate::workspace::panel::designs::Designs,
+    /// The canvas in place of the Chat (`canvas`).
+    pub canvas: crate::canvas::Canvas,
+    /// The Link workspace (`link`).
+    pub link: crate::link::Links,
 }
 
 impl State {
@@ -147,6 +151,8 @@ impl State {
             settings_calls: Default::default(),
             routines: Default::default(),
             designs: Default::default(),
+            canvas: Default::default(),
+            link: Default::default(),
         }
         .with_composer()
     }
@@ -176,6 +182,10 @@ impl State {
 
     /// Shows the Chat `key` in the card.
     pub fn open_chat(&mut self, key: &str) {
+        if self.canvas.open {
+            self.close_canvas();
+        }
+        self.leave_link();
         if let Ok(model) = ShellModel::load(self.source.as_ref(), Some(key)) {
             self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
             self.model = Rc::new(model);
@@ -236,7 +246,10 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    workspace::sidebar::undo_key(s, key, tx) || workspace::panel::simulator::escape(s, key) || crate::platform::keys::route(s, key, tx)
+    workspace::sidebar::undo_key(s, key, tx)
+        || workspace::panel::simulator::escape(s, key)
+        || crate::canvas::escape_key(s, key, tx)
+        || crate::platform::keys::route(s, key, tx)
 }
 
 /// The window's spec, shared by the app and the headless runs (`--snap`, tests).
@@ -298,6 +311,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let terminals = crate::routines::poll(s, clock, tx) | terminals | crate::workspace::panel::simulator::poll(s, clock, tx);
     let terminals = crate::workspace::panel::designs::poll(s, clock, tx) | terminals;
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
+    let canvas = crate::canvas::poll(s, clock, tx) | crate::link::poll(s, tx);
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
-    gallery || markdown || column || live || sidebar || review || browser || terminals || timers
+    gallery || markdown || column || live || sidebar || review || browser || terminals || canvas || timers
 }

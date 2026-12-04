@@ -87,7 +87,7 @@ fn action_items(s: &State, row: Option<&Row>) -> Vec<Item> {
         Item::new("open-project", UI_COPY.add_project, ACTIONS, Glyph::FolderAdd, Action::AddProject)
             .keys("project.add")
             .words("add repository workspace folder"),
-        Item::new("canvas", "Projects and Links", ACTIONS, Glyph::Canvas, Action::Unported("canvas.open"))
+        Item::new("canvas", "Projects and Links", ACTIONS, Glyph::Canvas, Action::Command(Command::OpenCanvas))
             .keys("canvas.open")
             .words("canvas linked worktrees"),
         Item::new("routines", "Routines", ACTIONS, Glyph::Routines, Action::Unported("routines.open"))
@@ -456,6 +456,9 @@ pub fn settings_items() -> Vec<Item> {
 
 /// `buildCommands` for the window as it is.
 pub fn build(s: &State) -> Vec<Item> {
+    if let Some(items) = crate::link::palette_items(s) {
+        return items;
+    }
     let row = open_row(s);
     let mut items = action_items(s, row);
     if s.settings.open {

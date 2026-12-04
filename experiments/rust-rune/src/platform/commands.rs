@@ -14,6 +14,7 @@ pub enum Command {
     OpenSettings,
     ToggleTheme,
     ToggleSidebar,
+    OpenCanvas,
     OpenUsage,
     ParentChat,
     /// `chat.jump.N`: the sidebar's Nth Chat, from 0.
@@ -53,6 +54,7 @@ impl Command {
             "settings.open" => Command::OpenSettings,
             "theme.toggle" => Command::ToggleTheme,
             "sidebar.toggle" => Command::ToggleSidebar,
+            "canvas.open" => Command::OpenCanvas,
             "usage.open" => Command::OpenUsage,
             "chat.parent" => Command::ParentChat,
             "chat.find" => Command::FindInChat,
@@ -78,6 +80,7 @@ impl Command {
             Command::OpenSettings => "settings.open",
             Command::ToggleTheme => "theme.toggle",
             Command::ToggleSidebar => "sidebar.toggle",
+            Command::OpenCanvas => "canvas.open",
             Command::OpenUsage => "usage.open",
             Command::ParentChat => "chat.parent",
             Command::JumpToChat(index) => return Some(crate::logic::keybindings::rules::chat_jump_command(index.into())),

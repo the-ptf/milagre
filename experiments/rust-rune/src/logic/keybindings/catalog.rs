@@ -56,6 +56,7 @@ pub const KEYBINDING_COMMANDS: &[KeybindingCommand] = &[
     command("settings.open", "Open Settings", General, &["mod+,"], true, true),
     command("theme.toggle", "Switch light and dark", General, &["mod+shift+t"], false, true),
     command("sidebar.toggle", "Show or hide the sidebar", Navigation, &["mod+b"], true, false),
+    command("canvas.open", "Open the canvas", Navigation, &["mod+shift+l"], false, true),
     command("usage.open", "Open token usage", Navigation, &["mod+shift+u"], false, true),
     command("chat.parent", "Open the parent Chat", Navigation, &["mod+["], true, false),
     command("chat.jump.1", "Open Chat 1", Navigation, &["mod+1"], true, false),

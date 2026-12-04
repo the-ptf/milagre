@@ -233,6 +233,30 @@ impl ShellModel {
         Ok(ShellModel { rows, done, usage, chat })
     }
 
+    /// [`ShellModel::load`] showing a Link's Chat `chat`, or a new one when `None`: the Link's name stands where a
+    /// Project's would.
+    pub fn load_link(
+        source: &dyn DataSource,
+        opened: &crate::data::OpenLink,
+        chat: Option<crate::data::ChatId>,
+    ) -> anyhow::Result<ShellModel> {
+        let mut model = ShellModel::load(source, None)?;
+        let project = Project::new(crate::data::link_scope(&opened.link.id), opened.link.name.as_str());
+        let scope = Scope { computer: ComputerId::from(crate::data::LOCAL), project, state: opened.state.clone() };
+        let id = chat.filter(|id| opened.state.chat(*id).is_some());
+        let runs = now(source.chat_runs(ComputerId::from(crate::data::LOCAL))).unwrap_or_default();
+        model.chat = match id {
+            Some(id) => {
+                let key = scope.project.scope().chat_key(id);
+                let mut chat = open_chat(source, std::slice::from_ref(&scope), &[], &key, &runs, NOW);
+                chat.project = opened.link.name.clone();
+                chat
+            }
+            None => OpenChat::default(),
+        };
+        Ok(model)
+    }
+
     pub fn row(&self, key: &str) -> Option<&ChatRow> {
         self.rows.iter().find(|row| row.key == key)
     }

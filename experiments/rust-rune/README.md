@@ -57,6 +57,11 @@ cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size
 | `sim-typing`        | More's extras and Type and paste open                          |
 | `sim-connecting`, `sim-error` | A device that sends no frame, and one whose video won't start |
 | `sim-focus`         | The viewer filling the window                                  |
+| `canvas`            | The canvas: sections, Worktree cards with Chat rows, Links and the zoom bar |
+| `canvas-selected`, `canvas-chat-mode` | A Link selected with Remove Link, and the Chat mode dialog |
+| `canvas-needs-you`, `canvas-zoomed` | The Needs you filter, and the graph at 150% |
+| `link`, `link-changes` | A Link workspace on its Chat, then with each member's Changes |
+| `link-canvas`       | The canvas opened from a Link, showing only its Projects       |
 
 ## Bundle
 
@@ -144,7 +149,7 @@ gutter apart. Colours, shadows and the dot grid come from the same tables in bot
 
 What still differs is listed in each package's report; the frame's own gaps are the menu bar (Rune's File, View and Go
 menus where main keeps Electron's default), the quit prompt also showing for the menu's and the Dock's Quit, and the
-surfaces with no Rune package yet (Routines, Canvas, Pull requests, Filters, the Terminals and panel contents).
+surfaces with no Rune package yet (Pull requests, Filters, the Terminals and panel contents).
 
 Selection is one notch ahead of a plain port: a drag from one message into the next selects across them, as the web
 app does (`El::selection_group`, `workspace::tests::a_drag_selects_across_messages`).

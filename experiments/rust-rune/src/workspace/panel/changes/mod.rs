@@ -205,6 +205,16 @@ impl Review {
         self.refresh(source);
     }
 
+    /// Points the panels at a Worktree of the Chat `key` that the Chat's own state doesn't name: a Link member's.
+    pub fn retarget_worktree(&mut self, source: &dyn DataSource, key: &str, project: &str, cwd: Arc<str>, base: Option<String>) {
+        let prefs = std::mem::take(&mut self.prefs);
+        *self = Review { prefs, clock: self.clock, ..Review::new() };
+        self.target = Target { chat: key.to_owned(), cwd: Some(cwd), base, project: project.to_owned(), prs: Vec::new() };
+        self.synced = Some(key.to_owned());
+        self.diff.load_comments(&self.prefs, key);
+        self.refresh(source);
+    }
+
     /// The PR the panel can show: the chosen one, while the Chat has one.
     pub fn pull_request(&self) -> Option<u32> {
         self.pr_number.filter(|number| self.target.prs.iter().any(|pr| pr.number == Some(*number)))
@@ -380,9 +390,13 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     if let Some(open) = s.open.clone()
         && s.review.synced.as_deref() != Some(open.as_str())
     {
-        let source = s.source.clone();
-        let project = s.model.chat.project.clone();
-        s.review.retarget(source.as_ref(), &open, &project);
+        if s.link_shown() {
+            s.link_retarget();
+        } else {
+            let source = s.source.clone();
+            let project = s.model.chat.project.clone();
+            s.review.retarget(source.as_ref(), &open, &project);
+        }
         changed = true;
     }
     let shown = shown(s);
@@ -495,7 +509,7 @@ fn tabs(s: &State, look: Look, prs: &[(u32, &PullRequest)], pr_shown: bool) -> E
     let t = look.t;
     let review = &s.review;
     let selected = if pr_shown { review.pull_request() } else { None };
-    let count = review.changed_file_count();
+    let count = crate::link::changes::file_count(s).unwrap_or_else(|| review.changed_file_count());
     let changes_on = selected.is_none();
     let changes = panel_tab(look, "changes/tab/changes".into(), changes_on, "Changes".into(), None)
         .on_press(move |s: &mut State| {
