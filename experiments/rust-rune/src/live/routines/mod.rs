@@ -1,25 +1,35 @@
 //! The Routines daemon methods over the live connection: `routines:list` decoded into the domain types, and each
-//! [`RoutineCall`] encoded as its method's arguments, its answer decoded back.
+//! [`RoutineCall`] encoded as its method's arguments, its answer decoded back. Reads run when polled on [`READS`];
+//! changes start at once on [`WRITES`], so neither holds the window.
 
 pub mod decode;
 pub mod encode;
 
+use std::sync::Arc;
+
 use serde_json::Value as Json;
 
-use super::driver::Live;
+use super::calls::{Commands, WRITES};
 use crate::data::routines::{Routine, RoutineCall, RoutineReply};
+use crate::data::{DataFuture, then};
+
+/// The lane the Routines pages read on.
+pub const READS: &str = "routines";
 
 #[cfg(test)]
 mod tests;
 
 /// `routines:list` on `computer`. An older computer that answers `routines:enabled:read` with `false` has none.
-pub fn list(live: &Live, computer: &str) -> anyhow::Result<Vec<Routine>> {
-    let enabled = live.command(computer, "routines:enabled:read", Json::Array(Vec::new()))?;
-    if enabled.get("enabled").and_then(Json::as_bool) == Some(false) {
-        return Ok(Vec::new());
-    }
-    let answer = live.command(computer, "routines:list", Json::Array(Vec::new()))?;
-    Ok(routines(&answer, computer))
+pub fn list(commands: Arc<dyn Commands>, computer: &str) -> DataFuture<Vec<Routine>> {
+    let computer = computer.to_owned();
+    Box::pin(async move {
+        let enabled = commands.request(READS, &computer, "routines:enabled:read", Json::Array(Vec::new())).await?;
+        if enabled.get("enabled").and_then(Json::as_bool) == Some(false) {
+            return Ok(Vec::new());
+        }
+        let answer = commands.request(READS, &computer, "routines:list", Json::Array(Vec::new())).await?;
+        Ok(routines(&answer, &computer))
+    })
 }
 
 pub fn routines(answer: &Json, computer: &str) -> Vec<Routine> {
@@ -31,9 +41,19 @@ pub fn routines(answer: &Json, computer: &str) -> Vec<Routine> {
 }
 
 /// `call` on `computer`, its answer decoded.
-pub fn call(live: &Live, computer: &str, call: &RoutineCall) -> anyhow::Result<RoutineReply> {
-    let answer = live.command(computer, call.method(), encode::args(call))?;
-    reply(call, &answer, computer)
+pub fn call(commands: &dyn Commands, computer: &str, call: RoutineCall) -> DataFuture<RoutineReply> {
+    let args = encode::args(&call);
+    let answer = if reads(&call) {
+        commands.request(READS, computer, call.method(), args)
+    } else {
+        commands.send(WRITES, computer, call.method(), args)
+    };
+    let computer = computer.to_owned();
+    then(answer, move |answer| reply(&call, &answer, &computer))
+}
+
+fn reads(call: &RoutineCall) -> bool {
+    matches!(call, RoutineCall::Targets | RoutineCall::LinearOptions { .. } | RoutineCall::Hook { .. })
 }
 
 pub fn reply(call: &RoutineCall, answer: &Json, computer: &str) -> anyhow::Result<RoutineReply> {

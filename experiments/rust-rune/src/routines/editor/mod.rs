@@ -382,7 +382,7 @@ impl State {
             .extend(self.routines.lists.iter().filter(|(id, list)| id.as_str() != LOCAL && list.ok().is_some()).map(|(id, _)| id.clone()));
         for computer in sources {
             let mut read = Read::default();
-            read.start(self.source.routine_call(computer.as_str().into(), RoutineCall::Targets));
+            read.start_waking(self.source.routine_call(computer.as_str().into(), RoutineCall::Targets), self.routine_wake());
             editor.targets.push((computer, read));
         }
         self.routines.editor = Some(editor);
@@ -396,10 +396,11 @@ impl State {
         let fields = form_from_routine(&routine, &zone, now);
         let mut editor = Editor::open(Some(key.clone()), fields, routine.flow.is_some(), now, zone, self.routines.zone());
         let mut read = Read::default();
-        read.start(self.source.routine_call(key.computer.as_str().into(), RoutineCall::Targets));
+        read.start_waking(self.source.routine_call(key.computer.as_str().into(), RoutineCall::Targets), self.routine_wake());
         editor.targets.push((key.computer.clone(), read));
         if matches!(routine.trigger, Trigger::Webhook { .. }) {
-            editor.hook.start(self.source.routine_call(key.computer.as_str().into(), RoutineCall::Hook { id: key.id.clone() }));
+            let hook = self.source.routine_call(key.computer.as_str().into(), RoutineCall::Hook { id: key.id.clone() });
+            editor.hook.start_waking(hook, self.routine_wake());
         }
         self.routines.editor = Some(editor);
         self.routine_editor_landed();
@@ -458,8 +459,9 @@ impl State {
         let workspace = editor.fields.linear.workspace.clone();
         let team = Some(editor.fields.linear.team.clone()).filter(|team| !team.is_empty());
         let future = self.source.routine_call(computer.as_str().into(), RoutineCall::LinearOptions { workspace, team });
+        let wake = self.routine_wake();
         if let Some(editor) = self.routines.editor.as_mut() {
-            editor.linear.start(future);
+            editor.linear.start_waking(future, wake);
         }
         self.routine_editor_landed();
     }
@@ -516,7 +518,7 @@ impl State {
             _ => LOCAL.to_string(),
         };
         let mut read = Read::default();
-        read.start(self.source.routine_call(computer.as_str().into(), call));
+        read.start_waking(self.source.routine_call(computer.as_str().into(), call), self.routine_wake());
         if let Some(editor) = self.routines.editor.as_mut() {
             editor.saving = Some((computer, read));
         }
@@ -606,9 +608,10 @@ impl State {
     pub fn routine_rotate_hook(&mut self) {
         let Some(key) = self.routines.editor.as_ref().and_then(|editor| editor.editing.clone()) else { return };
         let future = self.source.routine_call(key.computer.as_str().into(), RoutineCall::RotateHook { id: key.id.clone() });
+        let wake = self.routine_wake();
         with(self, |editor| {
             editor.rotating = false;
-            editor.hook.start(future);
+            editor.hook.start_waking(future, wake);
         });
     }
 }

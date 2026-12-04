@@ -425,7 +425,7 @@ impl DataSource for LiveSource {
     }
 
     fn routines(&self, computer: ComputerId) -> DataFuture<Vec<crate::data::routines::Routine>> {
-        ready(super::routines::list(&self.live, &computer))
+        super::routines::list(self.commands(), &computer)
     }
 
     fn routine_call(
@@ -433,7 +433,7 @@ impl DataSource for LiveSource {
         computer: ComputerId,
         call: crate::data::routines::RoutineCall,
     ) -> DataFuture<crate::data::routines::RoutineReply> {
-        ready(super::routines::call(&self.live, &computer, &call))
+        super::routines::call(self.live.as_ref(), &computer, call)
     }
 
     fn settings_call(&self, computer: ComputerId, method: String, args: Value) -> DataFuture<Value> {

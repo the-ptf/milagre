@@ -29,7 +29,7 @@ use rune::{El, KeyEvent, Tx};
 
 use crate::app::State;
 use crate::data::Millis;
-use crate::data::routines::{Routine, RoutineCall, RoutineReply};
+use crate::data::routines::{Routine, RoutineCall};
 use crate::data::{ChatPatch, HostWrite, LOCAL};
 use crate::logic::routines::words::RunFilter;
 use crate::logic::usage::time::{FixedZone, SystemZone, Zone};
@@ -84,8 +84,8 @@ pub struct Routines {
     pub on_computer: Option<String>,
     /// Each computer's Routines, by computer id.
     pub lists: BTreeMap<String, Read<Vec<Routine>>>,
-    /// Changes still on their way, with the computer to read again once each lands.
-    pub calls: Vec<(String, Read<RoutineReply>)>,
+    /// How many changes this window sent, naming each one's wait.
+    pub sent: u64,
     pub run_filter: RunFilter,
     /// How many days of Runs the page shows (`RunList`'s Show earlier days).
     pub shown_days: usize,
@@ -204,7 +204,13 @@ impl State {
 
     pub fn routines_reload(&mut self, computer: &str) {
         let future = self.source.routines(computer.into());
-        self.routines.lists.entry(computer.to_string()).or_insert_with(Read::sticky).start(future);
+        let wake = self.routine_wake();
+        self.routines.lists.entry(computer.to_string()).or_insert_with(Read::sticky).start_waking(future, wake);
+    }
+
+    /// Wakes the window when a Routines read lands.
+    pub fn routine_wake(&self) -> std::task::Waker {
+        crate::settings::calls::waker(&self.source)
     }
 
     pub fn open_routine(&mut self, key: RoutineKey) {
@@ -229,24 +235,20 @@ impl State {
         self.routines.flow = self.routines.flow.closed();
     }
 
-    /// Sends `call` to `computer`; its answer when it lands at once. The computer's list is read again after it.
-    pub fn routine_call(&mut self, computer: &str, call: RoutineCall) -> Option<RoutineReply> {
+    /// Sends `call` to `computer` without waiting on it; when it answers, a refusal shows on the page and the
+    /// computer's list is read again.
+    pub fn routine_call(&mut self, computer: &str, call: RoutineCall) {
         self.routines.error = None;
-        let mut read: Read<RoutineReply> = Read::default();
-        read.start(self.source.routine_call(computer.into(), call));
-        if read.loading() {
-            self.routines.calls.push((computer.to_string(), read));
-            return None;
-        }
-        let answer = match read.ok() {
-            Some(reply) => Some(reply.clone()),
-            None => {
-                self.routines.error = read.error().map(str::to_string);
-                None
+        self.routines.sent += 1;
+        let slot = format!("routines/call/{}", self.routines.sent);
+        let future = self.source.routine_call(computer.into(), call);
+        let computer = computer.to_owned();
+        self.settings_await(slot, future, move |s, answer| {
+            if let Err(error) = answer {
+                s.routines.error = Some(error.to_string());
             }
-        };
-        self.routines_reload(computer);
-        answer
+            s.routines_reload(&computer);
+        });
     }
 
     /// Pause or Resume.
@@ -309,21 +311,6 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     for list in s.routines.lists.values_mut() {
         changed |= list.land();
-    }
-    let mut reload = Vec::new();
-    for (computer, mut read) in std::mem::take(&mut s.routines.calls) {
-        if read.land() {
-            if let Some(error) = read.error() {
-                s.routines.error = Some(error.to_string());
-            }
-            reload.push(computer);
-            changed = true;
-        } else {
-            s.routines.calls.push((computer, read));
-        }
-    }
-    for computer in reload {
-        s.routines_reload(&computer);
     }
     changed |= editor::poll(s);
     changed |= flow::poll(s);

@@ -10,6 +10,7 @@ mod held;
 mod map;
 mod patch;
 mod review;
+mod routines;
 mod runs;
 mod search;
 mod settings_file;

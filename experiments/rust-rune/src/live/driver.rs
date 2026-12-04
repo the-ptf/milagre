@@ -169,12 +169,6 @@ impl Live {
         }
     }
 
-    /// A renderer command on `computer` (this one, or a paired one through `computers:invoke`), waited for on this
-    /// thread: Settings' reads and writes.
-    pub fn command(&self, computer: &str, method: &str, args: Value) -> anyhow::Result<Value> {
-        if computer == LOCAL { block_on(self.daemon.call(method, args)) } else { block_on(self.daemon.invoke(computer, method, args)) }
-    }
-
     /// A renderer command on `computer` on `lane`'s connection, as a future that runs when polled and never blocks
     /// the thread polling it. The window wakes when it answers.
     pub fn request(&self, lane: &str, computer: &str, method: &str, args: Value) -> crate::data::DataFuture<Value> {

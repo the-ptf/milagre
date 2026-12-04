@@ -967,6 +967,17 @@ impl FixtureSource {
         ready(Ok(reply))
     }
 
+    /// `answer`, held back while `method` is held on the settings host.
+    fn held_for<T: Send + 'static>(&self, method: &str, answer: anyhow::Result<T>) -> DataFuture<T> {
+        match self.host.held(method) {
+            Some(held) => Box::pin(async move {
+                held.await;
+                answer
+            }),
+            None => ready(answer),
+        }
+    }
+
     fn routine_host(&self, computer: &str) -> anyhow::Result<()> {
         self.reachable(computer)?;
         match self.data.computers.computers.iter().find(|known| known.id.as_ref() == computer) {
@@ -1141,11 +1152,12 @@ impl DataSource for FixtureSource {
     }
 
     fn routines(&self, computer: ComputerId) -> DataFuture<Vec<super::routines::Routine>> {
-        ready(self.routine_host(&computer).map(|()| self.routines.list(&self.data, &computer)))
+        self.held_for("routines:list", self.routine_host(&computer).map(|()| self.routines.list(&self.data, &computer)))
     }
 
     fn routine_call(&self, computer: ComputerId, call: super::routines::RoutineCall) -> DataFuture<super::routines::RoutineReply> {
-        ready(self.routine_host(&computer).and_then(|()| self.routines.call(&self.data, &computer, call, NOW)))
+        let method = call.method();
+        self.held_for(method, self.routine_host(&computer).and_then(|()| self.routines.call(&self.data, &computer, call, NOW)))
     }
 
     fn settings_call(&self, computer: ComputerId, method: String, args: serde_json::Value) -> DataFuture<serde_json::Value> {
