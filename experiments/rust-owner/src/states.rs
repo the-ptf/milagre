@@ -974,15 +974,22 @@ impl ProjectStates {
         })
     }
 
-    /// chat:search: the Chats that aren't archived, searched with their bodies (unloaded ones read from chats.db).
-    pub fn search(&mut self, project: &Path, query: &str, limit: usize) -> Result<Value> {
+    /// chat:search: the Chats that aren't archived (every Chat with `archived`), searched with their bodies (unloaded
+    /// ones read from chats.db).
+    pub fn search(
+        &mut self,
+        project: &Path,
+        query: &str,
+        limit: usize,
+        archived: bool,
+    ) -> Result<Value> {
         let state = self.get(project)?;
         let open: Vec<ChatId> = state
             .sessions()
             .map(|sessions| {
                 jsjson::js_entries(sessions)
                     .into_iter()
-                    .filter(|(_, session)| !jsjson::truthy(session.get("archived")))
+                    .filter(|(_, session)| archived || !jsjson::truthy(session.get("archived")))
                     .filter_map(|(_, session)| chat_number(session.get("id")))
                     .collect()
             })
@@ -992,7 +999,7 @@ impl ProjectStates {
             let (db, store) = slot.owner.cache();
             message_store::searchable_messages(db, store, &state, Some(&open))
         })?;
-        crate::search::chat_search(state.sessions(), query, limit, &all)
+        crate::search::chat_search(state.sessions(), query, limit, archived, &all)
     }
 
     /// chat:subagent: one subagent with its whole transcript.
@@ -1102,7 +1109,8 @@ impl ProjectStates {
                     Value::Null => String::new(),
                     other => jsjson::property_key(Some(&other)),
                 };
-                self.search(&project, &query, limit)
+                let archived = arg(2).get("archived") == Some(&Value::Bool(true));
+                self.search(&project, &query, limit, archived)
             }
             "chat:subagent" => {
                 let project = scope()?;

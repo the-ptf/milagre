@@ -3822,6 +3822,29 @@ impl ChatHost {
         Ok(true)
     }
 
+    /// ChatHost.updatePlan: the Chat's plan changed by `change` (a refusal is the error's message), folded and
+    /// published as a `plan-updated` event. Returns the new plan.
+    pub fn update_plan(
+        &mut self,
+        chat: &str,
+        change: impl FnOnce(Option<&Value>) -> std::result::Result<Value, String>,
+    ) -> Result<Value> {
+        self.require_ready_chat(chat)?;
+        let session_id = session_of_key(chat)
+            .ok_or_else(|| StoreError::Invalid(format!("{chat} isn't a Chat.")))?;
+        let project = Self::project_path(agent_runs::project_of_key(chat));
+        let state = self.states.get(&project)?;
+        let Some(session) = state
+            .sessions()
+            .and_then(|sessions| sessions.get(&session_id.to_string()))
+        else {
+            return Err(StoreError::Invalid("This Chat no longer exists.".into()));
+        };
+        let plan = change(session.get("plan")).map_err(StoreError::Invalid)?;
+        self.fold(chat, &json!({"type": "plan-updated", "plan": plan}))?;
+        Ok(plan)
+    }
+
     /// agent:interrupt: asks the running turn's provider to stop; its `turn-cancelled` ends the turn. Nothing runs:
     /// nothing to do (SessionManager.interrupt without a session).
     pub fn interrupt(&mut self, chat: &str) -> Result<()> {
