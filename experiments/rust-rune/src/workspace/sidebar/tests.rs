@@ -1,0 +1,263 @@
+use rune::clipboard::MemoryClipboard;
+use rune::{App, Env, Key, KeyEvent, Mods, Runtime, Tx};
+
+use super::list::{Entry, Grouping};
+use crate::app::{State, WINDOW_SIZE, spec};
+use crate::data::HostWrite;
+use crate::data::fixture::{DONE_CHATS, FixtureSource, LISTED_ROWS};
+
+pub(super) const PINNED: &str = "/fixture/milagre-ade#62";
+pub(super) const SECOND_PIN: &str = "/fixture/milagre-ade#55";
+pub(super) const PARENT: &str = "/fixture/milagre-ade#74";
+pub(super) const CHILD: &str = "/fixture/milagre-ade#76";
+pub(super) const PLAIN: &str = "/fixture/milagre-ade#73";
+pub(super) const OTHER: &str = "/fixture/milagre-ade#72";
+pub(super) const REMOTE: &str = "tianxu-mini|/fixture/tianxu/milagre#63";
+
+/// The window with its app spec (keys, `poll`), on a fixture whose writes the test reads.
+pub(super) struct Run {
+    pub rt: Runtime<State>,
+    pub fixture: FixtureSource,
+    pub clipboard: MemoryClipboard,
+}
+
+impl Run {
+    pub fn new() -> Run {
+        let fixture = FixtureSource::new();
+        let clipboard = rune::clipboard::memory();
+        let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
+        rt.use_clipboard(&clipboard);
+        let source = fixture.clone();
+        rt.update(move |s, _| *s = State::from_fixture(source));
+        rt.frame(0.0);
+        rt.frame(1.0 / 60.0);
+        Run { rt, fixture, clipboard }
+    }
+
+    pub fn frame(&mut self) {
+        self.rt.frame(1.0 / 60.0);
+    }
+
+    pub fn settle(&mut self) {
+        for _ in 0..30 {
+            self.frame();
+        }
+    }
+
+    pub fn wait(&mut self, seconds: f64) {
+        self.rt.frame(seconds);
+        self.frame();
+    }
+
+    pub fn shown(&self, key: &str) -> bool {
+        self.rt.presented(key).is_some()
+    }
+
+    pub fn at(&self, key: &str) -> (f32, f32) {
+        self.rt.find(key).unwrap_or_else(|| panic!("{key} is not drawn"))
+    }
+
+    pub fn press(&mut self, key: &str) {
+        let (x, y) = self.at(key);
+        self.rt.pointer_move(x, y);
+        self.rt.pointer_down(x, y);
+        self.rt.pointer_up(x, y);
+        self.settle();
+    }
+
+    pub fn hover(&mut self, key: &str) {
+        let (x, y) = self.at(key);
+        self.rt.pointer_move(x, y);
+        self.settle();
+    }
+
+    pub fn open_menu(&mut self, row: &str) {
+        let (x, y) = self.at(row);
+        self.rt.secondary_down(x, y);
+        self.rt.secondary_up(x, y);
+        self.settle();
+    }
+
+    pub fn key(&mut self, key: KeyEvent) {
+        self.rt.key(key);
+        self.settle();
+    }
+
+    pub fn read<T>(&mut self, f: impl FnOnce(&State) -> T) -> T {
+        let mut out = None;
+        self.rt.update(|s, _| out = Some(f(s)));
+        out.expect("update ran")
+    }
+
+    pub fn act(&mut self, f: impl FnOnce(&mut State, &mut Tx)) {
+        self.rt.update(f);
+        self.settle();
+    }
+
+    pub fn writes(&self) -> Vec<HostWrite> {
+        self.fixture.writes()
+    }
+
+    pub fn keys(&mut self) -> Vec<String> {
+        self.read(|s| s.sidebar.lists.entries.iter().map(Entry::key).collect())
+    }
+}
+
+pub(super) fn cmd(c: char, shift: bool) -> KeyEvent {
+    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, shift, ..Mods::default() } }
+}
+
+pub(super) fn plain(key: Key) -> KeyEvent {
+    KeyEvent { key, mods: Mods::default() }
+}
+
+#[test]
+fn the_list_holds_every_listed_chat_with_pins_first() {
+    let mut run = Run::new();
+    let keys = run.keys();
+    assert_eq!(keys.len(), LISTED_ROWS);
+    assert_eq!(&keys[..2], [PINNED, SECOND_PIN]);
+    assert!(run.read(|s| s.sidebar.lists.done.len()) == DONE_CHATS);
+    assert!(run.shown(PINNED));
+    assert!(run.shown("sidebar/search-row"));
+    assert!(run.shown("sidebar/done"));
+}
+
+#[test]
+fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
+    let mut run = Run::new();
+    let depth = |run: &mut Run, key: &str| {
+        run.read(|s| {
+            s.sidebar.lists.entries.iter().find_map(|entry| match entry {
+                Entry::Chat { row, depth, .. } if row.key == key => Some(*depth),
+                _ => None,
+            })
+        })
+    };
+    assert_eq!(depth(&mut run, CHILD), Some(1));
+    run.press(&format!("sidebar/family/{PARENT}"));
+    assert_eq!(depth(&mut run, CHILD), None);
+    assert!(run.writes().contains(&HostWrite::SetFamilyOpen { chat: PARENT.into(), open: false }));
+    run.press(&format!("sidebar/family/{PARENT}"));
+    assert_eq!(depth(&mut run, CHILD), Some(1));
+}
+
+#[test]
+fn grouping_by_project_adds_headings_that_fold() {
+    let mut run = Run::new();
+    run.act(|s, _| s.sidebar_set_grouping(Grouping::Project));
+    let keys = run.keys();
+    assert!(keys[0].starts_with("sidebar/group/project:"), "{}", keys[0]);
+    let heading = keys[0].clone();
+    let before = keys.len();
+    assert!(run.shown(&heading));
+    run.press(&heading);
+    let after = run.keys().len();
+    assert!(after < before, "{after} rows after folding, {before} before");
+    assert!(run.keys().contains(&heading));
+}
+
+#[test]
+fn grouping_by_computer_heads_each_computer() {
+    let mut run = Run::new();
+    run.act(|s, _| s.sidebar_set_grouping(Grouping::Computer));
+    let headings: Vec<String> = run.keys().into_iter().filter(|key| key.starts_with("sidebar/group/computer:")).collect();
+    assert_eq!(headings.len(), 3, "{headings:?}");
+}
+
+#[test]
+fn a_hidden_computer_leaves_the_list() {
+    let mut run = Run::new();
+    assert!(run.keys().iter().any(|key| key == REMOTE));
+    run.act(|s, _| s.sidebar_set_computer_hidden("tianxu-mini", true));
+    assert!(!run.keys().iter().any(|key| key.starts_with("tianxu-mini|")));
+    assert!(run.writes().contains(&HostWrite::SetComputerHidden { computer: "tianxu-mini".into(), hidden: true }));
+}
+
+#[test]
+fn hidden_projects_show_only_when_asked() {
+    let mut run = Run::new();
+    let scratch = |run: &mut Run| run.keys().iter().any(|key| key.starts_with("/fixture/scratch#"));
+    assert!(!scratch(&mut run));
+    run.act(|s, _| s.sidebar_toggle_show_hidden());
+    assert!(scratch(&mut run));
+    assert!(run.read(|s| s.sidebar_filtered()));
+}
+
+#[test]
+fn the_done_section_opens_with_its_count() {
+    let mut run = Run::new();
+    assert!(!run.shown("sidebar/done-list"));
+    run.press("sidebar/done");
+    assert!(run.shown("sidebar/done-list"));
+    let label = run.read(|s| s.sidebar.lists.done.len());
+    assert_eq!(label, DONE_CHATS);
+    run.press("sidebar/done");
+    assert!(!run.shown("sidebar/done-list"));
+}
+
+#[test]
+fn search_narrows_the_list_and_says_when_nothing_matches() {
+    let mut run = Run::new();
+    run.press("sidebar/search");
+    run.key(plain(Key::Text("Release train".into())));
+    let keys = run.keys();
+    assert!(keys.contains(&PINNED.to_owned()));
+    assert!(keys.len() < 10, "{} rows", keys.len());
+    run.key(plain(Key::Text("zzzz".into())));
+    assert!(run.shown("sidebar/no-match"));
+    run.key(plain(Key::Escape));
+    assert_eq!(run.keys().len(), LISTED_ROWS);
+}
+
+#[test]
+fn done_shows_a_toast_and_command_z_takes_it_back() {
+    let mut run = Run::new();
+    run.act(|s, _| s.sidebar_done(PLAIN));
+    assert!(!run.keys().contains(&PLAIN.to_owned()));
+    assert!(run.shown("sidebar/toast"));
+    assert!(run.shown("sidebar/toast-undo"));
+    run.key(cmd('z', false));
+    assert!(run.keys().contains(&PLAIN.to_owned()));
+    assert!(run.shown("sidebar/toast-redo"));
+    run.key(cmd('z', true));
+    assert!(!run.keys().contains(&PLAIN.to_owned()));
+}
+
+#[test]
+fn the_toast_undo_button_takes_the_step_back() {
+    let mut run = Run::new();
+    run.act(|s, _| s.sidebar_pin(PLAIN));
+    assert!(run.read(|s| s.sidebar.pin_of(PLAIN).is_some()));
+    run.press("sidebar/toast-undo");
+    assert!(run.read(|s| s.sidebar.pin_of(PLAIN).is_none()));
+}
+
+#[test]
+fn the_toast_goes_after_six_seconds() {
+    let mut run = Run::new();
+    run.act(|s, _| s.sidebar_done(PLAIN));
+    assert!(run.shown("sidebar/toast"));
+    run.wait(3.0);
+    assert!(run.shown("sidebar/toast"));
+    run.wait(3.5);
+    assert!(!run.shown("sidebar/toast"));
+}
+
+#[test]
+fn command_z_in_a_text_field_is_the_fields() {
+    let mut run = Run::new();
+    run.act(|s, _| s.sidebar_done(PLAIN));
+    run.press("sidebar/search");
+    run.key(cmd('z', false));
+    assert!(!run.keys().contains(&PLAIN.to_owned()));
+}
+
+#[test]
+fn the_sidebar_names_itself_and_its_rows() {
+    let run = Run::new();
+    let tree = run.rt.accessibility_json().to_string();
+    for label in ["Sidebar", "Chats", "Search Chats", "Filters", "Add Project", "New chat", "Release train v0.233", "Done, 20"] {
+        assert!(tree.contains(label), "{label} is not in the accessibility tree");
+    }
+}

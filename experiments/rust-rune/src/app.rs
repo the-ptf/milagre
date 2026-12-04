@@ -41,15 +41,23 @@ pub struct State {
     pub drawn_dark: Cell<bool>,
     /// The menu bar, keys, notifications and the window's frame (`platform`).
     pub host: crate::platform::Host,
+    /// The sidebar's data, choices and what it has open (`workspace::sidebar`).
+    pub sidebar: workspace::sidebar::SidebarState,
 }
 
 impl State {
     /// The window on the fixture: the fixture's open Chat, the sidebar and Details open.
     pub fn fixture() -> State {
-        let fixture = FixtureSource::new();
+        State::from_fixture(FixtureSource::new())
+    }
+
+    /// The window on `fixture`, which records the writes the window sends.
+    pub fn from_fixture(fixture: FixtureSource) -> State {
         let open = fixture.data().open_chat.clone();
+        let families = fixture.data().open_families.clone();
         let source: Arc<dyn DataSource> = Arc::new(fixture);
         let model = ShellModel::load(source.as_ref(), Some(&open)).unwrap_or_default();
+        let sidebar = workspace::sidebar::SidebarState::load(Arc::clone(&source), &families);
         State {
             ap: Appearance::default(),
             sidebar_open: true,
@@ -60,6 +68,7 @@ impl State {
             source,
             drawn_dark: Cell::new(true),
             host: crate::platform::Host::default(),
+            sidebar,
         }
     }
 
@@ -97,7 +106,11 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    crate::platform::keys::route(s, key, tx)
+    workspace::sidebar::undo_key(s, key, tx) || crate::platform::keys::route(s, key, tx)
+}
+
+fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    s.sidebar_poll(clock, tx)
 }
 
 /// The window's spec, shared by the app and the headless runs (`--snap`, tests).
@@ -107,6 +120,7 @@ pub fn spec() -> AppSpec<State> {
         scenes: crate::snapshot::SCENES,
         families: (SYSTEM_UI, SYSTEM_MONO),
         on_key: Some(on_key),
+        poll: Some(poll),
         ..AppSpec::new("Milagre", WINDOW_SIZE, State::fixture, view)
     }
 }
