@@ -279,6 +279,7 @@ impl State {
                 self.composer.edit = edit;
             }
             Action::BackToChat => self.close_settings(),
+            Action::Unported("routines.open") => self.open_routines(),
             Action::Unported(id) => self.palette.waiting.push(id),
         }
     }

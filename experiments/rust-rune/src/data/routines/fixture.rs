@@ -56,7 +56,7 @@ fn chats(data: &FixtureData, path: &str, title: &str) -> Vec<FoundChat> {
         .state
         .sessions
         .values()
-        .filter(|chat| chat.title.as_deref() == Some(title))
+        .filter(|chat| chat.display_title(&[]) == title)
         .map(|chat| FoundChat {
             key: scope.scope().chat_key(chat.id),
             run_id: chat.routine.as_ref().map(|routine| routine.run_id.to_string()),

@@ -403,8 +403,9 @@ pub fn day_summary(runs: &[Run]) -> String {
 }
 
 /// What the Runs filter shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum RunFilter {
+    #[default]
     All,
     Acted,
     Failed,

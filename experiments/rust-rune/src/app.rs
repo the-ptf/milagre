@@ -79,6 +79,8 @@ pub struct State {
     pub onboarding: crate::onboarding::Onboarding,
     /// Each Chat's Terminals and the drawer's height (`workspace::panel::terminal`).
     pub terminals: crate::workspace::panel::terminal::Terminals,
+    /// Routines and flows: open or not, the page, each computer's Routines (`routines`).
+    pub routines: crate::routines::Routines,
 }
 
 impl State {
@@ -132,6 +134,7 @@ impl State {
             notices: Default::default(),
             onboarding,
             terminals: crate::workspace::panel::terminal::Terminals::load(),
+            routines: Default::default(),
         }
         .with_composer()
     }
@@ -278,6 +281,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
+    let terminals = crate::routines::poll(s, clock, tx) | terminals;
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar;
     gallery || markdown || column || live || sidebar || review || browser || terminals
 }

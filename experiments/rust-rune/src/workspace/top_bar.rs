@@ -37,7 +37,7 @@ fn bar(s: &State, look: Look) -> El {
                 .on_press(|s: &mut State, tx| s.run_command(Command::ToggleSidebar, tx))
                 .build(look),
         )
-        .child(IconButton::new("bar/routines", &icons::TIME_SCHEDULE, "Routines").size(IconSide::S32).build(look))
+        .child(crate::routines::list::bar_button(s, look))
         .child(
             IconButton::new("bar/search", &icons::SEARCH_01, "Command palette")
                 .size(IconSide::S32)

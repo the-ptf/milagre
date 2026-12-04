@@ -16,6 +16,8 @@ fn every_scene_draws_the_shell() {
                 &["top-row", "diff-card"]
             } else if name.starts_with("onboarding") {
                 &["onboarding"]
+            } else if name.starts_with("routine") || name.starts_with("flow") {
+                &["top-row", "main/chat"]
             } else {
                 &["top-row", "card", "composer"]
             };
