@@ -22,6 +22,11 @@ pub fn shadow_raised(t: &Theme) -> [Shadow; 2] {
     if t.is_dark() { [ring(Color::WHITE.alpha(0.13)), drop(2.0, 10.0, 0.22)] } else { [ring(t.line), drop(2.0, 10.0, 0.08)] }
 }
 
+/// `--shadow-overlay`: toasts and dialogs above everything.
+pub fn shadow_overlay(t: &Theme) -> [Shadow; 2] {
+    if t.is_dark() { [ring(Color::WHITE.alpha(0.15)), drop(8.0, 28.0, 0.34)] } else { [ring(t.line), drop(10.0, 15.0, 0.10)] }
+}
+
 /// Draws `shadows` under `el`.
 pub fn with_shadows(el: El, shadows: [Shadow; 2]) -> El {
     shadows.into_iter().fold(el, El::box_shadow)

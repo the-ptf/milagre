@@ -203,7 +203,6 @@ pub fn view(s: &State, look: Look) -> El {
         .child(announcement(s))
         .child(search::view(s, look, &kit))
         .child(list(s, look))
-        .child(undo::toast(look, &s.sidebar.book))
         .children(done::section(s, look))
         .child(usage(s, look))
         .child(footer(look))
@@ -230,6 +229,9 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
         return layer;
     }
     let kit = crate::theme::kit(look);
+    let running = s.sidebar.book.history.toast().is_some_and(|toast| s.sidebar.toast_until.is_some_and(|(id, _)| id == toast.id));
+    let right = if s.panel_open { super::PANEL_WIDTH + super::CARD_GAP } else { 0.0 };
+    layer.extend(undo::toast(look, &s.sidebar.book, running, SIDEBAR_WIDTH, right));
     menu::overlay(s, &kit, &mut layer);
     scope::overlay(s, &kit, &mut layer);
     search::overlay(s, &kit, &mut layer);

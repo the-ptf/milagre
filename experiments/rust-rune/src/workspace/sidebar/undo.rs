@@ -1,6 +1,6 @@
 //! The sidebar's undo book: Done, Reopen, Pin, Unpin, Delete and the Links it makes, each recorded with how to take
 //! it back, the toast that names the latest step, and ⌘Z / ⇧⌘Z over the last 50 (`lib/undo-history.ts`,
-//! `SidebarToast.tsx`; the history itself is `logic::lists::undo_history`).
+//! `UndoToasts.tsx`, `Toast.tsx`; the history itself is `logic::lists::undo_history`).
 //!
 //! The history's closures take no context, so each one only queues an [`Op`]; the sidebar applies the queue right
 //! after the history call returns, without recording it again. Its clock is the window's, in milliseconds, set by
@@ -9,23 +9,26 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{El, col, el, row, text};
+use rune::{El, el, row, text};
 
 use crate::data::CanvasLink;
 use crate::icons::{self, IconSize};
-use crate::logic::lists::undo_history::{ToastButton, ToastKind, UndoAction, UndoHistory};
-use crate::theme::metrics::{CONTROL_XS, RADIUS_CARD, RADIUS_CHIP};
-use crate::theme::typography::{REGULAR, TEXT_12, TEXT_13, weight};
+use crate::logic::lists::undo_history::{ToastButton, ToastKind, UndoAction, UndoHistory, UndoToast};
+use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD, RADIUS_CONTROL};
+use crate::theme::typography::{MEDIUM, TEXT_13, weight};
 use crate::theme::{Look, elevation};
 
 /// How long the toast stays (`TOAST_MS`).
 pub const TOAST_SECS: f64 = 6.0;
 /// How long a deletion can be taken back (`DELETE_UNDO_MS`).
 pub const DELETE_UNDO_MS: i64 = 6000;
-/// The toast's clearance from the sidebar's edges (`inset-x-3`).
-pub const TOAST_INSET: f32 = 12.0;
-/// The toast's height.
-pub const TOAST_HEIGHT: f32 = 40.0;
+/// How long a plain notice stays.
+pub const NOTICE_SECS: f64 = 3.0;
+/// The toast's least height (`min-h-11`), widest (`min(440px, …)`) and its clearance from the window's foot
+/// (`bottom-4`).
+pub const TOAST_HEIGHT: f32 = 44.0;
+pub const TOAST_WIDTH: f32 = 440.0;
+pub const TOAST_BOTTOM: f32 = 16.0;
 
 /// A change the book queues for the sidebar to apply. Chats are named by key.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,47 +148,65 @@ fn glyph(kind: ToastKind) -> &'static rune::Icon {
     }
 }
 
-/// The toast pill, hung from a zero-height slot above the Done row so the list does not move when it shows.
-pub fn toast(look: Look, book: &UndoBook) -> El {
-    let slot = el().key("sidebar/toast-slot").w_full().h(0.0);
-    let Some(toast) = book.history.toast() else { return slot };
+/// How long a toast stays (`toastMs`): six seconds with its button, three for a plain notice.
+pub fn toast_secs(toast: &UndoToast) -> f64 {
+    if toast.button.is_some() { TOAST_SECS } else { NOTICE_SECS }
+}
+
+/// The toast (`ToastCard`): an ink card centred over the bottom of the Chat, its mark, its text, its button with
+/// the shortcut, and the time it has left as a line along its foot. `left`/`right` are the Chat column's edges.
+pub fn toast(look: Look, book: &UndoBook, running: bool, left: f32, right: f32) -> Option<El> {
+    let toast = book.history.toast()?;
     let t = look.t;
-    let pill = row()
+    let mut card = row()
         .key("sidebar/toast")
         .role("status")
         .label(toast.text.clone())
-        .h(TOAST_HEIGHT)
-        .px(12.0)
-        .gap(8.0)
+        .live_region(rune::LiveRegion::Polite)
+        .min_h(TOAST_HEIGHT)
+        .max_w(TOAST_WIDTH)
+        .py(8.0)
+        .pl(12.0)
+        .pr(if toast.button.is_some() { 6.0 } else { 14.0 })
+        .gap(10.0)
         .items_center()
         .radius(RADIUS_CARD)
-        .fill(t.surface);
-    let mut pill = elevation::with_shadows(pill, elevation::shadow_raised(t));
+        .fill(t.ink);
+    card = elevation::with_shadows(card, elevation::shadow_overlay(t));
     if let Some(kind) = toast.kind {
-        pill = pill.child(icons::glyph(glyph(kind), IconSize::S16, t.ink3));
+        card = card.child(row().size(20.0, 20.0).center().opacity(0.75).child(icons::glyph(glyph(kind), IconSize::S16, t.on_ink)));
     }
-    pill = pill.child(text(toast.text.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate().shrink().grow(1.0));
+    card = card.child(text(toast.text.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.on_ink).truncate().shrink().grow(1.0));
     if let Some(button) = toast.button {
         let (key, label, shortcut) = match button {
             ToastButton::Undo => ("sidebar/toast-undo", "Undo", "⌘Z"),
             ToastButton::Redo => ("sidebar/toast-redo", "Redo", "⇧⌘Z"),
         };
-        pill = pill.child(
+        card = card.child(
             row()
                 .key(key)
                 .role("button")
                 .label(label)
-                .h(CONTROL_XS)
-                .px(8.0)
+                .h(CONTROL_SM)
+                .px(10.0)
                 .gap(6.0)
                 .items_center()
-                .radius(RADIUS_CHIP)
-                .hover(t.hover)
-                .press(t.hover2)
+                .radius(RADIUS_CONTROL)
+                .fill(t.on_ink.alpha(0.14))
+                .hover(t.on_ink.alpha(0.22))
+                .press_scale(0.97)
                 .on_press(move |s: &mut crate::app::State| s.sidebar_toast_button(button))
-                .child(text(label).font(look.ui(TEXT_12)).color(t.ink))
-                .child(text(shortcut).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink4)),
+                .child(text(label).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.on_ink))
+                .child(text(shortcut).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.on_ink).opacity(0.55)),
         );
     }
-    slot.child(col().pin(Some(TOAST_INSET), None, Some(TOAST_INSET), Some(6.0)).child(pill))
+    let life = el()
+        .key(format!("sidebar/toast-life-{}", toast.id))
+        .h_full()
+        .w_frac(if running { 0.0 } else { 1.0 })
+        .radius(1.0)
+        .fill(t.on_ink.alpha(0.25))
+        .frame_motion(rune::Curve::linear(toast_secs(toast) as f32));
+    card = card.child(row().pin(Some(12.0), None, Some(12.0), Some(0.0)).h(2.0).child(life));
+    Some(row().key("sidebar/toast-layer").pin(Some(left), None, Some(right), Some(TOAST_BOTTOM)).justify_center().child(card))
 }

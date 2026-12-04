@@ -297,6 +297,24 @@ fn search_narrows_the_list_and_says_when_nothing_matches() {
 }
 
 #[test]
+fn a_notice_runs_its_line_down_and_goes_after_three_seconds() {
+    let mut run = Run::new();
+    run.rt.update(|s, _| s.sidebar_reload(PLAIN));
+    let id = run.read(|s| s.sidebar.book.history.toast().map(|toast| toast.id)).expect("a toast");
+    let life = format!("sidebar/toast-life-{id}");
+    let width = |run: &Run| run.rt.presented(&life).map(|drawn| drawn.0[2]).unwrap_or(0.0);
+    run.frame();
+    let toast = run.rt.presented("sidebar/toast").expect("the toast is drawn").0;
+    assert!(toast[0] > super::super::SIDEBAR_WIDTH, "the toast sits over the Chat, not the sidebar: {toast:?}");
+    let start = width(&run);
+    run.wait(1.5);
+    let half = width(&run);
+    assert!(half > 0.0 && half < start, "{half} after 1.5 s, {start} at first");
+    run.wait(2.0);
+    assert!(!run.shown("sidebar/toast"));
+}
+
+#[test]
 fn done_shows_a_toast_and_command_z_takes_it_back() {
     let mut run = Run::new();
     run.act(|s, _| s.sidebar_done(PLAIN));

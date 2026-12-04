@@ -10,7 +10,7 @@ use rune::{PointerPress, TextEdit, Tx};
 use super::drag::DragState;
 use super::links::LinkOverlay;
 use super::list::{ListPrefs, Lists, SidebarData, lists};
-use super::undo::{Op, TOAST_SECS, UndoBook};
+use super::undo::{Op, UndoBook, toast_secs};
 use crate::app::State;
 use crate::data::fixture::NOW;
 use crate::data::{ChatPatch, DataFuture, DataSource, HostWrite, Millis, Polled, poll_once};
@@ -63,6 +63,8 @@ pub struct SidebarState {
     pub book: UndoBook,
     /// When the toast on screen goes, on the window's clock, and its id.
     pub toast_until: Option<(u64, f64)>,
+    /// The toast drawn once at its full time left, so its line has somewhere to run down from.
+    toast_drawn: Option<u64>,
     pub drag: Option<DragState>,
     /// What the keyboard drag last said, for screen readers.
     pub announcement: String,
@@ -104,6 +106,7 @@ impl SidebarState {
             scratch: TextEdit::new(""),
             book: UndoBook::default(),
             toast_until: None,
+            toast_drawn: None,
             drag: None,
             announcement: String::new(),
             links_open: None,
@@ -219,9 +222,9 @@ impl State {
                 Polled::Pending(future) => sidebar.pending.push(future),
             }
         }
-        let shown = sidebar.book.history.toast().map(|toast| toast.id);
+        let shown = sidebar.book.history.toast().map(|toast| (toast.id, toast_secs(toast)));
         match (shown, sidebar.toast_until) {
-            (Some(id), Some((until_id, until))) if id == until_id => {
+            (Some((id, _)), Some((until_id, until))) if id == until_id => {
                 if clock >= until {
                     sidebar.book.history.dismiss(id);
                     sidebar.toast_until = None;
@@ -230,9 +233,16 @@ impl State {
                     tx.wake_at(until);
                 }
             }
-            (Some(id), _) => {
-                sidebar.toast_until = Some((id, clock + TOAST_SECS));
-                tx.wake_at(clock + TOAST_SECS);
+            (Some((id, _)), _) if sidebar.toast_drawn != Some(id) => {
+                sidebar.toast_drawn = Some(id);
+                tx.wake_at(clock);
+                changed = true;
+            }
+            (Some((id, secs)), _) => {
+                sidebar.toast_until = Some((id, clock + secs));
+                tx.animated();
+                tx.wake_at(clock + secs);
+                changed = true;
             }
             (None, _) => sidebar.toast_until = None,
         }
