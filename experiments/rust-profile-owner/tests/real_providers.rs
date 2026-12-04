@@ -219,3 +219,96 @@ fn an_interrupted_turn_is_cancelled_and_its_process_reaped_at_stop() {
         assert!(!alive(agent), "agent process {agent} outlived the owner");
     }
 }
+
+fn fake_opencode(dir: &Path) -> PathBuf {
+    let output = std::process::Command::new("/usr/bin/which")
+        .arg("node")
+        .output()
+        .unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join("opencode");
+    let server =
+        repo().join("experiments/rust-agent-providers/tests/fixtures/opencode/fake-opencode.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nexport FAKE_OPENCODE_LOG='{}'\nexec '{}' '{}' \"$@\"\n",
+            dir.join("opencode.log").display(),
+            node.display(),
+            server.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
+    program
+}
+
+#[test]
+fn opencode_turns_run_through_the_shared_server_and_stop_with_the_owner() {
+    let (_temp, layout, tools) = fresh();
+    let home = tools.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let launch = tools.join("launch.json");
+    fs::write(
+        &launch,
+        json!({
+            "skillsDirectory": repo().join("packages/core/src/bundled-skills"),
+            "opencode": {"program": fake_opencode(&tools), "home": home, "path": "/usr/bin:/bin", "user": "cp5b"},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let owner = Running::owner(
+        &layout,
+        &["--provider-launch", launch.to_str().unwrap()],
+        &[],
+    );
+    let script = Script {
+        provider: "opencode",
+        model: "opencode:opencode/big-pickle",
+        effort: None,
+        first: "plain first",
+        queued: "plain queued",
+        interrupted: None,
+        timeout: Duration::from_secs(30),
+        ..Script::real("codex")
+    };
+    let recorded = block_on(support::run(&layout, script));
+    let messages: Vec<_> = recorded["messages"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| (message["role"].clone(), message["body"].clone()))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            (json!("user"), json!("plain first")),
+            (json!("assistant"), json!("Hello from first")),
+            (json!("user"), json!("plain queued")),
+            (json!("assistant"), json!("Hello from queued")),
+        ],
+        "{recorded:#}"
+    );
+    assert_eq!(recorded["session"]["provider"], "opencode");
+    let servers = descendants(owner.pid());
+    assert!(
+        !servers.is_empty(),
+        "no OpenCode server ran under the owner"
+    );
+    assert!(owner.stop().success());
+    for server in servers {
+        assert!(
+            !alive(server),
+            "OpenCode process {server} outlived the owner"
+        );
+    }
+    let log = fs::read_to_string(tools.join("opencode.log")).unwrap();
+    assert_eq!(log.matches("\"method\":\"START\"").count(), 1, "{log}");
+}

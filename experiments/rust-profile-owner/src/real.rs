@@ -1,19 +1,24 @@
-//! Real Claude and Codex Chats on the profile owner (feature `real-providers`), turned on for one run by
+//! Real provider Chats on the profile owner (feature `real-providers`), turned on for one run by
 //! `profile-owner serve ... --provider-launch FILE`. Without that option a `real-providers` build starts like any
 //! other: read/settings only, no Chat command advertised.
 //!
 //! FILE is the owner's launch capture, a JSON object with exactly `skillsDirectory` (Milagre's bundled skills) and at
-//! least one of `claude` and `codex`, each `{program, home, configDirectory, path, user}`: the CLI as an absolute path,
-//! the `HOME` and account folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) it reads its own sign-in from, its `PATH` and the
-//! user name. The owner never reads the sign-in itself, and no request field can choose any of these.
+//! least one provider. `claude` and `codex` are each `{program, home, configDirectory, path, user}`: the CLI as an
+//! absolute path, the `HOME` and account folder (`CLAUDE_CONFIG_DIR`, `CODEX_HOME`) it reads its own sign-in from, its
+//! `PATH` and the user name. `opencode` has no account folder in Milagre and is `{program, home, path, user}`. The
+//! owner never reads the sign-in itself, and no request field can choose any of these.
 use crate::{
     handler::{DataLock, Drains},
-    providers::{claude_key, codex_key, Make, Router},
+    providers::{claude_key, codex_key, opencode_key, Make, Router},
     Options, Owner,
 };
 use milagre_owner_store::{chat_host::Provider, Isolation};
+pub use milagre_rust_runtime::agent_providers::AgentLaunch;
 pub use milagre_rust_runtime::profile_providers::Launch;
-use milagre_rust_runtime::profile_providers::{self, Check};
+use milagre_rust_runtime::{
+    agent_providers,
+    profile_providers::{self, Check},
+};
 use serde_json::Value;
 use std::{
     io::Read,
@@ -29,7 +34,12 @@ pub struct RealProviders {
     pub skills_directory: PathBuf,
     pub claude: Option<Launch>,
     pub codex: Option<Launch>,
+    pub opencode: Option<AgentLaunch>,
 }
+
+/// The providers a launch file may name, and the keys each entry holds.
+const ACCOUNT_KEYS: [&str; 5] = ["program", "home", "configDirectory", "path", "user"];
+const AGENT_KEYS: [&str; 4] = ["program", "home", "path", "user"];
 
 /// Takes `--provider-launch FILE` (or `--provider-launch=FILE`) out of `serve`'s arguments.
 pub fn take_launch_argument(args: Vec<String>) -> Result<(Vec<String>, Option<PathBuf>), String> {
@@ -77,19 +87,21 @@ fn absolute(value: &Value, key: &str, directory: bool) -> Result<PathBuf, String
     Ok(path)
 }
 
-fn launch(value: &Value, provider: &str) -> Result<Option<Launch>, String> {
+/// The entry for `provider`, checked to hold exactly `keys`, with its common fields.
+fn entry<'a>(
+    value: &'a Value,
+    provider: &str,
+    keys: &[&str],
+) -> Result<Option<(&'a Value, AgentLaunch)>, String> {
     let Some(entry) = value.get(provider) else {
         return Ok(None);
     };
-    let keys = ["program", "home", "configDirectory", "path", "user"];
     let object = entry
         .as_object()
         .filter(|object| {
             object.len() == keys.len() && keys.iter().all(|key| object.contains_key(*key))
         })
-        .ok_or_else(|| {
-            format!("{provider} must hold exactly program, home, configDirectory, path and user")
-        })?;
+        .ok_or_else(|| format!("{provider} must hold exactly {}", keys.join(", ")))?;
     let text = |key: &str| {
         object[key]
             .as_str()
@@ -101,13 +113,32 @@ fn launch(value: &Value, provider: &str) -> Result<Option<Launch>, String> {
     if user.is_empty() {
         return Err(format!("{provider}.user must not be empty"));
     }
+    Ok(Some((
+        entry,
+        AgentLaunch {
+            program: absolute(entry, "program", false)?,
+            home: absolute(entry, "home", true)?,
+            path: text("path")?,
+            user_name: user,
+        },
+    )))
+}
+
+fn launch(value: &Value, provider: &str) -> Result<Option<Launch>, String> {
+    let Some((entry, agent)) = entry(value, provider, &ACCOUNT_KEYS)? else {
+        return Ok(None);
+    };
     Ok(Some(Launch {
-        program: absolute(entry, "program", false)?,
-        home: absolute(entry, "home", true)?,
+        program: agent.program,
+        home: agent.home,
         config_directory: absolute(entry, "configDirectory", true)?,
-        path: text("path")?,
-        user_name: user,
+        path: agent.path,
+        user_name: agent.user_name,
     }))
+}
+
+fn agent_launch(value: &Value, provider: &str) -> Result<Option<AgentLaunch>, String> {
+    Ok(entry(value, provider, &AGENT_KEYS)?.map(|(_, launch)| launch))
 }
 
 /// Reads and checks a launch file.
@@ -135,19 +166,26 @@ pub fn parse_launch(value: &Value) -> Result<RealProviders, String> {
     let object = value
         .as_object()
         .ok_or("The provider launch must be an object")?;
-    if object
-        .keys()
-        .any(|key| !matches!(key.as_str(), "skillsDirectory" | "claude" | "codex"))
-    {
-        return Err("The provider launch holds only skillsDirectory, claude and codex".into());
+    if object.keys().any(|key| {
+        !matches!(
+            key.as_str(),
+            "skillsDirectory" | "claude" | "codex" | "opencode"
+        )
+    }) {
+        return Err(
+            "The provider launch holds only skillsDirectory, claude, codex and opencode".into(),
+        );
     }
     let real = RealProviders {
         skills_directory: absolute(value, "skillsDirectory", true)?,
         claude: launch(value, "claude")?,
         codex: launch(value, "codex")?,
+        opencode: agent_launch(value, "opencode")?,
     };
-    if real.claude.is_none() && real.codex.is_none() {
-        return Err("Name claude, codex or both in the provider launch".into());
+    if real.claude.is_none() && real.codex.is_none() && real.opencode.is_none() {
+        return Err(
+            "Name at least one of claude, codex and opencode in the provider launch".into(),
+        );
     }
     Ok(real)
 }
@@ -212,6 +250,34 @@ fn compose(
             drains.clone(),
         )));
     }
+    if let Some(launch) = real.opencode {
+        let (isolation, skills, lifetime, check) = (
+            isolation.clone(),
+            real.skills_directory.clone(),
+            lifetime.clone(),
+            owned(data_lock),
+        );
+        let servers = agent_providers::OpenCodeServers::default();
+        let make: Make = Arc::new(move |request| {
+            folder(&isolation, request)?;
+            let tldr = request["tldrEnabled"].as_bool().unwrap_or(true);
+            let adapter = agent_providers::opencode(
+                &launch,
+                &skills,
+                tldr,
+                servers.clone(),
+                lifetime.clone(),
+                check.clone(),
+            )?;
+            Ok((adapter.provider, adapter.stopped))
+        });
+        providers.push(Box::new(Router::new(
+            "opencode",
+            opencode_key,
+            make,
+            drains.clone(),
+        )));
+    }
     if let Some(launch) = real.codex {
         let (isolation, skills, check) =
             (isolation.clone(), real.skills_directory, owned(data_lock));
@@ -236,8 +302,8 @@ fn compose(
     providers
 }
 
-/// [`crate::start`] with real Claude and Codex Chats: the Chat commands of the `chat-fixture` constructors, with
-/// turns run by the CLIs `real` names.
+/// [`crate::start`] with real provider Chats: the Chat commands of the `chat-fixture` constructors, with turns run by
+/// the CLIs `real` names.
 pub fn start_with_real_providers(options: &Options, real: RealProviders) -> Result<Owner, String> {
     crate::start_composed(
         options,
@@ -296,6 +362,9 @@ mod tests {
         let parsed = parse_launch(&json!({"skillsDirectory": dir, "claude": entry})).unwrap();
         assert_eq!(parsed.claude.unwrap().config_directory, root);
         assert!(parsed.codex.is_none());
+        let agent = json!({"program": program, "home": dir, "path": "/usr/bin", "user": "u"});
+        let parsed = parse_launch(&json!({"skillsDirectory": dir, "opencode": agent})).unwrap();
+        assert_eq!(parsed.opencode.unwrap().home, root);
         let mut extra = entry.clone();
         extra["token"] = json!("x");
         let mut missing = entry.clone();
@@ -315,6 +384,7 @@ mod tests {
             json!({"skillsDirectory": dir, "codex": folder_program}),
             json!({"skillsDirectory": "skills", "claude": entry}),
             json!({"skillsDirectory": dir, "claude": entry, "gemini": entry}),
+            json!({"skillsDirectory": dir, "opencode": entry}),
             json!([]),
         ] {
             assert!(parse_launch(&bad).is_err(), "{bad}");

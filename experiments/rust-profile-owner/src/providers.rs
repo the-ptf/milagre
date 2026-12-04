@@ -56,6 +56,18 @@ pub fn codex_key(request: &Value) -> Option<String> {
     Some(json!([cwd, model, tldr]).to_string())
 }
 
+/// OpenCode's adapters are per folder and TLDR choice (its instructions are fixed per adapter); they share one
+/// registry of running servers.
+pub fn opencode_key(request: &Value) -> Option<String> {
+    let cwd = claude_key(request)?;
+    let tldr = match request.get("tldrEnabled") {
+        None | Some(Value::Null) => true,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => return None,
+    };
+    Some(json!([cwd, tldr]).to_string())
+}
+
 /// A turn that waits for its adapter to be made.
 struct Waiting {
     chat: String,

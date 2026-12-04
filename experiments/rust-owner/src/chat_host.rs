@@ -86,6 +86,10 @@ pub fn provider_capabilities(provider: Option<&str>) -> Capabilities {
             steer: true,
             compact: false,
         },
+        Some("opencode" | "pi") => Capabilities {
+            steer: true,
+            compact: true,
+        },
         _ => Capabilities::default(),
     }
 }
