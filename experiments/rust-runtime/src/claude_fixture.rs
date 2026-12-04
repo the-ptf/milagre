@@ -859,11 +859,6 @@ fn native_request(request: &Value, project: &Path) -> Result<(Value, OrdinaryTur
             return Err(refused("Unsupported fixture turn configuration"));
         }
     }
-    if request.get("compactWindow").is_some_and(|v| !v.is_null()) {
-        return Err(refused(
-            "Choosing the auto-compact window isn't supported by the Rust Claude adapter yet",
-        ));
-    }
     if request
         .get("messageId")
         .is_some_and(|v| !v.is_null() && !v.is_i64())
@@ -1698,11 +1693,12 @@ mod configured_tests {
             })),
         })
         .unwrap();
-        let window = RawJson(
-            json!({ "provider": "claude", "chatId": "window", "cwd": provider.project(), "prompt": "hi", "permissionMode": "ask", "model": "sonnet", "compactWindow": 200000 }),
-        );
-        let error = provider.start_turn(TurnId(1), &window).unwrap_err();
-        assert!(error.message.contains("auto-compact"), "{error:?}");
+        for window in [json!(-1), json!("200000")] {
+            let request = RawJson(
+                json!({ "provider": "claude", "chatId": "window", "cwd": provider.project(), "prompt": "hi", "permissionMode": "ask", "model": "sonnet", "compactWindow": window }),
+            );
+            assert!(provider.start_turn(TurnId(1), &request).is_err());
+        }
         held.store(false, Ordering::Release);
         let request = RawJson(
             json!({ "provider": "claude", "chatId": "revoked", "cwd": provider.project(), "prompt": "hi", "permissionMode": "ask", "model": "sonnet" }),

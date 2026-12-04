@@ -77,6 +77,19 @@ async fn explicit_turns_reuse_process_and_order_events() {
     assert!(events.recv().await.is_none());
 }
 
+#[tokio::test]
+async fn a_chosen_compact_window_launches_as_claude_codes_auto_compact_window() {
+    let mut script = vec![json!({"expect_launch":{"files":{"--settings":"{\"fastMode\":false,\"autoCompactWindow\":600000}"}}})];
+    script.extend(handshake());
+    script.extend([json!({"expect":{"type":"user"}}), init(), result()]);
+    let (session, mut events) = session(script);
+    let mut turn = request("one");
+    turn.compact_window = Some(600_000);
+    session.start_turn(turn).await.unwrap();
+    assert_eq!(kinds(&until(&mut events, "turn-completed").await), ["turn-started", "session-started", "turn-completed"]);
+    session.close().await;
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn concurrent_start_waits_for_initial_message_then_steers() {
     let mut script = handshake();

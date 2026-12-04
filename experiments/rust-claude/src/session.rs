@@ -192,6 +192,8 @@ pub struct TurnRequest {
     pub effort: Option<String>,
     pub ultracode: bool,
     pub fast_mode: bool,
+    /// Claude Code's `autoCompactWindow`, applied when the session's process starts (claude-provider.cjs `start`).
+    pub compact_window: Option<u64>,
     /// "concise" applies Claude Code's Concise output style.
     pub replies: Option<String>,
     /// Recheck delivery eligibility after initialization, before emitting or sending the turn.
@@ -1058,6 +1060,9 @@ impl Inner {
         settings.insert("fastMode".into(), request.fast_mode.into());
         if request.ultracode {
             settings.insert("ultracode".into(), true.into());
+        }
+        if let Some(window) = request.compact_window {
+            settings.insert("autoCompactWindow".into(), window.into());
         }
         launch.settings = Some(Value::Object(settings));
         launch.allow_dangerously_skip_permissions = true;
