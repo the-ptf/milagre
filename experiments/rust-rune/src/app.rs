@@ -183,11 +183,25 @@ impl State {
         look
     }
 
-    /// Shows the Chat `key` in the card.
+    /// Shows the Chat `key` in the card, leaving the canvas, Routines, the Designs page and Settings, as main goes back to its Chat view.
     pub fn open_chat(&mut self, key: &str) {
         if self.canvas.open {
             self.close_canvas();
         }
+        if self.routines.open {
+            self.leave_routines();
+        }
+        if self.designs_page_open() {
+            self.designs_page_close();
+        }
+        if self.settings.open {
+            self.close_settings();
+        }
+        self.show_chat(key);
+    }
+
+    /// Shows the Chat `key` in the card and leaves a Link, keeping the page it shows beside (a Routine Run's Chat).
+    pub fn show_chat(&mut self, key: &str) {
         self.leave_link();
         let at = self.sidebar.wall.map_or(crate::data::fixture::NOW, |wall| wall());
         if let Ok(model) = ShellModel::load_at(self.source.as_ref(), Some(key), at) {

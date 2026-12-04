@@ -163,7 +163,7 @@ pub fn covered(s: &State) -> bool {
 
 /// Whether the open Chat's panel shows its page now.
 fn showing(s: &State) -> bool {
-    s.dock.is_open(PanelKind::Browser) && s.slot_ready() && !covered(s)
+    s.dock.is_open(PanelKind::Browser) && s.slot_ready() && !covered(s) && !s.canvas.open && !crate::workspace::page_shown(s)
 }
 
 impl State {

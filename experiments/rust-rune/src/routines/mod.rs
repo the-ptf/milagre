@@ -279,7 +279,7 @@ impl State {
     /// A Run's Chat, beside the page.
     pub fn open_run_chat(&mut self, key: &str) {
         self.routines.run_chat = Some(key.to_string());
-        self.open_chat(key);
+        self.show_chat(key);
         if let Some(row) = self.sidebar.data.chat_mut(key) {
             row.unread = false;
         }
