@@ -30,7 +30,6 @@ use rune::{Color, Cx, El, Key, KeyEvent, Transition, Tx, col, el, row, text, tex
 use crate::app::State;
 use crate::data::{LOCAL, Polled, Project, poll_once};
 use crate::icons::{self, IconSize};
-use crate::platform::keys::Keymap;
 use crate::theme::Look;
 use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_WINDOW};
@@ -120,7 +119,7 @@ impl State {
         self.settings.custom = appearance::CustomEdit::of(&self.settings.store.appearance);
         self.settings.editors = editors::installed();
         self.apply_settings();
-        self.read_keybindings(LOCAL);
+        self.read_keybindings(keybindings::ALL);
         self
     }
 
@@ -234,23 +233,6 @@ impl State {
             tx.scroll_center(rows::row_key(&entry.title));
         }
         self.settings.query = TextEdit::default();
-    }
-
-    /// Reads `computer`'s keybindings into the page, and into the key router for this computer.
-    pub fn read_keybindings(&mut self, computer: &str) {
-        let keys = &mut self.settings.keys;
-        keys.computer = computer.to_string();
-        match poll_once(self.source.read_keybindings(computer.into())) {
-            Polled::Ready(Ok(state)) => {
-                keys.state = state;
-                keys.read_error = None;
-            }
-            Polled::Ready(Err(error)) => keys.read_error = Some(error.to_string()),
-            Polled::Pending(_) => keys.read_error = Some("Reading keybindings…".into()),
-        }
-        if computer == LOCAL && keys.read_error.is_none() {
-            self.host.keymap = Keymap::new(&self.settings.keys.state.rules);
-        }
     }
 }
 

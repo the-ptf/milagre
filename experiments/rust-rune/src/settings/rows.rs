@@ -248,6 +248,7 @@ pub struct Opt {
     pub description: Option<String>,
     pub group: Option<&'static str>,
     pub lead: Option<El>,
+    pub disabled: bool,
 }
 
 impl Opt {
@@ -287,24 +288,45 @@ pub fn select_opts(
     on_select: impl Fn(&mut State, usize, &mut Tx) + 'static,
 ) -> El {
     let t = look.t;
-    let spot = Spot::of(&s.settings.surfaces, key, label);
     let value = options.get(selected).map(|o| o.label.clone()).unwrap_or_default();
-    let trigger = row()
-        .key(format!("{key}-value"))
-        .role("button")
-        .label(format!("{label}: {value}"))
-        .focusable(true)
-        .h(CONTROL_MD)
-        .pl(12.0)
-        .pr(8.0)
-        .gap(8.0)
-        .center_y()
-        .radius(RADIUS_CONTROL)
-        .no_window_drag()
-        .child(text(value).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).min_w(0.0).truncate())
-        .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
-    let trigger = if spot.open { trigger.fill(t.hover2) } else { trigger.fill(t.surface).hover(t.hover) };
-    let trigger = with_shadows(trigger, shadow_btn(t));
+    let trigger = move |open: bool| {
+        let trigger = row()
+            .key(format!("{key}-value"))
+            .role("button")
+            .label(format!("{label}: {value}"))
+            .focusable(true)
+            .h(CONTROL_MD)
+            .pl(12.0)
+            .pr(8.0)
+            .gap(8.0)
+            .center_y()
+            .radius(RADIUS_CONTROL)
+            .no_window_drag()
+            .child(text(value).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).min_w(0.0).truncate())
+            .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
+        let trigger = if open { trigger.fill(t.hover2) } else { trigger.fill(t.surface).hover(t.hover) };
+        with_shadows(trigger, shadow_btn(t))
+    };
+    select_menu(look, s, key, label, options, selected, width, layer, trigger, on_select)
+}
+
+/// The menu of a select over [`Opt`]s under the El `trigger` draws (given whether the menu is open); a disabled option
+/// shows but picks nothing.
+#[allow(clippy::too_many_arguments)]
+pub fn select_menu(
+    look: Look,
+    s: &State,
+    key: &str,
+    label: &str,
+    options: Vec<Opt>,
+    selected: usize,
+    width: f32,
+    layer: &mut Layer,
+    trigger: impl FnOnce(bool) -> El,
+    on_select: impl Fn(&mut State, usize, &mut Tx) + 'static,
+) -> El {
+    let spot = Spot::of(&s.settings.surfaces, key, label);
+    let trigger = trigger(spot.open);
     let on_select: Chosen = Rc::new(on_select);
     let rows = |mut m: Menu| {
         m = m.min_width(width);
@@ -325,9 +347,12 @@ pub fn select_opts(
             if let Some(lead) = option.lead {
                 item = item.lead(lead);
             }
+            let disabled = option.disabled;
             m = m.item(item.on_select_tx(move |s: &mut State, tx: &mut Tx| {
                 s.settings.surfaces.close();
-                pick(s, i, tx);
+                if !disabled {
+                    pick(s, i, tx);
+                }
             }));
         }
         m

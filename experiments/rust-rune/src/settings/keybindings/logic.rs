@@ -15,7 +15,13 @@ pub const IS_MAC: bool = cfg!(target_os = "macos");
 pub const WHEN_PLACEHOLDER: &str = "Always (e.g. !terminalFocus && chatView)";
 pub const WHEN_INVALID: &str = "Use names with !, &&, || and parentheses.";
 pub const CONDITIONS_DESCRIPTION: &str = "Adds When to each keybinding, to run a key only in some places (for example not in a Terminal).";
-pub const RESET_ALL_PROMPT: &str = "Put every key back to its default";
+pub const INTRO: &str = "Each computer keeps its keys in a keybindings.json; the last rule whose key and condition match runs.";
+pub const INTRO_ALL: &str = " Changes here go to every computer that is online.";
+
+/// The question Reset all to defaults asks first.
+pub fn reset_all_prompt(every: bool) -> String {
+    format!("Put every key back to its default{}?", if every { " on every computer" } else { "" })
+}
 
 /// An edit: for each command named, the rules it ends up with (the host replaces them, adding them last).
 pub type Edit = Vec<(String, Vec<RuleDraft>)>;
@@ -171,8 +177,11 @@ pub fn capture(rules: &[KeybindingRule], recording: &Recording, event: &KeyEvent
     let when = recording.index.and_then(|index| own(rules, &recording.command).get(index).and_then(|rule| rule.when.clone()));
     let conflicts = conflicts_for(rules, &key, &recording.command, when.as_deref(), mac);
     if !has_command_modifier(&key) {
-        let needed = if mac { "⌘, ⌃ or ⌥" } else { "Ctrl or Alt" };
-        let error = format!("{} would run while you type. Add {needed}.", key_label_for(&key, mac).unwrap_or_else(|| key.clone()));
+        let needed = if mac { "⌘, ⌃ or ⌥, or use fn" } else { "Ctrl or Alt" };
+        let error = format!(
+            "{} would run while you type. Add {needed} or an F key alone.",
+            key_label_for(&key, mac).unwrap_or_else(|| key.clone())
+        );
         return Captured::Ask(Pending { recording: recording.clone(), key, conflicts, error: Some(error) });
     }
     if conflicts.is_empty() {
