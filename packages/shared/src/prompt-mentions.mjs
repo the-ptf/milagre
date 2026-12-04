@@ -324,13 +324,17 @@ export function editShownPrompt(draft, shown, next, selection) {
   return { value, caret: moved ? from + inserted.length : null };
 }
 
-/** The row the `/` or `@` menu shows selected and picks: `active`, or the last row once the list has shrunk past it. */
-export function menuSelection(active, count) {
-  return count > 0 ? Math.min(Math.max(active, 0), count - 1) : 0;
+/**
+ * The index of the row the `/` or `@` menu shows selected and picks: the row whose key the user moved to, wherever later
+ * results put it, or the first row when there is none or it is gone.
+ */
+export function menuSelection(rows, selectedKey) {
+  const index = selectedKey == null ? -1 : rows.findIndex((row) => row.key === selectedKey);
+  return index < 0 ? 0 : index;
 }
 
-/** The row the `/` or `@` menu selects after an arrow key: the next or previous of `count`, wrapping at both ends. */
-export function stepMenuSelection(active, step, count) {
-  if (count <= 0) return 0;
-  return (menuSelection(active, count) + step + count) % count;
+/** The key of the row an arrow key selects: the next or previous one, wrapping at both ends. */
+export function stepMenuSelection(rows, selectedKey, step) {
+  if (!rows.length) return null;
+  return rows[(menuSelection(rows, selectedKey) + step + rows.length) % rows.length].key;
 }

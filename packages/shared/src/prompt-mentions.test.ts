@@ -153,15 +153,17 @@ test("a Project mention picked from the menu carries its path, so two Projects w
 });
 
 test("arrow keys move the menu selection and wrap at both ends", () => {
-  assert.equal(stepMenuSelection(0, 1, 3), 1);
-  assert.equal(stepMenuSelection(2, 1, 3), 0);
-  assert.equal(stepMenuSelection(0, -1, 3), 2);
-  assert.equal(stepMenuSelection(5, -1, 3), 1, "a selection past a shrunk list steps from its last row");
-  assert.equal(stepMenuSelection(0, 1, 0), 0);
+  const rows = [{ key: "a" }, { key: "b" }, { key: "c" }];
+  assert.equal(stepMenuSelection(rows, null, 1), "b");
+  assert.equal(stepMenuSelection(rows, "c", 1), "a");
+  assert.equal(stepMenuSelection(rows, null, -1), "c");
+  assert.equal(stepMenuSelection(rows, "gone", 1), "b", "a selection whose row left steps from the first row");
+  assert.equal(stepMenuSelection([], "a", 1), null);
 });
 
-test("the menu shows and picks the same row after its results shrink", () => {
-  assert.equal(menuSelection(5, 3), 2);
-  assert.equal(menuSelection(1, 3), 1);
-  assert.equal(menuSelection(4, 0), 0);
+test("the menu keeps the row the user chose, wherever new results put it", () => {
+  assert.equal(menuSelection([{ key: "a" }, { key: "b" }], "b"), 1);
+  assert.equal(menuSelection([{ key: "file" }, { key: "a" }, { key: "b" }], "b"), 2, "a file arriving above keeps the chosen row");
+  assert.equal(menuSelection([{ key: "a" }], "b"), 0, "a row that left falls back to the first");
+  assert.equal(menuSelection([], "a"), 0);
 });

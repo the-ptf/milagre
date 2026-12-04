@@ -3,6 +3,7 @@ import {
   matchingMentionChats,
   matchingMentionComputers,
   matchingMentionProjects,
+  menuSelection,
   stepMenuSelection,
   type MentionChat,
   type MentionComputer,
@@ -68,19 +69,19 @@ export function useComposerSuggestions({
   const token = skillToken ?? mentionToken;
   const items = skillToken ? skillItems : mentionToken ? mentionItems : [];
   const key = token ? `${skillToken ? "/" : "@"}${token.start}:${token.query}` : "";
-  const [moved, setMoved] = useState({ key, index: 0 });
-  if (moved.key !== key) setMoved({ key, index: 0 });
-  const selected = moved.key === key && moved.index < items.length ? moved.index : 0;
+  const [moved, setMoved] = useState<{ key: string; item: string | null }>({ key, item: null });
+  if (moved.key !== key) setMoved({ key, item: null });
+  const selected = menuSelection(items, moved.key === key ? moved.item : null);
   const pick = items.length ? (items[selected] ?? items[0]!).onPress : null;
   useMenuKeys(items.length > 0, (press) => {
     if (press === "pick") pick?.();
-    else setMoved({ key, index: stepMenuSelection(selected, press === "down" ? 1 : -1, items.length) });
+    else setMoved({ key, item: stepMenuSelection(items, items[selected]?.key ?? null, press === "down" ? 1 : -1) });
   });
   return {
     items,
     key,
     selected: HARDWARE_KEYS ? selected : -1,
-    select: (index: number) => setMoved({ key, index }),
+    select: (index: number) => setMoved({ key, item: items[index]?.key ?? null }),
     onReturn: pick ?? onSubmit,
   };
 }

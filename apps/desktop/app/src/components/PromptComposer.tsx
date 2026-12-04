@@ -193,7 +193,7 @@ export function PromptComposer({
   }, [modelOpen]);
   const [query, setQuery] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const [active, setActive] = useState(0);
+  const [activeKey, setActiveKey] = useState<string | null>(null);
   const inputRef = useRef<PromptEditorHandle>(null);
   const popoverRootRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<{
@@ -333,7 +333,7 @@ export function PromptComposer({
   const visibleSuggestion = suggestion && quietPrompt && selectedModel.provider === "claude" && !menu && !modelOpen ? suggestion : undefined;
 
   useEffect(() => {
-    setActive(0);
+    setActiveKey(null);
   }, [menu, tokenQuery, projectPath, skills]);
 
   useDismiss(
@@ -533,12 +533,12 @@ export function PromptComposer({
     if (menu && rows.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setActive((current) => stepMenuSelection(current, event.key === "ArrowDown" ? 1 : -1, rows.length));
+        setActiveKey(stepMenuSelection(rows, activeKey, event.key === "ArrowDown" ? 1 : -1));
         return;
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
         event.preventDefault();
-        const row = rows[menuSelection(active, rows.length)];
+        const row = rows[menuSelection(rows, activeKey)];
         if (row) pick(row);
         return;
       }
@@ -567,9 +567,9 @@ export function PromptComposer({
           <PromptMenu
             label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}
             rows={rows}
-            active={menuSelection(active, rows.length)}
+            active={menuSelection(rows, activeKey)}
             mentions={menu === "at"}
-            onActive={setActive}
+            onActive={(index) => setActiveKey(rows[index]?.key ?? null)}
             onPick={pick}
             inside={
               <>
