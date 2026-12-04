@@ -22,7 +22,6 @@ pub fn appearance(s: &mut State) {
 pub fn custom_theme(s: &mut State) {
     open(s, Section::Appearance);
     s.settings_change(|store| store.appearance.set_custom_enabled(true));
-    s.settings.custom.load(&s.settings.store.appearance.clone());
 }
 
 pub fn chat(s: &mut State) {

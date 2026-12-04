@@ -241,6 +241,21 @@ pub fn select(
 /// The select panel's default width (`Select`'s `width`).
 pub const SELECT_WIDTH: f32 = 240.0;
 
+/// One choice in a select: its label, a muted note after it ("default"), the group it sits under and a lead glyph.
+#[derive(Default)]
+pub struct Opt {
+    pub label: String,
+    pub description: Option<String>,
+    pub group: Option<&'static str>,
+    pub lead: Option<El>,
+}
+
+impl Opt {
+    pub fn new(label: impl Into<String>) -> Opt {
+        Opt { label: label.into(), ..Opt::default() }
+    }
+}
+
 /// [`select`] with a `width`-wide panel; the trigger (`Select`'s field variant) fits its label.
 #[allow(clippy::too_many_arguments)]
 pub fn select_w(
@@ -254,9 +269,26 @@ pub fn select_w(
     layer: &mut Layer,
     on_select: impl Fn(&mut State, usize, &mut Tx) + 'static,
 ) -> El {
+    let opts = options.iter().map(|o| Opt::new(*o)).collect();
+    select_opts(look, s, key, label, opts, selected, width, layer, on_select)
+}
+
+/// [`select_w`] over [`Opt`]s.
+#[allow(clippy::too_many_arguments)]
+pub fn select_opts(
+    look: Look,
+    s: &State,
+    key: &str,
+    label: &str,
+    options: Vec<Opt>,
+    selected: usize,
+    width: f32,
+    layer: &mut Layer,
+    on_select: impl Fn(&mut State, usize, &mut Tx) + 'static,
+) -> El {
     let t = look.t;
     let spot = Spot::of(&s.settings.surfaces, key, label);
-    let value = options.get(selected).copied().unwrap_or_default();
+    let value = options.get(selected).map(|o| o.label.clone()).unwrap_or_default();
     let trigger = row()
         .key(format!("{key}-value"))
         .role("button")
@@ -276,14 +308,27 @@ pub fn select_w(
     let on_select: Chosen = Rc::new(on_select);
     let rows = |mut m: Menu| {
         m = m.min_width(width);
-        for (i, option) in options.iter().enumerate() {
+        let mut group = None;
+        for (i, option) in options.into_iter().enumerate() {
+            if option.group.is_some() && option.group != group {
+                if group.is_some() {
+                    m = m.separator();
+                }
+                m = m.group_label(option.group.unwrap_or_default());
+            }
+            group = option.group;
             let pick = on_select.clone();
-            m = m.item(MenuItem::new(*option).key(format!("{key}/{i}")).checked(i == selected).on_select_tx(
-                move |s: &mut State, tx: &mut Tx| {
-                    s.settings.surfaces.close();
-                    pick(s, i, tx);
-                },
-            ));
+            let mut item = MenuItem::new(option.label).key(format!("{key}/{i}")).checked(i == selected);
+            if let Some(description) = option.description {
+                item = item.description(description);
+            }
+            if let Some(lead) = option.lead {
+                item = item.lead(lead);
+            }
+            m = m.item(item.on_select_tx(move |s: &mut State, tx: &mut Tx| {
+                s.settings.surfaces.close();
+                pick(s, i, tx);
+            }));
         }
         m
     };

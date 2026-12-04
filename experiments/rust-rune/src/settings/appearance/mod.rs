@@ -1,31 +1,29 @@
 //! Settings › Appearance (WP-40, `AppearanceSettings.tsx`, `ThemePicker.tsx`, `CustomThemeEditor.tsx`): mode, the
-//! twelve themes and a custom one with its contrast readout, fonts and sizes, the Chat width, provider icons, film
-//! grain and dots, plan usage, diff colours and motion. Every change goes through [`State::settings_change`], which
-//! writes [`model::AppearanceState`] into the window's Appearance, so the window redraws in it at once.
+//! themes and a custom one with its contrast readout, fonts and sizes, the Chat width, provider icons, film grain and
+//! dots, plan usage, diff colours and motion. Every change goes through [`State::settings_change`], which writes
+//! [`model::AppearanceState`] into the window's Appearance, so the window redraws in it at once.
 
 pub mod color;
 pub mod custom;
+pub mod editor;
 pub mod model;
 pub mod palette;
 pub mod themes;
 
-use rune::{El, TextEdit, Tx, col, el, row, text};
+use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
-use super::rows::{check, group, note, page_title, select, setting};
+use super::rows::{Opt, check, group, page_title, row_key, select, select_opts, setting};
 use crate::app::State;
-use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_11, TEXT_12, weight};
-use crate::theme::{Look, Scheme};
-use crate::ui::button::{Button, Size, Variant};
+use crate::theme::Look;
+use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CONTROL};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::choice::{SegmentSize, segmented};
-use crate::ui::field::{FieldLook, FieldSize, field};
 use crate::ui::overlay::Layer;
-use custom::{CustomTheme, ThemeSeeds, custom_contrast, seeds_from};
 use model::{
-    AppearanceState, CHAT_SIZES, CHAT_WIDTHS, CODE_SIZES, Choices, DIFF_PAIRS, MODES, MONO_FONTS, MOTION_SPEEDS, PROVIDER_ICONS,
+    AppearanceState, CHAT_SIZES, CHAT_WIDTHS, CODE_SIZES, Choices, DIFF_PAIRS, DiffPair, MODES, MONO_FONTS, MOTION_SPEEDS, PROVIDER_ICONS,
     SIDEBAR_SIZES, UI_FONTS, clamp_chat_width, index_of, theme_swatch,
 };
-use themes::{ThemeGroup, themes};
+use themes::{DEFAULT_THEME_ID, ThemeGroup, themes};
 
 /// `SIDEBAR_USAGE_PICKS`: id, label, hint.
 pub const SIDEBAR_USAGE: [(&str, &str, &str); 4] = [
@@ -35,74 +33,67 @@ pub const SIDEBAR_USAGE: [(&str, &str, &str); 4] = [
     ("off", "Off", "Plan usage stays in Settings › Usage"),
 ];
 pub const USAGE_DISPLAY: [(&str, &str); 2] = [("used", "Used"), ("remaining", "Remaining")];
-pub const SEED_NAMES: [&str; 3] = ["Background", "Text", "Accent"];
-pub const SEED_INVALID: &str = "Use a color like #1e66f5.";
 
-/// The custom theme's fields as typed, before Apply, and the custom Chat width.
-#[derive(Clone, Debug, Default)]
+/// What the custom theme editor and the custom width field hold between saves.
+#[derive(Clone, Debug)]
 pub struct CustomEdit {
-    pub dark: bool,
+    /// The scheme picked in the editor; the one on screen until then.
+    pub dark: Option<bool>,
+    /// The hex fields as typed.
     pub seeds: [TextEdit; 3],
+    /// The saved hex each field's typing started from; another saved value shows instead of the typing.
+    pub sources: [String; 3],
     pub width: TextEdit,
-    pub error: Option<String>,
+    /// Start from's theme.
+    pub base: &'static str,
+    pub paste_error: Option<String>,
+}
+
+impl Default for CustomEdit {
+    fn default() -> Self {
+        CustomEdit {
+            dark: None,
+            seeds: Default::default(),
+            sources: Default::default(),
+            width: TextEdit::default(),
+            base: DEFAULT_THEME_ID,
+            paste_error: None,
+        }
+    }
 }
 
 impl CustomEdit {
-    /// The fields showing `appearance`'s saved custom seeds and width.
+    /// The editor at rest, its width field showing `appearance`'s custom width.
     pub fn of(appearance: &AppearanceState) -> CustomEdit {
-        let mut edit = CustomEdit { dark: true, width: TextEdit::new(appearance.chat_width_px.to_string()), ..CustomEdit::default() };
-        edit.load(appearance);
-        edit
-    }
-
-    pub fn scheme(&self) -> Scheme {
-        if self.dark { Scheme::Dark } else { Scheme::Light }
-    }
-
-    /// Shows the saved seeds of the scheme being edited.
-    pub fn load(&mut self, appearance: &AppearanceState) {
-        let seeds = appearance.custom.clone().unwrap_or_else(|| seeds_from(appearance.resolved_choice()));
-        let ThemeSeeds { background, text, accent } = seeds.seeds(self.scheme()).clone();
-        self.seeds = [TextEdit::new(background), TextEdit::new(text), TextEdit::new(accent)];
-        self.error = None;
-    }
-
-    /// The seeds as typed, when all three are colours.
-    pub fn typed(&self) -> Option<ThemeSeeds> {
-        let [background, text, accent] = self.seeds.each_ref().map(|edit| edit.text.trim().to_string());
-        [&background, &text, &accent].iter().all(|value| color::is_seed(value)).then_some(ThemeSeeds { background, text, accent })
+        CustomEdit { width: TextEdit::new(appearance.chat_width_px.to_string()), ..CustomEdit::default() }
     }
 }
 
 impl State {
-    /// Apply in the custom theme editor: the typed seeds become the scheme's, and the custom theme the one shown.
-    pub fn apply_custom_seeds(&mut self) {
-        let edit = &mut self.settings.custom;
-        let Some(seeds) = edit.typed() else {
-            edit.error = Some(SEED_INVALID.into());
-            return;
-        };
-        edit.error = None;
-        let scheme = edit.scheme();
-        self.settings_change(|store| {
-            let appearance = &mut store.appearance;
-            let mut custom = appearance.custom.clone().unwrap_or_else(|| seeds_from(appearance.resolved_choice()));
-            *custom.seeds_mut(scheme) = seeds;
-            appearance.custom = Some(custom);
-            appearance.custom_enabled = true;
-            appearance.color_theme = "custom".into();
-        });
+    /// The custom width field's value, clamped to 600 to 2400, as the Chat width; an empty field puts the saved one
+    /// back (`ChatWidthField`).
+    pub fn commit_chat_width(&mut self) {
+        let saved = self.settings.store.appearance.chat_width_px;
+        let typed = self.settings.custom.width.text.trim().to_string();
+        let px = if typed.is_empty() { saved } else { clamp_chat_width(typed.parse::<u32>().unwrap_or(u32::MAX)) };
+        self.settings.custom.width = TextEdit::new(px.to_string());
+        if px != saved {
+            self.change_appearance(|a| a.chat_width_px = px);
+        }
     }
 
-    /// The custom width field's value, clamped to 600 to 2400, as the Chat width.
-    pub fn apply_chat_width(&mut self) {
-        let typed = self.settings.custom.width.text.trim().parse::<u32>().unwrap_or(self.settings.store.appearance.chat_width_px);
-        let px = clamp_chat_width(typed);
-        self.settings.custom.width = TextEdit::new(px.to_string());
-        self.settings_change(|store| {
-            store.appearance.chat_width = "custom".into();
-            store.appearance.chat_width_px = px;
-        });
+    /// Keeps the width field to digits as it is typed.
+    fn digits_only(&mut self) {
+        let edit = &mut self.settings.custom.width;
+        if edit.text.chars().all(|c| c.is_ascii_digit()) {
+            return;
+        }
+        let digits: String = edit.text.chars().filter(char::is_ascii_digit).collect();
+        let mut next = TextEdit::new(digits.clone());
+        next.focused = edit.focused;
+        next.anchor = digits.len();
+        next.focus = digits.len();
+        *edit = next;
     }
 
     fn change_appearance(&mut self, change: impl FnOnce(&mut AppearanceState)) {
@@ -114,48 +105,59 @@ fn labels<T>(list: Choices<T>) -> Vec<&'static str> {
     list.iter().map(|(_, label, _)| *label).collect()
 }
 
-fn hex(value: &str) -> rune::Color {
+pub(crate) fn hex(value: &str) -> rune::Color {
     rune::color::hex(value).unwrap_or(rune::Color::BLACK)
 }
 
-fn tile(look: Look, s: &State, id: &'static str, name: &str, subtitle: &str, custom: Option<&CustomTheme>) -> El {
+/// The line under a theme tile's name.
+pub fn tile_detail(id: &str, light_name: &str) -> String {
+    match id {
+        "milagre-blue" => "Default".into(),
+        "gray" => "Classic".into(),
+        "black" => "True black".into(),
+        _ => format!("Light: {light_name}"),
+    }
+}
+
+fn tile(look: Look, s: &State, id: &'static str, label: String, name: &str, detail: &str) -> El {
     let t = look.t;
-    let on = s.settings.store.appearance.resolved_choice() == id;
-    let (page, accent) = theme_swatch(id, custom);
-    let swatch = row()
-        .h(40.0)
-        .w_full()
-        .px(10.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_CONTROL)
+    let appearance = &s.settings.store.appearance;
+    let on = appearance.color_theme == id;
+    let (page, accent) = theme_swatch(id, appearance.custom.as_ref());
+    let swatch = el()
+        .size(32.0, 32.0)
+        .radius(16.0)
+        .clip_rounded(16.0)
         .fill(hex(&page))
         .border(1.0, t.line)
-        .child(el().size(12.0, 12.0).radius(6.0).fill(hex(&accent)))
-        .child(el().h(4.0).w(28.0).radius(2.0).fill(hex(&accent).alpha(0.5)));
-    let mut tile = col()
+        .a11y_hidden()
+        .child(el().absolute(16.0, 16.0).size(16.0, 16.0).fill(hex(&accent)));
+    row()
         .key(format!("settings/theme/{id}"))
         .role("radio")
-        .label(name)
-        .description(subtitle)
+        .label(label)
         .checked(on)
         .focusable(true)
+        .focus_selected(on)
         .grow(1.0)
         .w(0.0)
         .min_w(0.0)
-        .padding(8.0)
-        .gap(6.0)
+        .padding(12.0)
+        .gap(12.0)
+        .center_y()
         .radius(RADIUS_CARD)
+        .fill(t.surface)
+        .hover(t.hover)
         .border(if on { 2.0 } else { 1.0 }, if on { t.ink } else { t.line })
         .no_window_drag()
         .child(swatch)
-        .child(text(name).font(look.ui(weight(TEXT_12, SEMIBOLD))).color(t.ink).truncate())
-        .child(text(subtitle).font(look.ui(TEXT_11)).color(t.ink3).truncate())
-        .on_press(move |s: &mut State| s.change_appearance(|a| a.choose_theme(id)));
-    if !on {
-        tile = tile.hover(t.hover);
-    }
-    tile
+        .child(
+            col()
+                .min_w(0.0)
+                .child(text(name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate())
+                .child(text(detail).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).truncate()),
+        )
+        .on_press(move |s: &mut State| s.change_appearance(|a| a.choose_theme(id)))
 }
 
 fn tile_rows(tiles: Vec<El>) -> El {
@@ -169,7 +171,7 @@ fn tile_rows(tiles: Vec<El>) -> El {
             n += 1;
         }
         for _ in n..3 {
-            line = line.child(el().grow(1.0).w(0.0));
+            line = line.child(el().grow(1.0).w(0.0).padding(12.0));
         }
         grid = grid.child(line);
     }
@@ -178,216 +180,207 @@ fn tile_rows(tiles: Vec<El>) -> El {
 
 fn picker(look: Look, s: &State) -> El {
     let appearance = &s.settings.store.appearance;
-    let mut picker = col().key("settings/themes").role("radiogroup").label("Color theme").focus_group().w_full();
+    let mut picker = col().key("settings/themes").role("radiogroup").label("Theme").focus_group().gap(20.0).w_full().mt(24.0);
     for group in ThemeGroup::ALL {
         let mut tiles: Vec<El> = themes()
             .iter()
             .filter(|theme| theme.group == group)
-            .map(|theme| tile(look, s, theme.id, theme.name, &format!("{} · {}", theme.light_name, theme.dark_name), None))
+            .map(|theme| {
+                let label = if group == ThemeGroup::Milagre { theme.name.to_string() } else { format!("{} {}", group.label(), theme.name) };
+                tile(look, s, theme.id, label, theme.name, &tile_detail(theme.id, theme.light_name))
+            })
             .collect();
         if group == ThemeGroup::Milagre && appearance.custom_enabled && appearance.custom.is_some() {
-            tiles.push(tile(look, s, "custom", "Custom", "Your colors", appearance.custom.as_ref()));
+            tiles.push(tile(look, s, "custom", "Custom".into(), "Custom", "Your colors"));
         }
-        let heading = super::rows::row_key(group.label());
-        picker = picker
-            .child(
-                text(group.label())
-                    .key(heading)
-                    .font(look.ui(weight(TEXT_12, MEDIUM)))
-                    .color(look.t.ink3)
-                    .mt(16.0)
-                    .mb(8.0)
-                    .role("heading")
-                    .level(3),
-            )
-            .child(tile_rows(tiles));
+        let heading = text(group.label())
+            .key(row_key(group.label()))
+            .role("heading")
+            .level(3)
+            .font(look.ui(weight(TEXT_12, MEDIUM)))
+            .color(look.t.ink3)
+            .px(4.0)
+            .mb(8.0);
+        picker = picker.child(col().w_full().child(heading).child(tile_rows(tiles)));
     }
     picker
 }
 
-fn seed_field(look: Look, s: &State, index: usize) -> El {
-    let t = look.t;
-    let edit = &s.settings.custom.seeds[index];
-    let valid = color::is_seed(edit.text.trim());
-    let swatch = el().size(20.0, 20.0).radius(RADIUS_CONTROL).border(1.0, t.line).fill(if valid { hex(edit.text.trim()) } else { t.field });
-    let input = field(
-        look,
-        &format!("settings/seed/{index}"),
-        edit,
-        FieldSize::Sm,
-        FieldLook { label: SEED_NAMES[index], placeholder: "#000000", invalid: !valid },
-        move |s: &mut State| &mut s.settings.custom.seeds[index],
-    )
-    .w(120.0);
-    row()
-        .gap(8.0)
-        .center_y()
-        .child(text(SEED_NAMES[index]).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2).w(80.0))
-        .child(swatch)
-        .child(input)
+/// `pxOptions`: each size as `N px`, the default one noted.
+fn px_options<T: Copy>(list: Choices<T>, px: impl Fn(T) -> f32) -> Vec<Opt> {
+    list.iter()
+        .map(|(id, _, value)| Opt {
+            label: format!("{} px", px(*value)),
+            description: (*id == "default").then(|| "default".into()),
+            ..Opt::default()
+        })
+        .collect()
 }
 
-fn readout(look: Look, s: &State) -> El {
-    let t = look.t;
-    let edit = &s.settings.custom;
-    let seeds = edit.typed().or_else(|| s.settings.store.appearance.custom.as_ref().map(|c| c.seeds(edit.scheme()).clone()));
-    let Some(seeds) = seeds else { return el() };
-    let contrast = custom_contrast(&seeds);
-    let words =
-        format!("Text {:.1}:1 · Accent {:.1}:1{}", contrast.text, contrast.accent, if contrast.weak() { " · Low contrast" } else { "" });
-    text(words).key("settings/contrast").role("status").font(look.ui(weight(TEXT_12, MEDIUM))).color(if contrast.weak() {
-        t.orange_ink
-    } else {
-        t.ink3
-    })
+/// `fontOptions`: each font by name, the system one noted.
+fn font_options(list: Choices<Option<&'static str>>) -> Vec<Opt> {
+    list.iter()
+        .map(|(id, label, _)| Opt { label: (*label).into(), description: (*id == "system").then(|| "default".into()), ..Opt::default() })
+        .collect()
 }
 
-fn editor(look: Look, s: &State, layer: &mut Layer) -> El {
-    let t = look.t;
-    let edit = &s.settings.custom;
-    let scheme = segmented(
-        look,
-        "settings/custom-scheme",
-        "Edit colors for",
-        &["Light", "Dark"],
-        usize::from(edit.dark),
-        SegmentSize::Small,
-        |s: &mut State, i, _| {
-            s.settings.custom.dark = i == 1;
-            let appearance = s.settings.store.appearance.clone();
-            s.settings.custom.load(&appearance);
-        },
-    );
-    let names: Vec<&str> = themes().iter().map(|theme| theme.name).collect();
-    let start = select(look, s, "settings/custom-start", "Start from", &names, 0, layer, |s: &mut State, i, _| {
-        let id = themes()[i].id;
-        s.change_appearance(|a| {
-            a.custom = Some(seeds_from(id));
-            a.custom_enabled = true;
-            a.color_theme = "custom".into();
-        });
-        let appearance = s.settings.store.appearance.clone();
-        s.settings.custom.load(&appearance);
-    });
-    let apply = Button::new("settings/custom-apply", "Apply colors").variant(Variant::Secondary).size(Size::Sm).on_press(
-        |s: &mut State, _: &mut Tx| {
-            s.apply_custom_seeds();
-        },
-    );
-    col()
-        .key("settings/custom-editor")
-        .gap(12.0)
-        .px(16.0)
-        .pb(16.0)
-        .w_full()
-        .child(row().gap(12.0).center_y().child(scheme).child(text("Start from").font(look.ui(TEXT_12)).color(t.ink3)).child(start))
-        .children((0..3).map(|i| seed_field(look, s, i)))
-        .child(row().gap(12.0).center_y().child(apply.build(look)).child(readout(look, s)))
-        .children(edit.error.as_ref().map(|error| text(error.clone()).font(look.ui(TEXT_12)).color(t.red_ink).role("alert")))
+fn plain_options<T>(list: Choices<T>) -> Vec<Opt> {
+    labels(list).into_iter().map(Opt::new).collect()
 }
 
-#[allow(clippy::too_many_arguments)]
-fn pick_select<T: 'static>(
-    look: Look,
-    s: &State,
-    key: &str,
-    title: &str,
+/// A select over one of the option lists, saving the picked id with `set`.
+struct Pick<T: 'static> {
+    key: &'static str,
+    title: &'static str,
     list: Choices<T>,
-    current: &str,
-    layer: &mut Layer,
+    options: Vec<Opt>,
+    width: f32,
     set: fn(&mut AppearanceState, &'static str),
-) -> El {
-    select(look, s, key, title, &labels(list), index_of(list, current), layer, move |s: &mut State, i, _| {
-        let id = list[i].0;
-        s.change_appearance(|a| set(a, id));
-    })
+}
+
+impl<T> Pick<T> {
+    fn build(self, look: Look, s: &State, current: &str, layer: &mut Layer) -> El {
+        let Pick { key, title, list, options, width, set } = self;
+        select_opts(look, s, key, title, options, index_of(list, current), width, layer, move |s: &mut State, i, _| {
+            let id = list[i].0;
+            s.change_appearance(|a| set(a, id));
+        })
+    }
 }
 
 fn typography(look: Look, s: &State, layer: &mut Layer) -> El {
     let a = &s.settings.store.appearance;
+    let ui = Pick {
+        key: "settings/ui-font",
+        title: "Interface font",
+        list: UI_FONTS,
+        options: font_options(UI_FONTS),
+        width: 260.0,
+        set: |a, id| a.ui_font = id.into(),
+    };
+    let mono = Pick {
+        key: "settings/mono-font",
+        title: "Monospace font",
+        list: MONO_FONTS,
+        options: font_options(MONO_FONTS),
+        width: 260.0,
+        set: |a, id| a.mono_font = id.into(),
+    };
+    let sidebar = Pick {
+        key: "settings/sidebar-size",
+        title: "Sidebar size",
+        list: SIDEBAR_SIZES,
+        options: px_options(SIDEBAR_SIZES, |delta| 13.0 + delta),
+        width: 160.0,
+        set: |a, id| a.sidebar_size = id.into(),
+    };
+    let chat = Pick {
+        key: "settings/chat-size",
+        title: "Chat size",
+        list: CHAT_SIZES,
+        options: px_options(CHAT_SIZES, |px| px),
+        width: 160.0,
+        set: |a, id| a.chat_size = id.into(),
+    };
+    let code = Pick {
+        key: "settings/code-size",
+        title: "Code size",
+        list: CODE_SIZES,
+        options: px_options(CODE_SIZES, |px| px),
+        width: 160.0,
+        set: |a, id| a.code_size = id.into(),
+    };
     group(
         look,
         s,
         Some("Typography"),
         None,
         vec![
-            setting(
-                look,
-                s,
-                "Interface font",
-                Some("Used across the app."),
-                pick_select(look, s, "settings/ui-font", "Interface font", UI_FONTS, &a.ui_font, layer, |a, id| a.ui_font = id.into()),
-            ),
-            setting(
-                look,
-                s,
-                "Monospace font",
-                Some("Code, diffs and the terminal."),
-                pick_select(look, s, "settings/mono-font", "Monospace font", MONO_FONTS, &a.mono_font, layer, |a, id| {
-                    a.mono_font = id.into()
-                }),
-            ),
+            setting(look, s, "Interface font", Some("Used across the app."), ui.build(look, s, &a.ui_font, layer)),
+            setting(look, s, "Monospace font", Some("Code, diffs and the terminal."), mono.build(look, s, &a.mono_font, layer)),
             setting(
                 look,
                 s,
                 "Sidebar size",
                 Some("Project and chat names in the sidebar."),
-                pick_select(look, s, "settings/sidebar-size", "Sidebar size", SIDEBAR_SIZES, &a.sidebar_size, layer, |a, id| {
-                    a.sidebar_size = id.into()
-                }),
+                sidebar.build(look, s, &a.sidebar_size, layer),
             ),
-            setting(
-                look,
-                s,
-                "Chat size",
-                Some("Messages and the composer."),
-                pick_select(look, s, "settings/chat-size", "Chat size", CHAT_SIZES, &a.chat_size, layer, |a, id| a.chat_size = id.into()),
-            ),
-            setting(
-                look,
-                s,
-                "Code size",
-                Some("Code blocks, diffs and the terminal."),
-                pick_select(look, s, "settings/code-size", "Code size", CODE_SIZES, &a.code_size, layer, |a, id| a.code_size = id.into()),
-            ),
+            setting(look, s, "Chat size", Some("Messages and the composer."), chat.build(look, s, &a.chat_size, layer)),
+            setting(look, s, "Code size", Some("Code blocks, diffs and the terminal."), code.build(look, s, &a.code_size, layer)),
         ],
     )
 }
 
+fn width_keys(s: &mut State, ev: &KeyEvent, _: &mut Tx) -> bool {
+    if ev.key != Key::Escape {
+        return false;
+    }
+    let mut saved = TextEdit::new(s.settings.store.appearance.chat_width_px.to_string());
+    saved.focused = s.settings.custom.width.focused;
+    s.settings.custom.width = saved;
+    true
+}
+
+/// `ChatWidthField`: digits right-aligned with a px suffix; Enter or blur saves the clamped value, Escape restores the
+/// saved one.
+fn width_field(look: Look, s: &State) -> El {
+    let t = look.t;
+    let style = look.ui(weight(TEXT_13, MEDIUM));
+    let input = text_input(&s.settings.custom.width, style)
+        .key("settings/chat-width-px")
+        .label("Custom chat width in pixels")
+        .caret(t.ink, t.accent.alpha(0.25))
+        .color(t.ink)
+        .single_line()
+        .align(rune::Align::End)
+        .w(48.0)
+        .on_edit(|s: &mut State| &mut s.settings.custom.width)
+        .on_input_change(|s: &mut State, _: &mut Tx| s.digits_only())
+        .on_input_key(width_keys)
+        .on_submit(|s: &mut State, _: &mut Tx| s.commit_chat_width())
+        .on_focus_change(|s: &mut State, focused, _: &mut Tx| {
+            if !focused {
+                s.commit_chat_width();
+            }
+        });
+    row()
+        .key("settings/chat-width-px-box")
+        .h(CONTROL_MD)
+        .pl(12.0)
+        .pr(10.0)
+        .gap(6.0)
+        .center_y()
+        .radius(RADIUS_CONTROL)
+        .fill(t.field)
+        .border(1.0, t.line_strong)
+        .child(input)
+        .child(text("px").font(style).color(t.ink3))
+}
+
 fn layout(look: Look, s: &State, layer: &mut Layer) -> El {
     let a = &s.settings.store.appearance;
-    let width =
-        pick_select(look, s, "settings/chat-width", "Chat width", CHAT_WIDTHS, &a.chat_width, layer, |a, id| a.chat_width = id.into());
-    let width = if a.chat_width == "custom" {
-        let custom = field(
-            look,
-            "settings/chat-width-px",
-            &s.settings.custom.width,
-            FieldSize::Md,
-            FieldLook { label: "Custom Chat width in points", placeholder: "900", invalid: false },
-            |s: &mut State| &mut s.settings.custom.width,
-        )
-        .w(80.0);
-        let set = Button::new("settings/chat-width-set", "Set")
-            .variant(Variant::Secondary)
-            .size(Size::Md)
-            .on_press(|s: &mut State, _: &mut Tx| s.apply_chat_width());
-        row().gap(8.0).center_y().child(custom).child(set.build(look)).child(width)
-    } else {
-        width
+    let width = Pick {
+        key: "settings/chat-width",
+        title: "Chat width",
+        list: CHAT_WIDTHS,
+        options: plain_options(CHAT_WIDTHS),
+        width: 200.0,
+        set: |a, id| a.chat_width = id.into(),
     };
-    let icons = segmented(
+    let width = row().gap(8.0).center_y().children((a.chat_width == "custom").then(|| width_field(look, s))).child(width.build(
         look,
-        "settings/provider-icons",
-        "Provider icons",
-        &labels(PROVIDER_ICONS),
-        index_of(PROVIDER_ICONS, &a.provider_icons),
-        SegmentSize::Large,
-        |s: &mut State, i, _| {
-            let id = PROVIDER_ICONS[i].0;
-            s.change_appearance(|a| a.provider_icons = id.into());
-        },
-    );
+        s,
+        &a.chat_width,
+        layer,
+    ));
+    let icons = Pick {
+        key: "settings/provider-icons",
+        title: "Provider icons",
+        list: PROVIDER_ICONS,
+        options: plain_options(PROVIDER_ICONS),
+        width: 200.0,
+        set: |a, id| a.provider_icons = id.into(),
+    };
     group(
         look,
         s,
@@ -395,7 +388,13 @@ fn layout(look: Look, s: &State, layer: &mut Layer) -> El {
         None,
         vec![
             setting(look, s, "Chat width", Some("How wide messages and the composer grow on large screens."), width),
-            setting(look, s, "Provider icons", Some("Original colors, or black and white to match the mode."), icons),
+            setting(
+                look,
+                s,
+                "Provider icons",
+                Some("Original colors, or black and white to match the mode."),
+                icons.build(look, s, &a.provider_icons, layer),
+            ),
             check(look, s, "Film grain", Some("A faint grain over the window and the side panels."), a.grain, |s, on| {
                 s.change_appearance(|a| a.grain = on)
             }),
@@ -429,6 +428,62 @@ fn plan_usage(look: Look, s: &State, layer: &mut Layer) -> El {
     )
 }
 
+/// `DiffDots`: additions then deletions in the pair's colours; the default pair shows the theme's green and red.
+fn diff_dots(look: Look, pair: &DiffPair) -> El {
+    let (add, remove) = match pair.2 {
+        Some([light, dark]) => {
+            let (add, remove) = if look.dark() { dark } else { light };
+            (hex(add), hex(remove))
+        }
+        None => (look.t.green, look.t.red),
+    };
+    let dot = |color| el().size(10.0, 10.0).radius(5.0).fill(color);
+    row().gap(4.0).a11y_hidden().child(dot(add)).child(dot(remove))
+}
+
+fn diffs(look: Look, s: &State, layer: &mut Layer) -> El {
+    let a = &s.settings.store.appearance;
+    let options: Vec<Opt> =
+        DIFF_PAIRS.iter().map(|pair| Opt { label: pair.1.into(), lead: Some(diff_dots(look, pair)), ..Opt::default() }).collect();
+    let current = DIFF_PAIRS.iter().position(|(id, _, _)| *id == a.diff_colors).unwrap_or(0);
+    let select = select_opts(look, s, "settings/diff-colors", "Diff colors", options, current, 220.0, layer, |s: &mut State, i, _| {
+        let id = DIFF_PAIRS[i].0;
+        s.change_appearance(|a| a.diff_colors = id.into());
+    });
+    group(
+        look,
+        s,
+        Some("Diffs"),
+        None,
+        vec![setting(look, s, "Diff colors", Some("Additions and deletions, including change counts."), select)],
+    )
+}
+
+fn motion(look: Look, s: &State, layer: &mut Layer) -> El {
+    let a = &s.settings.store.appearance;
+    let speed = Pick {
+        key: "settings/motion",
+        title: "Panel animations",
+        list: MOTION_SPEEDS,
+        options: plain_options(MOTION_SPEEDS),
+        width: 160.0,
+        set: |a, id| a.motion = id.into(),
+    };
+    group(
+        look,
+        s,
+        Some("Motion"),
+        None,
+        vec![setting(
+            look,
+            s,
+            "Panel animations",
+            Some("How fast panels open and close. macOS Reduce Motion turns them off."),
+            speed.build(look, s, &a.motion, layer),
+        )],
+    )
+}
+
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let a = &s.settings.store.appearance;
     let mode = segmented(
@@ -443,39 +498,16 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             s.change_appearance(|a| a.mode = mode);
         },
     );
-    let diffs: Vec<&str> = DIFF_PAIRS.iter().map(|(_, label, _)| *label).collect();
-    let diff = DIFF_PAIRS.iter().position(|(id, _, _)| *id == a.diff_colors).unwrap_or(0);
-    let diff_select = select(look, s, "settings/diff-colors", "Diff colors", &diffs, diff, layer, |s: &mut State, i, _| {
-        let id = DIFF_PAIRS[i].0;
-        s.change_appearance(|a| a.diff_colors = id.into());
-    });
-    let motion = segmented(
-        look,
-        "settings/motion",
-        "Panel animations",
-        &labels(MOTION_SPEEDS),
-        index_of(MOTION_SPEEDS, &a.motion),
-        SegmentSize::Large,
-        |s: &mut State, i, _| {
-            let id = MOTION_SPEEDS[i].0;
-            s.change_appearance(|a| a.motion = id.into());
-        },
-    );
-    let custom_on = a.custom_enabled;
     let mut custom_rows = vec![check(
         look,
         s,
         "Custom theme",
         Some("Build a theme from a few colors. It shows up as \"Custom\" with the Milagre themes."),
-        custom_on,
-        |s, on| {
-            s.change_appearance(|a| a.set_custom_enabled(on));
-            let appearance = s.settings.store.appearance.clone();
-            s.settings.custom.load(&appearance);
-        },
+        a.custom_enabled,
+        |s, on| s.change_appearance(|a| a.set_custom_enabled(on)),
     )];
-    if custom_on {
-        custom_rows.push(editor(look, s, layer));
+    if a.custom_enabled {
+        custom_rows.push(editor::editor(look, s, layer));
     }
     col()
         .w_full()
@@ -483,28 +515,15 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
         .child(group(
             look,
             s,
-            None,
+            Some("Mode"),
             None,
             vec![setting(look, s, "Mode", Some("System follows macOS. Every theme has a light and a dark version. ⇧⌘T switches."), mode)],
         ))
         .child(picker(look, s))
-        .child(group(look, s, None, None, custom_rows))
+        .child(group(look, s, Some("Custom theme"), None, custom_rows))
         .child(typography(look, s, layer))
         .child(layout(look, s, layer))
         .child(plan_usage(look, s, layer))
-        .child(group(
-            look,
-            s,
-            Some("Diffs"),
-            None,
-            vec![setting(look, s, "Diff colors", Some("Additions and deletions, including change counts."), diff_select)],
-        ))
-        .child(group(
-            look,
-            s,
-            Some("Motion"),
-            None,
-            vec![setting(look, s, "Panel animations", Some("How fast panels open and close. macOS Reduce Motion turns them off."), motion)],
-        ))
-        .child(note(look, "Fonts this Mac doesn't have fall back to the system font.").mt(16.0))
+        .child(diffs(look, s, layer))
+        .child(motion(look, s, layer))
 }
