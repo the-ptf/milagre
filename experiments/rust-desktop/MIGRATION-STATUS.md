@@ -406,6 +406,40 @@ discard), diff refresh after a turn, real title models, asynchronous checkpoint 
 `compactWindow` for the context meter, account identities, images, and a live re-run of the qualification. No
 installed Milagre, live profile, registered Project or credential touched; nothing pushed.
 
+### CP5b: agent tools through command:list/describe/run on the profile owner (2026-12-04)
+
+Commits `a4b606c35`..HEAD (on `30f0b4c2f`). Fake providers only; no real turn, no CLI login read.
+
+**Scope reached:** item 1 of the brief, the first slice of Milagre's MCP tools. The owner answers `command:list`,
+`command:describe` and `command:run` with 13 tools from a generated contract of Node's dispatcher
+(`src/agent_tools.json`, `tests/agent-tool-contract.cjs --check`): `linked_overview` (no-Link case), `tasks_read`,
+`tasks_set`, `task_update`, `phase_set`, `project_list`, `worktree_list`, `chat_list`, `chat_read`, `chat_search`,
+`chat_create` (with Node's `local-mcp/operations.json` journal), `chat_stop` and `chat_update`. Shared pieces:
+`rust-tools` schema parsing gained defaults and trimmed strings; the ChatHost gained `update_plan`, `empty_chat`
+and Node's `starterChat` rule (also used by `send`), and `chat:search` honours `archived`.
+
+**Evidence:** `tests/cp5b_differential.rs` + `cp5b-differential.cjs`, two seeded Git Projects and a grant, the same
+script on Node's daemon and on the owner: **120 cases (83 `command:run`), 0 differences** on repeated runs; the
+CP5a differential still at 0. Strict Clippy on profile-owner (default, `chat-fixture`, `real-providers`),
+rust-owner (all features) and rust-tools, and `cargo fmt --check`, are clean. rust-owner's full suite has the same
+pass and fail counts as before (the known `chat`, `cli`, `images`, `runtime`, `writer` oracle drift). rust-tools'
+conformance has two failures from before this checkpoint (its `contract.json` for `design_show` and
+`artifact_resolve_comment` is stale against current Node).
+
+**Left after CP5b:**
+
+- MCP tools: approval cards for Projects outside scope (refused here unless the Chat is in Full); `chat_start`,
+  `chat_set_mode`, `chat_respond`, `chat_fork`, `chat_edit`, `worktree_*`, designs, artifacts, browser listing; the
+  HTTP MCP endpoint itself; unopened registered Projects; lazy `project:state` on first admission.
+- Item 2: Antigravity, Kiro, Grok, OpenCode and Pi.
+- Item 3, Links: roots, canvas Chat modes, the Worktree parts of `assertWritable`, linked reads and
+  `linked_overview` with Links.
+- Item 4, Delegations: `delegate`, reports back, Subchats, Negotiations.
+- Item 5, from CP5a's review: limit-resume and its checkpoint discard, checkpoint work off the profile lock, title
+  model cancel at timeout, diff refresh after a turn.
+
+No installed Milagre, live profile, registered Project or credential touched; nothing pushed.
+
 Local branch `poc/rust-tauri-local`, parent Chat `/Users/victor/Code/personal/milagre-ade#10904`. Nothing pushed. The migration is **not complete**: the ordinary installed Rust shell still needs the production Node owner; the separate Rust Preview owns its dedicated Rust backend. Keep the existing React UI and retained features. Only browser embedding, voice, floating inbox and decorative effects may be omitted.
 
 Never restart/replace the production host, take over live locks, launch a second live writer or change the native mobile fingerprint without explicit approval. Experimental ownership checks use separate dedicated roots or isolated copies. Real-provider evidence is stated explicitly below; other provider checks remain fake-process evidence. A passing library test is not a production cutover.

@@ -291,6 +291,49 @@ which Node does only for an aborted limit-resume; real title models, and a title
 15 s timeout fires (`TitleModel` has no cancel); Claude's `state.compactWindow` from usage for the context meter; a
 prompt cut at 300 UTF-16 units that splits a surrogate pair becomes U+FFFD where Node keeps the lone surrogate.
 
+## CP5b: a Chat's agent tools through command:list/describe/run (fake providers)
+
+With Chats on, the owner answers `command:list`, `command:describe` and `command:run` as runtime.cjs does for an
+agent's Chat, through the same dispatcher shape (`{text, images: [], isError}`, "Command unavailable for this
+caller", Zod's "Invalid arguments" text). `src/agent_tools.json` is the contract: the served tools' names,
+descriptions, input schemas and annotations as Node's `createCommandDispatcher` lists them, and the JSON Schema of
+each tool's Zod parsing (strict, strip or passthrough objects, defaults, trimmed strings), which
+`milagre_tools::schema::parse` applies. `node tests/agent-tool-contract.cjs --check` fails when it is stale.
+
+Served, 13 tools:
+
+- **Plan:** `tasks_read`, `tasks_set`, `task_update`, `phase_set`, a port of chat-plan.mjs folded through the new
+  ChatHost `update_plan` (a `plan-updated` event, as Node's ChatHost.updatePlan publishes it).
+- **Management reads:** `project_list` (registry without the Chats home, `inScope`), `worktree_list`, `chat_list`,
+  `chat_read` (progress, pending approvals and questions, queue, last messages), `chat_search` (now honouring
+  `archived`, in the shared search too).
+- **Management changes:** `chat_stop` (Negotiation and waiting gates, limit-resume cancelled, interrupt when busy),
+  `chat_update` (title, archive with Node's `sessionPatch`, the Negotiation and Heartbeat refusals, session close),
+  `chat_create` through Node's operations journal `local-mcp/operations.json` (sha256 ids and canonical
+  fingerprints, pending then complete, a reused requestId with other arguments refused, a pending retry reconciled
+  from the session's `localMcpOperations`, otherwise Node's "uncertain" refusal). New ChatHost `empty_chat` reuses
+  the starter Chat as Node's `starterChat` picks it (same Worktree, no messages, no read-only reason, handover,
+  Routine or fork); `send` uses the same rule now.
+- **`linked_overview`:** Node's "No Worktrees are linked to this Chat." when no registry Link touches the Project.
+
+Scope is the Chat's own Project plus `local-mcp/chat-grants.json`, each checked as Node's `validateProject` does
+(registered, not the Chats home, real path equal). A Project outside it is allowed only for a Chat in Full mode;
+otherwise this owner refuses, where Node shows an approval card.
+
+**Evidence.** `tests/cp5b_differential.rs` with `tests/cp5b-differential.cjs`: two seeded Git Projects (eleven
+Chats covering archived, Subchat, lost Worktree, queued and held, snoozed and done, background subagent, generated
+title, existing plan, advisor) and a grant, the same script on Node's daemon with fake providers and on this owner
+with `MockProvider`s: **120 cases, 83 of them `command:run`**, every tool and its error paths, list and describe,
+`chat_create` retries and journal conflicts, both Projects' states after each change, the journal file's bytes and
+modes, and `chat_stop` on a running turn with its interrupt count. **0 differences** on repeated runs. The test also
+checks that `command:list` serves exactly the contract's tools.
+
+**Known gaps:** approval cards for Projects outside scope; linked Worktrees (`linked_overview` refuses when a Link
+exists); a Project admitted by its first Chat write announces `project:state` lazily (the differential drops the
+duplicate Node sends with the agent event); unopened registered Projects (this owner's `project_read` needs the
+recent list); the other tools (`chat_start`, `chat_set_mode`, `chat_respond`, `chat_fork`, `chat_edit`, `delegate`,
+`worktree_*`, designs, artifacts, browsers) are unserved, and so is the HTTP MCP endpoint agents reach them by.
+
 ## Checks
 
 ```sh
