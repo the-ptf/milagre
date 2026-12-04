@@ -22,7 +22,7 @@ pub mod summary;
 mod view;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 pub use build::{Card, DividerKind, Fold, SubchatEntry, SubchatTone, Thread};
 pub use state::ColumnState;
