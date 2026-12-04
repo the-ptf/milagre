@@ -704,6 +704,55 @@ a {
   background-color: oklch(from var(--label) 0.33 min(c, 0.06) h);
 }
 
+[data-composer-wrap]:has([data-prompt-menu]) [data-update-notice] {
+  display: none;
+}
+.prompt-menu-frame > [data-tray-slot] {
+  position: absolute;
+  inset-inline: 20px;
+  bottom: calc(100% - var(--radius-window));
+}
+.prompt-menu-frame > [data-tray-slot="centered"] {
+  position: relative;
+  inset: auto;
+  height: 0;
+  margin-inline: 20px;
+}
+.prompt-menu-frame > [data-tray-slot="centered"]:not(:empty) {
+  height: auto;
+  margin-bottom: calc(-1 * var(--radius-window));
+}
+[data-tray-slot]:not(:empty) + div {
+  position: relative;
+}
+[data-tray-slot]:not(:empty) + div .promptbar-surface:not([data-ultracode]),
+[data-tray-slot]:not(:empty) + .promptbar-surface {
+  background-color: var(--surface);
+}
+[data-tray-slot] [role="listbox"] {
+  max-height: min(18rem, 35vh);
+  --scroll-fade-size: 48px;
+}
+[data-tray-slot="centered"] [role="listbox"] {
+  max-height: min(12rem, 28vh);
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-tray-slot="centered"] {
+    interpolate-size: allow-keywords;
+    transition:
+      height var(--duration-slow) var(--ease-enter),
+      margin-bottom var(--duration-slow) var(--ease-enter);
+  }
+  [data-tray-slot] [data-prompt-menu] {
+    animation: prompt-tray-rise var(--duration-slow) var(--ease-enter) backwards;
+  }
+}
+@keyframes prompt-tray-rise {
+  from {
+    transform: translateY(48px);
+  }
+}
+
 .promptbar-surface {
   background: color-mix(in oklab, var(--surface) 76%, transparent);
   backdrop-filter: blur(var(--blur-chip));

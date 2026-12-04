@@ -1,6 +1,21 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { MentionRowIcon } from "../PromptChip";
 import { ScrollArea } from "../primitives/ScrollArea";
+
+const TraySlot = createContext<HTMLDivElement | null>(null);
+
+export function PromptMenuFrame({ centered, children, ...surface }: HTMLAttributes<HTMLDivElement> & { centered?: boolean }) {
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  return (
+    <TraySlot.Provider value={slot}>
+      <div className="prompt-menu-frame relative">
+        <div ref={setSlot} data-tray-slot={centered ? "centered" : "docked"} />
+        <div {...surface}>{children}</div>
+      </div>
+    </TraySlot.Provider>
+  );
+}
 
 export type PromptMenuRow = {
   key: string;
@@ -37,6 +52,7 @@ export function PromptMenu({
   inside?: ReactNode;
   footer?: ReactNode;
 }) {
+  const slot = useContext(TraySlot);
   const listId = useId();
   const listRef = useRef<HTMLElement>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -56,21 +72,21 @@ export function PromptMenu({
     else if (target.offsetTop + target.offsetHeight > list.scrollTop + list.clientHeight)
       list.scrollTop = target.offsetTop + target.offsetHeight - list.clientHeight;
   }, [selected, rows]);
-  return (
+  const panel = (
     <div
       data-picker-panel
       data-prompt-menu={mentions ? "at" : "slash"}
-      className="absolute inset-x-0 bottom-full z-40 mb-2 rounded-card bg-surface p-1.5 shadow-raised"
-      style={{
-        animation: "pop-in 180ms cubic-bezier(0.23,1,0.32,1) backwards",
-        transformOrigin: "bottom center",
-      }}
+      className={
+        slot
+          ? "rounded-t-window bg-surface px-1.5 pt-1.5 pb-5 shadow-raised"
+          : "absolute inset-x-0 bottom-full z-40 mb-2 rounded-card bg-surface p-1.5 shadow-raised"
+      }
     >
       <ScrollArea ref={listRef} role="listbox" id={listId} className="relative max-h-72" aria-label={label}>
         <span
           aria-hidden
           data-prompt-menu-highlight
-          className="pointer-events-none absolute inset-x-0 rounded-inline bg-hover-2"
+          className="pointer-events-none absolute inset-x-0 rounded-control bg-hover-2"
           style={{
             top: rowBox?.top ?? 0,
             height: rowBox?.height ?? 0,
@@ -98,7 +114,7 @@ export function PromptMenu({
               }}
               onClick={() => onPick(row)}
               title={row.path ?? row.desc}
-              className="relative z-10 flex h-8 w-full items-center gap-2.5 rounded-inline px-2 text-left text-13 focus-visible:-outline-offset-2"
+              className="relative z-10 flex h-8 w-full items-center gap-2.5 rounded-control px-2 text-left text-13 focus-visible:-outline-offset-2"
             >
               {mentions && <MentionRowIcon row={row} />}
               <span data-row-name className="max-w-[60%] shrink-0 truncate font-medium text-ink">
@@ -114,4 +130,5 @@ export function PromptMenu({
       {footer}
     </div>
   );
+  return slot ? createPortal(panel, slot) : panel;
 }

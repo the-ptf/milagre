@@ -32,6 +32,7 @@ import { Button } from "./primitives/Button";
 import { ResumeBar } from "./composer/ResumeBar";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
+import { PromptMenuFrame } from "./composer/PromptMenu";
 import { DraftPromptComposer } from "./DraftPromptComposer";
 import { QueuedMessages } from "./QueuedMessages";
 import { NextCheck } from "./routines/NextCheck";
@@ -276,6 +277,7 @@ export function ChatComposer({
     onSend(delivery, background);
   });
 
+  const framedComposer = projectNewChat || offlineTray;
   function handleFileDrop(event: DragEvent<HTMLDivElement>) {
     const files = Array.from(event.dataTransfer.files);
     if (!files.length) return;
@@ -539,12 +541,11 @@ export function ChatComposer({
               {isNewChat && starters && starters.length > 0 && <FirstChatStarters starters={starters} />}
               {saveNotice}
               {notice && <Notice onDismiss={onDismissNotice}>{notice}</Notice>}
-              <div
+              <PromptMenuFrame
+                centered={isNewChat}
                 data-composer-tray={projectNewChat || undefined}
                 data-offline-composer={(!projectNewChat && offlineTray) || undefined}
-                className={
-                  projectNewChat || offlineTray ? `rounded-window border bg-inset p-1.5 pt-1 ${projectNewChat ? "border-line" : "border-line-strong"}` : ""
-                }
+                className={framedComposer ? `rounded-window border bg-inset p-1.5 pt-1 ${projectNewChat ? "border-line" : "border-line-strong"}` : ""}
               >
                 {projectNewChat && (
                   <NewChatHeader
@@ -630,7 +631,7 @@ export function ChatComposer({
                     placeholder={chatsDraft && isNewChat ? newChatLook("chats").placeholder : undefined}
                   />
                 </div>
-              </div>
+              </PromptMenuFrame>
               <InlineError size={12} className="mt-2 px-1">
                 {newChatError}
               </InlineError>
