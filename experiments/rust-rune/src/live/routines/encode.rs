@@ -132,6 +132,9 @@ pub fn input(input: &RoutineInput) -> Json {
     put(&mut map, "fallback", input.fallback.as_ref().map(fallback));
     put(&mut map, "maxRuns", input.max_runs);
     put(&mut map, "expiresAt", input.expires_at);
+    if input.flow {
+        map.insert("flow".into(), json!({ "steps": [], "publish": false }));
+    }
     Json::Object(map)
 }
 

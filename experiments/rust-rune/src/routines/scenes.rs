@@ -53,3 +53,32 @@ pub fn run_chat(s: &mut State) {
         s.open_run_chat(&chat);
     }
 }
+
+pub fn editor_new(s: &mut State) {
+    pin(s);
+    s.routine_new();
+}
+
+pub fn editor_schedule(s: &mut State) {
+    editor_new(s);
+    super::editor::with(s, |editor| {
+        editor.texts.name = rune::TextEdit::new("Morning summary");
+        editor.panel = Some(super::editor::Panel::Schedule);
+        editor.fields.schedule.mode = crate::logic::routines::form::ScheduleMode::At;
+    });
+}
+
+pub fn editor_linear(s: &mut State) {
+    editor_new(s);
+    super::editor::with(s, |editor| {
+        editor.texts.name = rune::TextEdit::new("Triage agent issues");
+        editor.texts.prompt = rune::TextEdit::new("Read {{issue.title}} and {{issue.description}}, then reproduce it.");
+        editor.set_trigger(crate::logic::routines::form::TriggerKind::Linear);
+    });
+    s.routine_editor_landed();
+}
+
+pub fn editor_edit(s: &mut State) {
+    page(s);
+    s.routine_edit(&local(NIGHTLY));
+}

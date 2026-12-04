@@ -265,6 +265,7 @@ pub fn targets(data: &FixtureData) -> Vec<TargetProject> {
 /// What `routines:linear-options` answers for the fixture's Linear workspace.
 pub fn linear_options() -> LinearOptions {
     LinearOptions {
+        workspaces: vec![("fieldnotes".into(), "Fieldnotes".into())],
         teams: vec![("FLD".into(), "Fieldnotes".into()), ("WEB".into(), "Website".into())],
         labels: vec!["agent".into(), "bug".into(), "chore".into(), "design".into()],
         states: vec!["Backlog".into(), "Todo".into(), "In Progress".into(), "In Review".into(), "Done".into()],

@@ -270,6 +270,8 @@ pub struct TargetProject {
 /// A Linear workspace's teams, labels and states (`routines:linear-options`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct LinearOptions {
+    /// Each connected workspace's id and name.
+    pub workspaces: Vec<(String, String)>,
     pub teams: Vec<(String, String)>,
     pub labels: Vec<String>,
     pub states: Vec<String>,

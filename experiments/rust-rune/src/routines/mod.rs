@@ -103,6 +103,8 @@ pub struct Routines {
     /// Times in UTC instead of this Mac's zone (scenes and tests).
     pub utc: bool,
     pub editor: Option<editor::Editor>,
+    /// A text field's edits when no editor is open to take them.
+    pub scratch: rune::TextEdit,
     pub flow: flow::FlowState,
     pub timers: timer::Timers,
 }
@@ -309,6 +311,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     for computer in reload {
         s.routines_reload(&computer);
     }
+    changed |= editor::poll(s);
     changed | timer::poll(s, clock, tx)
 }
 
@@ -321,7 +324,7 @@ pub fn escape_key(s: &mut State, key: &KeyEvent, _: &mut Tx) -> bool {
     } else if s.routines.run_chat.is_some() {
         s.close_run_chat();
     } else if s.routines.editor.is_some() {
-        s.routines.editor = None;
+        s.routine_editor_escape();
     } else if s.routines.page.is_some() {
         s.routine_back();
     } else {

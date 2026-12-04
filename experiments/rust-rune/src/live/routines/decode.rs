@@ -387,6 +387,7 @@ pub fn linear_options(json: &Json) -> anyhow::Result<LinearOptions> {
         list(json, key).iter().filter_map(|entry| entry.as_str().map(str::to_string).or_else(|| text(entry, "name"))).collect()
     };
     Ok(LinearOptions {
+        workspaces: list(json, "workspaces").iter().map(|entry| (string(entry, "id"), string(entry, "name"))).collect(),
         teams: list(json, "teams").iter().map(|team| (string(team, "key"), string(team, "name"))).collect(),
         labels: names("labels"),
         states: names("states"),

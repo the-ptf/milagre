@@ -137,8 +137,8 @@ fn toolbar(look: Look, routine: &Routine) -> El {
     bar
 }
 
-/// `HookUrl` read-only: the URL in mono with Copy.
-pub fn hook_url(look: Look, url: Option<&str>, placeholder: &str, copied: bool) -> El {
+/// `HookUrl`: the URL in mono with Copy, then `trailing` (the editor's Rotate) and `below` it (Rotate's question).
+pub fn hook_url(look: Look, url: Option<&str>, placeholder: &str, copied: bool, trailing: Option<El>, below: Option<El>) -> El {
     let t = look.t;
     let value = url.unwrap_or(placeholder).to_string();
     let mut line = row().gap(8.0).center_y().child(text(value.clone()).font(CODE_TEXT).color(t.ink).grow(1.0).min_w(0.0).truncate());
@@ -156,7 +156,18 @@ pub fn hook_url(look: Look, url: Option<&str>, placeholder: &str, copied: bool) 
                 .build(look),
         );
     }
-    col().key("routine/hook").w_full().gap(8.0).px(12.0).py(8.0).radius(RADIUS_CARD).border(1.0, t.line).fill(t.field).child(line)
+    line = line.children(trailing);
+    col()
+        .key("routine/hook")
+        .w_full()
+        .gap(8.0)
+        .px(12.0)
+        .py(8.0)
+        .radius(RADIUS_CARD)
+        .border(1.0, t.line)
+        .fill(t.field)
+        .child(line)
+        .children(below)
 }
 
 fn created(s: &State, look: Look, url: &str) -> El {
@@ -180,7 +191,7 @@ fn created(s: &State, look: Look, url: &str) -> El {
                     .build(look),
             ),
         )
-        .child(hook_url(look, Some(url), "", s.routines.timers.is_copied()))
+        .child(hook_url(look, Some(url), "", s.routines.timers.is_copied(), None, None))
 }
 
 pub fn view(s: &State, routine: &Routine, look: Look, layer: &mut Layer, narrow: bool) -> El {

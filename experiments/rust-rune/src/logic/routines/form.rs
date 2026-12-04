@@ -2,7 +2,7 @@
 //! a new Routine, the `routines:update` patch for an edited one, validated the same way the phone does it. The vectors
 //! in `routine-form.test.mjs` (cron round trips, the stop rules) are the tests below.
 
-use crate::data::routines::model::{DAY_MS, Fallback, LinearEvent, MINUTE_MS, Routine, Target, Trigger, Workspace};
+use crate::data::routines::model::{DAY_MS, Fallback, FlowInfo, LinearEvent, MINUTE_MS, Routine, Target, Trigger, Workspace};
 use crate::data::{Millis, Provider};
 use crate::logic::usage::time::{Zone, days_from_civil, local_time};
 
@@ -491,6 +491,8 @@ pub struct RoutineInput {
     pub fallback: Option<Fallback>,
     pub max_runs: Option<u32>,
     pub expires_at: Option<Millis>,
+    /// A flow with no steps yet, off until it is published.
+    pub flow: bool,
 }
 
 fn text(value: &str) -> Option<String> {
@@ -528,6 +530,7 @@ pub fn form_to_input(form: &RoutineForm, now: Millis) -> Result<RoutineInput, Fo
         fallback: if fallback_applies(form) { fallback_of(form) } else { None },
         max_runs: made.max_runs,
         expires_at: made.expires_at,
+        flow: false,
     })
 }
 
@@ -686,6 +689,9 @@ pub fn routine_from_input(id: &str, input: &RoutineInput, now: Millis) -> Routin
     routine.max_runs = input.max_runs;
     routine.expires_at = input.expires_at;
     routine.signing_header = input.signing_header.clone();
+    if input.flow {
+        routine.flow = Some(FlowInfo::new(0, 0));
+    }
     if matches!(routine.trigger, Trigger::Schedule { .. }) {
         routine.next_run_at = Some(now + 60 * MINUTE_MS);
     }
