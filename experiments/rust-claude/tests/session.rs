@@ -526,6 +526,9 @@ async fn turn_settings_apply_in_order_and_task_output_is_shaped() {
         // Node beginTurn order: model, mode, effort/ultracode, fast mode, reply style.
         json!({"expect":{"subtype":"set_model","fields":{"/request/model":"opus"}}}),
         json!({"reply":{}}),
+        // Node reads the compact window again after a model switch, without waiting for it.
+        json!({"expect":{"subtype":"get_context_usage","fields":{"/request/detail":"summary"}}}),
+        json!({"reply":{"rawMaxTokens":400000}}),
         json!({"expect":{"subtype":"set_permission_mode","fields":{"/request/mode":"acceptEdits"}}}),
         json!({"reply":{}}),
         json!({"expect":{"subtype":"apply_flag_settings","fields":{"/request/settings":{"effortLevel":"high","ultracode":true}}}}),

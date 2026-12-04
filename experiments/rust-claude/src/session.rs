@@ -1009,7 +1009,12 @@ impl Inner {
         let Some(client) = client else { return Ok(()) };
         if self.state.lock().unwrap().model.as_deref() != Some(request.model.as_str()) {
             client.set_model(Some(&request.model)).await?;
-            self.state.lock().unwrap().model = Some(request.model.clone());
+            let generation = {
+                let mut state = self.state.lock().unwrap();
+                state.model = Some(request.model.clone());
+                state.generation
+            };
+            self.read_compact_window(&client, generation).await;
         }
         // The user may have switched modes while Claude Code was starting (Node: after setModel).
         if request.can_start.is_none() {

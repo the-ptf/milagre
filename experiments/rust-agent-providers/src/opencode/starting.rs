@@ -14,15 +14,7 @@ impl Session {
         };
         let request = &awaiting.request;
         let config = &self.config;
-        let mut env: Vec<(String, String)> = config.env.clone();
-        if let Some(extra) = request.get("env").and_then(Value::as_object) {
-            for (key, value) in extra {
-                if let Some(value) = value.as_str() {
-                    env.retain(|(name, _)| name != key);
-                    env.push((key.clone(), value.to_owned()));
-                }
-            }
-        }
+        let env = &config.env;
         let environment: Map<String, Value> = env
             .iter()
             .map(|(key, value)| (key.clone(), Value::String(value.clone())))
@@ -35,12 +27,9 @@ impl Session {
             .filter(|(key, _)| key != "MILAGRE_BROWSER_OWNER" && key != "AGENT_BROWSER_SESSION")
             .cloned()
             .collect();
-        let instructions = request
-            .get("sessionInstructions")
-            .and_then(Value::as_str)
-            .unwrap_or(&config.instructions);
         let instructions = format!(
-            "{instructions}\n\n{}",
+            "{}\n\n{}",
+            config.instructions,
             workspace_note(&self.cwd, &self.roots)
         );
         let attempt = self

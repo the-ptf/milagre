@@ -140,6 +140,7 @@ impl Profile {
             }
             self.publish_chat_notices(&mut core, publication)
         });
+        Self::forget_captures();
     }
 
     /// The pump's own captures (a queued message it started) start with a later pump; nothing waits for them here.
