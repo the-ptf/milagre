@@ -58,6 +58,10 @@ pub struct Appearance {
     /// The Appearance box's width; `None` lets the column fill the card.
     pub chat_width: Option<f32>,
     pub motion: MotionSpeed,
+    /// Settings › Appearance › Film grain: the noise over the window and the cards.
+    pub grain: bool,
+    /// Settings › Appearance › Background dots: the window's dot grid.
+    pub dots: bool,
 }
 
 impl Default for Appearance {
@@ -71,6 +75,8 @@ impl Default for Appearance {
             sidebar_delta: 0.0,
             chat_width: Some(DEFAULT_CHAT_WIDTH),
             motion: MotionSpeed::Normal,
+            grain: true,
+            dots: true,
         }
     }
 }
@@ -111,6 +117,13 @@ impl Appearance {
             Some(name) => style.family(Family::Named(name)),
             None => style,
         }
+    }
+
+    /// The left padding of the Chat column's box in a Chat area `area` wide (`.chat-column`): 36 while the area is
+    /// narrower than the chosen width, easing to 12 as it widens; the right padding is always [`COLUMN_PAD`].
+    pub fn column_inset(&self, area: f32) -> f32 {
+        let column = self.chat_width.unwrap_or(area);
+        (36.0 - (area - column) / 2.0).clamp(COLUMN_PAD, 36.0)
     }
 
     /// The Chat column's width inside a card `card_width` wide.

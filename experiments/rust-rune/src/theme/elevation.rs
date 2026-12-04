@@ -141,7 +141,16 @@ pub const BLUR_CHIP: f32 = 8.0;
 /// `backdrop-blur-edge`: content scrolling under a window edge.
 pub const BLUR_EDGE: f32 = 4.0;
 
-/// Draws `shadows` under `el`.
+/// A floating card: `frame` (its place, size, fill and `radius`) casts `shadows`, and `body` fills it, clipped to the
+/// rounded corners. Rune's `clip_rounded` also clips an element's own shadows, so the clip goes on `body`, never on
+/// the element with the shadows.
+pub fn lifted(frame: El, radius: f32, shadows: impl IntoIterator<Item = Shadow>, body: El) -> El {
+    with_shadows(frame.radius(radius), shadows).child(body.w_full().h_full().clip_rounded(radius))
+}
+
+/// Draws `shadows`, in CSS order, under `el`. CSS paints a list's first shadow on top and Rune paints its first at
+/// the bottom, so they go to Rune reversed: the ring stays over the drops as it does in the desktop.
 pub fn with_shadows(el: El, shadows: impl IntoIterator<Item = Shadow>) -> El {
-    shadows.into_iter().fold(el, El::box_shadow)
+    let shadows: Vec<Shadow> = shadows.into_iter().collect();
+    shadows.into_iter().rev().fold(el, El::box_shadow)
 }
