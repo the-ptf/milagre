@@ -47,7 +47,7 @@ export function PullDown({
   hitSlop,
 }: {
   title?: string;
-  sections: MenuSection[];
+  sections: MenuSection[] | (() => MenuSection[]);
   onSelect: (id: string) => void;
   children: React.ReactNode;
   label: string;
@@ -74,7 +74,8 @@ export function PullDown({
         onPress={() => {
           Keyboard.dismiss();
           tap();
-          showChoiceSheet({ title: title || sections[0]?.title || label, ...searchable, items: sections.flatMap((section) => section.items), onSelect });
+          const choices = typeof sections === "function" ? sections() : sections;
+          showChoiceSheet({ title: title || choices[0]?.title || label, ...searchable, items: choices.flatMap((section) => section.items), onSelect });
         }}
       >
         {children}
@@ -86,7 +87,9 @@ export function PullDown({
       tap();
       setTimeout(() => onSelect(id), 250);
     };
-    const body = sections.map((section, index) => <NativeMenuSection key={index} section={section} onSelect={select} />);
+    const body = (typeof sections === "function" ? sections() : sections).map((section, index) => (
+      <NativeMenuSection key={index} section={section} onSelect={select} />
+    ));
     // The slop pads the SwiftUI view (all of it tappable); the wrapper's negative margins keep its place in the row.
     const grow = padding({ top: slop.top, bottom: slop.bottom, leading: slop.left, trailing: slop.right });
     const trigger = nativeTrigger.title ? (
@@ -144,7 +147,9 @@ export function PullDown({
       setTimeout(() => onSelect(id), 250);
     };
     // A tap menu keeps the order it is given (desktop's order), instead of iOS reversing it when it opens upward.
-    const body = sections.map((section, index) => <NativeMenuSection key={index} section={section} onSelect={select} />);
+    const body = (typeof sections === "function" ? sections() : sections).map((section, index) => (
+      <NativeMenuSection key={index} section={section} onSelect={select} />
+    ));
     // The system draws menus below the keyboard, so a touch on the trigger lowers it first.
     return (
       <View style={style} onTouchStart={() => Keyboard.dismiss()}>
@@ -195,16 +200,10 @@ export function PullDown({
         {children}
       </View>
     );
-  const actions: MenuAction[] = sections.map((section, index) => ({
-    id: `section-${index}`,
-    title: section.title || "",
-    displayInline: true,
-    subactions: section.items.map(menuAction),
-  }));
   return (
     <AndroidMenu
       title={title}
-      actions={actions}
+      sections={sections}
       shouldOpenOnLongPress={!!onPress}
       onSelect={onSelect}
       style={[style, pullBack]}
@@ -220,7 +219,7 @@ export function PullDown({
  */
 function AndroidMenu({
   title,
-  actions,
+  sections,
   shouldOpenOnLongPress,
   onSelect,
   style,
@@ -228,7 +227,7 @@ function AndroidMenu({
   trigger,
 }: {
   title?: string;
-  actions: MenuAction[];
+  sections: MenuSection[] | (() => MenuSection[]);
   shouldOpenOnLongPress: boolean;
   onSelect: (id: string) => void;
   style: StyleProp<ViewStyle>;
@@ -236,6 +235,16 @@ function AndroidMenu({
   trigger: (cap: ViewStyle | null) => React.ReactNode;
 }) {
   const [width, setWidth] = React.useState<number | null>(null);
+  const [open, setOpen] = React.useState(false);
+  const actions = React.useMemo(() => {
+    const choices = typeof sections === "function" ? (open ? sections() : []) : sections;
+    return choices.map((section, index): MenuAction => ({
+      id: `section-${index}`,
+      title: section.title || "",
+      displayInline: true,
+      subactions: section.items.map(menuAction),
+    }));
+  }, [sections, open]);
   return (
     <View
       style={style}
@@ -248,6 +257,8 @@ function AndroidMenu({
         title={title}
         actions={actions}
         shouldOpenOnLongPress={shouldOpenOnLongPress}
+        onOpenMenu={() => setOpen(true)}
+        onCloseMenu={() => setOpen(false)}
         onPressAction={({ nativeEvent }) => {
           tap();
           onSelect(nativeEvent.event);

@@ -18,8 +18,10 @@ function nameOf(key: string) {
   return `${high.toString(16)}${hash.toString(16)}.json`;
 }
 
+let fileCount: number | undefined;
 function prune() {
   const files = folder.list().filter((entry): entry is File => entry instanceof File);
+  fileCount = Math.min(files.length, MAX_CHATS);
   if (files.length <= MAX_CHATS) return;
   files.sort((a, b) => (b.modificationTime ?? 0) - (a.modificationTime ?? 0));
   for (const file of files.slice(MAX_CHATS)) file.delete();
@@ -31,20 +33,28 @@ export const chatPageDisk: PageDisk = {
       const file = new File(folder, nameOf(key));
       if (!file.exists) return null;
       const kept = JSON.parse(await file.text()) as { key?: string; page?: ChatPage };
-      return kept.key === key && Array.isArray(kept.page?.messages) ? kept.page! : null;
+      const page = kept.page;
+      if (kept.key !== key || !Array.isArray(page?.messages)) return null;
+      return { ...page, hasMore: page.hasMore || page.total > page.messages.length };
     } catch {
       return null;
     }
   },
   async write(key, page) {
     try {
-      const text = JSON.stringify({ key, page: { messages: page.messages.slice(-MAX_MESSAGES), hasMore: false, total: page.total } });
+      const text = JSON.stringify({
+        key,
+        page: { messages: page.messages.slice(-MAX_MESSAGES), hasMore: page.hasMore || page.messages.length > MAX_MESSAGES, total: page.total },
+      });
       if (text.length > MAX_CHARS) return;
       if (!folder.exists) folder.create({ intermediates: true });
       const file = new File(folder, nameOf(key));
-      if (!file.exists) file.create();
-      await file.write(text);
-      prune();
+      if (!file.exists) {
+        file.create();
+        if (fileCount !== undefined) fileCount++;
+      }
+      file.write(text);
+      if (fileCount === undefined || fileCount > MAX_CHATS) prune();
     } catch {}
   },
 };

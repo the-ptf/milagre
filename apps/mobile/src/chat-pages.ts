@@ -39,18 +39,21 @@ let disk: PageDisk | null = null;
 export function setChatPageDisk(next: PageDisk | null) {
   disk = next;
 }
-const SAVE_DELAY_MS = 2000;
-const saves = new Map<string, ReturnType<typeof setTimeout>>();
-function save(key: string, page: ChatPage) {
+const SAVE_DELAY_MS = 300;
+const saves = new Map<string, { timer: ReturnType<typeof setTimeout>; page: ChatPage }>();
+function flushSave(key: string) {
+  const pending = saves.get(key);
+  if (!pending) return;
+  clearTimeout(pending.timer);
+  saves.delete(key);
+  void disk?.write(key, pending.page);
+}
+
+function save(key: string, { messages, hasMore, total }: ChatPage) {
   if (!disk) return;
-  clearTimeout(saves.get(key));
-  saves.set(
-    key,
-    setTimeout(() => {
-      saves.delete(key);
-      void disk?.write(key, { messages: page.messages, hasMore: page.hasMore, total: page.total });
-    }, SAVE_DELAY_MS),
-  );
+  clearTimeout(saves.get(key)?.timer);
+  saves.set(key, { timer: setTimeout(() => flushSave(key), SAVE_DELAY_MS), page: { messages, hasMore, total } });
+  if (!foreground) flushSave(key);
 }
 
 function set(key: string, next: ChatWindow) {
@@ -59,13 +62,21 @@ function set(key: string, next: ChatWindow) {
   if (!next.loading && !next.error) save(key, next);
 }
 
-function recall(key: string) {
-  void disk
-    ?.read(key)
+const recalls = new Map<string, Promise<void>>();
+export function recallChatPage(key: string): Promise<void> | undefined {
+  if (windows.has(key) || !disk) return;
+  const pending = recalls.get(key);
+  if (pending) return pending;
+  const read = disk
+    .read(key)
     .then((kept) => {
-      if (kept?.messages.length && !windows.has(key)) set(key, { ...kept, loading: true });
+      const shown = windows.get(key);
+      if (kept?.messages.length && (!shown || (shown.error && !shown.messages.length))) set(key, { ...kept, loading: !shown?.error, error: shown?.error });
     })
-    .catch(() => {});
+    .catch(() => {})
+    .finally(() => recalls.delete(key));
+  recalls.set(key, read);
+  return read;
 }
 
 export function mergeTail(current: ChatPage, tail: ChatPage): ChatPage | null {
@@ -133,6 +144,7 @@ export function setChatPagesForeground(next: boolean) {
   foreground = next;
   if (!next) {
     departures++;
+    for (const key of saves.keys()) flushSave(key);
     return;
   }
   const resumed = [...cutOff];
@@ -143,7 +155,7 @@ export function setChatPagesForeground(next: boolean) {
 async function load(key: string, client: PageClient, projectPath: string, chatId: number) {
   const current = windows.get(key);
   if (current) set(key, { ...current, loading: true, error: undefined });
-  else recall(key);
+  else void recallChatPage(key);
   const departed = departures;
   try {
     const page = await readPage(client, projectPath, chatId, TURNS);
@@ -185,14 +197,15 @@ export function refreshChatPage(key: string, client: PageClient, projectPath: st
 
 export function prefetchChatPage(client: PageClient, projectPath: string, chatId: number) {
   const key = `${client.url}|${projectPath}#${chatId}`;
-  if (busy.has(key) || (windows.has(key) && !windows.get(key)?.error)) return;
+  const current = windows.get(key);
+  if (busy.has(key) || (current && !current.loading && !current.error)) return;
   void run(key, () => load(key, client, projectPath, chatId));
 }
 
 export const peekChatPage = (key: string): ChatWindow | undefined => windows.get(key);
 
 const WARM_PER_COMPUTER = 5;
-const warmed = new Set<string>();
+const warmed = new Map<string, number>();
 export type WarmChat = { projectPath: string; chatId: number; lastAt: number; lastId: number };
 
 export async function warmChatPages(client: PageClient, chats: WarmChat[], limit: <T>(work: () => Promise<T>) => Promise<T> = (work) => work()) {
@@ -200,16 +213,15 @@ export async function warmChatPages(client: PageClient, chats: WarmChat[], limit
   const recent = [...chats].sort((a, b) => b.lastAt - a.lastAt).slice(0, WARM_PER_COMPUTER);
   for (const { projectPath, chatId, lastId } of recent) {
     const key = `${client.url}|${projectPath}#${chatId}`;
-    if (warmed.has(key) || windows.has(key) || busy.has(key)) continue;
-    warmed.add(key);
+    if (warmed.get(key) === lastId || windows.has(key) || busy.has(key)) continue;
+    warmed.set(key, lastId);
     try {
       const kept = await disk.read(key);
       if (kept?.messages.at(-1)?.id === lastId) continue;
       const page = await limit(() => client.chatMessages(projectPath, chatId, { turns: TURNS }));
-      if (!windows.has(key)) await disk.write(key, page);
+      if (!windows.has(key) && !busy.has(key) && warmed.get(key) === lastId) await disk.write(key, page);
     } catch {
-      warmed.delete(key);
-      return;
+      if (warmed.get(key) === lastId) warmed.delete(key);
     }
   }
 }

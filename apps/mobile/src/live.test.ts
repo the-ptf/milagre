@@ -452,3 +452,33 @@ test("detail selection refreshes immediately through the serialized pull and sto
   assert.equal(reads, 2);
   assert.equal(unwatch, 1);
 });
+
+test("an already opened Project skips the first snapshot pulls but still refreshes when the socket reconnects", async () => {
+  const { timers } = clock();
+  let options!: Parameters<Parameters<typeof syncProject>[0]["connect"]>[0];
+  let reads = 0;
+  const stop = syncProject({
+    connect: (given) => {
+      options = given;
+      return { close() {} };
+    },
+    skipInitialPull: true,
+    snapshot: async () => {
+      reads++;
+    },
+    runs: async () => {},
+    onError: () => {},
+    active: () => true,
+    watchActive: () => () => {},
+    pollDelay: () => 4000,
+    timers,
+  });
+  options.onStatus(true);
+  assert.equal(reads, 0);
+  options.onStatus(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  options.onStatus(true);
+  assert.equal(reads, 2);
+  stop();
+});

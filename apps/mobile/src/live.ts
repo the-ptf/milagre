@@ -156,6 +156,7 @@ export type SyncOptions = {
   watchActive: (listener: (active: boolean) => void) => () => void;
   pollDelay: () => number;
   timers?: Timers;
+  skipInitialPull?: boolean;
 };
 
 export function syncProject({
@@ -172,7 +173,9 @@ export function syncProject({
   watchActive,
   pollDelay,
   timers = defaultTimers,
+  skipInitialPull = false,
 }: SyncOptions) {
+  let skipFirstStatus = skipInitialPull;
   let stopped = false;
   let open = false;
   let live: Live | null = null;
@@ -247,7 +250,8 @@ export function syncProject({
         if (stopped) return;
         open = next;
         if (open) timers.clearTimeout(poll);
-        void pull("project");
+        if (!skipFirstStatus || !open) void pull("project");
+        skipFirstStatus = false;
         if (open) links?.();
         if (!open) schedule();
       },
@@ -265,7 +269,7 @@ export function syncProject({
     open = false;
   }
   if (active()) {
-    void pull("project");
+    if (!skipInitialPull) void pull("project");
     start();
     schedule();
   }
@@ -276,6 +280,7 @@ export function syncProject({
       return;
     }
     resumed = true;
+    skipFirstStatus = false;
     void pull("project");
     start();
     schedule();

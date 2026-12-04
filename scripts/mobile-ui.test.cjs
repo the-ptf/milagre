@@ -322,10 +322,26 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       const base = id.replace(/^\.\.?\//, "");
       if (CHAT_BRANCH_PARTS.has(base) && !(id in modules)) return loadChatBranchPart(base, modules, load, cache);
       // The phone's own pins (chat-pins-store.ts): none saved unless a test gives its own store.
-      if (base === "hosts-native" && id in modules && !modules[id].savedChatPins)
+      if (["render-values", "navigation-chat-menu"].includes(base) && !(id in modules)) return load(`${base}.ts`, modules, "", cache);
+      if (base === "hosts-native" && id in modules)
         return {
+          useChatDefaultsVersion: () => modules[id].savedChatDefaults?.version?.() ?? 0,
+          useChatTarget(host, path, enabled) {
+            modules.react?.useEffect(() => {
+              if (enabled && host && path) void modules[id].savedChatDefaults?.loadTarget?.(host, path);
+            }, [host, path, enabled]);
+            return modules[id].savedChatDefaults?.readTarget?.(host, path) ?? { isolation: "local" };
+          },
           savedChatPins: { subscribe: () => () => {}, version: () => 0, pins: () => ({}), load: async () => {}, set: async () => {} },
           ...modules[id],
+          savedChatDefaults: {
+            loadTarget: async () => {},
+            loadModel: async () => {},
+            loadLastProject: async () => {},
+            loadLastComputer: async () => {},
+            loadOriginComputers: async () => {},
+            ...modules[id].savedChatDefaults,
+          },
         };
       if (id === "@milagre/shared/chat-pins" && !(id in modules)) return require("../packages/shared/src/chat-pins.ts");
       if (base === "theme" || base === "ui") {
@@ -3364,6 +3380,7 @@ function sessionHost(
     chatDefaults,
     clientFactory,
     navigationStore,
+    computerChatDisk,
     permission = "ask",
     refreshLinks = async () => {},
   } = {},
@@ -3384,10 +3401,11 @@ function sessionHost(
     },
     savedNavigation: navigationStore ?? { read: async () => null, save: async () => {}, forgetProject: async () => {} },
     savedProjectOrder: savedProjectOrder ?? { apply: async (_host, projects) => projects, save: async () => {} },
-    savedHiddenProjects: savedHiddenProjects ?? { hidden: () => new Set(), apply: async (_host, projects) => projects, setHidden: async () => {} },
+    savedHiddenProjects: savedHiddenProjects ?? { hidden: () => new Set(), load: async () => new Set(), setHidden: async () => {} },
     readPermission: async () => permission,
     savedChatDefaults:
-      chatDefaults ?? require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore({ getItem: () => null, setItemAsync: async () => {} }),
+      chatDefaults ??
+      require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore({ getItemAsync: async () => null, setItemAsync: async () => {} }),
     savePermission: async () => {},
   };
   const composer = load("composer.tsx", {
@@ -3423,7 +3441,15 @@ function sessionHost(
       "@milagre/shared/send-retry": require("@milagre/shared/send-retry"),
       "@milagre/shared/chat-summary": require("@milagre/shared/chat-summary"),
       "@milagre/shared/model": {},
-      "./chat-pages": { prefetchChatPage: () => {}, noteChatProjectOpening: () => {} },
+      "./chat-pages": { prefetchChatPage: () => {}, noteChatProjectOpening: () => {}, recallChatPage: () => {}, warmChatPages: async () => {} },
+      "./computer-chat-disk": {
+        compactProject: (copy) => copy,
+        usePhoneChatCache() {},
+        computerChatDisk: computerChatDisk ?? { readList: async () => null, readProject: async () => null, writeProject() {} },
+      },
+      "./hidden-projects-store.ts": require("../apps/mobile/src/hidden-projects-store.ts"),
+      "./session-runs-store.ts": require("../apps/mobile/src/session-runs-store.ts"),
+      "./all-computers-store.ts": require("../apps/mobile/src/all-computers-store.ts"),
       "./pr-status": { pullRequestsChanged: () => {} },
       "./use-links": { refreshLinks },
     },
@@ -3855,13 +3881,13 @@ test("the session fetches on live signals and polls only while the live socket i
     ["", "A"],
   );
   assert.equal(sockets[0].closed, true, "selecting a Project closes the computer-wide socket");
-  await snapshots(2, "opening fetches, then the sync fetches once");
+  await snapshots(1, "the opening snapshot is enough until the socket signals or fallback polling runs");
   t.mock.timers.tick(4000);
-  await snapshots(3, "it polls while the socket is not open (an older bridge)");
+  await snapshots(2, "it polls while the socket is not open (an older bridge)");
   sockets[1].options.onStatus(true);
-  await snapshots(4, "it catches up once the socket opens");
+  await snapshots(2, "the first socket open does not repeat the snapshot");
   t.mock.timers.tick(30000);
-  await snapshots(4, "no polling while live");
+  await snapshots(2, "no polling while live");
   const before = render().snapshot;
   sockets[1].options.onSignal("runs");
   await settle();
@@ -3872,19 +3898,19 @@ test("the session fetches on live signals and polls only while the live socket i
   assert.equal(runsNow().runs["A#1"].text, "streaming", "its runs show from the runs store");
   assert.equal(live.snapshot.project.path, "A");
   sockets[1].options.onSignal("project");
-  await snapshots(5);
+  await snapshots(3);
   assert.deepEqual(runsNow().runs, {}, "a whole read after it is newer: its runs show");
   sockets[1].options.onStatus(false);
-  await snapshots(6, "losing the socket fetches at once");
+  await snapshots(4, "losing the socket fetches at once");
   t.mock.timers.tick(4000);
-  await snapshots(7, "and polls again");
+  await snapshots(5, "and polls again");
   setApp("background");
   assert.equal(sockets[1].closed, true, "the socket closes in the background");
   t.mock.timers.tick(30000);
-  await snapshots(7, "and nothing polls");
+  await snapshots(5, "and nothing polls");
   setApp("active");
   assert.equal(sockets.length, 3, "it opens again in the foreground");
-  await snapshots(8);
+  await snapshots(6);
   render.unmount();
   assert.equal(sockets[2].closed, true);
 });
@@ -3996,7 +4022,7 @@ function chatHost({
   contextPreferences = { showContextSize: true, compactButtonDisplay: "threshold" },
   contextSettings = { buttonThreshold: 70, autoThreshold: 85, autoCompact: false },
   now = new Date(2026, 9, 17, 10, 30).getTime(),
-  chatDefaults = require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore({ getItem: () => null, setItemAsync: async () => {} }),
+  chatDefaults = require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore({ getItemAsync: async () => null, setItemAsync: async () => {} }),
   // "secondary" renders the pane as the Chat beside the routed one, with these params as its own.
   pane: asPane,
   platform = "ios",
@@ -4823,7 +4849,7 @@ test("cancelling a computer switch preserves the active Chat selection", async (
   let delay = false;
   const render = sessionHost({
     url: "mac",
-    call: async (method, args) => (method === "daemon:status" && delay ? status.promise : method === "project:recent" ? [] : { path: args?.[0] }),
+    call: async (method, args) => (method === "project:recent" ? (delay ? status.promise : []) : { path: args?.[0] }),
     snapshot: async (path) => snapshot(path),
   });
   await render().connect({ address: "mac", token: "token" });
@@ -4832,9 +4858,102 @@ test("cancelling a computer switch preserves the active Chat selection", async (
   delay = true;
   const connecting = before.connect({ address: "studio", token: "token" });
   render().cancelNavigation();
-  status.resolve({});
+  status.resolve([]);
   assert.equal(await connecting, false);
   assert.equal(before.isSelected(), true);
+});
+
+test("the phone's Chat list survives a restart, scoped to the saved pairing", async () => {
+  const files = new Map();
+  class Directory {
+    exists = true;
+  }
+  class File {
+    constructor(_directory, name) {
+      this.name = name;
+    }
+    get exists() {
+      return files.has(this.name);
+    }
+    create() {}
+    write(text) {
+      files.set(this.name, text);
+    }
+    async text() {
+      return files.get(this.name);
+    }
+    async move(file) {
+      files.set(file.name, files.get(this.name));
+      files.delete(this.name);
+    }
+  }
+  const loadDisk = () =>
+    load("computer-chat-disk.ts", {
+      "expo-file-system": { Directory, File, Paths: { document: "/document" } },
+      "expo-crypto": {
+        CryptoDigestAlgorithm: { SHA256: "sha256" },
+        digestStringAsync: async (algorithm, value) => require("node:crypto").createHash(algorithm).update(value).digest("hex"),
+      },
+      "./all-computers-store": require("../apps/mobile/src/all-computers-store.ts"),
+      "./chat-pages": require("../apps/mobile/src/chat-pages.ts"),
+      "react-native": { AppState: {} },
+      react: {},
+    }).computerChatDisk;
+  const host = { id: "mac", token: "a".repeat(64) };
+  const project = snapshot("/p");
+  project.project.state.messages = [{ id: 1, body: "transcript" }];
+  loadDisk().writeList(host, { projects: [{ path: "/p" }], copies: [["/p", project]] });
+  await settle();
+  const restarted = loadDisk();
+  const kept = await restarted.readList(host);
+  assert.equal(kept.projects[0].path, "/p");
+  assert.equal(kept.copies[0][1].previewOnly, true);
+  assert.equal(kept.copies[0][1].project.state.messages.length, 0);
+  assert.equal(await restarted.readList({ ...host, id: "studio" }), null);
+  assert.equal(await restarted.readList({ ...host, token: "b".repeat(64) }), null);
+});
+
+test("a cold launch adopts its cached Chat while reopening the Project and listing scopes in parallel", async () => {
+  const opening = deferred();
+  const listing = deferred();
+  const requests = [];
+  const saved = snapshot("/p");
+  saved.project.state.sessions[1] = { id: 1, name: "cached" };
+  const client = {
+    url: "a",
+    call: async (method) => {
+      requests.push(method);
+    },
+    open: () => {
+      requests.push("open");
+      return opening.promise;
+    },
+    recentScopes: () => {
+      requests.push("recent");
+      return listing.promise;
+    },
+  };
+  const render = sessionHost(client, {
+    computerChatDisk: {
+      readList: async () => null,
+      readProject: async (host) => (host.id === "a" ? saved : null),
+      writeProject() {},
+    },
+  });
+  const routed = [];
+  const target = { hostId: "a", projectPath: "/p", chatId: 1 };
+  await render().restoreHost({ id: "a", address: "a", name: "Mac", token: "token" }, target, (chat) => routed.push(chat));
+  assert.deepEqual(routed, [target]);
+  assert.equal(render().snapshot.project.state.sessions[1].name, "cached");
+  assert.ok(render().error);
+  assert.deepEqual(requests, ["open", "recent"]);
+  const fresh = snapshot("/p");
+  fresh.project.state.sessions[1] = { id: 1, name: "fresh" };
+  opening.resolve(fresh);
+  listing.resolve([{ path: "/p" }]);
+  await settle();
+  assert.equal(render().snapshot.project.state.sessions[1].name, "fresh");
+  assert.equal(render().error, "");
 });
 
 test("a draft's computer switch keeps its old client and Project until the destination is ready", async () => {
@@ -4894,58 +5013,18 @@ test("failed or cancelled draft computer switches never commit a destination", a
     });
 });
 
-function resumeHost({ target = { hostId: "mac", projectPath: "/last", chatId: 3 }, state = snapshot("/last"), failure } = {}) {
-  const react = hookHost();
-  react.useEffect = react.effect;
-  const routes = [],
-    opened = [];
-  const session = {
-    client: { url: "mac" },
-    lastLocation: target,
-    open: async (path) => {
-      opened.push(path);
-      if (failure) throw new Error(failure);
-      return state;
-    },
-  };
+test("the Projects screen shows the Chat list while its computer reconnects", () => {
   const { default: Screen } = load("app/projects.tsx", {
-    react,
     "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { Text: "Text", View: "View" },
-    "expo-router": {
-      Redirect: "Redirect",
-      Stack: { Screen: "Screen" },
-      router: { replace: (route) => routes.push(route) },
-      useLocalSearchParams: () => ({ resume: "1" }),
-    },
-    "../session": { useSession: () => session },
+    "react-native": { View: "View" },
+    "expo-router": { Stack: { Screen: "Screen" }, router: {} },
+    "../session": { useSession: () => ({ client: { url: "mac" } }) },
     "../project-navigation": { ProjectNavigation: "ProjectNavigation" },
-    "../ui": { ErrorNotice: "ErrorNotice", styles: {} },
-    "../icons": { SpinnerRing: "SpinnerRing" },
-    "../loading-logo": { LoadingLogo: "LoadingLogo" },
+    "../split-context": { useSplit: () => ({ pinned: false }) },
+    "../navigation-commands": { requestNavigation() {} },
+    "../ui": { styles: {} },
   });
-  return {
-    routes,
-    opened,
-    render() {
-      react.begin();
-      const tree = Screen();
-      react.flush();
-      return tree;
-    },
-    unmount: react.cleanup,
-  };
-}
-
-test("launch restoration shows the splash animation while the saved Chat opens", () => {
-  const app = resumeHost();
-  const tree = app.render();
-  assert.ok(find(tree, (node) => node.type === "LoadingLogo"));
-  assert.equal(
-    find(tree, (node) => node.type === "SpinnerRing"),
-    undefined,
-  );
-  assert.ok(find(tree, (node) => node.props.accessibilityRole === "progressbar" && node.props.accessibilityLabel === "Reopening your Chat…"));
+  assert.ok(find(Screen(), (node) => node.type === "ProjectNavigation"));
 });
 
 // The computer's Links as useLinks hands them out; none (an older Mac) unless a test gives some.
@@ -6754,32 +6833,6 @@ test("a Chat beside of another Project waits for it in its own pane, and never o
   assert.match(find(failed, (node) => node.type === "ErrorNotice").props.message, /Connection lost/);
   find(failed, (node) => node.type === "GlassIconButton" && node.props.label === "Close Chat").props.onPress();
   assert.equal(host.router.closed, 1, "Close ends the pair while it waits");
-});
-
-test("launch restoration opens the saved computer/Project/Chat target directly", async () => {
-  const state = snapshot("/last");
-  state.project.state.sessions[3] = { id: 3 };
-  const app = resumeHost({ state });
-  app.render();
-  await settle();
-  assert.deepEqual(app.opened, ["/last"]);
-  assert.equal(app.routes.length, 1);
-  assert.equal(app.routes[0].pathname, "/chat");
-  assert.equal(app.routes[0].params.id, "3");
-  assert.equal(app.routes[0].params.hostId, "mac");
-  assert.equal(app.routes[0].params.projectPath, "/last");
-});
-
-test("missing, archived and unreachable last Chats leave the project list usable", async () => {
-  const archived = snapshot("/last");
-  archived.project.state.sessions[3] = { id: 3, archived: true };
-  for (const input of [{}, { state: archived }, { failure: "offline" }, { target: { hostId: "other", projectPath: "/last", chatId: 3 } }]) {
-    const app = resumeHost(input);
-    app.render();
-    await settle();
-    assert.equal(app.routes.length, 0);
-    assert.ok(find(app.render(), (node) => node.type === "ProjectNavigation"));
-  }
 });
 
 function pullDownHost(react = { forwardRef: (fn) => fn }) {
@@ -8966,16 +9019,20 @@ test("cached Chat revalidation drops a Chat removed on its computer", async () =
   assert.equal(render().openCachedChat("/a", 7), null);
 });
 
-test("summary-only, missing and other-computer Chats do not qualify for cached navigation", async () => {
-  const client = { url: "one", call: async () => [], snapshot: async (path) => snapshot(path) };
+test("a Chat list preview qualifies for cached navigation only on its own computer and for an existing Chat", async () => {
+  const updating = deferred();
+  const client = { url: "one", call: async () => [], snapshot: async (path) => (path === "/summary" ? updating.promise : snapshot(path)) };
   const render = sessionHost(client, { clientFactory: (host) => (host.address === "one" ? client : { ...client, url: "two" }) });
   await render().connect({ address: "one", token: "token" });
   await render().open("/a");
   render().seedPreview(client, "/summary", { project: { path: "/summary", state: { sessions: { 7: { id: 7 } } } }, previewOnly: true });
-  assert.equal(render().openCachedChat("/summary", 7), null);
   assert.equal(render().openCachedChat("/a", 7), null);
-  assert.equal(render().openCachedChat("/a", 7, { address: "two", token: "token", name: "Two" }), null);
-  assert.equal(render().snapshot.project.path, "/a");
+  assert.equal(render().openCachedChat("/summary", 7, { address: "two", token: "token", name: "Two" }), null);
+  assert.equal(render().openCachedChat("/summary", 7), client);
+  assert.equal(render().snapshot.project.path, "/summary");
+  updating.resolve(snapshot("/summary"));
+  await settle();
+  assert.match(render().error, /no longer available/);
 });
 
 test("notification navigation reconnects and opens the target Chat only after loading current state", async () => {
@@ -9960,9 +10017,9 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
     lastLocation: { hostId: "mac", projectPath: "/p", chatId: 1 },
     client: null,
     loadHosts: async () => [host],
-    connect: async (value) => {
+    restoreHost: async (value, location, ready) => {
       opened.push(value.id);
-      return true;
+      ready(location);
     },
     claimAutoOpen: () => {
       if (claimed) return false;
@@ -10023,8 +10080,10 @@ test("refreshing saved hosts during startup cannot cancel the claimed auto-open"
   react.flush();
   await settle();
   assert.deepEqual(opened, ["mac"]);
-  assert.equal(routes[0].pathname, "/projects");
-  assert.equal(routes[0].params.resume, "1");
+  assert.equal(routes[0].pathname, "/chat");
+  assert.equal(routes[0].params.hostId, "mac");
+  assert.equal(routes[0].params.projectPath, "/p");
+  assert.equal(routes[0].params.id, "1");
   react.cleanup();
 });
 
@@ -17138,7 +17197,7 @@ test("mobile markdown routes mermaid fences to the diagram, with the code as its
 
 test("new Chat restores worktree choices on reopen, falls back from a removed branch and never starts a Linear issue", async () => {
   const data = new Map();
-  const storage = { getItem: (key) => data.get(key) ?? null, setItemAsync: async (key, value) => data.set(key, value) };
+  const storage = { getItemAsync: async (key) => data.get(key) ?? null, setItemAsync: async (key, value) => data.set(key, value) };
   const create = () => require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore(storage);
   const first = chatHost({ effects: true, chatDefaults: create(), call: async () => ["main", "release"] });
   const menu = (screen, label) => find(screen.render(), (node) => node.type === "PullDown" && node.props.label === label);
@@ -17165,7 +17224,7 @@ test("new Chat restores worktree choices on reopen, falls back from a removed br
 
 test("Composer restores model and permission defaults after relaunch without a provider switch", async () => {
   const data = new Map();
-  const storage = { getItem: (key) => data.get(key) ?? null, setItemAsync: async (key, value) => data.set(key, value) };
+  const storage = { getItemAsync: async (key) => data.get(key) ?? null, setItemAsync: async (key, value) => data.set(key, value) };
   const create = () => require("../apps/mobile/src/chat-defaults-store.ts").createChatDefaultsStore(storage);
   const first = sessionHost({ call: async () => {} }, { chatDefaults: create() });
   first
@@ -18493,7 +18552,7 @@ test("the header leaves Routines out when the Mac can't offer them (an older Mac
   assert.ok(find(nav.render(), (node) => node.props?.label === "Settings"));
 });
 
-test("the floating controls hold the Filters menu and New Chat, which opens in the open Project", () => {
+test("the floating controls hold the Filters menu and New Chat, which opens in the open Project", async () => {
   const nav = navigationHost(deferred().promise);
   const controls = find(nav.render(), (node) => node.type === "ChatListControls");
   same(
@@ -18511,10 +18570,11 @@ test("the floating controls hold the Filters menu and New Chat, which opens in t
   );
   assert.equal(controls.props.filters.active, false);
   controls.props.onNewChat();
+  await settle();
   assert.equal(JSON.stringify(nav.routes), JSON.stringify([{ pathname: "/chat", params: { projectPath: "/last", hostId: "mac" } }]));
 });
 
-test("a search that finds nothing offers a new Chat with the search as its draft", () => {
+test("a search that finds nothing offers a new Chat with the search as its draft", async () => {
   const nav = navigationHost(deferred().promise);
   find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("dark canvas");
   same(
@@ -18525,6 +18585,7 @@ test("a search that finds nothing offers a new Chat with the search as its draft
   assert.equal(empty.props.title, "No Chat matches “dark canvas”");
   assert.equal(empty.props.action.title, "Start a new Chat with your search");
   empty.props.action.onPress();
+  await settle();
   assert.equal(JSON.stringify(nav.routes), JSON.stringify([{ pathname: "/chat", params: { projectPath: "/last", hostId: "mac", prefill: "dark canvas" } }]));
 });
 

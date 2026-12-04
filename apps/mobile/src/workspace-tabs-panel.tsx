@@ -53,7 +53,7 @@ import { useSession } from "./session";
 import { ChatMarkIcon } from "./status-indicators";
 import { useTheme } from "./theme";
 import { Group, IconButton, PullDown, pressStyle, tap, type MenuSection } from "./ui";
-import { inScope, LINK_TABS, PHONE_PAGES, PHONE_TERMINALS, scopeKey, scopeWorktree, tabScope, type TabScope } from "./workspace-tabs-kinds";
+import { TAB_SWITCH, inScope, LINK_TABS, PHONE_PAGES, PHONE_TERMINALS, scopeKey, scopeWorktree, tabScope, type TabScope } from "./workspace-tabs-kinds";
 import { tabSet, updateTabSet, useTabSet } from "./workspace-tabs-store";
 
 export type Where = { hostId: string; projectPath: string; worktreeId: TabScope };
@@ -88,9 +88,6 @@ export function useStripPanel(openInPanel: ((tab: ChatTab) => void) | null, wher
   }, [openInPanel, hostId, projectPath, worktreeId]);
 }
 type Panels = { changes: boolean; pr?: number };
-
-/** The Chat route's `via` param when a Workspace tab opened it: the Chat swaps in place, without the push animation. */
-export const TAB_SWITCH = "tab";
 
 const placeOf = (where: Where): TabPlace => (where.worktreeId === LINK_TABS ? "link" : "worktree");
 

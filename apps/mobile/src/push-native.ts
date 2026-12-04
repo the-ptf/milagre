@@ -14,20 +14,32 @@ export const pushStore = createPushStore(SecureStore, Crypto.randomUUID);
 const isExpoGo = () => Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 const allowed = (permissions: NotificationPermissionsStatus) => permissions.granted || [2, 3, 4].includes(permissions.ios?.status ?? -1);
 const notifications = () => import("expo-notifications");
-const prepareChannel = async () => {
-  if (Platform.OS === "android") {
-    const api = await notifications();
-    await api.setNotificationChannelAsync("chats", { name: "Chat activity", importance: api.AndroidImportance.HIGH, sound: "default" });
-    for (const chime of NOTIFICATION_CHIMES) {
-      if (chime.id === "system") continue;
-      await api.setNotificationChannelAsync(notificationChimeChannel(chime.id), {
-        name: `Chat activity (${chime.label})`,
-        importance: api.AndroidImportance.HIGH,
-        sound: notificationChimeSound(chime.id),
-      });
-    }
-  }
-};
+let channels: Promise<void> | undefined;
+
+async function createMissingChannels() {
+  const api = await notifications();
+  const existing = new Set((await api.getNotificationChannelsAsync()).map(({ id }) => id));
+  const add = async (id: string, name: string, sound: string) => {
+    if (!existing.has(id)) await api.setNotificationChannelAsync(id, { name, importance: api.AndroidImportance.HIGH, sound });
+  };
+  const created = await Promise.allSettled([
+    add("chats", "Chat activity", "default"),
+    ...NOTIFICATION_CHIMES.filter(({ id }) => id !== "system").map(({ id, label }) =>
+      add(notificationChimeChannel(id), `Chat activity (${label})`, notificationChimeSound(id)),
+    ),
+  ]);
+  const failure = created.find((result) => result.status === "rejected");
+  if (failure) throw failure.reason;
+}
+
+function prepareChannel() {
+  if (Platform.OS !== "android") return;
+  channels ??= createMissingChannels().catch((error: unknown) => {
+    channels = undefined;
+    throw error;
+  });
+  return channels;
+}
 export const pushNative = {
   available() {
     if (isExpoGo()) return "Install a Milagre build on your phone to enable notifications.";

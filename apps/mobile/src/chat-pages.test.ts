@@ -203,3 +203,35 @@ test("a Chat read cut off by the app leaving the foreground shows no error and r
   assert.equal(peekChatPage(key)?.loading, false);
   release();
 });
+
+test("a background transition writes the Chat page with its pagination state", async () => {
+  const key = "test://background-save|/p#1";
+  const { disk, kept } = memoryDisk();
+  setChatPageDisk(disk);
+  const expected = page([1, 2], true, 4);
+  await refreshChatPage(key, { url: "test://background-save", chatMessages: async () => expected }, "/p", 1);
+  setChatPagesForeground(false);
+  assert.deepEqual(kept[key], expected);
+  setChatPagesForeground(true);
+  setChatPageDisk(null);
+});
+
+test("warming still copies a later Chat when an earlier one fails", async () => {
+  const { disk, writes } = memoryDisk();
+  setChatPageDisk(disk);
+  await warmChatPages(
+    {
+      url: "test://warm-failure",
+      chatMessages: async (_path, id) => {
+        if (id === 1) throw new Error("Offline");
+        return page([id]);
+      },
+    },
+    [
+      { projectPath: "/p", chatId: 1, lastAt: 2, lastId: 1 },
+      { projectPath: "/p", chatId: 2, lastAt: 1, lastId: 2 },
+    ],
+  );
+  assert.deepEqual(writes, ["test://warm-failure|/p#2"]);
+  setChatPageDisk(null);
+});
