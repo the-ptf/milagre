@@ -12,12 +12,13 @@ pub mod view;
 pub use view::page;
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rune::{Shortcut, TextEdit, Tx};
 use rune_kit::ShortcutRecorderState;
 
 use crate::app::State;
-use crate::data::{LOCAL, Polled, poll_once};
+use crate::data::LOCAL;
 use crate::logic::keybindings::{KeybindingRule, KeybindingsState, default_keybindings};
 use crate::platform::keys::Keymap;
 use logic::{
@@ -121,20 +122,27 @@ impl State {
     /// Shows `scope`'s keybindings (this computer's under [`ALL`]), and this computer's in the key router.
     pub fn read_keybindings(&mut self, scope: &str) {
         let keys = &mut self.settings.keys;
+        let before = keys.shown().to_string();
         keys.computer = scope.to_string();
         keys.failures.clear();
+        keys.read_error = None;
         let shown = keys.shown().to_string();
-        match poll_once(self.source.read_keybindings(shown.as_str().into())) {
-            Polled::Ready(Ok(state)) => {
-                keys.state = state;
-                keys.read_error = None;
+        if shown != before {
+            keys.state = KeybindingsState::default();
+        }
+        let read = self.source.read_keybindings(shown.as_str().into());
+        self.settings_await("keybindings/read", read, move |s, answer| {
+            if s.settings.keys.shown() != shown {
+                return;
             }
-            Polled::Ready(Err(error)) => keys.read_error = Some(error.to_string()),
-            Polled::Pending(_) => keys.read_error = Some("Reading keybindings…".into()),
-        }
-        if shown == LOCAL && keys.read_error.is_none() {
-            self.host.keymap = Keymap::new(&self.settings.keys.state.rules);
-        }
+            match answer {
+                Ok(state) => s.settings.keys.state = state,
+                Err(error) => s.settings.keys.read_error = Some(error.to_string()),
+            }
+            if shown == LOCAL && s.settings.keys.read_error.is_none() {
+                s.host.keymap = Keymap::new(&s.settings.keys.state.rules);
+            }
+        });
     }
 
     /// The computers an edit goes to: this one and every online one under [`ALL`].
@@ -202,11 +210,13 @@ impl State {
 
     pub fn remove_key(&mut self, command: &str, index: usize) {
         self.settings.keys.stop();
-        self.apply_keys(|rules| remove_edit(rules, command, index));
+        let command = command.to_string();
+        self.apply_keys(move |rules| remove_edit(rules, &command, index));
     }
 
     pub fn reset_command(&mut self, command: &str) {
-        self.apply_keys(|_| reset_edit(command));
+        let command = command.to_string();
+        self.apply_keys(move |_| reset_edit(&command));
     }
 
     /// Saves the condition typed for `command`'s rule `index`, when it reads as one and differs from `saved`.
@@ -215,7 +225,8 @@ impl State {
         if logic::when_check(&typed).invalid || typed.trim() == saved {
             return;
         }
-        self.apply_keys(|rules| when_edit(rules, command, index, &typed));
+        let command = command.to_string();
+        self.apply_keys(move |rules| when_edit(rules, &command, index, &typed));
     }
 
     /// Escape in a condition field: back to the saved condition.
@@ -240,55 +251,58 @@ impl State {
     /// Reset all to defaults, after its confirmation, on every target.
     pub fn reset_all_keys(&mut self) {
         self.settings.keys.confirm_reset = false;
-        let shown = self.settings.keys.shown().to_string();
-        let mut failures = Vec::new();
+        self.settings.keys.failures.clear();
         for id in self.keys_targets() {
-            match poll_once(self.source.reset_keybindings(id.as_str().into())) {
-                Polled::Ready(Ok(state)) if id == shown => self.settings.keys.state = state,
-                Polled::Ready(Err(error)) => failures.push(format!("{}: {error}", self.keys_name(&id))),
-                _ => {}
-            }
+            let reset = self.source.reset_keybindings(id.as_str().into());
+            self.settings_await(format!("keybindings/reset/{id}"), reset, move |s, answer| s.keys_written(&id, answer));
         }
-        self.settings.keys.failures = failures;
-        self.sync_keymap();
     }
 
     /// Makes `edit` of each target's rules: shown at once on the computer shown, then written command by command.
-    pub fn apply_keys(&mut self, edit: impl Fn(&[KeybindingRule]) -> Edit) {
+    pub fn apply_keys(&mut self, edit: impl Fn(&[KeybindingRule]) -> Edit + 'static) {
+        let edit = Rc::new(edit);
         let shown = self.settings.keys.shown().to_string();
-        let mut failures = Vec::new();
+        self.settings.keys.failures.clear();
         for id in self.keys_targets() {
-            let current = if id == shown {
-                Ok(self.settings.keys.state.rules.clone())
-            } else {
-                match poll_once(self.source.read_keybindings(id.as_str().into())) {
-                    Polled::Ready(Ok(state)) if !state.rules.is_empty() => Ok(state.rules),
-                    Polled::Ready(Err(error)) => Err(error.to_string()),
-                    _ => Err("its Milagre has no keybindings yet; update it first.".to_string()),
-                }
-            };
-            let rules = match current {
-                Ok(rules) => rules,
-                Err(why) => {
-                    failures.push(format!("{}: {why}", self.keys_name(&id)));
-                    continue;
-                }
-            };
-            let changes = edit(&rules);
             if id == shown {
+                let rules = self.settings.keys.state.rules.clone();
+                let changes = edit(&rules);
                 self.settings.keys.state.rules = apply_edit(&rules, &changes);
                 self.sync_keymap();
+                self.write_keys(&id, changes);
+                continue;
             }
-            for (command, next) in changes {
-                match poll_once(self.source.set_keybinding_command(id.as_str().into(), command, next)) {
-                    Polled::Ready(Ok(state)) if id == shown => self.settings.keys.state = state,
-                    Polled::Ready(Err(error)) => failures.push(format!("{}: {error}", self.keys_name(&id))),
-                    _ => {}
-                }
-            }
+            let (edit, read) = (edit.clone(), self.source.read_keybindings(id.as_str().into()));
+            self.settings_await(format!("keybindings/apply/{id}"), read, move |s, answer| match answer {
+                Ok(state) if !state.rules.is_empty() => s.write_keys(&id, edit(&state.rules)),
+                Ok(_) => s.keys_failed(&id, "its Milagre has no keybindings yet; update it first."),
+                Err(error) => s.keys_failed(&id, &error.to_string()),
+            });
         }
-        self.settings.keys.failures = failures;
-        self.sync_keymap();
+    }
+
+    fn write_keys(&mut self, id: &str, changes: Edit) {
+        for (command, next) in changes {
+            let write = self.source.set_keybinding_command(id.into(), command.clone(), next);
+            let target = id.to_string();
+            self.settings_await(format!("keybindings/write/{id}/{command}"), write, move |s, answer| s.keys_written(&target, answer));
+        }
+    }
+
+    fn keys_written(&mut self, id: &str, answer: anyhow::Result<KeybindingsState>) {
+        match answer {
+            Ok(state) if self.settings.keys.shown() == id => {
+                self.settings.keys.state = state;
+                self.sync_keymap();
+            }
+            Ok(_) => {}
+            Err(error) => self.keys_failed(id, &error.to_string()),
+        }
+    }
+
+    fn keys_failed(&mut self, id: &str, why: &str) {
+        let line = format!("{}: {why}", self.keys_name(id));
+        self.settings.keys.failures.push(line);
     }
 
     /// Open keybindings.json in its default app.

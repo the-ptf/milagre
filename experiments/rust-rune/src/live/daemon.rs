@@ -6,12 +6,15 @@
 //!   `state-patches-v1`, then `daemon:snapshot`. Its snapshot holds every Project the daemon loaded this run. With
 //!   patches no state is ever left out of an event (`stateTooLarge`), so any known Project carries it; without them
 //!   the primary is the Project whose state is largest, as in the GPUI crate.
-//! - Reads go on a second, request-only connection (events discarded) with a short timeout: `state:read`,
-//!   `chat:messages`, `project:recent`, `usage:cached`, `agent:models`, `computers:list`, all through the client's preload allowlist
-//!   (`InstalledProject::call`). Paired computers' reads go through `computers:invoke` on a third connection, so a slow
-//!   computer never holds the window's reads.
+//! - Requests go on request-only connections (events discarded), one per lane, because a connection answers one
+//!   request at a time: reads ([`READS`], short timeout: `state:read`, `chat:messages`, `project:recent`,
+//!   `usage:cached`, `agent:models`, `computers:list`), paired computers' reads through `computers:invoke`
+//!   ([`COMPUTERS`]), Settings' calls ([`SETTINGS`]), terminal commands ([`TERMINALS`]) and each terminal's long-poll
+//!   `terminal:read` ([`terminal_reads`]), so a slow computer or a held read never holds the window's reads. All go
+//!   through the client's preload allowlist (`InstalledProject::call`).
 //! - Never `project:open` and never `load_view`: nothing is loaded, registered or written.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -73,8 +76,21 @@ struct Held {
     known: Vec<KnownProject>,
     primary: Option<(String, Client)>,
     preferred: Option<String>,
-    reader: Option<Conn>,
-    lane: Option<Conn>,
+    lanes: HashMap<String, Conn>,
+}
+
+/// The reads' connection: short timeout, events discarded.
+pub const READS: &str = "reads";
+/// Paired computers' reads (`computers:invoke`), so a slow computer never holds the window's reads.
+pub const COMPUTERS: &str = "computers";
+/// Settings pages' calls, which can take as long as main lets them.
+pub const SETTINGS: &str = "settings";
+/// Terminal calls other than reads: input waits behind nothing.
+pub const TERMINALS: &str = "terminals";
+
+/// The connection one Terminal's long-polling reads take, since a connection runs one call at a time.
+pub fn terminal_reads(terminal: &str) -> String {
+    format!("terminal-read:{terminal}")
 }
 
 /// A new primary connection with its snapshot, not yet accepted.
@@ -113,7 +129,7 @@ impl Daemon {
         let owner = Arc::new(owner);
         let mut held = self.lock();
         held.owner = Some(owner.clone());
-        for (client, _) in [held.reader.take(), held.lane.take()].into_iter().flatten() {
+        for (_, (client, _)) in held.lanes.drain() {
             client.disconnect();
         }
         Ok(owner)
@@ -210,49 +226,68 @@ impl Daemon {
             .ok_or_else(|| anyhow!("not connected to Milagre's daemon"))
     }
 
-    async fn conn(&self, lane: bool) -> Result<Conn> {
-        let held = if lane { self.lock().lane.clone() } else { self.lock().reader.clone() };
+    async fn conn(&self, lane: &str) -> Result<Conn> {
+        let held = self.lock().lanes.get(lane).cloned();
         if let Some(conn) = held {
             return Ok(conn);
         }
         let project = self.any_project()?;
-        let options =
-            if lane { ClientOptions::default() } else { ClientOptions { request_timeout: READ_TIMEOUT, ..ClientOptions::default() } };
+        let options = if lane == READS {
+            ClientOptions { request_timeout: READ_TIMEOUT, ..ClientOptions::default() }
+        } else {
+            ClientOptions::default()
+        };
         let (client, installed, _, notifications) = self.connect(&project, options).await?;
         notifications.discard();
         let conn = (client, installed);
-        let mut held = self.lock();
-        if lane {
-            held.lane = Some(conn.clone());
-        } else {
-            held.reader = Some(conn.clone());
+        let old = self.lock().lanes.insert(lane.to_owned(), conn.clone());
+        if let Some((client, _)) = old {
+            client.disconnect();
         }
         Ok(conn)
     }
 
     /// One of the window's reads (the client's preload allowlist) on the reads' connection.
     pub async fn call(&self, method: &str, args: Value) -> Result<Value> {
-        let (client, installed) = self.conn(false).await?;
-        let answer = installed.call(&client, method, args).await;
-        if matches!(answer, Err(Error::Disconnected)) {
-            self.lock().reader = None;
-        }
-        answer.with_context(|| method.to_owned())
+        self.call_on(READS, method, args).await
     }
 
     /// `computers:invoke [id, method, args]` on the computers' own connection.
     pub async fn invoke(&self, id: &str, method: &str, args: Value) -> Result<Value> {
-        let (client, installed) = self.conn(true).await?;
+        self.invoke_on(COMPUTERS, id, method, args).await
+    }
+
+    /// A renderer command on `lane`'s connection.
+    pub async fn call_on(&self, lane: &str, method: &str, args: Value) -> Result<Value> {
+        let (client, installed) = self.conn(lane).await?;
+        let answer = installed.call(&client, method, args).await;
+        if matches!(answer, Err(Error::Disconnected)) {
+            self.close_lane(lane);
+        }
+        answer.with_context(|| method.to_owned())
+    }
+
+    /// `computers:invoke [id, method, args]` on `lane`'s connection.
+    pub async fn invoke_on(&self, lane: &str, id: &str, method: &str, args: Value) -> Result<Value> {
+        let (client, installed) = self.conn(lane).await?;
         let answer = installed.call(&client, "computers:invoke", json!([id, method, args])).await;
         if matches!(answer, Err(Error::Disconnected)) {
-            self.lock().lane = None;
+            self.close_lane(lane);
         }
         answer.with_context(|| format!("computers:invoke {id} {method}"))
     }
 
+    /// Closes `lane`'s connection; the next call on it connects again.
+    pub fn close_lane(&self, lane: &str) {
+        let old = self.lock().lanes.remove(lane);
+        if let Some((client, _)) = old {
+            client.disconnect();
+        }
+    }
+
     /// `computers:vault-status`: whether paired computers can be listed (Milagre unlocked the vault).
     pub async fn vault_unlocked(&self) -> Result<bool> {
-        let (client, installed) = self.conn(false).await?;
+        let (client, installed) = self.conn(READS).await?;
         let status = installed.computers_vault_status(&client).await.context("computers:vault-status")?;
         Ok(status["unlocked"] == true || status["configuredFile"] == true)
     }
@@ -273,7 +308,7 @@ impl Daemon {
         if let Some((_, client)) = held.primary.take() {
             client.disconnect();
         }
-        for (client, _) in [held.reader.take(), held.lane.take()].into_iter().flatten() {
+        for (_, (client, _)) in held.lanes.drain() {
             client.disconnect();
         }
     }

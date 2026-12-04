@@ -43,14 +43,23 @@ pub fn load(s: &mut State) {
         _ => Default::default(),
     };
     let preview = s.settings.pages.models.preview;
-    let mut model = Model { models: catalog::merge(&reports), preview, ..Model::default() };
-    match s.settings_call(crate::data::LOCAL, "context:settings:read", serde_json::json!([])) {
-        Ok(value) => model.host = Some(Values::read(&value)),
-        Err(_) => model.error = Some("Could not read context settings.".into()),
-    }
-    model.fields = context::fields(model.host.unwrap_or_default());
-    s.settings.pages.models = model;
+    s.settings.pages.models =
+        Model { models: catalog::merge(&reports), preview, fields: context::fields(Values::default()), ..Model::default() };
+    s.settings_request("models/read", crate::data::LOCAL, "context:settings:read", serde_json::json!([]), |s, answer| {
+        let page = &mut s.settings.pages.models;
+        match answer {
+            Ok(value) => {
+                let values = Values::read(&value);
+                page.host = Some(values);
+                page.fields = context::fields(values);
+            }
+            Err(_) => page.error = Some("Could not read context settings.".into()),
+        }
+    });
 }
+
+/// The slot of a save of the context settings, which disables the card while it runs (`saving`).
+pub const SAVE: &str = "models/save";
 
 /// `providerForId`: the provider a model id belongs to when the list doesn't name it.
 pub fn provider_for_id(id: &str) -> &'static str {
@@ -181,20 +190,20 @@ pub fn scene_error(s: &mut State) {
 impl State {
     /// Saves `patch` to the host's context settings and shows what it kept; a failure says why.
     pub fn context_save(&mut self, patch: serde_json::Value) {
-        let page = &mut self.settings.pages.models;
-        page.error = None;
-        match self.settings_call(crate::data::LOCAL, "context:settings:save", serde_json::json!([patch])) {
-            Ok(value) => {
-                let values = Values::read(&value);
-                let page = &mut self.settings.pages.models;
-                page.host = Some(values);
-                page.fields = context::fields(values);
+        self.settings.pages.models.error = None;
+        self.settings_request(SAVE, crate::data::LOCAL, "context:settings:save", serde_json::json!([patch]), |s, answer| {
+            let page = &mut s.settings.pages.models;
+            match answer {
+                Ok(value) => {
+                    let values = Values::read(&value);
+                    page.host = Some(values);
+                    page.fields = context::fields(values);
+                }
+                Err(error) => {
+                    let message = error.to_string();
+                    page.error = Some(if message.is_empty() { "Could not save context settings.".into() } else { message });
+                }
             }
-            Err(error) => {
-                let message = error.to_string();
-                self.settings.pages.models.error =
-                    Some(if message.is_empty() { "Could not save context settings.".into() } else { message });
-            }
-        }
+        });
     }
 }

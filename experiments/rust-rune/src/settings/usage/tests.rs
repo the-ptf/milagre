@@ -92,6 +92,37 @@ fn plan_usage_lists_accounts_and_sets_a_default() {
 }
 
 #[test]
+fn plan_usage_shows_checking_while_the_host_is_slow_then_its_answer() {
+    let fixture = FixtureSource::new();
+    fixture.settings_host().hold("usage:accounts:cached");
+    fixture.settings_host().hold("usage:accounts:read");
+    let mut rt = runtime(&fixture);
+    let shown = tree(&rt);
+    assert!(shown.contains("Checking account usage…"), "{shown}");
+    assert!(!shown.contains("Claude, 2 accounts"));
+    assert!(!rt.accessibility_action("settings/usage/refresh", rune::accesskit::Action::Click, None), "Refresh waits for the read");
+    fixture.settings_host().release("usage:accounts:cached");
+    fixture.settings_host().release("usage:accounts:read");
+    rt.frame(0.0);
+    let shown = tree(&rt);
+    assert!(shown.contains("Claude, 2 accounts") && !shown.contains("Checking account usage…"), "{shown}");
+    assert!(rt.accessibility_action("settings/usage/refresh", rune::accesskit::Action::Click, None));
+}
+
+#[test]
+fn analytics_shows_loading_until_the_report_lands() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    fixture.settings_host().hold("token-usage:read");
+    press(&mut rt, "settings/usage/tab/analytics");
+    assert!(tree(&rt).contains("Loading usage…"));
+    fixture.settings_host().release("token-usage:read");
+    rt.frame(0.0);
+    assert!(!tree(&rt).contains("Loading usage…"));
+    assert!(rt.state.settings.pages.usage.report.is_some());
+}
+
+#[test]
 fn plan_usage_reads_again_every_five_minutes_and_its_times_count_on() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);

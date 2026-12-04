@@ -1,10 +1,11 @@
-//! [`LiveSource`]: the [`DataSource`] a window reads while it shows Milagre's daemon. Every answer is ready at once,
-//! read from the [`super::store::LiveStore`] the driver keeps current; what is not held yet (a Chat's window) is asked
-//! of the driver and answered as missing until it lands and the window draws again.
+//! [`LiveSource`]: the [`DataSource`] a window reads while it shows Milagre's daemon. The shell's reads are ready at
+//! once, read from the [`super::store::LiveStore`] the driver keeps current; what is not held yet (a Chat's window) is
+//! asked of the driver and answered as missing until it lands and the window draws again.
 //!
-//! Read-only: `project:open` is refused, pull requests are not read (an empty snapshot). The composer's writes are
-//! kept in a [`Recorder`] and never reach the daemon; files and skills come back empty, and models are this computer's
-//! `agent:models`, read with the recent Projects.
+//! Read-only for Chats: `project:open` is refused, pull requests are not read (an empty snapshot). The composer's
+//! writes are kept in a [`Recorder`] and never reach the daemon; files and skills come back empty, and models are this
+//! computer's `agent:models`, read with the recent Projects. Settings' calls and the Terminals reach the daemon as
+//! futures that run when polled ([`Live::request`]) on connections of their own, and wake the window when they land.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,11 +14,14 @@ use anyhow::anyhow;
 
 use serde_json::{Value, json};
 
+use super::daemon::SETTINGS;
 use super::driver::Live;
+use super::terminals::{self, Commands};
+use crate::data::terminal::{OpenTerminal, TerminalInfo, TerminalProfiles, TerminalRead};
 use crate::data::{Action, ActionReply, AgentModels, NewChatRequest, OutgoingMessage, Recorder, Skill, Write};
 use crate::data::{
     ChatId, ChatRuns, ComputerId, ComputersSnapshot, DataFuture, DataSource, LOCAL, MemorySettings, MessagePage, OpenProject, PageRequest,
-    Project, PullRequestSnapshot, ScopeKey, SettingsMap, StateRead, StateStamp, UsageSnapshot, ready,
+    Project, PullRequestSnapshot, ScopeKey, SettingsMap, StateRead, StateStamp, UsageSnapshot, ready, then,
 };
 use crate::logic::keybindings::rules::RuleDraft;
 use crate::logic::keybindings::{KeybindingRule, KeybindingsState};
@@ -52,6 +56,10 @@ impl LiveSource {
 
     pub fn live(&self) -> &Arc<Live> {
         &self.live
+    }
+
+    fn commands(&self) -> Arc<dyn Commands> {
+        self.live.clone()
     }
 
     /// The composer's writes this window kept instead of sending them.
@@ -205,27 +213,31 @@ impl DataSource for LiveSource {
     }
 
     fn save_settings(&self, patch: SettingsMap) -> DataFuture<SettingsMap> {
-        let writes: Vec<(&str, Value)> = patch.iter().filter_map(|(key, value)| host_write(key, value)).collect();
-        for (method, args) in writes {
-            if let Err(error) = self.live.command(LOCAL, method, args) {
-                return ready(Err(error));
-            }
-        }
+        let writes: Vec<DataFuture<Value>> = patch
+            .iter()
+            .filter_map(|(key, value)| host_write(key, value))
+            .map(|(method, args)| self.live.request(SETTINGS, LOCAL, method, args))
+            .collect();
         let saved = self.settings.save(patch);
         if let Some(file) = &self.settings_file
             && let Err(error) = write_settings_file(file, &saved)
         {
             return ready(Err(anyhow!("Couldn't keep the settings in {}: {error}", file.display())));
         }
-        ready(Ok(saved))
+        Box::pin(async move {
+            for write in writes {
+                write.await?;
+            }
+            Ok(saved)
+        })
     }
 
     fn settings_call(&self, computer: ComputerId, method: String, args: Value) -> DataFuture<Value> {
-        ready(self.live.command(&computer, &method, args))
+        self.live.request(SETTINGS, &computer, &method, args)
     }
 
     fn read_keybindings(&self, computer: ComputerId) -> DataFuture<KeybindingsState> {
-        ready(self.live.command(&computer, "keybindings:read", json!([])).map(|answer| keybindings(&answer)))
+        then(self.live.request(SETTINGS, &computer, "keybindings:read", json!([])), |answer| Ok(keybindings(&answer)))
     }
 
     fn set_keybinding_command(&self, computer: ComputerId, command: String, rules: Vec<RuleDraft>) -> DataFuture<KeybindingsState> {
@@ -236,11 +248,47 @@ impl DataSource for LiveSource {
                 None => json!({ "key": rule.key }),
             })
             .collect();
-        ready(self.live.command(&computer, "keybindings:set-command", json!([command, rules])).map(|answer| keybindings(&answer)))
+        then(self.live.request(SETTINGS, &computer, "keybindings:set-command", json!([command, rules])), |answer| Ok(keybindings(&answer)))
     }
 
     fn reset_keybindings(&self, computer: ComputerId) -> DataFuture<KeybindingsState> {
-        ready(self.live.command(&computer, "keybindings:reset", json!([])).map(|answer| keybindings(&answer)))
+        then(self.live.request(SETTINGS, &computer, "keybindings:reset", json!([])), |answer| Ok(keybindings(&answer)))
+    }
+
+    fn terminal_profiles(&self, chat: Arc<str>) -> DataFuture<TerminalProfiles> {
+        terminals::profiles(self.live.as_ref(), &chat)
+    }
+
+    fn terminal_set_shell(&self, chat: Arc<str>, shell: Option<String>) -> DataFuture<TerminalProfiles> {
+        terminals::set_shell(self.live.as_ref(), &chat, shell)
+    }
+
+    fn terminal_list(&self, chat: Arc<str>) -> DataFuture<Vec<TerminalInfo>> {
+        terminals::list(self.live.as_ref(), &chat)
+    }
+
+    fn terminal_open(&self, request: OpenTerminal) -> DataFuture<TerminalInfo> {
+        terminals::open(self.live.as_ref(), request)
+    }
+
+    fn terminal_read(&self, chat: Arc<str>, id: Arc<str>, after: u64, limit: Option<u64>) -> DataFuture<TerminalRead> {
+        terminals::read(self.commands(), &chat, &id, after, limit)
+    }
+
+    fn terminal_input(&self, chat: Arc<str>, id: Arc<str>, data: String) -> DataFuture<bool> {
+        terminals::input(self.live.as_ref(), &chat, &id, data)
+    }
+
+    fn terminal_resize(&self, chat: Arc<str>, id: Arc<str>, cols: u16, rows: u16) -> DataFuture<()> {
+        terminals::resize(self.live.as_ref(), &chat, &id, cols, rows)
+    }
+
+    fn terminal_close(&self, chat: Arc<str>, id: Arc<str>) -> DataFuture<()> {
+        terminals::close(self.commands(), &chat, &id)
+    }
+
+    fn terminal_wake(&self) {
+        self.live.store.wake();
     }
 }
 

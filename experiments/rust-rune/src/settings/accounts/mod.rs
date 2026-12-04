@@ -167,42 +167,58 @@ impl State {
 
     /// Reads the shown computer's accounts, its Antigravity CLI and its usage limit switches.
     pub fn accounts_read_computer(&mut self) {
-        let computer = self.settings.pages.accounts.computer.clone();
         if self.accounts_online() {
             self.accounts_list(false);
         }
-        let antigravity = self.settings_call(&computer, "agent:cli-status", json!([])).ok();
-        let switch = self.settings_call(&computer, "limits:auto-switch:read", json!([]));
-        let resume = self.settings_call(&computer, "limits:resume-at-reset:read", json!([]));
-        let page = &mut self.settings.pages.accounts;
-        page.antigravity = antigravity.and_then(|all| all["antigravity"]["state"].as_str().map(str::to_owned));
-        page.auto_switch = Some(switch.is_ok_and(|value| value["autoSwitch"] == true));
-        page.resume = resume.ok().and_then(|value| value["resumeAtReset"].as_bool());
+        self.accounts_request("accounts/cli", "agent:cli-status", json!([]), |page, answer| {
+            page.antigravity = answer.ok().and_then(|all| all["antigravity"]["state"].as_str().map(str::to_owned));
+        });
+        self.accounts_request("accounts/switch", "limits:auto-switch:read", json!([]), |page, answer| {
+            page.auto_switch = Some(answer.is_ok_and(|value| value["autoSwitch"] == true));
+        });
+        self.accounts_request("accounts/resume", "limits:resume-at-reset:read", json!([]), |page, answer| {
+            page.resume = answer.ok().and_then(|value| value["resumeAtReset"].as_bool());
+        });
+    }
+
+    /// A call on the shown computer whose answer lands only while that computer still shows.
+    fn accounts_request(&mut self, slot: &str, method: &str, args: Value, then: impl FnOnce(&mut Model, anyhow::Result<Value>) + 'static) {
+        let computer = self.settings.pages.accounts.computer.clone();
+        let shown = computer.clone();
+        self.settings_request(slot, &computer, method, args, move |s, answer| {
+            if s.settings.pages.accounts.computer == shown {
+                then(&mut s.settings.pages.accounts, answer);
+            }
+        });
     }
 
     /// `listAccounts(refresh)`.
     pub fn accounts_list(&mut self, refresh: bool) {
         let computer = self.settings.pages.accounts.computer.clone();
-        let answer = self.settings_call(&computer, "accounts:list", json!([refresh]));
-        let name = self.accounts_computer_name();
-        let page = &mut self.settings.pages.accounts;
-        match answer {
-            Ok(value) => {
-                let snapshot = Snapshot::read(&value);
-                if snapshot.signing_in() {
-                    self.timers.every("settings/accounts/signing-in", SIGN_IN_POLL, poll_computer);
+        self.settings_request("accounts/list", &computer.clone(), "accounts:list", json!([refresh]), move |s, answer| {
+            if s.settings.pages.accounts.computer != computer {
+                return;
+            }
+            match answer {
+                Ok(value) => s.accounts_snapshot(Snapshot::read(&value)),
+                Err(_) => {
+                    let name = s.accounts_computer_name();
+                    s.settings.pages.accounts.error = Some(match name {
+                        Some(name) => format!("Could not load accounts on {name}. Check that it is online, then refresh."),
+                        None => "Could not load accounts. Check the computer connection, then refresh.".into(),
+                    })
                 }
-                let page = &mut self.settings.pages.accounts;
-                page.snapshot = Some(snapshot);
-                page.error = None;
             }
-            Err(_) => {
-                page.error = Some(match name {
-                    Some(name) => format!("Could not load accounts on {name}. Check that it is online, then refresh."),
-                    None => "Could not load accounts. Check the computer connection, then refresh.".into(),
-                })
-            }
+        });
+    }
+
+    fn accounts_snapshot(&mut self, snapshot: Snapshot) {
+        if snapshot.signing_in() {
+            self.timers.every("settings/accounts/signing-in", SIGN_IN_POLL, poll_computer);
         }
+        let page = &mut self.settings.pages.accounts;
+        page.snapshot = Some(snapshot);
+        page.error = None;
     }
 
     /// Shows `computer`'s accounts and limits; the Project switch stays on this computer.
@@ -227,24 +243,27 @@ impl State {
     pub fn accounts_act(&mut self, action: &str, provider: &str, value: &str) {
         let computer = self.settings.pages.accounts.computer.clone();
         self.settings.pages.accounts.error = None;
-        match self.settings_call(&computer, &format!("accounts:{action}"), json!([provider, value])) {
-            Ok(answer) => {
-                let snapshot = Snapshot::read(&answer);
-                if snapshot.signing_in() {
-                    self.timers.every("settings/accounts/signing-in", SIGN_IN_POLL, poll_computer);
-                }
-                let page = &mut self.settings.pages.accounts;
-                page.snapshot = Some(snapshot);
-                if action == "add" {
-                    page.adding = None;
-                    page.label = TextEdit::default();
-                }
+        let (action, shown) = (action.to_string(), computer.clone());
+        let slot = format!("accounts/act/{provider}/{value}");
+        self.settings_request(slot, &computer, &format!("accounts:{action}"), json!([provider, value]), move |s, answer| {
+            if s.settings.pages.accounts.computer != shown {
+                return;
             }
-            Err(error) => self.settings.pages.accounts.error = Some(message(&error, "Could not update this account. Try again.")),
-        }
-        if self.settings.pages.accounts.computer == LOCAL {
-            self.accounts_read_scope();
-        }
+            match answer {
+                Ok(answer) => {
+                    s.accounts_snapshot(Snapshot::read(&answer));
+                    if action == "add" {
+                        let page = &mut s.settings.pages.accounts;
+                        page.adding = None;
+                        page.label = TextEdit::default();
+                    }
+                }
+                Err(error) => s.settings.pages.accounts.error = Some(message(&error, "Could not update this account. Try again.")),
+            }
+            if shown == LOCAL {
+                s.accounts_read_scope();
+            }
+        });
     }
 
     /// Sends the sign-in code typed for `account`; `project` when the Project switch's form sent it.
@@ -257,62 +276,61 @@ impl State {
         }
         page.code_errors.remove(&key);
         let computer = if project { LOCAL.to_string() } else { page.computer.clone() };
-        match self.settings_call(&computer, "accounts:code", json!([provider, account, code])) {
+        let shown = page.computer.clone();
+        let slot = format!("accounts/code/{key}");
+        self.settings_request(slot, &computer, "accounts:code", json!([provider, account, code]), move |s, answer| match answer {
             Ok(answer) => {
-                let page = &mut self.settings.pages.accounts;
+                let page = &mut s.settings.pages.accounts;
                 page.codes.remove(&key);
-                if !project {
+                if !project && page.computer == shown {
                     page.snapshot = Some(Snapshot::read(&answer));
                 }
-                self.accounts_read_scope();
+                s.accounts_read_scope();
             }
             Err(error) => {
-                self.settings.pages.accounts.code_errors.insert(key, message(&error, "Could not send the code. Try again."));
+                s.settings.pages.accounts.code_errors.insert(key, message(&error, "Could not send the code. Try again."));
             }
-        }
+        });
     }
 
     /// `saveLimitAutoSwitch`: shows the change at once and puts it back when the save fails.
     pub fn accounts_set_auto_switch(&mut self, on: bool) {
-        let computer = self.settings.pages.accounts.computer.clone();
-        let answer = self.settings_call(&computer, "limits:auto-switch:save", json!([on]));
         let page = &mut self.settings.pages.accounts;
         page.switch_error = None;
-        match answer {
+        page.auto_switch = Some(on);
+        self.accounts_request("accounts/switch", "limits:auto-switch:save", json!([on]), move |page, answer| match answer {
             Ok(value) => page.auto_switch = Some(value["autoSwitch"] == true),
             Err(error) => {
                 page.auto_switch = Some(!on);
                 page.switch_error = Some(error.to_string());
             }
-        }
+        });
     }
 
     /// `saveLimitResumeAtReset`.
     pub fn accounts_set_resume(&mut self, on: bool) {
-        let computer = self.settings.pages.accounts.computer.clone();
-        let answer = self.settings_call(&computer, "limits:resume-at-reset:save", json!([on]));
-        let page = &mut self.settings.pages.accounts;
-        page.resume_error = None;
-        match answer {
+        self.settings.pages.accounts.resume_error = None;
+        self.accounts_request("accounts/resume", "limits:resume-at-reset:save", json!([on]), |page, answer| match answer {
             Ok(value) => page.resume = value["resumeAtReset"].as_bool().or(page.resume),
             Err(error) => page.resume_error = Some(error.to_string()),
-        }
+        });
     }
 
     /// `listAccountScopes`, then the switch on `open` when it is one of them, else the first.
     pub fn accounts_read_scopes(&mut self, open: &str) {
-        match self.settings_call(LOCAL, "accounts:scopes", json!([])) {
+        let open = open.to_string();
+        self.settings_request("accounts/scopes", LOCAL, "accounts:scopes", json!([]), move |s, answer| match answer {
             Ok(value) => {
                 let scopes = Scope::read_all(&value);
                 let scope =
                     scopes.iter().find(|scope| scope.key == open).or(scopes.first()).map(|scope| scope.key.clone()).unwrap_or_default();
-                let page = &mut self.settings.pages.accounts;
+                let page = &mut s.settings.pages.accounts;
                 page.scopes = Some(scopes);
                 page.scope_error = None;
-                self.accounts_set_scope(&scope);
+                s.accounts_set_scope(&scope);
             }
-            Err(error) => self.settings.pages.accounts.scope_error = Some(error.to_string()),
-        }
+            Err(error) => s.settings.pages.accounts.scope_error = Some(error.to_string()),
+        });
     }
 
     /// Shows the Project or Link `key` in the switch.
@@ -330,41 +348,48 @@ impl State {
         if scope.is_empty() {
             return;
         }
-        let answer = self.settings_call(LOCAL, "accounts:scope", json!([scope, false]));
-        let page = &mut self.settings.pages.accounts;
-        match answer {
-            Ok(value) => {
-                page.project = Some(ScopeSnapshot::read(&value)).filter(|snapshot| snapshot.scope_key == scope);
-                page.project_error = None;
-                if page.project.as_ref().is_some_and(ScopeSnapshot::signing_in) {
-                    self.timers.every("settings/accounts/project-signing-in", SIGN_IN_POLL, poll_project);
-                }
+        let shown = scope.clone();
+        self.settings_request("accounts/scope", LOCAL, "accounts:scope", json!([scope, false]), move |s, answer| {
+            let page = &mut s.settings.pages.accounts;
+            if page.scope != shown {
+                return;
             }
-            Err(error) => page.project_error = Some(error.to_string()),
-        }
+            match answer {
+                Ok(value) => {
+                    page.project = Some(ScopeSnapshot::read(&value)).filter(|snapshot| snapshot.scope_key == shown);
+                    page.project_error = None;
+                    if page.project.as_ref().is_some_and(ScopeSnapshot::signing_in) {
+                        s.timers.every("settings/accounts/project-signing-in", SIGN_IN_POLL, poll_project);
+                    }
+                }
+                Err(error) => page.project_error = Some(error.to_string()),
+            }
+        });
     }
 
     /// `assignProjectAccount`: `None` follows the computer default.
     pub fn accounts_assign(&mut self, provider: &str, account: Option<String>) {
         let scope = self.settings.pages.accounts.scope.clone();
         let account = account.map_or(Value::Null, Value::from);
-        match self.settings_call(LOCAL, "accounts:assign", json!([scope, provider, account])) {
-            Ok(_) => self.accounts_read_scope(),
-            Err(error) => self.settings.pages.accounts.project_error = Some(error.to_string()),
-        }
+        let slot = format!("accounts/assign/{provider}");
+        self.settings_request(slot, LOCAL, "accounts:assign", json!([scope, provider, account]), |s, answer| match answer {
+            Ok(_) => s.accounts_read_scope(),
+            Err(error) => s.settings.pages.accounts.project_error = Some(error.to_string()),
+        });
     }
 
     /// Re-authenticate from the Project switch: signs the scope's account in on this computer.
     pub fn accounts_project_login(&mut self, provider: &str, account: &str) {
-        match self.settings_call(LOCAL, "accounts:login", json!([provider, account])) {
+        let slot = format!("accounts/login/{provider}/{account}");
+        self.settings_request(slot, LOCAL, "accounts:login", json!([provider, account]), |s, answer| match answer {
             Ok(answer) => {
-                if self.settings.pages.accounts.computer == LOCAL {
-                    self.settings.pages.accounts.snapshot = Some(Snapshot::read(&answer));
+                if s.settings.pages.accounts.computer == LOCAL {
+                    s.settings.pages.accounts.snapshot = Some(Snapshot::read(&answer));
                 }
-                self.accounts_read_scope();
+                s.accounts_read_scope();
             }
-            Err(error) => self.settings.pages.accounts.project_error = Some(error.to_string()),
-        }
+            Err(error) => s.settings.pages.accounts.project_error = Some(error.to_string()),
+        });
     }
 }
 

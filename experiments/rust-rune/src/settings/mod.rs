@@ -12,6 +12,7 @@ pub mod accounts;
 pub mod angelo;
 pub mod appearance;
 pub mod browser;
+pub mod calls;
 pub mod chat;
 pub mod church;
 pub mod computers;
@@ -256,10 +257,10 @@ impl State {
             return;
         }
         self.apply_settings();
-        self.settings.error = match poll_once(self.source.save_settings(patch)) {
-            Polled::Ready(Err(error)) => Some(format!("Couldn't save settings: {error}")),
-            _ => None,
-        };
+        let save = self.source.save_settings(patch);
+        self.settings_await("settings/save", save, |s, saved| {
+            s.settings.error = saved.err().map(|error| format!("Couldn't save settings: {error}"));
+        });
     }
 
     /// Paired computers as `(id, name, connected)`.
