@@ -9,6 +9,8 @@
 pub mod app;
 pub mod data;
 pub mod icons;
+#[cfg(feature = "live")]
+pub mod live;
 pub mod logic;
 pub mod platform;
 pub mod snapshot;

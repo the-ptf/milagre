@@ -100,6 +100,11 @@ impl ShellModel {
     /// Reads the shell's data from a source that answers at once (the fixture). `open` names the Chat the
     /// window shows by key; the first row when `None` or unknown.
     pub fn load(source: &dyn DataSource, open: Option<&str>) -> anyhow::Result<ShellModel> {
+        ShellModel::load_at(source, open, NOW)
+    }
+
+    /// [`ShellModel::load`] with ages counted from `at` (epoch milliseconds): the live source's clock.
+    pub fn load_at(source: &dyn DataSource, open: Option<&str>, at: Millis) -> anyhow::Result<ShellModel> {
         let computers = now(source.computers())?;
         let mut scopes = Vec::new();
         let mut runs = Vec::new();
@@ -155,7 +160,7 @@ impl ShellModel {
                     computer: computers.name_of(&scope.computer).to_string(),
                     offline: computers.is_offline(&scope.computer),
                     mark,
-                    age: activity_ago(sort_at as f64, NOW as f64),
+                    age: activity_ago(sort_at as f64, at as f64),
                     pinned: chat.pinned,
                     sort_at,
                 });
@@ -179,7 +184,7 @@ impl ShellModel {
         let open_key = open.filter(|key| rows.iter().any(|row| row.key == *key)).map(str::to_owned);
         let open_key = open_key.or_else(|| rows.first().map(|row| row.key.clone()));
         let chat = match open_key {
-            Some(key) => open_chat(source, &scopes, &rows, &key, &runs),
+            Some(key) => open_chat(source, &scopes, &rows, &key, &runs, at),
             None => OpenChat::default(),
         };
         Ok(ShellModel { rows, done, usage, chat })
@@ -190,7 +195,7 @@ impl ShellModel {
     }
 }
 
-fn open_chat(source: &dyn DataSource, scopes: &[Scope], rows: &[ChatRow], key: &str, runs: &ChatRuns) -> OpenChat {
+fn open_chat(source: &dyn DataSource, scopes: &[Scope], rows: &[ChatRow], key: &str, runs: &ChatRuns, at: Millis) -> OpenChat {
     let row = rows.iter().find(|row| row.key == key);
     let found = scopes.iter().find_map(|scope| {
         let chat = scope.state.sessions.values().find(|chat| scope.project.scope().chat_key(chat.id) == key)?;
@@ -228,7 +233,7 @@ fn open_chat(source: &dyn DataSource, scopes: &[Scope], rows: &[ChatRow], key: &
             .map(|task| DetailRow {
                 icon: &crate::icons::BOT,
                 label: task.title.to_string(),
-                value: activity_ago(task.started_at as f64, NOW as f64),
+                value: activity_ago(task.started_at as f64, at as f64),
             })
             .collect();
         details.push(DetailSection { title: "Background tasks", rows });

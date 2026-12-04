@@ -418,6 +418,14 @@ impl Client {
         self.handle.opened_view.store(true, Ordering::Release);
         Ok(result)
     }
+    /// Opts this connection in to numbered state events (`daemon:state-patches [form]`, advertised with the
+    /// capability `state-patches-v1`): from then on a state event carries `{patch, base, version, epoch}`, or
+    /// `{resync: true, version, epoch}` when the scope must be read again, instead of the whole state, and never
+    /// `stateTooLarge`. `form` is the lean form the states take (`{messages, transcripts, archivedSubagents}`).
+    /// Answers `{ epoch }`. Call it before [`Client::runtime_snapshot`] so the snapshot has the same form.
+    pub async fn state_patches(&self, form: Value) -> Result<Value> {
+        self.read("daemon:state-patches", json!([form])).await
+    }
     pub async fn runtime_snapshot(&self) -> Result<RuntimeSnapshot> {
         let (reply, wait) = reply::channel();
         self.submit(Kind::Snapshot(reply))?;
