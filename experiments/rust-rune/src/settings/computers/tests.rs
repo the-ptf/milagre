@@ -213,7 +213,7 @@ fn an_online_computer_shows_what_lives_there_and_its_update() {
     rt.frame(super::ticks::FOLLOW_EVERY + 0.1);
     assert_eq!(fixture.settings_host().calls_of("app-update:state").len(), follows + 1, "the restart is followed every 2 seconds");
     rt.frame(super::ticks::RESTART_GIVE_UP);
-    assert!(tree(&rt).contains(&super::ticks::restart_lost("deer")), "six minutes without coming back says so");
+    assert!(tree(&rt).contains(&super::ticks::restart_lost("harbor")), "six minutes without coming back says so");
     press(&mut rt, &row_key("Auto update"));
     assert_eq!(fixture.settings_host().calls_of("app-update:auto:save")[0].args, json!([true]));
 }
