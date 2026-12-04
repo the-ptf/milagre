@@ -654,6 +654,24 @@ fn new_chat_opens_the_tray_and_starts_the_chat() {
 }
 
 #[test]
+fn new_chat_clears_the_title_the_selected_row_and_the_changes_panel() {
+    let (mut rt, _) = runtime(|s| s.open_dock(crate::workspace::dock::PanelKind::Changes));
+    let open = rt.state.open.clone().expect("an open Chat");
+    let title = rt.state.model.chat.title.clone();
+    let named = |rt: &Runtime<State>| {
+        let bar = rt.presented("bar/title").expect("the title").0;
+        rt.elements().into_iter().any(|e| e.text.as_deref() == Some(title.as_str()) && e.rect[1] >= bar[1] && e.rect[1] < bar[1] + bar[3])
+    };
+    assert!(named(&rt));
+    click(&mut rt, "sidebar/new-chat");
+    rt.frame(1.0);
+    assert!(!named(&rt), "the top bar still names {title}");
+    assert!(!rt.state.dock.is_open(crate::workspace::dock::PanelKind::Changes), "the Changes panel stays open");
+    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(open.as_str())).expect("the old row");
+    assert_eq!(row.fill, rune::Color::TRANSPARENT, "the old row stays selected");
+}
+
+#[test]
 fn the_tray_picks_isolation_and_closes_back_to_the_chat() {
     let (mut rt, _) = runtime(|s| s.composer_open_new_chat());
     rt.update(|s, _| {

@@ -433,6 +433,7 @@ impl State {
         composer.edit.focused = true;
         self.composer = composer;
         self.surfaces.close();
+        self.dock.close(crate::workspace::dock::PanelKind::Changes);
     }
 
     /// Closes the tray, back to the open Chat.
