@@ -60,8 +60,9 @@ const commandOf = (id: string) => id.split("#")[0] as KeybindingCommandId;
 type Shortcut = { id: string; input: string; modifiers: readonly string[]; title: string };
 type HardwareKeysModule = {
   addListener(event: "returnKey", listener: (event: { target: number; action: number }) => void): EventSubscription;
-  addListener(event: "shortcut", listener: (event: { id: string }) => void): EventSubscription;
-  attachReturnAsync: (target: number, action: number) => Promise<boolean>;
+  addListener(event: "shortcut", listener: (event: { id: string; action?: number }) => void): EventSubscription;
+  setKeyAction: (binding: string, action: number | null) => void;
+  attachReturnAsync: (target: number, binding: string) => Promise<boolean>;
   detachReturnAsync: (target: number) => Promise<void>;
   setShortcutsAsync: (shortcuts: Shortcut[]) => Promise<void>;
 };
@@ -85,9 +86,9 @@ export function useHardwareShortcuts(rules: readonly KeybindingRule[], onShortcu
   }, [onShortcut]);
   useEffect(() => {
     if (!native) return;
-    const subscription = native.addListener("shortcut", ({ id }) => {
+    const subscription = native.addListener("shortcut", ({ id, action }) => {
       if (commentShortcuts.some((shortcut) => shortcut.id === id)) commentSend?.();
-      else if (MENU_KEY.test(id)) pressMenuKey(id);
+      else if (MENU_KEY.test(id)) pressMenuKey(id, action);
       else if (id === UNDO.id) undoHistory.undo();
       else if (id === REDO.id) undoHistory.redo();
       else if (keybindingCommand(commandOf(id))?.mobile) latest.current(commandOf(id));
@@ -135,10 +136,10 @@ export function useCommentSendKey(active: boolean, onSend: () => void) {
 }
 
 export type MenuKey = "up" | "down" | "pick";
-type MenuOwner = { id: number; press: (key: MenuKey) => void; shortcuts: Shortcut[] };
+type MenuOwner = { id: number; pickAction: number; press: (key: MenuKey) => void; shortcuts: Shortcut[] };
 const MENU_KEY = /^menu\.(up|down|pick)\.(\d+)$/;
 let menuOwner: MenuOwner | null = null;
-let menuOwners = 0;
+let nextKeyAction = 0;
 const menuShortcuts = (owner: number): Shortcut[] => [
   { id: `menu.up.${owner}`, input: "UIKeyInputUpArrow", modifiers: [], title: "Previous suggestion" },
   { id: `menu.down.${owner}`, input: "UIKeyInputDownArrow", modifiers: [], title: "Next suggestion" },
@@ -147,9 +148,9 @@ const menuShortcuts = (owner: number): Shortcut[] => [
 const menuKeysSnapshot = () => menuOwner?.shortcuts ?? NO_SHORTCUTS;
 
 /** A menu key reaches only the menu it was offered for: one already in flight when another menu took over is dropped. */
-function pressMenuKey(id: string) {
+function pressMenuKey(id: string, action?: number) {
   const [, key, owner] = MENU_KEY.exec(id) ?? [];
-  if (menuOwner && Number(owner) === menuOwner.id) menuOwner.press(key as MenuKey);
+  if (menuOwner && Number(owner) === menuOwner.id && (key !== "pick" || action === menuOwner.pickAction)) menuOwner.press(key as MenuKey);
 }
 
 /**
@@ -157,22 +158,31 @@ function pressMenuKey(id: string) {
  * a hardware shortcut wins over the focused field's own key, so offering it for longer would take the arrows from the
  * field. Return goes through useReturnKey.
  */
-export function useMenuKeys(tokenKey: string | null, onKey: (key: MenuKey) => void) {
+export function useMenuKeys(tokenKey: string | null, selectedKey: string | null, onKey: (key: MenuKey) => void) {
   const latest = useRef(onKey);
+  const registered = useRef<MenuOwner | null>(null);
   useLayoutEffect(() => {
     latest.current = onKey;
   }, [onKey]);
   useLayoutEffect(() => {
     if (tokenKey === null) return;
-    const id = ++menuOwners;
-    const owner: MenuOwner = { id, press: (key) => latest.current(key), shortcuts: menuShortcuts(id) };
-    menuOwner = owner;
+    const id = ++nextKeyAction;
+    const owner: MenuOwner = { id, pickAction: 0, press: (key) => latest.current(key), shortcuts: menuShortcuts(id) };
+    registered.current = menuOwner = owner;
     fieldKeyListeners.forEach((listener) => listener());
     return () => {
+      registered.current = null;
+      native?.setKeyAction(`menu.pick.${id}`, null);
       if (menuOwner === owner) menuOwner = null;
       fieldKeyListeners.forEach((listener) => listener());
     };
   }, [tokenKey]);
+  useLayoutEffect(() => {
+    const owner = registered.current;
+    if (!owner) return;
+    owner.pickAction = ++nextKeyAction;
+    native?.setKeyAction(`menu.pick.${owner.id}`, owner.pickAction);
+  }, [tokenKey, selectedKey]);
 }
 
 const UNDO: Shortcut = { id: "history.undo", input: "z", modifiers: ["command"], title: "Undo" };
@@ -191,14 +201,13 @@ function useUndoShortcuts(): Shortcut[] {
   return useMemo(() => (undo || redo ? [...(undo ? [UNDO] : []), ...(redo ? [REDO] : [])] : NO_SHORTCUTS), [undo, redo]);
 }
 
-let nextReturnAction = 0;
-
 /**
  * Return on a hardware keyboard calls `onReturn` instead of adding a line, as Enter sends on desktop. Shift+Return still
  * adds one, and so does the on-screen keyboard's return key. Call `attach` on the field's layout and focus. Change
  * `actionKey` when Return takes on a different meaning to discard keypresses captured for the previous action.
  */
 export function useReturnKey(ref: RefObject<TextInputInstance | null>, onReturn?: () => void, actionKey?: string) {
+  const binding = useRef("");
   const action = useRef(0);
   const target = useRef<number | null>(null);
   const latest = useRef(onReturn);
@@ -234,7 +243,7 @@ export function useReturnKey(ref: RefObject<TextInputInstance | null>, onReturn?
       target.current = tag;
       // Fabric can replace the backing UITextView without replacing the React tag. Bind again on focus/layout instead
       // of treating a cached tag as proof of attachment. A layout can also arrive before the native view is registered.
-      void native.attachReturnAsync(tag, action.current).then((attached) => {
+      void native.attachReturnAsync(tag, binding.current).then((attached) => {
         if (!attached) retry();
       }, retry);
     };
@@ -242,10 +251,13 @@ export function useReturnKey(ref: RefObject<TextInputInstance | null>, onReturn?
   }, [ref, enabled]);
   useLayoutEffect(() => {
     if (!native || !enabled) return;
+    binding.current = `return.${++nextKeyAction}`;
     const subscription = native.addListener("returnKey", (event) => {
       if (event.target === target.current && event.action === action.current) latest.current?.();
     });
+    attach();
     return () => {
+      native.setKeyAction(binding.current, null);
       revision.current++;
       if (retryFrame.current !== null) cancelAnimationFrame(retryFrame.current);
       retryFrame.current = null;
@@ -253,11 +265,12 @@ export function useReturnKey(ref: RefObject<TextInputInstance | null>, onReturn?
       if (target.current !== null) void native.detachReturnAsync(target.current).catch(() => {});
       target.current = null;
     };
-  }, [enabled]);
+  }, [enabled, attach]);
   useLayoutEffect(() => {
-    action.current = ++nextReturnAction;
-    attach();
-  }, [actionKey, attach]);
+    if (!native || !enabled) return;
+    action.current = ++nextKeyAction;
+    native.setKeyAction(binding.current, action.current);
+  }, [actionKey, enabled, attach]);
   return { attach };
 }
 

@@ -75,7 +75,7 @@ export function useComposerSuggestions({
   const current = row?.key ?? null;
   if (moved.key !== key || moved.item !== current) setMoved({ key, item: current });
   const pick = row?.onPress;
-  useMenuKeys(items.length ? key : null, (press) => {
+  useMenuKeys(items.length ? key : null, current, (press) => {
     if (press === "pick") pick?.();
     else setMoved({ key, item: stepMenuSelection(items, current, press === "down" ? 1 : -1) });
   });

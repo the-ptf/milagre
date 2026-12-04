@@ -20660,7 +20660,8 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   const frames = new Map();
   const attached = [],
     detached = [];
-  let action,
+  const actions = new Map();
+  let attachedBinding,
     nextFrame = 0,
     listener,
     sends = 0,
@@ -20674,8 +20675,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
         },
       };
     },
-    attachReturnAsync: async (tag, returnAction) => {
-      action = returnAction;
+    setKeyAction: (id, action) => actions.set(id, action),
+    attachReturnAsync: async (tag, binding) => {
+      await Promise.resolve();
+      attachedBinding = binding;
       attached.push(tag);
       return accepts;
     },
@@ -20724,9 +20727,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   accepts = true;
   await tick();
   assert.deepEqual(attached, [10, 10]);
-  listener({ target: 99, action });
+  const capture = (target) => ({ target, action: actions.get(attachedBinding) });
+  listener(capture(99));
   assert.equal(sends, 0);
-  listener({ target: 10, action });
+  listener(capture(10));
   assert.equal(sends, 1);
   binding.attach();
   await settle();
@@ -20734,24 +20738,25 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   binding = render(() => {
     sends += 10;
   });
-  listener({ target: 10, action });
+  listener(capture(10));
   assert.equal(sends, 11, "the handler reads the current draft's callback");
   ref.current = { tag: 20 };
   binding.attach();
   await settle();
   assert.deepEqual(detached, [10]);
-  listener({ target: 10, action });
+  listener(capture(10));
   assert.equal(sends, 11);
-  listener({ target: 20, action });
+  listener(capture(20));
   assert.equal(sends, 21);
   binding = render(() => assert.fail("retired suggestion picked"), "pick:review.md");
-  const pendingPick = { target: 20, action };
+  const pendingPick = capture(20);
   binding = render(() => sends++);
-  const pendingSend = { target: 20, action };
+  const pendingSend = capture(20);
   listener(pendingPick);
   assert.equal(sends, 21, "removing the last result cannot turn a delayed pick into a send");
   listener(pendingSend);
   assert.equal(sends, 22, "an intentional Return can still send");
+  assert.equal(attached.length, 4, "changing the action never waits for another native view attachment");
   let picks = 0;
   binding = render(() => picks++, "pick:another.md");
   listener(pendingSend);
@@ -20760,7 +20765,7 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   binding = render(() => picks++, "pick:review.md");
   listener(pendingPick);
   assert.equal(picks, 0, "reopening a row does not revive its old Return");
-  listener({ target: 20, action });
+  listener(capture(20));
   assert.equal(picks, 1);
   accepts = false;
   binding.attach();
@@ -23505,7 +23510,9 @@ function hardwareKeyboard() {
   react.useSyncExternalStore = (_subscribe, snapshot) => snapshot();
   let listener,
     offered = [];
+  const actions = new Map();
   const native = {
+    setKeyAction: (id, action) => actions.set(id, action),
     addListener: (_name, callback) => {
       listener = callback;
       return {
@@ -23526,22 +23533,26 @@ function hardwareKeyboard() {
     "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
     "./undo-history": { undoHistory: { subscribe() {}, toast: () => null } },
   });
-  return { react, keys, offered: () => offered, press: (id) => listener({ id }), listening: () => Boolean(listener) };
+  const capture = (id) => {
+    const event = { id, action: actions.get(id) };
+    return () => listener(event);
+  };
+  return { react, keys, offered: () => offered, capture, press: (id) => capture(id)(), listening: () => Boolean(listener) };
 }
 
 test("a pending iPad Tab applies only to the composer query that registered it", () => {
-  const { react, keys, offered, press } = hardwareKeyboard();
+  const { react, keys, offered, capture, press } = hardwareKeyboard();
   const { useComposerSuggestions } = load("composer-suggestions.ts", {
     react,
     "./hardware-keys": keys,
     "./prompt-mention-menu": { useMentionItems: () => [] },
   });
   const picked = [];
-  const render = (query) => {
+  const render = (query, name = query) => {
     react.begin();
     useComposerSuggestions({
       skillToken: { start: 0, query },
-      skills: [{ name: query, description: "" }],
+      skills: [{ name, description: "" }],
       chooseSkill: (name) => picked.push(name),
     });
     keys.useHardwareShortcuts([], () => assert.fail("menu shortcut reached Chat commands"));
@@ -23557,6 +23568,12 @@ test("a pending iPad Tab applies only to the composer query that registered it",
   press(firstTab);
   press(reopenedTab);
   assert.deepEqual(picked, ["lint", "review"], "returning to an earlier query registers a fresh Tab");
+  const delayedPick = capture(reopenedTab);
+  const replacementTab = render("review", "review-notes");
+  delayedPick();
+  assert.deepEqual(picked, ["lint", "review"], "an earlier Tab cannot pick a replacement within the same query");
+  press(replacementTab);
+  assert.deepEqual(picked, ["lint", "review", "review-notes"], "a fresh Tab picks the replacement immediately");
   react.unmount();
 });
 
