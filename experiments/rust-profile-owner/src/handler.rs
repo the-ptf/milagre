@@ -519,7 +519,41 @@ impl Profile {
         value
     }
 
-    fn project_read(&self, core: &mut Core, args: &[Value]) -> RpcResult {
+    /// readProject's markDisconnectedSubagents on a Project whose Chats this owner runs: a Chat whose agent session
+    /// ended loses its running subagents and background tasks, saved and sent as Node's updateProject does.
+    fn mark_disconnected(
+        &self,
+        core: &mut Core,
+        path: &str,
+        publication: &milagre_owner_wire::Publication<'_>,
+    ) -> Result<(), RpcError> {
+        let sessions = &core.sessions;
+        let live = |id: &str| sessions.live(&format!("{path}#{id}"));
+        let (_, changed) = core
+            .host
+            .states
+            .try_update(Path::new(path), Some(&[]), true, |state| {
+                let Some(current) = state.sessions() else {
+                    return Ok(None);
+                };
+                let current = json!({"sessions": current});
+                let marked = crate::reconcile::mark_disconnected_subagents(current.clone(), live);
+                Ok((marked != current)
+                    .then(|| state.with_field("sessions", marked["sessions"].clone())))
+            })
+            .map_err(store)?;
+        if changed {
+            self.broadcast(core, Path::new(path), publication)?;
+        }
+        Ok(())
+    }
+
+    fn project_read(
+        &self,
+        core: &mut Core,
+        args: &[Value],
+        publication: &milagre_owner_wire::Publication<'_>,
+    ) -> RpcResult {
         let path = args.first().and_then(Value::as_str);
         if let Some(path) = path.filter(|path| self.is_chats_home(path)) {
             if Path::new(path).exists() {
@@ -544,6 +578,7 @@ impl Profile {
         }
         if core.chat_admitted.contains(Path::new(path)) {
             core.host.open_project(Path::new(path)).map_err(store)?;
+            self.mark_disconnected(core, path, publication)?;
         }
         let mut project = self.project(core, path)?;
         // server.cjs: `{ state: false }` answers { path, name, git } and the number of the state last sent.
@@ -889,7 +924,7 @@ impl Profile {
             }
             "project:known" => self.known(),
             "project:recent" => self.recent_projects(),
-            "project:read" => self.project_read(core, args),
+            "project:read" => self.project_read(core, args, publication),
             "project:snapshot" => {
                 let path = args.first().and_then(Value::as_str).unwrap_or_default();
                 let project = self.project(core, path)?;

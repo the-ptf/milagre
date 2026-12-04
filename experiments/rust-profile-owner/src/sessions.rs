@@ -41,20 +41,34 @@ impl Sessions {
         })
     }
 
+    /// Whether a provider still holds a session for the Chat (Node's live agent session).
+    pub fn live(&self, chat: &str) -> bool {
+        let chat = outbound(chat);
+        self.providers
+            .iter()
+            .any(|(_, latest)| locked(latest).contains_key(&chat))
+    }
+
     /// Ends the Chat's session in every provider that ran a turn for it. Returns whether any was ended.
     pub fn close(&self, chat: &str) -> Result<bool, String> {
+        let chat = outbound(chat);
         let mut closed = false;
         for (provider, latest) in &self.providers {
-            let Some(turn) = locked(latest).remove(chat) else {
+            let Some(turn) = locked(latest).remove(&chat) else {
                 continue;
             };
             locked(provider)
-                .close_chat(chat, turn)
+                .close_chat(&chat, turn)
                 .map_err(|error| error.message.clone())?;
             closed = true;
         }
         Ok(closed)
     }
+}
+
+/// The Chat key as providers get it (the host's outbound identity), the key its sessions are held under.
+fn outbound(chat: &str) -> String {
+    milagre_owner_store::jsjson::decode_text_strict(chat).unwrap_or_else(|_| chat.to_owned())
 }
 
 struct Closable {

@@ -59,9 +59,8 @@ fn invalid(message: impl Into<String>) -> StoreError {
 }
 
 fn background_work(session: &Value) -> usize {
-    let provider = session.get("provider").and_then(Value::as_str);
-    if !provider.is_none_or(|p| p == "claude")
-        || session.get("provider").is_some_and(|p| !p.is_string())
+    if !matches!(session.get("provider"), None | Some(Value::Null))
+        && session.get("provider") != Some(&json!("claude"))
     {
         return 0;
     }
@@ -418,7 +417,7 @@ impl Profile {
             .unwrap_or(Value::Null))
     }
 
-    fn broadcast(
+    pub(super) fn broadcast(
         &self,
         core: &mut Core,
         path: &Path,
@@ -1121,5 +1120,27 @@ fn js_number(number: f64) -> Value {
         json!(number as i64)
     } else {
         serde_json::Number::from_f64(number).map_or(Value::Null, Value::Number)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn background_work_reads_a_missing_or_null_provider_as_claude() {
+        let work = json!({"subagents": [{"id": "a", "background": true, "status": "running"}], "backgroundTasks": [{"id": "t"}]});
+        for provider in [None, Some(Value::Null), Some(json!("claude"))] {
+            let mut session = work.clone();
+            if let Some(provider) = provider {
+                session["provider"] = provider;
+            }
+            assert_eq!(background_work(&session), 2, "{session}");
+        }
+        for provider in [json!("codex"), json!(5)] {
+            let mut session = work.clone();
+            session["provider"] = provider;
+            assert_eq!(background_work(&session), 0, "{session}");
+        }
     }
 }

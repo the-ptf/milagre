@@ -202,6 +202,8 @@ function scenario(alpha) {
     { call: ["subagent:stop", [chat(2), "sa-live"]] },
     { call: ["subagent:stop", [chat(2), "sa-live", true]], quiet: true },
     { idle: true },
+    { call: ["project:read", [alpha, { state: true }]] },
+    { call: ["project:read", [alpha, { state: true }]] },
     { state: true },
     { call: send(6, "Start a turn", "cm-send-6"), quiet: true },
     { emit: [6, { type: "session-started", nativeId: "native-6" }] },
