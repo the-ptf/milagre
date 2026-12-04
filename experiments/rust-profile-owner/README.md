@@ -149,6 +149,62 @@ Remaining CP4 work: real provider composition and qualification, `chat:limit-res
 Delegations, Negotiations, Heartbeats and Designs cleanup on delete, the Chats home, Node's registry scan,
 and a full Node differential of send semantics.
 
+## CP4c: real Claude and Codex Chats (opt-in)
+
+A build with the `real-providers` feature started with `serve ... --provider-launch FILE` serves the Chat
+commands of the fixture constructors with turns run by the real `claude` and `codex` CLIs. Without the option
+(and in every other build) startup is unchanged: no Chat command is advertised. FILE is a JSON object with
+exactly `skillsDirectory` (Milagre's bundled skills) and at least one of `claude` and `codex`, each exactly
+`{program, home, configDirectory, path, user}`: the CLI's absolute path, the `HOME` and account folder
+(`CLAUDE_CONFIG_DIR` or `CODEX_HOME`) it signs in from, its `PATH` and the user name. The file is at most
+64 KiB, every path must already exist, and nothing in a request can choose any of these. The owner never reads
+a credential; the CLIs use their own sign-in.
+
+The rust-runtime adapters are bound to one folder (Codex also to one model and `tldrEnabled`), so a router per
+provider makes an adapter the first time a Chat needs that folder (or folder, model and tldr) and routes each
+Chat to it. A router keeps at most eight adapters: a ninth drops an idle one (no Chat routed to it), and a turn is
+refused while all eight are in use. A Chat moves to another adapter only once its turn has started there; its old
+session is closed afterwards, so a refused start leaves the Chat on its old session. A turn's folder must be an
+existing folder named by its real path inside the isolated copy.
+
+On stop the owner waits up to 10 s for every CLI process it started to exit, and fails the stop with
+`AGENTS_RUNNING` otherwise. A process still running at exit keeps `runtime.lock` held (the owner exits without
+releasing it), so neither Node nor another owner can open the profile under a live CLI.
+
+Known differences from Node (also in MIGRATION-STATUS.md, CP4c):
+
+- User messages carry no `native: {provider, turn}` (Node records the native turn for rewind and edit), and a new
+  Chat keeps `titlePending: true` because the owner names no Chats. Both live in the shared ChatHost
+  (`rust-owner`), outside this checkpoint.
+- Account identities are `NoIdentities`: `accounts:list` reports no signed-in identity.
+- The CLIs get only `HOME`, the account folder, `PATH`, `USER` and `LOGNAME` (Codex also `LANG`); Node passes its
+  whole environment and, for the default account, no `CLAUDE_CONFIG_DIR`.
+- Images in a turn are refused.
+- Text arrives in the CLI's own chunks; Node coalesces deltas, so `text-delta` counts differ.
+- Claude runs without Milagre's MCP tools (Node hands the CLI its local MCP server), so its context is smaller
+  (about 50k tokens against Node's 115k on the same turn).
+- Node writes `checkpoints/`, `advisors/`, `local-mcp/endpoint.json`, `relay-identity.json`, `secrets-bin/`,
+  `turn-defaults.json` and the scratch repository's `.milagre/.gitignore` during these turns; this owner writes none
+  of them.
+
+`tests/real_providers.rs` drives the composition with a stand-in Codex (Milagre's fake app server) through the
+unchanged `InstalledOwner` client: the opt-in boundary, a bad launch file refused before the profile is taken,
+a queued turn behind the first, an early Stop ending `cancelled`, and no CLI process left after stop.
+`tests/real_qualification.rs` runs one script (a reply, a queued turn that reads a file in the scratch
+repository, and a third turn stopped once it is busy) on this worktree's Node daemon (`tests/real-qualification.cjs
+serve`) and on this owner, each on a copy of one new profile, compares messages, sessions, agent event order and
+the files each wrote, then has Node reopen the Rust copy (`real-qualification.cjs reopen`). With a stand-in Codex it
+runs in the ordinary suite; with the real CLIs it is ignored and runs only with `CP4C_REAL_TURNS=1`
+(`CP4C_PROVIDERS`, `CP4C_SIDES` and `CP4C_OUT` narrow it and keep the recordings). The comparison asserts what
+doesn't depend on the model: message roles, kinds and outcomes, the agent event order without `step-*` and
+`context-usage` events, and the saved messages and session with ids, times, text, token counts and thinking steps
+masked. `saved_real_recordings_match_node` (ignored; `CP4C_REPLAY=folder[=provider+provider],...`) runs the same
+comparison offline on recordings `CP4C_OUT` kept.
+
+Open review notes, all P3: `start_turn` reads the folder from disk while holding the host lock; the Claude adapter
+checks the folder once, with no data-lock check against a later symlink swap; `idle()` decides on timing; an
+adapter that failed or overflowed stays until its Chats close or it is dropped as idle.
+
 ## Checks
 
 ```sh
