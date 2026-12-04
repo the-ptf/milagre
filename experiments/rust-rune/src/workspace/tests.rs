@@ -242,3 +242,28 @@ fn pressing_a_row_opens_it() {
     rt.frame(1.0);
     assert_eq!(rt.state.open.as_deref(), Some(second.as_str()));
 }
+
+fn fixture_key(title: &str) -> String {
+    let source = crate::data::FixtureSource::new();
+    source
+        .data()
+        .scopes
+        .iter()
+        .find_map(|scope| {
+            let chat = scope.state.sessions.values().find(|chat| chat.display_title(&[]) == title)?;
+            Some(scope.scope().chat_key(chat.id))
+        })
+        .unwrap_or_else(|| panic!("no fixture Chat titled {title}"))
+}
+
+#[test]
+fn subchats_and_done_chats_open_themselves() {
+    let mut s = State::fixture();
+    for title in ["Sidebar snapshot check", "Align the data layer with the app", "Mac Disk Cleanup"] {
+        let key = fixture_key(title);
+        s.open_chat(&key);
+        assert_eq!(s.open.as_deref(), Some(key.as_str()), "{title}");
+        assert_eq!(s.model.chat.title, title);
+        assert!(!s.model.chat.project.is_empty(), "{title} names its Project");
+    }
+}
