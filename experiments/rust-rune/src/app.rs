@@ -87,6 +87,8 @@ pub struct State {
     pub settings_calls: crate::settings::calls::Calls,
     /// Routines and flows: open or not, the page, each computer's Routines (`routines`).
     pub routines: crate::routines::Routines,
+    /// Paradise and the Designs page: the Chat's designs, the view, comments and choices (`workspace::panel::designs`).
+    pub designs: crate::workspace::panel::designs::Designs,
 }
 
 impl State {
@@ -144,6 +146,7 @@ impl State {
             timers: Default::default(),
             settings_calls: Default::default(),
             routines: Default::default(),
+            designs: Default::default(),
         }
         .with_composer()
     }
@@ -293,6 +296,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
     let terminals = crate::routines::poll(s, clock, tx) | terminals | crate::workspace::panel::simulator::poll(s, clock, tx);
+    let terminals = crate::workspace::panel::designs::poll(s, clock, tx) | terminals;
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
     gallery || markdown || column || live || sidebar || review || browser || terminals || timers

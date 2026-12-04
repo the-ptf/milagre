@@ -167,6 +167,9 @@ pub fn chat_title(s: &State, key: &str) -> Option<String> {
 impl State {
     /// The top bar's Routines button, the palette's Routines and `routines.open`.
     pub fn open_routines(&mut self) {
+        if self.designs_page_open() {
+            self.designs_page_close();
+        }
         self.routines.open = true;
         self.routines.page = None;
         self.routines.editor = None;

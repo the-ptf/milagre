@@ -18,6 +18,8 @@ fn every_scene_draws_the_shell() {
                 &["onboarding"]
             } else if name.starts_with("routine") || name.starts_with("flow") {
                 &["top-row", "main/chat"]
+            } else if name.starts_with("designs-page-") && *name != "designs-page-menu" {
+                &["top-row", "designs/home"]
             } else {
                 &["top-row", "card", "composer"]
             };

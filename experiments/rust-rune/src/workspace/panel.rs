@@ -4,6 +4,7 @@
 
 pub mod browser;
 pub mod changes;
+pub mod designs;
 pub mod diff;
 pub mod pr;
 pub mod simulator;

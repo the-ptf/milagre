@@ -280,6 +280,7 @@ impl State {
             }
             Action::BackToChat => self.close_settings(),
             Action::Unported("routines.open") => self.open_routines(),
+            Action::Unported("design-library") => self.designs_page_toggle(),
             Action::Unported(id) => self.palette.waiting.push(id),
         }
     }

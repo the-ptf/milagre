@@ -129,3 +129,54 @@ pub fn select<S: 'static>(
     };
     menu(look, spot, trigger, rows, access, layer)
 }
+
+/// `Select` with `variant="text"`: `value` and a chevron as plain text, no field, opening the same menu of choices.
+#[allow(clippy::too_many_arguments)]
+pub fn select_text<S: 'static>(
+    look: Look,
+    spot: Spot,
+    value: El,
+    choices: &[Choice],
+    selected: usize,
+    access: Access<S>,
+    on_select: impl Fn(&mut S, usize, &mut Tx) + 'static,
+    layer: &mut Layer,
+) -> El {
+    let t = look.t;
+    let trigger = row()
+        .key(format!("{}-value", spot.key))
+        .role("button")
+        .label(spot.label.to_owned())
+        .min_w(0.0)
+        .h(28.0)
+        .px(6.0)
+        .gap(4.0)
+        .center_y()
+        .radius(RADIUS_CONTROL)
+        .hover(t.hover)
+        .no_window_drag()
+        .child(value)
+        .child(icons::glyph(&icons::UNFOLD_MORE, IconSize::S14, t.ink3));
+    let on_select: Pick<S> = Rc::new(on_select);
+    let rows = |mut m: Menu| {
+        let mut group = None;
+        for (i, choice) in choices.iter().enumerate() {
+            if choice.group.is_some() && choice.group != group {
+                if group.is_some() {
+                    m = m.separator();
+                }
+                m = m.group_label(choice.group.unwrap_or_default());
+            }
+            group = choice.group;
+            let pick = on_select.clone();
+            m = m.item(MenuItem::new(choice.label).key(format!("{}/{i}", spot.key)).checked(i == selected).on_select_tx(
+                move |s: &mut S, tx: &mut Tx| {
+                    access(s).close();
+                    pick(s, i, tx);
+                },
+            ));
+        }
+        m.min_width(240.0)
+    };
+    menu(look, spot, trigger, rows, access, layer)
+}
