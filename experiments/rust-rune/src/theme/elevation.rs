@@ -22,6 +22,23 @@ pub fn shadow_raised(t: &Theme) -> [Shadow; 2] {
     if t.is_dark() { [ring(Color::WHITE.alpha(0.13)), drop(2.0, 10.0, 0.22)] } else { [ring(t.line), drop(2.0, 10.0, 0.08)] }
 }
 
+/// `--shadow-overlay`: dialogs, the command palette, toasts.
+pub fn shadow_overlay(t: &Theme) -> [Shadow; 2] {
+    if t.is_dark() { [ring(Color::WHITE.alpha(0.15)), drop(8.0, 28.0, 0.34)] } else { [ring(t.line), drop(8.0, 28.0, 0.12)] }
+}
+
+/// `--shadow-card`: inline transcript cards.
+pub fn shadow_card(t: &Theme) -> [Shadow; 2] {
+    if t.is_dark() { [ring(Color::WHITE.alpha(0.11)), drop(2.0, 6.0, 0.20)] } else { [ring(t.line), drop(1.0, 3.0, 0.06)] }
+}
+
+/// `backdrop-blur-overlay`: the scrim behind a dialog, the palette or a viewer.
+pub const BLUR_OVERLAY: f32 = 3.0;
+/// `backdrop-blur-chip`: a floating control such as the composer or a status pill.
+pub const BLUR_CHIP: f32 = 8.0;
+/// `backdrop-blur-edge`: content scrolling under a window edge.
+pub const BLUR_EDGE: f32 = 4.0;
+
 /// Draws `shadows` under `el`.
 pub fn with_shadows(el: El, shadows: [Shadow; 2]) -> El {
     shadows.into_iter().fold(el, El::box_shadow)

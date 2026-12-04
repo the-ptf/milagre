@@ -10,6 +10,16 @@ use crate::theme::metrics::{CONTROL_SM, RADIUS_CONTROL, project_avatar_radius};
 use crate::theme::typography::{SEMIBOLD, TEXT_10, weight};
 use crate::theme::{Look, Theme};
 
+pub mod button;
+pub mod chip;
+pub mod choice;
+pub mod field;
+pub mod gallery;
+pub mod motion;
+pub mod overlay;
+pub mod scroll;
+pub mod slider;
+
 #[cfg(test)]
 mod tests;
 

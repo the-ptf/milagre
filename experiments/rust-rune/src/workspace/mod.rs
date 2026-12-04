@@ -11,6 +11,7 @@
 //! Each region is its own module and draws from [`ShellModel`] and the [`State`] flags only.
 
 pub mod chat;
+pub mod dock;
 pub mod model;
 pub mod panel;
 pub mod sidebar;
@@ -41,6 +42,9 @@ pub const CARD_BORDER: f32 = 1.0;
 
 /// The whole window.
 pub fn view(s: &State, cx: &mut Cx<State>) -> El {
+    if let Some(g) = &s.gallery {
+        return crate::ui::gallery::view(s, g, cx);
+    }
     let look: Look = s.look(cx.system_dark());
     let t = look.t;
     let body = row()

@@ -96,6 +96,7 @@ impl State {
             drawn_dark: Cell::new(true),
             host: crate::platform::Host::default(),
             live: Some(shell),
+            gallery: None,
         }
     }
 }

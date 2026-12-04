@@ -15,6 +15,26 @@ pub enum ColorMode {
     Dark,
 }
 
+/// Settings › Appearance › Animations: how fast motion runs (`MOTION_SPEEDS` in `@milagre/shared/appearance`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum MotionSpeed {
+    #[default]
+    Normal,
+    Fast,
+    Off,
+}
+
+impl MotionSpeed {
+    /// The factor durations are multiplied by: 1, 0.6, or 0 for no motion.
+    pub fn scale(self) -> f32 {
+        match self {
+            MotionSpeed::Normal => 1.0,
+            MotionSpeed::Fast => 0.6,
+            MotionSpeed::Off => 0.0,
+        }
+    }
+}
+
 /// The Chat column's width while the Appearance box is at its default.
 pub const DEFAULT_COLUMN: f32 = 536.0;
 /// The Appearance box's default width.
@@ -35,6 +55,7 @@ pub struct Appearance {
     pub sidebar_delta: f32,
     /// The Appearance box's width; `None` lets the column fill the card.
     pub chat_width: Option<f32>,
+    pub motion: MotionSpeed,
 }
 
 impl Default for Appearance {
@@ -47,6 +68,7 @@ impl Default for Appearance {
             code_size: CODE_TEXT.size,
             sidebar_delta: 0.0,
             chat_width: Some(DEFAULT_CHAT_WIDTH),
+            motion: MotionSpeed::Normal,
         }
     }
 }

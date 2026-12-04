@@ -10,6 +10,7 @@ use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, Tx};
 use crate::data::{DataSource, FixtureSource};
 use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
 use crate::theme::{Appearance, ColorMode, Look};
+use crate::ui::gallery::{self, Gallery};
 use crate::workspace::{self, ShellModel};
 
 /// Where the traffic lights' close button sits, from the window's top-left: centred on the top row.
@@ -44,6 +45,8 @@ pub struct State {
     /// The connection to Milagre's daemon, when the window reads it.
     #[cfg(feature = "live")]
     pub live: Option<crate::live::shell::LiveShell>,
+    /// The kit gallery, drawn instead of the shell while set.
+    pub gallery: Option<Box<Gallery>>,
 }
 
 impl State {
@@ -65,6 +68,7 @@ impl State {
             host: crate::platform::Host::default(),
             #[cfg(feature = "live")]
             live: None,
+            gallery: None,
         }
     }
 
@@ -124,8 +128,7 @@ pub fn spec() -> AppSpec<State> {
         on_key: Some(on_key),
         #[cfg(feature = "live")]
         setup: Some(crate::live::shell::setup),
-        #[cfg(feature = "live")]
-        poll: Some(crate::live::shell::poll),
+        poll: Some(poll),
         ..AppSpec::new("Milagre", WINDOW_SIZE, State::start, view)
     }
 }
@@ -134,4 +137,13 @@ pub fn spec() -> AppSpec<State> {
 pub fn run() {
     let app = App::new(spec()).chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true });
     crate::platform::launch::configure(app).run();
+}
+
+fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let gallery = gallery::poll(s, clock, tx);
+    #[cfg(feature = "live")]
+    let live = crate::live::shell::poll(s, clock, tx);
+    #[cfg(not(feature = "live"))]
+    let live = false;
+    gallery || live
 }

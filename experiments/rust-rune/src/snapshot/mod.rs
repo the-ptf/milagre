@@ -4,6 +4,7 @@
 
 use crate::app::{PanelTab, State};
 use crate::theme::ColorMode;
+use crate::ui::gallery;
 
 fn shell(_: &mut State) {}
 
@@ -50,6 +51,14 @@ pub const SCENES: &[Scene] = &[
     ("focus", focus),
     ("appearance-large", appearance_large),
     ("panel-designs", panel_designs),
+    ("gallery", gallery::scene_gallery),
+    ("gallery-menu", gallery::scene_menu),
+    ("gallery-select", gallery::scene_select),
+    ("gallery-context", gallery::scene_context),
+    ("gallery-popover", gallery::scene_popover),
+    ("gallery-dialog", gallery::scene_dialog),
+    ("gallery-sheet", gallery::scene_sheet),
+    ("gallery-dock", gallery::scene_dock),
 ];
 
 #[cfg(test)]
