@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::prefs::Prefs;
 use super::{Mode, Review, history};
-use crate::app::{PanelTab, State};
+use crate::app::State;
 use crate::data::FixtureSource;
 use crate::data::review::fixture::repo::{FixtureRepo, Scenario};
 use crate::data::review::fixture::{ReviewFixture, changes, pr};
@@ -13,8 +13,7 @@ use crate::workspace::panel::diff::comments;
 
 fn open(s: &mut State, review: ReviewFixture) {
     s.source = Arc::new(FixtureSource::new().with_review(review));
-    s.panel_open = true;
-    s.panel_tab = PanelTab::PullRequest;
+    super::show(s);
     s.review = Review::new();
     s.review.prefs = Prefs::default();
     let (key, project) = (s.model.chat.key.clone(), s.model.chat.project.clone());

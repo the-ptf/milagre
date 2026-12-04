@@ -6,12 +6,12 @@
 use rune::{El, ScrollSpec, Tx, col, el, row, text};
 
 use super::file::{self, FileView, comment_card};
-use crate::app::{PanelTab, State};
+use crate::app::State;
 use crate::icons;
 use crate::logic::diff::git::DiffFilesResult;
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_13};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_13};
 use crate::ui::button::{Button, DISABLED_OPACITY};
 use crate::ui::overlay::Layer;
 use crate::workspace::panel::changes::Mode;
@@ -128,7 +128,7 @@ fn list_ready(s: &State) -> bool {
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
     let _ = layer;
     let review = &s.review;
-    if !review.diff.open || !s.panel_open || s.panel_tab != PanelTab::PullRequest {
+    if !review.diff.open || !crate::workspace::panel::changes::shown(s) {
         return None;
     }
     let t = look.t;
@@ -242,6 +242,3 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
             .children(floating),
     )
 }
-
-/// The label "Files" the tests read on hunk headers' font size.
-pub const HUNK_TEXT: rune::TextStyle = TEXT_11;

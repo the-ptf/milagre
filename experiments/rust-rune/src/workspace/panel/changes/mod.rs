@@ -14,7 +14,7 @@ pub mod prefs;
 pub mod scenes;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -343,6 +343,17 @@ pub fn surfaces(s: &mut State) -> &mut Surfaces {
     &mut s.review.surfaces
 }
 
+/// Whether the window shows the Changes and PR content: the one place the panels ask the shell.
+pub fn shown(s: &State) -> bool {
+    s.panel_open && s.panel_tab == crate::app::PanelTab::PullRequest
+}
+
+/// Shows the Changes and PR content: the one place the panels tell the shell.
+pub fn show(s: &mut State) {
+    s.panel_open = true;
+    s.panel_tab = crate::app::PanelTab::PullRequest;
+}
+
 /// Lands the reads that came in, follows the open Chat and expires the merge confirmation; whether anything changed.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
@@ -355,7 +366,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         s.review.retarget(source.as_ref(), &open, &project);
         changed = true;
     }
-    let shown = s.panel_open && s.panel_tab == crate::app::PanelTab::PullRequest;
+    let shown = shown(s);
     if shown && !s.review.shown {
         let source = s.source.clone();
         s.review.refresh(source.as_ref());
@@ -392,7 +403,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The tab body for `PanelTab::PullRequest`: the tabs row over Changes or the PR.
+/// The Changes and PR content, filling the card it sits in: the tabs row over Changes or the PR.
 pub fn panel(s: &State, look: Look, layer: &mut Layer) -> El {
     let review = &s.review;
     let prs = review.target.prs.iter().filter_map(|pr| pr.number.map(|number| (number, pr))).collect::<Vec<_>>();
