@@ -93,7 +93,7 @@ impl Profile {
         publication: &Publication<'_>,
     ) -> Tool<Value> {
         self.validate_project(project)?;
-        let read = self.project_read(core, &[json!(project)], publication)?;
+        let read = self.read_project(core, project, publication)?;
         Ok(read["state"].clone())
     }
 
