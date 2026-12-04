@@ -35,6 +35,8 @@ pub mod instructions;
 mod jobs;
 mod owned;
 mod ports;
+#[cfg(feature = "profile-providers")]
+pub mod profile_providers;
 #[cfg(feature = "routine-execution-fixture")]
 mod routine_execution_fixture;
 mod terminals;

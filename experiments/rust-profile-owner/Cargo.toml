@@ -14,11 +14,13 @@ path = "src/main.rs"
 
 [features]
 chat-fixture = []
+real-providers = ["dep:milagre-rust-runtime"]
 
 [dependencies]
 milagre-owner-store = { path = "../rust-owner" }
 milagre-owner-wire = { path = "../rust-owner-wire" }
 milagre-registry = { path = "../rust-registry" }
+milagre-rust-runtime = { path = "../rust-runtime", features = ["profile-providers"], optional = true }
 serde_json = { version = "1", features = ["preserve_order"] }
 libc = "0.2"
 base64 = "0.22"

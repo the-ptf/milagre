@@ -27,6 +27,14 @@ fn main() {
         }
     }
     let args: Vec<String> = std::env::args().skip(1).collect();
+    #[cfg(feature = "real-providers")]
+    let (args, launch) = match milagre_profile_owner::real::take_launch_argument(args) {
+        Ok(taken) => taken,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    };
     let options = match milagre_profile_owner::parse_args(&args) {
         Ok(Some(options)) => options,
         Ok(None) => {
@@ -38,7 +46,16 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let owner = match milagre_profile_owner::start(&options) {
+    #[cfg(feature = "real-providers")]
+    let started = match launch {
+        Some(path) => milagre_profile_owner::real::read_launch(&path).and_then(|real| {
+            milagre_profile_owner::real::start_with_real_providers(&options, real)
+        }),
+        None => milagre_profile_owner::start(&options),
+    };
+    #[cfg(not(feature = "real-providers"))]
+    let started = milagre_profile_owner::start(&options);
+    let owner = match started {
         Ok(owner) => owner,
         Err(error) => {
             eprintln!("{error}");

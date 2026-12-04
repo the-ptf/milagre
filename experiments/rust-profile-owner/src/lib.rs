@@ -19,6 +19,10 @@ pub mod image;
 pub mod keybindings;
 pub mod origin;
 pub mod policy;
+#[cfg(any(test, feature = "real-providers"))]
+pub mod providers;
+#[cfg(feature = "real-providers")]
+pub mod real;
 pub mod reconcile;
 mod sessions;
 pub mod settings;
@@ -202,6 +206,15 @@ pub fn start(options: &Options) -> Result<Owner, String> {
     start_inner(options, Vec::new(), Arc::new(accounts::NoIdentities))
 }
 
+/// Makes the owner's providers once its isolation, data lock and process waits exist.
+pub(crate) type Compose = Box<
+    dyn FnOnce(
+        &milagre_owner_store::Isolation,
+        &DataLock,
+        handler::Drains,
+    ) -> Result<Vec<Box<dyn milagre_owner_store::chat_host::Provider>>, String>,
+>;
+
 /// Explicit synthetic provider composition for isolated tests. No CLI flag enables it.
 #[cfg(feature = "chat-fixture")]
 pub fn start_with_providers(
@@ -227,6 +240,14 @@ pub fn start_with_fixture(
 fn start_inner(
     options: &Options,
     providers: Vec<Box<dyn milagre_owner_store::chat_host::Provider>>,
+    identities: Arc<dyn accounts::Identities>,
+) -> Result<Owner, String> {
+    start_composed(options, Box::new(move |_, _, _| Ok(providers)), identities)
+}
+
+pub(crate) fn start_composed(
+    options: &Options,
+    compose: Compose,
     identities: Arc<dyn accounts::Identities>,
 ) -> Result<Owner, String> {
     let data_dir = std::fs::canonicalize(&options.data_dir).map_err(|error| {
@@ -277,12 +298,13 @@ fn start_inner(
         let endpoint = DataDirEndpoint::claim(&options.data_dir, &token, &options.app_version)
             .map_err(|error| error.to_string())?;
         let profile = Arc::new(Profile::new(
-            isolation,
+            isolation.clone(),
             data_dir.clone(),
             chats_home,
             data_lock.clone(),
             options.app_version.clone(),
         )?);
+        let providers = compose(&isolation, &data_lock, profile.drains())?;
         profile.register_providers(providers, identities);
         let server = Server::bind_data_dir(endpoint, profile.clone(), Config::default())
             .map_err(|error| error.to_string())?;

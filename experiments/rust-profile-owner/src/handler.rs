@@ -23,7 +23,7 @@ use std::{
     io::Read,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
-    time::{SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 /// What this owner serves besides the wire's own `daemon:*`, `chat:set-open` and paging methods.
@@ -46,6 +46,14 @@ const SETTINGS_LIMIT: u64 = 4 * 1024 * 1024;
 
 /// The data directory's `runtime.lock`, held for the owner's lifetime and released after its socket is gone.
 pub type DataLock = Arc<Mutex<Option<OwnerGuard>>>;
+
+/// Waits up to the duration for an agent adapter's processes to exit; `true` once none is left.
+pub type Stopped = Box<dyn Fn(Duration) -> bool + Send + Sync>;
+
+/// The agent adapters' process waits, run when the owner stops so no agent process outlives its locks.
+pub type Drains = Arc<Mutex<Vec<Stopped>>>;
+
+const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn now_ms() -> i64 {
     SystemTime::now()
@@ -129,6 +137,7 @@ pub(crate) struct Core {
     keybindings: crate::keybindings::Keybindings,
     sessions: crate::sessions::Sessions,
     accounts: crate::accounts::Accounts,
+    drains: Drains,
 }
 
 /// The owner of one isolated data directory's reads and file-backed settings.
@@ -212,6 +221,7 @@ impl Profile {
                 keybindings: Default::default(),
                 sessions: Default::default(),
                 accounts: crate::accounts::Accounts::new(Arc::new(crate::accounts::NoIdentities)),
+                drains: Drains::default(),
             }),
         })
     }
@@ -705,7 +715,7 @@ impl Profile {
             return Ok(());
         }
         core.host.shutdown(true).map_err(store)?;
-        let mut result = Ok(());
+        let mut result = Self::drain_agents(&core.drains);
         for (_, loaded) in core.loaded.drain() {
             if let Some(owner) = loaded.unsaved {
                 if let Err(error) = owner.release() {
@@ -721,6 +731,28 @@ impl Profile {
         }
         core.closed = true;
         result
+    }
+}
+
+impl Profile {
+    /// Where adapters made after start add their process waits.
+    pub(crate) fn drains(&self) -> Drains {
+        locked(&self.core).drains.clone()
+    }
+
+    fn drain_agents(drains: &Drains) -> Result<(), RpcError> {
+        let deadline = Instant::now() + DRAIN_TIMEOUT;
+        let stopped = locked(drains)
+            .iter()
+            .all(|stopped| stopped(deadline.saturating_duration_since(Instant::now())));
+        if stopped {
+            Ok(())
+        } else {
+            Err(RpcError::new(
+                "AGENTS_RUNNING",
+                "An agent process didn't stop within 10 seconds.",
+            ))
+        }
     }
 }
 
