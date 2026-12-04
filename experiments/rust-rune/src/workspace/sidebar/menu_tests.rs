@@ -19,36 +19,35 @@ fn actions(lines: &[Line]) -> Vec<String> {
 fn the_menu_follows_chat_menus_order() {
     let ctx = MenuContext { path: Some("/w".into()), branch: Some("b".into()), linkable: true, ..MenuContext::default() };
     assert_eq!(
-        actions(&lines(&ctx, &["Zed"])),
+        actions(&lines(&ctx, Some("Zed"))),
         [
             "menu/pin",
             "menu/done",
             "-",
             "menu/rename",
             "menu/reload",
-            "menu/fork",
-            "menu/unread",
             "menu/link-with",
             "-",
             "menu/copy[menu/copy-path,menu/copy-branch]",
             "menu/open-in[menu/reveal,menu/editor-0]",
-            "-",
-            "menu/delete",
         ]
     );
 }
 
 #[test]
 fn the_menu_reads_the_chats_state() {
-    let ctx =
-        MenuContext { pinned: true, done: true, unread: true, has_parent: true, linked: true, linkable: true, ..MenuContext::default() };
-    let ids = actions(&lines(&ctx, &[]));
-    for id in ["menu/unpin", "menu/reopen", "menu/read", "menu/remove-link", "menu/detach"] {
+    let ctx = MenuContext { pinned: true, done: true, has_parent: true, linked: true, linkable: true, ..MenuContext::default() };
+    let ids = actions(&lines(&ctx, None));
+    for id in ["menu/unpin", "menu/reopen", "menu/remove-link", "menu/detach", "menu/delete"] {
         assert!(ids.iter().any(|at| at == id), "{id} missing from {ids:?}");
     }
     assert!(!ids.iter().any(|at| at.starts_with("menu/copy")), "no path, no Copy: {ids:?}");
-    let remote = MenuContext { path: Some("/w".into()), remote: true, ..MenuContext::default() };
-    assert!(!actions(&lines(&remote, &["Zed"])).iter().any(|at| at.starts_with("menu/open-in")));
+    assert!(!ids.iter().any(|at| at == "menu/link-with"), "no path, no Link with: {ids:?}");
+    let remote = MenuContext { path: Some("/w".into()), branch: Some("b".into()), remote: true, ..MenuContext::default() };
+    let remote_ids = actions(&lines(&remote, Some("Zed")));
+    assert!(!remote_ids.iter().any(|at| at.starts_with("menu/open-in")));
+    assert!(remote_ids.iter().any(|at| at.starts_with("menu/copy")), "a remote Chat still copies: {remote_ids:?}");
+    assert!(!remote_ids.iter().any(|at| at == "menu/delete"), "only a Done Chat offers Delete");
 }
 
 #[test]
@@ -56,7 +55,7 @@ fn a_secondary_press_opens_the_menu_at_the_row() {
     let mut run = Run::new();
     run.open_menu(PLAIN);
     assert_eq!(run.read(|s| s.sidebar.menu.as_ref().map(|menu| menu.key.clone())), Some(PLAIN.to_owned()));
-    for key in ["menu/pin", "menu/done", "menu/rename", "menu/fork", "menu/copy", "menu/open-in", "menu/delete"] {
+    for key in ["menu/pin", "menu/done", "menu/rename", "menu/reload", "menu/copy", "menu/open-in"] {
         assert!(run.shown(key), "{key} is not drawn");
     }
     run.key(plain(Key::Escape));
@@ -98,17 +97,8 @@ fn pin_and_unpin_from_the_menu() {
 }
 
 #[test]
-fn read_state_fork_and_reload_send_their_writes() {
+fn reload_sends_its_write() {
     let mut run = Run::new();
-    run.open_menu(PLAIN);
-    run.press("menu/unread");
-    assert_eq!(run.writes().last(), Some(&HostWrite::PatchChat { chat: PLAIN.into(), patch: ChatPatch::Unread(true) }));
-    run.open_menu(PLAIN);
-    run.press("menu/read");
-    assert_eq!(run.writes().last(), Some(&HostWrite::PatchChat { chat: PLAIN.into(), patch: ChatPatch::Unread(false) }));
-    run.open_menu(PLAIN);
-    run.press("menu/fork");
-    assert_eq!(run.writes().last(), Some(&HostWrite::ForkChat { chat: PLAIN.into() }));
     run.open_menu(PLAIN);
     run.press("menu/reload");
     assert_eq!(run.writes().last(), Some(&HostWrite::ReloadChat { chat: PLAIN.into() }));
@@ -174,22 +164,25 @@ fn finder_reveals_the_worktree() {
 }
 
 #[test]
-fn delete_hides_the_chat_and_undo_holds_for_six_seconds() {
+fn delete_hides_a_done_chat_and_undo_holds_for_six_seconds() {
     let mut run = Run::new();
-    run.open_menu(PLAIN);
+    let done = run.read(|s| s.sidebar.lists.done[0].key.clone());
+    let listed = |run: &mut Run, key: &str| run.read(|s| s.sidebar.lists.done.iter().any(|row| row.key == key));
+    run.press("sidebar/done");
+    run.open_menu(&done);
     run.press("menu/delete");
-    assert_eq!(run.writes().last(), Some(&HostWrite::ArchiveChat { chat: PLAIN.into() }));
-    assert!(!run.keys().contains(&PLAIN.to_owned()));
+    assert_eq!(run.writes().last(), Some(&HostWrite::ArchiveChat { chat: done.clone() }));
+    assert!(!listed(&mut run, &done));
     run.key(cmd('z', false));
-    assert_eq!(run.writes().last(), Some(&HostWrite::UnarchiveChat { chat: PLAIN.into() }));
-    assert!(run.keys().contains(&PLAIN.to_owned()));
+    assert_eq!(run.writes().last(), Some(&HostWrite::UnarchiveChat { chat: done.clone() }));
+    assert!(listed(&mut run, &done));
 
-    run.open_menu(PLAIN);
+    run.open_menu(&done);
     run.press("menu/delete");
     run.wait(6.5);
     run.key(cmd('z', false));
-    assert_eq!(run.writes().last(), Some(&HostWrite::ArchiveChat { chat: PLAIN.into() }));
-    assert!(!run.keys().contains(&PLAIN.to_owned()));
+    assert_eq!(run.writes().last(), Some(&HostWrite::ArchiveChat { chat: done.clone() }));
+    assert!(!listed(&mut run, &done));
 }
 
 #[test]
@@ -201,9 +194,6 @@ fn every_action_has_a_key() {
         MenuAction::Reopen,
         MenuAction::Rename,
         MenuAction::Reload,
-        MenuAction::Fork,
-        MenuAction::MarkRead,
-        MenuAction::MarkUnread,
         MenuAction::LinkWith,
         MenuAction::RemoveLink,
         MenuAction::Detach,
@@ -219,5 +209,5 @@ fn every_action_has_a_key() {
     let mut unique = ids.clone();
     unique.dedup();
     assert_eq!(unique.len(), ids.len());
-    assert_eq!(ids[15], "menu/editor-1");
+    assert_eq!(ids[12], "menu/editor-1");
 }

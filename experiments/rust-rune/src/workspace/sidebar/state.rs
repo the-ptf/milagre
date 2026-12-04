@@ -332,26 +332,12 @@ impl State {
         self.sidebar_after_book();
     }
 
-    pub fn sidebar_set_unread(&mut self, key: &str, unread: bool) {
-        self.sidebar.menu = None;
-        let Some(chat) = self.sidebar.data.chat_mut(key) else { return };
-        chat.unread = unread;
-        self.sidebar_patch(key, ChatPatch::Unread(unread));
-        self.sidebar.refresh();
-    }
-
     pub fn sidebar_detach(&mut self, key: &str) {
         self.sidebar.menu = None;
         let Some(chat) = self.sidebar.data.chat_mut(key) else { return };
         chat.parent = None;
         self.sidebar_patch(key, ChatPatch::Detach);
         self.sidebar.refresh();
-    }
-
-    pub fn sidebar_fork(&mut self, key: &str) {
-        self.sidebar.menu = None;
-        self.sidebar_send(HostWrite::ForkChat { chat: key.to_owned() });
-        self.sidebar.book.history.notify("Forking Chat…", None);
     }
 
     pub fn sidebar_reload(&mut self, key: &str) {

@@ -2,8 +2,8 @@
 //! [`MenuContext`], so the order and the conditions are testable without a window; [`overlay`] draws them with
 //! rune-kit's `Menu` at the pointer, which flips to stay inside the window and closes on Escape or a press outside.
 //!
-//! Groups, divided: Pin and Done; Rename, Reload, Fork, read state, Links, Detach; Copy and Open in (a local Chat in
-//! Git); Delete.
+//! Groups, divided: Pin and Mark Done (Reopen when Done); Rename, Reload Chat, the Links and Detach; Copy and Open
+//! in (a Chat in Git); Delete, which only a Done Chat offers.
 
 use rune::El;
 use rune_kit::{Kit, MenuEntry, MenuItem, context_menu};
@@ -22,7 +22,6 @@ pub struct MenuContext {
     pub key: String,
     pub path: Option<String>,
     pub branch: Option<String>,
-    pub unread: bool,
     pub pinned: bool,
     pub done: bool,
     pub has_parent: bool,
@@ -45,16 +44,13 @@ pub enum MenuAction {
     Reopen,
     Rename,
     Reload,
-    Fork,
-    MarkRead,
-    MarkUnread,
     LinkWith,
     RemoveLink,
     Detach,
     CopyPath,
     CopyBranch,
     Reveal,
-    /// The `n`th editor found on this computer.
+    /// The `n`th editor found on this computer; Open in offers the first.
     Editor(usize),
     Delete,
 }
@@ -69,9 +65,6 @@ impl MenuAction {
             MenuAction::Reopen => "reopen",
             MenuAction::Rename => "rename",
             MenuAction::Reload => "reload",
-            MenuAction::Fork => "fork",
-            MenuAction::MarkRead => "read",
-            MenuAction::MarkUnread => "unread",
             MenuAction::LinkWith => "link-with",
             MenuAction::RemoveLink => "remove-link",
             MenuAction::Detach => "detach",
@@ -91,7 +84,7 @@ pub enum Line {
     Item {
         action: MenuAction,
         label: String,
-        icon: &'static rune::Icon,
+        icon: Option<&'static rune::Icon>,
         danger: bool,
     },
     /// A submenu: its key, label, icon and lines.
@@ -105,47 +98,70 @@ pub enum Line {
 }
 
 fn item(action: MenuAction, label: &str, icon: &'static rune::Icon) -> Line {
-    Line::Item { action, label: label.to_owned(), icon, danger: false }
+    Line::Item { action, label: label.to_owned(), icon: Some(icon), danger: false }
 }
 
-/// The menu's lines for this Chat, in `ChatMenu`'s order. `editors` names the editors found here.
-pub fn lines(ctx: &MenuContext, editors: &[&str]) -> Vec<Line> {
+fn bare(action: MenuAction, label: &str) -> Line {
+    Line::Item { action, label: label.to_owned(), icon: None, danger: false }
+}
+
+/// The file manager Open in names (`fileManager`).
+pub const FILE_MANAGER: &str = "Finder";
+
+/// The menu's lines for this Chat, in `ChatMenu`'s order. `editor` names the editor Open in offers.
+pub fn lines(ctx: &MenuContext, editor: Option<&str>) -> Vec<Line> {
     use MenuAction as A;
-    let mut out = vec![
+    let mut groups: Vec<Vec<Line>> = Vec::new();
+    groups.push(vec![
         if ctx.pinned { item(A::Unpin, "Unpin", &icons::PIN_OFF) } else { item(A::Pin, "Pin", &icons::PIN) },
         if ctx.done { item(A::Reopen, "Reopen", &icons::UNDO_02) } else { item(A::Done, "Mark Done", &icons::TICK_02) },
-        Line::Divider,
-        item(A::Rename, "Rename Chat", &icons::PENCIL_EDIT_02),
-        item(A::Reload, "Reload Chat", &icons::REFRESH_01),
-        item(A::Fork, "Fork Chat", &icons::GIT_FORK),
-        if ctx.unread {
-            item(A::MarkRead, "Mark as read", &icons::CHECKMARK_CIRCLE_02)
-        } else {
-            item(A::MarkUnread, "Mark as unread", &icons::CIRCLE)
-        },
-    ];
-    if ctx.linkable {
-        out.push(item(A::LinkWith, "Link with…", &icons::LINK_04));
+    ]);
+    let mut chat = vec![item(A::Rename, "Rename", &icons::PENCIL_EDIT_02), item(A::Reload, "Reload Chat", &icons::REFRESH_01)];
+    if ctx.linkable && ctx.path.is_some() {
+        chat.push(item(A::LinkWith, "Link with…", &icons::LINK_04));
     }
     if ctx.linked {
-        out.push(item(A::RemoveLink, "Remove Link with…", &icons::UNLINK_04));
+        chat.push(item(A::RemoveLink, "Remove Link with…", &icons::UNLINK_04));
     }
     if ctx.has_parent {
-        out.push(item(A::Detach, "Detach from parent", &icons::UNLINK_04));
+        chat.push(item(A::Detach, "Detach from parent", &icons::UNLINK_04));
     }
-    if !ctx.gitless && !ctx.remote && ctx.path.is_some() {
-        out.push(Line::Divider);
-        let mut copy = vec![item(A::CopyPath, "Path", &icons::FOLDER_01)];
-        if ctx.branch.is_some() {
-            copy.push(item(A::CopyBranch, "Branch name", &icons::GIT_BRANCH));
+    groups.push(chat);
+    if !ctx.gitless {
+        let mut folder = Vec::new();
+        let mut copies = Vec::new();
+        if ctx.path.is_some() {
+            copies.push(bare(A::CopyPath, "Path"));
         }
-        out.push(Line::Sub { id: "copy", label: "Copy", icon: &icons::COPY_01, lines: copy });
-        let mut open = vec![item(A::Reveal, "Finder", &icons::FOLDER_OPEN)];
-        open.extend(editors.iter().enumerate().map(|(at, name)| item(A::Editor(at), name, &icons::SOURCE_CODE)));
-        out.push(Line::Sub { id: "open-in", label: "Open in", icon: &icons::ARROW_UP_RIGHT_01, lines: open });
+        if ctx.branch.is_some() {
+            copies.push(bare(A::CopyBranch, "Branch name"));
+        }
+        if !copies.is_empty() {
+            folder.push(Line::Sub { id: "copy", label: "Copy", icon: &icons::COPY_01, lines: copies });
+        }
+        let local = !ctx.remote && ctx.path.is_some();
+        let mut opens = Vec::new();
+        if local {
+            opens.push(bare(A::Reveal, FILE_MANAGER));
+            if let Some(editor) = editor {
+                opens.push(bare(A::Editor(0), editor));
+            }
+        }
+        if !opens.is_empty() {
+            folder.push(Line::Sub { id: "open-in", label: "Open in", icon: &icons::FOLDER_OPEN, lines: opens });
+        }
+        groups.push(folder);
     }
-    out.push(Line::Divider);
-    out.push(Line::Item { action: A::Delete, label: "Delete".into(), icon: &icons::DELETE_02, danger: true });
+    if ctx.done {
+        groups.push(vec![Line::Item { action: A::Delete, label: "Delete".into(), icon: Some(&icons::DELETE_02), danger: true }]);
+    }
+    let mut out = Vec::new();
+    for group in groups.into_iter().filter(|group| !group.is_empty()) {
+        if !out.is_empty() {
+            out.push(Line::Divider);
+        }
+        out.extend(group);
+    }
     out
 }
 
@@ -158,7 +174,6 @@ impl State {
             key: key.to_owned(),
             path: row.path.clone(),
             branch: row.branch.clone(),
-            unread: row.unread,
             pinned: self.sidebar.pin_of(key).is_some(),
             done: row.done(),
             has_parent: row.parent.is_some(),
@@ -190,9 +205,6 @@ impl State {
             MenuAction::Reopen => self.sidebar_reopen(key),
             MenuAction::Rename => self.sidebar_rename(key, tx),
             MenuAction::Reload => self.sidebar_reload(key),
-            MenuAction::Fork => self.sidebar_fork(key),
-            MenuAction::MarkRead => self.sidebar_set_unread(key, false),
-            MenuAction::MarkUnread => self.sidebar_set_unread(key, true),
             MenuAction::LinkWith => self.sidebar_pick_link(key, PickMode::Link, open.at.y),
             MenuAction::RemoveLink => self.sidebar_pick_link(key, PickMode::Remove, open.at.y),
             MenuAction::Detach => self.sidebar_detach(key),
@@ -211,13 +223,13 @@ fn entries(lines: Vec<Line>, submenu: Option<&'static str>) -> Vec<MenuEntry> {
         .into_iter()
         .map(|line| match line {
             Line::Divider => MenuEntry::Separator,
-            Line::Item { action, label, icon, danger } => MenuEntry::item(
-                MenuItem::new(label)
-                    .key(action.id())
-                    .icon(icon)
-                    .danger(danger)
-                    .on_select_tx(move |s: &mut State, tx| s.sidebar_menu_action(action, tx)),
-            ),
+            Line::Item { action, label, icon, danger } => {
+                let mut item = MenuItem::new(label).key(action.id()).danger(danger);
+                if let Some(icon) = icon {
+                    item = item.icon(icon);
+                }
+                MenuEntry::item(item.on_select_tx(move |s: &mut State, tx| s.sidebar_menu_action(action, tx)))
+            }
             Line::Sub { id, label, icon, lines } => MenuEntry::item(
                 MenuItem::new(label).key(format!("menu/{id}")).icon(icon).submenu(entries(lines, None), submenu == Some(id)).on_submenu(
                     move |s: &mut State, open| {
@@ -235,12 +247,12 @@ fn entries(lines: Vec<Line>, submenu: Option<&'static str>) -> Vec<MenuEntry> {
 pub fn overlay(s: &State, kit: &Kit, layer: &mut Vec<El>) {
     let Some(open) = &s.sidebar.menu else { return };
     let Some(ctx) = s.sidebar_menu_context(&open.key) else { return };
-    let editors: Vec<&str> = s.sidebar.editors.iter().map(|editor| editor.name).collect();
+    let editor = s.sidebar.editors.first().map(|editor| editor.name);
     let mut menu = context_menu("sidebar/menu", rune::el().key("sidebar/menu-anchor").size(0.0, 0.0), Some(open.at))
-        .label("Chat actions")
+        .label(format!("Actions for {}", s.sidebar.row(&open.key).map(|row| row.title.as_str()).unwrap_or_default()))
         .min_width(MENU_WIDTH)
         .on_close(|s: &mut State| s.sidebar_close_menu());
-    for entry in entries(lines(&ctx, &editors), open.submenu) {
+    for entry in entries(lines(&ctx, editor), open.submenu) {
         menu = match entry {
             MenuEntry::Separator => menu.separator(),
             MenuEntry::Item(item) => menu.item(*item),

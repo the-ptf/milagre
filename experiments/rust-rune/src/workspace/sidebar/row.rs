@@ -161,7 +161,8 @@ fn title_line(look: Look, r: &Row, style: RowStyle, show: ChatRowShow, doneable:
 }
 
 /// The family badge (`FamilyBadge`): the Subchat count, which folds and unfolds them.
-fn family_badge(look: Look, r: &Row, family: Family, asking: bool) -> El {
+fn family_badge(look: Look, r: &Row, family: Family) -> El {
+    let asking = family.asking;
     let t = look.t;
     let (fill, ink) = if asking {
         (t.orange, Color::BLACK)
@@ -339,7 +340,7 @@ fn separator(look: Look, ink: Color, classic: bool) -> El {
 }
 
 /// The Title first second line (`InboxLine`).
-fn edge_line(look: Look, r: &Row, facts: &Facts, family: Option<(Family, bool)>, active: bool) -> El {
+fn edge_line(look: Look, r: &Row, facts: &Facts, family: Option<Family>, active: bool) -> El {
     let t = look.t;
     let small = look.sidebar(weight(TEXT_12, REGULAR));
     let mut left = row().grow(1.0).shrink().min_w(0.0).gap(6.0).items_center().child(
@@ -351,8 +352,8 @@ fn edge_line(look: Look, r: &Row, facts: &Facts, family: Option<(Family, bool)>,
             .child(project_icon(look, r, true))
             .child(text(r.project.clone()).key("sidebar/project").font(small).color(t.ink3).truncate().shrink()),
     );
-    if let Some((family, asking)) = family {
-        left = left.child(family_badge(look, r, family, asking));
+    if let Some(family) = family {
+        left = left.child(family_badge(look, r, family));
     }
     if let Some(issue) = facts.linear {
         left = left.child(separator(look, t.ink4, false)).child(linear_chip(look, issue));
@@ -489,19 +490,9 @@ fn drop_mark(s: &State, look: Look, key: &str) -> Option<El> {
     }
 }
 
-fn asking(s: &State, r: &Row) -> bool {
-    s.sidebar
-        .lists
-        .entries
-        .iter()
-        .filter_map(|entry| entry.row())
-        .any(|child| child.parent.as_deref() == Some(r.key.as_str()) && matches!(child.mark, ChatMark::Question | ChatMark::Waiting))
-}
-
 fn body(s: &State, look: Look, r: &Row, style: RowStyle, family: Option<Family>, active: bool, doneable: bool) -> El {
     let renaming = s.sidebar.renaming.as_ref().is_some_and(|(key, _)| *key == r.key);
     let facts = facts_of(s, r);
-    let family = family.map(|family| (family, asking(s, r)));
     match style {
         RowStyle::TitleFirst => {
             let mut out = col().px(ROW_PAD_X).pt(ROW_PAD_TOP).gap(LINE_GAP);
@@ -525,11 +516,9 @@ fn body(s: &State, look: Look, r: &Row, style: RowStyle, family: Option<Family>,
                     .child(title_line(look, r, style, facts.show, doneable))
                     .child(classic_line(look, r, &facts)),
             );
-            if let Some((family, asking)) = family {
+            if let Some(family) = family {
                 out = out.child(
-                    family_badge(look, r, family, asking)
-                        .absolute(CLASSIC_BADGE.0 - ROW_INSET, CLASSIC_BADGE.1)
-                        .border(2.0, look.t.surface),
+                    family_badge(look, r, family).absolute(CLASSIC_BADGE.0 - ROW_INSET, CLASSIC_BADGE.1).border(2.0, look.t.surface),
                 );
             }
             out

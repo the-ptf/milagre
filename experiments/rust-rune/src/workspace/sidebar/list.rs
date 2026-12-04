@@ -185,6 +185,8 @@ impl Row {
 pub struct Family {
     pub count: usize,
     pub open: bool,
+    /// A Subchat in it asks a question or waits for an approval (`subchatAsks`).
+    pub asking: bool,
 }
 
 /// One line of the list.
@@ -372,7 +374,8 @@ fn nested(scopes: &[Vec<Row>], prefs: &ListPrefs, parents: &HashMap<String, Stri
     let rest = merge(scopes, prefs.order, false);
     for group in nest_subchats(&rest, |row| row.key.clone(), |key| parents.get(key).cloned()) {
         let open = !prefs.all_folded && prefs.open_families.contains(&group.row.key);
-        let family = (!group.children.is_empty()).then_some(Family { count: group.children.len(), open });
+        let asking = group.children.iter().any(|child| matches!(child.mark, ChatMark::Question | ChatMark::Waiting));
+        let family = (!group.children.is_empty()).then_some(Family { count: group.children.len(), open, asking });
         out.push(Entry::Chat { row: Box::new(group.row), depth: 0, family });
         if open {
             for (child, depth) in group.children.into_iter().zip(group.depths) {
