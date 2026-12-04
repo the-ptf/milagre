@@ -232,6 +232,18 @@ impl DataSource for LiveSource {
         })
     }
 
+    fn routines(&self, computer: ComputerId) -> DataFuture<Vec<crate::data::routines::Routine>> {
+        ready(super::routines::list(&self.live, &computer))
+    }
+
+    fn routine_call(
+        &self,
+        computer: ComputerId,
+        call: crate::data::routines::RoutineCall,
+    ) -> DataFuture<crate::data::routines::RoutineReply> {
+        ready(super::routines::call(&self.live, &computer, &call))
+    }
+
     fn settings_call(&self, computer: ComputerId, method: String, args: Value) -> DataFuture<Value> {
         self.live.request(SETTINGS, &computer, &method, args)
     }

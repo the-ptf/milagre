@@ -19,6 +19,7 @@ pub mod notices;
 pub mod onboarding;
 pub mod palette;
 pub mod platform;
+pub mod routines;
 pub mod settings;
 pub mod snapshot;
 pub mod theme;

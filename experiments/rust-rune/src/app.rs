@@ -83,6 +83,8 @@ pub struct State {
     pub timers: crate::ui::timers::Timers<State>,
     /// The daemon calls Settings pages are waiting on (`settings::calls`).
     pub settings_calls: crate::settings::calls::Calls,
+    /// Routines and flows: open or not, the page, each computer's Routines (`routines`).
+    pub routines: crate::routines::Routines,
 }
 
 impl State {
@@ -138,6 +140,7 @@ impl State {
             terminals: crate::workspace::panel::terminal::Terminals::load(),
             timers: Default::default(),
             settings_calls: Default::default(),
+            routines: Default::default(),
         }
         .with_composer()
     }
@@ -285,6 +288,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
+    let terminals = crate::routines::poll(s, clock, tx) | terminals;
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
     gallery || markdown || column || live || sidebar || review || browser || terminals || timers
