@@ -174,7 +174,15 @@ impl Profile {
     fn still_active(&self, core: &mut Core, path: &Path, id: i64, name: &str) -> Tool<()> {
         if matches!(
             name,
-            "linked_overview" | "tasks_read" | "tasks_set" | "task_update" | "phase_set"
+            "linked_overview"
+                | "read_linked_chat"
+                | "linked_git"
+                | "read_linked_file"
+                | "search_linked_files"
+                | "tasks_read"
+                | "tasks_set"
+                | "task_update"
+                | "phase_set"
         ) {
             return Ok(());
         }

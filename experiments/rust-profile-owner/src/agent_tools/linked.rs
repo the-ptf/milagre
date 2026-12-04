@@ -1,8 +1,9 @@
 //! What a Project Chat's Worktree reaches through canvas Links (linked-worktrees.cjs `sides`) and the reads there
 //! (linked-tools.cjs createLinkedReads, linked-summary.cjs buildLinkedSummary).
 use super::*;
+use crate::checkpoints::git;
+use milagre_owner_store::handover::js_space;
 use milagre_owner_store::handover::{chat_title_text, neutralize_tags, provider_name};
-use std::process::{Command, Stdio};
 
 const MAX_OUTPUT: usize = 40_000;
 const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
@@ -14,6 +15,7 @@ const NOT_LINKED: &str =
     "That Worktree isn't linked to this Chat. Use linked_overview to see the ones that are.";
 const NOT_IN_LINKED: &str = "That Chat isn't in a linked Worktree.";
 const SHARED: &str = "Shared Link Chats aren't served by the Rust owner yet.";
+const REMOTE: &str = "Other computers in linked_overview aren't served by the Rust owner yet.";
 
 /// A Worktree a Link reaches from one of the Chat's own.
 pub(super) struct Side {
@@ -43,7 +45,20 @@ fn cap(text: String) -> String {
 
 /// linked-summary.cjs clip: one line, cut with an ellipsis.
 fn clip(text: &str, length: usize) -> String {
-    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut units: Vec<u16> = Vec::new();
+    let mut space = false;
+    for unit in text.encode_utf16() {
+        if js_space(unit) {
+            space = true;
+            continue;
+        }
+        if space && !units.is_empty() {
+            units.push(0x20);
+        }
+        space = false;
+        units.push(unit);
+    }
+    let flat = String::from_utf16_lossy(&units);
     if utf16_len(&flat) > length {
         format!("{}…", utf16_slice(&flat, length - 1))
     } else {
@@ -215,116 +230,29 @@ fn build_summary(mut blocks: Vec<Block>) -> String {
     .join("\n")
 }
 
-/// The outcome of one Git command, as git/client.cjs `outcome` reports it.
-pub(super) struct GitRun {
-    ok: bool,
-    code: Option<i32>,
-    stdout: String,
-    message: String,
+/// git/client.cjs's analysis-only read, bounded as its LIMITS.READ.
+fn analysis_git(cwd: &str, args: &[String]) -> git::Run {
+    git::read(cwd, &args.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// git/client.cjs `createGit({ analysisOnly: true })`: no repository filters, hooks or external diff, no GIT_ variables.
-pub(super) fn analysis_git(cwd: &str, args: &[String]) -> GitRun {
-    let run = |config: &[String], args: &[String]| -> GitRun {
-        let mut argv: Vec<String> = vec![
-            "-C".into(),
-            cwd.into(),
-            "--no-pager".into(),
-            "-c".into(),
-            "core.fsmonitor=false".into(),
-            "-c".into(),
-            "core.hooksPath=/dev/null".into(),
-            "-c".into(),
-            "submodule.recurse=false".into(),
-        ];
-        for value in config {
-            argv.extend(["-c".into(), value.clone()]);
-        }
-        if matches!(
-            args.first().map(String::as_str),
-            Some("diff" | "log" | "show")
-        ) {
-            argv.push(args[0].clone());
-            argv.extend(["--no-ext-diff".into(), "--no-textconv".into()]);
-            argv.extend(args[1..].iter().cloned());
-        } else {
-            argv.extend(args.iter().cloned());
-        }
-        let mut command = Command::new("git");
-        command
-            .args(&argv)
-            .current_dir(cwd)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        for (name, _) in std::env::vars_os() {
-            if name.to_string_lossy().to_uppercase().starts_with("GIT_") {
-                command.env_remove(name);
-            }
-        }
-        command
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
-        match command.output() {
-            Ok(output) => {
-                let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
-                let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-                let ok = output.status.success();
-                let message = if ok {
-                    String::new()
-                } else if !stderr.trim().is_empty() {
-                    stderr.trim().to_owned()
-                } else {
-                    format!("Command failed: git {}", argv.join(" "))
-                };
-                GitRun {
-                    ok,
-                    code: output.status.code(),
-                    stdout,
-                    message,
-                }
-            }
-            Err(error) => GitRun {
-                ok: false,
-                code: None,
-                stdout: String::new(),
-                message: error.to_string(),
-            },
-        }
+/// `${value}` in a template literal for a field that may be missing.
+fn template(value: Option<&Value>) -> String {
+    present(value).map_or_else(|| "undefined".into(), js_text)
+}
+
+/// A schema-checked safe integer as JSON may spell it (`1e3` included).
+fn integer(value: &Value) -> Option<i64> {
+    value.as_f64().map(|number| number as i64)
+}
+
+/// fs's error text for the syscall, as Node words the common ones.
+fn fs_error(error: &std::io::Error, syscall: &str, path: &Path) -> String {
+    let code = match error.kind() {
+        std::io::ErrorKind::NotFound => "ENOENT: no such file or directory",
+        std::io::ErrorKind::PermissionDenied => "EACCES: permission denied",
+        _ => return error.to_string(),
     };
-    let filters = run(
-        &[],
-        &[
-            "config",
-            "--null",
-            "--name-only",
-            "--get-regexp",
-            "^filter\\..*\\.(clean|smudge|process|required)$",
-        ]
-        .map(String::from),
-    );
-    if !filters.ok && filters.code != Some(1) {
-        return filters;
-    }
-    let mut drivers: Vec<&str> = Vec::new();
-    for key in filters.stdout.split('\0').filter(|key| !key.is_empty()) {
-        let driver = key.rsplit_once('.').map_or(key, |(driver, _)| driver);
-        if !drivers.contains(&driver) {
-            drivers.push(driver);
-        }
-    }
-    let config: Vec<String> = drivers
-        .iter()
-        .flat_map(|driver| {
-            [
-                format!("{driver}.clean="),
-                format!("{driver}.smudge="),
-                format!("{driver}.process="),
-                format!("{driver}.required=false"),
-            ]
-        })
-        .collect();
-    run(&config, args)
+    format!("{code}, {syscall} '{}'", path.display())
 }
 
 /// Node's path.resolve(root, relative) without touching the disk: `.` and `..` folded away.
@@ -347,7 +275,8 @@ fn inside_worktree(worktree: &str, relative: &str) -> Tool<PathBuf> {
     if relative.is_empty() || relative.starts_with('-') || Path::new(relative).is_absolute() {
         return Err("Give a path relative to the linked Worktree.".into());
     }
-    let root = std::fs::canonicalize(worktree).map_err(|error| error.to_string())?;
+    let root = std::fs::canonicalize(worktree)
+        .map_err(|error| fs_error(&error, "realpath", Path::new(worktree)))?;
     let lexical = resolve(&root, relative);
     let resolved = std::fs::canonicalize(&lexical).unwrap_or(lexical);
     let from = resolved
@@ -473,9 +402,7 @@ impl Profile {
             }
             found.push(Side {
                 worktree_path: path.to_owned(),
-                project_name: entry["name"]
-                    .as_str()
-                    .map_or_else(|| project_name(&project_path), str::to_owned),
+                project_name: template(entry.get("name")),
                 project_path,
                 source_worktree: own.clone(),
             });
@@ -510,9 +437,9 @@ impl Profile {
             .map(|item| {
                 format!(
                     "Negotiation between {} and {}, round {} of 10",
-                    js_text(&item["labels"][0]),
-                    js_text(&item["labels"][1]),
-                    js_text(&item["round"]),
+                    template(item["labels"].get(0)),
+                    template(item["labels"].get(1)),
+                    template(item.get("round")),
                 )
             })
             .collect();
@@ -533,8 +460,8 @@ impl Profile {
                     };
                     format!(
                         "Delegation {status} from {} to {}: \"{}\"",
-                        item["from_label"].as_str().unwrap_or_default(),
-                        item["to_label"].as_str().unwrap_or_default(),
+                        template(item.get("from_label")),
+                        template(item.get("to_label")),
                         clip(item["message"].as_str().unwrap_or_default(), 120)
                     )
                 }),
@@ -550,6 +477,9 @@ impl Profile {
         publication: &Publication<'_>,
     ) -> Tool {
         let sides = self.sides(core, chat, publication)?;
+        if core.settings.files.value("remote-delegation.json")["enabled"] == true {
+            return Err(REMOTE.into());
+        }
         let runs = core.host.runs().clone();
         let mut blocks = Vec::new();
         for side in sides {
@@ -594,7 +524,7 @@ impl Profile {
                 let refs: Vec<&Value> = messages.iter().collect();
                 item.insert(
                     "title".into(),
-                    json!(chat_title_text(session, &refs).unwrap_or_default()),
+                    json!(chat_title_text(session, &refs)?.unwrap_or_default()),
                 );
                 if jsjson::truthy(session.get("provider")) {
                     item.insert(
@@ -630,8 +560,8 @@ impl Profile {
                 .map(|diff| {
                     format!(
                         " · +{} −{}",
-                        jsjson::to_string(&diff["added"]),
-                        jsjson::to_string(&diff["removed"])
+                        template(diff.get("added")),
+                        template(diff.get("removed"))
                     )
                 })
                 .unwrap_or_default();
@@ -704,11 +634,8 @@ impl Profile {
         }
         let messages = self.chat_messages_of(core, project, id)?;
         let total = messages.len() as i64;
-        let end = input["range"]["end"]
-            .as_i64()
-            .map_or(total, |end| end.min(total));
-        let start = input["range"]["start"]
-            .as_i64()
+        let end = integer(&input["range"]["end"]).map_or(total, |end| end.min(total));
+        let start = integer(&input["range"]["start"])
             .unwrap_or(end - DEFAULT_MESSAGES + 1)
             .max(1);
         let in_state: Vec<&Value> = state["messages"]
@@ -724,7 +651,8 @@ impl Profile {
             worktree
                 .and_then(|w| w["name"].as_str())
                 .unwrap_or("unknown branch"),
-            chat_title_text(&session, &in_state).unwrap_or_else(|| "undefined".into())
+            chat_title_text(&session, &in_state)?
+                .unwrap_or_else(|| template(session.get("agent_name")))
         );
         let archived = if jsjson::truthy(session.get("archived")) {
             " · archived"
@@ -735,7 +663,7 @@ impl Profile {
             format!("# {label}"),
             format!("Messages {start}–{end} of {total}{archived}"),
         ];
-        let from = (start - 1).max(0) as usize;
+        let from = ((start - 1).max(0) as usize).min(messages.len());
         let to = (end.max(0) as usize).min(messages.len());
         for (index, message) in messages
             .get(from..to.max(from))
@@ -801,7 +729,7 @@ impl Profile {
                 args
             }
             _ => {
-                let limit = input["limit"].as_i64().unwrap_or(20).clamp(1, 200);
+                let limit = integer(&input["limit"]).unwrap_or(20).clamp(1, 200);
                 vec![
                     "log".into(),
                     "--oneline".into(),
@@ -852,14 +780,14 @@ impl Profile {
                 "That file is over 2 MB; read part of it with search_linked_files instead.".into(),
             );
         }
-        let bytes = std::fs::read(&resolved).map_err(|error| error.to_string())?;
+        let bytes =
+            std::fs::read(&resolved).map_err(|error| fs_error(&error, "open", &resolved))?;
         let text = String::from_utf8_lossy(&bytes);
         let lines: Vec<&str> = text.split('\n').collect();
-        let start = input["range"]["start"].as_i64().unwrap_or(1).max(1);
-        let end = input["range"]["end"]
-            .as_i64()
+        let start = integer(&input["range"]["start"]).unwrap_or(1).max(1);
+        let end = integer(&input["range"]["end"])
             .map_or(lines.len() as i64, |end| end.min(lines.len() as i64));
-        let from = (start - 1) as usize;
+        let from = ((start - 1) as usize).min(lines.len());
         let to = (end.max(0) as usize).max(from).min(lines.len());
         Ok(cap(lines
             .get(from..to)
