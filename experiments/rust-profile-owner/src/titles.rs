@@ -24,8 +24,7 @@ pub(crate) struct Titles {
     running: Mutex<HashSet<(PathBuf, i64)>>,
 }
 
-fn ask_model(model: Option<Arc<dyn TitleModel>>, ask: TitleAsk) -> Option<String> {
-    let model = model?;
+fn ask_model(model: Arc<dyn TitleModel>, ask: TitleAsk) -> Option<String> {
     let (sent, answer) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let _ =
@@ -43,20 +42,25 @@ impl Profile {
             if !locked(&self.titles.running).insert(key.clone()) {
                 continue;
             }
-            let ask = match core.host.title_work(&project, session) {
-                Ok(TitleWork::Ask(ask)) => ask,
-                Ok(TitleWork::Settle) => {
+            let model = self.titles.model.get().cloned();
+            let (ask, model) = match (core.host.title_work(&project, session), model) {
+                (Ok(TitleWork::Ask(ask)), Some(model)) => (ask, model),
+                (Ok(TitleWork::Ask(_)), None) => {
+                    locked(&self.titles.running).remove(&key);
+                    continue;
+                }
+                (Ok(TitleWork::Settle), _) => {
                     if let Err(error) = core.host.settle_title(&project, session, None) {
                         eprintln!("Milagre couldn't name a chat: {error}");
                     }
                     locked(&self.titles.running).remove(&key);
                     continue;
                 }
-                Ok(TitleWork::Nothing) => {
+                (Ok(TitleWork::Nothing), _) => {
                     locked(&self.titles.running).remove(&key);
                     continue;
                 }
-                Err(error) => {
+                (Err(error), _) => {
                     eprintln!("Milagre couldn't name a chat: {error}");
                     locked(&self.titles.running).remove(&key);
                     continue;
@@ -68,7 +72,6 @@ impl Profile {
                 continue;
             };
             let (owner, events) = (owner.clone(), events.clone());
-            let model = self.titles.model.get().cloned();
             std::thread::spawn(move || {
                 let title = ask_model(model, ask);
                 let Some(profile) = owner.upgrade() else {
