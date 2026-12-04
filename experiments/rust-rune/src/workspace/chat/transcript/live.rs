@@ -118,7 +118,16 @@ pub fn indicator(s: &State, look: Look, run: &AgentRun, steps: &[ChatStep]) -> E
     let label = label(run);
     let time = text(elapsed(s, run)).key("chat/run/elapsed").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap().a11y_hidden();
     if steps.is_empty() {
-        return row().key("chat/run").gap(8.0).py(4.0).pr(4.0).items_center().role("status").label(label).child(running_logo(look)).child(time);
+        return row()
+            .key("chat/run")
+            .gap(8.0)
+            .py(4.0)
+            .pr(4.0)
+            .items_center()
+            .role("status")
+            .label(label)
+            .child(running_logo(look))
+            .child(time);
     }
     let open = s.chat_column.live_calls_open;
     let all_running = steps.len() > 1 && steps.iter().all(|step| step.status == StepStatus::Running);
@@ -141,10 +150,11 @@ pub fn indicator(s: &State, look: Look, run: &AgentRun, steps: &[ChatStep]) -> E
     if !all_running {
         button = button.child(dot(look)).child(text(calls).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap());
     }
-    button = button
-        .child(dot(look))
-        .child(time)
-        .child(icons::glyph(if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 }, IconSize::S12, t.ink3));
+    button = button.child(dot(look)).child(time).child(icons::glyph(
+        if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 },
+        IconSize::S12,
+        t.ink3,
+    ));
     col().key("chat/run").min_w(0.0).child(button).children(open.then(|| {
         col()
             .key("chat/run/steps")
@@ -179,11 +189,13 @@ pub fn live_rows(s: &State, turn: Option<&LiveTurn>) -> Vec<LiveRow> {
 }
 
 fn shown_steps(turn: &LiveTurn) -> impl Iterator<Item = &ChatStep> {
-    turn.items.iter().filter_map(|item| match item {
-        TranscriptItem::Activity { fold: Some(fold), .. } => Some(fold.steps.iter()),
-        _ => None,
-    })
-    .flatten()
+    turn.items
+        .iter()
+        .filter_map(|item| match item {
+            TranscriptItem::Activity { fold: Some(fold), .. } => Some(fold.steps.iter()),
+            _ => None,
+        })
+        .flatten()
 }
 
 fn unclaimed_approval(s: &State, run: &AgentRun, turn: &LiveTurn) -> bool {
@@ -199,7 +211,9 @@ fn unclaimed_approval(s: &State, run: &AgentRun, turn: &LiveTurn) -> bool {
 pub fn live_row(s: &State, look: Look, row: LiveRow, turn: &LiveTurn) -> El {
     let Some(run) = s.model.chat.thread.run.as_ref() else { return el() };
     match row {
-        LiveRow::Item(ix) => super::view::item_el(s, look, &format!("chat/item/{}", s.model.chat.items.len() + ix), &turn.keys[ix], &turn.items[ix], true),
+        LiveRow::Item(ix) => {
+            super::view::item_el(s, look, &format!("chat/item/{}", s.model.chat.items.len() + ix), &turn.keys[ix], &turn.items[ix], true)
+        }
         LiveRow::Approval => run.approvals.first().map_or_else(el, |request| super::approval::card(s, look, request)),
         LiveRow::Indicator => indicator(s, look, run, &turn.loader),
     }

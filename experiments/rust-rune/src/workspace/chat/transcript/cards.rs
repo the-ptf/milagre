@@ -181,7 +181,13 @@ fn issue(look: Look, key: &str, issue_key: &str, title: &str, state: &str, note:
     right(
         key,
         col().key(key.to_owned()).w_full().max_w(CARD_MAX).gap(8.0).child(link).children(note.map(|note| {
-            row().w_full().justify_end().child(el().px(12.0).py(6.0).radius(RADIUS_CARD).fill(t.field).child(text(note.to_owned()).font(look.ap.chat()).color(t.ink).wrap()))
+            row().w_full().justify_end().child(
+                el().px(12.0)
+                    .py(6.0)
+                    .radius(RADIUS_CARD)
+                    .fill(t.field)
+                    .child(text(note.to_owned()).font(look.ap.chat()).color(t.ink).wrap()),
+            )
         })),
     )
 }
@@ -219,7 +225,10 @@ fn answered(look: Look, key: &str, answers: &[crate::data::AnsweredQuestion]) ->
 fn tile(look: Look, key: &str, name: &str, image: bool) -> El {
     let t = look.t;
     let square: El = if image {
-        super::images::thumbnail(look, &format!("{key}/{name}"), name, TILE).radius(RADIUS_INLINE).border(0.0, t.line).clip_rounded(RADIUS_INLINE)
+        super::images::thumbnail(look, &format!("{key}/{name}"), name, TILE)
+            .radius(RADIUS_INLINE)
+            .border(0.0, t.line)
+            .clip_rounded(RADIUS_INLINE)
     } else {
         let ext = name.rsplit_once('.').map(|(_, ext)| ext.to_uppercase()).unwrap_or_default();
         col()
@@ -231,15 +240,13 @@ fn tile(look: Look, key: &str, name: &str, image: bool) -> El {
             .child(icons::glyph(&icons::FILE_01, IconSize::S18, t.ink3))
             .child(text(ext).font(look.ui(weight(TEXT_11, MEDIUM))).color(t.ink2))
     };
-    col()
-        .gap(4.0)
-        .padding(4.0)
-        .items_center()
-        .radius(RADIUS_CONTROL)
-        .border(1.0, t.line)
-        .fill(t.inset)
-        .child(square)
-        .child(text(name.to_owned()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink2).truncate().max_w(if image { TILE_NAME_MAX } else { TILE }))
+    col().gap(4.0).padding(4.0).items_center().radius(RADIUS_CONTROL).border(1.0, t.line).fill(t.inset).child(square).child(
+        text(name.to_owned()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink2).truncate().max_w(if image {
+            TILE_NAME_MAX
+        } else {
+            TILE
+        }),
+    )
 }
 
 /// `Attachments`: the images and files a user sent, as tiles.
@@ -267,9 +274,12 @@ fn artifact(look: Look, key: &str, id: &str, title: &str, format: &str, version:
         .clip_rounded(RADIUS_CARD)
         .label(format!("{title} ({id})"))
         .child(
-            el().w_full().h(ARTIFACT_PREVIEW).fill(t.page).border_sides([0.0, 0.0, 1.0, 0.0], t.line).center().child(
-                text(if html { "Loading page…" } else { "Loading design…" }).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3),
-            ),
+            el().w_full()
+                .h(ARTIFACT_PREVIEW)
+                .fill(t.page)
+                .border_sides([0.0, 0.0, 1.0, 0.0], t.line)
+                .center()
+                .child(text(if html { "Loading page…" } else { "Loading design…" }).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
         )
         .child(
             row()
@@ -325,18 +335,13 @@ fn report(look: Look, key: &str, from: &str, status: &str, body_text: &str) -> E
 fn limit(look: Look, key: &str, provider: crate::data::Provider) -> El {
     let t = look.t;
     frame(look, key).gap(8.0).px(12.0).py(8.0).child(
-        row()
-            .w_full()
-            .gap(8.0)
-            .items_start()
-            .child(icons::glyph(&icons::CLOCK_01, IconSize::S16, t.orange_ink))
-            .child(
-                col()
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .child(text(format!("{} hit its usage limit", provider.name())).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).wrap())
-                    .child(text("It resets later.").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
-            ),
+        row().w_full().gap(8.0).items_start().child(icons::glyph(&icons::CLOCK_01, IconSize::S16, t.orange_ink)).child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(text(format!("{} hit its usage limit", provider.name())).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).wrap())
+                .child(text("It resets later.").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
+        ),
     )
 }
 

@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use crate::data::{
-    AgentRun, AnsweredQuestion, Chat, ChatContext, ChatId, ChatMessage, ChatRuns, ChatStep, Outcome, Provider, PullRequest, Role,
-    ScopeKey, ScopeState, StepKind, StepStatus,
+    AgentRun, AnsweredQuestion, Chat, ChatContext, ChatId, ChatMessage, ChatRuns, ChatStep, Outcome, Provider, PullRequest, Role, ScopeKey,
+    ScopeState, StepKind, StepStatus,
 };
 use crate::logic::prs::action::pr_action;
 use crate::logic::prs::blockers::Blocker;
@@ -81,54 +81,25 @@ pub enum DividerPart {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Card {
     /// `TranscriptDivider`: hairlines either side of the line; `text` is what it says, `parts` how it draws.
-    Divider {
-        kind: DividerKind,
-        text: String,
-        parts: Vec<DividerPart>,
-    },
+    Divider { kind: DividerKind, text: String, parts: Vec<DividerPart> },
     /// A PR-blocker pill the user pressed: "Resolve conflicts · #1019".
-    PrAction {
-        label: String,
-        number: u32,
-        url: String,
-    },
+    PrAction { label: String, number: u32, url: String },
     /// The Linear issue a Chat started from.
-    Linear {
-        key: String,
-        title: String,
-        state: String,
-        note: Option<String>,
-        url: String,
-    },
+    Linear { key: String, title: String, state: String, note: Option<String>, url: String },
     /// A Delegation's report, or a Delegation from another Chat.
-    Report {
-        from: String,
-        status: String,
-        body: String,
-    },
+    Report { from: String, status: String, body: String },
     /// The user's answers to the agent's questions.
     Answered(Vec<AnsweredQuestion>),
     /// Images and files sent with the user's message.
-    Attachments {
-        images: Vec<String>,
-        files: Vec<String>,
-    },
+    Attachments { images: Vec<String>, files: Vec<String> },
     /// Images the agent looked at: a strip of thumbnails.
     Viewed(Vec<String>),
     /// An image the agent made: a large card.
     Generated(String),
     /// A design or HTML page the agent showed.
-    Artifact {
-        id: String,
-        title: String,
-        format: String,
-        version: u64,
-        group: Option<String>,
-    },
+    Artifact { id: String, title: String, format: String, version: u64, group: Option<String> },
     /// A reply the plan's usage limit stopped.
-    Limit {
-        provider: Provider,
-    },
+    Limit { provider: Provider },
     /// The last thinking of a finished reply, when no text came after it (`unspokenThought`).
     Thought(String),
     /// "Turn stopped" under a reply the user stopped.
@@ -349,7 +320,9 @@ pub fn unspoken_thought(body: &str, steps: &[ChatStep]) -> String {
             Part::Text(_) => return String::new(),
             Part::Steps(group) => {
                 let thought = group.iter().rev().find(|step| {
-                    step.kind == Some(StepKind::Thinking) && step.status != StepStatus::Running && step.detail.as_deref().is_some_and(|d| !d.trim().is_empty())
+                    step.kind == Some(StepKind::Thinking)
+                        && step.status != StepStatus::Running
+                        && step.detail.as_deref().is_some_and(|d| !d.trim().is_empty())
                 });
                 if let Some(thought) = thought {
                     return thought.detail.as_deref().unwrap_or_default().trim().to_owned();

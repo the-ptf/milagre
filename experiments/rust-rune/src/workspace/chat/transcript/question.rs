@@ -11,7 +11,7 @@ use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
 use super::state::{Then, act};
 use crate::app::State;
-use crate::data::{AgentQuestion, ChatAction, QuestionRequest, SentAnswer};
+use crate::data::{AgentQuestion, ChatAction, QuestionAnswer, QuestionRequest, SentAnswer};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL, RADIUS_WINDOW};
@@ -42,14 +42,18 @@ fn picked<'a>(s: &'a State, request: &str, question: &str) -> Option<&'a BTreeSe
 
 /// `draftAnswers`: each question's picks in the options' order and the typed answer, or nothing while one is
 /// unanswered.
-pub fn draft_answers(s: &State, request: &QuestionRequest) -> Option<Vec<(Arc<str>, Vec<Arc<str>>)>> {
+pub fn draft_answers(s: &State, request: &QuestionRequest) -> Option<Vec<QuestionAnswer>> {
     request
         .questions
         .iter()
         .map(|question| {
             let picks = picked(s, &request.request_id, &question.id);
-            let mut values: Vec<Arc<str>> =
-                question.options.iter().filter(|o| picks.is_some_and(|set| set.contains(&o.label))).map(|o| Arc::from(o.label.as_str())).collect();
+            let mut values: Vec<Arc<str>> = question
+                .options
+                .iter()
+                .filter(|o| picks.is_some_and(|set| set.contains(&o.label)))
+                .map(|o| Arc::from(o.label.as_str()))
+                .collect();
             let typed = typed(s, &request.request_id, &question.id).trim();
             if question.allow_other && !typed.is_empty() {
                 values.push(typed.into());
@@ -68,7 +72,7 @@ fn active(s: &State, request: &QuestionRequest) -> usize {
     s.chat_column.question_tab.min(request.questions.len().saturating_sub(1))
 }
 
-fn send(s: &mut State, request_id: &Arc<str>, answers: Option<Vec<(Arc<str>, Vec<Arc<str>>)>>) {
+fn send(s: &mut State, request_id: &Arc<str>, answers: Option<Vec<QuestionAnswer>>) {
     s.chat_column.sent.insert(request_id.to_string(), if answers.is_some() { SentAnswer::Answered } else { SentAnswer::Dismissed });
     s.chat_column.question_tab = 0;
     let chat = s.model.chat.key.clone();
@@ -141,7 +145,11 @@ fn option_row(look: Look, key: String, index: usize, option: &crate::data::Quest
     let mark: El = if multi && on {
         icons::glyph(&icons::TICK_02, IconSize::S12, t.on_ink)
     } else {
-        text(if index < 9 { (index + 1).to_string() } else { String::new() }).font(look.ui(weight(TEXT_11, SEMIBOLD))).color(if on { t.on_ink } else { t.ink2 })
+        text(if index < 9 { (index + 1).to_string() } else { String::new() }).font(look.ui(weight(TEXT_11, SEMIBOLD))).color(if on {
+            t.on_ink
+        } else {
+            t.ink2
+        })
     };
     row()
         .key(key)
@@ -163,7 +171,9 @@ fn option_row(look: Look, key: String, index: usize, option: &crate::data::Quest
                 .grow(1.0)
                 .min_w(0.0)
                 .child(text(option.label.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).wrap())
-                .children(option.description.as_ref().map(|d| text(d.clone()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).wrap())),
+                .children(
+                    option.description.as_ref().map(|d| text(d.clone()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).wrap()),
+                ),
         )
 }
 
@@ -210,12 +220,22 @@ fn banner(s: &State, look: Look, key: &str, request: &QuestionRequest, waiting: 
                 .items_center()
                 .child(icon("prev", &icons::ARROW_LEFT_01, "Previous question", ix == 0, ix.saturating_sub(1)))
                 .child(text(format!("{} of {}", ix + 1, request.questions.len())).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3))
-                .child(icon("next", &icons::ARROW_RIGHT_01, "Next question", ix + 1 == request.questions.len(), (ix + 1).min(request.questions.len() - 1))),
+                .child(icon(
+                    "next",
+                    &icons::ARROW_RIGHT_01,
+                    "Next question",
+                    ix + 1 == request.questions.len(),
+                    (ix + 1).min(request.questions.len() - 1),
+                )),
         );
     }
     let skip_id = request.request_id.clone();
     top = top.child(
-        Button::new(format!("{key}/skip"), "Skip").variant(Variant::Quiet).size(Size::Xs).on_press(move |s: &mut State, _| send(s, &skip_id, None)).build(look),
+        Button::new(format!("{key}/skip"), "Skip")
+            .variant(Variant::Quiet)
+            .size(Size::Xs)
+            .on_press(move |s: &mut State, _| send(s, &skip_id, None))
+            .build(look),
     );
     let picks = picked(s, &request.request_id, &question.id);
     let more = match waiting {
@@ -233,7 +253,11 @@ fn banner(s: &State, look: Look, key: &str, request: &QuestionRequest, waiting: 
         .on_key(number_key)
         .child(top)
         .children(several.then(|| heading(question).mt(4.0)))
-        .children(question.multi_select.then(|| text("Pick any that apply.").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).mt(2.0).px(4.0)))
+        .children(
+            question
+                .multi_select
+                .then(|| text("Pick any that apply.").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).mt(2.0).px(4.0)),
+        )
         .children((!question.options.is_empty()).then(|| {
             col().key(format!("{key}/options")).w_full().mt(10.0).max_h(OPTIONS_MAX).scroll(rune::ScrollSpec::default()).gap(2.0).children(
                 question.options.iter().enumerate().map(|(i, option)| {

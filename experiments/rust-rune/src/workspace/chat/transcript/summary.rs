@@ -216,13 +216,15 @@ fn thinking_heading(detail: &str) -> Option<String> {
 
 const MILAGRE_VERBS: &[&str] = &[
     "show", "apply", "read", "list", "set", "update", "create", "delete", "remove", "start", "stop", "run", "send", "open", "close",
-    "attach", "detach", "lease", "release", "link", "unlink", "fork", "edit", "respond", "answer", "reply", "resolve", "render",
-    "preview", "inspect", "export", "validate", "search", "connect", "correct", "add", "rename",
+    "attach", "detach", "lease", "release", "link", "unlink", "fork", "edit", "respond", "answer", "reply", "resolve", "render", "preview",
+    "inspect", "export", "validate", "search", "connect", "correct", "add", "rename",
 ];
 
 fn milagre_title(name: &str, input: Option<&str>) -> String {
     if name == "skill_read" {
-        let skill = input.and_then(|input| serde_json::from_str::<serde_json::Value>(input).ok()).and_then(|v| v["name"].as_str().map(str::to_owned));
+        let skill = input
+            .and_then(|input| serde_json::from_str::<serde_json::Value>(input).ok())
+            .and_then(|v| v["name"].as_str().map(str::to_owned));
         return skill.filter(|s| !s.is_empty()).map_or_else(|| "Milagre skill".into(), |skill| format!("Milagre {skill} skill"));
     }
     let mut words: Vec<&str> = name.split(['_', '-']).filter(|w| !w.is_empty()).collect();
@@ -240,13 +242,18 @@ fn link_worktree_project(step: &ChatStep) -> Option<String> {
     if step.source_name.as_deref() != Some("link_worktree_create") {
         return None;
     }
-    let project = step.input.as_deref().and_then(|input| serde_json::from_str::<serde_json::Value>(input).ok()).and_then(|v| v["project"].as_str().map(|p| p.trim().to_owned()));
+    let project = step
+        .input
+        .as_deref()
+        .and_then(|input| serde_json::from_str::<serde_json::Value>(input).ok())
+        .and_then(|v| v["project"].as_str().map(|p| p.trim().to_owned()));
     Some(project.unwrap_or_default())
 }
 
 const PAST: [&str; 11] = ["Ran", "Read", "Edited", "Wrote", "Searched", "Used", "Fetched", "Listed", "Updated", "Saved", "Created"];
 const PLAIN: [&str; 11] = ["Run", "Read", "Edit", "Write", "Search", "Use", "Fetch", "List", "Update", "Save", "Create"];
-const PRESENT: [&str; 11] = ["Running", "Reading", "Editing", "Writing", "Searching", "Using", "Fetching", "Listing", "Updating", "Saving", "Creating"];
+const PRESENT: [&str; 11] =
+    ["Running", "Reading", "Editing", "Writing", "Searching", "Using", "Fetching", "Listing", "Updating", "Saving", "Creating"];
 
 fn swap_verb(title: &str, to: &[&str; 11]) -> String {
     for (i, past) in PAST.iter().enumerate() {
@@ -281,7 +288,9 @@ fn source_action(step: &ChatStep, title: &str) -> Option<String> {
             .as_deref()
             .and_then(|input| serde_json::from_str::<serde_json::Value>(input).ok())
             .and_then(|v| v["identifier"].as_str().or(v["id"].as_str()).map(str::to_owned))
-            .filter(|key| key.split_once('-').is_some_and(|(team, n)| !team.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())));
+            .filter(|key| {
+                key.split_once('-').is_some_and(|(team, n)| !team.is_empty() && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+            });
         if let (Some(key), Some(stem)) = (key, action.strip_suffix("issue").map(str::to_owned)) {
             action = format!("{stem}`{key}`");
         }

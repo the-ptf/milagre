@@ -38,7 +38,13 @@ pub fn code_block(s: &State, look: Look, key: &str, label: &str, code_text: &str
         .w_full()
         .scroll_x()
         .child(text(code_text.to_owned()).font(code_font(look)).color(t.ink).nowrap().selectable(true).px(CODE_PAD[0]).py(CODE_PAD[1]));
-    el().w_full().py(8.0).child(code::frame(look, key, label, code::copy_button(look, key, copy, s.markdown.is_copied(key), "Copy code"), body))
+    el().w_full().py(8.0).child(code::frame(
+        look,
+        key,
+        label,
+        code::copy_button(look, key, copy, s.markdown.is_copied(key), "Copy code"),
+        body,
+    ))
 }
 
 /// A unified diff's row: a hunk's lines with both line numbers, or the gap between hunks.
@@ -142,9 +148,21 @@ pub fn diff(s: &State, look: Look, key: &str, rows: &[DiffRow], copy: &str) -> E
         .fill(t.inset)
         .clip_rounded(RADIUS_CONTROL)
         .child(row().w_full().scroll_x().child(lines))
-        .child(el().absolute(0.0, 4.0).w_full().justify_end().pr(4.0).child(code::copy_button(look, key, copy, s.markdown.is_copied(key), "Copy diff")));
+        .child(el().absolute(0.0, 4.0).w_full().justify_end().pr(4.0).child(code::copy_button(
+            look,
+            key,
+            copy,
+            s.markdown.is_copied(key),
+            "Copy diff",
+        )));
     if clipped {
-        frame = frame.child(el().absolute(0.0, DIFF_ROWS as f32 * DIFF_ROW + 4.0 - DIFF_FADE).w_full().h(DIFF_FADE).fill(t.inset).clip_fade(0.0, DIFF_FADE, 0.0, 0.0));
+        frame = frame.child(
+            el().absolute(0.0, DIFF_ROWS as f32 * DIFF_ROW + 4.0 - DIFF_FADE)
+                .w_full()
+                .h(DIFF_FADE)
+                .fill(t.inset)
+                .clip_fade(0.0, DIFF_FADE, 0.0, 0.0),
+        );
     }
     let toggle = format!("{key}/all");
     col().w_full().py(4.0).child(frame).children(clipped.then(|| {

@@ -165,7 +165,16 @@ fn query_field(look: Look, query: &TextEdit) -> El {
         .on_edit(|s: &mut State| &mut s.chat_column.find.query)
         .on_input_change(|s: &mut State, _: &mut Tx| s.chat_column.find.current = 0)
         .on_input_key(keys);
-    row().key("find/field-box").grow(1.0).h(CONTROL_SM).px(8.0).center_y().radius(RADIUS_CONTROL).fill(t.field).border(1.0, t.line_strong).child(input)
+    row()
+        .key("find/field-box")
+        .grow(1.0)
+        .h(CONTROL_SM)
+        .px(8.0)
+        .center_y()
+        .radius(RADIUS_CONTROL)
+        .fill(t.field)
+        .border(1.0, t.line_strong)
+        .child(input)
 }
 
 /// The find bar, over the transcript's top right, while open.

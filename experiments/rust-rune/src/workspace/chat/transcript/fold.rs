@@ -7,7 +7,9 @@
 use rune::{Easing, El, LoopSpec, TextStyle, col, el, row, text};
 
 use super::build::{Fold, FoldEntry};
-use super::summary::{Source, activity_duration, activity_sources, current_step, source_icon, step_display_title, step_duration, step_source, title_spans};
+use super::summary::{
+    Source, activity_duration, activity_sources, current_step, source_icon, step_display_title, step_duration, step_source, title_spans,
+};
 use crate::app::State;
 use crate::data::{ChatStep, PermissionRequest, StepKind, StepStatus};
 use crate::icons::{self, IconSize};
@@ -92,9 +94,11 @@ pub fn title(look: Look, key: &str, step: &ChatStep, running: bool, waiting: boo
     if running && !waiting {
         return shimmer(look, &format!("{key}/title"), &label.replace('`', ""), style).grow(1.0);
     }
-    row().key(format!("{key}/title")).gap(0.0).items_center().grow(1.0).min_w(0.0).shrink().children(title_spans(&label).into_iter().map(|(part, code)| {
-        if code { code_chip(look, part, style, t.ink) } else { text(part).font(style).color(t.ink2).nowrap().truncate() }
-    }))
+    row().key(format!("{key}/title")).gap(0.0).items_center().grow(1.0).min_w(0.0).shrink().children(title_spans(&label).into_iter().map(
+        |(part, code)| {
+            if code { code_chip(look, part, style, t.ink) } else { text(part).font(style).color(t.ink2).nowrap().truncate() }
+        },
+    ))
 }
 
 /// `WaitingForApproval`: an orange dot and the words, in `orange-ink`.
@@ -157,12 +161,9 @@ fn details(s: &State, look: Look, key: &str, step: &ChatStep, inset: Inset) -> E
             .selectable(true)
             .px(inset.inset)
             .py(4.0),
-        (_, None) if step.has_detail && step.input.is_none() => text("Loading output…")
-            .font(look.ui(weight(TEXT_12, REGULAR)))
-            .color(t.ink3)
-            .role("status")
-            .py(4.0)
-            .pl(inset.inset + 22.0),
+        (_, None) if step.has_detail && step.input.is_none() => {
+            text("Loading output…").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).role("status").py(4.0).pl(inset.inset + 22.0)
+        }
         _ => super::output::step_output(s, look, key, step),
     };
     col().key(format!("{key}/detail")).w_full().max_h(DETAIL_MAX).scroll(rune::ScrollSpec::default()).child(body)
@@ -177,15 +178,13 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
     let open = s.chat_column.open_steps.contains(key);
     let openable = expandable(step);
     let duration = step_duration(step, now(s));
-    let mut line = inset
-        .row()
-        .key(key.to_owned())
-        .child(step_glyph(step, t.ink2))
-        .child(title(look, key, step, running, waiting))
-        .children((!running).then(|| step.summary.as_ref().or(step.note.as_ref())).flatten().map(|note| {
-            let color = if step.status == StepStatus::Failed { t.red_ink } else { t.ink3 };
-            text(note.to_string()).key(format!("{key}/note")).font(look.ui(TEXT_11)).color(color).truncate().max_w(240.0)
-        }));
+    let mut line =
+        inset.row().key(key.to_owned()).child(step_glyph(step, t.ink2)).child(title(look, key, step, running, waiting)).children(
+            (!running).then(|| step.summary.as_ref().or(step.note.as_ref())).flatten().map(|note| {
+                let color = if step.status == StepStatus::Failed { t.red_ink } else { t.ink3 };
+                text(note.to_string()).key(format!("{key}/note")).font(look.ui(TEXT_11)).color(color).truncate().max_w(240.0)
+            }),
+        );
     if waiting {
         line = line.child(waiting_badge(look));
     } else if step.status == StepStatus::Failed {
@@ -207,7 +206,11 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
         ""
     };
     if openable {
-        line = line.hover(t.hover).role("button").label(format!("{}{state}", step.title.replace('`', ""))).on_press(toggle_step(key.to_owned()));
+        line = line
+            .hover(t.hover)
+            .role("button")
+            .label(format!("{}{state}", step.title.replace('`', "")))
+            .on_press(toggle_step(key.to_owned()));
     }
     let line = match approval {
         Some(request) => super::approval::inline(s, look, request, &step_display_title(step, false, true), line),
@@ -236,9 +239,12 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
 fn sources(look: Look, steps: &[ChatStep]) -> El {
     let t = look.t;
     row().pl(MARK_OVERLAP).items_center().a11y_hidden().children(activity_sources(steps).iter().map(|source| {
-        el().ml(-MARK_OVERLAP).size(MARK + 4.0, MARK + 4.0).radius(MARK).fill(t.page).center().child(
-            el().size(MARK, MARK).radius(MARK / 2.0).fill(t.field).center().child(source_glyph(source, IconSize::S12, t.ink2)),
-        )
+        el().ml(-MARK_OVERLAP)
+            .size(MARK + 4.0, MARK + 4.0)
+            .radius(MARK)
+            .fill(t.page)
+            .center()
+            .child(el().size(MARK, MARK).radius(MARK / 2.0).fill(t.field).center().child(source_glyph(source, IconSize::S12, t.ink2)))
     }))
 }
 
@@ -274,7 +280,9 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
     let duration = activity_duration(&fold.steps, live, now(s));
     let label_style = look.ui(weight(TEXT_12, REGULAR));
     let label: El = match current {
-        Some(_) if running_count > 1 && !waiting => text(format!("Running {running_count} calls")).font(label_style).color(t.ink2).truncate(),
+        Some(_) if running_count > 1 && !waiting => {
+            text(format!("Running {running_count} calls")).font(label_style).color(t.ink2).truncate()
+        }
         Some(step) => title(look, &format!("{key}/current"), step, !waiting, waiting),
         None if live => text("Working").font(label_style).color(t.ink2).truncate(),
         None => text(fold.summary.clone()).font(label_style).color(t.ink2).truncate(),
@@ -306,17 +314,23 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
     }
     let body = open.then(|| {
         let mut steps = fold.steps.iter();
-        col().key(format!("{key}/body")).w_full().mt(2.0).role("group").label("Activity").children(fold.entries.iter().filter_map(|entry| match entry {
-            FoldEntry::Text(note) => Some(
-                text(note.clone())
-                    .font(TextStyle { line_height: 12.0 * 1.55, ..look.ui(weight(TEXT_12, REGULAR)) })
-                    .color(t.ink2)
-                    .wrap()
-                    .selectable(true)
-                    .py(4.0),
-            ),
-            FoldEntry::Step => steps.next().map(|step| step_row(s, look, &step_key(step), step, is_waiting(step) && !waiting, None)),
-        }))
+        col().key(format!("{key}/body")).w_full().mt(2.0).role("group").label("Activity").children(fold.entries.iter().filter_map(
+            |entry| {
+                match entry {
+                    FoldEntry::Text(note) => Some(
+                        text(note.clone())
+                            .font(TextStyle { line_height: 12.0 * 1.55, ..look.ui(weight(TEXT_12, REGULAR)) })
+                            .color(t.ink2)
+                            .wrap()
+                            .selectable(true)
+                            .py(4.0),
+                    ),
+                    FoldEntry::Step => {
+                        steps.next().map(|step| step_row(s, look, &step_key(step), step, is_waiting(step) && !waiting, None))
+                    }
+                }
+            },
+        ))
     });
     col().key(key.to_owned()).w_full().child(header).children(body)
 }

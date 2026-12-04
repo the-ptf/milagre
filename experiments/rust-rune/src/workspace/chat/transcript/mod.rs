@@ -11,6 +11,7 @@
 //! | `approval.rs` | Approvals: inline on their tool row, or as the standalone card |
 //! | `question.rs` | The agent's question over the composer |
 //! | `live.rs` | The running turn and the run indicator |
+//! | `dividers.rs` | The words and pieces of each divider |
 //! | `cards.rs` | Dividers and cards |
 //! | `images.rs` | Thumbnails, generated images and the lightbox |
 //! | `state.rs` | [`ColumnState`], actions through the source, loading earlier pages |

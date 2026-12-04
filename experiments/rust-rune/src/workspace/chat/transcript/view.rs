@@ -186,14 +186,17 @@ fn copy_message(s: &State, look: Look, key: &str, body: &str) -> El {
     let copied = s.markdown.is_copied(key);
     let (icon, label) = if copied { (&icons::TICK_02, "Copied") } else { (&icons::COPY_01, "Copy message") };
     let (key_owned, body) = (key.to_owned(), body.to_owned());
-    crate::ui::icon_button(look, &format!("{key}/copy"), icon, label, CONTROL_SM).on_press_tx(move |s: &mut State, tx| s.markdown.copy(&key_owned, &body, tx))
+    crate::ui::icon_button(look, &format!("{key}/copy"), icon, label, CONTROL_SM)
+        .on_press_tx(move |s: &mut State, tx| s.markdown.copy(&key_owned, &body, tx))
 }
 
 fn fork_message(look: Look, key: &str, id: crate::data::MessageId) -> El {
-    crate::ui::icon_button(look, &format!("{key}/fork"), &icons::GIT_FORK, "Fork Chat from here", CONTROL_SM).on_press(move |s: &mut State| {
-        let chat = s.model.chat.key.clone();
-        act(s, ChatAction::ForkChat { chat, message: id }, Then::OpenChat);
-    })
+    crate::ui::icon_button(look, &format!("{key}/fork"), &icons::GIT_FORK, "Fork Chat from here", CONTROL_SM).on_press(
+        move |s: &mut State| {
+            let chat = s.model.chat.key.clone();
+            act(s, ChatAction::ForkChat { chat, message: id }, Then::OpenChat);
+        },
+    )
 }
 
 /// `ReplyActions`: the 28 px row under a reply, Copy and Fork on the active message.
@@ -215,13 +218,21 @@ fn bubble(s: &State, look: Look, key: &str, message: &str, body: &str) -> El {
     let t = look.t;
     let shown = active_message(s).as_deref() == Some(message);
     let id = message_id(message).filter(|id| *id > 0);
-    let buttons: Vec<El> =
-        id.filter(|_| shown).map(|id| fork_message(look, key, id)).into_iter().chain(shown.then(|| copy_message(s, look, key, body))).collect();
+    let buttons: Vec<El> = id
+        .filter(|_| shown)
+        .map(|id| fork_message(look, key, id))
+        .into_iter()
+        .chain(shown.then(|| copy_message(s, look, key, body)))
+        .collect();
     let width = buttons.len() as f32 * CONTROL_SM;
     let actions = row().absolute(-(width + BUBBLE_ACTIONS_GAP), BUBBLE_ACTIONS_TOP).children(buttons);
-    let sent = id.and_then(|id| s.model.chat.thread.messages.iter().rev().find(|m| m.id == id)).filter(|m| !m.images.is_empty() || !m.files.is_empty());
+    let sent = id
+        .and_then(|id| s.model.chat.thread.messages.iter().rev().find(|m| m.id == id))
+        .filter(|m| !m.images.is_empty() || !m.files.is_empty());
     let tiles = sent.and_then(|m| match super::build::attachments(m) {
-        super::build::Card::Attachments { images, files } => Some(super::cards::attachments(look, &format!("{key}/attachments"), &images, &files).mb(8.0)),
+        super::build::Card::Attachments { images, files } => {
+            Some(super::cards::attachments(look, &format!("{key}/attachments"), &images, &files).mb(8.0))
+        }
         _ => None,
     });
     row().w_full().justify_end().pl(BUBBLE_GUTTER).child(
@@ -256,7 +267,9 @@ pub fn item_el(s: &State, look: Look, key: &str, stable: &str, item: &Transcript
             .items_center()
             .child(if *running { spinner(t, 12.0) } else { icons::glyph(&icons::AI_BRAIN_01, IconSize::S14, t.ink3) })
             .child(text(summary.clone()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).truncate()),
-        TranscriptItem::Card(card) => col().key(key.to_owned()).w_full().child(super::cards::card(look, &format!("chat/card/{stable}"), card)),
+        TranscriptItem::Card(card) => {
+            col().key(key.to_owned()).w_full().child(super::cards::card(look, &format!("chat/card/{stable}"), card))
+        }
     }
 }
 
@@ -272,7 +285,8 @@ fn answer_of<'a>(items: &'a [TranscriptItem], keys: &[String], message: &str) ->
 }
 
 fn is_reply(s: &State, message: &str) -> bool {
-    message == "live" || message_id(message).is_some_and(|id| s.model.chat.thread.messages.iter().rev().any(|m| m.id == id && m.role == Role::Assistant))
+    message == "live"
+        || message_id(message).is_some_and(|id| s.model.chat.thread.messages.iter().rev().any(|m| m.id == id && m.role == Role::Assistant))
 }
 
 /// Whether row `ix` is the last of its reply before a trailing thought: `ReplyActions` sits under it.

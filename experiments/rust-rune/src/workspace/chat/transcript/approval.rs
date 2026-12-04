@@ -59,13 +59,24 @@ pub fn approval_note(request: &PermissionRequest, waiting: usize) -> String {
         1 => "1 more request is waiting after this one.".into(),
         n => format!("{n} more requests are waiting after this one."),
     };
-    let negotiation =
-        if request.delegation.as_ref().is_some_and(|d| d.negotiation) { format!("Negotiation, up to {NEGOTIATION_ROUNDS} rounds.") } else { String::new() };
-    [request.description.as_deref().unwrap_or_default().to_owned(), negotiation, queued].into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join(" ")
+    let negotiation = if request.delegation.as_ref().is_some_and(|d| d.negotiation) {
+        format!("Negotiation, up to {NEGOTIATION_ROUNDS} rounds.")
+    } else {
+        String::new()
+    };
+    [request.description.as_deref().unwrap_or_default().to_owned(), negotiation, queued]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 fn command_in_title(request: &PermissionRequest, title: &str) -> bool {
-    request.command.as_deref().map(str::trim).is_some_and(|command| !command.contains('\n') && command.len() <= LONG_COMMAND && title.contains(command))
+    request
+        .command
+        .as_deref()
+        .map(str::trim)
+        .is_some_and(|command| !command.contains('\n') && command.len() <= LONG_COMMAND && title.contains(command))
 }
 
 enum Value {
@@ -108,7 +119,11 @@ fn value(look: Look, value: &Value) -> El {
     let body = look.ui(weight(TEXT_12, REGULAR));
     match value {
         Value::Text(text_) => text(text_.clone()).font(body).color(t.ink2).wrap().selectable(true),
-        Value::Mono(text_) => text(text_.clone()).font(rune::TextStyle { size: 12.0, line_height: 16.0, ..code_font(look) }).color(t.ink2).wrap().selectable(true),
+        Value::Mono(text_) => text(text_.clone())
+            .font(rune::TextStyle { size: 12.0, line_height: 16.0, ..code_font(look) })
+            .color(t.ink2)
+            .wrap()
+            .selectable(true),
         Value::Code(code) => col()
             .w_full()
             .max_h(PARAMETER_CODE_MAX)
@@ -117,7 +132,15 @@ fn value(look: Look, value: &Value) -> El {
             .border(1.0, t.line)
             .fill(t.inset)
             .clip_rounded(RADIUS_CONTROL)
-            .child(text(code.clone()).font(rune::TextStyle { size: 12.0, line_height: 20.0, ..code_font(look) }).color(t.ink2).wrap().selectable(true).px(12.0).py(8.0)),
+            .child(
+                text(code.clone())
+                    .font(rune::TextStyle { size: 12.0, line_height: 20.0, ..code_font(look) })
+                    .color(t.ink2)
+                    .wrap()
+                    .selectable(true)
+                    .px(12.0)
+                    .py(8.0),
+            ),
     }
 }
 
@@ -238,7 +261,13 @@ pub fn inline(s: &State, look: Look, request: &PermissionRequest, title: &str, l
         .role("group")
         .label("Tool approval")
         .child(line)
-        .child(row().w_full().flex_wrap().gaps(8.0, 16.0).items_center().justify_end().px(CARD_INSET).pt(4.0).child(words).child(answers(look, &key, request, sent, Size::Sm)))
+        .child(row().w_full().flex_wrap().gaps(8.0, 16.0).items_center().justify_end().px(CARD_INSET).pt(4.0).child(words).child(answers(
+            look,
+            &key,
+            request,
+            sent,
+            Size::Sm,
+        )))
         .children((open && !params.is_empty()).then(|| {
             el().w_full().mt(12.0).pt(12.0).px(CARD_INSET).border_sides([1.0, 0.0, 0.0, 0.0], t.line).child(parameter_grid(look, &params))
         }))
@@ -267,7 +296,14 @@ pub fn card(s: &State, look: Look, request: &PermissionRequest) -> El {
                 .gap(8.0)
                 .items_center()
                 .child(text(approval_kind(request)).font(look.ui(weight(TEXT_11, MEDIUM))).color(t.ink3).grow(1.0))
-                .child(el().h(24.0).px(8.0).radius(RADIUS_CHIP).fill(chip_fill).center().child(text(chip).font(look.ui(weight(TEXT_10, SEMIBOLD))).color(chip_ink))),
+                .child(
+                    el().h(24.0)
+                        .px(8.0)
+                        .radius(RADIUS_CHIP)
+                        .fill(chip_fill)
+                        .center()
+                        .child(text(chip).font(look.ui(weight(TEXT_10, SEMIBOLD))).color(chip_ink)),
+                ),
         )
         .child(text(request.title.replace('`', "")).font(look.ui(weight(TEXT_15, SEMIBOLD))).color(t.ink).wrap())
         .children((!note.is_empty()).then(|| text(note).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).wrap()));
@@ -306,5 +342,11 @@ pub fn card(s: &State, look: Look, request: &PermissionRequest) -> El {
         .label("Tool approval")
         .child(header)
         .children(details)
-        .child(row().w_full().justify_end().px(16.0).py(12.0).fill(t.inset).border_sides([1.0, 0.0, 0.0, 0.0], t.line).child(answers(look, &key, request, sent, Size::Md)))
+        .child(row().w_full().justify_end().px(16.0).py(12.0).fill(t.inset).border_sides([1.0, 0.0, 0.0, 0.0], t.line).child(answers(
+            look,
+            &key,
+            request,
+            sent,
+            Size::Md,
+        )))
 }

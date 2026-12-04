@@ -31,7 +31,11 @@ fn clock(at: i64, zone: &dyn Zone) -> String {
 fn handoff(context: &ChatContext) -> Option<Card> {
     let ChatContext::Handoff { from, to, status, .. } = context else { return None };
     let restored = from == to;
-    let text = if restored { format!("Context restored to {}", to.name()) } else { format!("Context handoff from {} to {}", from.name(), to.name()) };
+    let text = if restored {
+        format!("Context restored to {}", to.name())
+    } else {
+        format!("Context handoff from {} to {}", from.name(), to.name())
+    };
     let mut parts = Vec::new();
     if *status == DividerStatus::Preparing {
         parts.push(Spinner);
@@ -89,22 +93,27 @@ fn babysit_why(raw: &Value) -> Option<String> {
 
 /// `worktreeLinkLabel` and `worktreeLinkText`.
 fn linked(raw: &Value) -> Card {
-    let branches: Vec<&str> = raw.get("branches").and_then(Value::as_array).map(|b| b.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let branches: Vec<&str> =
+        raw.get("branches").and_then(Value::as_array).map(|b| b.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
     let same = raw.get("sameProject").and_then(Value::as_bool).unwrap_or(false);
     let project = raw.pointer("/project/name").and_then(Value::as_str).unwrap_or_default();
     let several = branches.len() > 1;
     let first = branches.first().copied().unwrap_or_default();
     let (lead, project, detail) = if same {
-        (Some(if several { format!("{} Worktrees", branches.len()) } else { "Worktree".into() }), None, (!several).then(|| first.to_owned()))
+        (
+            Some(if several { format!("{} Worktrees", branches.len()) } else { "Worktree".into() }),
+            None,
+            (!several).then(|| first.to_owned()),
+        )
     } else {
         (None, Some(project.to_owned()), Some(if several { format!("· {} Worktrees", branches.len()) } else { first.to_owned() }))
     };
-    let name: Vec<&str> = [lead.as_deref(), project.as_deref(), detail.as_deref()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
+    let name: Vec<&str> =
+        [lead.as_deref(), project.as_deref(), detail.as_deref()].into_iter().flatten().filter(|s| !s.is_empty()).collect();
     let text = format!("Linked to {}{}", name.join(" "), if same { " in this Project" } else { "" });
     let mut parts = vec![Plain(lead.map_or_else(|| "Linked to".into(), |lead| format!("Linked to {lead}")))];
-    match project {
-        Some(project) => parts.push(Strong(project)),
-        None => {}
+    if let Some(project) = project {
+        parts.push(Strong(project));
     }
     if let Some(detail) = detail.filter(|d| !d.is_empty()) {
         parts.push(if same { Strong(detail) } else { Mono(detail) });

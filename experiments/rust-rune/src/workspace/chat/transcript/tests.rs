@@ -1,14 +1,14 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rune::{Env, Runtime};
+use rune::{Env, Key, KeyEvent, Runtime};
 
-use super::build::{Card, DividerKind, rows};
-use super::summary::{activity_summary, diff_counts, format_duration, step_display_title, title_spans};
+use super::build::{Card, DividerKind, attachments, rows};
+use super::summary::{activity_summary, diff_counts, format_duration, format_elapsed, step_display_title, title_spans};
 use crate::app::{State, WINDOW_SIZE};
 use crate::data::fixture::{FixtureSource, NOW};
 use crate::data::transcript_fixture;
-use crate::data::{AgentQuestion, ChatAction, ChatStep, QuestionOption, QuestionRequest, SentAnswer, StepKind, StepStatus};
+use crate::data::{AgentQuestion, ChatAction, ChatStep, QuestionAnswer, QuestionOption, QuestionRequest, SentAnswer, StepKind, StepStatus};
 use crate::workspace::model::TranscriptItem;
 use crate::workspace::view;
 
@@ -32,6 +32,14 @@ pub fn press(rt: &mut Runtime<State>, key: &str) {
     rt.frame(1.0);
 }
 
+fn element_text(rt: &Runtime<State>, key: &str) -> Option<String> {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text)
+}
+
+fn tree(rt: &Runtime<State>) -> String {
+    format!("{:?}", rt.accessibility_tree())
+}
+
 fn every_card() -> Vec<Card> {
     let (items, _) = rows(&transcript_fixture::messages(7, NOW));
     items
@@ -43,13 +51,45 @@ fn every_card() -> Vec<Card> {
         .collect()
 }
 
+fn without_run(s: &mut State) {
+    Rc::make_mut(&mut s.model).chat.thread.run = None;
+}
+
+fn asking(questions: Vec<AgentQuestion>) -> impl FnOnce(&mut State) {
+    move |s: &mut State| {
+        let model = Rc::make_mut(&mut s.model);
+        let run = model.chat.thread.run.as_mut().expect("a run");
+        run.approvals.clear();
+        run.questions.push(QuestionRequest { request_id: "question-9".into(), questions, ..QuestionRequest::default() });
+    }
+}
+
+fn question(id: &str, labels: &[&str], multi_select: bool) -> AgentQuestion {
+    AgentQuestion {
+        id: id.into(),
+        header: "Fallback".into(),
+        question: "Say when it fell back?".into(),
+        options: labels.iter().map(|label| QuestionOption { label: (*label).into(), description: Some("Log only.".into()) }).collect(),
+        multi_select,
+        allow_other: true,
+        secret: false,
+    }
+}
+
+fn answers_sent(source: &FixtureSource) -> Option<Vec<QuestionAnswer>> {
+    match &source.actions()[..] {
+        [ChatAction::AnswerQuestion { request_id, answers, .. }] if request_id.as_ref() == "question-9" => answers.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
 #[test]
 fn every_message_kind_becomes_a_row() {
     let cards = every_card();
-    let dividers: Vec<DividerKind> = cards
+    let dividers: Vec<(DividerKind, &str)> = cards
         .iter()
         .filter_map(|card| match card {
-            Card::Divider { kind, .. } => Some(*kind),
+            Card::Divider { kind, text, .. } => Some((*kind, text.as_str())),
             _ => None,
         })
         .collect();
@@ -62,19 +102,26 @@ fn every_message_kind_becomes_a_row() {
         DividerKind::Linked,
         DividerKind::Restore,
     ] {
-        assert!(dividers.contains(&kind), "{kind:?} missing");
+        assert!(dividers.iter().any(|(k, _)| *k == kind), "{kind:?} missing");
+    }
+    let texts: Vec<&str> = dividers.iter().map(|(_, text)| *text).collect();
+    for text in ["Context handoff from Claude to Codex", "Context compacted: 182k → 24k", "Chat reloaded"] {
+        assert!(texts.contains(&text), "{text} not in {texts:?}");
     }
     let has = |f: fn(&Card) -> bool| cards.iter().any(f);
     assert!(has(|c| matches!(c, Card::PrAction { label, number: 1019, .. } if label == "Resolve conflicts")));
     assert!(has(|c| matches!(c, Card::Linear { key, .. } if key == "MIL-412")));
     assert!(has(|c| matches!(c, Card::Report { from, status, .. } if from == "Linux QA" && status == "completed")));
     assert!(has(|c| matches!(c, Card::Answered(answers) if answers[0].answers[0].as_ref() == "Keep the fallback silent")));
-    assert!(has(|c| matches!(c, Card::Attachments { images, files } if images.len() == 2 && files == &["onboarding.log"])));
     assert!(has(|c| matches!(c, Card::Viewed(names) if names.len() == 2)));
     assert!(has(|c| matches!(c, Card::Generated(name) if name == "intro-flow.png")));
     assert!(has(|c| matches!(c, Card::Artifact { format, .. } if format == "design")));
     assert!(has(|c| matches!(c, Card::Artifact { format, .. } if format == "html")));
     assert!(has(|c| matches!(c, Card::Limit { .. })));
+    assert!(!has(|c| matches!(c, Card::Attachments { .. })), "attachments draw inside the bubble, not as a row");
+    let messages = transcript_fixture::messages(7, NOW);
+    let sent = messages.iter().find(|m| !m.images.is_empty()).expect("a message with images");
+    assert!(matches!(attachments(sent), Card::Attachments { images, files } if images.len() == 2 && files == ["onboarding.log"]));
 }
 
 #[test]
@@ -110,48 +157,48 @@ fn the_activity_words_match_the_desktop() {
     assert_eq!(activity_summary(&[], Some(1.0)).0, "1 credit");
     assert_eq!(format_duration(134_000.0), "2m 14s");
     assert_eq!(format_duration(10.0), "1s");
+    assert_eq!(format_elapsed(125_000), "2m 05s");
+    assert_eq!(format_elapsed(3_725_000), "1h 02m 05s");
     assert_eq!(title_spans("Ran `npm test` now"), vec![("Ran ".into(), false), ("npm test".into(), true), (" now".into(), false)]);
     let running = step(StepKind::Shell, "Ran `npm test`", None);
-    assert_eq!(step_display_title(&running, true), "Running `npm test`");
-    let mcp = ChatStep { source_server: Some("linear".into()), ..step(StepKind::Other, "get_issue", None) };
-    assert_eq!(step_display_title(&mcp, false), "Linear · get_issue");
+    assert_eq!(step_display_title(&running, true, false), "Running `npm test`");
+    let described = ChatStep { description: Some("Run the onboarding check".into()), ..running.clone() };
+    assert_eq!(step_display_title(&described, true, false), "Run the onboarding check");
     assert_eq!(diff_counts("--- a\n+++ b\n+x\n+y\n-z\n ctx"), (2, 1));
 }
 
 #[test]
-fn the_transcript_sticks_to_the_bottom_with_the_live_turn() {
+fn the_transcript_sticks_to_the_bottom_with_the_running_turn() {
     let (rt, _) = runtime_with(|_| {});
     let scroll = rt.presented("chat/scroll").expect("the transcript").0;
-    let working = rt.presented("chat/working").expect("the Working line").0;
-    assert!(working[1] + working[3] <= scroll[1] + scroll[3] + 0.5, "{working:?} in {scroll:?}");
-    assert!(rt.presented("chat/approval/approval-1").is_some(), "the approval draws inline");
-    assert!(rt.presented("chat/live/fold/step/live-3").is_some(), "folded, the fold shows its running step");
-    assert!(rt.presented("chat/live/fold/step/live-0").is_none());
+    let step = rt.presented("chat/fold/live.g/step/live-3").expect("the running call").0;
+    assert!(step[1] + step[3] <= scroll[1] + scroll[3] + 0.5, "{step:?} in {scroll:?}");
+    assert!(rt.presented("chat/approval/approval-1").is_some(), "the approval draws on its tool row");
+    assert!(rt.presented("chat/fold/live.f/header").is_some(), "the calls before the text fold");
+    assert!(rt.presented("chat/fold/live.f/step/live-0").is_none(), "folded");
+    assert!(rt.presented("chat/run").is_none(), "no run indicator while the turn asks");
     assert!(rt.presented("chat/row/earlier").is_none(), "Show earlier is far above, not built");
-    let tree = format!("{:?}", rt.accessibility_tree());
-    assert!(tree.contains("Waiting for you, 2m 0s"), "the timer counts from the run's start");
 }
 
 #[test]
-fn the_timer_ticks_on_the_frame_clock() {
-    let (mut rt, _) = runtime_with(|_| {});
-    rt.frame(5.0);
-    rt.frame(0.016);
-    let tree = format!("{:?}", rt.accessibility_tree());
-    assert!(tree.contains("2m 5s"), "five seconds later");
-}
-
-#[test]
-fn allow_once_answers_the_approval_and_the_card_goes() {
+fn allow_once_answers_the_approval_and_the_indicator_counts_up() {
     let (mut rt, source) = runtime_with(|_| {});
     press(&mut rt, "chat/approval/approval-1/once");
     let sent = source.actions();
     assert!(
         matches!(&sent[..], [ChatAction::RespondPermission { request_id, answer: SentAnswer::Allow, .. }] if request_id.as_ref() == "approval-1")
     );
-    assert!(rt.presented("chat/approval/approval-1").is_none());
-    let tree = format!("{:?}", rt.accessibility_tree());
-    assert!(tree.contains("Working, 2m"), "no longer waiting");
+    assert!(rt.presented("chat/approval/approval-1/status").is_some(), "the buttons give way to the status");
+    assert!(tree(&rt).contains("Allowing…"), "the card says so until the run drops the request");
+    assert!(rt.presented("chat/run").is_some(), "the run indicator is back");
+    assert!(tree(&rt).contains("Working with"), "{}", tree(&rt));
+    let at_open = element_text(&rt, "chat/run/elapsed").expect("the elapsed time");
+    assert!(at_open.starts_with("2m 0"), "{at_open}");
+    rt.frame(5.0);
+    rt.frame(0.016);
+    let later = element_text(&rt, "chat/run/elapsed").expect("the elapsed time");
+    assert_ne!(at_open, later, "the timer ticks on the frame clock");
+    assert!(later.starts_with("2m 0") || later.starts_with("2m 1"), "{later}");
 }
 
 #[test]
@@ -166,50 +213,102 @@ fn always_allow_and_deny_send_their_answers() {
 #[test]
 fn the_fold_opens_on_its_steps_and_a_step_on_its_details() {
     let (mut rt, _) = runtime_with(|_| {});
-    press(&mut rt, "chat/live/fold/header");
-    assert!(rt.state.chat_column.live_open);
-    assert!(rt.presented("chat/live/fold/step/live-0").is_some(), "every step shows");
-    press(&mut rt, "chat/live/fold/step/live-2");
-    let detail = rt.presented("chat/live/fold/step/live-2/detail").expect("the command and its output").0;
+    press(&mut rt, "chat/fold/live.f/header");
+    assert!(rt.state.chat_column.open_folds.contains("chat/fold/live.f"));
+    assert!(rt.presented("chat/fold/live.f/step/live-0").is_some(), "every step shows");
+    press(&mut rt, "chat/fold/live.f/step/live-2");
+    let detail = rt.presented("chat/fold/live.f/step/live-2/detail").expect("the command and its output").0;
     assert!(detail[3] > 20.0);
-    press(&mut rt, "chat/live/fold/step/live-2");
-    assert!(rt.presented("chat/live/fold/step/live-2/detail").is_none());
+    press(&mut rt, "chat/fold/live.f/step/live-2");
+    assert!(rt.presented("chat/fold/live.f/step/live-2/detail").is_none());
+    press(&mut rt, "chat/fold/live.f/header");
+    assert!(rt.presented("chat/fold/live.f/step/live-0").is_none(), "folds again");
 }
 
 #[test]
-fn a_question_card_sends_the_picked_answer() {
-    let (mut rt, source) = runtime_with(|s| {
-        let model = Rc::make_mut(&mut s.model);
-        let run = model.chat.thread.run.as_mut().expect("a run");
-        run.approvals.clear();
-        run.questions.push(QuestionRequest {
-            request_id: "question-9".into(),
-            questions: vec![AgentQuestion {
-                id: "q1".into(),
-                header: "Fallback".into(),
-                question: "Say when it fell back?".into(),
-                options: vec![
-                    QuestionOption { label: "Silent".into(), description: Some("Log only.".into()) },
-                    QuestionOption { label: "Say so".into(), description: None },
-                ],
-                multi_select: false,
-                allow_other: true,
-                secret: false,
-            }],
-            ..QuestionRequest::default()
-        });
-    });
+fn calls_after_the_text_move_into_the_run_indicator() {
+    let (mut rt, _) = runtime_with(|s| Rc::make_mut(&mut s.model).chat.thread.run.as_mut().expect("a run").approvals.clear());
+    assert!(rt.presented("chat/run/calls").is_some(), "the indicator names the running call");
+    assert!(rt.presented("chat/fold/live.g/step/live-3").is_none(), "the transcript leaves it out");
+    assert!(rt.presented("chat/fold/live.f/header").is_some(), "calls before the text stay");
+    assert!(tree(&rt).contains("Show running calls"));
+    press(&mut rt, "chat/run/calls");
+    assert!(rt.presented("chat/run/steps").is_some());
+    assert!(rt.presented("chat/run/step/live-3").is_some());
+    press(&mut rt, "chat/run/calls");
+    assert!(rt.presented("chat/run/steps").is_none());
+}
+
+#[test]
+fn a_lone_question_sends_on_its_pick() {
+    let (mut rt, source) = runtime_with(asking(vec![question("q1", &["Silent", "Say so"], false)]));
     assert!(rt.presented("chat/question/question-9").is_some());
+    assert!(rt.presented("chat/run").is_none(), "the indicator hides while the agent asks");
     press(&mut rt, "chat/question/question-9/q1/Silent");
-    press(&mut rt, "chat/question/question-9/submit");
-    match &source.actions()[..] {
-        [ChatAction::AnswerQuestion { request_id, answers: Some(answers), .. }] => {
-            assert_eq!(request_id.as_ref(), "question-9");
-            assert_eq!(answers[0].1, vec![Arc::<str>::from("Silent")]);
-        }
-        other => panic!("{other:?}"),
-    }
+    let answers = answers_sent(&source).expect("answers");
+    assert_eq!(answers, vec![(Arc::from("q1"), vec![Arc::<str>::from("Silent")])]);
     assert!(rt.presented("chat/question/question-9").is_none());
+    assert!(rt.presented("chat/run").is_some());
+}
+
+#[test]
+fn several_questions_advance_on_each_pick_and_send_together() {
+    let (mut rt, source) = runtime_with(asking(vec![question("q1", &["Silent", "Say so"], false), question("q2", &["Yes", "No"], false)]));
+    press(&mut rt, "chat/question/question-9/q1/Say so");
+    assert!(source.actions().is_empty(), "the first pick moves on");
+    assert_eq!(rt.state.chat_column.question_tab, 1);
+    press(&mut rt, "chat/question/question-9/q2/No");
+    assert!(source.actions().is_empty(), "the last one waits for Send");
+    press(&mut rt, "chat/question/question-9/send");
+    let answers = answers_sent(&source).expect("answers");
+    assert_eq!(answers, vec![(Arc::from("q1"), vec![Arc::<str>::from("Say so")]), (Arc::from("q2"), vec![Arc::<str>::from("No")])]);
+}
+
+#[test]
+fn a_typed_answer_sends_and_skip_dismisses() {
+    let (mut rt, source) = runtime_with(asking(vec![question("q1", &["Silent"], true)]));
+    press(&mut rt, "chat/question/question-9/field");
+    rt.key(KeyEvent::from(Key::Text("Say it once".into())));
+    rt.frame(0.016);
+    press(&mut rt, "chat/question/question-9/send");
+    assert_eq!(answers_sent(&source).expect("answers"), vec![(Arc::from("q1"), vec![Arc::<str>::from("Say it once")])]);
+
+    let (mut rt, source) = runtime_with(asking(vec![question("q1", &["Silent"], false)]));
+    press(&mut rt, "chat/question/question-9/skip");
+    assert_eq!(answers_sent(&source), None, "Skip dismisses the question");
+    assert_eq!(rt.state.chat_column.sent.get("question-9"), Some(&SentAnswer::Dismissed));
+}
+
+#[test]
+fn the_latest_message_offers_copy_and_fork_and_a_click_moves_them() {
+    let (mut rt, source) = runtime_with(without_run);
+    let messages = &rt.state.model.chat.thread.messages;
+    let last = messages.last().expect("a message").id;
+    let reply = messages[messages.len() - 2].id;
+    let bubble = rt
+        .elements()
+        .into_iter()
+        .filter_map(|e| e.key)
+        .find(|k| k.starts_with("chat/item/") && k.ends_with("/fork"))
+        .expect("Fork on the bubble");
+    let bubble = bubble.trim_end_matches("/fork").to_owned();
+    assert!(rt.presented(&format!("{bubble}/copy")).is_some(), "Copy beside it");
+    assert!(rt.presented(&format!("chat/row/m{reply}/actions/copy")).is_none(), "only the active message offers them");
+    press(&mut rt, &format!("{bubble}/fork"));
+    assert!(source.actions().iter().any(|a| matches!(a, ChatAction::ForkChat { message, .. } if *message == last)));
+    rt.update(|s, _| s.chat_column.selected = None);
+    press(&mut rt, &format!("chat/row/m{reply}/actions"));
+    let actions = format!("chat/row/m{reply}/actions");
+    assert!(rt.presented(&format!("{actions}/copy")).is_some(), "a click on the reply moves them there");
+    assert!(tree(&rt).contains("Copy message") && tree(&rt).contains("Fork Chat from here"));
+    press(&mut rt, &format!("{actions}/copy"));
+    assert!(rt.state.markdown.is_copied(&actions), "Copy turns into Copied");
+}
+
+#[test]
+fn no_reply_offers_actions_while_the_turn_runs() {
+    let (rt, _) = runtime_with(|_| {});
+    assert!(!tree(&rt).contains("Fork Chat from here"));
 }
 
 #[test]
@@ -235,7 +334,7 @@ fn an_image_opens_in_the_lightbox() {
     rt.update(|s, _| s.chat_column.preview = Some("fedora-intro.png".into()));
     rt.frame(0.016);
     assert!(rt.presented("chat/lightbox").is_some());
-    rt.key(rune::KeyEvent { key: rune::Key::Escape, mods: rune::Mods::default() });
+    rt.key(KeyEvent { key: Key::Escape, mods: rune::Mods::default() });
     rt.frame(0.016);
     rt.frame(1.0);
     assert!(rt.state.chat_column.preview.is_none(), "Escape closes it");
@@ -256,19 +355,20 @@ fn a_failed_action_shows_a_notice_that_dismisses() {
 #[test]
 fn opening_another_chat_starts_the_column_over() {
     let (mut rt, _) = runtime_with(|_| {});
-    press(&mut rt, "chat/live/fold/header");
+    press(&mut rt, "chat/fold/live.f/header");
+    assert!(!rt.state.chat_column.open_folds.is_empty());
     let other = rt.state.model.rows.iter().find(|row| row.key != rt.state.model.chat.key).expect("another Chat").key.clone();
     rt.update(|s, _| s.open_chat(&other));
     rt.frame(0.016);
-    assert!(!rt.state.chat_column.live_open);
+    assert!(rt.state.chat_column.open_folds.is_empty());
     assert_eq!(rt.state.chat_column.chat, other);
 }
 
 #[test]
 fn the_rows_are_reachable_by_assistive_tech() {
     let (rt, _) = runtime_with(|_| {});
-    let tree = format!("{:?}", rt.accessibility_tree());
-    for label in ["Allow once", "Always allow", "Deny", "Resolve conflicts", "Tasks 4/6", "Undo"] {
+    let tree = tree(&rt);
+    for label in ["Allow once", "Always allow in this Chat", "Deny", "Tool approval", "Resolve conflicts", "Tasks 4/6", "Undo"] {
         assert!(tree.contains(label), "{label} is not in the tree");
     }
 }
