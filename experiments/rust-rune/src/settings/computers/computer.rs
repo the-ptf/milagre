@@ -80,6 +80,7 @@ impl State {
             Ok(value) => self.settings.pages.computers.update = HostUpdate::read(&value).map_or(Update::NoApp, Update::Shown),
             Err(error) => self.settings.pages.computers.update_error = Some(error.to_string()),
         }
+        super::ticks::arm_follow(self);
     }
 
     /// Check for updates on the paired computer.
@@ -91,6 +92,7 @@ impl State {
     pub fn computer_install_update(&mut self) {
         self.settings.pages.computers.restarting = true;
         self.computer_update("app-update:install");
+        super::ticks::arm_restart(self);
     }
 
     /// Auto update on the paired computer.

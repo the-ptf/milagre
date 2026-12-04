@@ -3,11 +3,10 @@
 use rune::{El, Tx, col, row, text};
 
 use super::{
-    COPIED_FOR, EMPTY, INTRO, Model, NO_EDITOR, NO_PROJECT, PROVIDERS, SCOPES, Skill, local, others, provider_label, scope_label,
-    shorten_home, skill_body,
+    EMPTY, INTRO, Model, NO_EDITOR, NO_PROJECT, PROVIDERS, SCOPES, Skill, local, others, provider_label, scope_label, shorten_home,
+    skill_body,
 };
 use crate::app::State;
-use crate::settings::browser::now;
 use crate::settings::browser::parts::{empty_compact, inline_error, list, mono, pill, section_label};
 use crate::settings::editors::pick;
 use crate::settings::rows::{page_title, select_w};
@@ -140,7 +139,7 @@ fn actions(look: Look, s: &State, model: &Model, skill: &Skill) -> El {
                 .build(look),
         );
     }
-    let copied = model.copied_at.is_some_and(|at| now(s) - at < COPIED_FOR);
+    let copied = model.copied;
     let name = skill.name.clone();
     let copy_label = if copied { "Copied".to_string() } else { format!("Copy /{}", skill.name) };
     buttons.child(

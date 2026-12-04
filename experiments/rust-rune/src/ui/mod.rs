@@ -19,6 +19,7 @@ pub mod motion;
 pub mod overlay;
 pub mod scroll;
 pub mod slider;
+pub mod timers;
 
 #[cfg(test)]
 mod tests;
@@ -72,21 +73,17 @@ pub fn tone_color(t: &Theme, tone: Tone) -> Color {
     }
 }
 
+/// `SpinnerRing`'s turn: `spin 1.2s steps(30) infinite`.
+pub const SPIN_PERIOD: f64 = 1.2;
+
 /// A dot `size` points wide.
 pub fn dot(color: Color, size: f32) -> El {
     el().size(size, size).radius(size / 2.0).fill(color)
 }
 
-/// The desktop's `SpinnerRing`, standing still: the track and the arc.
+/// The desktop's `SpinnerRing`: the arc goes round the track once every [`SPIN_PERIOD`] seconds.
 pub fn spinner(t: &Theme, size: f32) -> El {
     el().size(size, size)
         .child(rune::icon(&icons::UI_SPINNER_TRACK, size).color(t.line_strong).absolute(0.0, 0.0))
-        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(t.ink3).absolute(0.0, 0.0))
-}
-
-/// The desktop's `SpinnerRing`, turning: the arc goes round once every 0.9 seconds over the track.
-pub fn spinner_turning(t: &Theme, size: f32) -> El {
-    el().size(size, size)
-        .child(rune::icon(&icons::UI_SPINNER_TRACK, size).color(t.line_strong).absolute(0.0, 0.0))
-        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(t.ink3).absolute(0.0, 0.0).looping(rune::LoopSpec::rotation(0.9)))
+        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(t.ink3).absolute(0.0, 0.0).looping(rune::LoopSpec::rotation(SPIN_PERIOD)))
 }

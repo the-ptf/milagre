@@ -51,6 +51,25 @@ pub struct Model {
     pub project_error: Option<String>,
 }
 
+/// How often an account signing in is read again until it finishes (`AccountsSettings`' 1500 ms).
+pub const SIGN_IN_POLL: f64 = 1.5;
+
+fn poll_computer(s: &mut State) -> bool {
+    if !s.settings_showing(Section::Accounts) {
+        return false;
+    }
+    s.accounts_list(false);
+    s.settings.pages.accounts.snapshot.as_ref().is_some_and(Snapshot::signing_in)
+}
+
+fn poll_project(s: &mut State) -> bool {
+    if !s.settings_showing(Section::Accounts) {
+        return false;
+    }
+    s.accounts_read_scope();
+    s.settings.pages.accounts.project.as_ref().is_some_and(ScopeSnapshot::signing_in)
+}
+
 /// The key a sign-in code is kept under.
 pub fn code_key(provider: &str, account: &str) -> String {
     format!("{provider}/{account}")
@@ -169,7 +188,12 @@ impl State {
         let page = &mut self.settings.pages.accounts;
         match answer {
             Ok(value) => {
-                page.snapshot = Some(Snapshot::read(&value));
+                let snapshot = Snapshot::read(&value);
+                if snapshot.signing_in() {
+                    self.timers.every("settings/accounts/signing-in", SIGN_IN_POLL, poll_computer);
+                }
+                let page = &mut self.settings.pages.accounts;
+                page.snapshot = Some(snapshot);
                 page.error = None;
             }
             Err(_) => {
@@ -205,8 +229,12 @@ impl State {
         self.settings.pages.accounts.error = None;
         match self.settings_call(&computer, &format!("accounts:{action}"), json!([provider, value])) {
             Ok(answer) => {
+                let snapshot = Snapshot::read(&answer);
+                if snapshot.signing_in() {
+                    self.timers.every("settings/accounts/signing-in", SIGN_IN_POLL, poll_computer);
+                }
                 let page = &mut self.settings.pages.accounts;
-                page.snapshot = Some(Snapshot::read(&answer));
+                page.snapshot = Some(snapshot);
                 if action == "add" {
                     page.adding = None;
                     page.label = TextEdit::default();
@@ -308,6 +336,9 @@ impl State {
             Ok(value) => {
                 page.project = Some(ScopeSnapshot::read(&value)).filter(|snapshot| snapshot.scope_key == scope);
                 page.project_error = None;
+                if page.project.as_ref().is_some_and(ScopeSnapshot::signing_in) {
+                    self.timers.every("settings/accounts/project-signing-in", SIGN_IN_POLL, poll_project);
+                }
             }
             Err(error) => page.project_error = Some(error.to_string()),
         }

@@ -145,6 +145,11 @@ fn cell(s: &mut State, at: usize, part: Part) -> &mut TextEdit {
 }
 
 impl State {
+    /// A keystroke in a command's name, command or folder: saved once typing pauses.
+    pub fn validation_typed(&mut self) {
+        self.timers.after("settings/project/validation-save", super::SAVE_AFTER, State::validation_commit);
+    }
+
     /// Saves the draft when it changed since the last save.
     pub fn validation_commit(&mut self) {
         let model = page(self);
@@ -208,7 +213,8 @@ fn command_row(look: Look, at: usize, command: &Command) -> El {
     let key = |part: &str| format!("settings/project/validation/{part}/{at}");
     let input = |part: Part, name: &str, label: &str, placeholder: &str, mono: bool, max: usize, edit: &TextEdit| {
         let key = key(name);
-        let spec = Field { key: &key, label, placeholder, mono, max_len: Some(max), ..Field::default() };
+        let spec =
+            Field { key: &key, label, placeholder, mono, max_len: Some(max), on_type: Some(State::validation_typed), ..Field::default() };
         field(look, spec, edit, move |s: &mut State| cell(s, at, part), State::validation_commit)
     };
     let remove = crate::ui::icon_button(look, &key("remove"), &icons::CANCEL_01, "Remove command", CONTROL_XS)

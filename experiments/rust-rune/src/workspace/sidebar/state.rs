@@ -50,8 +50,10 @@ pub struct SidebarState {
     pub rewind: bool,
     pub show: ChatRowShow,
     pub style: RowStyle,
-    /// The lists' "now" for a row's recency.
+    /// The lists' "now" for a row's recency and a Done row's countdown, moved on every [`NOW_EVERY`].
     pub now: Millis,
+    /// The wall clock [`now`](Self::now) reads: the live window's; unset, the fixture's `NOW` moved on by Rune's clock.
+    pub wall: Option<fn() -> Millis>,
     pub menu: Option<OpenMenu>,
     /// The Filters menu and its open submenu.
     pub filters: Option<Option<&'static str>>,
@@ -82,6 +84,33 @@ pub struct SidebarState {
     pub error: Option<String>,
 }
 
+/// How often the rows' ages and the Done countdowns count on (`useDisplayNow(30_000)` in `ChatRow` and `DoneSection`).
+pub const NOW_EVERY: f64 = 30.0;
+const NOW_TICK: &str = "sidebar/now";
+
+fn ages_shown(s: &State) -> bool {
+    s.sidebar_open && (s.sidebar.show.last_activity || s.sidebar.done_open)
+}
+
+fn tick_now(s: &mut State) -> bool {
+    if !ages_shown(s) {
+        return false;
+    }
+    s.sidebar.now = s.sidebar_clock();
+    s.sidebar.refresh();
+    true
+}
+
+impl State {
+    /// What the sidebar's wall clock reads now.
+    pub fn sidebar_clock(&self) -> Millis {
+        match self.sidebar.wall {
+            Some(wall) => wall(),
+            None => NOW + (self.timers.now() * 1000.0) as Millis,
+        }
+    }
+}
+
 impl SidebarState {
     /// Reads the sidebar's data; a source that does not answer at once fills it in from `poll`.
     pub fn load(source: std::sync::Arc<dyn DataSource>, open_families: &[String]) -> SidebarState {
@@ -99,6 +128,7 @@ impl SidebarState {
             show: DESKTOP_CHAT_ROW_SHOW,
             style: RowStyle::default(),
             now: NOW,
+            wall: None,
             menu: None,
             filters: None,
             renaming: None,
@@ -196,6 +226,9 @@ impl State {
 
     /// `AppSpec::poll`: the clock for the undo book, writes and a load still on their way, and the toast's timer.
     pub fn sidebar_poll(&mut self, clock: f64, tx: &mut Tx) -> bool {
+        if ages_shown(self) && !self.timers.pending(NOW_TICK) {
+            self.timers.every(NOW_TICK, NOW_EVERY, tick_now);
+        }
         let sidebar = &mut self.sidebar;
         sidebar.book.tick(clock);
         if std::mem::take(&mut sidebar.rewind) {
@@ -291,7 +324,7 @@ impl State {
     }
 
     fn sidebar_set_done(&mut self, key: &str, done: bool) {
-        let at = done.then_some(self.sidebar.now);
+        let at = done.then_some(self.sidebar_clock());
         let Some(chat) = self.sidebar.data.chat_mut(key) else { return };
         chat.done_at = at;
         self.sidebar_patch(key, ChatPatch::DoneAt(at));

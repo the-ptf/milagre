@@ -17,6 +17,7 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     state.open_settings(Some(Section::Accounts));
     state.settings.query.focused = false;
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -113,8 +114,17 @@ fn signing_in_cancels_and_removing_drops_the_account() {
     press(&mut rt, "settings/accounts/claude/side/login");
     assert_eq!(state_of(&rt, "claude", "side"), Some(AccountState::SigningIn));
     assert!(rt.find("settings/accounts/claude/side/login").is_none());
+    let lists = || fixture.settings_host().calls_of("accounts:list").len();
+    let before = lists();
+    rt.frame(super::SIGN_IN_POLL);
+    assert_eq!(lists(), before + 1, "an account signing in is read again every 1.5 seconds");
     press(&mut rt, "settings/accounts/claude/side/cancel");
     assert_eq!(state_of(&rt, "claude", "side"), Some(AccountState::SignedOut));
+    rt.frame(super::SIGN_IN_POLL);
+    let settled = lists();
+    rt.frame(super::SIGN_IN_POLL);
+    rt.frame(super::SIGN_IN_POLL);
+    assert_eq!(lists(), settled, "nothing signing in, nothing read");
     press(&mut rt, "settings/accounts/claude/side/remove");
     assert_eq!(args(&fixture, "accounts:remove"), vec![json!(["claude", "side"])]);
     assert_eq!(state_of(&rt, "claude", "side"), None);

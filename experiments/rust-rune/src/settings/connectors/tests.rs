@@ -11,6 +11,7 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     state.open_settings(Some(Section::Mcp));
     state.settings.query.focused = false;
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -140,6 +141,21 @@ fn the_mcp_tab_groups_servers_and_toggles_one_account() {
     let toggled = fixture.settings_host().calls_of("mcp:toggle");
     assert_eq!(toggled.last().map(|c| c.args.clone()), Some(serde_json::json!(["claude", "acc-work", "playwright", false])));
     assert!(tree_after(&mut rt).contains("1 of 2 on"));
+}
+
+#[test]
+fn the_mcp_tab_counts_the_seconds_since_its_check() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.state.connectors_tab(Tab::Mcp);
+    rt.frame(0.0);
+    assert!(tree(&rt).contains("Checked 1 s ago."), "a fresh check reads one second");
+    rt.frame(mcp::CHECKED_EVERY - 0.1);
+    assert!(tree(&rt).contains("Checked 1 s ago."));
+    rt.frame(0.2);
+    assert!(tree(&rt).contains("Checked 5 s ago."), "it counts on every five seconds");
+    rt.frame(mcp::CHECKED_EVERY);
+    assert!(tree(&rt).contains("Checked 10 s ago."));
 }
 
 fn tree_after(rt: &mut Runtime<State>) -> String {

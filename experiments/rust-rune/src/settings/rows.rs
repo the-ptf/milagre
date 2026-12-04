@@ -24,9 +24,9 @@ pub fn row_key(title: &str) -> String {
     format!("settings/row/{}", slug.trim_matches('-'))
 }
 
-/// Whether search lit the row `title`.
+/// Whether search lit the row `title` and its light hasn't faded yet.
 pub fn lit(s: &State, title: &str) -> bool {
-    s.settings.highlight.as_deref() == Some(title)
+    s.settings.found && s.settings.highlight.as_deref() == Some(title)
 }
 
 /// The page's title, `text-22` semibold.

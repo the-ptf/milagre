@@ -16,6 +16,7 @@ fn runtime(fixture: &FixtureSource, change: impl FnOnce(&mut State)) -> Runtime<
     state.settings.clock = Some(NOW);
     change(&mut state);
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -102,6 +103,27 @@ fn the_list_view_is_remembered_and_lists_paired_computers_while_driving() {
     assert!(rt.find(&format!("settings/computers/resources/{HARBOR}")).is_some());
     assert!(rt.find("settings/computers/add").is_some());
     assert!(tree(&rt).contains("Seen 2h ago"));
+    rt.state.settings.clock = Some(NOW + 60 * 60_000);
+    rt.frame(super::ticks::NOW_EVERY);
+    assert!(tree(&rt).contains("Seen 3h ago"), "the ages count on while the page shows");
+}
+
+#[test]
+fn this_mac_reads_its_devices_and_memory_again_every_fifteen_seconds() {
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    let reads = |method: &str| fixture.settings_host().calls_of(method).iter().filter(|c| c.computer == LOCAL).count();
+    let (devices, resources) = (reads("devices:list"), reads("computer:resources:read"));
+    rt.frame(super::ticks::REREAD_EVERY - 0.1);
+    assert_eq!(reads("computer:resources:read"), resources);
+    rt.frame(0.2);
+    assert_eq!(reads("devices:list"), devices + 1);
+    assert_eq!(reads("computer:resources:read"), resources + 1);
+    rt.state.close_settings();
+    rt.frame(super::ticks::REREAD_EVERY);
+    rt.frame(super::ticks::NOW_EVERY);
+    assert_eq!(reads("computer:resources:read"), resources + 1, "a closed page stops reading");
+    assert_eq!(rt.state.timers.next(), None, "and keeps no timer");
 }
 
 #[test]
@@ -151,13 +173,29 @@ fn computer_use_opens_its_page_and_grants() {
     assert!(rt.find("settings/computers/computer-use").is_some());
     assert!(rt.find("settings/computers/grant/screen-recording").is_some());
     assert!(rt.find("settings/computers/grant/accessibility").is_none(), "Accessibility is granted");
-    press(&mut rt, "settings/computers/grant/screen-recording");
-    assert_eq!(fixture.settings_host().calls_of("computer-use:guide").len(), 1);
-    assert!(rt.find("settings/computers/grant/screen-recording").is_none());
+    let checks = fixture.settings_host().calls_of("computer-use:status").len();
+    rt.frame(super::ticks::RECHECK_EVERY);
+    assert!(fixture.settings_host().calls_of("computer-use:status").len() > checks, "a missing permission is checked again");
+    assert!(rt.find("settings/computers/grant/screen-recording").is_some());
+    let _ = crate::data::now(rt.state.source.settings_call(LOCAL.into(), "computer-use:guide".into(), json!([])));
+    rt.frame(super::ticks::RECHECK_EVERY);
+    assert!(
+        rt.find("settings/computers/grant/screen-recording").is_none(),
+        "a permission granted in System Settings shows within 3 seconds"
+    );
+    let rechecks = fixture.settings_host().calls_of("computer-use:status").len();
+    rt.frame(super::ticks::RECHECK_EVERY * 2.0);
+    assert_eq!(fixture.settings_host().calls_of("computer-use:status").len(), rechecks, "nothing missing, nothing checked");
     press(&mut rt, &row_key("Show the agent's cursor"));
     assert_eq!(fixture.settings_host().calls_of("computer-use:settings:save")[0].args, json!([{ "cursor": false }]));
     press(&mut rt, "settings/computers/computer-use/back");
     assert!(rt.find("settings/computers/computer-use").is_none());
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    press(&mut rt, &row_key("Computer use"));
+    press(&mut rt, "settings/computers/grant/screen-recording");
+    assert_eq!(fixture.settings_host().calls_of("computer-use:guide").len(), 1);
+    assert!(rt.find("settings/computers/grant/screen-recording").is_none());
 }
 
 #[test]
@@ -171,6 +209,11 @@ fn an_online_computer_shows_what_lives_there_and_its_update() {
     press(&mut rt, "settings/computers/update-install");
     assert_eq!(fixture.settings_host().calls_of("app-update:install")[0].computer, HARBOR);
     assert!(tree(&rt).contains("Restarting…"));
+    let follows = fixture.settings_host().calls_of("app-update:state").len();
+    rt.frame(super::ticks::FOLLOW_EVERY + 0.1);
+    assert_eq!(fixture.settings_host().calls_of("app-update:state").len(), follows + 1, "the restart is followed every 2 seconds");
+    rt.frame(super::ticks::RESTART_GIVE_UP);
+    assert!(tree(&rt).contains(&super::ticks::restart_lost("deer")), "six minutes without coming back says so");
     press(&mut rt, &row_key("Auto update"));
     assert_eq!(fixture.settings_host().calls_of("app-update:auto:save")[0].args, json!([true]));
 }

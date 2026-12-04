@@ -98,6 +98,30 @@ fn page(s: &mut State) -> &mut Model {
 }
 
 impl State {
+    /// A keystroke in Files to copy: shows what the patterns match once typing pauses 300 ms and saves them at 600.
+    pub fn files_typed(&mut self) {
+        self.timers.after("settings/project/files-preview", super::PREVIEW_AFTER, State::files_preview);
+        self.timers.after("settings/project/files-save", super::SAVE_AFTER, State::files_commit);
+    }
+
+    /// What the patterns as typed match, without saving them.
+    pub fn files_preview(&mut self) {
+        let model = page(self);
+        if model.files.found.is_none() {
+            return;
+        }
+        let path = model.path.clone();
+        let patterns = parse_patterns(&model.files.text.text);
+        if let Ok(found) = self.settings_call(LOCAL, "files-to-copy:preview", json!([path, patterns])) {
+            page(self).files.found = Some(found);
+        }
+    }
+
+    /// A keystroke in Setup command: saves it once typing pauses.
+    pub fn setup_typed(&mut self) {
+        self.timers.after("settings/project/setup-save", super::SAVE_AFTER, State::setup_commit);
+    }
+
     /// Saves the patterns when they changed, then shows what they match.
     pub fn files_commit(&mut self) {
         let model = page(self);
@@ -175,6 +199,7 @@ fn files_view(look: Look, files: &Files) -> El {
         locked: locked || files.found.is_none(),
         line: Some(19.5),
         plain: true,
+        on_type: Some(State::files_typed),
         ..Field::default()
     };
     let mut block = col()
@@ -219,6 +244,7 @@ fn setup_view(look: Look, setup: &Setup) -> El {
         locked: locked || (setup.resolved.is_none() && setup.error.is_none()),
         height: Some(CONTROL_LG),
         plain: true,
+        on_type: Some(State::setup_typed),
         ..Field::default()
     };
     let mut block = col()

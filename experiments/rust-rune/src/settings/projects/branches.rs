@@ -138,7 +138,12 @@ impl State {
         template.anchor = caret;
         template.focus = caret;
         template.focused = focused;
-        self.branches_commit();
+        self.branches_typed();
+    }
+
+    /// A change typed into a Branches field: saved once typing pauses.
+    pub fn branches_typed(&mut self) {
+        self.timers.after("settings/project/branches-save", super::SAVE_AFTER, State::branches_commit);
     }
 }
 
@@ -180,6 +185,7 @@ fn template_block(look: Look, branches: &Branches, check: &policy::Check) -> El 
         locked: repo,
         invalid: !check.template.is_empty(),
         height: Some(CONTROL_LG),
+        on_type: Some(State::branches_typed),
         ..Field::default()
     };
     let mut parts = row().w_full().flex_wrap().gap(8.0).center_y();
@@ -234,7 +240,17 @@ fn short_field(look: Look, branches: &Branches, key: &'static str, label: &'stat
         _ => (&branches.base, branches.repo_sets("baseBranch")),
     };
     let full = format!("settings/project/branch-{key}");
-    let spec = Field { key: &full, label, placeholder, mono: true, locked: repo, invalid, width: Some(240.0), ..Field::default() };
+    let spec = Field {
+        key: &full,
+        label,
+        placeholder,
+        mono: true,
+        locked: repo,
+        invalid,
+        width: Some(240.0),
+        on_type: Some(State::branches_typed),
+        ..Field::default()
+    };
     if key == "username" {
         field(look, spec, edit, |s: &mut State| &mut s.settings.pages.projects.branches.username, State::branches_commit)
     } else {
@@ -292,6 +308,7 @@ pub fn view(look: Look, s: &State) -> El {
         rows: Some(3),
         locked: branches.repo_sets("instructions"),
         max_len: Some(10_000),
+        on_type: Some(State::branches_typed),
         ..Field::default()
     };
     let instructions = col()

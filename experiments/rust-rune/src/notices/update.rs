@@ -129,7 +129,7 @@ fn app_row(look: Look, update: &AppUpdate, cli_left: bool) -> El {
                 .on_press(|s: &mut State, _: &mut Tx| s.update_act())
                 .build(look),
         ),
-        UpdateStatus::Installing => Some(crate::ui::spinner_turning(t, 12.0)),
+        UpdateStatus::Installing => Some(crate::ui::spinner(t, 12.0)),
         _ => None,
     };
     row()
@@ -240,7 +240,7 @@ fn cli_pill(look: Look, notices: &Notices, update: &AppUpdate, glyph: IconSize) 
     let Some(pill) = update_pill(&notices.providers, usize::from(app)) else { return Vec::new() };
     match pill {
         Pill::Updating { label: words, percent, .. } => {
-            let mut parts = vec![crate::ui::spinner_turning(t, glyph.points() - 2.0), label(words)];
+            let mut parts = vec![crate::ui::spinner(t, glyph.points() - 2.0), label(words)];
             parts.extend(percent.map(|percent| text(format!("{percent}%")).font(look.ui(TEXT_12)).color(t.ink3)));
             parts
         }

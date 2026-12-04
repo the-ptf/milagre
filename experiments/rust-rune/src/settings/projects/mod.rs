@@ -21,6 +21,13 @@ use crate::data::LOCAL;
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
 
+/// How long typing must pause before a field saves (`ProjectSettings`' 600 ms).
+pub const SAVE_AFTER: f64 = 0.6;
+/// How long typing must pause before Files to copy shows what its patterns match (300 ms).
+pub const PREVIEW_AFTER: f64 = 0.3;
+/// How often the Worktrees sync line's "5 min ago" counts on.
+pub const NOW_EVERY: f64 = 30.0;
+
 /// What the page shows, read when it opens.
 #[derive(Clone, Debug, Default)]
 pub struct Model {
@@ -33,6 +40,8 @@ pub struct Model {
     /// `MainSyncSettings`.
     pub sync: Option<serde_json::Value>,
     pub sync_error: Option<String>,
+    /// The time the sync line counts from, moved on every [`NOW_EVERY`] seconds.
+    pub now: i64,
     pub branches: branches::Branches,
     pub files: files::Files,
     pub setup: files::Setup,
@@ -63,6 +72,7 @@ pub fn load(s: &mut State) {
         hidden: Some(hidden),
         sync,
         sync_error,
+        now: s.settings_now(),
         branches: branches::Branches::read(s.settings_call(LOCAL, "project-git:read", arg.clone())),
         files: files::Files::read(s.settings_call(LOCAL, "files-to-copy:read", arg.clone())),
         setup: files::Setup::read(s.settings_call(LOCAL, "worktree-setup:read", arg.clone())),
@@ -71,6 +81,10 @@ pub fn load(s: &mut State) {
         ..Model::default()
     };
     s.settings.pages.projects = model;
+    s.timers.every("settings/project/now", NOW_EVERY, |s| {
+        s.settings.pages.projects.now = s.settings_now();
+        s.settings_showing(super::nav::Section::Project)
+    });
 }
 
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
@@ -87,9 +101,9 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 }
 
 fn open(s: &mut State) {
+    s.settings.clock = Some(crate::data::fixture::NOW);
     super::scenes::project(s);
     s.settings.query.focused = false;
-    s.settings.clock = Some(crate::data::fixture::NOW);
 }
 
 /// The first recent Project's page.

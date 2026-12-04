@@ -56,6 +56,25 @@ pub struct Model {
     pub open: Option<String>,
     pub other_open: bool,
     pub signing_in: Vec<String>,
+    /// When the last check finished, and the time "Checked N s ago" counts to, both on Rune's clock.
+    pub checked_at: Option<f64>,
+    pub now: f64,
+}
+
+/// How often "Checked N s ago" counts on (`McpSettings`' 5 s).
+pub const CHECKED_EVERY: f64 = 5.0;
+
+/// " Checked N s ago." after the intro, at least one second.
+pub fn checked_ago(checked_at: f64, now: f64) -> String {
+    format!(" Checked {} s ago.", (now - checked_at).round().max(1.0) as i64)
+}
+
+fn tick_checked(s: &mut State) -> bool {
+    if !s.settings_showing(crate::settings::nav::Section::Mcp) || super::tab(s) != super::Tab::Mcp {
+        return false;
+    }
+    s.settings.pages.connectors.mcp.now = s.timers.now();
+    true
 }
 
 fn server(v: &Value) -> Server {
@@ -91,9 +110,13 @@ pub fn read(s: &mut State) {
             Err(e) => Check { account, problem: Some(e.to_string()), servers: Vec::new() },
         })
         .collect();
+    let now = s.timers.now();
     let model = &mut s.settings.pages.connectors.mcp;
     model.checks = Some(checks);
     model.error = None;
+    model.checked_at = Some(now);
+    model.now = now;
+    s.timers.every("settings/mcp/checked", CHECKED_EVERY, tick_checked);
 }
 
 fn source_of(name: &str, scope: &str) -> String {
@@ -380,8 +403,12 @@ pub fn view(look: Look, s: &State) -> El {
     let own: Vec<&Row> = attention.iter().filter(|r| r.editable).collect();
     let outside_attention: Vec<&Row> = attention.iter().filter(|r| !r.editable).collect();
     let outside_count = outside_attention.len() + other.iter().map(|(_, rows)| rows.len()).sum::<usize>();
-    let intro =
-        format!("{MCP_INTRO} {}. Add new servers in Connectors.{}", s.settings_this_mac(), if checking { " Checking…" } else { "" });
+    let status = match (checking, model.checked_at) {
+        (true, _) => " Checking…".to_string(),
+        (false, Some(at)) => checked_ago(at, model.now),
+        (false, None) => String::new(),
+    };
+    let intro = format!("{MCP_INTRO} {}. Add new servers in Connectors.{status}", s.settings_this_mac());
     let refresh = IconButton::new("settings/mcp/refresh", &icons::REFRESH, "Refresh")
         .size(IconSide::S32)
         .disabled(checking)

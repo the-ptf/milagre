@@ -140,7 +140,7 @@ fn tab_shell(key: String, selected: bool, look: Look) -> El {
 
 fn tab_icon(look: Look, tab: &BrowserTab) -> El {
     if tab.loading && tab.error.is_none() {
-        return crate::ui::spinner_turning(look.t, 12.0);
+        return crate::ui::spinner(look.t, 12.0);
     }
     icons::glyph(&icons::GLOBE_02, IconSize::S14, look.t.ink3)
 }
