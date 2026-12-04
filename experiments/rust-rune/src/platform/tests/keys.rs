@@ -143,12 +143,17 @@ fn the_window_routes_keys_to_commands() {
 }
 
 #[test]
-fn panel_keys_open_and_close_their_tab() {
+fn panel_keys_open_and_close_their_card() {
+    use crate::workspace::dock::PanelKind;
     let mut rt = runtime();
     press(&mut rt, shift_cmd('a'));
-    assert_eq!(read(&mut rt, |s| (s.panel_open, s.panel_tab)), (true, crate::app::PanelTab::Artifact));
+    assert_eq!(read(&mut rt, |s| s.dock.open_panels()), vec![PanelKind::Artifacts]);
     press(&mut rt, shift_cmd('a'));
-    assert!(!read(&mut rt, |s| s.panel_open));
-    press(&mut rt, shift_cmd('e'));
-    assert_eq!(read(&mut rt, |s| (s.panel_open, s.panel_tab)), (true, crate::app::PanelTab::Designs));
+    assert!(read(&mut rt, |s| s.dock.open_panels()).is_empty());
+    press(&mut rt, shift_cmd('d'));
+    assert_eq!(read(&mut rt, |s| s.dock.open_panels()), vec![PanelKind::Changes]);
+    press(&mut rt, cmd('j'));
+    assert!(read(&mut rt, |s| s.terminal_open));
+    press(&mut rt, cmd('j'));
+    assert!(!read(&mut rt, |s| s.terminal_open));
 }

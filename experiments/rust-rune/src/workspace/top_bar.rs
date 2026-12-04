@@ -1,108 +1,171 @@
-//! The top row: the bar buttons after the traffic lights (sidebar, Routines, Link Projects, Search) and New Chat
-//! over the sidebar, the open Chat's title and Project over the card with the panel toggle at its right edge, and
-//! the panel's tabs over the panel. The whole row drags the window except its controls.
+//! The 44-point strip over the window, which drags it: the sidebar's bar after the traffic lights (sidebar toggle,
+//! Routines, Command palette), the open Chat's title and Project (`ChatIdentity`), and the corner buttons at the
+//! right edge (`PanelToggles` and the Canvas button), all 32 points and 8 apart on the 6-point top line.
 
-use rune::{El, Icon, el, row, text};
+use rune::{El, el, row, text};
 
-use super::{CARD_GAP, PANEL_WIDTH, SIDEBAR_WIDTH, TOP_ROW};
-use crate::app::{PanelTab, State};
-use crate::icons::{self, IconSize};
+use super::{CHROME_HEIGHT, CHROME_TOP, CORNER_PITCH, GUTTER, chat_right, main_left, shortcut};
+use crate::app::State;
+use crate::icons;
+use crate::platform::commands::Command;
 use crate::theme::Look;
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_13, weight};
-use crate::ui::{TOP_BUTTON, dot, icon_button};
+use crate::theme::metrics::CONTROL_MD;
+use crate::theme::typography::{REGULAR, TEXT_13, weight};
+use crate::ui::button::{IconButton, IconSide, Toggle};
+use crate::workspace::dock::PanelKind;
 
-/// Where the first bar button starts: past the traffic lights.
-pub const BAR_LEFT: f32 = 80.0;
+/// Where the bar's first button starts: `chrome.sidebarLeft`, past the traffic lights.
+pub const BAR_LEFT: f32 = 92.0;
 pub const BAR_GAP: f32 = 8.0;
-/// New Chat's distance from the sidebar's right edge.
-pub const NEW_CHAT_INSET: f32 = 10.0;
-/// Where the bar buttons end, with a gap: the title never starts before it.
-pub const BAR_END: f32 = BAR_LEFT + 4.0 * TOP_BUTTON + 3.0 * BAR_GAP + BAR_GAP;
+/// Where the bar's buttons end.
+pub const BAR_END: f32 = BAR_LEFT + 3.0 * CONTROL_MD + 2.0 * BAR_GAP;
+/// The title's inset from the Chat area's left edge (`inset-x-3`).
+pub const TITLE_INSET: f32 = 12.0;
 
-fn bar_buttons(s: &State, look: Look) -> El {
-    let sidebar_icon = if s.sidebar_open { &icons::SIDEBAR_LEFT_01 } else { &icons::SIDEBAR_RIGHT_01 };
-    let routines = el()
-        .child(icon_button(look, "bar/routines", &icons::TIME_SCHEDULE, "Routines", TOP_BUTTON))
-        .child(dot(look.t.accent, 6.0).absolute(18.0, 4.0));
+fn bar(s: &State, look: Look) -> El {
+    let open = s.sidebar_open;
+    let toggle_label = if open { "Collapse sidebar" } else { "Expand sidebar" };
     row()
+        .key("bar")
+        .absolute(BAR_LEFT, CHROME_TOP)
         .gap(BAR_GAP)
         .items_center()
-        .child(icon_button(look, "bar/sidebar", sidebar_icon, "Show or hide the sidebar", TOP_BUTTON).on_press(State::toggle_sidebar))
-        .child(routines)
-        .child(icon_button(look, "bar/link", &icons::LINK_04, "Link Projects", TOP_BUTTON))
-        .child(icon_button(look, "bar/search", &icons::SEARCH_01, "Search", TOP_BUTTON))
+        .child(
+            IconButton::new("bar/sidebar", if open { &icons::SIDEBAR_LEFT_01 } else { &icons::SIDEBAR_RIGHT_01 }, toggle_label)
+                .size(IconSide::S32)
+                .shortcut(shortcut(s, Command::ToggleSidebar))
+                .on_press(|s: &mut State, tx| s.run_command(Command::ToggleSidebar, tx))
+                .build(look),
+        )
+        .child(IconButton::new("bar/routines", &icons::TIME_SCHEDULE, "Routines").size(IconSide::S32).build(look))
+        .child(
+            IconButton::new("bar/search", &icons::SEARCH_01, "Command palette")
+                .size(IconSide::S32)
+                .tooltip("Search commands, Chats and Projects")
+                .shortcut(shortcut(s, Command::CommandPalette))
+                .on_press(|s: &mut State, tx| s.run_command(Command::CommandPalette, tx))
+                .build(look),
+        )
 }
 
-fn lead(s: &State, look: Look) -> El {
-    let width = if s.sidebar_open { SIDEBAR_WIDTH } else { BAR_END };
-    row().w(width).h_full().items_center().pl(BAR_LEFT).pr(NEW_CHAT_INSET).justify_between().child(bar_buttons(s, look)).children(
-        s.sidebar_open.then(|| {
-            icon_button(look, "bar/new-chat", &icons::PENCIL_EDIT_02, "New Chat", TOP_BUTTON).on_press_tx(State::composer_new_chat)
-        }),
-    )
+/// Where the title starts: the Chat area's left inset, never under the bar's buttons.
+pub fn title_left(s: &State) -> f32 {
+    (main_left(s) + TITLE_INSET).max(BAR_END + BAR_GAP)
 }
 
-fn title(s: &State, look: Look) -> El {
+fn title(s: &State, look: Look, corner_width: f32) -> El {
     let t = look.t;
     let chat = &s.model.chat;
+    let left = title_left(s);
+    let width = (chat_right(s) - TITLE_INSET - left).min(s.window[0] - GUTTER - corner_width - BAR_GAP - left).max(0.0);
     row()
         .key("bar/title")
-        .grow(1.0)
-        .h_full()
+        .absolute(left, CHROME_TOP)
+        .w(width)
+        .h(CONTROL_MD)
         .items_center()
         .gap(8.0)
-        .child(text(chat.title.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate().shrink())
-        .child(text(chat.project.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).truncate())
-        .child(el().grow(1.0))
-        .child(
-            icon_button(look, "bar/panel", &icons::LAYOUT_TWO_COLUMN, "Show or hide the panel", CONTROL_MD).on_press(State::toggle_panel),
+        .children((!chat.title.is_empty()).then(|| text(chat.title.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate().shrink()))
+        .children(
+            (!chat.project.is_empty()).then(|| text(chat.project.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).truncate()),
         )
-        .mr(if s.panel_open { CARD_GAP / 2.0 } else { CARD_GAP })
 }
 
-fn tab(look: Look, key: &str, icon: &'static Icon, label: &str, active: bool, to: PanelTab) -> El {
-    let t = look.t;
-    row()
-        .key(key)
-        .h(TOP_BUTTON)
-        .px(8.0)
-        .gap(6.0)
-        .items_center()
-        .radius(RADIUS_CONTROL)
-        .fill(if active { t.hover2 } else { rune::Color::TRANSPARENT })
-        .hover(t.hover)
-        .no_window_drag()
-        .role("tab")
-        .checked(active)
-        .on_press(move |s: &mut State| s.panel_tab = to)
-        .child(icons::glyph(icon, IconSize::S16, if active { t.ink } else { t.ink3 }))
-        .child(text(label).font(look.ui(weight(TEXT_13, MEDIUM))).color(if active { t.ink } else { t.ink2 }))
+/// One corner toggle: `label` for assistive technology, "Show …" or "Hide …" as its tooltip.
+fn toggle(key: &str, icon: &'static rune::Icon, label: &str, title: &str, open: bool, keys: Option<String>) -> IconButton {
+    IconButton::new(key, icon, label)
+        .size(IconSide::S32)
+        .tooltip(format!("{} {title}", if open { "Hide" } else { "Show" }))
+        .shortcut(keys)
+        .toggle(if open { Toggle::On } else { Toggle::Off })
 }
 
-fn tabs(s: &State, look: Look) -> El {
-    let tab = |key, icon, label, to| tab(look, key, icon, label, s.panel_tab == to, to);
-    row()
-        .w(PANEL_WIDTH)
-        .h_full()
-        .items_center()
-        .gap(2.0)
-        .pl(8.0)
-        .clip_rounded(0.0)
-        .child(tab("tab/details", &icons::LEFT_TO_RIGHT_LIST_BULLET, "Details", PanelTab::Details))
-        .child(tab("tab/pr", &icons::GIT_PULL_REQUEST, "PR", PanelTab::PullRequest))
-        .child(tab("tab/designs", &icons::PAINT_BOARD, "Designs", PanelTab::Designs))
-        .child(tab("tab/artifact", &icons::FILE_01, "Artifact", PanelTab::Artifact))
+/// The corner buttons, left to right: Details, Terminals, Changes, Artifact and Browser, Simulators, then Canvas.
+/// Artifact and Simulators show while their panel is open: the desktop offers them only with an Artifact or an
+/// attached simulator.
+pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
+    let mut buttons = Vec::new();
+    if s.open.is_some() {
+        let details = s.layout.details_open;
+        buttons.push(
+            toggle("corner/details", &icons::ALIGN_BOX_MIDDLE_RIGHT, "Toggle details panel", "Details", details, None)
+                .on_press(|s: &mut State, _| s.toggle_details())
+                .build(look),
+        );
+        buttons.push(
+            toggle(
+                "corner/terminal",
+                &icons::COMPUTER_TERMINAL_01,
+                "Toggle Terminals panel",
+                "Terminals",
+                s.terminal_open,
+                shortcut(s, Command::ToggleTerminal),
+            )
+            .on_press(|s: &mut State, tx| s.run_command(Command::ToggleTerminal, tx))
+            .build(look),
+        );
+        let dock = |kind: PanelKind, key, icon, label, title, command| {
+            toggle(key, icon, label, title, s.dock.is_open(kind), shortcut(s, command))
+                .on_press(move |s: &mut State, tx| s.run_command(command, tx))
+                .build(look)
+        };
+        buttons.push(dock(
+            PanelKind::Changes,
+            "corner/changes",
+            &icons::FILE_DIFF,
+            "Toggle changes panel",
+            "Changes",
+            Command::ToggleChanges,
+        ));
+        if s.dock.is_open(PanelKind::Artifacts) {
+            buttons.push(dock(
+                PanelKind::Artifacts,
+                "corner/artifacts",
+                &icons::PAINT_BOARD,
+                "Toggle artifact panel",
+                "Artifact",
+                Command::ToggleArtifacts,
+            ));
+        }
+        buttons.push(dock(
+            PanelKind::Browser,
+            "corner/browser",
+            &icons::GLOBE_02,
+            "Toggle browser panel",
+            "Browser panel",
+            Command::ToggleBrowser,
+        ));
+        if s.dock.is_open(PanelKind::Simulator) {
+            buttons.push(dock(
+                PanelKind::Simulator,
+                "corner/simulator",
+                &icons::SMARTPHONE,
+                "Toggle simulator panel",
+                "Simulators",
+                Command::ToggleSimulator,
+            ));
+        }
+    }
+    buttons.push(IconButton::new("corner/canvas", &icons::FLOW_CONNECTION, "Canvas").size(IconSide::S32).build(look));
+    buttons
 }
 
+fn corner(s: &State, look: Look) -> (El, f32) {
+    let buttons = corner_buttons(s, look);
+    let width = buttons.len() as f32 * CORNER_PITCH - BAR_GAP;
+    let left = s.window[0] - GUTTER - width;
+    (row().key("corner").absolute(left, CHROME_TOP).gap(BAR_GAP).items_center().children(buttons), width)
+}
+
+/// The strip: it drags the window; its controls don't.
 pub fn view(s: &State, look: Look) -> El {
-    row()
-        .key("top-row")
-        .w_full()
-        .h(TOP_ROW)
-        .items_center()
+    let (corner, corner_width) = corner(s, look);
+    el().key("top-row")
+        .absolute(0.0, 0.0)
+        .w(s.window[0])
+        .h(CHROME_HEIGHT)
         .window_drag()
-        .child(lead(s, look))
-        .child(title(s, look))
-        .children(s.panel_open.then(|| tabs(s, look)))
+        .child(bar(s, look))
+        .children(s.open.is_some().then(|| title(s, look, corner_width)))
+        .child(corner)
 }

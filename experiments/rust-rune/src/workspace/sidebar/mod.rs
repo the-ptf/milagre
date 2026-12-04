@@ -46,14 +46,12 @@ pub use self::row::{CLASSIC_HEIGHT, ROW_HEIGHT, ROW_PAD_TOP, ROW_PAD_X, chat_row
 pub use self::state::{RowStyle, SidebarState};
 
 use self::list::Entry;
-use super::{RAIL_WIDTH, SIDEBAR_WIDTH};
 use crate::app::State;
 use crate::data::Provider;
 use crate::icons;
 use crate::theme::Look;
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
+use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
-use crate::ui::{TOP_BUTTON, icon_button};
 
 /// The Chat list's scroll view.
 pub const LIST_SCROLL: &str = "sidebar/scroll";
@@ -222,12 +220,6 @@ fn usage_list(s: &State, look: Look) -> El {
         .children(s.model.usage.iter().filter(|u| !u.windows.is_empty()).map(|u| usage_row(look, u.provider, &u.windows)))
 }
 
-fn footer(look: Look) -> El {
-    row().h(FOOTER).px(12.0).gap(4.0).items_center().child(el().grow(1.0)).child(
-        icon_button(look, "sidebar/settings", &icons::SETTINGS_01, "Settings", CONTROL_MD).on_press(|s: &mut State| s.open_settings(None)),
-    )
-}
-
 fn announcement(s: &State) -> El {
     el().key("sidebar/announce")
         .size(1.0, 1.0)
@@ -237,14 +229,12 @@ fn announcement(s: &State) -> El {
         .live_region(rune::LiveRegion::Polite)
 }
 
-/// The open sidebar.
-pub fn view(s: &State, look: Look) -> El {
+/// The open sidebar's contents, over `footer`; the card around them is `sidebar_card`'s.
+pub fn view(s: &State, look: Look, footer: El) -> El {
     let kit = crate::theme::kit(look);
     col()
-        .key("sidebar")
-        .role("navigation")
-        .label("Sidebar")
-        .w(SIDEBAR_WIDTH)
+        .key("sidebar/content")
+        .w_full()
         .h_full()
         .child(announcement(s))
         .child(search::view(s, look, &kit))
@@ -252,23 +242,7 @@ pub fn view(s: &State, look: Look) -> El {
         .child(list(s, look))
         .children(done::section(s, look))
         .children(usage(s, look))
-        .child(footer(look))
-}
-
-/// The collapsed sidebar: New Chat and Settings.
-pub fn rail(look: Look) -> El {
-    col()
-        .key("rail")
-        .w(RAIL_WIDTH)
-        .h_full()
-        .items_center()
-        .pt(8.0)
-        .pb(6.0)
-        .child(icon_button(look, "rail/new-chat", &icons::PENCIL_EDIT_02, "New Chat", TOP_BUTTON))
-        .child(el().grow(1.0))
-        .child(
-            icon_button(look, "rail/settings", &icons::SETTINGS_01, "Settings", CONTROL_MD).on_press(|s: &mut State| s.open_settings(None)),
-        )
+        .child(footer)
 }
 
 /// The sidebar's overlays (a row's menu, Filters, the Link popovers), for the window's overlay layer.
@@ -279,8 +253,8 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     }
     let kit = crate::theme::kit(look);
     let running = s.sidebar.book.history.toast().is_some_and(|toast| s.sidebar.toast_until.is_some_and(|(id, _)| id == toast.id));
-    let right = if s.panel_open { super::PANEL_WIDTH + super::CARD_GAP } else { 0.0 };
-    layer.extend(undo::toast(look, &s.sidebar.book, running, SIDEBAR_WIDTH, right));
+    let right = s.window[0] - super::chat_right(s);
+    layer.extend(undo::toast(look, &s.sidebar.book, running, super::main_left(s), right));
     menu::overlay(s, &kit, &mut layer);
     scope::overlay(s, &kit, &mut layer);
     search::overlay(s, &kit, &mut layer);

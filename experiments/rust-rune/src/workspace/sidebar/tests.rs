@@ -308,7 +308,7 @@ fn a_notice_runs_its_line_down_and_goes_after_three_seconds() {
     let width = |run: &Run| run.rt.presented(&life).map(|drawn| drawn.0[2]).unwrap_or(0.0);
     run.frame();
     let toast = run.rt.presented("sidebar/toast").expect("the toast is drawn").0;
-    assert!(toast[0] > super::super::SIDEBAR_WIDTH, "the toast sits over the Chat, not the sidebar: {toast:?}");
+    assert!(toast[0] >= run.read(crate::workspace::main_left), "the toast sits over the Chat, not the sidebar: {toast:?}");
     let start = width(&run);
     run.wait(1.5);
     let half = width(&run);

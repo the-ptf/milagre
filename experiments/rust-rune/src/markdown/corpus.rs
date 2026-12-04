@@ -159,7 +159,7 @@ fn show(s: &mut State, kind: &str, running: bool) {
     model.chat.items = transcript(kind);
     model.chat.running = running;
     s.model = Rc::new(model);
-    s.panel_open = false;
+    s.layout.details_open = false;
 }
 
 /// Scene `md`: the rich answer.

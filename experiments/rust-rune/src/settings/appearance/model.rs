@@ -193,6 +193,8 @@ impl AppearanceState {
         ap.code_size = value_of(CODE_SIZES, &self.code_size, 12.0);
         ap.chat_width = self.chat_width_limit();
         ap.motion = value_of(MOTION_SPEEDS, &self.motion, MotionSpeed::Normal);
+        ap.grain = self.grain;
+        ap.dots = self.dots;
         ap.themes = theme_pair(self.resolved_choice(), &self.diff_colors, self.custom.as_ref());
     }
 

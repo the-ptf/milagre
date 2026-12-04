@@ -22,7 +22,6 @@ use crate::ui::spinner;
 use crate::workspace::chat::COMPOSER_GAP;
 use crate::workspace::model::TranscriptItem;
 
-const COLUMN_PX: f32 = 12.0;
 const COLUMN_TOP: f32 = 48.0;
 /// The scroller's `pt-12` over `pt-7` while the find bar is open.
 const FIND_ROOM: f32 = 20.0;
@@ -426,7 +425,6 @@ pub fn transcript(s: &State, column: f32) -> El {
         .key("chat/column")
         .w_full()
         .max_w(column)
-        .px(COLUMN_PX)
         .selection_group(true)
         .on_selection_change(crate::workspace::chat::find::on_selection)
         .growth(GrowthSpec::default())

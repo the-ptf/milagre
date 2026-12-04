@@ -97,11 +97,11 @@ fn types(look: Look) -> Type {
 }
 
 fn elevations(t: &Theme, mut e: Elevation) -> Elevation {
-    let raised: Vec<Shadow> = elevation::shadow_raised(t).into();
+    let raised: Vec<Shadow> = elevation::shadow_raised(t);
     e.floating = raised.clone();
     e.overlay = raised.clone();
     e.raised = raised;
-    e.button_neutral = elevation::shadow_btn(t).into();
+    e.button_neutral = elevation::shadow_btn(t);
     e
 }
 

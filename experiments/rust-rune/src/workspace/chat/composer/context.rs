@@ -212,7 +212,7 @@ fn meter(s: &State, look: Look, capsule: &Capsule, layer: &mut Layer) -> El {
     let trigger = if c.context_card { trigger.fill(t.hover2) } else { trigger.hover(t.hover2) };
     let mut kit = overlay_kit(look);
     kit.radius.lg = RADIUS_WINDOW;
-    kit.elevation.floating = shadow_overlay(t).into();
+    kit.elevation.floating = crate::theme::elevation::painted(shadow_overlay(t));
     rune_kit::HoverCard::new(KEY)
         .label("Context window")
         .role("dialog")

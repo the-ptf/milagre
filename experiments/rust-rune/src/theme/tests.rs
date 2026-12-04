@@ -129,8 +129,8 @@ fn appearance_moves_the_text_steps() {
 #[test]
 fn the_chat_column_follows_the_box() {
     let ap = Appearance::default();
-    assert_eq!(ap.column_width(2000.0), 536.0);
-    assert_eq!(Appearance { chat_width: Some(904.0), ..ap }.column_width(2000.0), 736.0);
+    assert_eq!(ap.column_width(2000.0), 680.0);
+    assert_eq!(Appearance { chat_width: Some(904.0), ..ap }.column_width(2000.0), 880.0);
     assert_eq!(Appearance { chat_width: Some(100.0), ..ap }.column_width(2000.0), appearance::MIN_COLUMN);
     assert_eq!(Appearance { chat_width: None, ..ap }.column_width(900.0), 900.0);
 }
@@ -145,4 +145,25 @@ fn the_kit_carries_milagre_tokens() {
     assert_eq!(kit.c.danger.bg, look.t.red_tint);
     assert_eq!(kit.radius.md, metrics::RADIUS_CONTROL);
     assert_eq!(kit.ty.mono, look.ap.code());
+}
+
+#[test]
+fn shadows_ring_and_drop_as_styles_css_does() {
+    let (light, dark) = (Theme::light(), Theme::dark());
+    let ring = |s: &[rune::Shadow]| (s[0].spread, s[0].blur, s[0].color);
+    assert_eq!(ring(&elevation::shadow_card(light)), (1.0, 0.0, light.line));
+    assert_eq!(elevation::shadow_card(light).len(), 7, "the line ring plus shadow-sm's six drops");
+    assert_eq!(elevation::shadow_card(dark).len(), 3);
+    assert_eq!(ring(&elevation::shadow_btn(light)), (1.0, 0.0, light.line_strong));
+    assert_eq!(elevation::shadow_overlay(light)[1].y, 25.0);
+    assert_eq!(elevation::shadow_overlay(dark)[1].blur, 28.0);
+    assert!(elevation::shadow_composer(light).iter().all(|s| s.spread == 0.0), "the composer's ring is its border");
+    assert_eq!(ring(&elevation::shadow_glass(dark)), (1.0, 0.0, dark.line));
+    assert_eq!(elevation::glass(light).a, elevation::GLASS_ALPHA);
+}
+
+#[test]
+fn the_dot_grid_is_line_strong_in_light_and_line_in_dark() {
+    assert_eq!(Theme::light().dots, Theme::light().line_strong);
+    assert_eq!(Theme::dark().dots, Theme::dark().line);
 }

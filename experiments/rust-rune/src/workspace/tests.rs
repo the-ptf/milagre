@@ -1,21 +1,37 @@
 use rune::{Env, Runtime};
 
+use super::layout::{Layout, SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH};
 use super::sidebar::{CLASSIC_HEIGHT, ROW_INSET};
-use super::top_bar::BAR_END;
 use super::*;
 use crate::app::{State, WINDOW_SIZE};
 use crate::logic::marks::ChatMark;
+
+const W: f32 = WINDOW_SIZE.0;
+const H: f32 = WINDOW_SIZE.1;
 
 fn runtime(change: impl FnOnce(&mut State)) -> Runtime<State> {
     let mut state = State::fixture();
     change(&mut state);
     let mut rt = Runtime::new(state, view, WINDOW_SIZE, Env::new(true, 2.0));
     rt.frame(0.0);
+    rt.frame(0.016);
     rt
 }
 
 fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
     rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0
+}
+
+fn press(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is not drawn"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0);
+    rt.frame(1.016);
+}
+
+fn store(name: &str) -> std::path::PathBuf {
+    std::env::temp_dir().join(format!("milagre-rune-layout-{}-{name}.json", std::process::id()))
 }
 
 #[test]
@@ -33,33 +49,38 @@ fn the_fixture_fills_the_shell() {
 }
 
 #[test]
-fn design_a_geometry() {
+fn cards_float_twelve_points_from_the_edges() {
     let rt = runtime(|_| {});
-    assert_eq!(rect(&rt, "top-row"), [0.0, 0.0, WINDOW_SIZE.0, TOP_ROW]);
-    assert_eq!(rect(&rt, "sidebar"), [0.0, TOP_ROW, SIDEBAR_WIDTH, WINDOW_SIZE.1 - TOP_ROW]);
+    assert_eq!(rect(&rt, "top-row"), [0.0, 0.0, W, CHROME_HEIGHT]);
+    assert_eq!(rect(&rt, "sidebar"), [GUTTER, CHROME_HEIGHT, SIDEBAR_MIN_WIDTH, H - CHROME_HEIGHT - GUTTER]);
+    let left = GUTTER + SIDEBAR_MIN_WIDTH + GUTTER;
+    assert_eq!(rect(&rt, "main"), [left, CHROME_HEIGHT, W - left - GUTTER, H - CHROME_HEIGHT]);
     let card = rect(&rt, "card");
-    assert_eq!([card[0], card[1]], [SIDEBAR_WIDTH, TOP_ROW]);
-    assert_eq!(card[0] + card[2], WINDOW_SIZE.0 - PANEL_WIDTH - CARD_GAP / 2.0);
-    assert_eq!(card[1] + card[3], WINDOW_SIZE.1);
-    let panel = rect(&rt, "panel");
-    assert_eq!(panel[0] + panel[2], WINDOW_SIZE.0);
+    assert_eq!([card[0], card[1], card[0] + card[2]], [left, CHROME_HEIGHT, W - GUTTER]);
     let column = rect(&rt, "chat/column");
     assert_eq!(column[2], crate::theme::appearance::DEFAULT_COLUMN);
-    assert!((column[0] + column[2] / 2.0 - (card[0] + card[2] / 2.0)).abs() < 1.0, "the column centres in the card");
+    assert!((column[0] + column[2] / 2.0 - (card[0] + card[2] / 2.0)).abs() < 1.0, "the column centres in the Chat area");
 }
 
 #[test]
-fn bar_buttons_centre_on_the_traffic_lights() {
+fn the_bar_follows_the_traffic_lights() {
     let rt = runtime(|_| {});
-    for key in ["bar/sidebar", "bar/routines", "bar/link", "bar/search", "bar/new-chat"] {
-        let r = rect(&rt, key);
-        assert_eq!(r[1] + r[3] / 2.0, TOP_ROW_CENTRE, "{key}");
+    for (i, key) in ["bar/sidebar", "bar/routines", "bar/search"].iter().enumerate() {
+        assert_eq!(rect(&rt, key), [top_bar::BAR_LEFT + i as f32 * 40.0, CHROME_TOP, 32.0, 32.0], "{key}");
     }
-    assert_eq!(rect(&rt, "bar/sidebar")[0], top_bar::BAR_LEFT);
-    let new_chat = rect(&rt, "bar/new-chat");
-    assert!(new_chat[0] + new_chat[2] <= SIDEBAR_WIDTH);
-    let toggle = rect(&rt, "bar/panel");
-    assert_eq!(toggle[0] + toggle[2], rect(&rt, "card")[0] + rect(&rt, "card")[2]);
+    assert_eq!(rect(&rt, "bar/title")[0], main_left(&rt.state) + top_bar::TITLE_INSET);
+}
+
+#[test]
+fn corner_buttons_keep_the_desktop_order() {
+    let rt = runtime(|_| {});
+    let keys = ["corner/details", "corner/terminal", "corner/changes", "corner/browser", "corner/canvas"];
+    let xs: Vec<f32> = keys.iter().map(|key| rect(&rt, key)[0]).collect();
+    for pair in xs.windows(2) {
+        assert_eq!(pair[1] - pair[0], CORNER_PITCH);
+    }
+    let canvas = rect(&rt, "corner/canvas");
+    assert_eq!([canvas[0] + canvas[2], canvas[1]], [W - GUTTER, CHROME_TOP]);
 }
 
 #[test]
@@ -67,34 +88,123 @@ fn rows_sit_inset_in_the_sidebar() {
     let rt = runtime(|_| {});
     let first = rt.state.model.rows[0].key.clone();
     let r = rect(&rt, &first);
-    assert_eq!([r[0], r[2], r[3]], [ROW_INSET, SIDEBAR_WIDTH - 2.0 * ROW_INSET, CLASSIC_HEIGHT]);
+    assert_eq!([r[0], r[2], r[3]], [GUTTER + ROW_INSET, SIDEBAR_MIN_WIDTH - 2.0 * ROW_INSET, CLASSIC_HEIGHT]);
 }
 
 #[test]
 fn the_sidebar_collapses_to_the_rail() {
     let mut rt = runtime(|_| {});
-    let (x, y) = rt.find("bar/sidebar").expect("sidebar button");
-    rt.pointer_down(x, y);
-    rt.pointer_up(x, y);
-    rt.frame(1.0);
+    press(&mut rt, "bar/sidebar");
     assert!(!rt.state.sidebar_open);
-    assert_eq!(rect(&rt, "rail")[2], RAIL_WIDTH);
-    assert_eq!(rect(&rt, "card")[0], RAIL_WIDTH);
-    assert!(rt.presented("bar/new-chat").is_none());
-    assert_eq!(rect(&rt, "bar/title")[0], BAR_END, "the title starts right after the bar buttons");
+    assert_eq!(rect(&rt, "sidebar")[2], RAIL_WIDTH);
+    assert_eq!(rect(&rt, "card")[0], GUTTER + RAIL_WIDTH + GUTTER);
+    assert!(rt.presented("sidebar/search").is_none());
+    assert!(rt.presented("rail/new-chat").is_some());
+    assert_eq!(rect(&rt, "bar/title")[0], top_bar::BAR_END + top_bar::BAR_GAP, "the title starts after the bar buttons");
+    press(&mut rt, "bar/sidebar");
+    assert!(rt.state.sidebar_open);
 }
 
 #[test]
-fn the_panel_toggle_gives_the_card_the_width() {
+fn a_narrow_window_collapses_the_sidebar_until_it_widens() {
+    let mut s = State::fixture();
+    s.window_resized([1000.0, H]);
+    assert!(!s.sidebar_open);
+    s.window_resized([1200.0, H]);
+    assert!(s.sidebar_open, "it opens again when the window widens");
+    s.window_resized([1000.0, H]);
+    s.toggle_sidebar();
+    s.window_resized([1200.0, H]);
+    assert!(s.sidebar_open, "opened by hand while narrow, it stays open");
+    s.window_resized([1000.0, H]);
+    s.toggle_sidebar();
+    s.toggle_sidebar();
+    s.window_resized([1200.0, H]);
+    assert!(!s.sidebar_open, "collapsed by hand, it stays collapsed");
+}
+
+#[test]
+fn details_float_over_the_chat_and_stay_open() {
+    let path = store("details");
+    let _ = std::fs::remove_file(&path);
+    let mut rt = runtime(|s| s.layout = Layout::load(Some(path.clone())));
+    assert!(rt.presented("details").is_none(), "closed by default");
+    press(&mut rt, "corner/details");
+    let details = rect(&rt, "details");
+    assert_eq!([details[0] + details[2], details[1], details[2]], [W - GUTTER, CHROME_HEIGHT, details::WIDTH]);
+    let card = rect(&rt, "card");
+    assert_eq!(card[0] + card[2], W - GUTTER, "the overlay doesn't take the Chat's width");
+    assert!(Layout::load(Some(path.clone())).details_open, "the next launch opens it");
+    press(&mut rt, "corner/details");
+    assert!(rt.presented("details").is_none());
+    assert!(!Layout::load(Some(path.clone())).details_open);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn a_background_tasks_heading_folds_its_section() {
+    let mut rt = runtime(|s| s.layout.details_open = true);
+    let heading = "details/heading/Background tasks";
+    press(&mut rt, heading);
+    assert!(rt.state.details_folds.contains("Background tasks"));
+    press(&mut rt, heading);
+    assert!(rt.state.details_folds.is_empty());
+}
+
+#[test]
+fn a_panel_card_takes_its_width_from_the_chat() {
     let mut rt = runtime(|_| {});
-    let (x, y) = rt.find("bar/panel").expect("panel toggle");
+    press(&mut rt, "corner/changes");
+    let card = rect(&rt, "dock/changes");
+    assert_eq!([card[0] + card[2], card[1] + card[3]], [W - GUTTER, H - GUTTER]);
+    let chat = rect(&rt, "main/chat");
+    assert_eq!(chat[1] + chat[3], H, "the Chat area runs to the window's foot");
+    assert_eq!(chat[0] + chat[2] + dock::CARD_GAP, card[0]);
+    press(&mut rt, "corner/changes");
+    assert!(rt.presented("dock/changes").is_none());
+}
+
+#[test]
+fn the_composer_sits_its_own_margin_above_the_window_foot() {
+    let rt = runtime(|_| {});
+    let composer = rect(&rt, "composer/dock");
+    assert_eq!(composer[1] + composer[3], H - crate::workspace::chat::composer::COMPOSER_BOTTOM);
+    let column = rect(&rt, "chat/column");
+    assert_eq!([column[0], column[2]], [composer[0], composer[2]], "messages and the composer share the column's edges");
+}
+
+#[test]
+fn the_terminal_drawer_opens_under_the_chat() {
+    let mut rt = runtime(|_| {});
+    press(&mut rt, "corner/terminal");
+    let drawer = rect(&rt, "terminal");
+    assert_eq!([drawer[3], drawer[1] + drawer[3]], [TERMINAL_HEIGHT, H - GUTTER]);
+    press(&mut rt, "terminal/hide");
+    assert!(!rt.state.terminal_open);
+}
+
+#[test]
+fn the_sidebar_edge_resizes_and_resets() {
+    let path = store("width");
+    let _ = std::fs::remove_file(&path);
+    let mut s = State::fixture();
+    s.layout = Layout::load(Some(path.clone()));
+    s.layout.drag_sidebar_width(300.4);
+    assert_eq!(Layout::load(Some(path.clone())).sidebar_width, SIDEBAR_MIN_WIDTH, "a drag saves when it ends");
+    s.layout.commit_sidebar_width(900.0);
+    assert_eq!(Layout::load(Some(path.clone())).sidebar_width, SIDEBAR_MAX_WIDTH);
+    let mut rt = Runtime::new(s, view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    assert_eq!(rect(&rt, "sidebar")[2], SIDEBAR_MAX_WIDTH);
+    let (x, y) = rt.find("sidebar/resize").expect("the edge");
     rt.pointer_down(x, y);
     rt.pointer_up(x, y);
-    rt.frame(1.0);
-    assert!(!rt.state.panel_open);
-    assert!(rt.presented("panel").is_none());
-    let card = rect(&rt, "card");
-    assert_eq!(card[0] + card[2], WINDOW_SIZE.0 - CARD_GAP);
+    rt.frame(0.05);
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(0.1);
+    assert_eq!(rt.state.layout.sidebar_width, SIDEBAR_MIN_WIDTH, "a double press resets it");
+    let _ = std::fs::remove_file(&path);
 }
 
 #[test]
