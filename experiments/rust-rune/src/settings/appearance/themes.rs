@@ -1,9 +1,9 @@
-//! The twelve themes (`packages/shared/src/themes/palettes/{milagre,catppuccin,popular}.ts` and `registry.ts`).
+//! The thirteen themes (`packages/shared/src/themes/palettes/{milagre,catppuccin,popular}.ts` and `registry.ts`).
 //! Each scheme carries its terminal ANSI and syntax colours (`ansi()` and `syntax()` in `build.ts`).
 
 use std::sync::OnceLock;
 
-use super::color::from_oklch;
+use super::color::{from_oklch, with_alpha};
 use super::palette::{Overrides, Palette, Scheme, ThemeSource, ansi, build_palette, github_ansi, github_syntax, syntax};
 
 pub const DEFAULT_THEME_ID: &str = "milagre-blue";
@@ -122,6 +122,58 @@ fn gray_dark() -> ThemeSource {
         ansi: github_ansi(Scheme::Dark),
         syntax: github_syntax(Scheme::Dark),
         ..s("#17181a", "#232427", "#f2f3f4", "#3d9aff", ["#3cbb72", "#f68f3c", "#ee5c61", "#ad46ff"])
+    }
+}
+
+/// White, Black's light half: Gray Light's neutrals on pure white with near-black ink and accent.
+fn white(gray: &ThemeSource) -> ThemeSource {
+    let some = |hex: &str| Some(hex.to_string());
+    ThemeSource {
+        page: "#ffffff".into(),
+        surface: "#ffffff".into(),
+        ink: "#0a0a0a".into(),
+        accent: "#0a0a0a".into(),
+        overrides: Overrides {
+            canvas: some("#f2f2f3"),
+            inset: some("#f7f7f8"),
+            field: some("#ededef"),
+            ink3: some("#8a8a8f"),
+            line: some("#e3e3e6"),
+            line_strong: some("#cfcfd4"),
+            hover: Some(with_alpha("#0a0a0a", 0.06)),
+            hover2: Some(with_alpha("#0a0a0a", 0.11)),
+            accent_ink: None,
+            accent_tint: None,
+            ..gray.overrides.clone()
+        },
+        ..gray.clone()
+    }
+}
+
+/// Black: Gray Dark's neutrals on true black with white accent.
+fn black(gray: &ThemeSource) -> ThemeSource {
+    let some = |hex: &str| Some(hex.to_string());
+    ThemeSource {
+        page: "#000000".into(),
+        surface: "#030303".into(),
+        ink: "#f5f5f7".into(),
+        accent: "#ffffff".into(),
+        overrides: Overrides {
+            canvas: some("#101012"),
+            inset: some("#010101"),
+            field: some("#111113"),
+            ink2: some("#c7c7cc"),
+            ink3: some("#9a9aa0"),
+            line: some("#2a2a2d"),
+            line_strong: some("#3b3b3f"),
+            hover: Some(with_alpha("#f5f5f7", 0.08)),
+            hover2: Some(with_alpha("#f5f5f7", 0.13)),
+            on_accent: None,
+            accent_ink: None,
+            accent_tint: None,
+            ..gray.overrides.clone()
+        },
+        ..gray.clone()
     }
 }
 
@@ -354,8 +406,17 @@ fn build_themes() -> Vec<ThemeDefinition> {
             group: ThemeGroup::Milagre,
             light_name: "Light",
             dark_name: "Dark",
-            light: gl,
-            dark: gd,
+            light: gl.clone(),
+            dark: gd.clone(),
+        },
+        ThemeDefinition {
+            id: "black",
+            name: "Black",
+            group: ThemeGroup::Milagre,
+            light_name: "White",
+            dark_name: "Black",
+            light: white(&gl),
+            dark: black(&gd),
         },
         flavor("catppuccin-mocha", "Mocha", &MOCHA),
         flavor("catppuccin-macchiato", "Macchiato", &MACCHIATO),
@@ -456,4 +517,20 @@ fn build_themes() -> Vec<ThemeDefinition> {
             ]),
         ),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::palette::Scheme;
+    use super::theme_palette;
+
+    #[test]
+    fn black_is_white_by_day_and_true_black_by_night_as_main_builds_it() {
+        let light = theme_palette("black", Scheme::Light);
+        let got = [&light.page, &light.canvas, &light.hover, &light.hover2, &light.ink2, &light.ink3, &light.ink4, &light.accent_ink];
+        assert_eq!(got, ["#ffffff", "#f2f2f3", "#0a0a0a0f", "#0a0a0a1c", "#3d3d3d", "#66656a", "#8a8a8f", "#070707"]);
+        let dark = theme_palette("black", Scheme::Dark);
+        let got = [&dark.page, &dark.surface, &dark.hover, &dark.hover2, &dark.ink2, &dark.ink3, &dark.on_accent, &dark.accent_ink];
+        assert_eq!(got, ["#000000", "#030303", "#f5f5f714", "#f5f5f721", "#c7c7cc", "#9a9aa0", "#000000", "#fbfbfc"]);
+    }
 }

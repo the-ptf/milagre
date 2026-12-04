@@ -12,6 +12,8 @@ use crate::theme::colors::{SyntaxColors, TerminalColors, color};
 pub struct Overrides {
     pub canvas: Option<String>,
     pub inset: Option<String>,
+    pub hover: Option<String>,
+    pub hover2: Option<String>,
     pub field: Option<String>,
     pub ink2: Option<String>,
     pub ink3: Option<String>,
@@ -196,8 +198,8 @@ pub fn build_palette(source: &ThemeSource, scheme: Scheme) -> Palette {
 
     let canvas = pick(&o.canvas, mix(page, ink, if dark { 0.025 } else { 0.03 }));
     let inset = pick(&o.inset, mix(page, surface, 0.5));
-    let hover = with_alpha(ink, if dark { 0.05 } else { 0.06 });
-    let hover2 = with_alpha(ink, if dark { 0.09 } else { 0.1 });
+    let hover = pick(&o.hover, with_alpha(ink, if dark { 0.05 } else { 0.06 }));
+    let hover2 = pick(&o.hover2, with_alpha(ink, if dark { 0.09 } else { 0.1 }));
     let field = pick(&o.field, if dark { toward(0.06) } else { mix(page, ink, 0.05) });
     let ink2 = pick(&o.ink2, mix(ink, page, 0.25));
     let ink3 = pick(&o.ink3, mix(ink, page, 0.56));
