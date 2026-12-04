@@ -15,6 +15,7 @@
 pub mod accounts;
 mod chat_plan;
 mod chats;
+pub mod checkpoint_queue;
 pub mod checkpoints;
 pub mod handler;
 pub mod image;
@@ -129,9 +130,16 @@ pub struct Owner {
     data_lock: DataLock,
     drains: handler::Drains,
     ready: serde_json::Value,
+    checkpoints: Arc<checkpoint_queue::Queue>,
 }
 
 impl Owner {
+    /// Holds checkpoint work (start and end captures, restores) until the returned value is dropped, as a slow
+    /// capture would.
+    pub fn hold_checkpoints(&self) -> checkpoint_queue::Hold {
+        self.checkpoints.hold()
+    }
+
     /// The first stdout line, as `cli.cjs serve` prints it: `{ status, pid, dataDir (as passed), socketPath }`.
     pub fn ready_line(&self) -> String {
         self.ready.to_string()
@@ -362,10 +370,10 @@ fn start_titled(
             .map_err(|error| error.to_string())?;
         profile.watch_keybindings(server.events());
         profile.watch_chats(server.events());
-        Ok::<_, String>((server, drains))
+        Ok::<_, String>((server, drains, profile.checkpoint_queue()))
     })();
-    let (server, drains) = match started {
-        Ok((server, drains)) => (Arc::new(server), drains),
+    let (server, drains, checkpoints) = match started {
+        Ok((server, drains, checkpoints)) => (Arc::new(server), drains, checkpoints),
         Err(error) => {
             release(&data_lock);
             return Err(error);
@@ -381,6 +389,7 @@ fn start_titled(
         server,
         data_lock,
         drains,
+        checkpoints,
         ready,
     })
 }

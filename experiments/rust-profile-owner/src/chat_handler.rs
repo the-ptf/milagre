@@ -58,7 +58,8 @@ impl Profile {
             let defaults = self.turn_defaults.clone();
             core.host
                 .set_before_send(Box::new(move |request| locked(&defaults).complete(request)));
-            core.host.set_before_task(self.checkpoint_hook());
+            let gates = core.sessions.gates();
+            core.host.set_before_task(self.checkpoint_hook(gates));
             core.host.set_turn_ended(self.checkpoint_turn_ended());
         }
         for provider in providers {
@@ -308,6 +309,7 @@ impl Profile {
                 for error in core.host.tick(now_ms()) {
                     eprintln!("profile ChatHost tick: {error}");
                 }
+                Self::forget_captures();
                 owner.publish_chat_notices(&mut core, publication)
             });
             if result

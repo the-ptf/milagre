@@ -160,7 +160,7 @@ pub struct Profile {
     runtime: tokio::runtime::Runtime,
     titles: titles::Titles,
     turn_defaults: Arc<Mutex<crate::turn_defaults::TurnDefaults>>,
-    checkpoints: Arc<Mutex<crate::checkpoints::Store>>,
+    checkpoints: Arc<crate::checkpoint_queue::Queue>,
 }
 
 impl Profile {
@@ -747,6 +747,9 @@ impl Profile {
         }
         core.host.shutdown(true).map_err(store)?;
         Self::drain_agents(&core.drains)?;
+        if !self.checkpoints.drain(DRAIN_TIMEOUT) {
+            eprintln!("Checkpoint work didn't finish within 10 seconds of the stop.");
+        }
         let mut result = Ok(());
         for (_, loaded) in core.loaded.drain() {
             if let Some(owner) = loaded.unsaved {
@@ -768,6 +771,10 @@ impl Profile {
 
 impl Profile {
     /// Where adapters made after start add their process waits.
+    pub(crate) fn checkpoint_queue(&self) -> Arc<crate::checkpoint_queue::Queue> {
+        self.checkpoints.clone()
+    }
+
     pub(crate) fn drains(&self) -> Drains {
         locked(&self.core).drains.clone()
     }
@@ -841,12 +848,19 @@ impl Handler for Profile {
         })
     }
     fn invoke(&self, method: &str, args: &[Value], context: &ClientContext) -> RpcResult {
-        if crate::chats::LIFECYCLE.contains(&method) && locked(&self.core).chats_enabled {
-            return self.lifecycle_invoke(method, args, context);
+        let chats = locked(&self.core).chats_enabled;
+        if chats && checkpoint_handler::METHODS.contains(&method) {
+            return self.checkpoint_invoke(method, args, context);
         }
-        context
-            .events
-            .transaction(|publication| self.command(method, args, publication))
+        let result = if chats && crate::chats::LIFECYCLE.contains(&method) {
+            self.lifecycle_invoke(method, args, context)
+        } else {
+            context
+                .events
+                .transaction(|publication| self.command(method, args, publication))
+        };
+        self.settle_starts(context);
+        result
     }
     /// runtime.snapshot(): the Projects open here with every message, no Links, runs or ports.
     fn snapshot(&self, _context: &ClientContext) -> RpcResult {
@@ -917,9 +931,6 @@ impl Profile {
         }
         if core.chats_enabled && agent_tools::METHODS.contains(&method) {
             return self.agent_command(core, method, args, publication);
-        }
-        if core.chats_enabled && checkpoint_handler::METHODS.contains(&method) {
-            return self.checkpoint_command(core, method, args, publication);
         }
         if core.chats_enabled && crate::chats::METHODS.contains(&method) {
             return self.chat_command(core, method, args, publication);
