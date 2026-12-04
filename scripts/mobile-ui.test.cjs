@@ -280,9 +280,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (/^\.\.?\/motion$/.test(id) && !(id in modules))
         return { useReducedMotion: () => false, useMotionScale: () => 1, scaledTiming: (config) => config, springTo: (target) => target };
       if (/^\.\/use-skill-names$/.test(id) && !(id in modules)) return { useSkillNames: () => [] };
-      // The chips draw as named elements, like the other components these tests do not render.
-      if (/^\.\/prompt-chip$/.test(id) && !(id in modules))
-        return { SkillChip: "SkillChip", FileMentionChip: "FileMentionChip", ChatMentionChip: "ChatMentionChip" };
+      if ((relative === "prompt-chip" || relative === "answer-card") && !(id in modules)) return load(`${relative}.tsx`, modules, "", cache);
       if (/^\.\.?\/quote-chips$/.test(id) && !(id in modules)) return { QuoteChips: "QuoteChips", SentQuote: "SentQuote" };
       if (/^\.\.?\/(draft-clear|file-mentions|prompt-label)$/.test(id) && !(id in modules)) return load(`${id.replace(/^\.\.?\//, "")}.ts`, modules, "", cache);
       if (
@@ -13791,7 +13789,6 @@ test("a reply shows the thinking it wrote nothing after, once it waits on a ques
     "./artifact": { ArtifactCards: "ArtifactCards", DesignFeedbackCard: "DesignFeedbackCard" },
     "@milagre/shared/page-comments": { parsePageComments: () => null },
     "./page-comments-card": { PageCommentsCard: "PageCommentsCard" },
-    "./answer-card": { AnswerCard: "AnswerCard" },
     "./chat-display-setting": { useToolCallDisplay: () => ["compact", () => {}] },
     "./pr-action-card": { PullRequestActionCard: "PullRequestActionCard" },
     "./issue-card": { IssueCard: "IssueCard" },
@@ -13802,20 +13799,24 @@ test("a reply shows the thinking it wrote nothing after, once it waits on a ques
     "@milagre/shared/pr-action": require("@milagre/shared/pr-action"),
     "@milagre/shared/linear-issue": require("@milagre/shared/linear-issue"),
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
-    "./theme": { hex: () => "#000" },
+    "./theme": { hex: () => "#000", useTheme: () => ({ colors: fakePalette, textPx: 15 }) },
     "./viewer-store": { showImages() {} },
     "./ui": { colors: {}, styles: { card: {}, row: {}, muted: {} } },
   });
-  // Answers to the agent's questions show as a card, not as the summary text.
-  const answered = [{ header: "Color", question: "Which color?", answers: ["Red"] }];
+  const answered = [{ header: "Computer", question: "Which computer?", answers: ['Use @computer:"Build Mac".'] }];
   const answerTree = ChatReply({
-    message: { id: 1, session_id: 1, body: "Red", context: null, role: "user", answered },
+    message: { id: 1, session_id: 1, body: 'Computer: Use @computer:"Build Mac".', context: null, role: "user", answered },
     onActivity() {},
     media: (path) => path,
   });
   const findType = (node, type) =>
     Array.isArray(node) ? node.some((child) => findType(child, type)) : !!node?.props && (node.type === type || findType(node.props.children, type));
-  assert.ok(findType(answerTree, "AnswerCard"));
+  const answerCard = find(answerTree, (node) => node.type?.name === "AnswerCard");
+  assert.ok(answerCard);
+  const answer = answerCard.type(answerCard.props);
+  const computerChip = find(answer, (node) => node.type?.name === "ComputerMentionChip");
+  assert.equal(computerChip?.props.name, "Build Mac");
+  assert.ok(find(answer, (node) => node.type === "Text" && node.props.accessibilityLabel === "Use computer Build Mac."));
   // So does a PR-blocker pill's action, instead of its body text.
   const prTree = ChatReply({
     message: {

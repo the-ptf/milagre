@@ -11,6 +11,8 @@ import { AnswerCard } from "/src/components/agents/AnswerCard";
 import { answeredQuestions } from "@milagre/shared/agent-runs";
 import "/src/styles.css";
 const option = (label, description) => ({ label, description });
+const skills = new Map();
+const isFile = () => false;
 let request = { requestId: "q-1", questions: [
   { id: "review", header: "Review", question: "How should the review step work?", options: [option("Brief in composer", "Nothing runs until you press Send."), option("Review card", "Edit, Send and Cancel in a card.")], multiSelect: false, allowOther: true, secret: false },
   { id: "parts", header: "Parts", question: "Which parts should the brief cover?", options: [option("Goal"), option("Files"), option("Open questions")], multiSelect: true, allowOther: true, secret: false },
@@ -23,7 +25,7 @@ function Fixture() {
   const answered = sent && !request.bugReport ? answeredQuestions(request, sent) : null;
   // Once sent, the chat shows the answers as a card, as the user's message.
   return <div style={{ width: 620, padding: 12 }}>
-    {answered ? <div style={{ display: "flex", justifyContent: "flex-end", paddingLeft: 48 }}><AnswerCard answered={answered} /></div>
+    {answered ? <div style={{ display: "flex", justifyContent: "flex-end", paddingLeft: 48 }}><AnswerCard answered={answered} skills={skills} files={isFile} /></div>
       : <QuestionCard request={request} waiting={0} answering={sent === undefined ? null : sent ? "answered" : "dismissed"} onAnswer={setSent} />}
   </div>;
 }
@@ -91,6 +93,7 @@ async function browserChecks() {
     assert.equal(await evaluate(`${primary}.textContent.trim()`), "Send answers");
     const other = 'document.querySelector("[data-question-other]")';
     const otherRadio = `${other}.querySelector("[role=radio]")`;
+    const typedAnswer = 'On @computer:"Build Mac".';
     assert.equal(await evaluate(`${otherRadio}.getAttribute("aria-checked")`), "false");
     assert.equal(
       await evaluate(
@@ -108,14 +111,14 @@ async function browserChecks() {
     );
     await evaluate(`(() => {
       const input = ${other}.querySelector("input");
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Beside the composer");
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, ${JSON.stringify(typedAnswer)});
       input.dispatchEvent(new Event("input", { bubbles: true }));
     })()`);
     await waitFor(`${otherRadio}.getAttribute("aria-checked") === "true"`);
     assert.equal(await evaluate(`${option("Top of the picker")}.getAttribute("aria-checked")`), "false", "typing moves the choice to Other");
     await evaluate(`${option("Top of the picker")}.click()`);
     await waitFor(`${otherRadio}.getAttribute("aria-checked") === "false"`);
-    assert.equal(await evaluate(`${other}.querySelector("input").value`), "Beside the composer", "picking an option keeps the typed text");
+    assert.equal(await evaluate(`${other}.querySelector("input").value`), typedAnswer, "picking an option keeps the typed text");
     await shot("3-last-question-waits-for-send");
     await evaluate('document.querySelector("[role=tab]").click()');
     await waitFor(`${JSON.stringify("Review")} === ${activeTab}.trim()`);
@@ -123,21 +126,24 @@ async function browserChecks() {
     await waitFor(`${JSON.stringify("Parts")} === ${activeTab}.trim()`);
     await evaluate('document.querySelectorAll("[role=tab]")[2].click()');
     await waitFor(`${JSON.stringify("Placement")} === ${activeTab}.trim()`);
+    await evaluate(`${otherRadio}.click()`);
+    await waitFor(`${otherRadio}.getAttribute("aria-checked") === "true"`);
     await evaluate(`${primary}.click()`);
     await waitFor("window.sent() !== undefined");
     assert.deepEqual(await evaluate("window.sent()"), {
       review: ["Review card"],
       parts: ["Goal"],
-      placement: ["Top of the picker"],
+      placement: [typedAnswer],
     });
     await waitFor('!!document.querySelector("[data-slot=answer-card]")');
+    assert.equal(await evaluate('document.querySelector(\'[data-slot="answer-card"] [data-chip="computer"]\')?.textContent'), "Build Mac");
     const rows = await evaluate(
       '[...document.querySelectorAll("[data-slot=answer-card-row]")].map((row) => [...row.children].map((part) => part.textContent))',
     );
     assert.deepEqual(rows, [
       ["How should the review step work?", "Review card"],
       ["Which parts should the brief cover?", "Goal"],
-      ["Where does the handover row go?", "Top of the picker"],
+      ["Where does the handover row go?", "On Build Mac."],
     ]);
     assert.match(await evaluate('document.querySelector("[data-slot=answer-card]").textContent'), /Answered 3 questions/);
     await shot("4-answer-card");
