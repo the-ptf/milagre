@@ -19,7 +19,7 @@ Rune covers more of Milagre than GPUI plus `gpui-component` did. Selection acros
 syntax colours, Mermaid, the diff view, the terminal screen, system materials, native menus, file dialogs,
 drag in and out, IME, AccessKit and the headless snapshot loop all ship in Rune or rune-kit. Three things don't:
 
-- a webview (Rune has no wry or WKWebView), solved the same way as GPUI's D1;
+- a webview (Rune has no wry or WKWebView), now built on Rune's raw window handle (see "Webview");
 - a VT parser and PTY client for the terminal (Rune paints the grid, it doesn't parse escape sequences);
 - an app bundler and update feed (`rune-cli` creates, checks and hot-reloads apps; it doesn't bundle).
 
@@ -73,7 +73,7 @@ No blocker found. The risks are in "Risks" below.
 | Clipboard, open URL, open path          | **Ready**                       | `rune/src/clipboard/`, `rune/src/open_url/`, `rune/src/open_path.rs`                                                                                                                                     |
 | Video, audio, native surfaces           | **Build on** `rune-media`       | `rune-media` (video, audio, `native_surface`); the simulator viewer draws frames as images or a native surface                                                                                          |
 | Headless snapshots, scenes, tests       | **Ready**                       | `AppSpec { scenes }`, `--snap/--scene/--theme/--size` (`rune/src/tooling.rs`), `Runtime` (`rune/src/runtime.rs`, `testing.rs`); `snapshot::tests` renders every scene                                    |
-| Webview (Artifacts, HTML replies)       | **Gap**, then build on raw view | No webview in Rune. `App::on_window` (`rune/src/app/hooks.rs:415`) + `WindowHandle::with_raw_handle` (`rune/src/window/handle.rs:595`) give the NSView; see "Webview" below                                                           |
+| Webview (Browser panel)                 | **Built** on raw view           | `src/platform/webview/` (wry child views on `App::on_window` + `WindowHandle::with_raw_handle`); see "Webview" below                                                                                    |
 | Embedding Rune in native views          | **Ready** (not needed now)      | `rune/src/platform/embed.rs` (`LayerHost`: a CAMetalLayer driven by the host's display link)                                                                                                             |
 | App bundle, updates                     | **Gap**                         | `rune-cli` (`crates/rune-cli/src/`) has new, check, doctor, watch and hot reload only; reuse the GPUI crate's bundle script and `UpdateMachine`                                                         |
 
@@ -96,25 +96,31 @@ wrapper in `src/ui/`, never a hex in a view.
 
 ## Webview
 
-Rune has no web engine. The proposal is the GPUI crate's D1 answer, on Rune's raw handle:
+Rune has no web engine, so `src/platform/webview/` adds one on Rune's raw handle (WP-34):
 
-1. `App::on_window(|w| w.with_raw_handle(|h| ...))` hands over the `raw_window_handle::AppKitWindowHandle`; its
-   `ns_view` is the content view Rune's Metal layer sits in.
-2. `wry::WebViewBuilder::new().with_bounds(rect).build_as_child(&handle)` adds a WKWebView as a child NSView. Rune
-   re-exports `raw_window_handle`, so the versions line up.
-3. A Rune element reserves the rect (`El::key("artifact/web")`); after layout the panel reads `Runtime::presented` for
-   that key and moves the child view. The page talks to Rust through wry's IPC and a custom protocol for assets.
+1. `platform::launch` calls `webview::install` with a waker. On macOS that keeps the window's
+   `AppKitWindowHandle` from `App::on_window(|w| w.with_raw_handle(..))`; its `ns_view` is the content view Rune's
+   Metal layer sits in.
+2. Views stay pure. The Browser panel reserves its page rect with `El::key("browser/page").on_layout(..)` and queues
+   `PageCommand`s; `browser::flush` turns state into `WebSpec`s (source, session, rect, visible, radius) and
+   `webview::sync` creates, moves, shows, hides or drops wry child views to match. Events (title, URL, loading, a
+   failed load, `window.open`, ⌘ keys typed in the page) come back through `webview::drain` in the app's poll.
+3. Up to eight pages stay alive (the most recent tabs); only the front tab is visible. A session is a WebKit data
+   store per computer plus, for another computer's pages, a SOCKS5 proxy through it (macOS 14+).
+4. Headless runs, snapshots and tests use `Recorder`, which keeps the specs and commands so tests can check them; the
+   panel draws a stand-in (globe and URL) where no native page draws.
 
-The limit is the same as on GPUI: a native child view is above the Metal layer, so Rune overlays (menus, popovers,
-the palette, dialogs) can't draw over the page. The GPUI crate hides the page while an overlay is open
-(`a27dbe2d`); do the same. Inline HTML replies in the transcript stay as rendered markdown or a static snapshot, not a
-live view per message.
+The limit is the same as on GPUI: a native child view is above the Metal layer, so Rune overlays can't draw over the
+page. `browser::covered` hides every page while a menu, popover, dialog, the palette, Settings, the gallery or a
+preview is open, as the GPUI crate did (`a27dbe2d`). Main renders Artifact pages and inline HTML replies in iframes,
+not webviews; `WebSource::Html` and the `milagre-artifact` protocol are there for the Artifacts card, which doesn't
+use them yet.
 
 ## Risks
 
 - **Pre-release.** Rune has no published release; the crate pins a git rev. Upgrades are a deliberate bump with the
   snapshot scenes rerun.
-- **Webview layering** (above).
+- **Webview layering** (above): pages hide under every overlay instead of drawing beneath it.
 - **Terminal parsing.** `grid` paints cells, not bytes; the VT state machine (alacritty_terminal) and the daemon PTY
   client are still Milagre's.
 - **No grain.** DESIGN.md's film grain on `canvas` isn't drawn yet; `rune-fx` or a shader element (`rune/src/el/shader.rs`)

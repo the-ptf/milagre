@@ -157,6 +157,8 @@ and tests to port.
 | WP-18 menus and keymap      | `src/platform/{menu,keys,commands}.rs`: Electron's menu bar plus every catalogue command, the keymap routed to commands |
 | WP-17 native host           | `src/platform/`: notify and badge, clipboard, panels, openers, links, window frame; daemon-backed calls left |
 | WP-56 updates and packaging | `src/platform/updates.rs` (no feed), `packaging/`, `scripts/bundle-macos.sh`, `scripts/live-macos.sh` |
+| WP-34 web content host      | `src/platform/webview/`: wry child views, sessions per computer, hidden under overlays |
+| WP-35 Browser panel         | `src/workspace/panel/browser/`: tabs, address bar, streamed pages, start page; daemon feed and Settings › Browser left |
 
 ### Collapsed into Rune or rune-kit
 
