@@ -25,6 +25,7 @@ const SERVED = [
   "chat_list",
   "chat_read",
   "chat_search",
+  "chat_create",
   "chat_stop",
   "chat_update",
 ];

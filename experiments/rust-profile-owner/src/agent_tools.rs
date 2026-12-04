@@ -197,6 +197,23 @@ fn queue_status(count: usize, held: bool, running: bool) -> &'static str {
     }
 }
 
+/// local-mcp-operations.cjs canonical: objects with their keys sorted (by UTF-16 code units, as Array.sort does).
+fn canonical(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(canonical).collect()),
+        Value::Object(map) => {
+            let mut keys: Vec<&String> = map.keys().collect();
+            keys.sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
+            Value::Object(
+                keys.into_iter()
+                    .map(|key| (key.clone(), canonical(&map[key])))
+                    .collect(),
+            )
+        }
+        other => other.clone(),
+    }
+}
+
 /// shared/subchat-escalation.mjs ancestorChats.
 fn ancestors(sessions: &Value, id: i64) -> Vec<Value> {
     let mut seen = vec![json!(id)];
@@ -472,8 +489,99 @@ impl Profile {
                 text(json!({"chatId": key, "stopped": running}))
             }
             "chat_update" => self.update_chat(core, input, publication),
+            "chat_create" => {
+                let result =
+                    self.operation(core, chat, name, input, |profile, core, operation| {
+                        profile.tool_project(core, project, publication)?;
+                        profile.admit_chat_project(core, project)?;
+                        let made = core
+                            .host
+                            .empty_chat(Path::new(project), &input["worktreeId"], Some(operation))
+                            .map_err(store);
+                        profile.publish_chat_notices(core, publication)?;
+                        Ok(json!({"chatId": format!("{project}#{}", made?)}))
+                    })?;
+                text(result)
+            }
             other => Err(format!("Command unavailable for this caller: {other}").into()),
         }
+    }
+
+    /// local-mcp-operations.cjs run for the Chat's agent (connection `agent:<chat>`): a request id runs its change
+    /// once, and a retry with the same arguments gets the first result back.
+    fn operation(
+        &self,
+        core: &mut Core,
+        chat: &str,
+        name: &str,
+        input: &Value,
+        execute: impl FnOnce(&Self, &mut Core, &str) -> Tool<Value>,
+    ) -> Tool<Value> {
+        use sha2::Digest;
+        let hash = |text: String| hex::encode(sha2::Sha256::digest(text.as_bytes()));
+        let requested = input["requestId"].as_str().unwrap_or_default();
+        let mut args = input.as_object().cloned().unwrap_or_default();
+        args.shift_remove("requestId");
+        let id = hash(jsjson::to_string(&json!([
+            format!("agent:{chat}"),
+            requested
+        ])));
+        let fingerprint = hash(jsjson::to_string(&canonical(
+            &json!({"operation": name, "input": args}),
+        )));
+        const FILE: &str = "local-mcp/operations.json";
+        let records = match core.settings.files.read(FILE) {
+            Ok(bytes) => jsjson::parse_bytes(&bytes).map_err(ToolError)?,
+            Err(error) if error.code == "ENOENT" => json!({}),
+            Err(error) => return Err(error.into()),
+        };
+        let save = |core: &Core, record: Value| -> Tool<()> {
+            let mut next = records.as_object().cloned().unwrap_or_default();
+            next.insert(id.clone(), record);
+            core.settings
+                .files
+                .save(FILE, &Value::Object(next), true)
+                .map_err(ToolError::from)
+        };
+        let previous = present(records.get(&id)).filter(|record| !record.is_null());
+        if previous.is_some_and(|record| record["fingerprint"] != fingerprint.as_str()) {
+            return Err("requestId was already used with different arguments".into());
+        }
+        if let Some(record) = previous.filter(|record| record["status"] == "complete") {
+            return Ok(record["result"].clone());
+        }
+        if previous.is_some() {
+            let project = input["projectPath"].as_str().unwrap_or_default();
+            let state = self.state(core, Path::new(project), project)?;
+            let found = jsjson::js_entries(state["sessions"].as_object().unwrap_or(&Map::new()))
+                .into_iter()
+                .find(|(_, session)| {
+                    session["localMcpOperations"]
+                        .as_array()
+                        .is_some_and(|ids| ids.iter().any(|known| known == id.as_str()))
+                })
+                .map(|(_, session)| {
+                    json!({"chatId": format!("{project}#{}", jsjson::property_key(session.get("id")))})
+                });
+            let Some(result) = found.filter(|_| name == "chat_create") else {
+                return Err("Operation outcome is uncertain. Inspect progress in Milagre before taking further action; this request was not replayed.".into());
+            };
+            save(
+                core,
+                json!({"fingerprint": fingerprint, "status": "complete", "result": result}),
+            )?;
+            return Ok(result);
+        }
+        save(
+            core,
+            json!({"fingerprint": fingerprint, "status": "pending"}),
+        )?;
+        let result = execute(self, core, &id)?;
+        save(
+            core,
+            json!({"fingerprint": fingerprint, "status": "complete", "result": result}),
+        )?;
+        Ok(result)
     }
 
     /// local-mcp.cjs agentScope: the Chat's own Project and the Projects granted to it.

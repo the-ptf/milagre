@@ -167,5 +167,6 @@ fn agent_tools_answer_and_change_chats_as_node_does() {
                 .is_some_and(|list| !list.is_empty())
         })
         .unwrap();
-    assert_eq!(served["result"]["served"].as_array().unwrap().len(), 12);
+    let contract: Value = serde_json::from_str(include_str!("../src/agent_tools.json")).unwrap();
+    assert_eq!(served["result"]["served"], contract["tools"]);
 }

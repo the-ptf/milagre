@@ -347,6 +347,39 @@
       }
     },
     {
+      "name": "chat_create",
+      "description": "Open a Chat in a registered Worktree, reusing its empty Chat as the Milagre UI does. Reuse requestId on retry.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "worktreeId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "projectPath",
+          "worktreeId",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "chat_stop",
       "description": "Stop a Chat's running turn, as its Stop button does.",
       "inputSchema": {
@@ -700,6 +733,34 @@
       "required": [
         "projectPath",
         "query"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_create": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "worktreeId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "projectPath",
+        "worktreeId",
+        "requestId"
       ],
       "additionalProperties": false,
       "x-object-mode": "strict"

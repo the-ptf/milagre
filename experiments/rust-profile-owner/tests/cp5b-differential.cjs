@@ -230,6 +230,19 @@ function scenario({ root, alpha, beta }) {
     tool("chat_update", { projectPath: alpha, chatId: chat(3), archived: false, title: "Back again" }),
     tool("chat_update", { projectPath: alpha, chatId: chat(99), title: "x" }),
     { state: true },
+    tool("chat_create", { projectPath: alpha, worktreeId: 1 }),
+    tool("chat_create", { projectPath: alpha, worktreeId: 1, requestId: "" }),
+    tool("chat_create", { projectPath: alpha, worktreeId: 1, requestId: "r1" }),
+    tool("chat_create", { projectPath: alpha, worktreeId: 1, requestId: "r1" }),
+    tool("chat_create", { projectPath: alpha, worktreeId: 2, requestId: "r1" }),
+    tool("chat_create", { projectPath: alpha, worktreeId: 9, requestId: "r2" }),
+    tool("chat_create", { projectPath: alpha, worktreeId: 9, requestId: "r2" }),
+    run(2, "chat_create", { projectPath: alpha, worktreeId: 1, requestId: "r1" }),
+    run(4, "chat_create", { projectPath: beta, worktreeId: 1, requestId: "b1" }),
+    run(4, "chat_create", { projectPath: path.join(root, "nowhere"), worktreeId: 1, requestId: "b2" }),
+    { state: true },
+    { state: beta },
+    { disk: true },
     run(3, "linked_overview", {}),
     run(7, "linked_overview", {}),
     tool("chat_stop", { projectPath: alpha, chatId: chat(2) }),
@@ -313,9 +326,21 @@ async function run(layout, client, emit) {
       continue;
     }
     if (step.state) {
-      const { state } = await client.call("state:read", [layout.alpha]);
+      const { state } = await client.call("state:read", [step.state === true ? layout.alpha : step.state]);
       for (const worktree of Object.values(state.worktrees ?? {})) delete worktree.diff;
       cases.push({ state: normalize(state) });
+      continue;
+    }
+    if (step.disk) {
+      const file = path.join(layout.dataDir, "local-mcp", "operations.json");
+      const grants = path.join(layout.dataDir, "local-mcp", "chat-grants.json");
+      cases.push({
+        disk: {
+          operations: fs.existsSync(file) ? { body: JSON.parse(fs.readFileSync(file, "utf8")), mode: (fs.statSync(file).mode & 0o777).toString(8) } : null,
+          grants: fs.readFileSync(grants, "utf8"),
+          directory: (fs.statSync(path.dirname(file)).mode & 0o777).toString(8),
+        },
+      });
       continue;
     }
     const [method, args] = step.call;
