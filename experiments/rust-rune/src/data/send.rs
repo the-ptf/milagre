@@ -182,6 +182,7 @@ pub struct Recorder {
     drafts: Arc<Mutex<HashMap<String, Arc<str>>>>,
     refusal: Arc<Mutex<Option<String>>>,
     started: Arc<Mutex<Option<String>>>,
+    away: Arc<Mutex<Option<String>>>,
 }
 
 impl Recorder {
@@ -216,6 +217,16 @@ impl Recorder {
     /// The Chat key a new Chat's first message answers.
     pub fn new_chat_key(&self) -> Option<String> {
         self.started.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The host is away with `why` from now on; `None` brings it back.
+    pub fn lose_host(&self, why: Option<String>) {
+        *self.away.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = why;
+    }
+
+    /// Why the host is away now, if it is.
+    pub fn host_away(&self) -> Option<String> {
+        self.away.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     /// Keeps `text` as the Chat's draft; an empty one forgets it.

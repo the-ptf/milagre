@@ -190,3 +190,13 @@ fn save_failures_show_a_card_per_project_and_retry_asks_the_host_to_save_again()
     assert!(state.notices.retries.is_empty());
     assert!(state.notices.save_errors.is_empty());
 }
+
+#[test]
+fn this_computers_projects_cannot_retry_saving_while_the_host_is_away() {
+    let fixture = crate::data::FixtureSource::new();
+    let mut state = State::on_fixture(fixture.clone());
+    scenes::save_failure(&mut state);
+    assert!(!super::save::unsaved(&state)[0].offline);
+    fixture.recorder().lose_host(Some("Milagre's daemon isn't running.".into()));
+    assert!(super::save::unsaved(&state)[0].offline);
+}

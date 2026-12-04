@@ -1206,6 +1206,10 @@ impl DataSource for FixtureSource {
         ready(Ok(()))
     }
 
+    fn disconnected(&self) -> Option<String> {
+        self.recorder.host_away()
+    }
+
     fn sidebar_prefs(&self) -> serde_json::Value {
         self.sidebar_prefs.lock().map(|prefs| prefs.clone()).unwrap_or_default()
     }
