@@ -18,6 +18,7 @@ mod new_chat;
 mod picker;
 pub mod prompt;
 mod queue;
+pub mod scenes;
 pub mod send;
 
 #[cfg(test)]
