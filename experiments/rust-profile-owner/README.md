@@ -405,6 +405,48 @@ refresh runs when `git status` wakes its watcher, and the owner refreshes diffs 
 (`delegate`, reports, Subchats, `conclude_negotiation`, `delegation_detach`) and the HTTP MCP endpoint are not
 ported.
 
+## CP5d: approval cards, chat_set_mode, chat_respond and chat_start (fake providers)
+
+Served on top of CP5c, 21 tools now (`chat_start`, `chat_set_mode`, `chat_respond` added; contract regenerated):
+
+- **Approval cards in the caller's Chat** (`src/asks.rs`, `src/agent_tools/approvals.rs`): Node's
+  `PendingPermissions` per live session. A card a tool raises (`mcp-<uuid>`, kind `other`, tool `Milagre`) goes out
+  as an `agent:event` `permission-request` through the session's event queue, so the ChatHost lists it in the run's
+  approvals; `agent:respond-permission` settles it (and emits `permission-resolved`), Full mode allows at once, and
+  the turn's end, an interrupt or closing the session cancels it. A caller with no live session gets
+  `PERMISSION_APPROVAL_REQUIRED`, as Node's `confirm` does.
+- **Projects outside the Chat's scope** ask "Allow this Chat to access …?" instead of being refused: Allow once
+  runs the tool, Always allow writes `local-mcp/chat-grants.json`, deny and a cancelled card give Node's texts.
+- **Waiting off the lock.** A command that waits on a card, a permission-mode change or an answer leaves the
+  profile lock and polls for it in 20 ms steps; once it settles the command runs again from its start with what it
+  already got (cards by title and detail, mode changes and answers by Chat, sends and journal entries by operation),
+  so nothing is asked, sent or journalled twice.
+- **`chat_set_mode`** (local-mcp-host.cjs `setMode`, `checkMode`): no running agent, the ancestor rule, the card
+  when the mode is more than the caller's, then `agent:set-permission-mode`.
+- **`chat_respond`**: own Chat, nothing waiting, the requests only the user answers, `suggest` outside the
+  family, the family rules (approvals and dismissals stay the user's, Full answers a Subchat's question alone),
+  and the approval and question cards with Node's titles, details and answer summary.
+- **`chat_start`**: through the operations journal (a pending retry finds the message it sent, or its queued
+  entry, by `operationId`), archived and model checks, the mode card with the prompt in its detail, files and
+  images from the Chat's Worktree (absolute, real, inside), the sender line and `chat-message` context, the asked
+  mode set after sending, and the mid-turn note for providers that can't steer.
+
+**Evidence.** `tests/cp5d_differential.rs` with `tests/cp5d-differential.cjs` (the CP5c fixture, Node's
+`PendingPermissions` on the fake sessions): **83 cases**: Allow, Always allow (with a kept "maybe" first), deny,
+interrupted and turn-ended cards for out-of-scope Projects; `chat_set_mode` from four callers (no agent, unknown
+Chat, lowering, deny, allow, no live caller); `chat_respond` over a provider approval and question from the Chat
+itself, a stranger, an ancestor and a family member (every error path, the approval and question cards, null
+answers, suggest); `chat_start` over unknown, archived, model-less and Worktree-less Chats, relative, missing,
+outside and non-image files, an empty prompt, a caller with no live agent, a declined card and its uncertain retry,
+an allowed card with an attachment and its replayed retry, an asked mode and effort on a Codex Chat, and a model
+switch; the states after each change. **0 differences** on repeated runs; CP5a, CP5b and CP5c stay at 0.
+
+**Known gaps:** `agent:models` isn't served, so `chat_start` checks no effort against the model catalog (the
+differential runs Node with an empty catalog); suggesting an answer to a Subchat and the Subchat answer follow-up
+(`subchatEscalation`) aren't ported; `agent:answer-question` stays internal; two identical `chat_start` requests
+while the first waits on its card share nothing (the second reads the pending journal entry as uncertain, where
+Node hands it the first's result).
+
 ## Checks
 
 ```sh
