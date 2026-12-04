@@ -118,6 +118,45 @@ fn cancelled_initialization_and_thread_start_do_not_pin_the_owner() {
     }
 }
 #[test]
+fn an_interrupt_before_the_native_turn_starts_cancels_it_as_node_does() {
+    for scenario in [
+        Scenario::Slow,
+        Scenario::HangInitialize,
+        Scenario::HangThread,
+    ] {
+        let mut p = CodexFixture::create(scenario).unwrap();
+        let monitor = p.monitor();
+        for turn in [TurnId(1), TurnId(2)] {
+            p.start_turn(turn, &RawJson(request(&p, "chat")))
+                .unwrap_or_else(|error| panic!("{scenario:?} {turn:?}: {error:?}"));
+            p.interrupt("chat", turn).unwrap();
+            let hangs = !matches!(scenario, Scenario::Slow);
+            let events = collect(&mut p, |e| {
+                let ended = e
+                    .iter()
+                    .any(|e| terminal(e) || matches!(e, ProviderEvent::StartFailed { .. }));
+                ended && (!hangs || e.iter().any(|e| matches!(e, ProviderEvent::Exited { .. })))
+            });
+            assert!(
+                events
+                    .iter()
+                    .any(|e| matches!(e, ProviderEvent::Started { turn: t, .. } if *t == turn)),
+                "{scenario:?} {turn:?}: {events:?}"
+            );
+            let ends: Vec<_> = events
+                .iter()
+                .filter(|e| terminal(e) || matches!(e, ProviderEvent::StartFailed { .. }))
+                .collect();
+            assert!(
+                matches!(ends[..], [ProviderEvent::Agent { event: RawJson(event), turn: t, .. }] if event["type"] == "turn-cancelled" && *t == turn),
+                "{scenario:?} {turn:?}: {events:?}"
+            );
+        }
+        p.close_chat("chat", TurnId(2)).unwrap();
+        assert!(monitor.wait_stopped(Duration::from_secs(3)));
+    }
+}
+#[test]
 fn refusal_precedes_spawn_and_approval_answer_settles_after_native_write() {
     let mut p = CodexFixture::create(Scenario::Approval).unwrap();
     let monitor = p.monitor();
@@ -321,7 +360,7 @@ fn captured_close_and_late_exit_do_not_stop_replacement_session() {
 }
 #[test]
 fn stalled_owner_event_consumer_closes_admission_and_preserves_terminal_reserve() {
-    let mut p = CodexFixture::create(Scenario::Reply).unwrap();
+    let mut p = CodexFixture::create(Scenario::Steps).unwrap();
     let monitor = p.monitor();
     let req = request(&p, "chat");
     let mut next = 1;
@@ -340,7 +379,7 @@ fn stalled_owner_event_consumer_closes_admission_and_preserves_terminal_reserve(
     assert!(events.len() <= 256 + 16 * 3);
     assert!(events
         .iter()
-        .any(|e| matches!(e,ProviderEvent::Agent {event:RawJson(event),..}if event["type"]=="turn-failed")));
+        .any(|e| matches!(e,ProviderEvent::Agent {event:RawJson(event),..}if event["type"]=="turn-failed")), "{:?}", &events[events.len().saturating_sub(8)..]);
     assert_eq!(
         events
             .iter()
