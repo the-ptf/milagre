@@ -14,6 +14,7 @@ use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, ROW_TWO_LINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
+use crate::ui::button::DISABLED_OPACITY;
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::Spot;
 use crate::ui::overlay::menu::menu;
@@ -137,17 +138,35 @@ pub fn check_box(look: Look, on: bool) -> El {
     if on { b.fill(t.ink).child(icons::glyph(&icons::TICK_02, IconSize::S14, t.on_ink)) } else { b.fill(t.surface).border(1.0, t.ink3) }
 }
 
+/// [`check_box`] as a disabled `Checkbox` draws it, faded to [`DISABLED_OPACITY`].
+pub fn check_box_when(look: Look, on: bool, enabled: bool) -> El {
+    let b = check_box(look, on);
+    if enabled { b } else { b.layer_opacity(DISABLED_OPACITY) }
+}
+
 /// A row whose control is a checkbox; a press anywhere on the row toggles it.
 pub fn check(look: Look, s: &State, title: &str, description: Option<&str>, on: bool, toggle: impl Fn(&mut State, bool) + 'static) -> El {
+    check_when(look, s, title, description, on, true, toggle)
+}
+
+/// [`check`] that can be disabled (`SettingCheckbox`'s `disabled`): its box fades and the row takes no press or focus.
+pub fn check_when(
+    look: Look,
+    s: &State,
+    title: &str,
+    description: Option<&str>,
+    on: bool,
+    enabled: bool,
+    toggle: impl Fn(&mut State, bool) + 'static,
+) -> El {
     let t = look.t;
     let control = el().key(format!("{}/box", row_key(title))).child(check_box(look, on));
-    setting(look, s, title, description, control)
-        .role("checkbox")
-        .checked(on)
-        .focusable(true)
-        .no_window_drag()
-        .hover(t.hover)
-        .on_press(move |s: &mut State| toggle(s, !on))
+    let control = if enabled { control } else { control.layer_opacity(DISABLED_OPACITY) };
+    let row = setting(look, s, title, description, control).role("checkbox").checked(on).no_window_drag();
+    if !enabled {
+        return row.disabled(true);
+    }
+    row.focusable(true).hover(t.hover).on_press(move |s: &mut State| toggle(s, !on))
 }
 
 /// One choice card: `label` and `description`, chosen when `on`.
@@ -381,5 +400,5 @@ pub fn toggle_pill(look: Look, key: String, label: &str, on: bool, disabled: boo
         .no_window_drag()
         .child(text(label).font(look.ui(weight(TEXT_12, MEDIUM))).color(if on { t.on_ink } else { t.ink2 }));
     b = if on { b.fill(t.ink).border(1.0, t.ink) } else { b.border(1.0, t.line).hover(t.hover) };
-    if disabled { b.opacity(0.4) } else { b.on_press(press) }
+    if disabled { b.layer_opacity(DISABLED_OPACITY).disabled(true) } else { b.on_press(press) }
 }

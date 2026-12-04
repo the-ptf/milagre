@@ -132,6 +132,9 @@ impl Model {
 /// The slot Computer use's status reads in.
 pub(super) const COMPUTER_USE: &str = "computers/computer-use";
 
+/// The slot Delegate to other computers reads and saves in; its box waits while one runs.
+pub(super) const DELEGATION: &str = "computers/delegation";
+
 /// Calls `method` on `computer` and hands the answer on while Settings still shows the page and computer it was
 /// asked for.
 pub(super) fn read(
@@ -209,7 +212,7 @@ fn load_this_mac(s: &mut State) {
             read_resources(s, &id);
         }
     }
-    read(s, "computers/delegation", LOCAL, "linked:remote-enabled:read", json!([]), |s, answer| {
+    read(s, DELEGATION, LOCAL, "linked:remote-enabled:read", json!([]), |s, answer| {
         s.settings.pages.computers.delegation = match answer {
             Ok(value) => Delegation { enabled: value.get("enabled") == Some(&Value::Bool(true)), ready: true, error: None },
             Err(_) => Delegation { enabled: false, ready: true, error: Some("Could not read this setting.".into()) },
@@ -317,7 +320,7 @@ impl State {
 
     /// Delegate to other computers.
     pub fn computers_set_delegation(&mut self, on: bool) {
-        read(self, "computers/delegation", LOCAL, "linked:remote-enabled:save", json!([on]), |s, answer| {
+        read(self, DELEGATION, LOCAL, "linked:remote-enabled:save", json!([on]), |s, answer| {
             let delegation = &mut s.computers_page().delegation;
             match answer {
                 Ok(value) => {

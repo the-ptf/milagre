@@ -8,7 +8,7 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::{inline_error, mono};
 use crate::settings::browser::{ago, now};
-use crate::settings::rows::{check_box, group_with, page_title, row_key};
+use crate::settings::rows::{check_box_when, group_with, page_title, row_key};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_10, TEXT_12, TEXT_13, weight};
@@ -157,6 +157,7 @@ fn rows_or(look: Look, model: &Model, list: Vec<El>, bars: usize, empty_key: &st
 
 fn sharing(look: Look, s: &State, model: &Model) -> El {
     let t = look.t;
+    let busy = s.settings_loading(super::actions::SHARE);
     let rows: Vec<El> = if model.sharing.is_empty() {
         vec![text(SHARING_EMPTY).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).px(16.0).py(12.0).w_full().wrap()]
     } else {
@@ -165,22 +166,24 @@ fn sharing(look: Look, s: &State, model: &Model) -> El {
             .iter()
             .map(|peer| {
                 let (id, on) = (peer.id.clone(), peer.shared);
-                row()
+                let line = row()
                     .key(format!("settings/secrets/share/{}", peer.id))
                     .role("checkbox")
                     .label(peer.name.as_str())
                     .checked(on)
-                    .focusable(true)
                     .no_window_drag()
                     .w_full()
                     .min_h(48.0)
                     .px(16.0)
                     .py(8.0)
                     .gap(12.0)
-                    .center_y()
-                    .hover(t.hover)
-                    .on_press(move |s: &mut State| s.secrets_share(&id, !on))
-                    .child(check_box(look, on))
+                    .center_y();
+                let line = if busy {
+                    line.disabled(true)
+                } else {
+                    line.focusable(true).hover(t.hover).on_press(move |s: &mut State| s.secrets_share(&id, !on))
+                };
+                line.child(check_box_when(look, on, !busy).key(format!("settings/secrets/share/{}/box", peer.id)))
                     .child(col().grow(1.0).min_w(0.0).child(text(&peer.name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink)).children(
                         peer.pending_removal.then(|| text(removing(&peer.name)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
                     ))

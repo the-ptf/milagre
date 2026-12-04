@@ -165,6 +165,53 @@ fn delegation_and_its_errors() {
     assert!(tree(&rt).contains("The fixture refused linked:remote-enabled:save."));
 }
 
+fn dimmed(rt: &Runtime<State>, key: &str) -> bool {
+    rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).is_some_and(|e| e.layer_opacity < 1.0)
+}
+
+fn click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is drawn"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0);
+}
+
+#[test]
+fn delegation_waits_disabled_while_it_saves() {
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    let title = "Delegate to other computers";
+    let mark = format!("{}/box", row_key(title));
+    assert!(!dimmed(&rt, &mark), "ready and idle, the box is live");
+    fixture.settings_host().hold("linked:remote-enabled:save");
+    click(&mut rt, &row_key(title));
+    rt.frame(1.0);
+    assert!(dimmed(&rt, &mark), "saving, the box fades");
+    click(&mut rt, &row_key(title));
+    assert!(!rt.accessibility_action(&row_key(title), rune::accesskit::Action::Click, None), "a disabled row takes no click");
+    fixture.settings_host().release("linked:remote-enabled:save");
+    rt.frame(1.0);
+    rt.frame(2.0);
+    assert!(!dimmed(&rt, &mark), "saved, the box is live again");
+    assert_eq!(fixture.settings_host().calls_of("linked:remote-enabled:save").len(), 1, "a press while it saves does nothing");
+}
+
+#[test]
+fn computer_use_is_disabled_where_it_is_not_supported() {
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    press(&mut rt, &row_key("Computer use"));
+    if let Some(status) = rt.state.settings.pages.computers.computer_use.as_mut() {
+        status.supported = false;
+    }
+    rt.invalidate();
+    rt.frame(1.0);
+    assert!(dimmed(&rt, &format!("{}/box", row_key("Computer use"))));
+    assert!(tree(&rt).contains("Not available on this computer."));
+    click(&mut rt, &row_key("Computer use"));
+    assert!(fixture.settings_host().calls_of("computer-use:settings:save").is_empty());
+}
+
 #[test]
 fn computer_use_opens_its_page_and_grants() {
     let fixture = FixtureSource::new();

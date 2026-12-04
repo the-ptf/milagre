@@ -57,6 +57,7 @@ fn view(s: &App, cx: &mut rune::Cx<App>) -> El {
             IconButton::new("menu-button", &crate::icons::MORE_HORIZONTAL, "More").expanded(s.surfaces.is_open("menu")).build(look),
             |m| {
                 m.item(action("Rename", surfaces, |s: &mut App, _| s.renamed += 1).key("rename"))
+                    .item(action("Move up", surfaces, |s: &mut App, _| s.renamed += 10).key("up").disabled(true))
                     .separator()
                     .item(action("Delete", surfaces, |_: &mut App, _| {}).danger(true))
             },
@@ -181,6 +182,17 @@ fn a_menu_row_acts_and_closes_its_menu() {
     click(&mut rt, "rename");
     assert_eq!(rt.state.renamed, 1);
     assert!(!rt.state.surfaces.any_open());
+}
+
+#[test]
+fn a_disabled_menu_row_fades_and_takes_no_press() {
+    let mut rt = runtime();
+    click(&mut rt, "menu-button");
+    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some("up")).expect("Move up is drawn");
+    assert!(row.layer_opacity < 1.0 && !row.focusable, "{row:?}");
+    click(&mut rt, "up");
+    assert_eq!(rt.state.renamed, 0);
+    assert!(rt.state.surfaces.is_open("menu"), "the menu stays open");
 }
 
 #[test]

@@ -94,6 +94,11 @@ pub fn flow_inspector(s: &mut State) {
     s.flow_select("classify");
 }
 
+pub fn flow_step_menu(s: &mut State) {
+    flow_inspector(s);
+    s.surfaces.open("flow/inspector-menu/classify");
+}
+
 pub fn flow_run(s: &mut State) {
     flow_page(s);
     let waiting = s.routines.current().and_then(|routine| super::flow::waiting_runs(routine).first().map(|run| run.id.clone()));

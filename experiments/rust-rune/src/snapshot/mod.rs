@@ -224,6 +224,7 @@ pub const SCENES: &[Scene] = &[
     ("flow-runs", crate::routines::scenes::flow_runs),
     ("flow-settings", crate::routines::scenes::flow_settings),
     ("flow-empty", crate::routines::scenes::flow_empty),
+    ("flow-step-menu", crate::routines::scenes::flow_step_menu),
     ("sim-list", crate::workspace::panel::simulator::scenes::list),
     ("sim-attaching", crate::workspace::panel::simulator::scenes::attaching),
     ("sim-docked", crate::workspace::panel::simulator::scenes::docked),

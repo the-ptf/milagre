@@ -161,14 +161,16 @@ pub fn step_menu(s: &State, look: Look, key: &str, id: &str, name: &str, can: (b
             [("up", "Move up", &icons::ARROW_UP_01, can.0, -1), ("down", "Move down", &icons::ARROW_DOWN_01, can.1, 1)];
         for (action, words, icon, allowed, by) in moves {
             let id = id.clone();
-            m = m.item(MenuItem::new(words).key(format!("{key}/{action}")).lead(icons::glyph(icon, IconSize::S16, t.ink2)).on_select_tx(
-                move |s: &mut State, _: &mut Tx| {
-                    s.surfaces.close();
-                    if allowed {
+            m = m.item(
+                MenuItem::new(words)
+                    .key(format!("{key}/{action}"))
+                    .lead(icons::glyph(icon, IconSize::S16, t.ink2))
+                    .disabled(!allowed)
+                    .on_select_tx(move |s: &mut State, _: &mut Tx| {
+                        s.surfaces.close();
                         s.flow_move(&id, by);
-                    }
-                },
-            ));
+                    }),
+            );
         }
         m.item(
             MenuItem::new("Delete")

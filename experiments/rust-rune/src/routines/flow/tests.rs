@@ -156,6 +156,23 @@ fn the_step_menu_deletes_the_step_and_selects_the_first() {
 }
 
 #[test]
+fn the_first_steps_move_up_is_disabled_and_ignores_a_press() {
+    let mut rt = runtime(scenes::flow_inspector);
+    press(&mut rt, "flow/inspector-menu/classify");
+    let up = "flow/inspector-menu/classify/up";
+    let row = rt.elements().into_iter().find(|e| e.key.as_deref() == Some(up)).expect("Move up is drawn");
+    assert!(row.layer_opacity < 1.0 && !row.focusable, "{row:?}");
+    let before: Vec<String> = flatten(&rt.state.routines.flow.steps).iter().map(|entry| entry.step.id.clone()).collect();
+    let (x, y) = rt.find(up).expect("Move up");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0);
+    let after: Vec<String> = flatten(&rt.state.routines.flow.steps).iter().map(|entry| entry.step.id.clone()).collect();
+    assert_eq!(before, after);
+    assert!(rt.state.surfaces.is_open("flow/inspector-menu/classify"), "the menu stays open, as a disabled row takes no press");
+}
+
+#[test]
 fn a_folded_path_shows_its_count_and_unfolds() {
     let mut rt = runtime(scenes::flow_page);
     rt.state.routines.flow.folded.insert("if-large:yes".into());
