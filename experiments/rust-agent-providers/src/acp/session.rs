@@ -1,0 +1,681 @@
+//! One generation of a Chat's AcpSession: its loop, the agent's events, the end of a turn, Stop and close.
+use super::{
+    permission::{outcome, pick_option, str_trim},
+    process::{escaped_descendants, signal_descendants},
+    start::{Failure, StartWatch},
+    AcpDriver,
+};
+use crate::{
+    adapter::{Command, Commands, Receipt, Sink},
+    messages::{cli_name, crash_message, failed_with, missing_cli_message, now_ms},
+    pending::{PendingPermissions, PendingQuestions, Resolution},
+};
+use milagre_acp::{
+    events::{close_thinking, map_acp_update, AcpEventState},
+    queue::EventReceiver,
+    rpc::signal_name,
+    AcpRpc, ExitInfo, RequestId, RpcError, ServerEvent,
+};
+use milagre_owner_store::chat_host::{ProviderError, ProviderErrorKind, TurnId};
+use serde_json::{json, Value};
+use std::{collections::VecDeque, future::Future, path::PathBuf, pin::Pin, sync::Arc};
+use tokio::time::Instant;
+
+/// `sessionClosedError()`.
+pub(super) const CLOSED_MESSAGE: &str = "The agent session closed before this message was sent.";
+const STATE_UPDATES: [&str; 4] = [
+    "usage_update",
+    "current_mode_update",
+    "config_option_update",
+    "available_commands_update",
+];
+
+pub(super) type RpcFuture = Pin<Box<dyn Future<Output = Result<Value, RpcError>> + Send>>;
+
+/// What a permission card answers the agent with.
+pub(super) struct PermissionToken {
+    pub id: RequestId,
+    pub options: Vec<Value>,
+    pub once: bool,
+}
+
+/// What a question answers the agent with.
+pub(super) struct QuestionToken {
+    pub id: RequestId,
+    pub choices: Vec<Value>,
+}
+
+/// A message sent while a turn ran (`queue(request)`): `stops` is the Stop count it saw, `None` when no turn ran.
+struct Queued {
+    turn: TurnId,
+    request: Value,
+    stops: Option<u64>,
+}
+
+/// The `session/prompt` in flight and the turn it belongs to.
+pub(super) struct Prompt {
+    pub turn_id: String,
+    pub future: RpcFuture,
+}
+
+pub(super) struct Session {
+    pub driver: Arc<AcpDriver>,
+    pub sink: Sink,
+    pub commands: Commands,
+    pub commands_done: bool,
+    pub cwd: String,
+    pub roots: Option<Vec<String>>,
+    pub read_only: Vec<String>,
+    pub session_id: Option<String>,
+    pub state: AcpEventState,
+    pub rpc: Option<AcpRpc>,
+    pub events: Option<EventReceiver<ServerEvent>>,
+    pub boundaries: Vec<String>,
+    pub ready: bool,
+    pub closed: bool,
+    pub turn_active: bool,
+    pub cancel_requested: bool,
+    pub stops: u64,
+    pub started: bool,
+    pub start_error: Option<Failure>,
+    pub instructions_sent: bool,
+    pub replaying: bool,
+    pub process_count: u64,
+    pub tmpdir: Option<PathBuf>,
+    pub turn: TurnId,
+    pub permissions: PendingPermissions<PermissionToken>,
+    pub questions: PendingQuestions<QuestionToken>,
+    pub agent_capabilities: Value,
+    pub interrupt_deadline: Option<Instant>,
+    pub watch: Option<StartWatch>,
+    queued: VecDeque<Queued>,
+    pub prompt: Option<Prompt>,
+    pub exit_seen: bool,
+    pub stopping: bool,
+    pub crashed: Option<String>,
+}
+
+fn strings(value: &Value) -> Option<Vec<String>> {
+    value.as_array().map(|list| {
+        list.iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    })
+}
+
+/// Waits for the next agent event; pending forever once there is no process.
+pub(super) async fn next_event(
+    events: &mut Option<EventReceiver<ServerEvent>>,
+) -> Option<ServerEvent> {
+    match events {
+        Some(receiver) => {
+            let event = receiver.recv().await;
+            if event.is_none() {
+                *events = None;
+            }
+            event
+        }
+        None => std::future::pending().await,
+    }
+}
+
+/// Fires at `deadline`; never without one.
+pub(super) async fn until(deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn prompt_result(prompt: &mut Option<Prompt>) -> (String, Result<Value, RpcError>) {
+    match prompt {
+        Some(prompt) => {
+            let result = (&mut prompt.future).await;
+            (prompt.turn_id.clone(), result)
+        }
+        None => std::future::pending().await,
+    }
+}
+
+pub(super) fn closed_error() -> ProviderError {
+    ProviderError::new(ProviderErrorKind::Unavailable, CLOSED_MESSAGE)
+}
+
+/// Runs one generation: its first command is the Chat's first `Start`.
+pub(super) async fn run(driver: Arc<AcpDriver>, mut commands: Commands, sink: Sink) {
+    let Some(Command::Start { turn, request }) = commands.recv().await else {
+        return;
+    };
+    let mut session = Session::new(driver, commands, sink, turn, &request);
+    session.start_turn(turn, request).await;
+    session.serve().await;
+    session.finish().await;
+}
+
+impl Session {
+    fn new(
+        driver: Arc<AcpDriver>,
+        commands: Commands,
+        sink: Sink,
+        turn: TurnId,
+        request: &Value,
+    ) -> Self {
+        let mut state = AcpEventState::new(Value::Null);
+        state.set_skills_directory(driver.config.skills_directory.clone());
+        Session {
+            sink,
+            commands,
+            commands_done: false,
+            cwd: request["cwd"].as_str().unwrap_or_default().to_owned(),
+            roots: strings(&request["workspaceRoots"]),
+            read_only: strings(&request["readOnlyRoots"]).unwrap_or_default(),
+            session_id: request["resumeId"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .map(str::to_owned),
+            state,
+            rpc: None,
+            events: None,
+            boundaries: Vec::new(),
+            ready: false,
+            closed: false,
+            turn_active: false,
+            cancel_requested: false,
+            stops: 0,
+            started: false,
+            start_error: None,
+            instructions_sent: false,
+            replaying: false,
+            process_count: 0,
+            tmpdir: None,
+            turn,
+            permissions: PendingPermissions::default(),
+            questions: PendingQuestions::default(),
+            agent_capabilities: json!({}),
+            interrupt_deadline: None,
+            watch: None,
+            queued: VecDeque::new(),
+            prompt: None,
+            exit_seen: false,
+            stopping: false,
+            crashed: None,
+            driver,
+        }
+    }
+
+    pub(super) fn provider(&self) -> &'static str {
+        self.driver.vendor.provider()
+    }
+
+    pub(super) fn emit(&self, event: Value) {
+        self.sink.agent(self.turn, event);
+    }
+
+    /// `startTurn(request)`.
+    async fn start_turn(&mut self, turn: TurnId, request: Value) {
+        if self.closed {
+            return self.sink.start_failed(turn, closed_error());
+        }
+        if self.turn_active {
+            return self.enqueue(turn, request).await;
+        }
+        self.turn = turn;
+        if self.driver.config.command.is_none() {
+            self.emit(failed_with(missing_cli_message(self.provider()), None));
+            return self
+                .sink
+                .started(turn, json!({ "turnId": null, "steered": false }));
+        }
+        self.turn_active = true;
+        self.cancel_requested = false;
+        let result = self.begin_turn(&request).await;
+        self.sink.started(turn, result);
+    }
+
+    async fn enqueue(&mut self, turn: TurnId, request: Value) {
+        if self.closed {
+            return self.sink.start_failed(turn, closed_error());
+        }
+        let stops = if self.turn_active {
+            for resolution in self.questions.dismiss_all() {
+                self.reply_question(resolution).await;
+            }
+            Some(self.stops)
+        } else {
+            None
+        };
+        self.queued.push_back(Queued {
+            turn,
+            request,
+            stops,
+        });
+    }
+
+    async fn dequeue(&mut self, next: Queued) {
+        if next.stops.is_some_and(|stops| stops != self.stops) {
+            return self.sink.started(
+                next.turn,
+                json!({ "turnId": null, "steered": false, "cancelled": true }),
+            );
+        }
+        self.start_turn(next.turn, next.request).await;
+    }
+
+    async fn serve(&mut self) {
+        loop {
+            if self.closed && (self.rpc.is_none() || self.exit_seen) {
+                return;
+            }
+            if self.commands_done {
+                self.close(false).await;
+                continue;
+            }
+            if !self.turn_active {
+                if let Some(next) = self.queued.pop_front() {
+                    self.dequeue(next).await;
+                    continue;
+                }
+            }
+            tokio::select! {
+                biased;
+                (turn_id, result) = prompt_result(&mut self.prompt) => self.prompt_settled(turn_id, result).await,
+                event = next_event(&mut self.events) => self.on_event(event).await,
+                command = self.commands.recv(), if !self.commands_done => match command {
+                    Some(Command::Start { turn, request }) if !self.turn_active && !self.closed => {
+                        self.start_turn(turn, request).await
+                    }
+                    other => self.handle(other).await,
+                },
+                () = until(self.interrupt_deadline) => self.stop_now().await,
+            }
+        }
+    }
+
+    /// A command that never begins a turn on its own: safe while a call waits.
+    pub(super) async fn handle(&mut self, command: Option<Command>) {
+        match command {
+            None => self.commands_done = true,
+            Some(Command::Start { turn, request }) => self.enqueue(turn, request).await,
+            Some(Command::Interrupt { .. }) => self.interrupt().await,
+            Some(Command::Permission {
+                request_id,
+                decision,
+                receipt,
+                ..
+            }) => {
+                self.answer_permission(&request_id, &decision, receipt)
+                    .await
+            }
+            Some(Command::Question {
+                request_id,
+                answers,
+                receipt,
+                ..
+            }) => self.answer_question(&request_id, &answers, receipt).await,
+            Some(Command::Close) => self.close(false).await,
+        }
+    }
+
+    async fn answer_permission(&mut self, request_id: &str, decision: &str, receipt: Receipt) {
+        match self.permissions.resolve(request_id, decision) {
+            Some(resolution) => {
+                self.reply_permission(resolution).await;
+                receipt.settle_bool(true);
+            }
+            None => receipt.settle_bool(false),
+        }
+    }
+
+    async fn answer_question(&mut self, request_id: &str, answers: &Value, receipt: Receipt) {
+        match self.questions.answer(request_id, answers) {
+            Some(resolution) => {
+                self.reply_question(resolution).await;
+                receipt.settle_bool(true);
+            }
+            None => receipt.settle_bool(false),
+        }
+    }
+
+    pub(super) async fn reply(&mut self, id: &RequestId, result: Value) {
+        if let Some(rpc) = &self.rpc {
+            let _ = rpc.respond(id, result).await;
+        }
+    }
+
+    pub(super) async fn reply_permission(&mut self, resolution: Resolution<PermissionToken>) {
+        let token = &resolution.token;
+        let chosen = pick_option(&token.options, &resolution.decision, token.once);
+        self.reply(&token.id, outcome(chosen)).await;
+        self.emit(resolution.event);
+    }
+
+    pub(super) async fn reply_question(&mut self, resolution: Resolution<QuestionToken>) {
+        let label = (resolution.decision == "answered")
+            .then(|| {
+                resolution
+                    .answers
+                    .get("0")
+                    .and_then(|values| values[0].as_str())
+            })
+            .flatten()
+            .filter(|label| !label.is_empty());
+        let chosen = label.and_then(|label| {
+            resolution
+                .token
+                .choices
+                .iter()
+                .find(|choice| str_trim(&choice["name"]) == label)
+        });
+        self.reply(&resolution.token.id, outcome(chosen)).await;
+        self.emit(resolution.event);
+    }
+
+    async fn settle_open(&mut self) {
+        for resolution in self.permissions.cancel_all() {
+            self.reply_permission(resolution).await;
+        }
+        for resolution in self.questions.cancel_all() {
+            self.reply_question(resolution).await;
+        }
+    }
+
+    pub(super) async fn on_event(&mut self, event: Option<ServerEvent>) {
+        match event {
+            Some(ServerEvent::Notification(notification)) => {
+                self.on_notification(&notification.method, &notification.params)
+            }
+            Some(ServerEvent::Request(request)) => {
+                self.ask_permission(request.id, request.params).await
+            }
+            Some(ServerEvent::ResponseBoundary { method }) => self.boundaries.push(method),
+            Some(ServerEvent::Exit(info)) => self.on_exit(info).await,
+            _ => {}
+        }
+    }
+
+    /// `handleNotification(method, params)`.
+    fn on_notification(&mut self, method: &str, params: &Value) {
+        if method != "session/update" || self.replaying {
+            return;
+        }
+        if let (Some(theirs), Some(ours)) = (
+            params["sessionId"].as_str().filter(|id| !id.is_empty()),
+            self.session_id.as_deref(),
+        ) {
+            if theirs != ours {
+                return;
+            }
+        }
+        let update = match &params["update"] {
+            Value::Null => json!({}),
+            update => update.clone(),
+        };
+        let kind = update["sessionUpdate"].as_str().unwrap_or_default();
+        if !self.turn_active && !STATE_UPDATES.contains(&kind) {
+            return;
+        }
+        if self.cancel_requested && kind == "agent_message_chunk" {
+            return;
+        }
+        let update = if kind == "tool_call" || kind == "tool_call_update" {
+            self.driver.vendor.normalize_call(&update)
+        } else {
+            update
+        };
+        for event in map_acp_update(&update, &mut self.state, now_ms()) {
+            self.emit(event);
+        }
+    }
+
+    async fn prompt_settled(&mut self, turn_id: String, result: Result<Value, RpcError>) {
+        self.prompt = None;
+        match result {
+            Ok(value) => {
+                self.await_boundary("session/prompt").await;
+                self.prompt_ended(&turn_id, &value).await;
+            }
+            Err(RpcError::Exited { .. }) => {}
+            Err(error) => {
+                let server = error.is_server_error();
+                let failure = self.failure_of("session/prompt", error);
+                if server {
+                    self.await_boundary("session/prompt").await;
+                }
+                self.prompt_failed(&turn_id, failure).await;
+            }
+        }
+    }
+
+    fn current_turn(&self, turn_id: &str) -> bool {
+        self.turn_active && self.state.field("turnId").and_then(Value::as_str) == Some(turn_id)
+    }
+
+    /// `promptEnded(turnId, result)`.
+    async fn prompt_ended(&mut self, turn_id: &str, result: &Value) {
+        if !self.current_turn(turn_id) {
+            return;
+        }
+        let end = if self.cancel_requested {
+            json!({ "type": "turn-cancelled" })
+        } else {
+            milagre_acp::events::stop_reason_event(&result["stopReason"], self.driver.vendor.name())
+        };
+        let completed = end["type"] == "turn-completed";
+        let mut events = if completed {
+            milagre_acp::events::unreported_compaction(&self.state)
+        } else {
+            Vec::new()
+        };
+        let credits = self
+            .state
+            .field("turnCredits")
+            .filter(|credits| credits.as_f64().is_some_and(f64::is_finite))
+            .cloned();
+        match (completed, credits, end) {
+            (true, Some(credits), Value::Object(mut end)) => {
+                end.insert("credits".into(), credits);
+                events.push(Value::Object(end));
+            }
+            (_, _, end) => events.push(end),
+        }
+        self.finish_turn(events).await;
+    }
+
+    /// `promptFailed(turnId, error)`.
+    async fn prompt_failed(&mut self, turn_id: &str, failure: Failure) {
+        if failure.exited || !self.current_turn(turn_id) {
+            return;
+        }
+        let login = !self.cancel_requested && self.is_login(&failure);
+        let end = if self.cancel_requested {
+            json!({ "type": "turn-cancelled" })
+        } else {
+            self.failure_event(&failure)
+        };
+        self.finish_turn(vec![end]).await;
+        if login {
+            self.close(false).await;
+        }
+    }
+
+    /// `finishTurn(events)`.
+    pub(super) async fn finish_turn(&mut self, events: Vec<Value>) {
+        if !self.turn_active {
+            return;
+        }
+        self.turn_active = false;
+        self.interrupt_deadline = None;
+        self.settle_open().await;
+        let mut ending = close_thinking(&mut self.state, now_ms());
+        self.state.clear_turn();
+        ending.extend(events);
+        for event in ending {
+            self.emit(event);
+        }
+    }
+
+    /// `interrupt()`: ask the agent to stop, then stop the process tree after the grace.
+    pub(super) async fn interrupt(&mut self) {
+        if !self.turn_active {
+            return;
+        }
+        if !self.cancel_requested {
+            self.stops += 1;
+        }
+        self.cancel_requested = true;
+        self.interrupt_deadline = Some(Instant::now() + self.driver.config.interrupt_grace);
+        if let (true, Some(session_id), false, Some(rpc)) = (
+            self.ready,
+            self.session_id.clone(),
+            self.closed,
+            self.rpc.clone(),
+        ) {
+            let _ = rpc
+                .notify("session/cancel", Some(json!({ "sessionId": session_id })))
+                .await;
+        }
+        self.settle_open().await;
+    }
+
+    /// `stopNow()`.
+    pub(super) async fn stop_now(&mut self) {
+        self.interrupt_deadline = None;
+        self.close(true).await;
+        self.finish_turn(vec![json!({ "type": "turn-cancelled" })])
+            .await;
+    }
+
+    /// `close({ descendants })`: the process tree stopped and reaped, its exit handled.
+    pub(super) async fn close(&mut self, descendants: bool) {
+        self.settle_open().await;
+        if self.turn_active {
+            self.cancel_requested = true;
+        }
+        self.closed = true;
+        if let Some(rpc) = self.rpc.clone() {
+            if !self.exit_seen {
+                self.stopping = true;
+                let escaped = match (descendants, rpc.pid()) {
+                    (true, Some(pid)) => escaped_descendants(pid).await,
+                    _ => Vec::new(),
+                };
+                signal_descendants(&escaped, libc::SIGTERM);
+                rpc.close().await;
+                signal_descendants(&escaped, libc::SIGKILL);
+            }
+            self.drain_until_exit().await;
+        }
+        self.remove_temp();
+    }
+
+    pub(super) async fn drain_until_exit(&mut self) {
+        while !self.exit_seen {
+            let Some(events) = self.events.as_mut() else {
+                break;
+            };
+            match events.recv().await {
+                Some(event) => self.on_event(Some(event)).await,
+                None => self.events = None,
+            }
+        }
+    }
+
+    /// Handles events up to the answer to `method`, so whatever the agent sent before it comes first.
+    pub(super) async fn await_boundary(&mut self, method: &str) {
+        if let Some(index) = self.boundaries.iter().position(|seen| seen == method) {
+            self.boundaries.remove(index);
+            return;
+        }
+        loop {
+            let Some(events) = self.events.as_mut() else {
+                return;
+            };
+            match events.recv().await {
+                Some(ServerEvent::ResponseBoundary { method: seen }) if seen == method => return,
+                Some(event) => self.on_event(Some(event)).await,
+                None => {
+                    self.events = None;
+                    return;
+                }
+            }
+        }
+    }
+
+    async fn on_exit(&mut self, info: ExitInfo) {
+        let stderr = self
+            .rpc
+            .as_ref()
+            .map(AcpRpc::stderr_tail)
+            .unwrap_or_default();
+        let mut reason = self.driver.vendor.crash_detail(&stderr);
+        if reason.is_empty() {
+            if let Some(code) = info.code.filter(|code| *code != 0) {
+                reason = format!("{} exited with code {code}", cli_name(self.provider()));
+            }
+        }
+        self.exited(reason, info.signal.map(signal_name)).await;
+    }
+
+    /// `handleExit` once the reason is known.
+    pub(super) async fn exited(&mut self, reason: String, signal: Option<String>) {
+        if self.exit_seen {
+            return;
+        }
+        self.exit_seen = true;
+        self.closed = true;
+        self.remove_temp();
+        let message = crash_message(self.provider(), &reason, signal.as_deref());
+        if !self.stopping {
+            self.crashed = Some(message.clone());
+        }
+        let end = if self.cancel_requested {
+            json!({ "type": "turn-cancelled" })
+        } else {
+            failed_with(message, None)
+        };
+        self.finish_turn(vec![end]).await;
+    }
+
+    pub(super) fn remove_temp(&mut self) {
+        if let Some(directory) = self.tmpdir.take() {
+            let _ = std::fs::remove_dir_all(directory);
+        }
+    }
+
+    /// The generation ends: what the host still sent is refused, queued messages end as Node's waiting ones do.
+    async fn finish(&mut self) {
+        self.commands.close();
+        while let Some(command) = self.commands.recv().await {
+            match command {
+                Command::Start { turn, .. } => self.sink.start_failed(turn, closed_error()),
+                Command::Permission { receipt, .. } | Command::Question { receipt, .. } => {
+                    receipt.settle_bool(false)
+                }
+                Command::Interrupt { .. } | Command::Close => {}
+            }
+        }
+        for queued in std::mem::take(&mut self.queued) {
+            if queued.stops.is_some_and(|stops| stops != self.stops) {
+                self.sink.started(
+                    queued.turn,
+                    json!({ "turnId": null, "steered": false, "cancelled": true }),
+                );
+            } else {
+                self.sink.start_failed(queued.turn, closed_error());
+            }
+        }
+        if let Some(rpc) = self.rpc.take() {
+            if !self.exit_seen {
+                rpc.close().await;
+            }
+        }
+        self.remove_temp();
+        if let Some(message) = self.crashed.take() {
+            self.sink.exited(
+                self.turn,
+                ProviderError::new(ProviderErrorKind::Exited, message),
+            );
+        }
+    }
+}
