@@ -297,37 +297,58 @@ impl State {
     /// `useAccountUsage`: the saved numbers, then a fresh read (`refresh` reads at once).
     pub fn usage_read_plan(&mut self, refresh: bool) {
         let computer = self.settings.pages.usage.computer.clone();
-        if !refresh && let Ok(cached) = self.settings_call(&computer, "usage:accounts:cached", json!([])) {
-            self.settings.pages.usage.plan = Some(plan::read(&cached));
-        }
         self.settings.pages.usage.plan_loading = true;
-        self.timers.every("settings/usage/plan", PLAN_EVERY, tick_plan);
-        let answer = self.settings_call(&computer, "usage:accounts:read", json!([]));
-        let page = &mut self.settings.pages.usage;
-        page.plan_loading = false;
-        match answer {
-            Ok(value) => {
-                page.plan = Some(plan::read(&value));
-                page.plan_error = None;
-            }
-            Err(_) => {
-                if let Some(entries) = page.plan.as_mut() {
-                    plan::keep_last_known(entries);
+        if !refresh {
+            let shown = computer.clone();
+            self.settings_request("usage/cached", &computer, "usage:accounts:cached", json!([]), move |s, cached| {
+                let page = &mut s.settings.pages.usage;
+                if let Ok(cached) = cached
+                    && page.computer == shown
+                    && page.plan_loading
+                {
+                    page.plan = Some(plan::read(&cached));
                 }
-                page.plan_error = Some(plan::REFRESH_FAILED.into());
-            }
+            });
         }
+        self.timers.every("settings/usage/plan", PLAN_EVERY, tick_plan);
+        let shown = computer.clone();
+        self.settings_request("usage/plan", &computer, "usage:accounts:read", json!([]), move |s, answer| {
+            let page = &mut s.settings.pages.usage;
+            if page.computer != shown {
+                return;
+            }
+            page.plan_loading = false;
+            match answer {
+                Ok(value) => {
+                    page.plan = Some(plan::read(&value));
+                    page.plan_error = None;
+                }
+                Err(_) => {
+                    if let Some(entries) = page.plan.as_mut() {
+                        plan::keep_last_known(entries);
+                    }
+                    page.plan_error = Some(plan::REFRESH_FAILED.into());
+                }
+            }
+        });
     }
 
     /// Set as default: the account becomes the provider's computer default on this computer.
     pub fn usage_set_default(&mut self, provider: &str, account: &str) {
         self.settings.pages.usage.default_errors.remove(provider);
-        match self.settings_call(LOCAL, "accounts:select", json!([provider, account])) {
-            Ok(_) => self.usage_read_plan(false),
-            Err(error) => {
-                self.settings.pages.usage.default_errors.insert(provider.into(), error.to_string());
-            }
-        }
+        let provider_ = provider.to_string();
+        self.settings_request(
+            format!("usage/default/{provider}"),
+            LOCAL,
+            "accounts:select",
+            json!([provider, account]),
+            move |s, answer| match answer {
+                Ok(_) => s.usage_read_plan(false),
+                Err(error) => {
+                    s.settings.pages.usage.default_errors.insert(provider_, error.to_string());
+                }
+            },
+        );
     }
 
     /// `readTokenUsage` for the shown period.
@@ -338,16 +359,21 @@ impl State {
         if let Some((from, to)) = &page.days {
             request["days"] = json!({ "from": from, "to": to });
         }
-        let answer = self.settings_call(&computer, "token-usage:read", json!([request]));
-        let page = &mut self.settings.pages.usage;
-        match answer {
-            Ok(value) => {
-                page.report = Some(Report::read(&value));
-                page.report_error = None;
+        let shown = computer.clone();
+        self.settings_request("usage/report", &computer, "token-usage:read", json!([request]), move |s, answer| {
+            let page = &mut s.settings.pages.usage;
+            if page.computer != shown {
+                return;
             }
-            Err(error) => page.report_error = Some(error.to_string()),
-        }
-        self.usage_follow_report();
+            match answer {
+                Ok(value) => {
+                    page.report = Some(Report::read(&value));
+                    page.report_error = None;
+                }
+                Err(error) => page.report_error = Some(error.to_string()),
+            }
+            s.usage_follow_report();
+        });
     }
 
     /// A report the host is still refreshing is read again in 2.5 seconds.

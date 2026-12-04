@@ -172,20 +172,28 @@ pub fn load(s: &mut State) {
         *model = Model { project: project.clone(), ..Model::default() };
     }
     let Some((computer, path)) = project else { return };
-    let answer = s.settings_call(&computer, "skills:list", json!([path])).unwrap_or(Value::Null);
-    let model = &mut s.settings.pages.skills;
-    model.skills = list_of(&answer, "skills");
-    model.shadowed = list_of(&answer, "shadowed");
-    model.warnings = answer
-        .get("warnings")
-        .and_then(Value::as_array)
-        .map(|w| w.iter().filter_map(Value::as_str).map(str::to_string).collect())
-        .unwrap_or_default();
-    if model.selected().is_none() {
-        model.selected = None;
-    }
-    s.skills_read();
+    s.settings_request(LIST, &computer.clone(), "skills:list", json!([path.clone()]), move |s, answer| {
+        let model = &mut s.settings.pages.skills;
+        if model.project.as_ref() != Some(&(computer, path)) {
+            return;
+        }
+        let answer = answer.unwrap_or(Value::Null);
+        model.skills = list_of(&answer, "skills");
+        model.shadowed = list_of(&answer, "shadowed");
+        model.warnings = answer
+            .get("warnings")
+            .and_then(Value::as_array)
+            .map(|w| w.iter().filter_map(Value::as_str).map(str::to_string).collect())
+            .unwrap_or_default();
+        if model.selected().is_none() {
+            model.selected = None;
+        }
+        s.skills_read();
+    });
 }
+
+/// The slot of the skills read, which reads "Reloading…" while it runs.
+pub const LIST: &str = "skills/list";
 
 impl State {
     /// Opens one skill's detail and reads its SKILL.md (`skills:read`).
@@ -210,46 +218,58 @@ impl State {
             self.settings.pages.skills.content = None;
             return;
         };
-        let content = match self.settings_call(&computer, "skills:read", json!([project, file])) {
-            Ok(value) => Ok(value.as_str().unwrap_or_default().to_string()),
-            Err(error) => Err(error.to_string()),
-        };
-        self.settings.pages.skills.content = Some(content);
+        self.settings.pages.skills.content = None;
+        let args = json!([project, file.clone()]);
+        self.settings_request("skills/read", &computer, "skills:read", args, move |s, answer| {
+            let model = &mut s.settings.pages.skills;
+            if model.selected.as_deref() != Some(file.as_str()) {
+                return;
+            }
+            model.content = Some(match answer {
+                Ok(value) => Ok(value.as_str().unwrap_or_default().to_string()),
+                Err(error) => Err(error.to_string()),
+            });
+        });
     }
 
-    /// `checkSkillFile`: the file is still one of the Project's skills.
-    fn skills_still_there(&mut self, file: &str) -> bool {
-        let Some((computer, project)) = self.settings.pages.skills.project.clone() else { return false };
-        let answer = self.settings_call(&computer, "skills:list", json!([project])).unwrap_or(Value::Null);
-        let there = list_of(&answer, "skills").iter().chain(list_of(&answer, "shadowed").iter()).any(|s| s.path == file);
-        if !there {
-            self.settings.pages.skills.notice = Some("That skill is no longer there. Reload the list.".into());
-        }
-        there
+    /// `checkSkillFile`: reads the Project's skills again and runs `then` when `file` is still one of them, else says
+    /// it's gone.
+    fn skills_still_there(&mut self, file: String, then: impl FnOnce(&mut State, String) + 'static) {
+        let Some((computer, project)) = self.settings.pages.skills.project.clone() else { return };
+        self.settings_request("skills/check", &computer, "skills:list", json!([project]), move |s, answer| {
+            let answer = answer.unwrap_or(Value::Null);
+            let there = list_of(&answer, "skills").iter().chain(list_of(&answer, "shadowed").iter()).any(|s| s.path == file);
+            if there {
+                then(s, file);
+            } else {
+                s.settings.pages.skills.notice = Some("That skill is no longer there. Reload the list.".into());
+            }
+        });
     }
 
     /// Opens the skill's file in the chosen editor (`skills:open`), on this computer.
     pub fn skills_open_in_editor(&mut self, file: &str) {
-        if !self.skills_still_there(file) {
-            return;
-        }
-        use crate::platform::openers::{SearchPaths, detect_editors, open_command, spawn};
-        let editors = detect_editors(&SearchPaths::system());
-        let chosen = editors.iter().find(|e| *e.id == *self.settings.store.editor).or_else(|| editors.first());
-        let path = std::path::Path::new(file);
-        let opened = chosen.and_then(|editor| open_command(editor, path, None, false)).is_some_and(|command| spawn(&command));
-        if !opened {
-            self.settings.pages.skills.notice = Some("Couldn't open the skill in an editor.".into());
-        }
+        self.skills_still_there(file.to_string(), |s, file| {
+            use crate::platform::openers::{SearchPaths, detect_editors, open_command, spawn};
+            let editors = detect_editors(&SearchPaths::system());
+            let chosen = editors.iter().find(|e| *e.id == *s.settings.store.editor).or_else(|| editors.first());
+            let path = std::path::Path::new(&file);
+            let opened = chosen.and_then(|editor| open_command(editor, path, None, false)).is_some_and(|command| spawn(&command));
+            if !opened {
+                s.settings.pages.skills.notice = Some("Couldn't open the skill in an editor.".into());
+            }
+        });
     }
 
     /// Shows the skill's file in Finder (`skills:reveal`), on this computer.
-    pub fn skills_reveal(&mut self, file: &str, tx: &mut Tx) {
-        if self.skills_still_there(file)
-            && let Err(error) = tx.reveal_path(file)
-        {
-            self.settings.pages.skills.notice = Some(error.to_string());
-        }
+    pub fn skills_reveal(&mut self, file: &str) {
+        self.skills_still_there(file.to_string(), |s, file| {
+            s.settings_effect(move |s, tx| {
+                if let Err(error) = tx.reveal_path(&file) {
+                    s.settings.pages.skills.notice = Some(error.to_string());
+                }
+            });
+        });
     }
 
     /// Copies `/name` and reads "Copied" for a moment.

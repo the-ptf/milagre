@@ -105,8 +105,11 @@ fn page(s: &mut State) -> &mut Model {
 impl State {
     fn project_set_icon(&mut self, icon: Value) {
         let path = page(self).path.clone();
-        let answer = self.settings_call(LOCAL, "project:set-icon", json!([path, icon]));
-        page(self).icon_error = answer.err().map(|e| e.to_string());
+        self.settings_request(ICON, LOCAL, "project:set-icon", json!([path.clone(), icon]), move |s, answer| {
+            if page(s).path == path {
+                page(s).icon_error = answer.err().map(|e| e.to_string());
+            }
+        });
     }
 
     /// Choose image: the Open panel for an image, then its picture as the Project's icon.
@@ -141,21 +144,28 @@ impl State {
         model.hidden_error = None;
         model.hidden = Some(!show);
         let path = model.path.clone();
-        match self.settings_call(LOCAL, "project:set-hidden", json!([path, !show])) {
-            Ok(list) => {
-                let hidden = hidden_in(&list, &path);
-                page(self).hidden = Some(hidden);
-                for scope in self.sidebar.data.scopes.iter_mut().filter(|d| *d.project.path == *path) {
-                    scope.project.hidden = hidden;
+        let slot = format!("project/hidden/{path}");
+        self.settings_request(slot, LOCAL, "project:set-hidden", json!([path.clone(), !show]), move |s, answer| {
+            let shown = page(s).path == path;
+            match answer {
+                Ok(list) => {
+                    let hidden = hidden_in(&list, &path);
+                    if shown {
+                        page(s).hidden = Some(hidden);
+                    }
+                    for scope in s.sidebar.data.scopes.iter_mut().filter(|d| *d.project.path == *path) {
+                        scope.project.hidden = hidden;
+                    }
+                    s.sidebar.refresh();
                 }
-                self.sidebar.refresh();
+                Err(error) if shown => {
+                    let model = page(s);
+                    model.hidden = Some(show);
+                    model.hidden_error = Some(error.to_string());
+                }
+                Err(_) => {}
             }
-            Err(error) => {
-                let model = page(self);
-                model.hidden = Some(show);
-                model.hidden_error = Some(error.to_string());
-            }
-        }
+        });
     }
 
     /// The source branch sync choice: 0 follows the default, 1 is on, 2 is off.
@@ -166,35 +176,57 @@ impl State {
             1 => Value::Bool(true),
             _ => Value::Bool(false),
         };
-        let answer = self.settings_call(LOCAL, "main-sync:save", json!([path, override_]));
-        let model = page(self);
-        match answer {
-            Ok(sync) => {
-                model.sync = Some(sync);
-                model.sync_error = None;
+        self.settings_request("project/sync", LOCAL, "main-sync:save", json!([path.clone(), override_]), move |s, answer| {
+            let model = page(s);
+            if model.path != path {
+                return;
             }
-            Err(error) => model.sync_error = Some(error.to_string()),
-        }
+            match answer {
+                Ok(sync) => {
+                    model.sync = Some(sync);
+                    model.sync_error = None;
+                }
+                Err(error) => model.sync_error = Some(error.to_string()),
+            }
+        });
     }
 
     pub fn project_remove_open(&mut self, open: bool) {
+        if !open && self.settings_loading(REMOVE) {
+            return;
+        }
         page(self).removing = open.then(Removing::default);
     }
 
-    /// Remove Project: the host forgets it, the sidebar drops it and Settings closes.
+    /// Remove Project: the host forgets it, the sidebar drops it and Settings closes. The dialog reads "Removing…"
+    /// until then.
     pub fn project_remove_confirm(&mut self) {
-        let path = page(self).path.clone();
-        match self.settings_call(LOCAL, "project:forget", json!([path])) {
-            Ok(_) => {
-                page(self).removing = None;
-                self.sidebar.data.scopes.retain(|d| *d.project.path != *path);
-                self.sidebar.refresh();
-                self.close_settings();
-            }
-            Err(error) => page(self).removing = Some(Removing { error: Some(error.to_string()) }),
+        if self.settings_loading(REMOVE) {
+            return;
         }
+        let path = page(self).path.clone();
+        self.settings_request(REMOVE, LOCAL, "project:forget", json!([path.clone()]), move |s, answer| match answer {
+            Ok(_) => {
+                s.sidebar.data.scopes.retain(|d| *d.project.path != *path);
+                s.sidebar.refresh();
+                if page(s).path == path {
+                    page(s).removing = None;
+                    s.close_settings();
+                }
+            }
+            Err(error) => {
+                if page(s).path == path {
+                    page(s).removing = Some(Removing { error: Some(error.to_string()) });
+                }
+            }
+        });
     }
 }
+
+/// The slot of an icon change, which holds Choose image and Reset (`busy`).
+const ICON: &str = "project/icon";
+/// The slot of Remove Project, which reads "Removing…" and holds the dialog open.
+const REMOVE: &str = "project/forget";
 
 /// Whether `project:recent`'s `list` hides `path`.
 pub fn hidden_in(list: &Value, path: &str) -> bool {
@@ -214,7 +246,7 @@ fn with_error(row: El, error: Option<El>) -> El {
     }
 }
 
-fn icon_row(look: Look, model: &Model) -> El {
+fn icon_row(look: Look, s: &State, model: &Model) -> El {
     let t = look.t;
     let tile = el()
         .key("settings/project/icon-preview")
@@ -241,12 +273,12 @@ fn icon_row(look: Look, model: &Model) -> El {
                 .child(text(ICON_HINT).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap()),
         )
         .child(
-            secondary("settings/project/icon-choose", "Choose image", false)
+            secondary("settings/project/icon-choose", "Choose image", s.settings_loading(ICON))
                 .on_press(|s: &mut State, tx: &mut Tx| s.project_choose_icon(tx))
                 .build(look),
         )
         .child(
-            secondary("settings/project/icon-reset", "Reset", false)
+            secondary("settings/project/icon-reset", "Reset", s.settings_loading(ICON))
                 .on_press(|s: &mut State, _: &mut Tx| s.project_reset_icon())
                 .build(look),
         );
@@ -280,7 +312,7 @@ pub fn top(look: Look, s: &State, layer: &mut Layer) -> Vec<El> {
     let status = model.sync.as_ref().map(|v| sync_line(&v["last"], model.now));
     let sync = setting(look, s, MAIN_SYNC_TITLE, status.as_deref(), control);
     vec![
-        group(look, s, Some("Appearance"), None, vec![icon_row(look, model)]),
+        group(look, s, Some("Appearance"), None, vec![icon_row(look, s, model)]),
         group(
             look,
             s,
@@ -312,10 +344,12 @@ pub fn remove_dialog(look: Look, s: &State, layer: &mut Layer) {
     let spec =
         DialogSpec { key: "settings/project/remove-dialog", title: &title, description: Some(REMOVE_COPY), width: 440.0, bar: false };
     let close = |s: &mut State, _: &mut Tx| s.project_remove_open(false);
+    let busy = s.settings_loading(REMOVE);
     let buttons = vec![
-        Button::new("settings/project/remove-cancel", "Cancel").variant(Variant::Ghost).on_press(close).build(look),
-        Button::new("settings/project/remove-confirm", "Remove Project")
+        Button::new("settings/project/remove-cancel", "Cancel").variant(Variant::Ghost).disabled(busy).on_press(close).build(look),
+        Button::new("settings/project/remove-confirm", if busy { "Removing…" } else { "Remove Project" })
             .variant(Variant::Danger)
+            .disabled(busy)
             .on_press(|s: &mut State, _: &mut Tx| s.project_remove_confirm())
             .build(look),
     ];

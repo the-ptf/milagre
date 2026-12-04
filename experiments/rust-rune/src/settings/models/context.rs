@@ -500,7 +500,7 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let page = &s.settings.pages.models;
     let store = &s.settings.store;
     let value = page.host.unwrap_or_default();
-    let disabled = page.host.is_none();
+    let disabled = page.host.is_none() || s.settings_loading(super::SAVE);
     let shown = page.draft.unwrap_or(value);
     let size =
         check_row(look, s, "Context size beside Send", "Click it for usage and Compact now.", store.show_context_size, false, |s, on| {

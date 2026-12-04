@@ -16,7 +16,11 @@ pub mod usage;
 pub mod voice;
 pub mod worktrees;
 
-use std::sync::Mutex;
+use std::collections::HashMap;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex};
+use std::task::{Context, Poll, Waker};
 
 use anyhow::anyhow;
 use serde_json::Value;
@@ -51,14 +55,59 @@ struct Hosts {
     voice: voice::Host,
 }
 
+#[derive(Debug, Default)]
+struct Gate {
+    open: bool,
+    wakers: Vec<Waker>,
+}
+
+/// A held call's wait: ready once its method is released.
+pub struct Held {
+    gate: Arc<Mutex<Gate>>,
+}
+
+impl Future for Held {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        let mut gate = self.gate.lock().unwrap_or_else(|p| p.into_inner());
+        if gate.open {
+            return Poll::Ready(());
+        }
+        gate.wakers.push(cx.waker().clone());
+        Poll::Pending
+    }
+}
+
 /// Every page's methods behind one call, and the calls received so far.
 #[derive(Debug, Default)]
 pub struct MemoryHost {
     hosts: Mutex<Hosts>,
     calls: Mutex<Vec<Call>>,
+    held: Mutex<HashMap<String, Arc<Mutex<Gate>>>>,
 }
 
 impl MemoryHost {
+    /// Calls of `method` wait from now until [`MemoryHost::release`], as a slow daemon's would.
+    pub fn hold(&self, method: &str) {
+        self.held.lock().unwrap_or_else(|p| p.into_inner()).insert(method.into(), Arc::default());
+    }
+
+    /// Lets the held calls of `method` answer, and the next ones answer at once.
+    pub fn release(&self, method: &str) {
+        let gate = self.held.lock().unwrap_or_else(|p| p.into_inner()).remove(method);
+        if let Some(gate) = gate {
+            let mut gate = gate.lock().unwrap_or_else(|p| p.into_inner());
+            gate.open = true;
+            gate.wakers.drain(..).for_each(Waker::wake);
+        }
+    }
+
+    /// The wait a call of `method` makes before it answers, when the method is held.
+    pub fn held(&self, method: &str) -> Option<Held> {
+        self.held.lock().unwrap_or_else(|p| p.into_inner()).get(method).map(|gate| Held { gate: gate.clone() })
+    }
+
     /// Answers `method` on `computer` as the page's handler does; a method no page knows is an error.
     pub fn call(&self, computer: &str, method: &str, args: Value) -> anyhow::Result<Value> {
         self.calls.lock().unwrap_or_else(|p| p.into_inner()).push(Call {

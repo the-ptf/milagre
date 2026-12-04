@@ -71,6 +71,13 @@ pub struct Cleanup {
     pub days: i64,
     pub selected: BTreeSet<String>,
     pub now: i64,
+    /// How many of the chosen worktrees are done, while they're being removed.
+    pub progress: Option<usize>,
+    pub stopping: bool,
+    removing: Vec<Idle>,
+    total: usize,
+    removed: u64,
+    failed: Vec<String>,
 }
 
 impl Cleanup {
@@ -212,15 +219,17 @@ impl State {
     /// Opens the dialog and lists the worktrees, the ones without unsaved work picked.
     pub fn worktrees_open_cleanup(&mut self) {
         let now = super::now(self);
-        let mut dialog = Cleanup { days: 30, now, ..Cleanup::default() };
-        match self.settings_call(LOCAL, "storage:worktrees", json!([])) {
-            Ok(answer) => {
-                dialog.list = Some(answer["worktrees"].as_array().into_iter().flatten().map(Idle::of).collect());
-                dialog.preselect();
+        self.settings.pages.worktrees.cleanup = Some(Cleanup { days: 30, now, ..Cleanup::default() });
+        self.settings_request("cleanup/list", LOCAL, "storage:worktrees", json!([]), |s, answer| {
+            let Some(dialog) = cleanup(s) else { return };
+            match answer {
+                Ok(answer) => {
+                    dialog.list = Some(answer["worktrees"].as_array().into_iter().flatten().map(Idle::of).collect());
+                    dialog.preselect();
+                }
+                Err(error) => dialog.error = Some(error.to_string()),
             }
-            Err(error) => dialog.error = Some(error.to_string()),
-        }
-        self.settings.pages.worktrees.cleanup = Some(dialog);
+        });
     }
 
     pub fn worktrees_cleanup_days(&mut self, days: i64) {
@@ -245,33 +254,66 @@ impl State {
     /// Removes the chosen worktrees one at a time, a worktree with unsaved work only forced against the status the
     /// user saw, then closes the dialog and says what happened.
     pub fn worktrees_remove_idle(&mut self) {
-        let Some(chosen) = self.settings.pages.worktrees.cleanup.as_ref().map(Cleanup::chosen) else { return };
-        if chosen.is_empty() {
+        let Some(dialog) = cleanup(self) else { return };
+        let chosen = dialog.chosen();
+        if dialog.progress.is_some() || chosen.is_empty() {
             return;
         }
-        let (mut removed, mut failed) = (0, Vec::new());
-        for item in &chosen {
-            let request = json!({
-                "projectPath": item.project_path,
-                "path": item.path,
-                "seen": item.status,
-                "force": !item.saved(),
-                "activity": item.activity,
-                "idleBefore": item.idle_before,
-                "lastAt": item.last_at,
-            });
-            match self.settings_call(LOCAL, "storage:remove-worktree", json!([request])) {
-                Ok(_) => removed += 1,
-                Err(error) => failed.push(format!("{}: {error}", item.title)),
-            }
+        dialog.total = chosen.len();
+        dialog.removing = chosen;
+        dialog.progress = Some(0);
+        dialog.stopping = false;
+        self.worktrees_remove_next();
+    }
+
+    /// Stop: the worktree being removed finishes, the rest stay.
+    pub fn worktrees_stop_cleanup(&mut self) {
+        if let Some(dialog) = cleanup(self) {
+            dialog.stopping = true;
         }
-        let page = &mut self.settings.pages.worktrees;
-        page.notice = Some(cleanup_result(removed, &failed, false));
-        page.cleanup = None;
+    }
+
+    fn worktrees_remove_next(&mut self) {
+        let Some(dialog) = cleanup(self) else { return };
+        if dialog.removing.is_empty() || dialog.stopping {
+            let stopped = !dialog.removing.is_empty();
+            let notice = cleanup_result(dialog.removed, &dialog.failed, stopped);
+            let page = &mut self.settings.pages.worktrees;
+            page.notice = Some(notice);
+            page.cleanup = None;
+            return;
+        }
+        let item = dialog.removing.remove(0);
+        let request = json!({
+            "projectPath": item.project_path,
+            "path": item.path,
+            "seen": item.status,
+            "force": !item.saved(),
+            "activity": item.activity,
+            "idleBefore": item.idle_before,
+            "lastAt": item.last_at,
+        });
+        self.settings_request("cleanup/remove", LOCAL, "storage:remove-worktree", json!([request]), move |s, answer| {
+            let Some(dialog) = cleanup(s) else { return };
+            match answer {
+                Ok(_) => dialog.removed += 1,
+                Err(error) => dialog.failed.push(format!("{}: {error}", item.title)),
+            }
+            dialog.progress = dialog.progress.map(|done| done + 1);
+            s.worktrees_remove_next();
+        });
     }
 }
 
+/// `progressLine`.
+pub fn progress_line(done: usize, total: usize) -> String {
+    format!("{done} of {total} removed…")
+}
+
 fn close(s: &mut State, _: &mut Tx) {
+    if s.settings.pages.worktrees.cleanup.as_ref().is_some_and(|dialog| dialog.progress.is_some()) {
+        return;
+    }
     s.settings.pages.worktrees.cleanup = None;
 }
 
@@ -406,13 +448,24 @@ pub fn modal(look: Look, s: &State, layer: &mut Layer) {
     let Some(open) = &s.settings.pages.worktrees.cleanup else { return };
     let chosen = open.chosen().len();
     let spec = DialogSpec { key: "settings/cleanup", title: CLEANUP_TITLE, description: Some(CLEANUP_INTRO), width: 600.0, bar: true };
-    let buttons = vec![
-        Button::new("settings/cleanup/cancel", "Cancel").variant(Variant::Ghost).on_press(close).build(look),
-        Button::new("settings/cleanup/remove", remove_label(chosen))
-            .variant(Variant::Danger)
-            .disabled(chosen == 0)
-            .on_press(|s: &mut State, _: &mut Tx| s.worktrees_remove_idle())
-            .build(look),
-    ];
+    let buttons = match open.progress {
+        Some(done) => vec![
+            text(progress_line(done, open.total)).key("settings/cleanup/status").font(look.ui(TEXT_12)).color(look.t.ink3),
+            Button::new("settings/cleanup/stop", if open.stopping { "Stopping…" } else { "Stop" })
+                .variant(Variant::Ghost)
+                .disabled(open.stopping)
+                .on_press(|s: &mut State, _: &mut Tx| s.worktrees_stop_cleanup())
+                .build(look),
+            Button::new("settings/cleanup/remove", "Removing…").variant(Variant::Danger).disabled(true).build(look),
+        ],
+        None => vec![
+            Button::new("settings/cleanup/cancel", "Cancel").variant(Variant::Ghost).on_press(close).build(look),
+            Button::new("settings/cleanup/remove", remove_label(chosen))
+                .variant(Variant::Danger)
+                .disabled(chosen == 0)
+                .on_press(|s: &mut State, _: &mut Tx| s.worktrees_remove_idle())
+                .build(look),
+        ],
+    };
     dialog(look, spec, body(look, s, open), buttons, close, layer);
 }

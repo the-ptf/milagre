@@ -39,8 +39,9 @@ fn surfaces(s: &mut State) -> &mut Surfaces {
     &mut s.settings.surfaces
 }
 
+/// Starts `method` for model `id` and reads the download states now and again when it answers.
 fn call(s: &mut State, method: &str, id: &str) {
-    let _ = s.settings_call(LOCAL, method, json!([id]));
+    s.settings_request(format!("voice/{method}/{id}"), LOCAL, method, json!([id]), |s, _| super::load(s));
     super::load(s);
 }
 

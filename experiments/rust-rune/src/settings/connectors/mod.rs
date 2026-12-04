@@ -285,28 +285,42 @@ impl Model {
 }
 
 /// `connectors:*` and the rest go to this computer's host.
-fn call(s: &State, method: &str, args: Value) -> anyhow::Result<Value> {
-    s.settings_call(LOCAL, method, args)
+fn request(
+    s: &mut State,
+    slot: impl Into<String>,
+    method: &str,
+    args: Value,
+    then: impl FnOnce(&mut State, anyhow::Result<Value>) + 'static,
+) {
+    s.settings_request(slot, LOCAL, method, args, then);
 }
 
-/// Reads the Connectors list, the accounts, and the servers that can move here (`useConnectors.refresh`).
+/// Reads the Connectors list, the accounts, and the servers that can move here (`useConnectors.refresh`), each
+/// landing as it answers. A failed list shows in the page's error; the rest read as empty.
 pub fn read(s: &mut State) {
-    let list = call(s, "connectors:list", json!([]));
-    let accounts = call(s, "mcp:accounts", json!([])).unwrap_or_default();
-    let movable = call(s, "connectors:movable", json!([])).unwrap_or_default();
-    let moved = call(s, "connectors:moved", json!([])).unwrap_or_default();
-    let model = &mut s.settings.pages.connectors;
-    match list {
-        Ok(list) => {
-            model.connectors = Some(list.as_array().into_iter().flatten().filter_map(Connector::of).collect());
-            model.accounts = accounts.as_array().into_iter().flatten().filter_map(Account::of).collect();
-            model.movable =
-                movable.as_array().into_iter().flatten().map(|m| Movable { name: str_of(m, "name"), url: str_of(m, "url") }).collect();
-            model.moved = moved.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
-            model.error = None;
+    request(s, "connectors/list", "connectors:list", json!([]), |s, list| {
+        let model = &mut s.settings.pages.connectors;
+        match list {
+            Ok(list) => {
+                model.connectors = Some(list.as_array().into_iter().flatten().filter_map(Connector::of).collect());
+                model.error = None;
+            }
+            Err(e) => model.error = Some(e.to_string()),
         }
-        Err(e) => model.error = Some(e.to_string()),
-    }
+    });
+    request(s, "connectors/accounts", "mcp:accounts", json!([]), |s, accounts| {
+        let accounts = accounts.unwrap_or_default();
+        s.settings.pages.connectors.accounts = accounts.as_array().into_iter().flatten().filter_map(Account::of).collect();
+    });
+    request(s, "connectors/movable", "connectors:movable", json!([]), |s, movable| {
+        let movable = movable.unwrap_or_default();
+        s.settings.pages.connectors.movable =
+            movable.as_array().into_iter().flatten().map(|m| Movable { name: str_of(m, "name"), url: str_of(m, "url") }).collect();
+    });
+    request(s, "connectors/moved", "connectors:moved", json!([]), |s, moved| {
+        let moved = moved.unwrap_or_default();
+        s.settings.pages.connectors.moved = moved.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect();
+    });
 }
 
 /// The tab showing: the one picked, else the MCP servers when search landed on one of theirs.

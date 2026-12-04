@@ -81,6 +81,8 @@ pub struct State {
     pub terminals: crate::workspace::panel::terminal::Terminals,
     /// What main does with `setTimeout` and `setInterval`: confirmations reverting, autosaves, ticking times.
     pub timers: crate::ui::timers::Timers<State>,
+    /// The daemon calls Settings pages are waiting on (`settings::calls`).
+    pub settings_calls: crate::settings::calls::Calls,
 }
 
 impl State {
@@ -135,6 +137,7 @@ impl State {
             onboarding,
             terminals: crate::workspace::panel::terminal::Terminals::load(),
             timers: Default::default(),
+            settings_calls: Default::default(),
         }
         .with_composer()
     }
@@ -282,7 +285,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
-    let sidebar = crate::notices::poll(s, clock, tx) | sidebar;
+    let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
     gallery || markdown || column || live || sidebar || review || browser || terminals || timers
 }

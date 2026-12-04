@@ -180,13 +180,18 @@ struct Ctx {
     copied: Option<String>,
     sources: BTreeSet<u64>,
     html: bool,
+    /// Shell blocks run in a Terminal of the open Chat (`TerminalRunContext`): a reply in the transcript.
+    runs: bool,
+    /// The Run button that failed, by its block's key, and what it says.
+    run_error: Option<(String, String)>,
 }
 
 impl Ctx {
-    fn new(s: &State, look: Look, key: &str, html: bool) -> Rc<Ctx> {
+    fn new(s: &State, look: Look, key: &str, html: bool, runs: bool) -> Rc<Ctx> {
         let prefix = format!("{key}#");
         let sources =
             s.markdown.sources.iter().filter_map(|id| id.strip_prefix(&prefix)).filter_map(|id| u64::from_str_radix(id, 16).ok()).collect();
+        let runs = runs && s.open.is_some();
         Rc::new(Ctx {
             look,
             key: key.to_string(),
@@ -194,7 +199,19 @@ impl Ctx {
             copied: s.markdown.copied.as_ref().map(|(key, _)| key.clone()),
             sources,
             html,
+            runs,
+            run_error: s.terminals.run_error.clone().filter(|(block, _)| runs && block.starts_with(&format!("{key}/"))),
         })
+    }
+
+    /// What a code block's Run button types and says, when it has one: a shell fence, written in full.
+    fn run<'a>(&'a self, key: &str, language: Option<&str>, source: &str, streaming: bool) -> Option<(String, Option<&'a str>)> {
+        if !self.runs || streaming {
+            return None;
+        }
+        let command = crate::workspace::panel::terminal::run::terminal_command(language, source)?;
+        let error = self.run_error.as_ref().filter(|(block, _)| block == key).map(|(_, error)| error.as_str());
+        Some((command, error))
     }
 
     fn diagram(&self, source: &str) -> String {
@@ -207,7 +224,8 @@ impl Ctx {
 
     fn frame_key(&self, block: &str, streaming: bool) -> u64 {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        (block, streaming, self.look.dark(), &self.copied, &self.sources, self.look.ap.chat().size.to_bits()).hash(&mut hasher);
+        (block, streaming, self.look.dark(), &self.copied, &self.sources, self.look.ap.chat().size.to_bits(), self.runs, &self.run_error)
+            .hash(&mut hasher);
         hasher.finish()
     }
 }
@@ -243,7 +261,10 @@ fn fence(ctx: &Rc<Ctx>, block: &str, streaming: bool, card: El, f: &rune_kit::ma
                 let source = if streaming { close_open_markdown(f.source) } else { f.source.to_string() };
                 markdown(ctx, &source, &format!("{block}/md{}", f.index), streaming, None)
             }
-            _ => code::code_block(look, &key, &code_label(language), f.source, copied, card),
+            _ => match ctx.run(&key, language, f.source, streaming) {
+                Some((command, error)) => code::shell_block(look, &key, &code_label(language), f.source, copied, (&command, error), card),
+                None => code::code_block(look, &key, &code_label(language), f.source, copied, card),
+            },
         },
     }
 }
@@ -286,7 +307,7 @@ fn markdown(ctx: &Rc<Ctx>, text: &str, block: &str, streaming: bool, settled: Op
 /// written, the last closes its open markers and highlights as it last held still.
 pub fn reply(s: &State, look: Look, ix: usize, body: &str) -> El {
     let key = format!("chat/item/{ix}");
-    let ctx = Ctx::new(s, look, &key, false);
+    let ctx = Ctx::new(s, look, &key, false, true);
     let column = col().key(key).w_full();
     if streaming_item(&s.model.chat.items, s.model.chat.running) != Some(ix) {
         return column.child(markdown(&ctx, body, "b0", false, None));
@@ -311,6 +332,6 @@ pub fn reply(s: &State, look: Look, ix: usize, body: &str) -> El {
 
 /// A PR's description or comment: GitHub's HTML subset as formatting.
 pub fn pull_request_text(s: &State, look: Look, key: &str, body: &str) -> El {
-    let ctx = Ctx::new(s, look, key, true);
+    let ctx = Ctx::new(s, look, key, true, false);
     col().key(key.to_string()).w_full().child(markdown(&ctx, body, "b0", false, None))
 }

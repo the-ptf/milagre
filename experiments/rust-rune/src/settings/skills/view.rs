@@ -75,7 +75,11 @@ fn filters(look: Look, s: &State, model: &Model, layer: &mut Layer) -> El {
 
 fn catalog(look: Look, s: &State, model: &Model, layer: &mut Layer) -> El {
     let t = look.t;
-    let reload = secondary("settings/skills/reload", "Reload").on_press(|s: &mut State, _: &mut Tx| super::load(s)).build(look);
+    let loading = s.settings_loading(super::LIST);
+    let reload = secondary("settings/skills/reload", if loading { "Reloading…" } else { "Reload" })
+        .disabled(loading)
+        .on_press(|s: &mut State, _: &mut Tx| super::load(s))
+        .build(look);
     let intro = row()
         .w_full()
         .gap(24.0)
@@ -101,7 +105,7 @@ fn catalog(look: Look, s: &State, model: &Model, layer: &mut Layer) -> El {
                 .child(list(look, rows)),
         );
     }
-    if groups.is_empty() {
+    if groups.is_empty() && !loading {
         body = body.child(empty_compact(look, "settings/skills/empty", EMPTY));
     }
     if !model.warnings.is_empty() {
@@ -135,7 +139,7 @@ fn actions(look: Look, s: &State, model: &Model, skill: &Skill) -> El {
         let file = skill.path.clone();
         buttons = buttons.child(
             secondary("settings/skills/reveal", "Show in Finder")
-                .on_press(move |s: &mut State, tx: &mut Tx| s.skills_reveal(&file, tx))
+                .on_press(move |s: &mut State, _: &mut Tx| s.skills_reveal(&file))
                 .build(look),
         );
     }

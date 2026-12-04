@@ -204,6 +204,28 @@ fn remove_project_asks_then_forgets_and_closes_settings() {
 }
 
 #[test]
+fn reads_and_removal_wait_off_the_ui_thread() {
+    let fixture = FixtureSource::new();
+    fixture.settings_host().hold("files-to-copy:read");
+    let mut rt = runtime(&fixture, scene);
+    assert!(tree(&rt).contains("Checking…"), "Files to copy waits for its read");
+    fixture.settings_host().release("files-to-copy:read");
+    rt.frame(1.0);
+    assert!(!tree(&rt).contains("Checking…"));
+    assert!(rt.state.settings.pages.projects.files.found.is_some());
+    press(&mut rt, "settings/project/remove");
+    fixture.settings_host().hold("project:forget");
+    press(&mut rt, "settings/project/remove-confirm");
+    assert!(tree(&rt).contains("Removing…"));
+    assert!(rt.state.settings.open, "Settings stays open while the host forgets the Project");
+    rt.state.project_remove_open(false);
+    assert!(rt.state.settings.pages.projects.removing.is_some(), "the dialog can't close while it removes");
+    fixture.settings_host().release("project:forget");
+    rt.frame(1.0);
+    assert!(!rt.state.settings.open);
+}
+
+#[test]
 fn a_project_the_host_doesnt_know_shows_each_read_error() {
     let fixture = FixtureSource::new();
     let rt = runtime(&fixture, |s| {

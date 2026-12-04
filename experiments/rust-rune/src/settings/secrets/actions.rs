@@ -4,8 +4,13 @@ use rune::{FileDialogOptions, TextEdit, Tx};
 use serde_json::{Map, Value, json};
 
 use super::copy::{login_name, login_site, name_problem};
-use super::{Dialog, Form, Model, Peer, Picked, Use, call, read};
+use super::{Dialog, Form, Model, Peer, Picked, Use, read, request};
 use crate::app::State;
+
+/// The slot of the open dialog's save, which disables its buttons while it runs (`busy`).
+pub const SAVE: &str = "secrets/save";
+/// The slot of a sharing change, which disables every computer's box while it runs.
+pub const SHARE: &str = "secrets/share";
 
 /// `fieldsOf`: the scope and opt-ins a save sends.
 fn fields(form: &Form, file: bool, note: &str) -> Map<String, Value> {
@@ -77,19 +82,26 @@ impl State {
 
     /// Opens a secret's recent uses (`secrets:log`).
     pub fn secrets_show_log(&mut self, name: &str) {
-        let uses = call(self, "secrets:log", json!([{ "name": name }])).map_err(|e| e.to_string()).map(|list| {
-            list.as_array()
-                .into_iter()
-                .flatten()
-                .map(|u| Use {
-                    at: u.get("at").and_then(Value::as_i64).unwrap_or_default(),
-                    chat_id: u.get("chatId").and_then(Value::as_str).unwrap_or_default().into(),
-                    computer: u.get("computer").and_then(Value::as_str).unwrap_or_default().into(),
-                    command: u.get("command").and_then(Value::as_str).map(str::to_string),
-                })
-                .collect()
+        self.secrets_open(Dialog::Log { name: name.to_string(), uses: None });
+        let name = name.to_string();
+        request(self, "secrets/log", "secrets:log", json!([{ "name": name }]), move |s, answer| {
+            let Some(Dialog::Log { name: open, uses }) = s.settings.pages.secrets.dialog.as_mut() else { return };
+            if *open != name {
+                return;
+            }
+            *uses = Some(answer.map_err(|e| e.to_string()).map(|list| {
+                list.as_array()
+                    .into_iter()
+                    .flatten()
+                    .map(|u| Use {
+                        at: u.get("at").and_then(Value::as_i64).unwrap_or_default(),
+                        chat_id: u.get("chatId").and_then(Value::as_str).unwrap_or_default().into(),
+                        computer: u.get("computer").and_then(Value::as_str).unwrap_or_default().into(),
+                        command: u.get("command").and_then(Value::as_str).map(str::to_string),
+                    })
+                    .collect()
+            }));
         });
-        self.secrets_open(Dialog::Log { name: name.to_string(), uses });
     }
 
     /// Asks for a file on this computer, then hands its path to `then`.
@@ -212,12 +224,20 @@ impl State {
     /// The open dialog's primary action: save, replace, update, delete or import, then read the vault again. A
     /// failure stays in the dialog.
     pub fn secrets_save(&mut self) {
-        if !ready(&self.settings.pages.secrets) {
+        if !ready(&self.settings.pages.secrets) || self.settings_loading(SAVE) {
             return;
         }
-        let Some((method, request)) = self.secrets_request() else { return };
+        let Some((method, args)) = self.secrets_request() else { return };
         let dialog = self.settings.pages.secrets.dialog.clone();
-        match call(self, method, json!([request])) {
+        self.settings.pages.secrets.form.error = None;
+        request(self, SAVE, method, json!([args]), move |s, answer| s.secrets_saved(dialog, answer));
+    }
+
+    fn secrets_saved(&mut self, dialog: Option<Dialog>, answer: anyhow::Result<Value>) {
+        let open = self.settings.pages.secrets.dialog == dialog;
+        match answer {
+            Ok(_) if !open => read(self),
+            Err(_) if !open => {}
             Ok(answer) => {
                 let strings = |key: &str| -> Vec<String> {
                     answer.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect()
@@ -257,13 +277,16 @@ impl State {
 
     /// Shares the vault with `computer`, or stops (`secrets:share`).
     pub fn secrets_share(&mut self, computer: &str, on: bool) {
-        match call(self, "secrets:share", json!([{ "computer": computer, "on": on }])) {
+        if self.settings_loading(SHARE) {
+            return;
+        }
+        request(self, SHARE, "secrets:share", json!([{ "computer": computer, "on": on }]), |s, answer| match answer {
             Ok(list) => {
-                let model = &mut self.settings.pages.secrets;
+                let model = &mut s.settings.pages.secrets;
                 model.sharing = list.as_array().into_iter().flatten().filter_map(Peer::of).collect();
                 model.sharing_error = None;
             }
-            Err(error) => self.settings.pages.secrets.sharing_error = Some(error.to_string()),
-        }
+            Err(error) => s.settings.pages.secrets.sharing_error = Some(error.to_string()),
+        });
     }
 }

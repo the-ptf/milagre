@@ -6,7 +6,7 @@
 //! - `simulators.rs`: iPhones on a cable and Simlock devices.
 //! - `qr.rs`: the pairing code's pixels.
 //!
-//! Reads and writes go through [`State::settings_call`] with main's methods: `phone:status`, `phone:set-enabled`,
+//! Reads and writes go through [`State::settings_request`] with main's methods: `phone:status`, `phone:set-enabled`,
 //! `phone:set-lan`, `phone:open-pairing`, `phone:reset`, `devices:list`, `devices:remove`, `devices:acknowledge`,
 //! `baguette:status` and `simlock:*`.
 
@@ -65,18 +65,26 @@ pub struct Model {
 /// Reads the page's data into the window's settings, and opens the pairing window when the code shows.
 pub fn load(s: &mut State) {
     let now = s.settings.clock.unwrap_or_else(system_now);
-    let mut model = Model { now, pairing_route: "automatic".into(), ..Model::default() };
-    match s.settings_call(LOCAL, "phone:status", json!([])) {
-        Ok(value) => model.status = Some(PhoneStatus::read(&value)),
-        Err(error) => model.load_error = Some(format!("Couldn't read device access: {error}")),
-    }
-    model.baguette = s.settings_call(LOCAL, "baguette:status", json!([])).ok().and_then(|value| Baguette::read(&value));
-    s.settings.pages.devices = model;
+    s.settings.pages.devices = Model { now, pairing_route: "automatic".into(), ..Model::default() };
+    s.settings_request("devices/status", LOCAL, "phone:status", json!([]), |s, answer| {
+        let page = &mut s.settings.pages.devices;
+        match answer {
+            Ok(value) => page.status = Some(PhoneStatus::read(&value)),
+            Err(error) => page.load_error = Some(format!("Couldn't read device access: {error}")),
+        }
+        let showing = page.status.as_ref().is_some_and(|status| status.showing_code() && status.pairing_until.is_some());
+        if showing {
+            s.settings_request("devices/phone", LOCAL, "phone:open-pairing", json!([]), |s, answer| {
+                if let Ok(value) = answer {
+                    s.settings.pages.devices.status = Some(PhoneStatus::read(&value));
+                }
+            });
+        }
+    });
+    s.settings_request("devices/baguette", LOCAL, "baguette:status", json!([]), |s, answer| {
+        s.settings.pages.devices.baguette = answer.ok().and_then(|value| Baguette::read(&value));
+    });
     s.devices_read_list();
-    let showing = s.settings.pages.devices.status.as_ref().is_some_and(|status| status.showing_code() && status.pairing_until.is_some());
-    if showing && let Ok(value) = s.settings_call(LOCAL, "phone:open-pairing", json!([])) {
-        s.settings.pages.devices.status = Some(PhoneStatus::read(&value));
-    }
     simulators::load(s);
     s.timers.every("settings/devices/reread", REREAD_EVERY, reread);
 }
@@ -93,10 +101,10 @@ fn reread(s: &mut State) -> bool {
 impl State {
     /// Reads the paired devices: the new ones stay marked New this visit, and the host hears they were shown.
     pub fn devices_read_list(&mut self) {
-        match self.settings_call(LOCAL, "devices:list", json!([])) {
-            Ok(value) => self.devices_show(&value),
-            Err(error) => self.settings.pages.devices.devices_error = Some(format!("Couldn't read paired devices: {error}")),
-        }
+        self.settings_request("devices/list", LOCAL, "devices:list", json!([]), |s, answer| match answer {
+            Ok(value) => s.devices_show(&value),
+            Err(error) => s.settings.pages.devices.devices_error = Some(format!("Couldn't read paired devices: {error}")),
+        });
     }
 
     fn devices_show(&mut self, value: &Value) {
@@ -107,19 +115,19 @@ impl State {
         page.devices_error = None;
         page.fresh.extend(keys.iter().cloned());
         if !keys.is_empty() {
-            let _ = self.settings_call(LOCAL, "devices:acknowledge", json!([keys]));
+            self.settings_request("devices/acknowledge", LOCAL, "devices:acknowledge", json!([keys]), |_, _| {});
         }
     }
 
     fn devices_phone(&mut self, method: &str, args: Value) {
         self.settings.pages.devices.error = None;
-        match self.settings_call(LOCAL, method, args) {
+        self.settings_request("devices/phone", LOCAL, method, args, |s, answer| match answer {
             Ok(value) => {
-                self.settings.pages.devices.status = Some(PhoneStatus::read(&value));
-                self.devices_read_list();
+                s.settings.pages.devices.status = Some(PhoneStatus::read(&value));
+                s.devices_read_list();
             }
-            Err(error) => self.settings.pages.devices.error = Some(error.to_string()),
-        }
+            Err(error) => s.settings.pages.devices.error = Some(error.to_string()),
+        });
     }
 
     /// Allow devices to connect.
@@ -150,10 +158,10 @@ impl State {
         let page = &mut self.settings.pages.devices;
         page.confirming = None;
         page.error = None;
-        match self.settings_call(LOCAL, "devices:remove", json!([key])) {
-            Ok(value) => self.devices_show(&value),
-            Err(error) => self.settings.pages.devices.error = Some(error.to_string()),
-        }
+        self.settings_request(format!("devices/remove/{key}"), LOCAL, "devices:remove", json!([key]), |s, answer| match answer {
+            Ok(value) => s.devices_show(&value),
+            Err(error) => s.settings.pages.devices.error = Some(error.to_string()),
+        });
     }
 
     /// Copy link: the chosen way to pair's link.

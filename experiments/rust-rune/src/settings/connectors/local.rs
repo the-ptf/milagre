@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::copy::*;
 use super::fields::{labelled, line, toggle};
 use super::grants::{client_detail, configuration, description, draft_for, read_only, valid, writable};
-use super::{call, str_of};
+use super::{request, str_of};
 use crate::app::State;
 use crate::settings::browser::parts::inline_error;
 use crate::settings::rows;
@@ -117,8 +117,10 @@ fn connection(v: &Value) -> Connection {
 
 /// `local-mcp:status`.
 pub fn read(s: &mut State) {
-    let answer = call(s, "local-mcp:status", json!([]));
-    let model = &mut s.settings.pages.connectors.local;
+    request(s, "local-mcp/status", "local-mcp:status", json!([]), |s, answer| status(&mut s.settings.pages.connectors.local, answer));
+}
+
+fn status(model: &mut Model, answer: anyhow::Result<Value>) {
     match answer {
         Ok(v) => {
             let list = |key: &str| v.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
@@ -149,17 +151,16 @@ fn credential_of(v: &Value) -> Credential {
 }
 
 impl State {
-    fn local_write(&mut self, method: &str, args: Value) -> Option<Value> {
-        match call(self, method, args) {
+    /// One write, then the status read again; `then` gets what it answered, and a failure shows in the tab.
+    fn local_write(&mut self, method: &str, args: Value, then: impl FnOnce(&mut State, Value) + 'static) {
+        let slot = format!("local-mcp/{method}/{args}");
+        request(self, slot, method, args, |s, answer| match answer {
             Ok(v) => {
-                read(self);
-                Some(v)
+                read(s);
+                then(s, v);
             }
-            Err(e) => {
-                self.settings.pages.connectors.local.error = Some(e.to_string());
-                None
-            }
-        }
+            Err(e) => s.settings.pages.connectors.local.error = Some(e.to_string()),
+        });
     }
 
     pub fn local_mcp_refresh(&mut self) {
@@ -191,7 +192,7 @@ impl State {
     pub fn local_mcp_check(&mut self, client: &Client) {
         if client.enabled {
             self.settings.pages.connectors.local.setup = None;
-            self.local_write("local-mcp:disableClient", json!([client.id]));
+            self.local_write("local-mcp:disableClient", json!([client.id]), |_, _| {});
         } else if self.settings.pages.connectors.local.setup.as_deref() == Some(client.id.as_str()) {
             self.settings.pages.connectors.local.setup = None;
         } else {
@@ -208,14 +209,15 @@ impl State {
         if let Some(at) = client.as_ref().and_then(|c| c.connection.as_ref()).and_then(|c| c.get("expiresAt")) {
             config["expiresAt"] = at.clone();
         }
-        let saved = match &client {
-            Some(c) => self.local_write("local-mcp:enableClient", json!([c.id, config])),
-            None => self.local_write("local-mcp:create", json!([config])).inspect(|v| {
-                self.settings.pages.connectors.local.credential = Some(credential_of(v));
+        match &client {
+            Some(c) => self.local_write("local-mcp:enableClient", json!([c.id, config]), |s, _| {
+                s.settings.pages.connectors.local.setup = None;
             }),
-        };
-        if saved.is_some() {
-            self.settings.pages.connectors.local.setup = None;
+            None => self.local_write("local-mcp:create", json!([config]), |s, v| {
+                let model = &mut s.settings.pages.connectors.local;
+                model.credential = Some(credential_of(&v));
+                model.setup = None;
+            }),
         }
     }
 
@@ -249,17 +251,17 @@ impl State {
 
     pub fn local_mcp_rotate(&mut self, id: &str) {
         self.settings.pages.connectors.local.copied = false;
-        if let Some(v) = self.local_write("local-mcp:rotate", json!([id])) {
-            self.settings.pages.connectors.local.credential = Some(credential_of(&v));
-        }
+        self.local_write("local-mcp:rotate", json!([id]), |s, v| {
+            s.settings.pages.connectors.local.credential = Some(credential_of(&v));
+        });
     }
 
     pub fn local_mcp_restrict(&mut self, c: &Connection) {
-        self.local_write("local-mcp:update", json!([c.id, read_only(c)]));
+        self.local_write("local-mcp:update", json!([c.id, read_only(c)]), |_, _| {});
     }
 
     pub fn local_mcp_revoke(&mut self, id: &str) {
-        self.local_write("local-mcp:revoke", json!([id]));
+        self.local_write("local-mcp:revoke", json!([id]), |_, _| {});
     }
 }
 

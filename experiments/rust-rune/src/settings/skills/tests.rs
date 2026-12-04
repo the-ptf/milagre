@@ -85,6 +85,25 @@ fn a_skill_opens_with_its_file_and_comes_back() {
 }
 
 #[test]
+fn reload_waits_for_the_list_and_a_skill_waits_for_its_file() {
+    let fixture = FixtureSource::new();
+    fixture.settings_host().hold("skills:list");
+    let mut rt = runtime(&fixture);
+    let shown = tree(&rt);
+    assert!(shown.contains("Reloading…") && !shown.contains(EMPTY), "{shown}");
+    assert!(!rt.accessibility_action("settings/skills/reload", rune::accesskit::Action::Click, None), "Reload waits");
+    fixture.settings_host().release("skills:list");
+    rt.frame(1.0);
+    assert!(tree(&rt).contains("Project · 3") && tree(&rt).contains("Reload"));
+    fixture.settings_host().hold("skills:read");
+    press(&mut rt, "settings/skills/skill/1");
+    assert!(tree(&rt).contains("Reading SKILL.md…"));
+    fixture.settings_host().release("skills:read");
+    rt.frame(1.0);
+    assert!(tree(&rt).contains("Steps") && !tree(&rt).contains("Reading SKILL.md…"));
+}
+
+#[test]
 fn without_a_project_the_page_says_so() {
     let fixture = FixtureSource::without_project();
     let rt = runtime(&fixture);

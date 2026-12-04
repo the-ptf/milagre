@@ -1105,6 +1105,13 @@ impl DataSource for FixtureSource {
     }
 
     fn settings_call(&self, computer: ComputerId, method: String, args: serde_json::Value) -> DataFuture<serde_json::Value> {
+        if let Some(held) = self.host.held(&method) {
+            let (host, reachable) = (self.host.clone(), self.reachable(&computer));
+            return Box::pin(async move {
+                held.await;
+                reachable.and_then(|()| host.call(&computer, &method, args))
+            });
+        }
         ready(self.reachable(&computer).and_then(|()| self.host.call(&computer, &method, args)))
     }
 

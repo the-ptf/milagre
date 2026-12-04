@@ -22,6 +22,7 @@ pub mod runs;
 pub mod shell;
 pub mod source;
 pub mod store;
+pub mod terminals;
 pub mod windows;
 
 #[cfg(test)]

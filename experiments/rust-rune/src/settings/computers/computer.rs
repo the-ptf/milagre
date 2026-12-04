@@ -20,6 +20,8 @@ use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{TEXT_11, TEXT_13};
 use crate::ui::button::{Button, Size, Variant};
 
+const REMOVE: &str = "computers/remove";
+
 fn id_of(s: &State) -> Option<String> {
     match &s.settings.target {
         Target::Computer(id) => Some(id.clone()),
@@ -42,45 +44,67 @@ impl State {
             self.settings.pages.computers.name = TextEdit::new(current);
             return;
         }
-        match self.settings_call(crate::data::LOCAL, "computers:rename", json!([id, next])) {
-            Ok(list) => {
-                let page = &mut self.settings.pages.computers;
-                page.computers = ComputerView::read_list(&list);
-                page.error = None;
-            }
-            Err(error) => {
-                let page = &mut self.settings.pages.computers;
-                page.error = Some(error.to_string());
-                page.name = TextEdit::new(current);
-            }
-        }
+        let target = self.settings.target.clone();
+        self.settings_request(
+            format!("computers/rename/{id}"),
+            crate::data::LOCAL,
+            "computers:rename",
+            json!([id, next]),
+            move |s, answer| {
+                if s.settings.target != target {
+                    return;
+                }
+                let page = &mut s.settings.pages.computers;
+                match answer {
+                    Ok(list) => {
+                        page.computers = ComputerView::read_list(&list);
+                        page.error = None;
+                    }
+                    Err(error) => {
+                        page.error = Some(error.to_string());
+                        page.name = TextEdit::new(current);
+                    }
+                }
+            },
+        );
     }
 
     /// Remove, once confirmed: this computer forgets it, it comes back shown when paired again, and Phone & sharing
-    /// opens.
+    /// opens. Cancel and Remove wait while the host forgets it.
     pub fn computer_remove(&mut self) {
         let Some(id) = id_of(self) else { return };
-        match self.settings_call(crate::data::LOCAL, "computers:remove", json!([id])) {
+        if self.settings_loading(REMOVE) {
+            return;
+        }
+        self.settings_request(REMOVE, crate::data::LOCAL, "computers:remove", json!([id.clone()]), move |s, answer| match answer {
             Ok(_) => {
-                self.sidebar_set_computer_hidden(&id, false);
-                self.settings_go(Section::Devices, Target::None);
+                s.sidebar_set_computer_hidden(&id, false);
+                if s.settings.target == Target::Computer(id) {
+                    s.settings_go(Section::Devices, Target::None);
+                }
             }
             Err(error) => {
-                let page = &mut self.settings.pages.computers;
+                let page = &mut s.settings.pages.computers;
                 page.error = Some(error.to_string());
                 page.confirm_remove = false;
             }
-        }
+        });
     }
 
     fn computer_update(&mut self, method: &str) {
         let Some(id) = id_of(self) else { return };
         self.settings.pages.computers.update_error = None;
-        match self.settings_call(&id, method, json!([])) {
-            Ok(value) => self.settings.pages.computers.update = HostUpdate::read(&value).map_or(Update::NoApp, Update::Shown),
-            Err(error) => self.settings.pages.computers.update_error = Some(error.to_string()),
-        }
-        super::ticks::arm_follow(self);
+        let target = self.settings.target.clone();
+        self.settings_request(format!("computers/update/{id}"), &id, method, json!([]), move |s, answer| {
+            if s.settings.target != target {
+                return;
+            }
+            match answer {
+                Ok(value) => s.settings.pages.computers.update = HostUpdate::read(&value).map_or(Update::NoApp, Update::Shown),
+                Err(error) => s.settings.pages.computers.update_error = Some(error.to_string()),
+            }
+            super::ticks::arm_follow(s);
+        });
     }
 
     /// Check for updates on the paired computer.
@@ -101,14 +125,20 @@ impl State {
         let page = &mut self.settings.pages.computers;
         page.auto_update_error = None;
         page.auto_update = Some(on);
-        match self.settings_call(&id, "app-update:auto:save", json!([on])) {
-            Ok(value) => self.settings.pages.computers.auto_update = Some(value.get("autoUpdate") == Some(&Value::Bool(true))),
-            Err(error) => {
-                let page = &mut self.settings.pages.computers;
-                page.auto_update = Some(!on);
-                page.auto_update_error = Some(error.to_string());
+        let target = self.settings.target.clone();
+        self.settings_request(format!("computers/auto-update/{id}"), &id, "app-update:auto:save", json!([on]), move |s, answer| {
+            if s.settings.target != target {
+                return;
             }
-        }
+            let page = &mut s.settings.pages.computers;
+            match answer {
+                Ok(value) => page.auto_update = Some(value.get("autoUpdate") == Some(&Value::Bool(true))),
+                Err(error) => {
+                    page.auto_update = Some(!on);
+                    page.auto_update_error = Some(error.to_string());
+                }
+            }
+        });
     }
 }
 
@@ -232,6 +262,7 @@ fn remove(look: Look, s: &State, computer: &ComputerView, page: &Model) -> El {
                 Button::new("settings/computers/remove-cancel", "Cancel")
                     .variant(Variant::Secondary)
                     .size(Size::Sm)
+                    .disabled(s.settings_loading(REMOVE))
                     .on_press(|s: &mut State, _| s.settings.pages.computers.confirm_remove = false)
                     .build(look),
             )
@@ -239,6 +270,7 @@ fn remove(look: Look, s: &State, computer: &ComputerView, page: &Model) -> El {
                 Button::new("settings/computers/remove-confirm", format!("Remove {name}"))
                     .variant(Variant::Danger)
                     .size(Size::Sm)
+                    .disabled(s.settings_loading(REMOVE))
                     .on_press(|s: &mut State, _| s.computer_remove())
                     .build(look),
             )

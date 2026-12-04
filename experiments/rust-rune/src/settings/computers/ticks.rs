@@ -5,12 +5,11 @@
 use serde_json::json;
 
 use super::model::{HostUpdate, permission_missing};
-use super::{Update, read_resources};
+use super::{COMPUTER_USE, Update, read, read_devices, read_resources};
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::platform::updates::UpdateStatus;
 use crate::settings::Target;
-use crate::settings::devices::model::PairedDevice;
 use crate::settings::nav::Section;
 
 /// How often "Seen 2h ago" and the map's lines count on.
@@ -69,21 +68,17 @@ fn reread(s: &mut State) -> bool {
     match computer_id(s) {
         Some(id) => {
             if s.settings.pages.computers.computers.iter().any(|c| c.id == id && c.online()) {
-                let read = read_resources(s, &id);
-                s.settings.pages.computers.resources.insert(id, read);
+                read_resources(s, &id);
             }
         }
         None => {
-            if let Ok(value) = s.settings_call(LOCAL, "devices:list", json!([])) {
-                s.settings.pages.computers.devices = PairedDevice::read_list(&value);
-            }
+            read_devices(s);
             let mut ids = vec![LOCAL.to_string()];
             if s.settings.store.other_computers {
                 ids.extend(s.settings.pages.computers.computers.iter().filter(|c| c.online()).map(|c| c.id.clone()));
             }
             for id in ids {
-                let read = read_resources(s, &id);
-                s.settings.pages.computers.resources.insert(id, read);
+                read_resources(s, &id);
             }
         }
     }
@@ -104,21 +99,27 @@ pub fn arm_follow(s: &mut State) {
 
 fn follow(s: &mut State) -> bool {
     let Some(id) = computer_id(s).filter(|_| s.settings.open) else { return false };
-    match s.settings_call(&id, "app-update:state", json!([])) {
-        Ok(value) => {
-            let update = HostUpdate::read(&value);
-            let page = &mut s.settings.pages.computers;
-            if update.as_ref().is_none_or(|u| u.update.status != UpdateStatus::Installing) {
-                page.restarting = false;
+    let slot = format!("computers/update/{id}");
+    if s.settings_loading(&slot) {
+        return following(s);
+    }
+    read(s, slot, &id, "app-update:state", json!([]), |s, answer| {
+        match answer {
+            Ok(value) => {
+                let update = HostUpdate::read(&value);
+                let page = &mut s.settings.pages.computers;
+                if update.as_ref().is_none_or(|u| u.update.status != UpdateStatus::Installing) {
+                    page.restarting = false;
+                }
+                page.update = update.map_or(Update::NoApp, Update::Shown);
             }
-            page.update = update.map_or(Update::NoApp, Update::Shown);
+            Err(_) if !s.settings.pages.computers.restarting => s.settings.pages.computers.update = Update::Hidden,
+            Err(_) => {}
         }
-        Err(_) if !s.settings.pages.computers.restarting => s.settings.pages.computers.update = Update::Hidden,
-        Err(_) => {}
-    }
-    if !s.settings.pages.computers.restarting {
-        s.timers.cancel(GIVE_UP);
-    }
+        if !s.settings.pages.computers.restarting {
+            s.timers.cancel(GIVE_UP);
+        }
+    });
     following(s)
 }
 
@@ -156,8 +157,12 @@ fn recheck(s: &mut State) -> bool {
     if !s.settings_showing(Section::ThisMac) || !s.settings.pages.computers.computer_use_page || !missing(s) {
         return false;
     }
-    if let Ok(value) = s.settings_call(LOCAL, "computer-use:status", json!([])) {
-        s.settings.pages.computers.computer_use = Some(super::model::ComputerUse::read(&value));
+    if !s.settings_loading(COMPUTER_USE) {
+        read(s, COMPUTER_USE, LOCAL, "computer-use:status", json!([]), |s, answer| {
+            if let Ok(value) = answer {
+                s.settings.pages.computers.computer_use = Some(super::model::ComputerUse::read(&value));
+            }
+        });
     }
     missing(s)
 }

@@ -9,6 +9,7 @@ mod patch;
 mod runs;
 mod settings_file;
 mod store;
+mod terminals;
 mod windows;
 
 pub const PATH: &str = "/work/app";

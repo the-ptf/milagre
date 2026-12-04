@@ -36,16 +36,23 @@ pub struct Simlock {
 
 /// Reads Simlock's settings.
 pub fn load(s: &mut State) {
-    let mut simlock = Simlock::default();
-    match s.settings_call(LOCAL, "simlock:settings:read", json!([])) {
-        Ok(value) => {
-            simlock.settings = SimlockSettings::read(&value);
-            simlock.gateway = TextEdit::new(simlock.settings.as_ref().map(|st| st.saved_gateway_url.clone()).unwrap_or_default());
+    s.settings.pages.devices.simlock = Simlock::default();
+    s.settings_request("simlock/read", LOCAL, "simlock:settings:read", json!([]), |s, answer| {
+        let simlock = &mut s.settings.pages.devices.simlock;
+        match answer {
+            Ok(value) => {
+                simlock.settings = SimlockSettings::read(&value);
+                simlock.gateway = TextEdit::new(simlock.settings.as_ref().map(|st| st.saved_gateway_url.clone()).unwrap_or_default());
+            }
+            Err(error) => simlock.error = Some(error.to_string()),
         }
-        Err(error) => simlock.error = Some(error.to_string()),
-    }
-    s.settings.pages.devices.simlock = simlock;
+    });
 }
+
+/// The slot of a settings save, which holds Save and check (`saving`).
+const SAVE: &str = "simlock/save";
+/// The slot of Save and check's question to the gateway.
+const CHECK: &str = "simlock/identity";
 
 fn gateway(s: &mut State) -> &mut TextEdit {
     &mut s.settings.pages.devices.simlock.gateway
@@ -56,34 +63,37 @@ fn token(s: &mut State) -> &mut TextEdit {
 }
 
 impl State {
-    fn simlock_save(&mut self, patch: Value) -> bool {
-        let simlock = &mut self.settings.pages.devices.simlock;
-        simlock.error = None;
-        match self.settings_call(LOCAL, "simlock:settings:save", json!([patch])) {
-            Ok(value) => {
-                self.settings.pages.devices.simlock.settings = SimlockSettings::read(&value);
-                true
-            }
-            Err(error) => {
-                self.settings.pages.devices.simlock.error = Some(error.to_string());
-                false
-            }
-        }
+    fn simlock_save(&mut self, patch: Value, then: impl FnOnce(&mut State, bool) + 'static) {
+        self.settings.pages.devices.simlock.error = None;
+        self.settings_request(SAVE, LOCAL, "simlock:settings:save", json!([patch]), |s, answer| {
+            let simlock = &mut s.settings.pages.devices.simlock;
+            let saved = match answer {
+                Ok(value) => {
+                    simlock.settings = SimlockSettings::read(&value);
+                    true
+                }
+                Err(error) => {
+                    simlock.error = Some(error.to_string());
+                    false
+                }
+            };
+            then(s, saved);
+        });
     }
 
     /// Simlock devices.
     pub fn simlock_set_enabled(&mut self, enabled: bool) {
-        self.simlock_save(json!({ "enabled": enabled }));
+        self.simlock_save(json!({ "enabled": enabled }), |_, _| {});
     }
 
     /// Devices at once.
     pub fn simlock_set_max_leases(&mut self, count: u32) {
-        self.simlock_save(json!({ "maxLeases": count }));
+        self.simlock_save(json!({ "maxLeases": count }), |_, _| {});
     }
 
     /// Return a device after.
     pub fn simlock_set_lease_minutes(&mut self, minutes: u32) {
-        self.simlock_save(json!({ "maxLeaseMinutes": minutes }));
+        self.simlock_save(json!({ "maxLeaseMinutes": minutes }), |_, _| {});
     }
 
     /// Save and check: asks the gateway who the typed (or saved) token is, then saves the gateway and the token.
@@ -98,29 +108,34 @@ impl State {
         if !secret.is_empty() {
             ask.insert("agentToken".into(), json!(secret));
         }
-        let who = match self.settings_call(LOCAL, "simlock:identity", json!([Value::Object(ask)])) {
-            Ok(who) => who,
-            Err(error) => {
-                self.settings.pages.devices.simlock.check = Some((true, error.to_string()));
-                return;
+        self.settings.pages.devices.simlock.check = Some((false, "Checking the gateway...".into()));
+        self.settings_request(CHECK, LOCAL, "simlock:identity", json!([Value::Object(ask)]), move |s, answer| {
+            let who = match answer {
+                Ok(who) => who,
+                Err(error) => {
+                    s.settings.pages.devices.simlock.check = Some((true, error.to_string()));
+                    return;
+                }
+            };
+            let mut patch = Map::new();
+            patch.insert("gatewayUrl".into(), json!(typed));
+            if !secret.is_empty() {
+                patch.insert("agentToken".into(), json!(secret));
             }
-        };
-        let mut patch = Map::new();
-        patch.insert("gatewayUrl".into(), json!(typed));
-        if !secret.is_empty() {
-            patch.insert("agentToken".into(), json!(secret));
-        }
-        if self.simlock_save(Value::Object(patch)) {
-            self.settings.pages.devices.simlock.token = TextEdit::default();
-        }
-        let field = |key: &str| who.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let said = format!("Connected to {} as {} ({}).", field("gatewayUrl"), field("name"), field("role"));
-        self.settings.pages.devices.simlock.check = Some((false, said));
+            s.simlock_save(Value::Object(patch), move |s, saved| {
+                if saved {
+                    s.settings.pages.devices.simlock.token = TextEdit::default();
+                }
+                let field = |key: &str| who.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+                let said = format!("Connected to {} as {} ({}).", field("gatewayUrl"), field("name"), field("role"));
+                s.settings.pages.devices.simlock.check = Some((false, said));
+            });
+        });
     }
 
     /// Forget token.
     pub fn simlock_forget_token(&mut self) {
-        self.simlock_save(json!({ "agentToken": "" }));
+        self.simlock_save(json!({ "agentToken": "" }), |_, _| {});
         self.settings.pages.devices.simlock.check = None;
     }
 }
@@ -221,6 +236,7 @@ fn form(look: Look, s: &State, settings: &SimlockSettings, layer: &mut Layer) ->
     let save = Button::new("settings/devices/simlock-save", "Save and check")
         .variant(Variant::Secondary)
         .size(Size::Sm)
+        .disabled(s.settings_loading(CHECK) || s.settings_loading(SAVE))
         .on_press(|s: &mut State, _| s.simlock_connect());
     let forget = (settings.token_source.as_deref() == Some("settings")).then(|| {
         Button::new("settings/devices/simlock-forget", "Forget token")

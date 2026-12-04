@@ -201,8 +201,9 @@ fn parse_states(answer: &Value) -> Vec<ModelState> {
 /// Reads the speech models' download states. Main ignores a failed read, and so does this: every model then offers
 /// Download.
 pub fn load(s: &mut State) {
-    let states = s.settings_call(LOCAL, "app:dictation-status", json!([])).map(|answer| parse_states(&answer)).unwrap_or_default();
-    s.settings.pages.voice = Model { states };
+    s.settings_request("voice/status", LOCAL, "app:dictation-status", json!([]), |s, answer| {
+        s.settings.pages.voice = Model { states: answer.map(|answer| parse_states(&answer)).unwrap_or_default() };
+    });
 }
 
 /// The dictation shortcut as Settings shows it (`useShortcutLabel("dictation.toggle")`), or None when it has no key.

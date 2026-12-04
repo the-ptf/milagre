@@ -91,6 +91,40 @@ fn a_token_preset_adds_through_connectors_add_and_never_shows_the_token() {
 }
 
 #[test]
+fn adding_waits_in_the_sheet_until_the_host_answers() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.state.connectors_setup(Some("huggingface".into()));
+    rt.state.settings.pages.connectors.setup.token = TextEdit::new("fixture-token-0000").secure();
+    rt.invalidate();
+    rt.frame(1.0);
+    fixture.settings_host().hold("connectors:add");
+    press(&mut rt, "settings/connectors/submit");
+    assert!(tree(&rt).contains("Adding…"));
+    assert!(!rt.accessibility_action("settings/connectors/submit", rune::accesskit::Action::Click, None), "one add at a time");
+    fixture.settings_host().release("connectors:add");
+    rt.frame(1.0);
+    assert!(rt.state.settings.pages.connectors.sheet.is_none());
+    assert!(rt.find("settings/connectors/row/hugging-face").is_some());
+    assert_eq!(fixture.settings_host().calls_of("connectors:add").len(), 1, "one add at a time");
+}
+
+#[test]
+fn the_servers_tab_checks_each_account_as_it_answers() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    fixture.settings_host().hold("mcp:check");
+    rt.state.connectors_tab(Tab::Mcp);
+    rt.frame(1.0);
+    assert!(tree(&rt).contains("Checking…"));
+    fixture.settings_host().release("mcp:check");
+    rt.frame(1.0);
+    let model = &rt.state.settings.pages.connectors.mcp;
+    assert!(model.checking.is_empty() && model.checked_at.is_some());
+    assert!(!tree(&rt).contains("Checking…"));
+}
+
+#[test]
 fn email_connect_shows_the_daemons_error_in_the_sheet() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);

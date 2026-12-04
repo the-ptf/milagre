@@ -283,15 +283,17 @@ fn import(s: &mut State) -> Option<&mut Import> {
 impl State {
     /// Opens the dialog and scans, picking what `defaultSelection` picks.
     pub fn worktrees_open_import(&mut self) {
-        let mut open = Import { now: super::now(self), ..Import::default() };
-        match self.settings_call(LOCAL, "import:scan", json!([])) {
-            Ok(scan) => {
-                open.selection = default_selection(&scan);
-                open.scan = Some(scan);
+        self.settings.pages.worktrees.import = Some(Import { now: super::now(self), ..Import::default() });
+        self.settings_request("import/scan", LOCAL, "import:scan", json!([]), |s, answer| {
+            let Some(open) = import(s) else { return };
+            match answer {
+                Ok(scan) => {
+                    open.selection = default_selection(&scan);
+                    open.scan = Some(scan);
+                }
+                Err(error) => open.error = Some(error.to_string()),
             }
-            Err(error) => open.error = Some(error.to_string()),
-        }
-        self.settings.pages.worktrees.import = Some(open);
+        });
     }
 
     pub fn worktrees_import_pick(&mut self, pick: impl FnOnce(&Selection) -> Selection) {
@@ -302,9 +304,13 @@ impl State {
 
     /// Runs the import; the dialog then shows what came over.
     pub fn worktrees_run_import(&mut self) {
+        if self.settings_loading(RUN) {
+            return;
+        }
         let Some(pick) = self.settings.pages.worktrees.import.as_ref().map(|open| open.selection.clone()) else { return };
-        let answer = self.settings_call(LOCAL, "import:run", json!([{ "projects": pick.projects, "threads": pick.threads }]));
-        if let Some(open) = import(self) {
+        let args = json!([{ "projects": pick.projects, "threads": pick.threads }]);
+        self.settings_request(RUN, LOCAL, "import:run", args, |s, answer| {
+            let Some(open) = import(s) else { return };
             match answer {
                 Ok(result) => {
                     open.result = Some(result);
@@ -312,11 +318,17 @@ impl State {
                 }
                 Err(error) => open.error = Some(error.to_string()),
             }
-        }
+        });
     }
 }
 
+/// The slot of the import itself, which reads "Importing…" and holds the dialog open while it runs.
+pub const RUN: &str = "import/run";
+
 fn close(s: &mut State, _: &mut Tx) {
+    if s.settings_loading(RUN) {
+        return;
+    }
     s.settings.pages.worktrees.import = None;
 }
 
@@ -500,10 +512,11 @@ pub fn modal(look: Look, st: &State, layer: &mut Layer) {
         vec![Button::new("settings/import/done", "Done").on_press(close).build(look)]
     } else {
         let nothing = open.selection.projects.is_empty() && open.selection.threads.is_empty();
+        let busy = st.settings_loading(RUN);
         vec![
-            Button::new("settings/import/cancel", "Cancel").variant(Variant::Ghost).on_press(close).build(look),
-            Button::new("settings/import/run", import_label(&open.selection))
-                .disabled(nothing || found.is_empty())
+            Button::new("settings/import/cancel", "Cancel").variant(Variant::Ghost).disabled(busy).on_press(close).build(look),
+            Button::new("settings/import/run", if busy { "Importing…".to_string() } else { import_label(&open.selection) })
+                .disabled(busy || nothing || found.is_empty())
                 .on_press(|s: &mut State, _: &mut Tx| s.worktrees_run_import())
                 .build(look),
         ]

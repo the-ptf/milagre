@@ -111,6 +111,24 @@ fn a_refused_change_says_so() {
 }
 
 #[test]
+fn the_paired_devices_and_a_removal_wait_off_the_ui_thread() {
+    let fixture = FixtureSource::new();
+    fixture.settings_host().hold("devices:list");
+    let mut rt = runtime(&fixture, NOW);
+    assert!(rt.state.settings.pages.devices.devices.is_none(), "the list waits for its read");
+    fixture.settings_host().release("devices:list");
+    rt.frame(1.0);
+    assert!(rt.find("settings/devices/device/test-ipad").is_some());
+    press(&mut rt, "settings/devices/remove/test-ipad");
+    fixture.settings_host().hold("devices:remove");
+    press(&mut rt, "settings/devices/remove-confirm/test-ipad");
+    assert!(rt.find("settings/devices/device/test-ipad").is_some(), "the device stays until the host answers");
+    fixture.settings_host().release("devices:remove");
+    rt.frame(1.0);
+    assert!(rt.find("settings/devices/device/test-ipad").is_none());
+}
+
+#[test]
 fn remove_asks_first_then_drops_the_device() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture, NOW);

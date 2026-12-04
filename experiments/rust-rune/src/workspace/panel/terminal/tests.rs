@@ -361,6 +361,41 @@ fn the_256_colour_cube_matches_xterm() {
     assert_eq!(rgb(255), (238, 238, 238));
 }
 
+fn shell_block_key(run: &Run) -> String {
+    let ix = run
+        .rt
+        .state
+        .model
+        .chat
+        .items
+        .iter()
+        .position(|item| matches!(item, crate::workspace::model::TranscriptItem::Assistant(body) if body.contains("```sh")))
+        .expect("a reply with a shell block");
+    format!("chat/item/{ix}/b0/code/1")
+}
+
+#[test]
+fn a_shell_block_runs_in_a_new_terminal_and_a_failure_names_its_button() {
+    let mut run = Run::new(|_| {});
+    let block = shell_block_key(&run);
+    let button = format!("{block}/run");
+    assert!(run.rt.find(&format!("{}/run", block.replace("/code/1", "/code/0"))).is_none(), "a ts block has no Run");
+    let tree = format!("{:?}", run.rt.accessibility_tree());
+    assert!(tree.contains("Run in Terminal"), "the sh block offers Run before Copy");
+    assert!(run.rt.accessibility_action(&button, rune::accesskit::Action::Click, None), "Run takes a click");
+    run.frames(3);
+    assert!(run.rt.state.terminal_open);
+    let typed: String = run.fixture.terminals().inputs().into_iter().map(|(_, data)| data).collect();
+    assert_eq!(typed, "npm test -- --only test-onboarding\r");
+    run.rt.update(|s, _| s.open = Some("nowhere".to_owned()));
+    run.frames(3);
+    assert!(run.rt.accessibility_action(&button, rune::accesskit::Action::Click, None), "Run takes a click");
+    run.frames(3);
+    let said = "Couldn't run in Terminal: This Chat has no Worktree to open a Terminal in.";
+    assert_eq!(run.rt.state.terminals.run_error.as_ref().map(|(at, error)| (at.as_str(), error.as_str())), Some((block.as_str(), said)));
+    assert!(format!("{:?}", run.rt.accessibility_tree()).contains(said), "the failure names the button");
+}
+
 #[test]
 fn shell_fences_run_their_trimmed_code() {
     assert_eq!(terminal_command(Some("bash"), "  npm test\r\n"), Some("npm test".to_owned()));

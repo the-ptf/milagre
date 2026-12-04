@@ -26,16 +26,19 @@ fn cancel(look: Look) -> El {
     Button::new("settings/secrets/cancel", "Cancel").variant(Variant::Secondary).on_press(close).build(look)
 }
 
-fn primary(look: Look, model: &Model, label: &str) -> El {
-    Button::new("settings/secrets/save", label).disabled(!ready(model)).on_press(|s: &mut State, _: &mut Tx| s.secrets_save()).build(look)
+fn primary(look: Look, model: &Model, label: &str, busy: bool) -> El {
+    Button::new("settings/secrets/save", label)
+        .disabled(busy || !ready(model))
+        .on_press(|s: &mut State, _: &mut Tx| s.secrets_save())
+        .build(look)
 }
 
 fn done(look: Look) -> El {
     Button::new("settings/secrets/done", "Done").on_press(close).build(look)
 }
 
-fn form_buttons(look: Look, model: &Model, label: &str) -> Vec<El> {
-    vec![cancel(look), primary(look, model, label)]
+fn form_buttons(look: Look, s: &State, model: &Model, label: &str) -> Vec<El> {
+    vec![cancel(look), primary(look, model, label, s.settings_loading(super::actions::SAVE))]
 }
 
 fn muted(look: Look, words: &str) -> El {
@@ -140,12 +143,13 @@ fn chat_label(s: &State, chat_id: &str) -> String {
     if id.parse::<u64>().is_ok() { format!("{name} · Chat {id}") } else { name }
 }
 
-fn uses_list(look: Look, s: &State, uses: &Result<Vec<Use>, String>) -> El {
+fn uses_list(look: Look, s: &State, uses: &Option<Result<Vec<Use>, String>>) -> El {
     let t = look.t;
     match uses {
-        Err(e) => inline_error(look, e, 12.0),
-        Ok(uses) if uses.is_empty() => empty_compact(look, "settings/secrets/no-uses", NO_USES),
-        Ok(uses) => {
+        None => super::view::skeleton(look, 2),
+        Some(Err(e)) => inline_error(look, e, 12.0),
+        Some(Ok(uses)) if uses.is_empty() => empty_compact(look, "settings/secrets/no-uses", NO_USES),
+        Some(Ok(uses)) => {
             let at = now(s);
             list(
                 look,
@@ -227,17 +231,22 @@ pub fn draw(look: Look, s: &State, layer: &mut Layer) {
     let Some(open) = &model.dialog else { return };
     let secret = |name: &str| model.find(name).cloned().unwrap_or_default();
     match open {
-        Dialog::Add => dialog(look, spec(ADD, None, 520.0, true), add(look, s, model), form_buttons(look, model, ADD), close, layer),
-        Dialog::AddLogin => {
-            dialog(look, spec(ADD_LOGIN, None, 520.0, true), add_login(look, s, model), form_buttons(look, model, ADD_LOGIN), close, layer)
-        }
+        Dialog::Add => dialog(look, spec(ADD, None, 520.0, true), add(look, s, model), form_buttons(look, s, model, ADD), close, layer),
+        Dialog::AddLogin => dialog(
+            look,
+            spec(ADD_LOGIN, None, 520.0, true),
+            add_login(look, s, model),
+            form_buttons(look, s, model, ADD_LOGIN),
+            close,
+            layer,
+        ),
         Dialog::Replace(name) => {
             let secret = secret(name);
             let login = secret.is_login();
             let title = if login { REPLACE_PASSWORD } else { REPLACE };
             let label = login.then_some(PASSWORD);
             let body = col().w_full().gap(12.0).child(source(look, &model.form, !login, label)).children(error(look, model));
-            dialog(look, spec(title, Some(&secret.title()), 480.0, false), body, form_buttons(look, model, title), close, layer);
+            dialog(look, spec(title, Some(&secret.title()), 480.0, false), body, form_buttons(look, s, model, title), close, layer);
         }
         Dialog::Edit(name) => {
             let secret = secret(name);
@@ -248,7 +257,7 @@ pub fn draw(look: Look, s: &State, layer: &mut Layer) {
                 .child(scope(look, &model.form, &choices(s)))
                 .child(opt_ins(look, &model.form, secret.kind == "file", secret.is_login()))
                 .children(error(look, model));
-            dialog(look, spec(EDIT, Some(&secret.title()), 520.0, true), body, form_buttons(look, model, "Save"), close, layer);
+            dialog(look, spec(EDIT, Some(&secret.title()), 520.0, true), body, form_buttons(look, s, model, "Save"), close, layer);
         }
         Dialog::Delete(name) => {
             let secret = secret(name);
@@ -257,6 +266,7 @@ pub fn draw(look: Look, s: &State, layer: &mut Layer) {
                 None => remove_confirm(&secret.name),
             };
             let delete = Button::new("settings/secrets/delete-confirm", REMOVE)
+                .disabled(s.settings_loading(super::actions::SAVE))
                 .variant(Variant::Danger)
                 .on_press(|s: &mut State, _: &mut Tx| s.secrets_save())
                 .build(look);
@@ -273,7 +283,7 @@ pub fn draw(look: Look, s: &State, layer: &mut Layer) {
                 .child(scope(look, &model.form, &choices(s)))
                 .child(opt_ins(look, &model.form, false, false))
                 .children(error(look, model));
-            dialog(look, spec(IMPORT_ENV, Some(&file.file_name), 520.0, true), body, form_buttons(look, model, IMPORT), close, layer);
+            dialog(look, spec(IMPORT_ENV, Some(&file.file_name), 520.0, true), body, form_buttons(look, s, model, IMPORT), close, layer);
         }
         Dialog::ImportLogins(file) => {
             let body = col()
@@ -283,7 +293,7 @@ pub fn draw(look: Look, s: &State, layer: &mut Layer) {
                 .child(remove_export(look, &model.form))
                 .children(error(look, model));
             let title = IMPORT_PASSWORDS;
-            dialog(look, spec(title, Some(&file.file_name), 520.0, true), body, form_buttons(look, model, IMPORT), close, layer);
+            dialog(look, spec(title, Some(&file.file_name), 520.0, true), body, form_buttons(look, s, model, IMPORT), close, layer);
         }
         Dialog::Imported { file_name, imported: names, skipped } => {
             let body = col().w_full().gap(16.0).children(chips(look, names)).children(skipped_list(look, skipped));

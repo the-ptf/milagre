@@ -65,6 +65,20 @@ impl Branches {
         }
     }
 
+    fn saved_answer(&mut self, answer: anyhow::Result<Value>, adopt: bool) {
+        match answer {
+            Ok(saved) if adopt => {
+                self.adopt(saved);
+                self.error.clear();
+            }
+            Ok(saved) => {
+                self.saved = Some(saved);
+                self.error.clear();
+            }
+            Err(error) => self.error = format!("Couldn't save: {error}"),
+        }
+    }
+
     fn part(&self, which: &str) -> Map<String, Value> {
         self.saved.as_ref().and_then(|s| s[which].as_object().cloned()).unwrap_or_default()
     }
@@ -99,19 +113,12 @@ impl State {
 
     fn branches_persist(&mut self, local: Value, adopt: bool) {
         let path = page(self).path.clone();
-        let answer = self.settings_call(LOCAL, "project-git:save", json!([path, local]));
-        let branches = &mut page(self).branches;
-        match answer {
-            Ok(saved) if adopt => {
-                branches.adopt(saved);
-                branches.error.clear();
+        let shown = path.clone();
+        self.settings_request("project/branches-save", LOCAL, "project-git:save", json!([path, local]), move |s, answer| {
+            if page(s).path == shown {
+                page(s).branches.saved_answer(answer, adopt);
             }
-            Ok(saved) => {
-                branches.saved = Some(saved);
-                branches.error.clear();
-            }
-            Err(error) => branches.error = format!("Couldn't save: {error}"),
-        }
+        });
     }
 
     pub fn branches_dashes(&mut self, on: bool) {

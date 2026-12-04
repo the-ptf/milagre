@@ -199,6 +199,28 @@ fn computer_use_opens_its_page_and_grants() {
 }
 
 #[test]
+fn a_paired_computer_reads_what_lives_there_off_the_ui_thread() {
+    let fixture = FixtureSource::new();
+    fixture.settings_host().hold("project:recent");
+    let mut rt = computer(&fixture, HARBOR);
+    assert!(tree(&rt).contains("Reading…"), "What lives there waits for both reads");
+    assert!(rt.state.settings.pages.computers.about.is_none());
+    fixture.settings_host().release("project:recent");
+    rt.frame(1.0);
+    let words = tree(&rt);
+    assert!(!words.contains("Reading…"));
+    assert!(words.contains("orbit, notes."), "{words}");
+    press(&mut rt, "settings/computers/remove");
+    fixture.settings_host().hold("computers:remove");
+    press(&mut rt, "settings/computers/remove-confirm");
+    assert!(!rt.accessibility_action("settings/computers/remove-cancel", rune::accesskit::Action::Click, None), "Cancel waits");
+    assert_eq!(rt.state.settings.section, Section::Computer);
+    fixture.settings_host().release("computers:remove");
+    rt.frame(1.0);
+    assert_eq!(rt.state.settings.section, Section::Devices);
+}
+
+#[test]
 fn an_online_computer_shows_what_lives_there_and_its_update() {
     let fixture = FixtureSource::new();
     let mut rt = computer(&fixture, HARBOR);

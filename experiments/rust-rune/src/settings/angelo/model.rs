@@ -296,32 +296,52 @@ pub fn read_from(memory: &Memory) -> String {
     if memory.found.is_empty() { String::new() } else { format!(", read from {}", memory.found.join(", ")) }
 }
 
-/// Reads Angelo's settings and memory, then its Projects and computers.
+const READ: &str = "angelo/read";
+const SAVE: &str = "angelo/save";
+const MEMORY: &str = "angelo/memory";
+const PROJECTS: &str = "angelo/projects";
+const COMPUTERS: &str = "angelo/computers";
+
+/// Reads Angelo's settings and memory, then its Projects and computers. The page stays empty until the settings
+/// answer, and Projects reads "Loading Projects…" until its list does.
 pub fn load(s: &mut State) {
     let memory_page = s.settings.pages.angelo.memory_page;
-    let mut model = Model { memory_page, ..Model::default() };
-    match s.settings_call(LOCAL, "orchestrator:read", json!([])) {
-        Ok(snapshot) => {
-            model.loaded = snapshot.get("settings").is_some();
-            model.settings = parse_settings(snapshot.get("settings"));
-            model.memory = parse_memory(snapshot.get("memory"));
+    s.settings.pages.angelo = Model { memory_page, ..Model::default() };
+    s.settings_request(READ, LOCAL, "orchestrator:read", json!([]), |s, answer| {
+        let model = &mut s.settings.pages.angelo;
+        match answer {
+            Ok(snapshot) => {
+                model.loaded = snapshot.get("settings").is_some();
+                model.settings = parse_settings(snapshot.get("settings"));
+                model.memory = parse_memory(snapshot.get("memory"));
+            }
+            Err(error) => {
+                model.settings = defaults();
+                model.error = Some(error.to_string());
+            }
         }
-        Err(error) => {
-            model.settings = defaults();
-            model.error = Some(error.to_string());
-        }
-    }
-    model.projects = Some(s.settings_call(LOCAL, "orchestrator:projects", json!([])).map(|list| parse_projects(&list)).unwrap_or_default());
-    model.computers =
-        Some(s.settings_call(LOCAL, "orchestrator:computers", json!([])).map(|list| parse_computers(&list)).unwrap_or_default());
-    model.name = TextEdit::new(model.str("name"));
-    model.delay = TextEdit::new((model.number("startDelaySeconds").round() as u64).to_string());
-    s.settings.pages.angelo = model;
+        model.name = TextEdit::new(model.str("name"));
+        model.delay = TextEdit::new((model.number("startDelaySeconds").round() as u64).to_string());
+    });
+    read_projects(s);
+    s.settings_request(COMPUTERS, LOCAL, "orchestrator:computers", json!([]), |s, answer| {
+        s.settings.pages.angelo.computers = Some(answer.map(|list| parse_computers(&list)).unwrap_or_default());
+    });
+}
+
+fn read_projects(s: &mut State) {
+    s.settings_request(PROJECTS, LOCAL, "orchestrator:projects", json!([]), |s, answer| {
+        s.settings.pages.angelo.projects = Some(answer.map(|list| parse_projects(&list)).unwrap_or_default());
+    });
 }
 
 /// Saves `patch` the way main does: shown at once, then what the daemon kept; a failure shows over the page. While
 /// Angelo is off only turning it on saves, as main's options are inert then.
 pub fn save(s: &mut State, patch: Value) {
+    save_then(s, patch, |_| {});
+}
+
+fn save_then(s: &mut State, patch: Value, then: impl FnOnce(&mut State) + 'static) {
     let Some(fields) = patch.as_object().cloned() else { return };
     let angelo = &mut s.settings.pages.angelo;
     if !angelo.enabled() && !fields.contains_key("enabled") {
@@ -331,31 +351,40 @@ pub fn save(s: &mut State, patch: Value) {
     for (key, value) in &fields {
         angelo.settings.insert(key.clone(), value.clone());
     }
-    match s.settings_call(LOCAL, "orchestrator:settings:save", json!([patch])) {
-        Ok(saved) => s.settings.pages.angelo.settings = parse_settings(Some(&saved)),
-        Err(error) => s.settings.pages.angelo.error = Some(error.to_string()),
-    }
+    s.settings_request(SAVE, LOCAL, "orchestrator:settings:save", json!([patch]), |s, answer| {
+        match answer {
+            Ok(saved) => s.settings.pages.angelo.settings = parse_settings(Some(&saved)),
+            Err(error) => s.settings.pages.angelo.error = Some(error.to_string()),
+        }
+        then(s);
+    });
 }
 
 /// Runs a memory method, then reads the memory again.
 pub fn memory_call(s: &mut State, method: &str, args: Value) {
     s.settings.pages.angelo.memory_error = None;
-    if let Err(error) = s.settings_call(LOCAL, method, args) {
-        s.settings.pages.angelo.memory_error = Some(error.to_string());
-        return;
-    }
-    if let Ok(snapshot) = s.settings_call(LOCAL, "orchestrator:read", json!([])) {
-        s.settings.pages.angelo.memory = parse_memory(snapshot.get("memory"));
-        s.settings.pages.angelo.settings = parse_settings(snapshot.get("settings"));
-    }
+    s.settings_request(format!("{MEMORY}/{method}"), LOCAL, method, args, |s, answer| {
+        if let Err(error) = answer {
+            s.settings.pages.angelo.memory_error = Some(error.to_string());
+            return;
+        }
+        s.settings_request(READ, LOCAL, "orchestrator:read", json!([]), |s, answer| {
+            if let Ok(snapshot) = answer {
+                s.settings.pages.angelo.memory = parse_memory(snapshot.get("memory"));
+                s.settings.pages.angelo.settings = parse_settings(snapshot.get("settings"));
+            }
+        });
+    });
+}
+
+/// Whether the memory method `method` (Read again's import, Forget's forget) is waiting for the daemon.
+pub fn memory_running(s: &State, method: &str) -> bool {
+    s.settings_loading(&format!("{MEMORY}/{method}"))
 }
 
 /// Saves the Projects' include and hints, then reads them again.
 pub fn save_project(s: &mut State, path: &str, included: bool, hints: Option<String>) {
     let mut projects = s.settings.pages.angelo.object("projects");
     projects.insert(path.to_string(), json!({ "included": included, "hints": hints }));
-    save(s, json!({ "projects": projects }));
-    if let Ok(list) = s.settings_call(LOCAL, "orchestrator:projects", json!([])) {
-        s.settings.pages.angelo.projects = Some(parse_projects(&list));
-    }
+    save_then(s, json!({ "projects": projects }), read_projects);
 }

@@ -12,6 +12,7 @@ fn runtime(change: impl FnOnce(&mut State)) -> Runtime<State> {
     super::scene(&mut state);
     change(&mut state);
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -153,6 +154,35 @@ fn a_role_turns_off_and_picks_a_model_with_main_s_effort_rule() {
     let built = role(&rt, "build");
     assert_eq!(built["model"], pick.id);
     assert_eq!(built["effort"].as_str(), super::roles::effort_after_pick(&pick, None));
+}
+
+#[test]
+fn the_page_and_read_again_wait_off_the_ui_thread() {
+    let fixture = crate::data::FixtureSource::new();
+    fixture.settings_host().hold("orchestrator:read");
+    fixture.settings_host().hold("orchestrator:projects");
+    let mut state = State::on_fixture(fixture.clone());
+    super::scene(&mut state);
+    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
+    rt.frame(0.0);
+    assert!(!rt.state.settings.pages.angelo.loaded, "the page waits for Angelo's settings");
+    assert!(rt.find("settings/angelo-header").is_none());
+    fixture.settings_host().release("orchestrator:read");
+    rt.frame(1.0);
+    assert!(rt.find("settings/angelo-header").is_some());
+    assert!(tree(&rt).contains("Loading Projects…"));
+    fixture.settings_host().release("orchestrator:projects");
+    rt.frame(1.0);
+    assert!(!tree(&rt).contains("Loading Projects…"));
+    press(&mut rt, "settings/angelo-memory");
+    fixture.settings_host().hold("orchestrator:memory:import");
+    press(&mut rt, "settings/angelo-memory-read");
+    assert!(!rt.accessibility_action("settings/angelo-memory-read", rune::accesskit::Action::Click, None), "one read at a time");
+    fixture.settings_host().release("orchestrator:memory:import");
+    rt.frame(1.0);
+    press(&mut rt, "settings/angelo-memory-read");
+    assert_eq!(fixture.settings_host().calls_of("orchestrator:memory:import").len(), 2);
 }
 
 #[test]

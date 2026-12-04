@@ -112,9 +112,29 @@ impl State {
         }
         let path = model.path.clone();
         let patterns = parse_patterns(&model.files.text.text);
-        if let Ok(found) = self.settings_call(LOCAL, "files-to-copy:preview", json!([path, patterns])) {
-            page(self).files.found = Some(found);
-        }
+        self.files_request("files/preview", &path, "files-to-copy:preview", patterns, |files, answer| {
+            if let Ok(found) = answer {
+                files.found = Some(found);
+            }
+        });
+    }
+
+    /// Calls `method` with the Project's patterns and hands the answer to Files to copy, unless the page moved to
+    /// another Project meanwhile.
+    fn files_request(
+        &mut self,
+        slot: &str,
+        path: &str,
+        method: &str,
+        patterns: Vec<String>,
+        then: impl FnOnce(&mut Files, anyhow::Result<Value>) + 'static,
+    ) {
+        let shown = path.to_string();
+        self.settings_request(slot, LOCAL, method, json!([path, patterns]), move |s, answer| {
+            if page(s).path == shown {
+                then(&mut page(s).files, answer);
+            }
+        });
     }
 
     /// A keystroke in Setup command: saves it once typing pauses.
@@ -131,14 +151,15 @@ impl State {
         }
         let path = model.path.clone();
         let patterns = parse_patterns(&text);
-        let saved = self.settings_call(LOCAL, "files-to-copy:save", json!([path, patterns]));
-        let preview = self.settings_call(LOCAL, "files-to-copy:preview", json!([path, patterns]));
-        let files = &mut page(self).files;
-        files.sent = text;
-        files.save_error = saved.err().map(|e| e.to_string());
-        if let Ok(found) = preview {
-            files.found = Some(found);
-        }
+        page(self).files.sent = text;
+        self.files_request("files/save", &path, "files-to-copy:save", patterns.clone(), |files, answer| {
+            files.save_error = answer.err().map(|e| e.to_string());
+        });
+        self.files_request("files/preview", &path, "files-to-copy:preview", patterns, |files, answer| {
+            if let Ok(found) = answer {
+                files.found = Some(found);
+            }
+        });
     }
 
     /// Saves the setup command when it changed.
@@ -149,16 +170,20 @@ impl State {
             return;
         }
         let path = model.path.clone();
-        let answer = self.settings_call(LOCAL, "worktree-setup:save", json!([path, text]));
-        let setup = &mut page(self).setup;
-        setup.sent = text;
-        match answer {
-            Ok(resolved) => {
-                setup.resolved = Some(resolved);
-                setup.error = None;
+        page(self).setup.sent = text.clone();
+        self.settings_request("setup/save", LOCAL, "worktree-setup:save", json!([path.clone(), text]), move |s, answer| {
+            if page(s).path != path {
+                return;
             }
-            Err(error) => setup.error = Some(format!("Couldn't save: {error}")),
-        }
+            let setup = &mut page(s).setup;
+            match answer {
+                Ok(resolved) => {
+                    setup.resolved = Some(resolved);
+                    setup.error = None;
+                }
+                Err(error) => setup.error = Some(format!("Couldn't save: {error}")),
+            }
+        });
     }
 }
 

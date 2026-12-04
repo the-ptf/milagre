@@ -161,6 +161,24 @@ impl Live {
         if computer == LOCAL { block_on(self.daemon.call(method, args)) } else { block_on(self.daemon.invoke(computer, method, args)) }
     }
 
+    /// A renderer command on `computer` on `lane`'s connection, as a future that runs when polled and never blocks
+    /// the thread polling it.
+    pub fn request(&self, lane: &str, computer: &str, method: &str, args: Value) -> crate::data::DataFuture<Value> {
+        let (daemon, lane, computer, method) = (self.daemon.clone(), lane.to_owned(), computer.to_owned(), method.to_owned());
+        Box::pin(async move {
+            if computer == LOCAL {
+                daemon.call_on(&lane, &method, args).await
+            } else {
+                daemon.invoke_on(&lane, &computer, &method, args).await
+            }
+        })
+    }
+
+    /// Closes `lane`'s connection (a Terminal's reads once it ends).
+    pub fn close_lane(&self, lane: &str) {
+        self.daemon.close_lane(lane);
+    }
+
     /// Closes this window's connections and stops the service. The daemon keeps running.
     pub fn stop(&self) {
         self.send(Command::Stop);

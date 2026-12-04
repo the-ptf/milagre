@@ -102,7 +102,7 @@ fn secret_row(look: Look, s: &State, i: usize, secret: &Secret, choices: &[(Stri
         .child(buttons)
 }
 
-fn skeleton(look: Look, bars: usize) -> El {
+pub(super) fn skeleton(look: Look, bars: usize) -> El {
     col().w_full().padding(16.0).gap(8.0).children((0..bars).map(|_| el().w_full().h(36.0).radius(RADIUS_CONTROL).fill(look.t.field)))
 }
 
