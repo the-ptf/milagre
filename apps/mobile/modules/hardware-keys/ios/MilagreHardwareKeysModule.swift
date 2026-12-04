@@ -23,10 +23,10 @@ public final class MilagreHardwareKeysModule: Module {
       }
     }
 
-    AsyncFunction("attachReturnAsync") { (tag: Int) -> Bool in
+    AsyncFunction("attachReturnAsync") { (tag: Int, action: Int) -> Bool in
       guard let view = self.appContext?.findView(withTag: tag, ofType: UIView.self) else { return false }
       let attached = MilagreAttachReturn(view) { [weak self] in
-        self?.sendEvent("returnKey", ["target": tag])
+        self?.sendEvent("returnKey", ["target": tag, "action": action])
       }
       if attached { self.inputs.setObject(view, forKey: NSNumber(value: tag)) }
       return attached

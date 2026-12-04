@@ -20660,7 +20660,8 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   const frames = new Map();
   const attached = [],
     detached = [];
-  let nextFrame = 0,
+  let action,
+    nextFrame = 0,
     listener,
     sends = 0,
     accepts = false;
@@ -20673,7 +20674,8 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
         },
       };
     },
-    attachReturnAsync: async (tag) => {
+    attachReturnAsync: async (tag, returnAction) => {
+      action = returnAction;
       attached.push(tag);
       return accepts;
     },
@@ -20704,9 +20706,10 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
     onReturn = () => {
       sends++;
     },
+    actionKey = "send",
   ) => {
     react.begin();
-    return useReturnKey(ref, onReturn);
+    return useReturnKey(ref, onReturn, actionKey);
   };
   const tick = async () => {
     const pending = [...frames.values()];
@@ -20721,9 +20724,9 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   accepts = true;
   await tick();
   assert.deepEqual(attached, [10, 10]);
-  listener({ target: 99 });
+  listener({ target: 99, action });
   assert.equal(sends, 0);
-  listener({ target: 10 });
+  listener({ target: 10, action });
   assert.equal(sends, 1);
   binding.attach();
   await settle();
@@ -20731,25 +20734,44 @@ test("hardware Return retries early native attachment, rebinds on focus and clea
   binding = render(() => {
     sends += 10;
   });
-  listener({ target: 10 });
+  listener({ target: 10, action });
   assert.equal(sends, 11, "the handler reads the current draft's callback");
   ref.current = { tag: 20 };
   binding.attach();
   await settle();
   assert.deepEqual(detached, [10]);
-  listener({ target: 10 });
+  listener({ target: 10, action });
   assert.equal(sends, 11);
-  listener({ target: 20 });
+  listener({ target: 20, action });
   assert.equal(sends, 21);
+  binding = render(() => assert.fail("retired suggestion picked"), "pick:review.md");
+  const pendingPick = { target: 20, action };
+  binding = render(() => sends++);
+  const pendingSend = { target: 20, action };
+  listener(pendingPick);
+  assert.equal(sends, 21, "removing the last result cannot turn a delayed pick into a send");
+  listener(pendingSend);
+  assert.equal(sends, 22, "an intentional Return can still send");
+  let picks = 0;
+  binding = render(() => picks++, "pick:another.md");
+  listener(pendingSend);
+  listener(pendingPick);
+  assert.equal(picks, 0, "events from an earlier action cannot pick a replacement row");
+  binding = render(() => picks++, "pick:review.md");
+  listener(pendingPick);
+  assert.equal(picks, 0, "reopening a row does not revive its old Return");
+  listener({ target: 20, action });
+  assert.equal(picks, 1);
   accepts = false;
   binding.attach();
   await settle();
   assert.equal(frames.size, 1);
+  const attempts = attached.length;
   react.unmount();
   assert.equal(frames.size, 0);
   assert.equal(listener, null);
   await tick();
-  assert.equal(attached.length, 5, "unmount cannot attach a retired field on a later frame");
+  assert.equal(attached.length, attempts, "unmount cannot attach a retired field on a later frame");
 });
 
 test("the pinned sidebar stays mounted, hidden, when the window narrows, so a Chat it is opening still arrives", () => {

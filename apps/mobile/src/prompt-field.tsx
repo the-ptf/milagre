@@ -493,7 +493,7 @@ export function PromptField({
     chooseMention,
     onSubmit,
   });
-  const enter = useReturnKey(paste.ref, menu.onReturn);
+  const enter = useReturnKey(paste.ref, menu.onReturn, JSON.stringify([client.url, projectPath, skillScope, currentId, menu.key, menu.selectedKey]));
   const onScreenReturn = useOnScreenReturn(menu.onReturn);
   useFieldAnnouncements(dictation.download !== null, skill && !query ? skill : null);
 

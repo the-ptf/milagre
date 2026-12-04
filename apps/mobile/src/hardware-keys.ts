@@ -59,9 +59,9 @@ const commandOf = (id: string) => id.split("#")[0] as KeybindingCommandId;
 
 type Shortcut = { id: string; input: string; modifiers: readonly string[]; title: string };
 type HardwareKeysModule = {
-  addListener(event: "returnKey", listener: (event: { target: number }) => void): EventSubscription;
+  addListener(event: "returnKey", listener: (event: { target: number; action: number }) => void): EventSubscription;
   addListener(event: "shortcut", listener: (event: { id: string }) => void): EventSubscription;
-  attachReturnAsync: (target: number) => Promise<boolean>;
+  attachReturnAsync: (target: number, action: number) => Promise<boolean>;
   detachReturnAsync: (target: number) => Promise<void>;
   setShortcutsAsync: (shortcuts: Shortcut[]) => Promise<void>;
 };
@@ -191,17 +191,21 @@ function useUndoShortcuts(): Shortcut[] {
   return useMemo(() => (undo || redo ? [...(undo ? [UNDO] : []), ...(redo ? [REDO] : [])] : NO_SHORTCUTS), [undo, redo]);
 }
 
+let nextReturnAction = 0;
+
 /**
  * Return on a hardware keyboard calls `onReturn` instead of adding a line, as Enter sends on desktop. Shift+Return still
- * adds one, and so does the on-screen keyboard's return key. Call `attach` on the field's layout and focus.
+ * adds one, and so does the on-screen keyboard's return key. Call `attach` on the field's layout and focus. Change
+ * `actionKey` when Return takes on a different meaning to discard keypresses captured for the previous action.
  */
-export function useReturnKey(ref: RefObject<TextInputInstance | null>, onReturn?: () => void) {
+export function useReturnKey(ref: RefObject<TextInputInstance | null>, onReturn?: () => void, actionKey?: string) {
+  const action = useRef(0);
   const target = useRef<number | null>(null);
   const latest = useRef(onReturn);
   const revision = useRef(0);
   const retryFrame = useRef<number | null>(null);
   const enabled = Boolean(onReturn);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = onReturn;
   }, [onReturn]);
   const attach = useCallback(() => {
@@ -230,18 +234,17 @@ export function useReturnKey(ref: RefObject<TextInputInstance | null>, onReturn?
       target.current = tag;
       // Fabric can replace the backing UITextView without replacing the React tag. Bind again on focus/layout instead
       // of treating a cached tag as proof of attachment. A layout can also arrive before the native view is registered.
-      void native.attachReturnAsync(tag).then((attached) => {
+      void native.attachReturnAsync(tag, action.current).then((attached) => {
         if (!attached) retry();
       }, retry);
     };
     attempt(2);
   }, [ref, enabled]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!native || !enabled) return;
     const subscription = native.addListener("returnKey", (event) => {
-      if (event.target === target.current) latest.current?.();
+      if (event.target === target.current && event.action === action.current) latest.current?.();
     });
-    attach();
     return () => {
       revision.current++;
       if (retryFrame.current !== null) cancelAnimationFrame(retryFrame.current);
@@ -250,7 +253,11 @@ export function useReturnKey(ref: RefObject<TextInputInstance | null>, onReturn?
       if (target.current !== null) void native.detachReturnAsync(target.current).catch(() => {});
       target.current = null;
     };
-  }, [enabled, attach]);
+  }, [enabled]);
+  useLayoutEffect(() => {
+    action.current = ++nextReturnAction;
+    attach();
+  }, [actionKey, attach]);
   return { attach };
 }
 

@@ -82,6 +82,7 @@ export function useComposerSuggestions({
   return {
     items,
     key,
+    selectedKey: current,
     selected: HARDWARE_KEYS ? selected : -1,
     select: (index: number) => setMoved({ key, item: items[index]?.key ?? null }),
     onReturn: pick ?? onSubmit,
