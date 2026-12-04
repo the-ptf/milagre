@@ -4,6 +4,7 @@ use crate::data::ChatMessage;
 
 mod browser;
 mod choice;
+mod device;
 mod fake;
 mod held;
 mod map;

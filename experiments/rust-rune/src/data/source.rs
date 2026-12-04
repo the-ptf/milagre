@@ -199,6 +199,14 @@ pub trait DataSource: Send + Sync + 'static {
     /// Keeps a Chat's draft; an empty one forgets it.
     fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()>;
 
+    /// The sidebar choices this device kept from its last launch (`Value::Null` when none).
+    fn sidebar_prefs(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+
+    /// Keeps the sidebar's choices for the next launch.
+    fn save_sidebar_prefs(&self, _prefs: serde_json::Value) {}
+
     /// `chat:send [scope, chatId, request]`: a message to a Chat, sent now, steering its turn, or queued.
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()>;
 

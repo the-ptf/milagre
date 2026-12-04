@@ -49,6 +49,8 @@ pub struct LiveSource {
     archives: Arc<Archives>,
     /// The [`HOST_PUSHES`] the host settings were last read after.
     host_pushes: Arc<std::sync::atomic::AtomicU64>,
+    /// Drafts and sidebar choices kept for the next launch, beside [`SETTINGS_FILE`].
+    device: Arc<super::device::DeviceFile>,
 }
 
 /// The pushes that change a setting the daemon keeps (main's `onContextSettings`, `onDoneSettings`,
@@ -64,13 +66,20 @@ impl LiveSource {
     /// The live source keeping the window's own settings in `file`, or only in memory without one.
     pub fn with_settings_file(live: Arc<Live>, file: Option<PathBuf>) -> LiveSource {
         let saved = file.as_deref().map(read_settings_file).unwrap_or_default();
+        let device =
+            super::device::DeviceFile::open(file.as_deref().and_then(Path::parent).map(|dir| dir.join(super::device::DEVICE_FILE)));
+        let recorder = Recorder::default();
+        for (key, text) in device.drafts() {
+            recorder.save_draft(&key, text);
+        }
         let source = LiveSource {
             live,
             settings: Arc::new(MemorySettings::with_saved(saved)),
             settings_file: file,
-            recorder: Recorder::default(),
+            recorder,
             archives: Arc::new(Archives::new(writes::after())),
             host_pushes: Arc::default(),
+            device: Arc::new(device),
         };
         source.read_host_settings();
         source
@@ -339,8 +348,17 @@ impl DataSource for LiveSource {
     }
 
     fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()> {
+        let kept = self.device.save_draft(&chat_key, &text);
         self.recorder.save_draft(&chat_key, text);
-        ready(Ok(()))
+        ready(kept.map_err(|error| anyhow!("Couldn't keep the draft: {error}")))
+    }
+
+    fn sidebar_prefs(&self) -> Value {
+        self.device.sidebar()
+    }
+
+    fn save_sidebar_prefs(&self, prefs: Value) {
+        let _ = self.device.save_sidebar(prefs);
     }
 
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {

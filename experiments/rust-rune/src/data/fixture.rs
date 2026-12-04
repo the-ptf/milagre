@@ -870,6 +870,8 @@ pub struct FixtureSource {
     routines: Arc<super::routines::store::RoutineStore>,
     /// The canvas, its Links and the named Links' Chats.
     canvas: Arc<super::canvas_fixture::CanvasFixture>,
+    /// The sidebar choices kept for the next window on this source.
+    sidebar_prefs: Arc<Mutex<serde_json::Value>>,
 }
 
 impl FixtureSource {
@@ -897,6 +899,7 @@ impl FixtureSource {
             terminals: Arc::default(),
             routines: Arc::default(),
             canvas,
+            sidebar_prefs: Arc::default(),
         }
     }
 
@@ -1201,6 +1204,16 @@ impl DataSource for FixtureSource {
     fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()> {
         self.recorder.save_draft(&chat_key, text);
         ready(Ok(()))
+    }
+
+    fn sidebar_prefs(&self) -> serde_json::Value {
+        self.sidebar_prefs.lock().map(|prefs| prefs.clone()).unwrap_or_default()
+    }
+
+    fn save_sidebar_prefs(&self, prefs: serde_json::Value) {
+        if let Ok(mut kept) = self.sidebar_prefs.lock() {
+            *kept = prefs;
+        }
     }
 
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {

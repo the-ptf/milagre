@@ -114,6 +114,7 @@ impl State {
 impl SidebarState {
     /// Reads the sidebar's data; a source that does not answer at once fills it in from `poll`.
     pub fn load(source: std::sync::Arc<dyn DataSource>, open_families: &[String]) -> SidebarState {
+        let saved = source.sidebar_prefs();
         let (data, loading) = match poll_once(SidebarData::load(source)) {
             Polled::Ready(result) => (result.unwrap_or_default(), None),
             Polled::Pending(future) => (SidebarData::default(), Some(future)),
@@ -149,6 +150,7 @@ impl SidebarState {
             loading,
             error: None,
         };
+        super::kept::apply(&mut state, &saved);
         state.refresh();
         state
     }
@@ -336,6 +338,7 @@ impl State {
         let sessions: Vec<_> = data.state.sessions.values().cloned().collect();
         self.sidebar.prefs.pins = set_pin(&self.sidebar.prefs.pins, data.project.scope().as_str(), &sessions, id, order);
         self.sidebar_send(HostWrite::Pin { chat: key.to_owned(), order });
+        self.sidebar_keep();
     }
 
     fn sidebar_set_archived(&mut self, key: &str, archived: bool) {
@@ -467,6 +470,7 @@ impl State {
             self.sidebar.prefs.open_families.insert(key.to_owned());
         }
         self.sidebar_send(HostWrite::SetFamilyOpen { chat: key.to_owned(), open });
+        self.sidebar_keep();
         self.sidebar.refresh();
     }
 
@@ -474,11 +478,13 @@ impl State {
         if !self.sidebar.prefs.folded.remove(id) {
             self.sidebar.prefs.folded.insert(id.to_owned());
         }
+        self.sidebar_keep();
         self.sidebar.refresh();
     }
 
     pub fn sidebar_toggle_done(&mut self) {
         self.sidebar.done_open = !self.sidebar.done_open;
+        self.sidebar_keep();
     }
 
     pub fn sidebar_set_field(&mut self, field: ChatRowField, shown: bool) {
@@ -492,6 +498,7 @@ impl State {
             ChatRowField::LastActivity => ChatRowShow { last_activity: shown, ..*show },
         };
         self.sidebar_send(HostWrite::SetRowField { field: field.id(), shown });
+        self.sidebar_keep();
     }
 
     pub fn sidebar_set_computer_hidden(&mut self, computer: &str, hidden: bool) {
@@ -501,6 +508,7 @@ impl State {
             self.sidebar.prefs.hidden_computers.remove(computer);
         }
         self.sidebar_send(HostWrite::SetComputerHidden { computer: computer.to_owned(), hidden });
+        self.sidebar_keep();
         self.sidebar.refresh();
     }
 

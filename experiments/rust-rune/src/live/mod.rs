@@ -17,6 +17,7 @@ pub mod calls;
 pub mod canvas;
 pub mod context;
 pub mod daemon;
+pub mod device;
 pub mod driver;
 pub mod follow;
 pub mod held;
