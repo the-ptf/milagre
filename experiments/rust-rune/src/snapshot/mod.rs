@@ -178,6 +178,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-usage", crate::settings::usage::scene),
     ("settings-usage-analytics", crate::settings::usage::scene_analytics),
     ("settings-usage-day", crate::settings::usage::scene_day),
+    ("settings-usage-sweep", crate::settings::usage::scene_sweep),
     ("settings-usage-empty", crate::settings::usage::scene_empty),
     ("settings-usage-error", crate::settings::usage::scene_error),
     ("settings-skills", crate::settings::skills::scene),

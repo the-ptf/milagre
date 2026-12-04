@@ -1,13 +1,16 @@
 //! The Analytics tab (`token-usage/TokenUsagePage.tsx`): the total, the 90-day calendar, where it went, models and
 //! the token mix, with the loading, refreshing, pricing, empty and error lines.
 
-use rune::{Color, El, col, el, row, text};
+use std::rc::Rc;
+
+use rune::{Color, Drag, El, Phase, Tx, col, el, row, text};
 
 use super::report::{
     CATEGORIES, Metric, PROVIDERS, Project, Report, Totals, calendar_levels, calendar_summary, calendar_weeks, chat_meta, covered_days,
     day_label, format_metric, format_share, format_tokens, format_usd, period_label, split_value,
 };
 use crate::app::State;
+use crate::data::ChatId;
 use crate::icons::{self, IconSize};
 use crate::logic::usage::time::{DAY, HOUR, MINUTE, parse_iso_ms};
 use crate::theme::Look;
@@ -131,28 +134,85 @@ fn total_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
         .children(split)
 }
 
+/// A calendar cell plus its gap (`size-[22px]`, `gap-1`): the step a drag counts days and weeks by.
+pub const DAY_STEP: f32 = 26.0;
+
+/// The calendar's day keys by week column and weekday row, `None` where a week starts late or ends early.
+type Grid = Rc<Vec<Vec<Option<String>>>>;
+
+/// The day a drag that pressed the cell at `column` and `row` is over now, `x` and `y` from that cell's corner; the
+/// last one kept when the pointer is over no day.
+fn day_under(grid: &Grid, column: usize, row: usize, x: f32, y: f32) -> Option<String> {
+    let step = |at: usize, by: f32, len: usize| (at as isize + (by / DAY_STEP).floor() as isize).clamp(0, len as isize - 1) as usize;
+    let column = step(column, x, grid.len());
+    let week = &grid[column];
+    week.get(step(row, y, week.len())).cloned().flatten()
+}
+
+fn drag_days(s: &mut State, drag: &Drag, grid: &Grid, column: usize, row: usize, key: &str) {
+    let page = &mut s.settings.pages.usage;
+    match drag.phase {
+        Phase::Down => page.drag = Some((key.to_owned(), key.to_owned())),
+        Phase::Move => {
+            if let (Some(swept), Some(to)) = (page.drag.as_mut(), day_under(grid, column, row, drag.x, drag.y)) {
+                swept.1 = to.clone();
+                page.hovered = Some(to);
+            }
+        }
+        Phase::Up => {
+            if let Some(days) = page.drag.take().filter(|_| !drag.cancelled()) {
+                s.usage_pick_days(Some(days));
+            }
+        }
+    }
+}
+
+fn swept(drag: &Option<(String, String)>, key: &str) -> bool {
+    drag.as_ref().is_some_and(|(a, b)| {
+        let (from, to) = if a <= b { (a, b) } else { (b, a) };
+        from.as_str() <= key && key <= to.as_str()
+    })
+}
+
+fn day_detail(report: &Report, metric: Metric, hovered: Option<&str>) -> String {
+    if let Some(day) = hovered.and_then(|key| report.calendar.iter().find(|day| day.key == key)) {
+        return format!("{}: {} · {} tokens", day_label(&day.key, true), format_usd(day.cost_usd), format_tokens(day.tokens));
+    }
+    let (_, active, busiest) = calendar_summary(&report.calendar, metric);
+    let mut line = format!("{active} active {}", if active == 1 { "day" } else { "days" });
+    if let Some((label, value)) = busiest {
+        line += &format!(". Busiest day {label} ({})", format_metric(metric, value));
+    }
+    line.push('.');
+    line
+}
+
 fn calendar_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
     let t = look.t;
+    let page = &s.settings.pages.usage;
     let weeks = calendar_weeks(&report.calendar);
     let levels = calendar_levels(&report.calendar, metric);
     let covered = covered_days(report);
-    let picked = s.settings.pages.usage.days.is_some();
+    let picked = page.days.is_some();
     let shades = shades(look);
+    let keys: Grid = Rc::new(weeks.iter().map(|week| week.days.iter().map(|day| day.as_ref().map(|d| d.key.clone())).collect()).collect());
     let mut grid = row().gap(4.0).child(WEEKDAYS.iter().fold(col().w(36.0).gap(4.0).pt(18.0), |days, label| {
         days.child(row().h(22.0).center_y().child(text(*label).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3)))
     }));
-    for week in weeks {
+    for (column_at, week) in weeks.into_iter().enumerate() {
         let mut column = col().gap(4.0).child(
             row()
                 .h(14.0)
                 .child(text(week.month.clone().unwrap_or_default()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap()),
         );
-        for day in week.days {
+        for (row_at, day) in week.days.into_iter().enumerate() {
             column = column.child(match day {
                 Some(day) => {
                     let level = levels.get(&day.key).copied().unwrap_or(0);
                     let on = covered.contains(&day.key);
-                    let key = day.key.clone();
+                    let lit = if page.drag.is_some() { swept(&page.drag, &day.key) } else { on };
+                    let (press, hover, sweep) = (day.key.clone(), day.key.clone(), day.key.clone());
+                    let keys = keys.clone();
                     el().key(format!("settings/usage/day/{}", day.key))
                         .role("button")
                         .label(format!("{}: {}", day_label(&day.key, true), format_metric(metric, day.value(metric))))
@@ -161,21 +221,31 @@ fn calendar_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
                         .size(22.0, 22.0)
                         .radius(RADIUS_INLINE)
                         .fill(shades[level.min(5)])
-                        .opacity(if on { 1.0 } else { 0.35 })
+                        .opacity(if lit { 1.0 } else { 0.35 })
                         .no_window_drag()
-                        .on_press(move |s: &mut State| s.usage_pick_days(Some((key.clone(), key.clone()))))
+                        .on_hover_change(move |s: &mut State, inside: bool, _: &mut Tx| {
+                            let page = &mut s.settings.pages.usage;
+                            if inside {
+                                page.hovered = Some(hover.clone());
+                            } else if page.hovered.as_deref() == Some(hover.as_str()) {
+                                page.hovered = None;
+                            }
+                        })
+                        .on_drag(move |s: &mut State, drag: &mut Drag, _: &mut Tx| drag_days(s, drag, &keys, column_at, row_at, &sweep))
+                        .on_press(move |s: &mut State| {
+                            let day = Some((press.clone(), press.clone()));
+                            if s.settings.pages.usage.days != day {
+                                s.usage_pick_days(day);
+                            }
+                        })
                 }
                 None => el().size(22.0, 22.0),
             });
         }
         grid = grid.child(column);
     }
-    let (total, active, busiest) = calendar_summary(&report.calendar, metric);
-    let mut line = format!("{active} active {}", if active == 1 { "day" } else { "days" });
-    if let Some((label, value)) = busiest {
-        line += &format!(". Busiest day {label} ({})", format_metric(metric, value));
-    }
-    line.push('.');
+    let (total, _, _) = calendar_summary(&report.calendar, metric);
+    let line = day_detail(report, metric, page.hovered.as_deref());
     let legend = shades.iter().fold(
         row().gap(4.0).mt(12.0).center_y().child(text("Less").font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3)),
         |legend, shade| legend.child(el().size(12.0, 12.0).radius(RADIUS_INLINE).fill(*shade)),
@@ -194,7 +264,7 @@ fn calendar_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
                 .grow(1.0)
                 .min_w(240.0)
                 .child(text(format!("{} in 90 days", format_metric(metric, total))).font(look.ui(weight(TEXT_22, SEMIBOLD))).color(t.ink))
-                .child(text(line).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(8.0).wrap())
+                .child(text(line).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(8.0).wrap().key("settings/usage/day-detail"))
                 .child(small(look, HINT, t.ink3).mt(4.0))
                 .child(legend.child(text("More").font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3))),
         )
@@ -276,32 +346,44 @@ fn project_row(s: &State, look: Look, report: &Report, project: &Project, metric
         let shown = if all { project.chats.len() } else { project.chats.len().min(FIRST_CHATS) };
         for chat in &project.chats[..shown] {
             let dot = chat.providers.first().map_or(Color::TRANSPARENT, |p| provider_color(look, p));
-            item = item.child(
-                row()
-                    .h(32.0)
-                    .w_full()
-                    .gap(8.0)
-                    .pl(30.0)
-                    .pr(8.0)
-                    .center_y()
-                    .child(el().size(6.0, 6.0).radius(3.0).fill(dot))
-                    .child(
-                        text(chat.title.clone())
-                            .font(look.ui(weight(TEXT_13, REGULAR)))
-                            .color(if chat.kind == "chat" { t.ink } else { t.ink2 })
-                            .grow(1.0)
-                            .min_w(0.0)
-                            .truncate(),
-                    )
-                    .child(text(chat_meta(chat, report.generated_at)).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap())
-                    .child(
-                        text(format_metric(metric, chat.totals.of(metric)))
-                            .font(look.ui(weight(TEXT_13, REGULAR)))
-                            .color(t.ink)
-                            .w(72.0)
-                            .align(rune::Align::End),
-                    ),
-            );
+            let line = row()
+                .h(32.0)
+                .w_full()
+                .gap(8.0)
+                .pl(30.0)
+                .pr(8.0)
+                .center_y()
+                .radius(RADIUS_CONTROL)
+                .child(el().size(6.0, 6.0).radius(3.0).fill(dot))
+                .child(
+                    text(chat.title.clone())
+                        .font(look.ui(weight(TEXT_13, REGULAR)))
+                        .color(if chat.kind == "chat" { t.ink } else { t.ink2 })
+                        .grow(1.0)
+                        .min_w(0.0)
+                        .truncate(),
+                )
+                .child(text(chat_meta(chat, report.generated_at)).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap())
+                .child(
+                    text(format_metric(metric, chat.totals.of(metric)))
+                        .font(look.ui(weight(TEXT_13, REGULAR)))
+                        .color(t.ink)
+                        .w(72.0)
+                        .align(rune::Align::End),
+                );
+            item = item.child(match chat.session_id.filter(|_| chat.kind == "chat") {
+                Some(session) => {
+                    let path = project.path.clone();
+                    line.key(format!("settings/usage/chat/{session}"))
+                        .role("button")
+                        .label(chat.title.clone())
+                        .focusable(true)
+                        .hover(t.hover)
+                        .no_window_drag()
+                        .on_press(move |s: &mut State| s.usage_open_chat(&path, session as ChatId))
+                }
+                None => line,
+            });
         }
         let hidden = project.chats.len() - shown;
         if hidden > 0 {
