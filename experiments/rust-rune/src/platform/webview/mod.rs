@@ -1,27 +1,38 @@
 //! The web content host (WP-34): native web pages laid over Rune elements, as Electron's `<webview>` and
 //! `<iframe>` are laid in main's page.
 //!
-//! Rune has no web engine, so a page is a WKWebView (through `wry`) added as a child of the window's content view,
-//! above Rune's Metal layer. Views never touch it: each frame the window's state describes the pages it wants
-//! ([`WebSpec`]: which page, where, whether it shows) and [`sync`] makes the native views match; what the pages do
-//! comes back as [`PageEvent`]s from [`drain`]. Because a native view always draws above Rune, a page that an
-//! overlay would cover (a menu, a dialog, Settings) is hidden instead: the spec says so, the host obeys.
+//! Rune has no web engine, so a page is embedded Chromium (CEF, the `cef` feature): a browser view added as a child
+//! of the window's content view, above Rune's Metal layer, as Electron's are in main. Views never touch it: each
+//! frame the window's state describes the pages it wants ([`WebSpec`]: which page, where, whether it shows) and
+//! [`sync`] makes the native views match; what the pages do comes back as [`PageEvent`]s from [`drain`]. Because a
+//! native view always draws above Rune, a page that an overlay would cover (a menu, a dialog, Settings) is hidden
+//! instead: the spec says so, the host obeys.
 //!
-//! Behind this boundary there are two hosts. The native one ([`native`], macOS) is installed by [`install`] when
-//! the app opens a real window. Every other run (headless snapshots, tests) keeps the [`Recorder`], which loads
-//! nothing and only remembers the last specs and commands, so a snapshot draws the element that reserves the page's
-//! rect and nothing over it.
+//! Behind this boundary there are two hosts. The engine's ([`cef`], macOS with the `cef` feature) is installed by
+//! [`install`] when the app opens a real window from a bundle that carries Chromium. Every other run (headless
+//! snapshots, tests, a build without the feature) keeps the [`Recorder`], which loads nothing and only remembers the
+//! last specs and commands, so a snapshot draws the element that reserves the page's rect and nothing over it.
+//!
+//! Each Chat page is also offered to agents, the phone and paired computers over the DevTools protocol ([`cdp`]), in
+//! one sign-in session per computer kept in the app's own profile folders ([`profiles`]).
 
-#[cfg(target_os = "macos")]
-pub mod native;
+pub mod cdp;
+#[cfg(all(target_os = "macos", feature = "cef"))]
+pub mod cef;
+pub mod errors;
+pub mod profiles;
 pub mod session;
 
 #[cfg(test)]
 mod tests;
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 pub use session::Session;
+
+/// Wakes the app so its poll drains the pages' news; callable from any thread.
+pub type Waker = Arc<dyn Fn() + Send + Sync>;
 
 /// What a page shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -46,6 +57,9 @@ pub struct WebSpec {
     pub visible: bool,
     /// The bottom corners' radius, to sit inside a rounded card.
     pub radius: f32,
+    /// The Chat whose Browser panel shows it: such a page is offered over [`cdp`] under that Chat. `None` keeps it
+    /// to the window (artifacts).
+    pub chat: Option<String>,
 }
 
 /// What a page is asked to do.
@@ -123,6 +137,8 @@ pub trait Host {
     fn recorder(&mut self) -> Option<&mut Recorder> {
         None
     }
+    /// Closes every page and stops the engine, when the app quits.
+    fn shutdown(&mut self) {}
 }
 
 /// The host of every run without a native window: loads nothing, remembers what it was asked.
@@ -189,6 +205,11 @@ pub fn clear_session(session: &Session) {
     with_host(|host| host.clear_session(session));
 }
 
+/// Closes the pages and stops the engine, from the app's quit hook.
+pub fn shutdown() {
+    with_host(|host| host.shutdown());
+}
+
 /// Whether this run draws real pages.
 pub fn live() -> bool {
     with_host(|host| host.live()).unwrap_or(false)
@@ -199,14 +220,24 @@ pub fn recorded<R>(f: impl FnOnce(&mut Recorder) -> R) -> Option<R> {
     HOST.with(|slot| slot.borrow_mut().recorder().map(f))
 }
 
-/// Installs the native host for the app's window: on macOS outside headless runs, waking the app through `wake`
-/// whenever a page has news.
-pub fn install(wake: impl Fn() + Send + Sync + 'static) {
+/// Installs the engine's host for the app's window: on macOS with the `cef` feature, outside headless runs, when the
+/// bundle carries Chromium; waking the app through `wake` whenever a page has news. `state` is the app's own folder,
+/// where the profiles and the DevTools discovery file go.
+pub fn install(wake: impl Fn() + Send + Sync + 'static, state: Option<std::path::PathBuf>) {
     if rune::is_headless() {
         return;
     }
-    #[cfg(target_os = "macos")]
-    set_host(Box::new(native::NativeHost::new(std::sync::Arc::new(wake))));
-    #[cfg(not(target_os = "macos"))]
-    drop(wake);
+    #[cfg(all(target_os = "macos", feature = "cef"))]
+    if let Some(host) = cef::CefHost::start(Arc::new(wake), state) {
+        set_host(Box::new(host));
+    }
+    #[cfg(not(all(target_os = "macos", feature = "cef")))]
+    drop((wake, state));
+}
+
+/// Runs this process as one of Chromium's helpers when it was started as one (`--type=…`), and exits; returns at
+/// once in the app's own process and in builds without the engine.
+pub fn run_helper_if_asked() {
+    #[cfg(all(target_os = "macos", feature = "cef"))]
+    cef::run_helper_if_asked();
 }

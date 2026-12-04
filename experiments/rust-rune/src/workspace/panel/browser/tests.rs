@@ -264,7 +264,7 @@ fn a_chat_on_another_computer_loads_through_it_in_its_own_session() {
     let computer = crate::logic::identity::scopes::computer_of_key(key).to_owned();
     browsers.proxies.insert(computer.clone(), Ok(41000));
     assert_eq!(browsers.session(key), Ok(Session::computer(&computer, Some(41000))));
-    assert_ne!(browsers.session(key).unwrap().store(), Session::this_computer().store());
+    assert_ne!(browsers.session(key).unwrap().dir_name(), Session::this_computer().dir_name());
     assert!(browsers.page_error(key, &tab).is_none());
 }
 

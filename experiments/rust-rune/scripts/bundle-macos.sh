@@ -60,7 +60,7 @@ version="$(sed -n 's/^version = "\(.*\)"$/\1/p' "$src/Cargo.toml" | head -1)"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HOME/.cache/milagre-rune-bundle/target}"
 export MILAGRE_RUNE_SHA="$sha"
 echo "==> cargo build --release (target $CARGO_TARGET_DIR)"
-(cd "$src" && cargo build --release --locked --bin "$EXEC_NAME")
+(cd "$src" && cargo build --release --locked --features cef --bin "$EXEC_NAME" --bin "$EXEC_NAME-cef-helper")
 binary="$CARGO_TARGET_DIR/release/$EXEC_NAME"
 [ -x "$binary" ] || { echo "build produced no $binary" >&2; exit 1; }
 
@@ -75,6 +75,8 @@ sed -e "s/@VERSION@/$version/" -e "s/@SHA@/$sha/" -e "s/@BUNDLE_ID@/$BUNDLE_ID/g
   "$src/packaging/Info.plist.in" > "$app/Contents/Info.plist"
 plutil -lint "$app/Contents/Info.plist" >/dev/null
 printf 'APPL????' > "$app/Contents/PkgInfo"
+echo "==> adding Chromium (CEF) for the Browser panel"
+"$src/scripts/cef-macos.sh" assemble "$app" "$CARGO_TARGET_DIR/release/$EXEC_NAME-cef-helper"
 
 echo "==> ad-hoc signing"
 codesign --force --deep --entitlements "$src/packaging/entitlements.plist" -s - "$app"

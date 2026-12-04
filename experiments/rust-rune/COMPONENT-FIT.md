@@ -19,7 +19,7 @@ Rune covers more of Milagre than GPUI plus `gpui-component` did. Selection acros
 syntax colours, Mermaid, the diff view, the terminal screen, system materials, native menus, file dialogs,
 drag in and out, IME, AccessKit and the headless snapshot loop all ship in Rune or rune-kit. Three things don't:
 
-- a webview (Rune has no wry or WKWebView), now built on Rune's raw window handle (see "Webview");
+- a web engine, now embedded Chromium (CEF) on Rune's raw window handle (see "Webview");
 - a VT parser and PTY client for the terminal (Rune paints the grid, it doesn't parse escape sequences);
 - an app bundler and update feed (`rune-cli` creates, checks and hot-reloads apps; it doesn't bundle).
 
@@ -73,7 +73,7 @@ No blocker found. The risks are in "Risks" below.
 | Clipboard, open URL, open path          | **Ready**                       | `rune/src/clipboard/`, `rune/src/open_url/`, `rune/src/open_path.rs`                                                                                                                                     |
 | Video, audio, native surfaces           | **Build on** `rune-media`       | `rune-media` (video, audio, `native_surface`); the simulator viewer draws frames as images or a native surface                                                                                          |
 | Headless snapshots, scenes, tests       | **Ready**                       | `AppSpec { scenes }`, `--snap/--scene/--theme/--size` (`rune/src/tooling.rs`), `Runtime` (`rune/src/runtime.rs`, `testing.rs`); `snapshot::tests` renders every scene                                    |
-| Webview (Browser panel)                 | **Built** on raw view           | `src/platform/webview/` (wry child views on `App::on_window` + `WindowHandle::with_raw_handle`); see "Webview" below                                                                                    |
+| Webview (Browser panel)                 | **Built** on raw view           | `src/platform/webview/` (CEF child views on `App::on_window` + `WindowHandle::with_raw_handle`, `cef` feature); see "Webview" below                                                                                    |
 | Embedding Rune in native views          | **Ready** (not needed now)      | `rune/src/platform/embed.rs` (`LayerHost`: a CAMetalLayer driven by the host's display link)                                                                                                             |
 | App bundle, updates                     | **Gap**                         | `rune-cli` (`crates/rune-cli/src/`) has new, check, doctor, watch and hot reload only; reuse the GPUI crate's bundle script and `UpdateMachine`                                                         |
 
@@ -103,11 +103,12 @@ Rune has no web engine, so `src/platform/webview/` adds one on Rune's raw handle
    Metal layer sits in.
 2. Views stay pure. The Browser panel reserves its page rect with `El::key("browser/page").on_layout(..)` and queues
    `PageCommand`s; `browser::flush` turns state into `WebSpec`s (source, session, rect, visible, radius) and
-   `webview::sync` creates, moves, shows, hides or drops wry child views to match. Events (title, URL, loading, a
+   `webview::sync` creates, moves, shows, hides or drops Chromium child views to match. Events (title, URL, loading, a
    failed load, `window.open`, ⌘ keys typed in the page) come back through `webview::drain` in the app's poll.
-3. Up to eight pages stay alive (the most recent tabs); only the front tab is visible. A session is a WebKit data
-   store per computer plus, for another computer's pages, a SOCKS5 proxy through it (macOS 14+).
-4. Headless runs, snapshots and tests use `Recorder`, which keeps the specs and commands so tests can check them; the
+3. Up to eight pages stay alive (the most recent tabs); only the front tab is visible. A session is a Chromium
+   request context per computer, in its own profile folder, plus, for another computer's pages, a SOCKS5 proxy
+   through it. Each Chat page is offered over the DevTools protocol (`webview::cdp`), as main's `cdp-proxy` does.
+4. Headless runs, snapshots, tests and builds without the `cef` feature use `Recorder`, which keeps the specs and commands so tests can check them; the
    panel draws a stand-in (globe and URL) where no native page draws.
 
 The limit is the same as on GPUI: a native child view is above the Metal layer, so Rune overlays can't draw over the

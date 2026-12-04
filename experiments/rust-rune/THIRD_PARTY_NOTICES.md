@@ -15,16 +15,19 @@ Neither holds code from MonoCode (hardbeat920/monocode); its MIT notice stays wi
 - Here: `src/logic/design_ops/lucide.json`, unchanged.
 - Licence: ISC, Copyright (c) 2026 Lucide Icons and Contributors. Full text: `src/logic/design_ops/LUCIDE-LICENSE.txt`.
 
-## wry
+## Chromium Embedded Framework and Chromium
 
-- Source: the `wry` crate 0.57 from crates.io (tauri-apps/wry), a dependency on macOS only, not copied code. Listed
-  here because the Browser panel and the web content host (`src/platform/webview/`) depend on it.
-- Licence: Apache-2.0 OR MIT, Copyright (c) 2020-2023 Tauri Programme within The Commons Conservancy. The texts ship
-  in the crate's package.
-- Platform: on macOS it adds a WKWebView as a child NSView of the window's content view. A data store per computer
-  (`with_data_store_identifier`) and the SOCKS5 proxy for another computer's pages use macOS 14 APIs; below 14 wry
-  falls back to the default data store, so every computer's pages share one sign-in. Other platforms get no webview:
-  the panel draws its stand-in.
+- Source: the `cef` crate 158.0.0 from crates.io (tauri-apps/cef-rs, bindings, Apache-2.0 OR MIT) and the CEF
+  158.0.6 binary distribution its build downloads (Chromium 158), a dependency on macOS with the `cef` feature only,
+  not copied code. Listed here because a bundle built with the feature ships the framework
+  (`Contents/Frameworks/Chromium Embedded Framework.framework`), which the Browser panel and the web content host
+  (`src/platform/webview/`) run on.
+- Licence: CEF is BSD-3-Clause, Copyright (c) 2008-2020 Marshall A. Greenblatt; Chromium is BSD-3-Clause, Copyright
+  2015 The Chromium Authors, and bundles third-party code under its own licences. CEF's text is `packaging/cef-LICENSE.txt`
+  (the minimal distribution carries it only at the head of each header); Chromium's and its dependencies' are in the
+  distribution's `CREDITS.html`. `scripts/cef-macos.sh assemble` copies both into the bundle's `Contents/Resources`
+  (`cef-LICENSE.txt`, `chromium-credits.html`).
+- Platform: macOS only. Default builds, tests and snapshots don't download or link it; the panel draws its stand-in.
 
 ## Simple Icons
 

@@ -40,7 +40,7 @@ pub const LIVE_PAGES: usize = 8;
 pub const ADDRESS_KEY: &str = "browser/address";
 /// The file the tabs are saved in, in the app's state folder.
 pub const FILE_NAME: &str = "browser-panel.json";
-/// How often a loading page is read while WebKit says nothing.
+/// How often a loading page is read while the engine says nothing.
 const LOADING_POLL: Duration = Duration::from_millis(250);
 /// `render-process-gone`.
 const GONE: &str = "The page stopped responding. Reload to try again.";
@@ -383,7 +383,15 @@ pub fn specs(s: &State) -> Vec<WebSpec> {
             }
             let session = s.browser.session(&key).ok()?;
             let visible = shown && front.as_deref() == Some(id.as_str()) && s.open.as_deref() == Some(key.as_str());
-            Some(WebSpec { id: id.clone(), source: WebSource::Url(tab.url), session, rect, visible, radius: RADIUS_WINDOW })
+            Some(WebSpec {
+                id: id.clone(),
+                source: WebSource::Url(tab.url),
+                session,
+                rect,
+                visible,
+                radius: RADIUS_WINDOW,
+                chat: Some(key),
+            })
         })
         .collect()
 }
