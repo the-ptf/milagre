@@ -150,7 +150,10 @@ pub(crate) struct ClaudeLaunchContext {
     /// Opaque owner lease (for example the durable root lock). Each captured worker keeps it
     /// until its session and retained executor tasks finish, even after the outer owner drops.
     pub(crate) lifetime: Option<Arc<dyn Send + Sync>>,
+    /// Whether the owner still holds its data, checked with the Project's real path before each launch.
+    pub(crate) check: Option<LaunchCheck>,
 }
+pub(crate) type LaunchCheck = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 enum LaunchSource {
     Fixture {
         profile: Arc<IsolatedProfile>,
@@ -163,6 +166,7 @@ enum LaunchSource {
         launch: Box<LaunchOptions>,
         prompt_suggestions: bool,
         lifetime: Option<Arc<dyn Send + Sync>>,
+        authority: Option<(Isolation, LaunchCheck)>,
     },
 }
 struct WorkerLaunch {
@@ -171,6 +175,7 @@ struct WorkerLaunch {
     scenario: Option<Scenario>,
     prompt_suggestions: Option<bool>,
     lifetime: Option<Arc<dyn Send + Sync>>,
+    authority: Option<(Isolation, LaunchCheck)>,
 }
 impl LaunchSource {
     fn capture(&self, index: usize) -> WorkerLaunch {
@@ -180,12 +185,14 @@ impl LaunchSource {
                 launch,
                 prompt_suggestions,
                 lifetime,
+                authority,
             } => WorkerLaunch {
                 options: (**launch).clone(),
                 profile: None,
                 scenario: None,
                 prompt_suggestions: Some(*prompt_suggestions),
                 lifetime: lifetime.clone(),
+                authority: authority.clone(),
             },
             Self::Fixture {
                 profile,
@@ -215,6 +222,7 @@ impl LaunchSource {
                     scenario: Some(*scenario),
                     prompt_suggestions: None,
                     lifetime: None,
+                    authority: None,
                 }
             }
         }
@@ -550,6 +558,7 @@ struct Worker {
     shared: Arc<Shared>,
     _profile: Option<Arc<IsolatedProfile>>,
     _lifetime: Option<Arc<dyn Send + Sync>>,
+    authority: Option<(Isolation, LaunchCheck)>,
     project: PathBuf,
     launch: LaunchOptions,
     chat: String,
@@ -686,6 +695,7 @@ impl ClaudeProvider {
             mut launch,
             ordinary,
             lifetime,
+            check,
         } = context;
         let project = isolation.resolve(&project)?;
         if !project.is_dir()
@@ -721,6 +731,7 @@ impl ClaudeProvider {
         launch.no_session_persistence = false;
         launch.private_files = true;
         launch.strict_mcp_config = true;
+        let authority = check.map(|check| (isolation.clone(), check));
         Ok(Self {
             content: None,
             isolation,
@@ -729,6 +740,7 @@ impl ClaudeProvider {
                 launch: Box::new(launch),
                 prompt_suggestions: ordinary.prompt_suggestions,
                 lifetime,
+                authority,
             },
             launches: 0,
             shared: Arc::new(Shared {
@@ -839,11 +851,24 @@ fn native_request(request: &Value, project: &Path) -> Result<(Value, OrdinaryTur
             "cwd",
             "images",
             "resumeId",
+            "compactWindow",
+            "messageId",
         ]
         .contains(&key.as_str())
         {
             return Err(refused("Unsupported fixture turn configuration"));
         }
+    }
+    if request.get("compactWindow").is_some_and(|v| !v.is_null()) {
+        return Err(refused(
+            "Choosing the auto-compact window isn't supported by the Rust Claude adapter yet",
+        ));
+    }
+    if request
+        .get("messageId")
+        .is_some_and(|v| !v.is_null() && !v.is_i64())
+    {
+        return Err(refused("Invalid fixture turn setting"));
     }
     if request["provider"] != "claude" || request["cwd"].as_str() != project.to_str() {
         return Err(refused(
@@ -868,7 +893,11 @@ fn native_request(request: &Value, project: &Path) -> Result<(Value, OrdinaryTur
     if !request["prompt"].is_string() {
         return Err(refused("Expected text prompt"));
     }
-    let native = request.clone();
+    let mut native = request.clone();
+    if let Some(fields) = native.as_object_mut() {
+        fields.remove("compactWindow");
+        fields.remove("messageId");
+    }
     native["chatId"]
         .as_str()
         .filter(|s| !s.is_empty() && s.len() <= 4096)
@@ -1041,6 +1070,7 @@ impl Provider for ClaudeFixture {
                 shared: self.shared.clone(),
                 _profile: captured.profile,
                 _lifetime: captured.lifetime,
+                authority: captured.authority,
                 project: self.project.clone(),
                 launch: captured.options,
                 chat: chat.clone(),
@@ -1296,6 +1326,9 @@ impl Provider for ClaudeFixture {
             slot.close.send_replace(true);
         }
     }
+    fn failed(&self) -> bool {
+        self.shared.failed.load(Ordering::Acquire)
+    }
     fn take_events(&mut self) -> Vec<ProviderEvent> {
         let mut q = self.shared.queue.lock().unwrap();
         let events: Vec<_> = q.events.drain(..).collect();
@@ -1358,6 +1391,7 @@ mod configured_tests {
             launch,
             ordinary: inputs(),
             lifetime: None,
+            check: None,
         })
         .unwrap();
         provider.content = Some(content.clone());
@@ -1457,6 +1491,7 @@ mod configured_tests {
                     launch,
                     ordinary: inputs(),
                     lifetime: None,
+                    check: None,
                 })
                 .is_err(),
                 "{kind}"
@@ -1547,11 +1582,12 @@ mod configured_tests {
             launch,
             ordinary,
             lifetime: Some(lease.clone()),
+            check: None,
         })
         .unwrap();
         let monitor = provider.monitor();
         let request = RawJson(
-            json!({ "provider": "claude", "chatId": "configured", "cwd": provider.project(), "prompt": "configured turn", "permissionMode": "ask", "model": "sonnet" }),
+            json!({ "provider": "claude", "chatId": "configured", "cwd": provider.project(), "prompt": "configured turn", "permissionMode": "ask", "model": "sonnet", "compactWindow": null, "messageId": 3 }),
         );
         provider.start_turn(TurnId(1), &request).unwrap();
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
@@ -1630,6 +1666,58 @@ mod configured_tests {
             "provider cleanup does not delete caller-owned data"
         );
     }
+
+    #[test]
+    fn configured_launch_rechecks_the_owner_and_the_project_before_each_launch() {
+        let fixture = ClaudeFixture::create(Scenario::Reply).unwrap();
+        let held = Arc::new(AtomicBool::new(true));
+        let still = held.clone();
+        let mut launch = fixture.launch.capture(0).options;
+        launch.cwd = Some(fixture.project.clone());
+        let mut provider = ClaudeProvider::configured(ClaudeLaunchContext {
+            isolation: fixture.isolation(),
+            project: fixture.project.clone(),
+            launch,
+            ordinary: inputs(),
+            lifetime: None,
+            check: Some(Arc::new(move || {
+                if still.load(Ordering::Acquire) {
+                    Ok(())
+                } else {
+                    Err("released".into())
+                }
+            })),
+        })
+        .unwrap();
+        let window = RawJson(
+            json!({ "provider": "claude", "chatId": "window", "cwd": provider.project(), "prompt": "hi", "permissionMode": "ask", "model": "sonnet", "compactWindow": 200000 }),
+        );
+        let error = provider.start_turn(TurnId(1), &window).unwrap_err();
+        assert!(error.message.contains("auto-compact"), "{error:?}");
+        held.store(false, Ordering::Release);
+        let request = RawJson(
+            json!({ "provider": "claude", "chatId": "revoked", "cwd": provider.project(), "prompt": "hi", "permissionMode": "ask", "model": "sonnet" }),
+        );
+        provider.start_turn(TurnId(1), &request).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut refusal = None;
+        while refusal.is_none() && std::time::Instant::now() < deadline {
+            for event in provider.take_events() {
+                if let ProviderEvent::StartFailed { error, .. } = event {
+                    refusal = Some(error.message);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(
+            refusal.as_deref(),
+            Some("Claude launch authority was revoked")
+        );
+        assert!(provider.monitor().wait_drained(Duration::from_secs(5)));
+        assert!(!provider.failed());
+        provider.shared.failed.store(true, Ordering::Release);
+        assert!(provider.failed());
+    }
 }
 impl Worker {
     /// Ordinary instructions from captured bundle/host inputs. Configured owners supply the
@@ -1684,6 +1772,16 @@ impl Worker {
             },
             reserved,
         )
+    }
+    /// The owner's data lock still held and the Project still the same real folder, just before a launch.
+    fn authorized(&self) -> bool {
+        self.authority.as_ref().is_none_or(|(isolation, check)| {
+            check().is_ok()
+                && isolation
+                    .resolve(&self.project)
+                    .is_ok_and(|resolved| resolved == self.project)
+                && self.project.is_dir()
+        })
     }
     fn exit(&self, id: TurnId) {
         self.shared.emit(
@@ -1746,6 +1844,18 @@ impl Worker {
                     chat: self.chat.clone(),
                     turn: latest,
                     error: failed(),
+                },
+                true,
+            );
+            self.exit(latest);
+            return;
+        }
+        if !self.authorized() {
+            self.shared.emit(
+                ProviderEvent::StartFailed {
+                    chat: self.chat.clone(),
+                    turn: latest,
+                    error: refused("Claude launch authority was revoked"),
                 },
                 true,
             );

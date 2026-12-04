@@ -508,6 +508,11 @@ pub trait Provider: Send {
     fn close_chat(&mut self, chat: &str, turn: TurnId) -> std::result::Result<(), ProviderError>;
     fn shutdown(&mut self);
     fn take_events(&mut self) -> Vec<ProviderEvent>;
+    /// The adapter stopped for good (a worker failed or its event queue overflowed) and refuses every later turn,
+    /// so an owner of several adapters can drop it and make a new one once its events are taken.
+    fn failed(&self) -> bool {
+        false
+    }
 }
 
 /// A refused feature: what isn't ported, said as such.
@@ -548,6 +553,8 @@ pub struct MockState {
     pub fail_next_close: Option<String>,
     /// The next starts' results, in order, instead of `{ turnId: "turn-N", steered: false }`.
     pub start_results: std::collections::VecDeque<Value>,
+    /// What [`Provider::failed`] reports.
+    pub failed: bool,
 }
 
 impl MockState {
@@ -755,6 +762,9 @@ impl Provider for MockProvider {
         let mut state = self.state.lock().unwrap();
         state.shut_down = true;
         state.shutdowns += 1;
+    }
+    fn failed(&self) -> bool {
+        self.state.lock().unwrap().failed
     }
     fn take_events(&mut self) -> Vec<ProviderEvent> {
         std::mem::take(&mut self.state.lock().unwrap().events)

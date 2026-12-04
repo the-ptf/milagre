@@ -137,6 +137,9 @@ impl Provider for Closable {
     fn supports_image_inputs(&self) -> bool {
         locked(&self.inner).supports_image_inputs()
     }
+    fn failed(&self) -> bool {
+        locked(&self.inner).failed()
+    }
     fn validate_image_turn(
         &self,
         request: &RawJson,

@@ -161,6 +161,7 @@ impl Harness {
             )
             .unwrap(),
             lifetime: Some(root.clone()),
+            check: None,
         })
         .unwrap();
         let monitor = provider.monitor();

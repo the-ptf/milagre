@@ -1,6 +1,8 @@
 //! One provider name over adapters made per Project folder: the configured Claude and Codex adapters each serve one
 //! folder (Codex also one model and TLDR choice), while the profile owner's `ChatHost` routes every Project's turns to
-//! a single provider per name.
+//! a single provider per name. A new adapter is made on a thread of its own, since making one reads its folder and
+//! bundled files, and the turns waiting for it start once it is made. An adapter that failed for good is dropped, its
+//! last events kept, and made again on its folder's next turn.
 use crate::handler::{Drains, Stopped};
 use milagre_owner_store::{
     chat_host::{
@@ -9,13 +11,19 @@ use milagre_owner_store::{
     jsjson::RawJson,
 };
 use serde_json::{json, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    collections::{BTreeMap, HashMap},
+    sync::{mpsc, Arc},
+};
 
-/// The most adapters one provider keeps; an adapter no Chat uses makes room for a new one.
+/// The most adapters one provider keeps, counting those being made; an adapter no Chat uses makes room for a new one.
 pub const ADAPTERS: usize = 8;
 
-/// Makes the adapter for a turn's request, or says why it can't.
-pub type Make = Box<dyn FnMut(&Value) -> Result<(Box<dyn Provider>, Stopped), String> + Send>;
+/// Makes the adapter for a turn's request, or says why it can't. Runs on a thread of its own.
+pub type Make = Arc<dyn Fn(&Value) -> Made + Send + Sync>;
+
+/// A made adapter and how to wait for its processes, or why it couldn't be made.
+pub type Made = Result<(Box<dyn Provider>, Stopped), String>;
 
 /// The adapter a request belongs to, `None` for a request no adapter can take.
 pub type KeyOf = fn(&Value) -> Option<String>;
@@ -46,6 +54,20 @@ pub fn codex_key(request: &Value) -> Option<String> {
     Some(json!([cwd, model, tldr]).to_string())
 }
 
+/// A turn that waits for its adapter to be made.
+struct Waiting {
+    chat: String,
+    turn: TurnId,
+    request: RawJson,
+    interrupted: bool,
+}
+
+/// An adapter being made, and the turns waiting for it.
+struct Making {
+    made: mpsc::Receiver<Made>,
+    waiting: Vec<Waiting>,
+}
+
 /// A provider that hands each Chat's turns to the adapter of its request, making adapters on first use.
 pub struct Router {
     name: String,
@@ -53,7 +75,11 @@ pub struct Router {
     make: Make,
     drains: Drains,
     adapters: BTreeMap<String, Box<dyn Provider>>,
+    making: BTreeMap<String, Making>,
     chats: HashMap<String, (String, TurnId)>,
+    /// Events no adapter holds any more (a dropped adapter's last ones, a start that couldn't begin), handed out with
+    /// the next `take_events`.
+    left: Vec<ProviderEvent>,
     closed: bool,
 }
 
@@ -65,12 +91,41 @@ impl Router {
             make,
             drains,
             adapters: BTreeMap::new(),
+            making: BTreeMap::new(),
             chats: HashMap::new(),
+            left: Vec::new(),
             closed: false,
         }
     }
 
+    /// Drop each adapter that failed for good, with its Chats' sessions (gone with it), keeping its last events.
+    fn drop_failed(&mut self) {
+        let failed: Vec<String> = self
+            .adapters
+            .iter()
+            .filter(|(_, adapter)| adapter.failed())
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in failed {
+            if let Some(mut adapter) = self.adapters.remove(&key) {
+                self.left.extend(adapter.take_events());
+                adapter.shutdown();
+            }
+            self.chats.retain(|_, (used, _)| *used != key);
+        }
+    }
+
+    fn waiting(&mut self, chat: &str) -> Option<&mut Waiting> {
+        self.making
+            .values_mut()
+            .flat_map(|making| making.waiting.iter_mut())
+            .rfind(|waiting| waiting.chat == chat)
+    }
+
     fn adapter_of(&mut self, chat: &str) -> Result<&mut Box<dyn Provider>, ProviderError> {
+        if self.waiting(chat).is_some() {
+            return Err(refused("This Chat's agent session is still starting."));
+        }
         let key = self
             .chats
             .get(chat)
@@ -79,6 +134,105 @@ impl Router {
         self.adapters
             .get_mut(&key)
             .ok_or_else(|| refused("This Chat has no agent session."))
+    }
+
+    /// Room for one more adapter: drop one no Chat uses, or refuse.
+    fn make_room(&mut self) -> Result<(), ProviderError> {
+        if self.adapters.len() + self.making.len() < ADAPTERS {
+            return Ok(());
+        }
+        let idle = self
+            .adapters
+            .keys()
+            .find(|key| !self.chats.values().any(|(used, _)| used == *key))
+            .cloned()
+            .ok_or_else(|| {
+                refused("Too many folders and models have agent sessions. Close a Chat first.")
+            })?;
+        if let Some(mut adapter) = self.adapters.remove(&idle) {
+            self.left.extend(adapter.take_events());
+            adapter.shutdown();
+        }
+        Ok(())
+    }
+
+    /// Start a turn on the adapter of `key`, moving its Chat there.
+    fn begin(
+        &mut self,
+        key: &str,
+        chat: String,
+        turn: TurnId,
+        request: &RawJson,
+    ) -> Result<(), ProviderError> {
+        self.adapters
+            .get_mut(key)
+            .ok_or_else(|| refused("This Chat has no agent session."))?
+            .start_turn(turn, request)?;
+        if let Some((previous, previous_turn)) =
+            self.chats.insert(chat.clone(), (key.to_owned(), turn))
+        {
+            if previous != key {
+                if let Some(adapter) = self.adapters.get_mut(&previous) {
+                    let _ = adapter.close_chat(&chat, previous_turn);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Adapters made since the last look: start the turns waiting for each, or fail them with why it couldn't be made.
+    fn settle_made(&mut self) {
+        let keys: Vec<String> = self.making.keys().cloned().collect();
+        for key in keys {
+            let made = match self.making[&key].made.try_recv() {
+                Ok(made) => made,
+                Err(mpsc::TryRecvError::Empty) => continue,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    Err("The agent's adapter couldn't be made.".to_owned())
+                }
+            };
+            let Some(Making { waiting, .. }) = self.making.remove(&key) else {
+                continue;
+            };
+            match made {
+                Ok((adapter, stopped)) => {
+                    self.drains
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .push(stopped);
+                    self.adapters.insert(key.clone(), adapter);
+                    for waiting in waiting {
+                        let Waiting {
+                            chat,
+                            turn,
+                            request,
+                            interrupted,
+                        } = waiting;
+                        match self.begin(&key, chat.clone(), turn, &request) {
+                            Ok(()) if interrupted => {
+                                if let Some(adapter) = self.adapters.get_mut(&key) {
+                                    let _ = adapter.interrupt(&chat, turn);
+                                }
+                            }
+                            Ok(()) => {}
+                            Err(error) => {
+                                self.left
+                                    .push(ProviderEvent::StartFailed { chat, turn, error })
+                            }
+                        }
+                    }
+                }
+                Err(message) => {
+                    for Waiting { chat, turn, .. } in waiting {
+                        self.left.push(ProviderEvent::StartFailed {
+                            chat,
+                            turn,
+                            error: refused(message.clone()),
+                        });
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -90,53 +244,51 @@ impl Provider for Router {
         if self.closed {
             return Err(refused("The agent provider is closed."));
         }
-        let request = &request.0;
-        let chat = request["chatId"]
+        let fields = &request.0;
+        let chat = fields["chatId"]
             .as_str()
             .ok_or_else(|| refused("Choose a Chat."))?
             .to_owned();
-        let key = (self.key_of)(request).ok_or_else(|| {
+        let key = (self.key_of)(fields).ok_or_else(|| {
             refused("This turn's folder or model isn't supported by the Rust owner yet.")
         })?;
-        if !self.adapters.contains_key(&key) {
-            if self.adapters.len() >= ADAPTERS {
-                let idle = self
-                    .adapters
-                    .keys()
-                    .find(|key| !self.chats.values().any(|(used, _)| used == *key))
-                    .cloned()
-                    .ok_or_else(|| {
-                        refused(
-                            "Too many folders and models have agent sessions. Close a Chat first.",
-                        )
-                    })?;
-                if let Some(mut adapter) = self.adapters.remove(&idle) {
-                    adapter.shutdown();
-                }
-            }
-            let (adapter, stopped) = (self.make)(request).map_err(refused)?;
-            self.drains
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .push(stopped);
-            self.adapters.insert(key.clone(), adapter);
+        self.drop_failed();
+        if self.adapters.contains_key(&key) {
+            return self.begin(&key, chat, turn, request);
         }
-        self.adapters
-            .get_mut(&key)
-            .expect("made above")
-            .start_turn(turn, &RawJson(request.clone()))?;
-        if let Some((previous, previous_turn)) =
-            self.chats.insert(chat.clone(), (key.clone(), turn))
-        {
-            if previous != key {
-                if let Some(adapter) = self.adapters.get_mut(&previous) {
-                    let _ = adapter.close_chat(&chat, previous_turn);
-                }
-            }
+        let waiting = Waiting {
+            chat,
+            turn,
+            request: request.clone(),
+            interrupted: false,
+        };
+        if let Some(making) = self.making.get_mut(&key) {
+            making.waiting.push(waiting);
+            return Ok(());
         }
+        self.make_room()?;
+        let (send, made) = mpsc::channel();
+        let (make, fields) = (self.make.clone(), fields.clone());
+        std::thread::Builder::new()
+            .name(format!("{}-adapter", self.name))
+            .spawn(move || {
+                let _ = send.send(make(&fields));
+            })
+            .map_err(|error| refused(format!("The agent's adapter couldn't be made: {error}")))?;
+        self.making.insert(
+            key,
+            Making {
+                made,
+                waiting: vec![waiting],
+            },
+        );
         Ok(())
     }
     fn interrupt(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
+        if let Some(waiting) = self.waiting(chat).filter(|waiting| waiting.turn == turn) {
+            waiting.interrupted = true;
+            return Ok(());
+        }
         self.adapter_of(chat)?.interrupt(chat, turn)
     }
     fn respond_permission(
@@ -171,6 +323,11 @@ impl Provider for Router {
         self.adapter_of(chat)?.set_mode(chat, turn, change, mode)
     }
     fn close_chat(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
+        for making in self.making.values_mut() {
+            making
+                .waiting
+                .retain(|waiting| waiting.chat != chat || waiting.turn != turn);
+        }
         let Some((key, latest)) = self.chats.get(chat).cloned() else {
             return Ok(());
         };
@@ -185,15 +342,20 @@ impl Provider for Router {
     fn shutdown(&mut self) {
         self.closed = true;
         self.chats.clear();
+        self.making.clear();
         for adapter in self.adapters.values_mut() {
             adapter.shutdown();
         }
     }
     fn take_events(&mut self) -> Vec<ProviderEvent> {
-        self.adapters
-            .values_mut()
-            .flat_map(|adapter| adapter.take_events())
-            .collect()
+        self.settle_made();
+        let mut events = std::mem::take(&mut self.left);
+        events.extend(
+            self.adapters
+                .values_mut()
+                .flat_map(|adapter| adapter.take_events()),
+        );
+        events
     }
 }
 
@@ -217,7 +379,7 @@ mod tests {
         let drains: Drains = Arc::default();
         let made = mocks.clone();
         let label = name.to_owned();
-        let make: Make = Box::new(move |request| {
+        let make: Make = Arc::new(move |request| {
             if request["cwd"] == "/refused" {
                 return Err("No adapter for this folder".into());
             }
@@ -229,6 +391,21 @@ mod tests {
             Router::new(name, key_of, make, drains.clone()),
             Made { mocks, drains },
         )
+    }
+
+    /// Take events until no adapter is being made.
+    fn settled(router: &mut Router) -> Vec<ProviderEvent> {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut events = router.take_events();
+        while !router.making.is_empty() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "an adapter was never made"
+            );
+            std::thread::sleep(Duration::from_millis(1));
+            events.extend(router.take_events());
+        }
+        events
     }
 
     fn turn(chat: &str, cwd: &str, model: &str) -> RawJson {
@@ -247,13 +424,13 @@ mod tests {
         router
             .start_turn(TurnId(3), &turn("/b#1", "/b", "m"))
             .unwrap();
+        assert_eq!(settled(&mut router).len(), 3);
         let mocks = made.mocks.lock().unwrap().clone();
         assert_eq!(mocks.len(), 2);
         assert_eq!(made.drains.lock().unwrap().len(), 2);
         let (a, b) = (&mocks[0].1, &mocks[1].1);
         assert_eq!(a.state.lock().unwrap().turns.len(), 2);
         assert_eq!(b.state.lock().unwrap().turns.len(), 1);
-        assert_eq!(router.take_events().len(), 3);
 
         router.interrupt("/b#1", TurnId(3)).unwrap();
         assert_eq!(b.state.lock().unwrap().interrupts, ["/b#1"]);
@@ -283,9 +460,11 @@ mod tests {
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "small"))
             .unwrap();
+        settled(&mut router);
         router
             .start_turn(TurnId(2), &turn("/a#1", "/a", "large"))
             .unwrap();
+        settled(&mut router);
         let mocks = made.mocks.lock().unwrap().clone();
         assert_eq!(mocks.len(), 2);
         assert_eq!(mocks[0].1.state.lock().unwrap().closed, ["/a#1"]);
@@ -305,12 +484,19 @@ mod tests {
         ] {
             assert!(router.start_turn(TurnId(1), &RawJson(request)).is_err());
         }
-        let error = router
+        assert!(router.making.is_empty());
+        router
             .start_turn(TurnId(1), &turn("/refused#1", "/refused", "m"))
-            .unwrap_err();
-        assert_eq!(error.message, "No adapter for this folder");
+            .unwrap();
+        let events = settled(&mut router);
+        assert!(
+            matches!(&events[..], [ProviderEvent::StartFailed { chat, turn: TurnId(1), error }]
+                if chat == "/refused#1" && error.message == "No adapter for this folder"),
+            "{events:?}"
+        );
         assert!(made.mocks.lock().unwrap().is_empty());
         assert!(made.drains.lock().unwrap().is_empty());
+        assert!(router.interrupt("/refused#1", TurnId(1)).is_err());
     }
 
     #[test]
@@ -319,6 +505,7 @@ mod tests {
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
             .unwrap();
+        settled(&mut router);
         let mock = made.mocks.lock().unwrap()[0].1.clone();
         mock.state.lock().unwrap().refuse_next_start = Some("busy".into());
         assert!(router
@@ -333,13 +520,36 @@ mod tests {
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "small"))
             .unwrap();
-        assert!(router
+        settled(&mut router);
+        router
             .start_turn(TurnId(2), &turn("/a#1", "/refused", "small"))
-            .is_err());
+            .unwrap();
+        assert!(router.interrupt("/a#1", TurnId(1)).is_err());
+        let events = settled(&mut router);
+        assert!(matches!(
+            &events[..],
+            [ProviderEvent::StartFailed {
+                turn: TurnId(2),
+                ..
+            }]
+        ));
         let old = made.mocks.lock().unwrap()[0].1.clone();
         assert!(old.state.lock().unwrap().closed.is_empty());
         router.interrupt("/a#1", TurnId(1)).unwrap();
         assert_eq!(old.state.lock().unwrap().interrupts, ["/a#1"]);
+    }
+
+    #[test]
+    fn a_turn_closed_while_its_adapter_is_made_never_starts() {
+        let (mut router, made) = router("claude", claude_key);
+        router
+            .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
+            .unwrap();
+        router.close_chat("/a#1", TurnId(1)).unwrap();
+        assert!(settled(&mut router).is_empty());
+        let mocks = made.mocks.lock().unwrap().clone();
+        assert!(mocks[0].1.state.lock().unwrap().turns.is_empty());
+        assert!(router.interrupt("/a#1", TurnId(1)).is_err());
     }
 
     #[test]
@@ -358,15 +568,81 @@ mod tests {
             .start_turn(TurnId(20), &turn("/g#1", "/g", "m"))
             .unwrap_err();
         assert!(error.message.contains("Too many"), "{error:?}");
+        settled(&mut router);
         assert_eq!(made.mocks.lock().unwrap().len(), ADAPTERS);
         router.close_chat("/f0#1", TurnId(1)).unwrap();
         router
             .start_turn(TurnId(21), &turn("/g#1", "/g", "m"))
             .unwrap();
+        settled(&mut router);
         let mocks = made.mocks.lock().unwrap().clone();
         assert_eq!(mocks.len(), ADAPTERS + 1);
         assert!(mocks[0].1.state.lock().unwrap().shut_down);
         assert!(!mocks[1].1.state.lock().unwrap().shut_down);
+    }
+
+    #[test]
+    fn a_failed_adapter_is_dropped_with_its_events_kept_and_made_again() {
+        let (mut router, made) = router("claude", claude_key);
+        router
+            .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
+            .unwrap();
+        assert_eq!(settled(&mut router).len(), 1);
+        let first = made.mocks.lock().unwrap()[0].1.clone();
+        first.emit("/a#1", json!({"type":"turn-failed"}));
+        first.state.lock().unwrap().failed = true;
+        router
+            .start_turn(TurnId(2), &turn("/a#2", "/a", "m"))
+            .unwrap();
+        assert!(first.state.lock().unwrap().shut_down);
+        assert!(router.interrupt("/a#1", TurnId(1)).is_err());
+        let events = settled(&mut router);
+        assert_eq!(events.len(), 2, "{events:?}");
+        assert!(matches!(&events[0], ProviderEvent::Agent { chat, .. } if chat == "/a#1"));
+        let mocks = made.mocks.lock().unwrap().clone();
+        assert_eq!(mocks.len(), 2);
+        assert_eq!(mocks[1].1.state.lock().unwrap().turns.len(), 1);
+        assert!(!router.failed());
+    }
+
+    #[test]
+    fn makes_an_adapter_off_the_callers_thread_and_starts_its_turns_once_made() {
+        let (release, released) = std::sync::mpsc::channel::<()>();
+        let released = Mutex::new(released);
+        let mock = MockProvider::new("claude");
+        let made = mock.clone();
+        let make: Make = Arc::new(move |_request| {
+            released
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(2))
+                .map_err(|_| "made on the caller's thread".to_string())?;
+            Ok((Box::new(made.clone()), Box::new(|_: Duration| true)))
+        });
+        let mut router = Router::new("claude", claude_key, make, Arc::default());
+        let begun = std::time::Instant::now();
+        router
+            .start_turn(TurnId(1), &turn("/a#1", "/a", "m"))
+            .unwrap();
+        router
+            .start_turn(TurnId(2), &turn("/a#2", "/a", "m"))
+            .unwrap();
+        router.interrupt("/a#2", TurnId(2)).unwrap();
+        assert!(begun.elapsed() < Duration::from_secs(1));
+        assert!(mock.state.lock().unwrap().turns.is_empty());
+        release.send(()).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut started = Vec::new();
+        while started.len() < 2 && std::time::Instant::now() < deadline {
+            for event in router.take_events() {
+                if let ProviderEvent::Started { chat, .. } = event {
+                    started.push(chat);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(started, ["/a#1", "/a#2"]);
+        assert_eq!(mock.state.lock().unwrap().interrupts, ["/a#2"]);
     }
 
     #[test]
