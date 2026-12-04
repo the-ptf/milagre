@@ -16,12 +16,17 @@ const { linkedToolDefinitions } = require(path.join(core, "linked-tools.cjs"));
 
 const SERVED = [
   "linked_overview",
+  "read_linked_chat",
+  "linked_git",
+  "read_linked_file",
+  "search_linked_files",
   "tasks_set",
   "task_update",
   "tasks_read",
   "phase_set",
   "project_list",
   "worktree_list",
+  "chat_fork",
   "chat_list",
   "chat_read",
   "chat_search",
@@ -48,10 +53,15 @@ function parsing(tool) {
     io: "input",
     override: ({ zodSchema, jsonSchema }) => {
       const def = zodSchema._zod.def;
-      if (def.type === "object")
-        jsonSchema["x-object-mode"] = def.catchall?._zod.def.type === "never" ? "strict" : def.catchall ? "passthrough" : "strip";
+      if (def.type === "object") jsonSchema["x-object-mode"] = def.catchall?._zod.def.type === "never" ? "strict" : def.catchall ? "passthrough" : "strip";
       if (def.type === "string" && def.checks?.some((check) => check._zod.def.check === "overwrite")) {
-        assert.equal(z.string().check(...def.checks.filter((check) => check._zod.def.check === "overwrite")).parse(" a \n"), "a");
+        assert.equal(
+          z
+            .string()
+            .check(...def.checks.filter((check) => check._zod.def.check === "overwrite"))
+            .parse(" a \n"),
+          "a",
+        );
         jsonSchema["x-trim"] = true;
       }
     },
@@ -69,5 +79,6 @@ const contract = {
 };
 const text = `${JSON.stringify(contract, null, 2)}\n`;
 const file = path.join(__dirname, "../src/agent_tools.json");
-if (process.argv.includes("--check")) assert.equal(fs.readFileSync(file, "utf8"), text, "src/agent_tools.json is stale: run node tests/agent-tool-contract.cjs");
+if (process.argv.includes("--check"))
+  assert.equal(fs.readFileSync(file, "utf8"), text, "src/agent_tools.json is stale: run node tests/agent-tool-contract.cjs");
 else process.stdout.write(text);

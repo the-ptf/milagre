@@ -557,6 +557,11 @@ fn short_title(line: Vec<u16>) -> Vec<u16> {
     }
 }
 
+/// chats.mjs `chatTitle(session, messages)` as text: `None` where Node's would throw.
+pub fn chat_title_text(session: &Value, messages: &[&Value]) -> Option<String> {
+    chat_title(Some(session), messages, usize::MAX).ok()
+}
+
 /// chats.mjs `chatTitle(session, messages)`: the title, or `session.agent_name` (any value) when there is none.
 fn chat_title(session: Option<&Value>, messages: &[&Value], cap: usize) -> Result<String> {
     for key in ["title", "generatedTitle"] {

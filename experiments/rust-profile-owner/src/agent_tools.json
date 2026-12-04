@@ -13,6 +13,149 @@
       }
     },
     {
+      "name": "read_linked_chat",
+      "description": "Read a linked Chat's transcript, archived Chats included. `chat` is the Chat ref from linked_overview (projectPath#id). `range` picks message numbers; the default is the last 30.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "chat": {
+            "type": "string",
+            "description": "A Chat ref from linked_overview: projectPath#id."
+          },
+          "range": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "chat"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "linked_git",
+      "description": "Run a read-only git query in a linked Worktree: status, diff (optionally staged, or for one path) or log (optionally for one path, up to `limit` commits).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "worktree": {
+            "type": "string",
+            "description": "The linked Worktree's absolute path, as linked_overview shows it after \"worktree\"."
+          },
+          "operation": {
+            "type": "string",
+            "enum": [
+              "status",
+              "diff",
+              "log"
+            ]
+          },
+          "path": {
+            "type": "string"
+          },
+          "staged": {
+            "type": "boolean"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "worktree",
+          "operation"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "read_linked_file",
+      "description": "Read a text file in a linked Worktree. `path` is relative to the Worktree; `range` picks line numbers.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "worktree": {
+            "type": "string",
+            "description": "The linked Worktree's absolute path, as linked_overview shows it after \"worktree\"."
+          },
+          "path": {
+            "type": "string"
+          },
+          "range": {
+            "type": "object",
+            "properties": {
+              "start": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "end": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "worktree",
+          "path"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "search_linked_files",
+      "description": "Search the files of a linked Worktree for literal text, optionally limited to a glob such as src/**/*.ts. Lists file:line:match.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "worktree": {
+            "type": "string",
+            "description": "The linked Worktree's absolute path, as linked_overview shows it after \"worktree\"."
+          },
+          "query": {
+            "type": "string"
+          },
+          "glob": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "worktree",
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
       "name": "tasks_set",
       "description": "Write this Chat's task list, shown in its Tasks pill on desktop and phone. Send the whole tree, at most 3 levels deep. Keep a task's id to keep its status; new tasks get ids from Milagre. Returns the list with ids.",
       "inputSchema": {
@@ -248,6 +391,44 @@
       }
     },
     {
+      "name": "chat_fork",
+      "description": "Copy a Chat through messageId (or its latest saved message) into an independent Chat in the same Worktree. Files stay as they are. Reuse requestId on retry.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "chatId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "messageId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "projectPath",
+          "chatId",
+          "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
       "name": "chat_list",
       "description": "List Chats and current progress in an allowed Project.",
       "inputSchema": {
@@ -446,6 +627,129 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {},
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "read_linked_chat": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "chat": {
+          "type": "string",
+          "description": "A Chat ref from linked_overview: projectPath#id."
+        },
+        "range": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "x-object-mode": "strip"
+        }
+      },
+      "required": [
+        "chat"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "linked_git": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "description": "The linked Worktree's absolute path, as linked_overview shows it after \"worktree\"."
+        },
+        "operation": {
+          "type": "string",
+          "enum": [
+            "status",
+            "diff",
+            "log"
+          ]
+        },
+        "path": {
+          "type": "string"
+        },
+        "staged": {
+          "type": "boolean"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "worktree",
+        "operation"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "read_linked_file": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "description": "The linked Worktree's absolute path, as linked_overview shows it after \"worktree\"."
+        },
+        "path": {
+          "type": "string"
+        },
+        "range": {
+          "type": "object",
+          "properties": {
+            "start": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            }
+          },
+          "x-object-mode": "strip"
+        }
+      },
+      "required": [
+        "worktree",
+        "path"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "search_linked_files": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "worktree": {
+          "type": "string",
+          "description": "The linked Worktree's absolute path, as linked_overview shows it after \"worktree\"."
+        },
+        "query": {
+          "type": "string"
+        },
+        "glob": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "worktree",
+        "query"
+      ],
       "additionalProperties": false,
       "x-object-mode": "strict"
     },
@@ -651,6 +955,39 @@
       },
       "required": [
         "projectPath"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_fork": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "messageId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        },
+        "requestId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": [
+        "projectPath",
+        "chatId",
+        "requestId"
       ],
       "additionalProperties": false,
       "x-object-mode": "strict"

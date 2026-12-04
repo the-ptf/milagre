@@ -157,27 +157,4 @@ impl Profile {
             });
         live || (routines.is_null() && !files.missing("routines.json"))
     }
-
-    /// linked-tools.cjs overview for a Chat no Link reaches.
-    pub(super) fn linked_overview(&self, chat: &str) -> Tool {
-        let snapshot = self.registry.snapshot().map_err(failed)?;
-        let project = project_of_key(chat);
-        let own = snapshot.value()["projects"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|entry| entry["path"] == project)
-            .map(|entry| entry["id"].clone());
-        let linked = own.is_some_and(|id| {
-            snapshot.value()["links"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .any(|link| link["a"]["project_id"] == id || link["b"]["project_id"] == id)
-        });
-        if linked {
-            return Err("Linked Worktrees aren't served by the Rust owner yet.".into());
-        }
-        Ok("No Worktrees are linked to this Chat.".into())
-    }
 }

@@ -63,6 +63,8 @@ fn picked(source: &Value, fields: &[&str]) -> Map<String, Value> {
     out
 }
 
+#[path = "linked.rs"]
+mod linked;
 #[path = "management.rs"]
 mod management;
 #[path = "operations.rs"]
@@ -198,7 +200,11 @@ impl Profile {
         let project = input["projectPath"].as_str().unwrap_or_default();
         let text = |value: Value| Ok(jsjson::to_string(&value));
         match name {
-            "linked_overview" => self.linked_overview(chat),
+            "linked_overview" => self.linked_overview(core, chat, publication),
+            "read_linked_chat" => self.read_linked_chat(core, chat, input, publication),
+            "linked_git" => self.linked_git(core, chat, input, publication),
+            "read_linked_file" => self.read_linked_file(core, chat, input, publication),
+            "search_linked_files" => self.search_linked_files(core, chat, input, publication),
             "tasks_read" => {
                 let own = project_of_key(chat);
                 let state = self.state(core, Path::new(own), own)?;
@@ -368,6 +374,34 @@ impl Profile {
                             .map_err(store);
                         profile.publish_chat_notices(core, publication)?;
                         Ok(json!({"chatId": format!("{project}#{}", made?)}))
+                    },
+                )?;
+                text(result)
+            }
+            "chat_fork" => {
+                let result = self.operation(
+                    core,
+                    chat,
+                    name,
+                    input,
+                    publication,
+                    |profile, core, operation| {
+                        let (_, target, _) = profile.tool_chat(core, input, publication)?;
+                        let key = input["chatId"].as_str().unwrap_or_default();
+                        let mut options = json!({"operationId": operation});
+                        if let Some(message) = present(input.get("messageId")) {
+                            options["messageId"] = message.clone();
+                        }
+                        let path = profile.existing_chat(core, key, "forking it")?;
+                        let forked = profile.fork(
+                            core,
+                            &path,
+                            key,
+                            target,
+                            Some(&options),
+                            publication,
+                        )?;
+                        Ok(json!({"chatId": format!("{project}#{}", jsjson::to_string(&forked["sessionId"]))}))
                     },
                 )?;
                 text(result)

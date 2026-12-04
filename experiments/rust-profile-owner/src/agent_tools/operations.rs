@@ -73,7 +73,7 @@ impl Profile {
                 .map(|(_, session)| {
                     json!({"chatId": format!("{project}#{}", jsjson::property_key(session.get("id")))})
                 });
-            let Some(result) = found.filter(|_| name == "chat_create") else {
+            let Some(result) = found.filter(|_| matches!(name, "chat_create" | "chat_fork")) else {
                 return Err("Operation outcome is uncertain. Inspect progress in Milagre before taking further action; this request was not replayed.".into());
             };
             save(
