@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { NEW_CHAT } = require("./sidebar-new-menu.cjs");
 const fixture = `
 import React from "react";
 import { createRoot } from "react-dom/client";
@@ -76,11 +77,11 @@ async function browserChecks() {
     await delay(300);
     require("node:fs").writeFileSync(path.join(dir, name + ".png"), (await window.webContents.capturePage()).toPNG());
   }
-  const newChat = () => evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+  const newChat = () => evaluate(NEW_CHAT);
   const modelIs = (name) => waitFor(`document.querySelector('[data-promptbar] [data-model-name]')?.textContent === ${JSON.stringify(name)}`);
   try {
     await window.loadURL(process.argv[2]);
-    await waitFor(`!!document.querySelector('[aria-label="New chat"]')`, 1200);
+    await waitFor(`!!document.querySelector('[data-sidebar-new]')`, 1200);
     await newChat();
     await modelIs("GPT-6-Astra");
     await evaluate(`window.changeDefaults({ defaultModelId: "gpt-6-sol" })`);
@@ -163,7 +164,7 @@ async function browserChecks() {
       window.webContents.once("did-finish-load", resolve);
       window.reload();
     });
-    await waitFor(`!!document.querySelector('[aria-label="New chat"]')`);
+    await waitFor(`!!document.querySelector('[data-sidebar-new]')`);
     await newChat();
     await modelIs("Opus 5.5");
     await waitFor(

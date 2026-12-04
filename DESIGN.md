@@ -596,6 +596,15 @@ The owner's decisions. Don't re-propose a rejected option; changing any of these
   tasks and Links. Rows are 32 high, inset 8 from the card's edges so the `hover` fill is a rounded block; Lineage,
   Background tasks and Links fold. Artifact, Browser and Simulator keep their shortcuts.
 
+### Sidebar footer (2026-12-04)
+
+Design: `sidebar-bottom-controls`.
+
+- The desktop sidebar has no search field; Chats are found with Search (⌘K) in the top-left bar.
+- Its footer leads with one + and Filters, then Usage and Pull requests, Settings last; collapsed, the same order runs
+  bottom-up. The + is a menu, New Chat (⌘N) and Add Project… (⌘O), opening upward; the shortcuts skip it.
+- A Project heading's + and the collapsed One list rail's + stay. The phone keeps its bottom search field and New Chat.
+
 ### Subagent tree (2026-11-27)
 
 - Nested subagents sit under the one that started them inside the Subagents list (desktop panel, phone sheet): one

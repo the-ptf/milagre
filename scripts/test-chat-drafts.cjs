@@ -3,6 +3,7 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
 const { openRenderer } = require("./renderer-ready.cjs");
+const { NEW_CHAT } = require("./sidebar-new-menu.cjs");
 const fixture = `
 import React from "react";
 import { createRoot } from "react-dom/client";
@@ -101,7 +102,7 @@ async function browserChecks() {
     await waitFor(`document.querySelector('[aria-label="Conversation"]')?.textContent.includes(${JSON.stringify(title)})`);
   }
   const newChat = async () => {
-    await evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await waitFor(`!!document.querySelector('[data-new-chat-pickers]')`);
   };
   async function screenshot(name) {
@@ -112,7 +113,7 @@ async function browserChecks() {
     fs.writeFileSync(path.join(dir, `${name}.png`), (await window.webContents.capturePage()).toPNG());
   }
   try {
-    await openRenderer(window, process.argv[2], `!!document.querySelector('[aria-label="New chat"]')`);
+    await openRenderer(window, process.argv[2], `!!document.querySelector('[data-sidebar-new]')`);
     await openChat("Alpha chat");
     await type("Draft for alpha");
     await promptIs("Draft for alpha");
