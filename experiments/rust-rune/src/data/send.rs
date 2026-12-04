@@ -42,6 +42,8 @@ pub struct OutgoingImage {
     /// The file on the computer; `None` for a pasted picture that was never saved.
     pub path: Option<Arc<str>>,
     pub bytes: usize,
+    /// A pasted picture's PNG, which the host gets as an upload (`attachment:upload`) before the message.
+    pub data: Option<Arc<[u8]>>,
 }
 
 /// `ChatSendRequest`: one message as `chat:send` carries it.

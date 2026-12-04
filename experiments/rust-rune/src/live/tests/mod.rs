@@ -15,6 +15,7 @@ mod settings_file;
 mod store;
 mod terminals;
 mod topics;
+mod uploads;
 mod windows;
 mod writes;
 

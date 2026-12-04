@@ -33,6 +33,7 @@ pub mod source;
 pub mod store;
 pub mod terminals;
 pub mod topics;
+pub mod uploads;
 pub mod windows;
 pub mod writes;
 

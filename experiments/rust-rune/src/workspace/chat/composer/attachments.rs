@@ -75,6 +75,8 @@ pub struct Attachment {
     /// An image's pixel size; `None` for any other file.
     pub image: Option<(u32, u32)>,
     pub thumb: Option<Thumb>,
+    /// A pasted picture's PNG, sent as an upload since it has no file.
+    pub data: Option<Arc<[u8]>>,
 }
 
 impl Attachment {
@@ -92,14 +94,15 @@ impl Attachment {
             .map(|_| (0, 0));
         let bytes = std::fs::metadata(path).map_or(0, |meta| meta.len() as usize);
         let thumb = image.and_then(|_| decode(|cache| cache.file(path, THUMB, THUMB_SCALE)));
-        Attachment { name: name.into(), path: Some(path.to_string_lossy().as_ref().into()), bytes, image, thumb }
+        Attachment { name: name.into(), path: Some(path.to_string_lossy().as_ref().into()), bytes, image, thumb, data: None }
     }
 
     /// A picture from the clipboard, named the way the desktop names one.
     pub fn pasted(index: u64, size: (u32, u32), png: &[u8]) -> Attachment {
         let bytes: Arc<[u8]> = png.into();
-        let thumb = (!png.is_empty()).then(|| decode(|cache| cache.load_scaled(bytes, THUMB, THUMB_SCALE))).flatten();
-        Attachment { name: format!("Pasted image {index}.png").into(), path: None, bytes: png.len(), image: Some(size), thumb }
+        let thumb = (!png.is_empty()).then(|| decode(|cache| cache.load_scaled(bytes.clone(), THUMB, THUMB_SCALE))).flatten();
+        let data = Some(bytes).filter(|bytes| !bytes.is_empty());
+        Attachment { name: format!("Pasted image {index}.png").into(), path: None, bytes: png.len(), image: Some(size), thumb, data }
     }
 
     fn extension(&self) -> Option<&str> {

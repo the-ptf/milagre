@@ -73,8 +73,8 @@ fn a_message_goes_out_as_mains_chat_send_request() {
     let mut sent = message("Fix the test");
     sent.files = vec!["/work/app/notes.md".into()];
     sent.images = vec![
-        OutgoingImage { index: 1, name: "shot.png".into(), path: Some("/tmp/shot.png".into()), bytes: 10 },
-        OutgoingImage { index: 2, name: "pasted.png".into(), path: None, bytes: 10 },
+        OutgoingImage { index: 1, name: "shot.png".into(), path: Some("/tmp/shot.png".into()), bytes: 10, data: None },
+        OutgoingImage { index: 2, name: "pasted.png".into(), path: None, bytes: 10, data: None },
     ];
     sent.effort = Some("high".into());
     sent.delivery = Delivery::Queue;

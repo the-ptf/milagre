@@ -258,6 +258,7 @@ impl State {
                     name: attachment.name.clone(),
                     path: attachment.path.clone(),
                     bytes: attachment.bytes,
+                    data: attachment.data.clone(),
                 });
             } else if let Some(path) = &attachment.path {
                 files.push(path.clone());

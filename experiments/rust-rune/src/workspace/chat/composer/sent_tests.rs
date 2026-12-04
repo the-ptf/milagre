@@ -84,6 +84,22 @@ fn a_new_chat_the_window_does_not_list_yet_opens_once_it_does() {
 }
 
 #[test]
+fn a_pasted_picture_goes_out_with_its_png_for_the_upload() {
+    let (mut rt, recorder) = runtime();
+    let image = rune::ClipboardImage::from_rgba(2, 2, &[200; 16]).expect("an image");
+    rt.paste_content(rune::ClipboardContent::new("").with_image(image));
+    rt.frame(0.0);
+    send(&mut rt, "see");
+    let images = recorder.actions().into_iter().find_map(|action| match action {
+        crate::data::Action::Send { message, .. } => Some(message.images),
+        _ => None,
+    });
+    let images = images.expect("a send");
+    assert_eq!((images.len(), images[0].path.is_none()), (1, true));
+    assert!(images[0].data.as_ref().is_some_and(|png| png.starts_with(b"\x89PNG")), "the PNG rides along");
+}
+
+#[test]
 fn a_refused_new_chat_brings_the_tray_back() {
     let (mut rt, recorder) = runtime();
     recorder.refuse_sends(Some("Could not create the worktree: No base branch.".into()));
