@@ -14,3 +14,11 @@ Neither holds code from MonoCode (hardbeat920/monocode); its MIT notice stays wi
   `src/workspace/panel/designs/data/lucide.json`.
 - Here: `src/logic/design_ops/lucide.json`, unchanged.
 - Licence: ISC, Copyright (c) 2026 Lucide Icons and Contributors. Full text: `src/logic/design_ops/LUCIDE-LICENSE.txt`.
+
+## Simple Icons
+
+- Source: the 24 × 24 service paths in `packages/shared/src/connector-catalog.ts`, which takes them from
+  https://github.com/simple-icons/simple-icons.
+- Here: `assets/logos/connector-*.svg`.
+- Licence: CC0 1.0 (repository copy: `licenses/simple-icons-LICENSE.md`). The marks are their owners' trademarks, used to
+  name each service.
