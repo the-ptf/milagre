@@ -245,7 +245,7 @@ function OrchestratorHeader({
   return (
     <div
       ref={bar}
-      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight }}
+      style={{ paddingLeft: inset.paddingLeft + 12, paddingRight: inset.paddingRight + 12 }}
       className="flex h-[var(--window-chrome-height)] shrink-0 items-center gap-2"
     >
       <h1 className="text-13 font-semibold text-ink">{name}</h1>
