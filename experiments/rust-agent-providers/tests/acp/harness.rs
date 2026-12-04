@@ -194,8 +194,9 @@ fn writes_remote() -> WritesRemote {
 /// The stand-in for command-risk.cjs on the scenarios' commands.
 fn command_risk() -> CommandRisk {
     Arc::new(|command: &str, _cwd: &str, _roots: &[String]| {
-        (!command.starts_with("git status"))
-            .then(|| "it changes files outside the worktree".to_owned())
+        command
+            .contains("git push")
+            .then(|| "writes to GitHub".to_owned())
     })
 }
 
@@ -353,4 +354,31 @@ pub fn kinds(records: &[Value]) -> Vec<String> {
             },
         )
         .collect()
+}
+
+/// What the `echo` fake reports it received on the last prompt: the prompt blocks, the session/new cwd and
+/// mcpServers, and the model, mode and effort settings in force.
+pub fn received(records: &[Value]) -> Value {
+    let text = records
+        .iter()
+        .rev()
+        .find(|record| record["event"]["type"] == "text-delta")
+        .and_then(|record| record["event"]["text"].as_str())
+        .expect("the echo fake replied");
+    serde_json::from_str(text).expect("the echo fake replies JSON")
+}
+
+/// Whether a record of `kind` was seen.
+pub fn has(kinds: &[String], kind: &str) -> bool {
+    kinds.iter().any(|seen| seen == kind)
+}
+
+/// A start step in Ask mode.
+pub fn start(prompt: &str) -> Value {
+    json!({ "start": { "prompt": prompt, "permissionMode": "ask" } })
+}
+
+/// Waits until `count` records of `kind` (an event type or `started`) were seen.
+pub fn wait(kind: &str, count: u64) -> Value {
+    json!({ "waitFor": { "type": kind, "count": count } })
 }

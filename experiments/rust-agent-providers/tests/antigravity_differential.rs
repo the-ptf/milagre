@@ -2,17 +2,9 @@
 #[path = "acp/harness.rs"]
 mod harness;
 
-use harness::{differential, kinds, Scenario};
+use harness::{differential, has, kinds, received, start, wait, Scenario};
 use milagre_agent_providers::acp::Vendor;
 use serde_json::{json, Value};
-
-fn start(prompt: &str) -> Value {
-    json!({ "start": { "prompt": prompt, "permissionMode": "ask" } })
-}
-
-fn wait(kind: &str, count: u64) -> Value {
-    json!({ "waitFor": { "type": kind, "count": count } })
-}
 
 fn run(fake: &'static str, steps: Vec<Value>) -> Vec<String> {
     kinds(&differential(Scenario::new(
@@ -20,10 +12,6 @@ fn run(fake: &'static str, steps: Vec<Value>) -> Vec<String> {
         fake,
         steps,
     )))
-}
-
-fn has(kinds: &[String], kind: &str) -> bool {
-    kinds.iter().any(|seen| seen == kind)
 }
 
 #[test]
@@ -171,19 +159,6 @@ fn crash() {
 }
 
 #[test]
-fn second_turn_in_the_same_process() {
-    run(
-        "two-turns",
-        vec![
-            start("one"),
-            wait("turn-completed", 1),
-            start("two"),
-            wait("turn-completed", 2),
-        ],
-    );
-}
-
-#[test]
 fn a_message_sent_during_a_turn_waits_for_it() {
     run(
         "two-turns",
@@ -270,11 +245,34 @@ fn unknown_model() {
 
 #[test]
 fn auto_mode_falls_back_to_set_mode() {
-    run(
+    let received = received(&differential(Scenario::new(
+        Vendor::Antigravity,
         "set-mode",
         vec![
             json!({ "start": { "prompt": "hi", "permissionMode": "auto" } }),
             wait("turn-completed", 1),
         ],
+    )));
+    assert_ne!(received["mode"], "default", "{received}");
+    assert_eq!(received["opened"]["mcpServers"], json!([]), "{received}");
+}
+
+#[test]
+fn a_second_turn_in_the_same_process_skips_the_instructions() {
+    let records = differential(Scenario::new(
+        Vendor::Antigravity,
+        "two-turns",
+        vec![
+            start("one"),
+            wait("turn-completed", 1),
+            start("two"),
+            wait("turn-completed", 2),
+        ],
+    ));
+    let second = received(&records);
+    assert_eq!(
+        second["prompt"],
+        json!([{ "type": "text", "text": "two" }]),
+        "{second}"
     );
 }

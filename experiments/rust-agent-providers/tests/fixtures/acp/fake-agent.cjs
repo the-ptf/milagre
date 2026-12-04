@@ -14,6 +14,7 @@ let mode = vendor === "kiro" ? "vibe" : "default";
 let effortLevel = null;
 let reasoningEffort = null;
 let autopilot = "off";
+let opened = null;
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
 const update = (sessionId, body) => send({ method: "session/update", params: { sessionId, update: body } });
@@ -103,13 +104,15 @@ function crash() {
   setTimeout(() => process.exit(1), 20);
 }
 
-async function runPrompt(id, sessionId) {
+async function runPrompt(id, sessionId, prompt) {
   const end = (stopReason = "end_turn") => send({ id, result: { stopReason } });
   prompts += 1;
   const play = scenario === "two-turns" && prompts === 2 ? "second" : scenario;
   switch (play) {
     case "second":
-      text(sessionId, "Again");
+    case "echo":
+    case "set-mode":
+      text(sessionId, JSON.stringify({ prompt, opened, model, mode, effortLevel, reasoningEffort, autopilot }));
       return end();
     case "stream":
       thought(sessionId, "Pondering");
@@ -230,6 +233,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       if (scenario === "logged-out") return send({ id, error: { code: -32000, message: "Authentication required" } });
       if (scenario === "subscription") return send({ id, error: { code: -32000, message: "SUBSCRIPTION_REQUIRED: not eligible" } });
       sessions += 1;
+      opened = { cwd: params.cwd, mcpServers: params.mcpServers };
       // Before the answer: Node takes lines that share a read with an answer ahead of the code awaiting it.
       update(`sess-${sessions}`, { sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact", description: "Free up context" }] });
       return send({ id, result: sessionResult(`sess-${sessions}`) });
@@ -259,7 +263,7 @@ createInterface({ input: process.stdin }).on("line", (line) => {
       mode = params.modeId;
       return send({ id, result: {} });
     case "session/prompt":
-      return void runPrompt(id, params.sessionId);
+      return void runPrompt(id, params.sessionId, params.prompt);
     case "session/cancel":
       if (scenario === "slow" && promptWaiter) {
         send({ id: promptWaiter.id, result: { stopReason: "cancelled" } });
