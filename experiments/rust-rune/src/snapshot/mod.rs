@@ -129,6 +129,8 @@ pub const SCENES: &[Scene] = &[
     ("settings-search", settings::search),
     ("settings-voice", crate::settings::voice::scene),
     ("settings-models", crate::settings::models::scene),
+    ("settings-models-context", crate::settings::models::scene_context),
+    ("settings-models-error", crate::settings::models::scene_error),
     ("settings-accounts", crate::settings::accounts::scene),
     ("settings-usage", crate::settings::usage::scene),
     ("settings-skills", crate::settings::skills::scene),
