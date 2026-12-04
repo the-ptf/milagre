@@ -72,6 +72,13 @@ pub trait DataSource: Send + Sync + 'static {
     /// Project's Worktrees and the PRs its Chats name.
     fn pull_requests(&self, scope: ScopeKey) -> DataFuture<PullRequestSnapshot>;
 
+    /// How many times the host pushed on `channel` ([`HOST_SETTINGS`] moves when the host's own settings land) (`routines:changed`, `design-library:changed`, ...): a page that
+    /// reads that data reads it again when the number moves. Sources without pushes stay at 0.
+    fn topic(&self, channel: &str) -> u64 {
+        let _ = channel;
+        0
+    }
+
     /// `usage:cached` on `computer` → `UsageSnapshot`: the last plan usage read, without reading again.
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot>;
 
@@ -283,6 +290,10 @@ pub trait DataSource: Send + Sync + 'static {
         false
     }
 }
+
+/// The [`DataSource::topic`] that moves when the settings the host keeps (follow-ups, Done retention, device notes,
+/// Auto update) have been read into [`DataSource::read_settings`].
+pub const HOST_SETTINGS: &str = "settings:host";
 
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {
     ready(Err(anyhow::anyhow!("This window doesn't run {method} ({cwd} {what}).")))

@@ -98,6 +98,8 @@ pub struct Routines {
     pub error: Option<String>,
     /// A new webhook Routine's URL, shown on its page until dismissed.
     pub created_hook: Option<(RoutineKey, String)>,
+    /// `routines:changed` pushes the lists were read after.
+    pub pushes: u64,
     /// The time the pages read; `None` is the system clock. Scenes and tests pin it.
     pub clock: Option<Millis>,
     /// Times in UTC instead of this Mac's zone (scenes and tests).
@@ -190,6 +192,7 @@ impl State {
 
     /// Reads every computer's Routines again.
     pub fn routines_load(&mut self) {
+        self.routines.pushes = self.source.topic("routines:changed");
         let ids = self.sidebar.data.computers.ids();
         for id in ids {
             self.routines_reload(&id);
@@ -297,6 +300,10 @@ impl State {
 /// `AppSpec::poll`: changes and reads that answered, and the timers.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
+    if s.routines.open && s.source.topic("routines:changed") != s.routines.pushes {
+        s.routines_load();
+        changed = true;
+    }
     for list in s.routines.lists.values_mut() {
         changed |= list.land();
     }

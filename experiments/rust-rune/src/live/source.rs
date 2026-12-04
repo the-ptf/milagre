@@ -14,10 +14,14 @@ use anyhow::anyhow;
 
 use serde_json::{Value, json};
 
+use super::calls::started;
 use super::context::LiveContext;
 use super::daemon::SETTINGS;
 use super::driver::Live;
+use super::reads::{self, FRESH_FOR};
+use super::review::{self, REVIEW};
 use super::terminals::{self, Commands};
+use super::topics::Follow;
 use super::writes::{self, Archives};
 use crate::data::terminal::{OpenTerminal, TerminalInfo, TerminalProfiles, TerminalRead};
 use crate::data::{Action, ActionReply, AgentModels, NewChatRequest, OutgoingMessage, Recorder, Skill, Write};
@@ -54,13 +58,36 @@ impl LiveSource {
     /// The live source keeping the window's own settings in `file`, or only in memory without one.
     pub fn with_settings_file(live: Arc<Live>, file: Option<PathBuf>) -> LiveSource {
         let saved = file.as_deref().map(read_settings_file).unwrap_or_default();
-        LiveSource {
+        let source = LiveSource {
             live,
             settings: Arc::new(MemorySettings::with_saved(saved)),
             settings_file: file,
             recorder: Recorder::default(),
             archives: Arc::new(Archives::new(writes::after())),
-        }
+        };
+        source.read_host_settings();
+        source
+    }
+
+    /// Reads the settings the daemon keeps off the window's thread, folds them into the settings, and moves
+    /// [`crate::data::HOST_SETTINGS`] so Settings reads them again.
+    fn read_host_settings(&self) {
+        let reads: Vec<(DataFuture<Value>, HostRead)> =
+            HOST_SETTINGS.iter().map(|(method, read)| (self.live.request(SETTINGS, LOCAL, method, json!([])), *read)).collect();
+        let (settings, store) = (self.settings.clone(), self.live.store.clone());
+        let _ = rune::task::spawn("milagre-live-settings", move || {
+            let mut patch = SettingsMap::new();
+            for (answer, read) in reads {
+                if let Ok(answer) = super::driver::block_on(answer) {
+                    read(&answer, &mut patch);
+                }
+            }
+            settings.save(patch);
+            store.update(|reducer| {
+                reducer.topics.bump(crate::data::HOST_SETTINGS);
+                reducer.touch();
+            });
+        });
     }
 
     pub fn live(&self) -> &Arc<Live> {
@@ -78,6 +105,17 @@ impl LiveSource {
 
     fn context(&self) -> LiveContext<'_> {
         LiveContext { store: &self.live.store, settings: &self.settings }
+    }
+
+    /// What the window holds for `key`, reading it again (`method` with `args` on the scope's computer) when it is
+    /// missing or older than [`FRESH_FOR`].
+    fn cached(&self, key: String, scope: &ScopeKey, method: &str, args: Value) -> Option<Value> {
+        let held = self.live.store.read(|reducer| reducer.cached.get(&key).cloned());
+        if held.as_ref().is_none_or(|(at, _)| at.elapsed() > FRESH_FOR) {
+            let computer = scope.computer().to_owned();
+            self.live.follow(Follow::Cached { key, computer, method: method.to_owned(), args: args.to_string() });
+        }
+        held.map(|(_, value)| value)
     }
 
     fn composer(&self, action: Action) -> DataFuture<ActionReply> {
@@ -118,8 +156,14 @@ impl DataSource for LiveSource {
         ready(Ok(projects.into_iter().filter(|project| !project.hidden).find_map(|project| self.open(project))))
     }
 
-    fn open_project(&self, _computer: ComputerId, folder: Arc<str>) -> DataFuture<OpenProject> {
-        ready(Err(anyhow!("{folder}: this window reads Milagre's daemon and opens no Projects")))
+    fn open_project(&self, computer: ComputerId, folder: Arc<str>) -> DataFuture<OpenProject> {
+        let opened =
+            self.commands().send(super::calls::WRITES, &computer, "project:open", json!([folder.as_ref(), { "takeNotice": true }]));
+        let live = self.live.clone();
+        started(then(opened, move |body| {
+            live.follow(Follow::Computers);
+            super::map::open_project(&body)
+        }))
     }
 
     fn read_project(&self, computer: ComputerId, path: Arc<str>, with_state: bool) -> DataFuture<OpenProject> {
@@ -153,8 +197,16 @@ impl DataSource for LiveSource {
         ready(held.ok_or_else(|| anyhow!("{key}: its messages are loading")))
     }
 
-    fn pull_requests(&self, _scope: ScopeKey) -> DataFuture<PullRequestSnapshot> {
-        ready(Ok(PullRequestSnapshot::default()))
+    fn pull_requests(&self, scope: ScopeKey) -> DataFuture<PullRequestSnapshot> {
+        let held = self.live.store.read(|reducer| reducer.pull_requests.get(scope.as_str()).cloned());
+        if held.is_none() {
+            self.live.follow(Follow::PullRequests(scope.as_str().to_owned()));
+        }
+        ready(Ok(held.unwrap_or_default()))
+    }
+
+    fn topic(&self, channel: &str) -> u64 {
+        self.live.store.read(|reducer| reducer.topics.version(channel))
     }
 
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
@@ -162,12 +214,72 @@ impl DataSource for LiveSource {
         ready(Ok(usage))
     }
 
-    fn project_files(&self, _scope: ScopeKey) -> DataFuture<Vec<Arc<str>>> {
-        ready(Ok(Vec::new()))
+    fn project_files(&self, scope: ScopeKey) -> DataFuture<Vec<Arc<str>>> {
+        let held = self.cached(format!("project:files|{}", scope.as_str()), &scope, "project:files", reads::files_request(scope.as_str()));
+        ready(Ok(held.as_ref().map(reads::files).unwrap_or_default()))
     }
 
-    fn skills(&self, _scope: ScopeKey) -> DataFuture<Vec<Skill>> {
-        ready(Ok(Vec::new()))
+    fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+        let held = self.cached(format!("skills:list|{}", scope.as_str()), &scope, "skills:list", json!([scope.as_str()]));
+        ready(Ok(held.as_ref().map(reads::skills).unwrap_or_default()))
+    }
+
+    fn checkpoints(&self, chat_key: String) -> DataFuture<Vec<crate::data::Checkpoint>> {
+        let computer = crate::logic::identity::scopes::computer_of_key(&chat_key).to_owned();
+        let read = self.live.request(REVIEW, &computer, "checkpoint:list", json!([{ "chatId": chat_key }]));
+        then(read, |answer| Ok(reads::checkpoints(&answer)))
+    }
+
+    fn review_threads(&self, scope: ScopeKey, url: Arc<str>) -> DataFuture<u32> {
+        review::review_threads(&self.commands(), scope.as_str(), &url)
+    }
+
+    fn pr_detail(&self, cwd: Arc<str>, number: u32) -> DataFuture<crate::data::review::pr::PullRequestDetail> {
+        review::pr_detail(&self.commands(), &cwd, number)
+    }
+
+    fn pr_diff_file(&self, cwd: Arc<str>, file: crate::data::review::PrFileRef) -> DataFuture<crate::logic::diff::git::DiffFileResult> {
+        review::pr_diff_file(&self.commands(), &cwd, file)
+    }
+
+    fn pr_labels(&self, cwd: Arc<str>) -> DataFuture<Vec<crate::data::review::pr::RepoLabel>> {
+        review::pr_labels(&self.commands(), &cwd)
+    }
+
+    fn pr_reviewer_candidates(&self, cwd: Arc<str>) -> DataFuture<Vec<String>> {
+        review::pr_reviewer_candidates(&self.commands(), &cwd)
+    }
+
+    fn diff_files(&self, cwd: Arc<str>, query: crate::data::review::DiffQuery) -> DataFuture<crate::logic::diff::git::DiffFilesResult> {
+        review::diff_files(&self.commands(), &cwd, query)
+    }
+
+    fn diff_file(
+        &self,
+        cwd: Arc<str>,
+        query: crate::data::review::DiffQuery,
+        path: String,
+        old_path: Option<String>,
+    ) -> DataFuture<crate::logic::diff::git::DiffFileResult> {
+        review::diff_file(&self.commands(), &cwd, query, path, old_path)
+    }
+
+    fn history(
+        &self,
+        cwd: Arc<str>,
+        base: Option<String>,
+        recorded: Option<String>,
+        limit: u32,
+    ) -> DataFuture<crate::logic::diff::git::GitHistory> {
+        review::history(&self.commands(), &cwd, base, recorded, limit)
+    }
+
+    fn repo_changes(&self, cwd: Arc<str>) -> DataFuture<crate::data::review::repo::GitChanges> {
+        review::repo_changes(&self.commands(), &cwd)
+    }
+
+    fn repo_generate(&self, cwd: Arc<str>) -> DataFuture<crate::data::review::repo::GeneratedText> {
+        review::repo_generate(&self.commands(), &cwd)
     }
 
     fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>> {
@@ -209,18 +321,13 @@ impl DataSource for LiveSource {
             Write::Composer(action) => self.composer(action),
             Write::Chat(action) => writes::chat(&self.commands(), action),
             Write::Host(write) => writes::host(&self.commands(), &self.context(), &self.archives, write),
-            other => ready(Err(anyhow!("This computer can't {} yet.", other.method()))),
+            Write::Pr { cwd, number, write } => review::pr_write(&self.commands(), &cwd, number, write),
+            Write::Repo { cwd, write } => review::repo_write(&self.commands(), &cwd, write),
         }
     }
 
     fn read_settings(&self) -> DataFuture<SettingsMap> {
-        let mut settings = self.settings.read();
-        for (method, read) in HOST_SETTINGS {
-            if let Ok(answer) = self.live.command(LOCAL, method, json!([])) {
-                read(&answer, &mut settings);
-            }
-        }
-        ready(Ok(settings))
+        ready(Ok(self.settings.read()))
     }
 
     fn save_settings(&self, patch: SettingsMap) -> DataFuture<SettingsMap> {
@@ -346,7 +453,7 @@ const HOST_SETTINGS: [(&str, HostRead); 4] = [
         }
     }),
     ("app-update:auto:read", |answer, settings| {
-        let on = answer.as_bool().or_else(|| answer.get("enabled").and_then(Value::as_bool));
+        let on = answer.get("autoUpdate").and_then(Value::as_bool);
         if let Some(on) = on {
             settings.insert("autoUpdate".into(), Value::Bool(on));
         }

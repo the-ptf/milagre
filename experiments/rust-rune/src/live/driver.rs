@@ -11,7 +11,7 @@
 //! - A closed connection, or an event the store refuses for good, syncs again after a backoff: 500 ms, then 1 s
 //!   doubling up to 10 s, reset by a sync that succeeds.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -24,8 +24,10 @@ use milagre_daemon_client::Notice;
 use serde_json::{Value, json};
 
 use super::daemon::{self, Daemon};
+use super::follow::{self, Landed};
 use super::map;
 use super::store::{Effect, LiveStore, Reducer, Remote, SyncError};
+use super::topics::Follow;
 use super::windows::Window;
 use crate::data::{ChatId, LOCAL, MessageId, PageRequest, ScopeKey};
 use crate::logic::identity::scopes::{computer_of_key, qualify_key, unqualify_key};
@@ -34,6 +36,8 @@ use crate::logic::identity::scopes::{computer_of_key, qualify_key, unqualify_key
 pub const REFRESH_EVERY: Duration = Duration::from_secs(30);
 /// How many of a paired computer's Projects are read.
 pub const REMOTE_PROJECTS: usize = 12;
+/// How long a push waits for the ones after it before its read (a turn pushes many).
+pub const FOLLOW_AFTER: Duration = Duration::from_millis(250);
 
 /// Runs `future` to completion on this thread (the client's futures need no executor).
 pub fn block_on<F: Future>(future: F) -> F::Output {
@@ -64,6 +68,8 @@ enum Command {
     Prepend(String, MessageId, Result<Window, String>),
     Refresh,
     Refreshed(Box<Refreshed>),
+    Follow(Follow),
+    Followed(Follow, Option<Landed>),
     Stop,
 }
 
@@ -94,6 +100,7 @@ struct Driver {
     patches: bool,
     reads: BTreeSet<String>,
     windows: BTreeSet<String>,
+    following: BTreeMap<Follow, bool>,
 }
 
 impl Live {
@@ -113,6 +120,7 @@ impl Live {
             patches: false,
             reads: BTreeSet::new(),
             windows: BTreeSet::new(),
+            following: BTreeMap::new(),
         };
         if driver.sync() {
             driver.refreshed(refresh(&daemon));
@@ -137,6 +145,11 @@ impl Live {
     /// The Chat on screen (`None`: none): its window is kept whole and read when missing.
     pub fn open(&self, key: Option<&str>) {
         self.send(Command::Open(key.map(str::to_owned)));
+    }
+
+    /// Reads what `follow` names again, as a push would.
+    pub fn follow(&self, follow: Follow) {
+        self.send(Command::Follow(follow));
     }
 
     /// Reads the page before `before` into `key`'s window (load earlier).
@@ -234,6 +247,15 @@ impl Driver {
                 schedule(self.tx.clone(), REFRESH_EVERY, Command::Refresh);
             }
             Command::Refreshed(refreshed) => self.refreshed(*refreshed),
+            Command::Follow(follow) => self.follow(follow),
+            Command::Followed(follow, landed) => {
+                if let Some(landed) = landed {
+                    self.store.update(|reducer| follow::land(reducer, landed));
+                }
+                if self.following.remove(&follow) == Some(true) {
+                    self.follow(follow);
+                }
+            }
         }
         ControlFlow::Continue(())
     }
@@ -317,6 +339,9 @@ impl Driver {
         match notice {
             Notice::Event { wire_seq, channel, payload, .. } => {
                 let result = self.store.update(|reducer| reducer.apply_event(wire_seq, &channel, payload));
+                if matches!(&result, Ok(effect) if effect.ignored) {
+                    self.store.wake();
+                }
                 self.after(result);
             }
             Notice::Closed(error) => {
@@ -338,6 +363,9 @@ impl Driver {
     }
 
     fn act(&mut self, effect: Effect) {
+        for follow in effect.follow {
+            self.follow(follow);
+        }
         for scope in effect.reads {
             if !self.reads.insert(scope.clone()) {
                 continue;
@@ -394,6 +422,26 @@ impl Driver {
             let result = read_window(&daemon, &key, PageRequest::before(before)).map_err(|error| format!("{error:#}"));
             let _ = tx.send(Command::Prepend(key, before, result));
         });
+    }
+
+    fn follow(&mut self, follow: Follow) {
+        if follow == Follow::Computers {
+            self.spawn_refresh();
+            return;
+        }
+        if let Some(again) = self.following.get_mut(&follow) {
+            *again = true;
+            return;
+        }
+        self.following.insert(follow.clone(), false);
+        let (daemon, tx) = (self.daemon.clone(), self.tx.clone());
+        let spawned = rune::task::spawn_after("milagre-live-follow", FOLLOW_AFTER, move || {
+            let landed = follow::read(&daemon, &follow).ok().flatten();
+            let _ = tx.send(Command::Followed(follow, landed));
+        });
+        if spawned.is_err() {
+            self.following.clear();
+        }
     }
 
     fn spawn_refresh(&self) {

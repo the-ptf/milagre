@@ -174,6 +174,8 @@ pub struct Designs {
     pub clock: f64,
     pub listed_at: f64,
     pub size: Option<(f32, f32)>,
+    /// `design-library:changed` pushes the Designs page has read up to.
+    pub library_pushes: u64,
 }
 
 /// The daemon's Chat id and computer for the row key `key` (`<scope>#<id>`).
@@ -620,6 +622,13 @@ pub fn poll(s: &mut State, clock: f64, _tx: &mut Tx) -> bool {
     let showing = s.dock.is_open(PanelKind::Artifacts) || s.designs_page_open();
     if !showing {
         return false;
+    }
+    let pushed = s.source.topic("design-library:changed");
+    if pushed != s.designs.library_pushes {
+        s.designs.library_pushes = pushed;
+        if s.designs_page_open() {
+            s.designs_home_load();
+        }
     }
     if s.designs.chat != s.open {
         let open = s.open.clone();

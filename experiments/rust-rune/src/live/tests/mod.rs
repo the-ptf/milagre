@@ -7,10 +7,12 @@ mod fake;
 mod held;
 mod map;
 mod patch;
+mod review;
 mod runs;
 mod settings_file;
 mod store;
 mod terminals;
+mod topics;
 mod windows;
 mod writes;
 

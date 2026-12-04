@@ -140,6 +140,8 @@ pub struct Effect {
     pub windows: Vec<(String, String, ChatId)>,
     /// The event's channel was not one the store folds.
     pub ignored: bool,
+    /// What the driver reads again because of a push the store does not fold.
+    pub follow: Vec<super::topics::Follow>,
 }
 
 impl Effect {
@@ -148,6 +150,7 @@ impl Effect {
         self.runs.extend(other.runs);
         self.reads.extend(other.reads);
         self.windows.extend(other.windows);
+        self.follow.extend(other.follow);
     }
 
     fn changed(&self) -> bool {
@@ -202,6 +205,12 @@ pub struct Reducer {
     pub notice: Option<String>,
     /// Channels counted but not folded, by name (at most 32 names, then `"(other)"`).
     pub unknown_channels: BTreeMap<String, u64>,
+    /// Each pushed channel's version, for the pages that read that data again.
+    pub topics: super::topics::Topics,
+    /// `pull-requests:snapshot` by scope key, read on first ask and again on `pull-requests:changed`.
+    pub pull_requests: BTreeMap<String, crate::data::PullRequestSnapshot>,
+    /// [`super::topics::Follow::Cached`] answers by key, with when they landed.
+    pub cached: BTreeMap<String, (std::time::Instant, Value)>,
 }
 
 impl Default for Reducer {
@@ -226,6 +235,9 @@ impl Default for Reducer {
             models: Vec::new(),
             notice: None,
             unknown_channels: BTreeMap::new(),
+            topics: super::topics::Topics::default(),
+            pull_requests: BTreeMap::new(),
+            cached: BTreeMap::new(),
         }
     }
 }
@@ -368,7 +380,8 @@ impl Reducer {
             other => {
                 let key = if self.unknown_channels.contains_key(other) || self.unknown_channels.len() < 32 { other } else { "(other)" };
                 *self.unknown_channels.entry(key.to_owned()).or_default() += 1;
-                Ok(Effect { ignored: true, ..Effect::default() })
+                let follow = self.topics.saw(other, &payload);
+                Ok(Effect { ignored: true, follow, ..Effect::default() })
             }
         };
         self.released.push(ReleasedEvent { wire_seq, channel: channel.to_owned(), payload });

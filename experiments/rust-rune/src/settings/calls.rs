@@ -185,7 +185,8 @@ pub fn both<A: Send + 'static, B: Send + 'static>(
 /// `AppSpec::poll`: hands every answer that landed to its page and runs the window effects they asked for. True when
 /// one did.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let landed = land(s);
+    let followed = s.follow_host_settings();
+    let landed = land(s) | followed;
     let effects = std::mem::take(&mut s.settings_calls.effects);
     let ran = !effects.is_empty();
     for effect in effects {
