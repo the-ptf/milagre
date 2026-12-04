@@ -275,7 +275,7 @@ impl RunMarks<'_> {
     }
 
     fn asking(&self, key: &str) -> bool {
-        self.0.get(key).is_some_and(|run| run.approvals.is_empty() && !run.questions.is_empty())
+        self.0.get(key).is_some_and(crate::data::AgentRun::asking)
     }
 }
 

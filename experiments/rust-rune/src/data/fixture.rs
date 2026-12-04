@@ -872,6 +872,9 @@ pub struct FixtureSource {
     canvas: Arc<super::canvas_fixture::CanvasFixture>,
     /// The sidebar choices kept for the next window on this source.
     sidebar_prefs: Arc<Mutex<serde_json::Value>>,
+    /// The approvals and questions answered so far, by Chat key and request id: the agent took them, so `chat:runs`
+    /// leaves them out.
+    resolved: Arc<Mutex<std::collections::BTreeSet<(String, Arc<str>)>>>,
 }
 
 impl FixtureSource {
@@ -900,6 +903,7 @@ impl FixtureSource {
             routines: Arc::default(),
             canvas,
             sidebar_prefs: Arc::default(),
+            resolved: Arc::default(),
         }
     }
 
@@ -959,6 +963,12 @@ impl FixtureSource {
             ChatAction::CreateSubchat { parent, .. } => {
                 ActionReply { chat_key: Some(format!("{parent}-subchat")), ..ActionReply::default() }
             }
+            ChatAction::RespondPermission { chat, request_id, .. } | ChatAction::AnswerQuestion { chat, request_id, .. } => {
+                if let Ok(mut resolved) = self.resolved.lock() {
+                    resolved.insert((chat.clone(), request_id.clone()));
+                }
+                ActionReply::default()
+            }
             _ => ActionReply::default(),
         };
         if let Ok(mut sent) = self.actions.lock() {
@@ -976,6 +986,17 @@ impl FixtureSource {
             }),
             None => ready(answer),
         }
+    }
+
+    fn unresolved(&self, mut runs: ChatRuns) -> ChatRuns {
+        let resolved = self.resolved.lock().map(|resolved| resolved.clone()).unwrap_or_default();
+        for (chat, request) in &resolved {
+            if let Some(run) = runs.runs.get_mut(chat) {
+                run.approvals.retain(|item| item.request_id != *request);
+                run.questions.retain(|item| item.request_id != *request);
+            }
+        }
+        runs
     }
 
     fn routine_host(&self, computer: &str) -> anyhow::Result<()> {
@@ -1060,7 +1081,7 @@ impl DataSource for FixtureSource {
             return ready(Err(error));
         }
         let result = match self.data.runs.get(&computer) {
-            Some(runs) => Ok(runs.clone()),
+            Some(runs) => Ok(self.unresolved(runs.clone())),
             None if self.data.computers.is_offline(&computer) => Err(anyhow!("{} is offline.", self.data.computers.name_of(&computer))),
             None => Ok(ChatRuns::default()),
         };

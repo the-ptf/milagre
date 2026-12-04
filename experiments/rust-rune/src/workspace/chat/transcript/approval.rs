@@ -14,6 +14,7 @@ use crate::app::State;
 use crate::data::{ChatAction, PermissionKind, PermissionRequest, SentAnswer};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
+use crate::theme::elevation::{shadow_card, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_15, weight};
 use crate::ui::button::{Button, Size, Variant};
@@ -24,7 +25,7 @@ const LONG_COMMAND: usize = 80;
 const PARAMETER_CODE_MAX: f32 = 176.0;
 
 fn respond(s: &mut State, request: &Arc<str>, answer: SentAnswer) {
-    s.chat_column.sent.insert(request.to_string(), answer);
+    s.record_answer(request, answer);
     let chat = s.model.chat.key.clone();
     act(s, ChatAction::RespondPermission { chat, request_id: request.clone(), answer }, Then::Nothing);
 }
@@ -246,7 +247,7 @@ pub fn inline(s: &State, look: Look, request: &PermissionRequest, title: &str, l
         && plain(&request.title) != "Allow this tool to run")
         .then(|| request.title.to_string());
     let note = approval_note(request, waiting_count(s));
-    let sent = s.chat_column.sent.get(request.request_id.as_ref()).copied();
+    let sent = s.sent_answer(&request.request_id);
     let words = col()
         .grow(1.0)
         .min_w(224.0)
@@ -282,8 +283,8 @@ pub fn card(s: &State, look: Look, request: &PermissionRequest) -> El {
     let t = look.t;
     let key = format!("chat/approval/{}", request.request_id);
     let params = parameters(request, &request.title);
-    let open = details_open(s, request, &params);
-    let sent = s.chat_column.sent.get(request.request_id.as_ref()).copied();
+    let sent = s.sent_answer(&request.request_id);
+    let open = sent.is_none() && !s.chat_column.open_steps.contains(&format!("approval/{}", request.request_id));
     let (chip, chip_fill, chip_ink) = match sent {
         None => ("Approval required", t.orange_tint, t.orange_ink),
         Some(SentAnswer::Deny) => ("Denied", t.red_tint, t.red_ink),
@@ -330,19 +331,19 @@ pub fn card(s: &State, look: Look, request: &PermissionRequest) -> El {
                             s.chat_column.open_steps.insert(toggle.clone());
                         }
                     })
-                    .child(icons::glyph(if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 }, IconSize::S14, t.ink3))
-                    .child(text(if open { "Hide details" } else { "View details" }).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2)),
+                    .justify_between()
+                    .child(text(if open { "Hide details" } else { "View details" }).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2))
+                    .child(icons::glyph(if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 }, IconSize::S14, t.ink2)),
             )
             .children(open.then(|| el().w_full().px(16.0).py(12.0).fill(t.inset).child(parameter_grid(look, &params))))
     });
-    col()
+    let card = col()
         .key(key.clone())
         .w_full()
         .radius(RADIUS_CARD)
         .fill(t.surface)
-        .border(1.0, t.line)
         .clip_rounded(RADIUS_CARD)
-        .role("group")
+        .role("dialog")
         .label("Tool approval")
         .child(header)
         .children(details)
@@ -352,5 +353,6 @@ pub fn card(s: &State, look: Look, request: &PermissionRequest) -> El {
             request,
             sent,
             Size::Md,
-        )))
+        )));
+    with_shadows(card, shadow_card(t))
 }

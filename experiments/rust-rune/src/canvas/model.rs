@@ -117,7 +117,7 @@ impl State {
             let run = runs.get(&key);
             let background = run.is_none() && state.sessions.get(&id).is_some_and(|chat| !chat.background_tasks.is_empty());
             chat_mark(MarkInput {
-                asking: run.is_some_and(|run| run.approvals.is_empty() && !run.questions.is_empty()),
+                asking: run.is_some_and(crate::data::AgentRun::asking),
                 waiting: run.is_some_and(|run| !run.approvals.is_empty()),
                 delegated: work.delegations.iter().any(|delegation| delegation.to_chat.as_deref() == Some(key.as_str())),
                 running: run.is_some(),

@@ -27,7 +27,7 @@ fn draft_key(request: &str, question: &str) -> String {
 /// The question the agent waits on, and how many more wait after it.
 pub fn asking(s: &State) -> Option<(&QuestionRequest, usize)> {
     let run = s.model.chat.thread.run.as_ref()?;
-    let open: Vec<&QuestionRequest> = run.questions.iter().filter(|q| !s.chat_column.sent.contains_key(q.request_id.as_ref())).collect();
+    let open: Vec<&QuestionRequest> = run.questions.iter().filter(|q| s.sent_answer(&q.request_id).is_none()).collect();
     open.first().map(|first| (*first, open.len() - 1))
 }
 
@@ -72,7 +72,7 @@ fn active(s: &State, request: &QuestionRequest) -> usize {
 }
 
 fn send(s: &mut State, request_id: &Arc<str>, answers: Option<Vec<QuestionAnswer>>) {
-    s.chat_column.sent.insert(request_id.to_string(), if answers.is_some() { SentAnswer::Answered } else { SentAnswer::Dismissed });
+    s.record_answer(request_id, if answers.is_some() { SentAnswer::Answered } else { SentAnswer::Dismissed });
     s.chat_column.question_tab = 0;
     let chat = s.model.chat.key.clone();
     act(s, ChatAction::AnswerQuestion { chat, request_id: request_id.clone(), answers }, Then::Nothing);

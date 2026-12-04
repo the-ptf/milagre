@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use rune::Color;
 
 use crate::data::fixture::NOW;
-use crate::data::{ChatRuns, ComputerId, DataSource, Millis, Outcome, PageRequest, Project, Provider, ScopeState, now};
+use crate::data::{AgentRun, ChatRuns, ComputerId, DataSource, Millis, Outcome, PageRequest, Project, Provider, ScopeState, now};
 use crate::logic::identity::chats_home::CHATS_GROUP_LABEL;
 use crate::logic::identity::project_list::project_initial;
 use crate::logic::lists::chat_row::activity_ago;
@@ -247,8 +247,8 @@ impl ShellModel {
 fn chat_row(scope: &Scope, chat: &crate::data::Chat, computers: &crate::data::ComputersSnapshot, runs: &ChatRuns, at: Millis) -> ChatRow {
     let key = scope.project.scope().chat_key(chat.id);
     let run = runs.get(&key);
-    let waiting = run.is_some_and(|run| !run.approvals.is_empty());
-    let asking = run.is_some_and(|run| run.approvals.is_empty() && !run.questions.is_empty());
+    let waiting = run.is_some_and(|run| run.open_approval().is_some());
+    let asking = run.is_some_and(AgentRun::asking);
     let mut mark = chat_mark(MarkInput {
         asking,
         waiting,

@@ -378,6 +378,32 @@ fn opening_another_chat_starts_the_column_over() {
     assert_eq!(rt.state.chat_column.chat, other);
 }
 
+fn sidebar_mark(rt: &Runtime<State>, key: &str) -> crate::logic::marks::ChatMark {
+    let lists = rt.state.sidebar.lists.clone();
+    let row = lists.entries.iter().filter_map(|entry| entry.row()).find(|row| row.key == key);
+    row.unwrap_or_else(|| panic!("{key} has no sidebar row")).mark
+}
+
+#[test]
+fn an_answer_sticks_across_chats_and_clears_the_rows_shield() {
+    for button in ["deny", "once"] {
+        let (mut rt, _) = runtime_with(|_| {});
+        let open = rt.state.model.chat.key.clone();
+        assert_eq!(sidebar_mark(&rt, &open), crate::logic::marks::ChatMark::Waiting);
+        press(&mut rt, &format!("chat/approval/approval-1/{button}"));
+        assert_ne!(sidebar_mark(&rt, &open), crate::logic::marks::ChatMark::Waiting, "{button} leaves the shield");
+        let other = rt.state.model.rows.iter().find(|row| row.key != open).expect("another Chat").key.clone();
+        rt.update(|s, _| s.open_chat(&other));
+        rt.frame(0.016);
+        rt.update(|s, _| s.open_chat(&open));
+        rt.frame(0.016);
+        rt.frame(1.0);
+        let tree = tree(&rt);
+        assert!(!tree.contains("Allow once"), "after {button} the Chat asks again: {tree}");
+        assert_ne!(sidebar_mark(&rt, &open), crate::logic::marks::ChatMark::Waiting);
+    }
+}
+
 #[test]
 fn the_rows_are_reachable_by_assistive_tech() {
     let (rt, _) = runtime_with(|_| {});
