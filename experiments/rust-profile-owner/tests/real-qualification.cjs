@@ -6,8 +6,8 @@
 //   node real-qualification.cjs reopen <isolation> <out>          the Node daemon reopens the profile with no agent CLI
 //                                                                 and writes what it reads back
 //
-// The CLIs run with this process's HOME and their own sign-in (the default account: no CLAUDE_CONFIG_DIR or
-// CODEX_HOME), as the Node daemon runs them. Nothing here reads, copies or prints a credential.
+// The CLIs run with this process's HOME and the account folders the launch file names (CLAUDE_CONFIG_DIR, CODEX_HOME),
+// as the Rust owner runs them, so both sides use the same sign-in. Nothing here reads, copies or prints a credential.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -54,6 +54,8 @@ async function start(layout, agentCli) {
 async function serve(layout, launchFile) {
   cleanEnvironment();
   const launch = JSON.parse(fs.readFileSync(launchFile, "utf8"));
+  if (launch.claude) process.env.CLAUDE_CONFIG_DIR = launch.claude.configDirectory;
+  if (launch.codex) process.env.CODEX_HOME = launch.codex.configDirectory;
   const daemon = await start(layout, async (provider) => ({ command: launch[provider]?.program ?? null }));
   process.stdout.write(`${JSON.stringify({ status: "ready", pid: process.pid, dataDir: layout.dataDir, socketPath: daemon.socketPath })}\n`);
   const input = readline.createInterface({ input: process.stdin });

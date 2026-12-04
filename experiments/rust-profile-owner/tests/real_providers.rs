@@ -180,7 +180,14 @@ fn an_interrupted_turn_is_cancelled_and_its_process_reaped_at_stop() {
             assert!(Instant::now() < until, "the turn never started: {runs}");
             tokio::time::sleep(Duration::from_millis(20)).await;
         }
-        let agents = descendants(owner.pid());
+        let agents = loop {
+            let agents = descendants(owner.pid());
+            if !agents.is_empty() {
+                break agents;
+            }
+            assert!(Instant::now() < until, "no agent process started");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        };
         actions.interrupt(chat).await.unwrap();
         while !client
             .chat_runs()

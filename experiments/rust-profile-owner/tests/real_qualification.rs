@@ -249,12 +249,19 @@ fn finish(
     sampler: Sampler,
     recorded: Map<String, Value>,
 ) -> Value {
+    let live: BTreeMap<u32, String> = descendants(owner.pid())
+        .into_iter()
+        .map(|pid| (pid, command_of(pid)))
+        .collect();
     let status = if stop { owner.stop() } else { owner.wait() };
     let agents = sampler.finish();
     assert!(status.success(), "the owner exited with {status}");
     let stopped = Instant::now();
     let left = loop {
-        let left: Vec<_> = agents.iter().filter(|(pid, _)| alive(**pid)).collect();
+        let left: Vec<_> = live
+            .iter()
+            .filter(|(pid, command)| alive(**pid) && command_of(**pid) == **command)
+            .collect();
         if left.is_empty() || stopped.elapsed() > Duration::from_secs(10) {
             break left;
         }
@@ -523,4 +530,18 @@ fn real_turns_match_node_and_node_reopens_the_rust_profile() {
     };
     let summary = qualify(&base, &plan);
     eprintln!("{versions}\n{summary:#}");
+    for provider in &plan.providers {
+        let compared = &summary["comparison"][provider];
+        if compared.get("differences").is_some() {
+            assert_eq!(
+                compared["node"]["events"], compared["rust"]["events"],
+                "{provider}"
+            );
+            assert_eq!(
+                unexplained(&compared["differences"]),
+                json!([]),
+                "{provider}"
+            );
+        }
+    }
 }
