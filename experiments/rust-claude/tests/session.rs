@@ -69,10 +69,25 @@ async fn explicit_turns_reuse_process_and_order_events() {
     let pid = session.pid();
     let second = session.start_turn(request("two")).await.unwrap();
     assert_ne!(first.turn_id, second.turn_id);
+    assert!(first.prompt_id.is_some() && second.prompt_id.is_some());
+    assert_ne!(first.prompt_id, second.prompt_id);
     assert_eq!(session.pid(), pid);
     assert_eq!(kinds(&until(&mut events, "turn-completed").await), ["turn-started", "text-delta", "turn-completed"]);
     session.close().await;
     assert!(events.recv().await.is_none());
+}
+
+#[tokio::test]
+async fn a_chosen_compact_window_launches_as_claude_codes_auto_compact_window() {
+    let mut script = vec![json!({"expect_launch":{"files":{"--settings":"{\"fastMode\":false,\"autoCompactWindow\":600000}"}}})];
+    script.extend(handshake());
+    script.extend([json!({"expect":{"type":"user"}}), init(), result()]);
+    let (session, mut events) = session(script);
+    let mut turn = request("one");
+    turn.compact_window = Some(600_000);
+    session.start_turn(turn).await.unwrap();
+    assert_eq!(kinds(&until(&mut events, "turn-completed").await), ["turn-started", "session-started", "turn-completed"]);
+    session.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -86,6 +101,8 @@ async fn concurrent_start_waits_for_initial_message_then_steers() {
     assert!(!first.steered);
     assert!(second.steered);
     assert_eq!(first.turn_id, second.turn_id);
+    assert!(first.prompt_id.is_some() && second.prompt_id.is_some());
+    assert_ne!(first.prompt_id, second.prompt_id);
     assert_eq!(kinds(&until(&mut events, "turn-completed").await), ["turn-started", "session-started", "text-delta", "turn-completed"]);
     session.close().await;
 }

@@ -512,6 +512,8 @@ impl CodexFixture {
                 "cwd",
                 "images",
                 "resumeId",
+                "compactWindow",
+                "messageId",
             ]
             .contains(&key.as_str())
             {
@@ -570,6 +572,15 @@ impl CodexFixture {
                 return Err(refused("Invalid fixture turn setting"));
             }
         }
+        if request
+            .get("messageId")
+            .is_some_and(|v| !v.is_null() && !v.is_i64())
+            || request
+                .get("compactWindow")
+                .is_some_and(|v| !v.is_null() && !v.is_number())
+        {
+            return Err(refused("Invalid fixture turn setting"));
+        }
         Ok(chat.into())
     }
 }
@@ -580,7 +591,11 @@ impl Provider for CodexFixture {
     fn start_turn(&mut self, id: TurnId, request: &RawJson) -> Result<(), ProviderError> {
         let request = &request.0;
         let chat = self.validate(id, request)?;
-        let native_request = request.clone();
+        let mut native_request = request.clone();
+        if let Some(fields) = native_request.as_object_mut() {
+            fields.remove("compactWindow");
+            fields.remove("messageId");
+        }
         if self
             .slots
             .get(&chat)
@@ -793,6 +808,9 @@ impl Provider for CodexFixture {
         for (_, slot) in self.slots.drain() {
             slot.close.send_replace(true);
         }
+    }
+    fn failed(&self) -> bool {
+        self.shared.failed.load(Ordering::Acquire)
     }
     fn take_events(&mut self) -> Vec<ProviderEvent> {
         let mut q = self.shared.queue.lock().unwrap();

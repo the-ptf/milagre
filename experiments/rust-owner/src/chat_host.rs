@@ -55,9 +55,13 @@ use crate::transcripts::{
 
 #[cfg(feature = "routine-execution-fixture")]
 mod routine_fixture;
+mod runtime_hooks;
 #[cfg(feature = "routine-execution-fixture")]
 pub use routine_fixture::{
     quiet_summary as routine_quiet_summary, routine_reply_text, RoutineFixtureError,
+};
+pub use runtime_hooks::{
+    title_from_reply, BeforeSend, BeforeTask, TitleAsk, TitleWork, TurnEnded, TITLE_SYSTEM,
 };
 enum SendAdmission {
     Ordinary,
@@ -504,6 +508,11 @@ pub trait Provider: Send {
     fn close_chat(&mut self, chat: &str, turn: TurnId) -> std::result::Result<(), ProviderError>;
     fn shutdown(&mut self);
     fn take_events(&mut self) -> Vec<ProviderEvent>;
+    /// The adapter stopped for good (a worker failed or its event queue overflowed) and refuses every later turn,
+    /// so an owner of several adapters can drop it and make a new one once its events are taken.
+    fn failed(&self) -> bool {
+        false
+    }
 }
 
 /// A refused feature: what isn't ported, said as such.
@@ -542,6 +551,10 @@ pub struct MockState {
     pub hold_modes: bool,
     pub fail_next_mode: Option<String>,
     pub fail_next_close: Option<String>,
+    /// The next starts' results, in order, instead of `{ turnId: "turn-N", steered: false }`.
+    pub start_results: std::collections::VecDeque<Value>,
+    /// What [`Provider::failed`] reports.
+    pub failed: bool,
 }
 
 impl MockState {
@@ -659,8 +672,10 @@ impl Provider for MockProvider {
             },
             None => {
                 state.next_turn += 1;
-                let result =
-                    json!({ "turnId": format!("turn-{}", state.next_turn), "steered": false });
+                let next = state.next_turn;
+                let result = state.start_results.pop_front().unwrap_or_else(
+                    || json!({ "turnId": format!("turn-{next}"), "steered": false }),
+                );
                 ProviderEvent::Started {
                     chat,
                     turn,
@@ -747,6 +762,9 @@ impl Provider for MockProvider {
         let mut state = self.state.lock().unwrap();
         state.shut_down = true;
         state.shutdowns += 1;
+    }
+    fn failed(&self) -> bool {
+        self.state.lock().unwrap().failed
     }
     fn take_events(&mut self) -> Vec<ProviderEvent> {
         std::mem::take(&mut self.state.lock().unwrap().events)
@@ -1103,6 +1121,22 @@ pub struct ChatHost {
     ids: Box<dyn FnMut() -> String + Send>,
     /// Chats the states were told are busy (Node's ProjectStates asks ChatHost.isBusy before unloading a Chat).
     busy: HashSet<String>,
+    /// runtime.cjs wraps ChatHost's startTurn with `chatEdits.started`: each typed message keeps its place in the
+    /// provider's session (`native`). Off by default, as Node's ChatHost alone does nothing of the kind.
+    pub native_turns: bool,
+    /// context-settings.mjs `compactWindow` every turn is started with (Node's `contextSettings()`; null by default).
+    pub compact_window: Value,
+    /// The message each started turn was sent for, until its start resolves (one per Chat).
+    natives: HashMap<TurnId, runtime_hooks::NativeTarget>,
+    /// runtime.cjs `beforeSend` (turn defaults), run on every send before anything is checked or saved.
+    pub(crate) before_send: Option<BeforeSend>,
+    /// runtime.cjs `beforeTask` (the checkpoint's start capture), run once a new task's message is saved, before its
+    /// turn starts.
+    pub(crate) before_task: Option<BeforeTask>,
+    /// Told each turn end once it is folded, before the queued message it lets start.
+    pub(crate) turn_ended: Option<TurnEnded>,
+    /// Notes waiting for the Chat's turn to end (Node's `notes`).
+    notes: HashMap<String, Vec<Value>>,
 }
 
 impl ChatHost {
@@ -1172,6 +1206,13 @@ impl ChatHost {
             notices: std::collections::VecDeque::new(),
             ids: Box::new(crate::ownership::random_uuid),
             busy: HashSet::new(),
+            native_turns: false,
+            compact_window: Value::Null,
+            natives: HashMap::new(),
+            before_send: None,
+            before_task: None,
+            turn_ended: None,
+            notes: HashMap::new(),
         }
     }
 
@@ -1501,6 +1542,7 @@ impl ChatHost {
             }
         }
         start.insert("prompt".into(), send_prompt(request));
+        start.insert("compactWindow".into(), self.compact_window.clone());
         start.insert("chatId".into(), json!(chat));
         start.insert(
             "cwd".into(),
@@ -1532,6 +1574,18 @@ impl ChatHost {
                 return Err(StoreError::Invalid("Invalid message delivery.".into()));
             }
         }
+        let resolved;
+        let request = match self.before_send.as_mut() {
+            Some(before_send) => {
+                let mut copy = request.clone();
+                if let Value::Object(fields) = &mut copy {
+                    before_send(fields);
+                }
+                resolved = copy;
+                &resolved
+            }
+            None => request,
+        };
         Self::gates(request, admission)?;
         let project_text = request
             .get("projectPath")
@@ -2189,6 +2243,9 @@ impl ChatHost {
             }
             return Err(error);
         }
+        if !steering {
+            self.before_task(request, &chat, session_id, &cwd, pending.get("id"));
+        }
         // message-sent: the run opens, the message stays where it was saved.
         let mut runs = self.runs.clone();
         let mut seq = self.seq;
@@ -2268,6 +2325,7 @@ impl ChatHost {
         turn.insert("prompt".into(), prompt);
         self.turns.insert(chat.clone(), Value::Object(turn.clone()));
         let mut start = turn;
+        start.insert("compactWindow".into(), self.compact_window.clone());
         start.insert("chatId".into(), json!(chat));
         start.insert("cwd".into(), cwd);
         start.insert(
@@ -2277,6 +2335,10 @@ impl ChatHost {
         if let Some(resume) = resume_id {
             start.insert("resumeId".into(), resume);
         }
+        start.insert(
+            "messageId".into(),
+            pending.get("id").cloned().unwrap_or(Value::Null),
+        );
         if steering {
             // Recorded only: what Node hands SessionManager.startTurn. The running turn goes on; nothing settles this.
             let running = self
@@ -2309,6 +2371,7 @@ impl ChatHost {
                 turn_fields,
                 start,
             );
+            self.record_native(&chat, turn, &project, session_id, &pending, &run_provider);
             return Ok(Sent {
                 session_id: json!(session_id),
                 duplicate: false,
@@ -2318,6 +2381,9 @@ impl ChatHost {
             });
         }
         let turn = self.start_turn(&chat, &provider, &Value::Object(start));
+        if let Some(turn) = turn {
+            self.record_native(&chat, turn, &project, session_id, &pending, &run_provider);
+        }
         Ok(Sent {
             session_id: json!(session_id),
             duplicate: false,
@@ -2965,13 +3031,14 @@ impl ChatHost {
     fn handle(&mut self, event: ProviderEvent) -> Result<()> {
         match event {
             ProviderEvent::Started { chat, turn, result } => {
+                let result = result.encode();
+                self.started_native(turn, &result);
                 if self.active_turn(&chat) != Some(turn) {
                     return Err(StoreError::Invalid(format!(
                         "A late start of turn {} was dropped: it no longer runs in {chat}.",
                         turn.0
                     )));
                 }
-                let result = result.encode();
                 self.notice(Notice::Started {
                     chat,
                     turn,
@@ -2981,6 +3048,7 @@ impl ChatHost {
                 Ok(())
             }
             ProviderEvent::StartFailed { chat, turn, error } => {
+                self.natives.remove(&turn);
                 self.queue_started(turn, Value::Null);
                 let event =
                     json!({ "type": "turn-failed", "message": jsjson::js_string(&error.message) });
@@ -3098,6 +3166,11 @@ impl ChatHost {
         }
         self.sync_busy();
         let ended = folded?;
+        if terminal {
+            if let Some(hook) = self.turn_ended.as_mut() {
+                hook(chat);
+            }
+        }
         if terminal && ended {
             if let Err(error) = self.after_turn(chat, event) {
                 self.notice(Notice::Failed {
@@ -3226,6 +3299,11 @@ impl ChatHost {
                 self.runs.get(chat).cloned(),
             )
         });
+        let notes = if is_turn_end(&event) {
+            self.take_notes(chat)
+        } else {
+            None
+        };
         let runs = &mut self.runs;
         let mut added: Vec<MsgRef> = Vec::new();
         let visible = self.open_chat.as_deref() == Some(chat) || self.focused_chats.contains(chat);
@@ -3292,7 +3370,11 @@ impl ChatHost {
                     next
                 };
                 let recorded = if is_turn_end(&event) {
-                    agent_runs::archive_finished_subagents(&next, session_id)
+                    runtime_hooks::with_notes(
+                        &agent_runs::archive_finished_subagents(&next, session_id),
+                        session_id,
+                        notes.as_deref(),
+                    )
                 } else {
                     next
                 };
@@ -6178,7 +6260,7 @@ enum Outbound {
     NoImages,
 }
 
-const OUTBOUND_REQUEST: [(&str, Outbound); 13] = [
+const OUTBOUND_REQUEST: [(&str, Outbound); 15] = [
     ("prompt", Outbound::FreeText),
     ("provider", Outbound::Exact),
     ("model", Outbound::Exact),
@@ -6193,6 +6275,9 @@ const OUTBOUND_REQUEST: [(&str, Outbound); 13] = [
     ("cwd", Outbound::Exact),
     ("resumeId", Outbound::Exact),
     ("images", Outbound::NoImages),
+    // Context settings' `compactWindow` (null is the provider's own window) and the saved message's id.
+    ("compactWindow", Outbound::Exact),
+    ("messageId", Outbound::Exact),
 ];
 
 /// A turn's request as the provider gets it, field by field (`OUTBOUND_REQUEST`): the prompt lossy, every identity

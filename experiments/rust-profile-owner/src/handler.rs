@@ -138,6 +138,10 @@ pub(crate) struct Core {
     sessions: crate::sessions::Sessions,
     accounts: crate::accounts::Accounts,
     drains: Drains,
+    /// Chats a send or a first read left waiting for a title (chat-title.cjs `ChatTitles.name`).
+    naming: Vec<(PathBuf, i64)>,
+    /// Projects whose first read resumed their waiting titles (runtime.cjs `readOnce`).
+    titles_resumed: HashSet<PathBuf>,
 }
 
 /// The owner of one isolated data directory's reads and file-backed settings.
@@ -154,6 +158,9 @@ pub struct Profile {
     images: crate::image::Images,
     /// Drives the registry's bounded Git identity probes.
     runtime: tokio::runtime::Runtime,
+    titles: titles::Titles,
+    turn_defaults: Arc<Mutex<crate::turn_defaults::TurnDefaults>>,
+    checkpoints: Arc<Mutex<crate::checkpoints::Store>>,
 }
 
 impl Profile {
@@ -193,7 +200,23 @@ impl Profile {
                 .map_err(store)
         }));
         let images = crate::image::Images::new(isolation.root())?;
+        let mut defaults = crate::settings::Files::new(&data_dir)?;
+        let defaults_lock = data_lock.clone();
+        defaults.set_owner_check(Arc::new(move || {
+            locked(&defaults_lock)
+                .as_ref()
+                .ok_or_else(|| {
+                    RpcError::new("OWNERSHIP_LOST", "The data directory's lock was released")
+                })?
+                .verify()
+                .map_err(store)
+        }));
         Ok(Self {
+            titles: Default::default(),
+            checkpoints: checkpoint_handler::new_store(&data_dir),
+            turn_defaults: Arc::new(Mutex::new(crate::turn_defaults::TurnDefaults::new(
+                defaults,
+            ))),
             app_version,
             images,
             origins: Default::default(),
@@ -222,6 +245,8 @@ impl Profile {
                 sessions: Default::default(),
                 accounts: crate::accounts::Accounts::new(Arc::new(crate::accounts::NoIdentities)),
                 drains: Drains::default(),
+                naming: Vec::new(),
+                titles_resumed: HashSet::new(),
             }),
         })
     }
@@ -416,6 +441,11 @@ impl Profile {
                 return Err(error);
             }
         };
+        if git {
+            if let Err(error) = crate::project_ignore::ensure(key) {
+                eprintln!("Milagre couldn't write the Project's .milagre/.gitignore: {error}");
+            }
+        }
         let unsummarized = ProjectStore::new(key)
             .read_raw()
             .ok()
@@ -591,6 +621,7 @@ impl Profile {
             self.mark_disconnected(core, path, publication)?;
         }
         let mut project = self.project(core, path)?;
+        self.resume_titles(core, path, &project["state"]);
         // server.cjs: `{ state: false }` answers { path, name, git } and the number of the state last sent.
         if args
             .get(1)
@@ -791,6 +822,7 @@ impl Handler for Profile {
                 crate::chats::METHODS
                     .iter()
                     .chain(crate::chats::LIFECYCLE)
+                    .chain(checkpoint_handler::METHODS)
                     .map(|s| s.to_string()),
             );
         }
@@ -881,6 +913,9 @@ impl Profile {
                     core.host.require_project_ready(path).map_err(store)?;
                 }
             }
+        }
+        if core.chats_enabled && checkpoint_handler::METHODS.contains(&method) {
+            return self.checkpoint_command(core, method, args, publication);
         }
         if core.chats_enabled && crate::chats::METHODS.contains(&method) {
             return self.chat_command(core, method, args, publication);
@@ -1024,5 +1059,10 @@ impl Profile {
 
 #[path = "chat_handler.rs"]
 mod chat_handler;
+#[path = "checkpoint_handler.rs"]
+mod checkpoint_handler;
 #[path = "lifecycle.rs"]
 mod lifecycle;
+#[path = "titles.rs"]
+mod titles;
+pub use titles::TitleModel;

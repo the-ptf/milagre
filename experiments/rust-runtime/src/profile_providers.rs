@@ -29,7 +29,7 @@ pub struct Launch {
     pub user_name: String,
 }
 
-/// Whether the owner still holds its data. Checked before every Codex launch and answer.
+/// Whether the owner still holds its data. Checked before every Claude and Codex launch and every Codex answer.
 pub type Check = Arc<dyn Fn() -> Result<(), String> + Send + Sync>;
 
 /// Waits up to the duration for every process the adapter started to exit; `true` once none is left.
@@ -53,6 +53,7 @@ pub fn claude(
     launch: &Launch,
     skills_directory: &Path,
     lifetime: Arc<dyn Send + Sync>,
+    check: Check,
 ) -> Result<Adapter, String> {
     let mut options = LaunchOptions::new(&launch.program);
     options.cwd = Some(project.to_owned());
@@ -74,6 +75,7 @@ pub fn claude(
         launch: options,
         ordinary,
         lifetime: Some(lifetime),
+        check: Some(check),
     })
     .map_err(text)?;
     let monitor = provider.monitor();

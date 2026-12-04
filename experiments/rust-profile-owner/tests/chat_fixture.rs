@@ -1042,3 +1042,39 @@ fn accounts_refuse_a_folder_that_is_not_private() {
         0o755
     );
 }
+
+#[test]
+fn without_a_title_model_a_chat_stays_waiting_for_its_title() {
+    let copy = Copy::new();
+    let p = &copy.projects[0];
+    let coordination = p.join(".milagre/coordination.json");
+    let mut seeded: Value = serde_json::from_slice(&fs::read(&coordination).unwrap()).unwrap();
+    seeded["sessions"]["2"] = json!({"id":2,"worktree_id":1,"titlePending":true});
+    seeded["sessions"]["3"] =
+        json!({"id":3,"worktree_id":1,"titlePending":true,"title":"Named by hand"});
+    seeded["messages"] = json!([
+        {"id":1,"session_id":2,"role":"user","body":"Fix the redirect","created_at":"2026-11-12T00:00:00.000Z"}
+    ]);
+    fs::write(&coordination, serde_json::to_vec(&seeded).unwrap()).unwrap();
+    let provider = MockProvider::new("claude");
+    let owner = copy.start(std::slice::from_ref(&provider));
+    let mut client = Client::new(&owner);
+    client.call("project:read", json!([p]));
+    client.wait(|c| {
+        c.call("state:read", json!([p]))["state"]["sessions"]["3"]
+            .as_object()
+            .is_some_and(|session| !session.contains_key("titlePending"))
+    });
+    let chat = format!("{}#1", p.display());
+    client.call("chat:send", send(p, "claude", "m", "another chat", "t1"));
+    provider.emit(&chat, json!({"type":"turn-completed"}));
+    client.wait(|c| {
+        c.call("chat:runs", json!([]))["runs"]
+            .as_object()
+            .is_some_and(|r| r.is_empty())
+    });
+    let session = &client.call("state:read", json!([p]))["state"]["sessions"]["2"];
+    assert_eq!(session["titlePending"], true, "{session}");
+    assert!(session.get("generatedTitle").is_none());
+    stop(owner, client);
+}

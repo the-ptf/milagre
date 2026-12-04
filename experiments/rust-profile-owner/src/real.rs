@@ -187,12 +187,13 @@ fn compose(
     let lifetime: Arc<dyn Send + Sync> = Arc::new(data_lock.clone());
     let mut providers: Vec<Box<dyn Provider>> = Vec::new();
     if let Some(launch) = real.claude {
-        let (isolation, skills, lifetime) = (
+        let (isolation, skills, lifetime, check) = (
             isolation.clone(),
             real.skills_directory.clone(),
             lifetime.clone(),
+            owned(data_lock),
         );
-        let make: Make = Box::new(move |request| {
+        let make: Make = Arc::new(move |request| {
             let project = folder(&isolation, request)?;
             let adapter = profile_providers::claude(
                 &isolation,
@@ -200,6 +201,7 @@ fn compose(
                 &launch,
                 &skills,
                 lifetime.clone(),
+                check.clone(),
             )?;
             Ok((adapter.provider, adapter.stopped))
         });
@@ -213,7 +215,7 @@ fn compose(
     if let Some(launch) = real.codex {
         let (isolation, skills, check) =
             (isolation.clone(), real.skills_directory, owned(data_lock));
-        let make: Make = Box::new(move |request| {
+        let make: Make = Arc::new(move |request| {
             let project = folder(&isolation, request)?;
             let model = request["model"].as_str().ok_or("The turn has no model")?;
             let tldr = request["tldrEnabled"].as_bool().unwrap_or(true);

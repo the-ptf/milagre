@@ -41,6 +41,10 @@ impl Profile {
         json!({"runs":runs,"seq":core.run_seq})
     }
 
+    pub(crate) fn set_title_model(&self, model: Arc<dyn super::TitleModel>) {
+        let _ = self.titles.model.set(model);
+    }
+
     pub(crate) fn register_providers(
         &self,
         providers: Vec<Box<dyn Provider>>,
@@ -49,6 +53,14 @@ impl Profile {
         let mut core = locked(&self.core);
         core.chats_enabled = !providers.is_empty();
         core.accounts = crate::accounts::Accounts::new(identities);
+        if core.chats_enabled {
+            core.host.native_turns = true;
+            let defaults = self.turn_defaults.clone();
+            core.host
+                .set_before_send(Box::new(move |request| locked(&defaults).complete(request)));
+            core.host.set_before_task(self.checkpoint_hook());
+            core.host.set_turn_ended(self.checkpoint_turn_ended());
+        }
         for provider in providers {
             let provider = core.sessions.wrap(provider);
             core.host.register(provider);
@@ -86,6 +98,9 @@ impl Profile {
         }
         core.host.open_project(key).map_err(store)?;
         core.chat_admitted.insert(key.to_owned());
+        if let Some(loaded) = core.loaded.get_mut(key) {
+            loaded.unsummarized.clear();
+        }
         Ok(())
     }
 
@@ -96,7 +111,11 @@ impl Profile {
         args: &[Value],
         publication: &Publication<'_>,
     ) -> RpcResult {
+        if matches!(method, "chat:send" | "chat:queue-send") {
+            core.host.compact_window = core.settings.compact_window();
+        }
         if method == "chat:send" {
+            locked(&self.turn_defaults).remember(args.first().unwrap_or(&Value::Null));
             let path = args
                 .first()
                 .and_then(|v| v["projectPath"].as_str())
@@ -163,6 +182,13 @@ impl Profile {
         core: &mut Core,
         publication: &Publication<'_>,
     ) -> Result<(), RpcError> {
+        self.publish_chat_notices_with(core, |channel, payload| {
+            publication.emit(channel, payload)
+        })?;
+        if core.naming.is_empty() {
+            return Ok(());
+        }
+        self.name_chats(core);
         self.publish_chat_notices_with(core, |channel, payload| publication.emit(channel, payload))
     }
 
@@ -217,6 +243,7 @@ impl Profile {
                     eprintln!("profile ChatHost: {error}");
                 }
                 Notice::LockStranded { why, .. } => eprintln!("profile ChatHost ownership: {why}"),
+                Notice::NameChat { project, session } => core.naming.push((project, session)),
                 _ => {} // Naming and async answer/mode commands are outside this fixture's advertised surface.
             }
             core.notices.pop_front();
@@ -260,6 +287,8 @@ impl Profile {
             return;
         }
         let owner = Arc::downgrade(self);
+        let _ = self.titles.owner.set(owner.clone());
+        let _ = self.titles.events.set(events.clone());
         std::thread::spawn(move || loop {
             std::thread::sleep(std::time::Duration::from_millis(20));
             let Some(owner) = owner.upgrade() else {

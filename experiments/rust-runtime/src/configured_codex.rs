@@ -158,7 +158,7 @@ mod tests {
             let project = context.project.clone();
             let mut provider = crate::codex_fixture::CodexFixture::configured(context).unwrap();
             let monitor = provider.monitor();
-            let request = json!({"provider":"codex","model":"fixture-model","cwd":project,"chatId":"owned#1","prompt":"hello","permissionMode":mode,"tldrEnabled":true});
+            let request = json!({"provider":"codex","model":"fixture-model","cwd":project,"chatId":"owned#1","prompt":"hello","permissionMode":mode,"tldrEnabled":true,"compactWindow":null,"messageId":7});
             provider
                 .start_turn(TurnId(1), &RawJson(request.clone()))
                 .unwrap();
@@ -217,6 +217,7 @@ mod tests {
                 }
                 assert_eq!(monitor.native_session("owned#1").unwrap().0, first_pid);
             }
+            assert!(!provider.failed());
             live.store(false, Ordering::Release);
             assert!(provider.start_turn(TurnId(3), &RawJson(request)).is_err());
             provider.shutdown();
@@ -260,6 +261,7 @@ mod tests {
             ("replies", json!(true)),
             ("replies", json!([])),
             ("replies", json!({})),
+            ("messageId", json!("7")),
         ] {
             let mut request = base.clone();
             request[field] = value;

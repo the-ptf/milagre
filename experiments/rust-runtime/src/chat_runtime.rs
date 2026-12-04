@@ -887,6 +887,10 @@ pub fn start(args: &[String]) -> Result<RunningChat, Box<dyn std::error::Error>>
             launch,
             ordinary,
             lifetime: Some(data.clone()),
+            check: Some({
+                let retained = data.clone();
+                Arc::new(move || retained.check().map_err(|e| e.message))
+            }),
         })?;
         selected_claude = Some(provider);
     } else {

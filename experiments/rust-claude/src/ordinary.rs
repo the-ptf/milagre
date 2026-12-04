@@ -96,6 +96,8 @@ pub struct OrdinaryTurn {
     pub effort: Option<String>,
     pub ultracode: bool,
     pub fast_mode: bool,
+    /// The Settings auto-compact window; null, absent or 0 leaves Claude Code's own (Node passes it only when truthy).
+    pub compact_window: Option<u64>,
     /// `"concise"` or `"normal"`; absent is Normal, as in `applyReplyStyle`.
     pub replies: Option<String>,
     /// `request.tldrEnabled !== false`; only a boolean is admitted.
@@ -137,6 +139,15 @@ impl OrdinaryTurn {
             }
             Some(_) => return Err(OrdinaryError::Setting("effort")),
         };
+        let compact_window = match request.get("compactWindow") {
+            None | Some(Value::Null) => None,
+            Some(Value::Number(window)) => match window.as_u64() {
+                Some(0) => None,
+                Some(window) => Some(window),
+                None => return Err(OrdinaryError::Setting("compactWindow")),
+            },
+            Some(_) => return Err(OrdinaryError::Setting("compactWindow")),
+        };
         let replies = match request.get("replies") {
             None => None,
             Some(Value::String(style)) if style == "concise" || style == "normal" => Some(style.clone()),
@@ -147,6 +158,7 @@ impl OrdinaryTurn {
             effort,
             ultracode: flag(request, "ultracode")?.unwrap_or(false),
             fast_mode: flag(request, "fastMode")?.unwrap_or(false),
+            compact_window,
             replies,
             tldr_enabled: flag(request, "tldrEnabled")?.unwrap_or(true),
             permission_mode,
@@ -162,6 +174,7 @@ impl OrdinaryTurn {
             effort: self.effort.clone(),
             ultracode: self.ultracode,
             fast_mode: self.fast_mode,
+            compact_window: self.compact_window,
             replies: self.replies.clone(),
             can_start: None,
         }
@@ -172,6 +185,23 @@ impl OrdinaryTurn {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_compact_window_is_a_positive_whole_number_or_nothing() {
+        let base = json!({"model":"sonnet"});
+        let window = |value: Value| {
+            let mut request = base.clone();
+            request["compactWindow"] = value;
+            OrdinaryTurn::parse(&request).map(|turn| turn.request(vec![]).compact_window)
+        };
+        assert_eq!(OrdinaryTurn::parse(&base).unwrap().compact_window, None);
+        assert_eq!(window(Value::Null).unwrap(), None);
+        assert_eq!(window(json!(0)).unwrap(), None);
+        assert_eq!(window(json!(600000)).unwrap(), Some(600_000));
+        for bad in [json!(-1), json!(1.5), json!("600000"), json!(true)] {
+            assert!(window(bad.clone()).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn typed_admission() {

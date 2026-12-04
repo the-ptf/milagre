@@ -330,6 +330,82 @@ Grok, OpenCode, Pi), limit-resume scheduling, Links, Delegations, Negotiations, 
 qualification once those land. No installed Milagre, live profile, registered Project or credential touched;
 nothing pushed.
 
+### CP5a: native turn records, titles, turn defaults and checkpoints on the profile owner (2026-12-04)
+
+Commits `c648edc26`..`6076a4633` (15, on `5ca067f39`). Fake providers only (`MockProvider` and Milagre's fake
+CLIs); no real turn was run and no CLI login was read.
+
+**Scope:** the four CP5a items in the shared ChatHost (`rust-owner`) and the profile owner, plus the four CP4c P3s.
+
+- **Native turn records.** A typed user message gets `native` when its turn starts: `{provider: "claude", prompt}`
+  from the start's `promptId` (the real Claude adapter now returns the sent message's uuid, as claude-provider.cjs
+  does), `{provider: "codex", turn}` from its `turnId`.
+- **Titles.** `titlePending` resolves like chat-title.cjs: Node's system prompt and first-message prompt, the
+  reply read as Node reads it, `generatedTitle` set and `titlePending` dropped, nothing kept for an unusable reply
+  or a Chat renamed meanwhile. A title model is injected (`start_with_title_model`); without one (the
+  real-provider build) the Chat keeps `titlePending` rather than losing its title.
+- **Turn defaults.** `turn-defaults.json` read and written like turn-defaults.cjs (`beforeSend` fills reply style
+  and TL;DR), every turn starts with context settings' `compactWindow` and Node's `messageId`; Claude launches
+  with it as `autoCompactWindow`, Codex ignores it, as in Node.
+- **Checkpoints.** checkpoints.cjs, checkpoint-files.cjs and checkpoint-runtime.cjs ported: capture before each
+  task, finish at the turn's end (before a queued message begins its own, through the new ChatHost
+  `set_turn_ended` hook), Node's on-disk layout (`checkpoints/<uuid>/manifest.json`, `checkpoints/blobs/<sha256>`,
+  0700/0600, atomic writes, Node's key order), Git file listing with Node's caps, secret, artifact, size and
+  `.milagre/checkpoint-ignore` filters (`path.matchesGlob` ported), and `checkpoint:list`, `preview`, `restore`
+  (with the Link-free part of `assertWritable`) and `rewind` with Node's results and error strings, the restore
+  note and the agent's `<milagre_note>`. Opening a Git Project writes Node's `.milagre/.gitignore` rules.
+- **Advisors.** Node makes `advisors/` only when it saves one; with none neither owner has it.
+- **CP4c P3s:** the Router makes adapters on their own threads (no folder read under the host lock); Claude
+  rechecks the data lock and the Project's real path before every turn; `Provider::failed()` lets the Router drop
+  and remake a failed adapter; `idle()` waits for each turn's end, no run and no queue.
+
+**Evidence:**
+
+- `tests/cp5a_differential.rs` + `cp5a-differential.cjs`: one seeded Node-format profile and Git Project, the
+  same script on this worktree's Node daemon (fake Claude, Codex and title models) and on the owner, compared case
+  by case: **60 cases** (8 call, 6 state, 41 checkpoint, 5 disk, 7 provider turns), **0 differences**, 5 runs in a
+  row after the last change. Node then reopens the Rust profile and reads the same checkpoint list, preview files,
+  sessions and messages.
+- `tests/checkpoint_node.rs`: **1,107** glob and path pairs against Node's `path.matchesGlob`, plus the secret and
+  artifact patterns read out of checkpoint-files.cjs (14 differences found and fixed first).
+- Suites: profile-owner `--all-features` all pass (40 unit, `chat_fixture` 14, the CP1-CP5a differentials,
+  `real_providers` 4, stand-in qualification 1); rust-owner `runtime_hooks` 15; rust-claude 43 session tests;
+  rust-runtime `profile-providers` lib 80, which fixes the base's failing `configured_chat_patch` (Node moved the
+  handlers to `runtime/chat-lifecycle.cjs`). Strict Clippy (`-D warnings`, all targets) on every feature set of
+  profile-owner, rust-owner, rust-runtime and rust-claude, and `cargo fmt --check`, are clean.
+- Failing before and after this checkpoint, all Node-oracle drift in files CP5a doesn't touch: rust-owner `chat`
+  (6/262), `runtime` (61/118), `writer` (19/93), `cli` rewrite and the `images` pinned hash; rust-claude's
+  `prompt_images` pinned source hash; rust-runtime `--all-features` integration oracles (`acp_bridge`,
+  `app_bootstrap`, `node_compat`, `configured_codex_entry` system prompt, `session_retention_node`, three
+  `actor_restore_tests`).
+
+**Found on the way:** the ChatHost's new `compactWindow`/`messageId` start fields made both configured adapters
+refuse every turn; a flaky Router test read adapters in thread-finish order.
+
+**Independent review:** a cold opus review found 1 P1, 5 P2 and 6 P3. Fixed with failing-first tests:
+
+- P1: a queued message's turn got no checkpoint, and the previous checkpoint's "after" snapshot caught the queued
+  turn's edits (the end capture ran at publish time, after the queued message had started).
+- P2: real Claude turns got no `native` record (no `promptId`); the real build cleared every new Chat's
+  `titlePending`; Claude refused every turn once Settings set a compact window; an adapter still being made at
+  stop was never shut down or drained.
+- P3: the Claude authority check ran once per worker; the test helper counted any `turn-*` event as an end;
+  restore had no `assertWritable`.
+
+Left, reported: checkpoint capture and restore run synchronously under the profile lock (P2); a title model call
+isn't cancelled at its 15 s timeout; `checkpoint:list`/`preview`/`rewind` admit the Project where Node's `rootsFor`
+reads read-only, and one root per Worktree. The review's "discard on chat:edit" doesn't apply: Node discards a
+checkpoint only for an aborted limit-resume, and this owner doesn't serve `chat:edit`.
+
+**Coverage** (`owner-coverage.mjs`, 138 GPUI calls): unchanged, since the GPUI shell calls no checkpoint command:
+default **34/138 (25%)** of 41 methods, `chat-fixture` **49/138 (36%)** of 65, dedicated runtime **40/138 (29%)**.
+
+**Left for CP5b:** Milagre's MCP tools for agents, the other five providers (Antigravity, Kiro, Grok, OpenCode,
+Pi), Links (roots, canvas Chat modes, the rest of `assertWritable`), Delegations, limit-resume (and its checkpoint
+discard), diff refresh after a turn, real title models, asynchronous checkpoint work, Claude's usage-based
+`compactWindow` for the context meter, account identities, images, and a live re-run of the qualification. No
+installed Milagre, live profile, registered Project or credential touched; nothing pushed.
+
 Local branch `poc/rust-tauri-local`, parent Chat `/Users/victor/Code/personal/milagre-ade#10904`. Nothing pushed. The migration is **not complete**: the ordinary installed Rust shell still needs the production Node owner; the separate Rust Preview owns its dedicated Rust backend. Keep the existing React UI and retained features. Only browser embedding, voice, floating inbox and decorative effects may be omitted.
 
 Never restart/replace the production host, take over live locks, launch a second live writer or change the native mobile fingerprint without explicit approval. Experimental ownership checks use separate dedicated roots or isolated copies. Real-provider evidence is stated explicitly below; other provider checks remain fake-process evidence. A passing library test is not a production cutover.

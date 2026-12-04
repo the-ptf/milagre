@@ -280,6 +280,10 @@ impl Script<'static> {
     }
 }
 
+fn turn_end(kind: &str) -> bool {
+    matches!(kind, "turn-completed" | "turn-failed" | "turn-cancelled")
+}
+
 fn agent_events(events: &Mutex<Vec<Value>>, chat: &str, from: usize) -> Vec<String> {
     events.lock().unwrap()[from..]
         .iter()
@@ -330,27 +334,30 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
         fast_mode: false,
         queue,
     };
-    let idle = |chat: u64| {
-        let client = &client;
+    // Idle: every turn sent so far has ended (its turn-end event arrived), nothing runs and nothing is queued.
+    let idle = |chat: u64, turns: usize| {
+        let (client, events) = (&client, &events);
         async move {
+            let key = format!("{path}#{chat}");
             let until = Instant::now() + script.timeout;
-            let mut quiet_since: Option<Instant> = None;
             loop {
                 assert!(Instant::now() < until, "Chat {chat} never went idle");
-                let runs = client.chat_runs().await.unwrap();
-                let state = client.state_read(path).await.unwrap();
-                let queued = state.state["sessions"][chat.to_string()]["queued"]
-                    .as_array()
-                    .is_some_and(|queued| !queued.is_empty());
-                let running = runs.runs.as_object().is_some_and(|runs| !runs.is_empty());
-                if running || queued {
-                    quiet_since = None;
-                } else if quiet_since.get_or_insert_with(Instant::now).elapsed()
-                    > Duration::from_millis(1500)
-                {
-                    return;
+                let ended = agent_events(events, &key, 0)
+                    .iter()
+                    .filter(|kind| turn_end(kind))
+                    .count();
+                if ended >= turns {
+                    let runs = client.chat_runs().await.unwrap();
+                    let state = client.state_read(path).await.unwrap();
+                    let queued = state.state["sessions"][chat.to_string()]["queued"]
+                        .as_array()
+                        .is_some_and(|queued| !queued.is_empty());
+                    let running = runs.runs.as_object().is_some_and(|runs| !runs.is_empty());
+                    if !running && !queued {
+                        return;
+                    }
                 }
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep(Duration::from_millis(50)).await;
             }
         }
     };
@@ -375,8 +382,9 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
             options(true),
         )
         .await;
+    let mut turns = 1 + usize::from(queued.is_ok());
     steps.push(json!({"step": "queue", "result": format!("{queued:?}")}));
-    idle(chat).await;
+    idle(chat, turns).await;
     if let Some(prompt) = script.interrupted {
         let from = events.lock().unwrap().len();
         let sent = actions
@@ -390,14 +398,13 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
             .unwrap();
         steps.push(json!({"step": "send", "result": sent}));
         let until = Instant::now() + script.timeout;
+        turns += 1;
         let seen = loop {
             let seen = agent_events(&events, &key, from);
             let busy = seen.iter().any(|kind| {
                 kind.contains("delta") || kind.starts_with("step-") || kind.ends_with("-request")
             });
-            let ended = seen
-                .iter()
-                .any(|kind| kind.starts_with("turn-") && kind != "turn-started");
+            let ended = seen.iter().any(|kind| turn_end(kind));
             if busy || ended || Instant::now() >= until {
                 break seen;
             }
@@ -406,7 +413,7 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
         steps.push(json!({"step": "before-interrupt", "events": seen}));
         let interrupted = actions.interrupt(chat).await;
         steps.push(json!({"step": "interrupt", "result": format!("{interrupted:?}")}));
-        idle(chat).await;
+        idle(chat, turns).await;
     }
     let messages = client
         .chat_messages(
