@@ -1012,6 +1012,59 @@ fn session_messages<'a>(
     })
 }
 
+/// chat-host.cjs starterChat: the Worktree's Chat that has no messages yet, else newChat's new one (with the state that
+/// holds it).
+fn starter_chat(
+    latest: &ProjectState,
+    worktree: &Map<String, Value>,
+) -> (Option<ProjectState>, Map<String, Value>) {
+    let existing = latest.sessions().and_then(|sessions| {
+        jsjson::js_entries(sessions)
+            .into_iter()
+            .map(|(_, s)| s)
+            .find(|item| {
+                item.get("worktree_id").is_some_and(|id| {
+                    worktree
+                        .get("id")
+                        .is_some_and(|wid| jsjson::strict_equals(id, wid))
+                }) && !jsjson::truthy(item.get("readOnlyReason"))
+                    && !jsjson::truthy(item.get("handoverPending"))
+                    && item.get("handoverDraft").is_none()
+                    && !jsjson::truthy(item.get("routine"))
+                    && !jsjson::truthy(item.get("forkedFrom"))
+                    && !(item
+                        .get("summary")
+                        .and_then(|s| s.get("count"))
+                        .and_then(Value::as_f64)
+                        .unwrap_or(0.0)
+                        > 0.0
+                        || session_messages(latest, item.get("id").unwrap_or(&Value::Null))
+                            .next()
+                            .is_some())
+            })
+    });
+    if let Some(existing) = existing.and_then(Value::as_object) {
+        return (None, existing.clone());
+    }
+    let next_id = latest.get("next_id").cloned().unwrap_or(Value::Null);
+    let mut created = Map::new();
+    created.insert("id".into(), next_id.clone());
+    created.insert(
+        "worktree_id".into(),
+        worktree.get("id").cloned().unwrap_or(Value::Null),
+    );
+    if let Some(name) = worktree.get("name") {
+        created.insert("agent_name".into(), name.clone());
+    }
+    created.insert("status".into(), json!("Created"));
+    let state = agent_runs::with_session(latest, next_id.as_i64().unwrap_or(0), created.clone())
+        .with_field(
+            "next_id",
+            jsjson::number(next_id.as_f64().unwrap_or(f64::NAN) + 1.0),
+        );
+    (Some(state), created)
+}
+
 /// The ChatHost of one isolated copy's Projects.
 pub struct ChatHost {
     pub states: ProjectStates,
@@ -1780,59 +1833,11 @@ impl ChatHost {
                 }
                 let mut with_session = latest.clone();
                 if session.is_none() {
-                    // starterChat: the Worktree's Chat with no messages yet, else a new one.
-                    let existing = latest.sessions().and_then(|sessions| {
-                        jsjson::js_entries(sessions)
-                            .into_iter()
-                            .map(|(_, s)| s)
-                            .find(|item| {
-                                item.get("worktree_id").is_some_and(|id| {
-                                    worktree
-                                        .get("id")
-                                        .is_some_and(|wid| jsjson::strict_equals(id, wid))
-                                }) && !jsjson::truthy(item.get("handoverPending"))
-                                    && item.get("handoverDraft").is_none()
-                                    && !jsjson::truthy(item.get("routine"))
-                                    && !(item
-                                        .get("summary")
-                                        .and_then(|s| s.get("count"))
-                                        .and_then(Value::as_f64)
-                                        .unwrap_or(0.0)
-                                        > 0.0
-                                        || session_messages(
-                                            latest,
-                                            item.get("id").unwrap_or(&Value::Null),
-                                        )
-                                        .next()
-                                        .is_some())
-                            })
-                    });
-                    session = match existing {
-                        Some(existing) => existing.as_object().cloned(),
-                        None => {
-                            let next_id = latest.get("next_id").cloned().unwrap_or(Value::Null);
-                            let mut created = Map::new();
-                            created.insert("id".into(), next_id.clone());
-                            created.insert(
-                                "worktree_id".into(),
-                                worktree.get("id").cloned().unwrap_or(Value::Null),
-                            );
-                            if let Some(name) = worktree.get("name") {
-                                created.insert("agent_name".into(), name.clone());
-                            }
-                            created.insert("status".into(), json!("Created"));
-                            with_session = agent_runs::with_session(
-                                latest,
-                                next_id.as_i64().unwrap_or(0),
-                                created.clone(),
-                            )
-                            .with_field(
-                                "next_id",
-                                jsjson::number(next_id.as_f64().unwrap_or(f64::NAN) + 1.0),
-                            );
-                            Some(created)
-                        }
-                    };
+                    let (state, starter) = starter_chat(latest, &worktree);
+                    if let Some(state) = state {
+                        with_session = state;
+                    }
+                    session = Some(starter);
                 }
                 let mut session = session.expect("found or made");
                 let session_id_value = session.get("id").cloned().unwrap_or(Value::Null);
@@ -3820,6 +3825,51 @@ impl ChatHost {
             });
         }
         Ok(true)
+    }
+
+    /// ChatHost.emptyChat: the Worktree's starter Chat, its id returned, with `operation` (a local MCP operation id)
+    /// recorded on it so a retried request finds it.
+    pub fn empty_chat(
+        &mut self,
+        project: &Path,
+        worktree: &Value,
+        operation: Option<&str>,
+    ) -> Result<i64> {
+        self.require_ready(project)?;
+        let mut chat = 0;
+        let (_, changed) = self.states.try_update(project, Some(&[]), true, |latest| {
+            let worktree = latest
+                .get("worktrees")
+                .and_then(|worktrees| worktrees.get(jsjson::property_key(Some(worktree))))
+                .and_then(Value::as_object)
+                .cloned()
+                .ok_or_else(|| {
+                    StoreError::Invalid("That worktree is no longer in the project.".into())
+                })?;
+            if jsjson::truthy(worktree.get("sharedChat")) {
+                return Err(StoreError::Invalid(
+                    "This Worktree belongs to a shared Link Chat. Open its Link instead.".into(),
+                ));
+            }
+            let (made, mut session) = starter_chat(latest, &worktree);
+            chat = session.get("id").and_then(Value::as_i64).unwrap_or(0);
+            let Some(operation) = operation else {
+                return Ok(made);
+            };
+            let state = made.unwrap_or_else(|| latest.clone());
+            let mut operations = session
+                .get("localMcpOperations")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            operations.push(json!(operation));
+            session.insert("localMcpOperations".into(), Value::Array(operations));
+            Ok(Some(agent_runs::with_session(&state, chat, session)))
+        })?;
+        if changed {
+            self.broadcast(project);
+        }
+        Ok(chat)
     }
 
     /// ChatHost.updatePlan: the Chat's plan changed by `change` (a refusal is the error's message), folded and
