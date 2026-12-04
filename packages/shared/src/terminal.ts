@@ -17,7 +17,7 @@ export interface TerminalApi {
   profiles(): Promise<TerminalProfiles>;
   setShell(request: { shell: string | null }): Promise<TerminalProfiles>;
   list(request: { chatId: string }): Promise<TerminalList>;
-  open(request: { chatId: string; cwd?: string; cols?: number; rows?: number }): Promise<TerminalInfo>;
+  open(request: { chatId: string; cwd?: string; cols?: number; rows?: number; command?: string }): Promise<TerminalInfo>;
   /** `limit` caps the characters returned; a host that predates it ignores it. */
   read(request: { terminalId: string; after: number; limit?: number }): Promise<TerminalRead>;
   input(request: { terminalId: string; data: string }): Promise<{ accepted: boolean }>;

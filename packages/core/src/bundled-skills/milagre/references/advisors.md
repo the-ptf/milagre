@@ -16,7 +16,7 @@ Names below are provider-neutral; use the exposed Milagre namespace. Ownership i
 
 Title is 1 to 120 characters. Prompt is 1 to 40,000 characters. Provider is any of `claude`, `codex`, `antigravity`, `kiro`, `grok`, `opencode` or `pi` for execution; analysis runs only on providers `advisor_providers` marks `analysis: true` (Claude, Codex and OpenCode), and asking another provider for analysis fails. Use models and efforts returned by `advisor_providers`; an unsupported choice fails before launch. Omitted provider selects Codex, or Claude when the main Chat runs on Codex. Omitted model uses the provider's recommended reported model, else its first model. Omitted effort uses its reported default when present. An unavailable provider fails without substitution.
 
-At most two advisors can be active per Chat, including at most one execution advisor. Each advisor accepts at most four waiting follow-ups. Follow-ups are sequential. Completed advisors release their slots. Retry in Subagents restarts failed/interrupted work under the same ID, mode and pinned Account, after validating the current scope and Account. Switching Accounts does not change an existing advisor.
+Any number of analysis advisors can be active per Chat, with at most one execution advisor. Each advisor accepts at most four waiting follow-ups. Follow-ups are sequential. Completed advisors release the execution slot. Retry in Subagents restarts failed/interrupted work under the same ID, mode and pinned Account, after validating the current scope and Account. Switching Accounts does not change an existing advisor.
 
 ## Access and briefing
 

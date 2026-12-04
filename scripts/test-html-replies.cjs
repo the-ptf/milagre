@@ -68,6 +68,7 @@ async function browserChecks() {
       );
       throw Error("Timed out: " + source + " " + state);
     };
+    await waitForGuest("innerWidth > 0");
     assert.equal(await guest.executeJavaScript("window.checked"), true);
     const shot = async (name) => {
       await delay(250);

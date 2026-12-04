@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
-import { Alert, AppState, Keyboard, Pressable, Text, View, useWindowDimensions } from "react-native";
+import { AppState, Keyboard, Pressable, Text, View, useWindowDimensions } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardAvoidingView, KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
@@ -12,7 +12,7 @@ import { File, Paths } from "expo-file-system";
 import { Cancel01Icon, ClipboardPasteIcon, ComputerTerminal01Icon, KeyboardOffIcon } from "./icon-data";
 import * as Clipboard from "expo-clipboard";
 import type { LinkChatSession } from "@milagre/shared/model";
-import type { TerminalInfo, TerminalList, TerminalProfiles } from "@milagre/shared/terminal";
+import type { TerminalInfo, TerminalList } from "@milagre/shared/terminal";
 import { followTerminal, type TerminalFollower } from "@milagre/shared/terminal-client";
 import type { Client } from "./client";
 import { useSession } from "./session";
@@ -24,6 +24,8 @@ import { confirmSheet } from "./confirm-store";
 import { duration, easing, hitSlopFor, lineHeight, radius, space, type } from "./design-tokens";
 import { createTerminalHtml, scriptValue, xtermTheme, type TerminalTheme, type TerminalViewMessage } from "./terminal-receiver";
 import { KeyRow, TerminalHeader } from "./terminal-key-row";
+import { useTerminalRuns, type TerminalRun } from "./terminal-run";
+import { useTerminalProfiles } from "./terminal-profiles";
 
 export type TerminalPlace = { path: string; label: string };
 
@@ -170,12 +172,14 @@ export function TerminalSheet({
   hostId,
   chatId,
   places,
+  run,
   onClose,
   onCount,
 }: {
   hostId?: string;
   chatId?: string;
   places?: TerminalPlace[];
+  run?: TerminalRun;
   onClose?: () => void;
   onCount?: (count: number) => void;
 }) {
@@ -198,48 +202,7 @@ export function TerminalSheet({
   const openedFirst = useRef(false);
   const shown = terminals?.find((terminal) => terminal.id === active) ?? terminals?.at(-1) ?? null;
   const multiple = (places?.length ?? 0) > 1;
-  const [profileState, setProfileState] = useState<{ source: Client; profiles: TerminalProfiles } | null>(null);
-  const profiles = profileState?.source === source ? profileState.profiles : null;
-  const [savingSource, setSavingSource] = useState<Client | null>(null);
-  const savingShell = source !== null && savingSource === source;
-  const profileRevision = useRef(0);
-  useEffect(() => {
-    profileRevision.current++;
-  }, [source]);
-  useFocusEffect(
-    useCallback(() => {
-      if (!source) return;
-      let disposed = false;
-      const load = async () => {
-        if (AppState.currentState !== "active") return;
-        const revision = profileRevision.current;
-        try {
-          const next = await source.call<TerminalProfiles>("terminal:profiles", []);
-          if (!disposed && revision === profileRevision.current) setProfileState({ source, profiles: next });
-        } catch {}
-      };
-      void load();
-      const timer = setInterval(load, 5000);
-      return () => {
-        disposed = true;
-        clearInterval(timer);
-      };
-    }, [source]),
-  );
-  async function chooseShell(value: string) {
-    if (!source) return;
-    const revision = ++profileRevision.current;
-    setSavingSource(source);
-    try {
-      const next = await source.call<TerminalProfiles>("terminal:setShell", [{ shell: value || null }]);
-      if (revision === profileRevision.current) setProfileState({ source, profiles: next });
-      setError("");
-    } catch (failure) {
-      Alert.alert("Couldn't select a shell", failure instanceof Error ? failure.message : "Try again.");
-    } finally {
-      if (revision === profileRevision.current) setSavingSource(null);
-    }
-  }
+  const { profiles, savingShell, chooseShell } = useTerminalProfiles(source, () => setError(""));
 
   useFocusEffect(
     useCallback(() => {
@@ -264,14 +227,15 @@ export function TerminalSheet({
   const openingNow = useRef(false);
   const openedAt = useRef(0);
   const open = useCallback(
-    async (cwd?: string) => {
-      if (!source || !chatId || openingNow.current || Date.now() - openedAt.current < DOUBLE_TAP_MS) return;
+    async (cwd?: string, command?: string) => {
+      if (!source || !chatId) return;
+      if (command === undefined && (openingNow.current || Date.now() - openedAt.current < DOUBLE_TAP_MS)) return;
       openingNow.current = true;
       openedAt.current = Date.now();
       setOpening(true);
       setError("");
       try {
-        const terminal = await source.call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}) }]);
+        const terminal = await source.call<TerminalInfo>("terminal:open", [{ chatId, ...(cwd ? { cwd } : {}), ...(command ? { command } : {}) }]);
         setTerminals((current) => [...(current ?? []).filter((item) => item.id !== terminal.id), terminal]);
         setActive(terminal.id);
       } catch (failure) {
@@ -299,6 +263,15 @@ export function TerminalSheet({
   useEffect(() => {
     if (count !== undefined) onCount?.(count);
   }, [count, onCount]);
+
+  const runCommand = useCallback(
+    (command: string) => {
+      openedFirst.current = true;
+      void open(undefined, command);
+    },
+    [open],
+  );
+  useTerminalRuns(source?.url, chatId, run, runCommand);
 
   useEffect(() => {
     if (openedFirst.current || !terminals || terminals.length) return;

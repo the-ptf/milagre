@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
-import { composerQuote, quotedMessage, splitQuotes, type ComposerQuote } from "@milagre/shared/prompt-parts";
+import { composerQuote, quotedDraft, quotedMessage, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import type { AgentSession, ChatMessage } from "@milagre/shared/model";
 import type { CheckpointRewind } from "@milagre/shared/checkpoints";
 import { useMessageEdit } from "@milagre/shared/use-message-edit";
@@ -54,8 +54,11 @@ export function useChatEdit(
     const message = messages.find((item) => item.id === messageId);
     if (!message) return;
     const held = composer.readDrafts();
-    aside.current ??= { draft: held.drafts[chatId] ?? "", quotes: held.quotes[chatId] ?? [] };
-    const { quotes, text } = splitQuotes(message.body);
+    aside.current ??= {
+      draft: held.drafts[chatId] ?? "",
+      quotes: held.quotes[chatId] ?? [],
+    };
+    const { quotes, text } = quotedDraft(message.body);
     setDraft(
       text,
       quotes.flatMap((quote) => composerQuote(quote) ?? []),

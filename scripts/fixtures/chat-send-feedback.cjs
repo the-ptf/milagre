@@ -148,7 +148,7 @@ if (new URLSearchParams(location.search).has("link")) {
   };
   const root = createRoot(document.getElementById("root"));
   const drafts = createScopeDrafts();
-  const renderLink = (selected = undefined) => root.render(<LinkWorkspace initialSessionId={selected}
+  const renderLink = (selected = undefined) => root.render(<LinkWorkspace initialSessionId={selected} onOpenOrchestrator={noop}
     opened={opened} state={linkState} agents={{ store: null }} drafts={drafts}
     preferences={{ models: [model], selectedModel: model, modelForChat: () => model, showModel: noop, onModelChange: noop, cliStatus: {}, onModelPickerOpen: noop, onUpdateCli: noop,
       capability: { efforts: ["high"], ultracode: false, fastMode: false } }}

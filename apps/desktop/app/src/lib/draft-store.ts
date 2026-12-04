@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { quotedMessage, splitQuotes, type ComposerQuote } from "@milagre/shared/prompt-parts";
+import { appendQuoteMentions, quotedDraft, quotedMessage, type ComposerQuote } from "@milagre/shared/prompt-parts";
 
 export function draftKey(owner: string, sessionId: number | null | undefined): string {
   return `${owner}#${sessionId ?? "new"}`;
@@ -34,7 +34,7 @@ export function createDraftStore(initialKey = "") {
     set: (next: string) => {
       if (next === get()) return;
       const current = draftOf(key).quotes;
-      const split = splitQuotes(next);
+      const split = quotedDraft(next);
       const quotes = split.quotes.map(
         (text, index) =>
           (current[index]?.text === text ? current[index] : undefined) ?? {
@@ -50,6 +50,12 @@ export function createDraftStore(initialKey = "") {
     setQuotes: (next: readonly ComposerQuote[]) => {
       for (const quote of next) if (quote.source) sources.set(quote.text, quote.source);
       write(key, { ...draftOf(key), quotes: next.length ? next : NO_QUOTES });
+    },
+    /** Quotes passages into the draft: their `[Quote #N]` tokens go on a new line, ready for the comment on them. */
+    addQuotes: (added: readonly ComposerQuote[]) => {
+      for (const quote of added) if (quote.source) sources.set(quote.text, quote.source);
+      const current = draftOf(key);
+      write(key, { text: appendQuoteMentions(current.text, current.quotes.length, added.length), quotes: [...current.quotes, ...added] });
     },
     take: (other: string) => {
       const value = message(draftOf(other));

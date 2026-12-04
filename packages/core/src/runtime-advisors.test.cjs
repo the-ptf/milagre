@@ -119,6 +119,16 @@ test("a Claude Chat can ask an OpenCode advisor, which reads only through Milagr
   assert.match(f.sessions[0].turns[1].prompt, /OpenCode's review/);
 });
 
+test("the person asks an advisor from the Agents pill, titled by the first line of what they typed", async (t) => {
+  const f = await fixture(t);
+  const advisor = await f.runtime.invoke("advisor:create", [f.chatId, { prompt: "Check the stop semantics\nfor every provider" }]);
+  assert.equal(advisor.title, "Check the stop semantics");
+  await waitUntil(() => f.sessions.length === 2 && f.sessions[1].turns.length === 1);
+  assert.equal(f.sessions[1].provider, "codex");
+  assert.equal(f.sessions[1].options.analysisOnly, true);
+  await assert.rejects(f.runtime.invoke("advisor:create", [f.chatId, { prompt: "" }]));
+  await assert.rejects(f.runtime.invoke("advisor:create", [`${f.project}#999`, { prompt: "Assess" }]), /Chat|belong/i);
+});
 test("parent Stop cancels owned advisors and late completion cannot resume the parent", async (t) => {
   const f = await fixture(t);
   await runTool(f.tool("create_advisor"), { title: "Review", prompt: "Assess" });

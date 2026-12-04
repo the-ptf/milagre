@@ -1648,6 +1648,13 @@ test("account assignment changes notify live phones independently of Project sta
   assert.equal(phone.messages.filter((type) => type === "accounts").length, 1);
 });
 
+test("older phones can still read and save the Designs setting, and both answer that Designs are on", async (t) => {
+  const { rpc } = await fixture(t);
+  assert.deepEqual((await (await rpc("designs:enabled:read")).json()).result, { enabled: true });
+  assert.deepEqual((await (await rpc("designs:enabled:save", [false])).json()).result, { enabled: true });
+  assert.deepEqual((await (await rpc("designs:enabled:read")).json()).result, { enabled: true });
+});
+
 test("Routines changes reach every phone as a routines signal, Settings included", async (t) => {
   const { project, bridge, rpc, token } = await fixture(t);
   const auth = { authorization: `Bearer ${token}` };

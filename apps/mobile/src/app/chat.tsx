@@ -74,6 +74,8 @@ import { useInternalBrowser } from "../browser-setting";
 import { openBrowserLink } from "../browser-link";
 import { useChatPorts } from "../ports";
 import { TerminalDock, terminalPlaces } from "../terminal";
+import { terminalRunner } from "../terminal-run";
+import { openModelSheet } from "../model-sheet-route";
 import { KeyboardChatScrollView, KeyboardStickyView, useKeyboardState, useReanimatedKeyboardAnimation } from "react-native-keyboard-controller";
 import { ChatReply, ChatRow, type ReplyChat } from "../chat-reply";
 import { onSendDesignMessageNow, sendWaitingDesign, type DesignMessage } from "../design-outbox";
@@ -116,7 +118,7 @@ import { ErrorNotice, GlassIconButton, PillButton, pressStyle, useStyles } from 
 import { clearSentDraft } from "../draft-clear";
 import { createKnownFiles, mentionPaths } from "../file-mentions";
 import { PlanPanel, usePlanPanel } from "../plan-pill";
-import { SubchatPanel, useSubchatPanel } from "../subchat-pill";
+import { AgentsPanel, useAgentsPanel } from "../agents-pill";
 import { useTheme } from "../theme";
 import { TopToast } from "../primitives/toast";
 import { useOpenActivity } from "../panel-page";
@@ -303,15 +305,15 @@ function ChatPane({
   const [composerFocusRequest, setComposerFocusRequest] = useState(0);
   const askChatId = `${session.snapshot?.project.path ?? ""}#${params.id ?? `new:${params.worktreeId}`}`;
   const askProvider = params.id ? session.snapshot?.project.state.sessions[Number(params.id)]?.provider : undefined;
-  const askTarget = useRef({ chatId: "", provider: askProvider, setQuotes: composer.setQuotes });
+  const askTarget = useRef({ chatId: "", provider: askProvider, addQuotes: composer.addQuotes });
   useEffect(() => {
-    askTarget.current = { chatId: askChatId, provider: askProvider, setQuotes: composer.setQuotes };
+    askTarget.current = { chatId: askChatId, provider: askProvider, addQuotes: composer.addQuotes };
   });
   const askAboutPassage = useCallback((passage: string, from: QuoteFrom) => {
-    const { chatId: target, provider, setQuotes } = askTarget.current;
+    const { chatId: target, provider, addQuotes } = askTarget.current;
     const quote = composerQuote(passage, quoteSource(from, provider));
     if (!quote) return;
-    setQuotes((current) => ({ ...current, [target]: [...(current[target] || []), quote] }));
+    addQuotes(target, [quote]);
     setComposerFocusRequest((value) => value + 1);
   }, []);
   const [error, setError] = useState("");
@@ -783,15 +785,12 @@ function ChatPane({
   const shownKey = `${session.snapshot?.project?.path}#${params.id}`;
   const planPanel = usePlanPanel(shownChat?.plan, shownKey);
   const taskEffort = useTaskEffort(session.client, shownChat?.orchestrator?.taskId);
-  const subchatPanel = useSubchatPanel(params.id && Number(params.id) > 0 ? session.snapshot?.project?.state.sessions : undefined, shownKey);
+  const agentsPanel = useAgentsPanel(params.id && Number(params.id) > 0 ? session.snapshot?.project?.state.sessions : undefined, shownKey, shownChat);
   const { attachRoom: attachPlanRoom } = planPanel;
-  const { attachRoom: attachSubchatRoom } = subchatPanel;
+  const { attachRoom: attachAgentsRoom } = agentsPanel;
   const attachPanelRooms = useCallback(
-    (node: Parameters<typeof attachPlanRoom>[0]) => {
-      attachPlanRoom(node);
-      attachSubchatRoom(node);
-    },
-    [attachPlanRoom, attachSubchatRoom],
+    (node: Parameters<typeof attachPlanRoom>[0]) => (attachPlanRoom(node), attachAgentsRoom(node)),
+    [attachPlanRoom, attachAgentsRoom],
   );
   const portsChat = params.id && Number(params.id) > 0 && session.snapshot ? `${session.snapshot.project.path}#${params.id}` : undefined;
   const { ports } = useChatPorts(portsChat ? session.client : null, portsChat);
@@ -1520,6 +1519,7 @@ function ChatPane({
       void undo.open();
     } else if (id === "pr" && pr) openPr(pr.number);
     else if (id === "agents" && chat) router.push({ pathname: "/agents", params: { id: String(chat.id) } });
+    else if ((id === "new-subchat" || id === "ask-advisor") && chat) agentsPanel.begin(id === "new-subchat" ? "subchat" : "advisor");
     else if (id === "rename" && chat)
       void promptText(UI_COPY.renameChat, { value: title }).then((value) =>
         value?.trim() ? action(() => client.call("chat:patch", [project.path, chat.id, { title: value.trim() }])) : undefined,
@@ -1816,7 +1816,7 @@ function ChatPane({
   const dock = (
     <ChatComposerDock
       settle={settle}
-      btw={<BtwDock btw={btw} chatId={chatId} setQuotes={composer.setQuotes} focus={() => setComposerFocusRequest((value) => value + 1)} />}
+      btw={<BtwDock btw={btw} chatId={chatId} addQuotes={composer.addQuotes} focus={() => setComposerFocusRequest((value) => value + 1)} />}
       editing={edit.card}
       column={column}
       padding={dockPadding}
@@ -1828,7 +1828,7 @@ function ChatPane({
       chatId={chatId}
       chatsHomeOpen={chatsHomeOpen}
       disconnected={!!session.error}
-      subchatPanel={subchatPanel}
+      agentsPanel={agentsPanel}
       messages={messages}
       onOpenChat={onOpenFamilyChat}
       question={question}
@@ -1849,7 +1849,6 @@ function ChatPane({
         ports,
         planPanel,
         agents,
-        onAgents: () => headerAction("agents"),
       }}
       running={Boolean(run)}
       canSteer={canSteer}
@@ -1945,17 +1944,7 @@ function ChatPane({
         compactButton,
         model,
         preferences,
-        onModel: () =>
-          router.push({
-            pathname: "/model-sheet",
-            params: {
-              chatId,
-              model: model.id,
-              provider: actualProvider,
-              ...(chat?.provider ? { on: chat.provider } : {}),
-              ...(run ? { busy: "1" } : {}),
-            },
-          }),
+        onModel: () => openModelSheet({ chatId, model: model.id, provider: actualProvider, on: chat?.provider, busy: Boolean(run) }),
         quietContext,
         compactionFeedback,
         contextUsage,
@@ -1967,9 +1956,10 @@ function ChatPane({
       }}
     />
   );
+  const terminal = terminalRunner({ chatId, chat, offline, docked: terminalDocks, dock: setTerminalFor, hostId: client.url, secondary });
   return (
     <GenerativeUIProvider send={genuiSend}>
-      <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} chat={chat}>
+      <ChatLinkProvider reachable={reachable} links={links} ask={askAboutPassage} steps={history.steps} liveSteps={liveSteps} chat={chat} terminal={terminal}>
         <PanelTabsContext value={openInPanel}>
           <View style={[styles.screen, dots]}>
             {!paired && <ChatStackOptions title={title} starting={startingChat} header={header} />}
@@ -1977,7 +1967,7 @@ function ChatPane({
             {!paired && sidebar}
             {!paired && more}
             <View style={{ flex: 1 }}>
-              <PanelSwipe panels={panels} covered={planPanel.phase !== "closed" || subchatPanel.phase !== "closed"}>
+              <PanelSwipe panels={panels} covered={planPanel.phase !== "closed" || agentsPanel.phase !== "closed"}>
                 {/* The header clearance is in paddingTop; an automatic iOS inset would add it a second time. */}
                 <KeyboardChatScrollView
                   key={scrollKey}
@@ -2340,7 +2330,7 @@ function ChatPane({
               />
             )}
             <PlanPanel panel={planPanel} />
-            <SubchatPanel panel={subchatPanel} messages={messages} onOpenChat={onOpenFamilyChat} />
+            <AgentsPanel panel={agentsPanel} messages={messages} chat={chat} onOpenChat={onOpenFamilyChat} />
           </View>
         </PanelTabsContext>
       </ChatLinkProvider>

@@ -2,7 +2,15 @@ import type { AgentSession, LinkedWork, Routine } from "../model";
 import type { AgentRun } from "./agent-runs";
 import { sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { chatTitle } from "@milagre/shared/chats";
-import { deeperSubchats, directSubchats, subchatState, type SubchatInput, type SubchatKind, type SubchatState } from "@milagre/shared/subchat-states";
+import {
+  deeperSubchats,
+  directSubchats,
+  sortSubchats,
+  subchatState,
+  type SubchatInput,
+  type SubchatKind,
+  type SubchatState,
+} from "@milagre/shared/subchat-states";
 
 export interface SubchatSource {
   parentKey: string;
@@ -47,4 +55,17 @@ export function subchatsNeedingYou(sessions: SubchatSource["sessions"], runs: Su
   if (!sessions) return 0;
   const read = { sessions, runs, work: { delegations: [] }, routines: [], reports: new Map<string, string>(), now: 0 };
   return [...directSubchats(sessions, parentKey), ...deeperSubchats(sessions, parentKey)].filter((key) => chatState(key, read)?.kind === "needs-you").length;
+}
+
+/** What the Agents pill lists for a Chat: its own Subchats, and a deeper one only while it waits on the user, with the Chat it is in. */
+export function subchatList(parentKey: string, reads: Omit<SubchatSource, "parentKey"> & StateExtras): SubchatState[] {
+  if (!reads.sessions) return [];
+  const own = directSubchats(reads.sessions, parentKey).flatMap((key) => chatState(key, reads) ?? []);
+  const deeper = deeperSubchats(reads.sessions, parentKey).flatMap((key) => {
+    const state = chatState(key, reads);
+    if (state?.kind !== "needs-you") return [];
+    const parent = reads.sessions?.[reads.sessions[sessionIdFromKey(key)]?.parent ?? -1];
+    return [parent ? { ...state, via: chatTitle(parent) } : state];
+  });
+  return sortSubchats([...own, ...deeper]);
 }

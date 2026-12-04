@@ -80,7 +80,7 @@ function Fixture() {
 }
 const root = createRoot(document.getElementById("root"));
 root.render(<Fixture />);
-// Settings › General › Plan usage › Button: the footer's one button, beside a stand-in for Filters, and its popover.
+// Settings › Appearance › Plan usage › Button: the footer's one button, beside a stand-in for Filters, and its popover.
 window.showUsageButton = () => {
   window.usageStaleReads = 0;
   function ButtonFixture() {

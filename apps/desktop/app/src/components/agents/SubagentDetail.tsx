@@ -1,0 +1,410 @@
+import { memo, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { bridgeForKey } from "../../lib/computer-bridge";
+import { ipcErrorMessage } from "@milagre/shared/result";
+import { Dialog } from "../primitives/Dialog";
+import { useDisplayNow } from "../../lib/display-clock";
+import { formatElapsed } from "@milagre/shared/display-clock";
+import {
+  CommandLineIcon,
+  File01Icon,
+  Image01Icon,
+  PencilEdit01Icon,
+  ScrollIcon,
+  Search01Icon,
+  StopIcon,
+  Tick02Icon,
+  WrenchIcon,
+} from "@hugeicons/core-free-icons";
+import { advisorAction, subagentRoleLabel, subagentActivityLabel } from "@milagre/shared/agent-activity";
+import { planCounts, plainTitle, subagentSteps, toolChips, toolSummary, type SubagentStep } from "@milagre/shared/subagent-glance";
+import { qaPersona, type QaPersona } from "@milagre/shared/qa-personas";
+import { PersonaAvatar } from "./PersonaAvatar";
+import type { AgentTask, Subagent, ToolCategory } from "../../model";
+import { subagentActive } from "../../lib/subagents";
+import { useSubagentDetails } from "../../lib/subagent-transcripts";
+import { Markdown } from "../markdown/Markdown";
+import { SpinnerRing } from "../primitives/SpinnerRing";
+import { Button, IconButton } from "../primitives/Button";
+import { Icon } from "../primitives/Icon";
+import { SectionLabel } from "../primitives/SectionLabel";
+import { EmptyState } from "../primitives/EmptyState";
+import { InlineError } from "../primitives/InlineError";
+
+const chipIcons: Record<ToolCategory, typeof CommandLineIcon> = {
+  commands: CommandLineIcon,
+  images: Image01Icon,
+  reads: File01Icon,
+  searches: Search01Icon,
+  edits: PencilEdit01Icon,
+  other: WrenchIcon,
+};
+const PHASES = new Set(["Responding", "Thinking", "Finished"]);
+
+const entries = (count: number) => `${count} ${count === 1 ? "entry" : "entries"}`;
+
+export function elapsed(agent: Subagent, now: number) {
+  return formatElapsed((agent.endedAt ?? now) - agent.startedAt);
+}
+
+export function AdvisorControls({ agent, onStop, onRetry }: { agent: Subagent; onStop?: (id: string) => void; onRetry?: (id: string) => void }) {
+  const action = advisorAction(agent);
+  if (!action || !(action === "stop" ? onStop : onRetry)) return null;
+  return (
+    <Button
+      variant="secondary"
+      size={24}
+      data-advisor-stop={action === "stop" || undefined}
+      data-advisor-retry={action === "retry" || undefined}
+      aria-label={`${action === "stop" ? "Stop" : "Retry"} ${agent.title}`}
+      onClick={() => (action === "stop" ? onStop : onRetry)?.(agent.id)}
+    >
+      {action === "stop" ? "Stop" : "Retry"}
+    </Button>
+  );
+}
+
+/** A row shows this only on hover or focus, like its Archive button; touch screens always show it. */
+export const HOVER_ONLY = "flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100";
+
+export function NativeStop({ agent, chatKey, hoverOnly = false }: { agent: Subagent; chatKey?: string | null; hoverOnly?: boolean }) {
+  const [confirm, setConfirm] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (agent.source === "milagre-advisor" || !subagentActive(agent) || !chatKey) return null;
+  const stop = async (session = false) => {
+    setBusy(true);
+    setError("");
+    try {
+      const result = await bridgeForKey(chatKey).stopSubagent(chatKey, agent.id, session);
+      setConfirm(result.requiresSessionStop);
+    } catch (failure) {
+      setError(ipcErrorMessage(failure));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <span className={hoverOnly && !busy ? HOVER_ONLY : "flex"}>
+        <IconButton
+          label={`Stop ${agent.title}`}
+          icon={StopIcon}
+          size={24}
+          variant="danger-ghost"
+          disabled={busy}
+          data-subagent-stop
+          onClick={() => void stop()}
+        />
+      </span>
+      {error && <InlineError>{error}</InlineError>}
+      {confirm && (
+        <Dialog
+          title="Stop this Chat's work?"
+          description="This provider cannot stop this subagent on its own. Stopping it will also stop the Chat and its other running work."
+          onClose={() => setConfirm(false)}
+          actions={
+            <>
+              <Button variant="secondary" onClick={() => setConfirm(false)}>
+                Cancel
+              </Button>
+              <Button variant="danger" disabled={busy} onClick={() => void stop(true)}>
+                Stop all work
+              </Button>
+            </>
+          }
+        />
+      )}
+    </>
+  );
+}
+
+export function QaTag({ persona }: { persona: QaPersona }) {
+  return (
+    <span className="shrink-0 rounded-inline px-1 py-px text-10 font-semibold" style={{ background: persona.tint, color: persona.ink }}>
+      QA
+    </span>
+  );
+}
+
+function PersonaCard({ persona }: { persona: QaPersona }) {
+  return (
+    <section data-qa-persona-card className="flex flex-col gap-2 rounded-card p-3" style={{ background: persona.tint, color: persona.ink }}>
+      <span className="flex items-center gap-3">
+        <PersonaAvatar persona={persona} size={40} />
+        <span className="flex min-w-0 flex-col">
+          <span className="text-15 font-semibold">{persona.title}</span>
+          <span className="text-12">{persona.tagline}</span>
+        </span>
+      </span>
+      {persona.chips && (
+        <span className="flex flex-wrap gap-1.5">
+          {persona.chips.map((chip) => (
+            <span key={chip} className="rounded-chip bg-paper/60 px-2 py-0.5 text-11">
+              {chip}
+            </span>
+          ))}
+        </span>
+      )}
+    </section>
+  );
+}
+
+function StepNumber({ value, current }: { value: number; current?: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={`mt-0.5 min-w-4 shrink-0 rounded-inline px-1 text-center text-11 tabular-nums ${current ? "bg-hover-2 text-ink-2" : "bg-hover text-ink-3"}`}
+    >
+      {value}
+    </span>
+  );
+}
+
+function ToolChips({ counts }: { counts?: SubagentStep["tools"] }) {
+  const chips = toolChips(counts);
+  if (!chips.length) return null;
+  return (
+    <span className="flex flex-wrap gap-1">
+      {chips.map((chip) => (
+        <span key={chip.category} className="flex items-center gap-1 rounded-inline bg-hover px-1 py-0.5 text-10 text-ink-3">
+          <Icon icon={chipIcons[chip.category]} size={12} />
+          {chip.label}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function NowLines({ said, tool }: { said?: string; tool?: string }) {
+  return (
+    <>
+      {said && (
+        <p className="line-clamp-2 text-13 text-ink-2" title={said}>
+          {said}
+        </p>
+      )}
+      {tool && <p className="truncate text-11 text-ink-3">{tool}</p>}
+    </>
+  );
+}
+
+function PlanList({ tasks, said, tool }: { tasks: AgentTask[]; said?: string; tool?: string }) {
+  const counts = planCounts(tasks)!;
+  return (
+    <section data-subagent-plan className="-mx-1.5 flex flex-col gap-0.5">
+      <SectionLabel as="h3" className="flex justify-between px-1.5 pb-1">
+        <span>Plan</span>
+        <span className="tabular-nums">
+          {counts.done} of {counts.total} done
+        </span>
+      </SectionLabel>
+      <ul className="flex flex-col gap-0.5">
+        {tasks.map((task, index) => {
+          const current = task.status === "in_progress";
+          return (
+            <li
+              key={task.id}
+              data-status={task.status}
+              className={`flex flex-col gap-1.5 rounded-control p-1.5 text-13 ${current ? "bg-hover ring-1 ring-line-strong" : ""}`}
+            >
+              <span className="flex items-start gap-2">
+                <StepNumber value={index + 1} current={current} />
+                <span className={`min-w-0 flex-1 break-words ${task.status === "completed" ? "text-ink-3" : current ? "font-medium text-ink" : "text-ink-2"}`}>
+                  {current && task.activeForm ? task.activeForm : task.content}
+                </span>
+                <span className="mt-0.5 flex size-4 shrink-0 items-center justify-center text-ink-3">
+                  {current ? (
+                    <SpinnerRing size={12} />
+                  ) : task.status === "completed" ? (
+                    <Icon icon={Tick02Icon} size={14} />
+                  ) : (
+                    <span aria-hidden className="size-3 rounded-full border-[1.5px] border-line-strong" />
+                  )}
+                </span>
+              </span>
+              {current && (said || tool) && (
+                <span className="flex flex-col gap-0.5 pl-6">
+                  <NowLines said={said} tool={tool} />
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+function StepList({ steps, title }: { steps: SubagentStep[]; title: string }) {
+  if (!steps.length) return null;
+  return (
+    <section data-subagent-steps className="-mx-1.5 flex flex-col gap-0.5">
+      <SectionLabel as="h3" className="px-1.5 pb-1">
+        {title}
+      </SectionLabel>
+      <ol className="flex flex-col gap-0.5">
+        {steps.map((step, index) => (
+          <li key={step.id} className="flex items-start gap-2 p-1.5 text-13">
+            <StepNumber value={index + 1} />
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="line-clamp-2 break-words text-ink-3" title={step.text || undefined}>
+                {step.said || "Getting started"}
+              </span>
+              <ToolChips counts={step.tools} />
+            </span>
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+function Clamped({ children, lines, label }: { children: ReactNode; lines: 2 | 6; label: string }) {
+  const [open, setOpen] = useState(false);
+  const [clipped, setClipped] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element || open) return;
+    const measure = () => setClipped(element.scrollHeight > element.clientHeight + 1);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [open, children]);
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <div ref={box} className={`min-w-0 self-stretch break-words ${open ? "" : lines === 2 ? "line-clamp-2" : "line-clamp-6"}`}>
+        {children}
+      </div>
+      {(clipped || open) && (
+        <button
+          type="button"
+          aria-label={`${open ? "Show less of" : "Show all of"} ${label}`}
+          onClick={() => setOpen(!open)}
+          className="relative text-11 text-ink-3 transition-colors duration-fast before:absolute before:-inset-x-1 before:-inset-y-1.5 hover:text-ink"
+        >
+          {open ? "Show less" : "Show all"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function subagentResult(agent: Subagent, transcript: Subagent["transcript"]) {
+  const message = transcript.findLast((entry) => entry.kind === "message" && (entry.id === "result" || entry.id === "summary"))?.text;
+  return message ?? (agent.latestActivity && !PHASES.has(agent.latestActivity) ? agent.latestActivity : undefined);
+}
+
+export const SubagentDetail = memo(function SubagentDetail({
+  chatKey,
+  agent: sent,
+  onStop,
+  onRetry,
+}: {
+  chatKey?: string | null;
+  agent: Subagent;
+  onStop?: (id: string) => void;
+  onRetry?: (id: string) => void;
+}) {
+  const { agent, transcript, status } = useSubagentDetails(chatKey, sent);
+  const running = subagentActive(agent);
+  const now = useDisplayNow(1000, running);
+  const [log, setLog] = useState(false);
+  const steps = subagentSteps(transcript);
+  const current = steps.at(-1);
+  const said = agent.progress?.said ?? current?.said;
+  const latest = agent.latestActivity && !PHASES.has(agent.latestActivity) ? agent.latestActivity : current?.lastTool;
+  const tool = running && latest ? plainTitle(latest) : undefined;
+  const result = subagentResult(agent, transcript);
+  const plan = agent.tasks?.length ? agent.tasks : undefined;
+  const totals = toolSummary(agent.progress?.tools);
+  const persona = qaPersona(agent);
+  return (
+    <div className="flex flex-col gap-4 p-3" data-slot="subagent-transcript">
+      {persona && <PersonaCard persona={persona} />}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-12 text-ink-3">
+        <span className="text-ink-2">{subagentActivityLabel(agent)}</span>
+        <span className="tabular-nums">{elapsed(agent, now)}</span>
+        {subagentRoleLabel(agent) && <span>{subagentRoleLabel(agent)}</span>}
+        {agent.model && <span>{agent.model}</span>}
+        <span className="flex-1" />
+        <AdvisorControls agent={agent} onStop={onStop} onRetry={onRetry} />
+        <NativeStop agent={agent} chatKey={chatKey} />
+      </div>
+      {plan ? (
+        <PlanList tasks={plan} said={said} tool={running ? [tool, totals && `${totals} so far`].filter(Boolean).join(" · ") : undefined} />
+      ) : (
+        <>
+          {running && current && (
+            <section data-subagent-now className="flex flex-col gap-1.5 rounded-card bg-hover p-3 ring-1 ring-line-strong">
+              <SectionLabel as="h3" className="flex items-center gap-1.5">
+                <SpinnerRing size={12} />
+                Now · step {steps.length}
+              </SectionLabel>
+              <p className="line-clamp-2 text-15 font-medium break-words text-ink" title={current.text || undefined}>
+                {current.said || subagentActivityLabel(agent)}
+              </p>
+              {tool && <p className="truncate text-12 text-ink-3">{tool}</p>}
+            </section>
+          )}
+          <StepList steps={running ? steps.slice(0, -1) : steps} title={running ? "Earlier" : "Steps"} />
+        </>
+      )}
+      {!running && result && (
+        <section data-subagent-result className="flex flex-col gap-1">
+          <SectionLabel as="h3">Result</SectionLabel>
+          <Clamped lines={6} label="the result">
+            <div className="text-13">
+              <Markdown text={result} />
+            </div>
+          </Clamped>
+        </section>
+      )}
+      {agent.prompt && (
+        <section className="flex flex-col gap-1">
+          <SectionLabel as="h3">Task</SectionLabel>
+          <Clamped lines={2} label="the task">
+            <p className="text-13 whitespace-pre-wrap text-ink-2">{agent.prompt}</p>
+          </Clamped>
+        </section>
+      )}
+      {status === "loading" && (
+        <p data-subagent-loading role="status" className="flex items-center gap-2 py-6 text-13 text-ink-3">
+          <SpinnerRing size={12} />
+          Loading activity…
+        </p>
+      )}
+      {status === "failed" && (
+        <InlineError data-subagent-failed className="py-6">
+          Couldn't load this subagent's activity. Open it again to retry.
+        </InlineError>
+      )}
+      {status === "ready" && !transcript.length && !plan && <EmptyState size="compact" title="No child output received yet" />}
+      {transcript.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <button
+            type="button"
+            data-subagent-log-toggle
+            aria-expanded={log}
+            onClick={() => setLog(!log)}
+            className="relative flex items-center gap-1.5 self-start text-11 text-ink-3 transition-colors duration-fast before:absolute before:-inset-x-1 before:-inset-y-1.5 hover:text-ink"
+          >
+            <Icon icon={ScrollIcon} size={12} />
+            {log ? "Hide full log" : `Full log (${entries(agent.transcriptLength ?? transcript.length)})`}
+          </button>
+          {log &&
+            transcript.map((entry) => (
+              <div key={entry.id} data-subagent-log-entry className="min-w-0 break-words text-13">
+                {entry.kind === "tool" ? (
+                  <pre className="overflow-x-auto whitespace-pre-wrap rounded-control border border-line p-3 font-mono text-12">{entry.text}</pre>
+                ) : (
+                  <Markdown text={entry.text} />
+                )}
+              </div>
+            ))}
+        </section>
+      )}
+    </div>
+  );
+});

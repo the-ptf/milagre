@@ -153,7 +153,7 @@ async function browserChecks() {
         const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
         return selection.toString();
       })()`);
-    const chips = () => evaluate(`[...document.querySelectorAll('[data-quote-chip]')].map(chip => chip.textContent + '|' + chip.dataset.source)`);
+    const chips = () => evaluate(`[...document.querySelectorAll('[data-chip="quote"]')].map(chip => chip.textContent + '|' + chip.dataset.source)`);
     await key("1", { metaKey: true });
     await waitFor(String.raw`document.querySelector("[aria-current=page]")?.textContent.includes("Other chat")`);
     await key("2", { metaKey: true });
@@ -164,12 +164,26 @@ async function browserChecks() {
     const quotePoint = await evaluate(
       `(() => { const rect=document.querySelector(${JSON.stringify(quoteButton)}).getBoundingClientRect(); return {x: Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2)}; })()`,
     );
-    window.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...quotePoint });
-    window.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...quotePoint });
-    await waitFor(`document.querySelectorAll('[data-quote-chip]').length === 1`);
+    window.webContents.sendInputEvent({
+      type: "mouseDown",
+      button: "left",
+      clickCount: 1,
+      ...quotePoint,
+    });
+    window.webContents.sendInputEvent({
+      type: "mouseUp",
+      button: "left",
+      clickCount: 1,
+      ...quotePoint,
+    });
+    await waitFor(`document.querySelectorAll('[data-chip="quote"]').length === 1`);
     assert.match((await chips())[0], /^“The written design is committed\..*\|Claude reply$/);
     await waitFor(`document.activeElement.matches('[data-prompt-editor]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "My question", "Quote keeps the draft as typed");
+    assert.equal(
+      await evaluate(`document.querySelector('[data-prompt-editor]').value`),
+      "My question\n[Quote #1] ",
+      "Quote adds its token on a line of its own",
+    );
     assert.equal(await evaluate("window.calls.length"), 0, "Quote does not send");
     assert.equal(await evaluate(`window.getSelection().isCollapsed`), true, "Quote clears the selection");
     await select("article#message-4 [data-quotable]", "article#message-7 [data-quotable]");
@@ -187,43 +201,39 @@ async function browserChecks() {
     await evaluate(
       `document.dispatchEvent(new KeyboardEvent('keydown', { key: '"', code: 'Quote', shiftKey: true, ${process.platform === "darwin" ? "metaKey" : "ctrlKey"}: true, bubbles: true, cancelable: true }))`,
     );
-    await waitFor(`document.querySelectorAll('[data-quote-chip]').length === 2`);
+    await waitFor(`document.querySelectorAll('[data-chip="quote"]').length === 2`);
     await delay(150);
-    assert.equal(await evaluate(`document.querySelectorAll('[data-quote-chip]').length`), 2, "One shortcut press quotes once");
+    assert.equal(await evaluate(`document.querySelectorAll('[data-chip="quote"]').length`), 2, "One shortcut press quotes once");
     assert.equal((await chips())[1], `“${own}|Your message`);
-    assert.ok(
-      await evaluate(`(() => {
-        const chip = document.querySelector('[data-quote-chip]').getBoundingClientRect(), editor = document.querySelector('[data-prompt-editor]');
-        const range = document.createRange(); range.setStart(editor.firstChild, 0); range.setEnd(editor.firstChild, 1);
-        return range.getBoundingClientRect().top < chip.bottom;
-      })()`),
-      "The draft starts on the quotes' line",
-    );
+    assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "My question\n[Quote #1]\n[Quote #2] ");
     await screenshot("quote-chips");
     await evaluate(`window.holdSend = true`);
     await evaluate('document.querySelector("[data-prompt-editor]").focus()');
     await key("Enter");
     await waitFor(`!!window.heldSend`);
-    assert.equal(await evaluate(`window.heldSend.body`), `${quoteMarkdown(passage)}\n\n${quoteMarkdown(own)}\n\nMy question`);
+    assert.equal(
+      await evaluate(`window.heldSend.body`),
+      `My question\n\n${quoteMarkdown(passage)}\n\n${quoteMarkdown(own)}`,
+      "Each quote stays where its token was",
+    );
     await waitFor(`document.querySelectorAll('article:last-of-type [data-sent-quote]').length === 2`);
-    assert.equal(await evaluate(`document.querySelectorAll('[data-quote-chip]').length`), 0, "The quotes leave the composer with the message");
+    assert.equal(await evaluate(`document.querySelectorAll('[data-chip="quote"]').length`), 0, "The quotes leave the composer with the message");
     assert.equal(await evaluate(`document.querySelector('article:last-of-type [data-quotable]').textContent`), "My question");
     await screenshot("sent-quotes");
     await evaluate(`window.holdSend = false; window.releaseSend(); window.heldSend = null`);
-    await waitFor(`document.querySelectorAll('[data-quote-chip]').length === 2`);
+    await waitFor(`document.querySelectorAll('[data-chip="quote"]').length === 2`);
     assert.match((await chips())[0], /\|Claude reply$/, "A quote put back keeps its source");
-    assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "My question");
-    await click('[data-quote-chip] [aria-label="Remove quote"]');
-    await waitFor(`document.querySelectorAll('[data-quote-chip]').length === 1`);
-    assert.match((await chips())[0], /\|Your message$/, "X removes that quote alone");
+    assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "My question\n[Quote #1]\n[Quote #2]");
     await evaluate(`(() => {
       const editor = document.querySelector('[data-prompt-editor]'); editor.focus();
-      const range = document.createRange(); range.setStart(editor, 0); range.collapse(true);
+      const range = document.createRange(); range.setStart(editor, editor.childNodes.length - 1); range.collapse(true);
       const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
     })()`);
-    await key("Backspace");
-    await waitFor(`!document.querySelector('[data-quote-chip]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "My question", "Backspace at the start removes only the quote");
+    window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Backspace" });
+    window.webContents.sendInputEvent({ type: "keyUp", keyCode: "Backspace" });
+    await waitFor(`document.querySelectorAll('[data-chip="quote"]').length === 1`);
+    assert.match((await chips())[0], /\|Claude reply$/, "Deleting a quote's chip removes that quote alone");
+    assert.equal(await evaluate(`document.querySelector('[data-prompt-editor]').value`), "My question\n[Quote #1]\n");
     await type("");
 
     await waitFor(`!!document.querySelector('article [data-chip="skill"]')`);
@@ -617,7 +627,7 @@ async function browserChecks() {
     await click("[data-subagent-open]");
     await waitFor(`document.querySelector('[data-slot=subagent-transcript]')?.textContent.includes('Both image formats render correctly.')`);
     await screenshot("subagent-delta");
-    await click('[aria-label="Collapse subagents"]');
+    await click('[aria-label="Collapse agents"]');
     await key(",", { metaKey: true });
     const notificationsNav = `[...document.querySelectorAll("button")].find((button) => button.textContent.trim() === "Notifications")`;
     await waitFor(`!!${notificationsNav}`);

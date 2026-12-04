@@ -127,13 +127,15 @@ function makeSideQuestionBridge(invoke, listen) {
 
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
- * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "stopSubagent" | "stopAdvisor" | "retryAdvisor">}
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "stopSubagent" | "stopAdvisor" | "retryAdvisor" | "createAdvisor" | "createSubchat">}
  */
 function backgroundAgentBridge(invoke) {
   return {
     stopSubagent: (chatId, id, stopSession) => invoke("subagent:stop", chatId, id, stopSession),
     stopAdvisor: (chatId, id) => invoke("advisor:stop", chatId, id),
     retryAdvisor: (chatId, id) => invoke("advisor:retry", chatId, id),
+    createAdvisor: (chatId, request) => invoke("advisor:create", chatId, request),
+    createSubchat: (parentId, request) => invoke("subchat:create", parentId, request),
   };
 }
 

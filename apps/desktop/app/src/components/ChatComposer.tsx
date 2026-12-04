@@ -20,7 +20,7 @@ import type { DragEvent } from "react";
 import { loopbackOnlyPorts } from "@milagre/shared/loopback-url";
 import { runStatusLabel } from "@milagre/shared/tool-activity";
 import { LoopbackPortsContext } from "../lib/ports";
-import { ArrowDown01Icon, BubbleChatIcon, GitMergeIcon, GitPullRequestIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon, GitMergeIcon, GitPullRequestIcon } from "@hugeicons/core-free-icons";
 import { FirstChatStarters } from "./Onboarding";
 import { queuedCompaction } from "./composer/queued-compaction";
 import { FindBar } from "./FindBar";
@@ -36,8 +36,8 @@ import { DraftPromptComposer } from "./DraftPromptComposer";
 import { QueuedMessages } from "./QueuedMessages";
 import { NextCheck } from "./routines/NextCheck";
 import { NewChatHeading } from "./NewChatHeading";
-import Tooltip from "./primitives/Tooltip";
 import { PillSlot, StatusPill } from "./primitives/StatusPill";
+import { JumpToBottomPill } from "./composer/JumpToBottomPill";
 import { AnimatePresence, LayoutGroup } from "motion/react";
 import { RunIndicator } from "./ThinkingIndicator";
 import { BackgroundWork } from "./agents/BackgroundWork";
@@ -109,6 +109,7 @@ export function ChatComposer({
   onArchiveSubagent,
   onStopAdvisor,
   onRetryAdvisor,
+  agentsFamily,
   waitingForSubagents = false,
   activity,
   plan,
@@ -231,7 +232,7 @@ export function ChatComposer({
   const { userMessages, promptHistory } = history;
 
   const addQuotes = useEvent((added: readonly ComposerQuote[]) => {
-    store.setQuotes([...store.quotes(), ...added]);
+    store.addQuotes(added);
     focusPrompt(true);
   });
   useQuoteInbox(runtimeChat, addQuotes);
@@ -392,7 +393,7 @@ export function ChatComposer({
                     >
                       <LoopbackPortsContext.Provider value={loopbackPorts}>
                         <StepDetailsScope scope={messageScope}>
-                          <TranscriptContexts mentions={mentionContext} stepApproval={stepApproval}>
+                          <TranscriptContexts mentions={mentionContext} stepApproval={stepApproval} terminalChat={runtimeChat} readOnly={readOnlyHistory}>
                             <MessageTranscript
                               findOpen={findOpen}
                               earlier={earlier}
@@ -521,24 +522,10 @@ export function ChatComposer({
                   onArchive={onArchiveSubagent}
                   onStop={onStopAdvisor}
                   onRetry={onRetryAdvisor}
+                  family={agentsFamily}
+                  messages={messages}
                 />
-                <AnimatePresence key={`jump-${transcriptKey}`} initial={false}>
-                  {!isNewChat && jumpToBottom?.key === transcriptKey && (
-                    <PillSlot key="jump-to-bottom" slot="jump-to-bottom" className="flex">
-                      <Tooltip label="Go to bottom" asChild>
-                        <button
-                          type="button"
-                          aria-label="Go to bottom"
-                          data-jump-to-bottom
-                          onClick={jumpToBottom.jump}
-                          className="status-pill flex size-7 items-center justify-center rounded-full text-ink-2 transition-[color,scale] hover:text-ink active:scale-press"
-                        >
-                          <Icon icon={ArrowDown01Icon} size={14} />
-                        </button>
-                      </Tooltip>
-                    </PillSlot>
-                  )}
-                </AnimatePresence>
+                <JumpToBottomPill key={`jump-${transcriptKey}`} jump={!isNewChat && jumpToBottom?.key === transcriptKey ? jumpToBottom.jump : undefined} />
               </LayoutGroup>
             </div>
 

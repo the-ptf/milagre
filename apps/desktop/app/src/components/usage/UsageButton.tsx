@@ -14,7 +14,7 @@ const CLOSE_DELAY_MS = 150;
 const STALE_AFTER_MS = 60_000;
 
 /**
- * Settings › General › Plan usage › Show in sidebar › Button: one footer button beside Filters. Hovering it (or focusing
+ * Settings › Appearance › Plan usage › Show in sidebar › Button: one footer button beside Filters. Hovering it (or focusing
  * it from the keyboard, or clicking it) opens a popover with every provider's windows, the meters' cards in one panel.
  */
 export function UsageButton({ usage, scope, chatsHome }: { usage: UsageState; scope?: string; chatsHome?: boolean }) {

@@ -5,6 +5,7 @@ const path = require("node:path");
 const vm = require("node:vm");
 const test = require("node:test");
 const ts = require("@typescript/typescript6");
+const { appendQuoteMentions } = require("../packages/shared/src/prompt-parts.mjs");
 
 const deferred = () => {
   let resolve, reject;
@@ -271,9 +272,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (/^\.\.?\/motion$/.test(id) && !(id in modules))
         return { useReducedMotion: () => false, useMotionScale: () => 1, scaledTiming: (config) => config, springTo: (target) => target };
       if (/^\.\/use-skill-names$/.test(id) && !(id in modules)) return { useSkillNames: () => [] };
-      // The chips draw as named elements, like the other components these tests do not render.
-      if (/^\.\/prompt-chip$/.test(id) && !(id in modules))
-        return { SkillChip: "SkillChip", FileMentionChip: "FileMentionChip", ChatMentionChip: "ChatMentionChip" };
+      if ((relative === "prompt-chip" || relative === "answer-card") && !(id in modules)) return load(`${relative}.tsx`, modules, "", cache);
       if (/^\.\.?\/quote-chips$/.test(id) && !(id in modules)) return { QuoteChips: "QuoteChips", SentQuote: "SentQuote" };
       if (/^\.\.?\/(draft-clear|file-mentions|prompt-label)$/.test(id) && !(id in modules)) return load(`${id.replace(/^\.\.?\//, "")}.ts`, modules, "", cache);
       if (
@@ -554,14 +553,14 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (id === "@milagre/shared/subchats" && !(id in modules)) return require("../packages/shared/src/subchats.ts");
       if (base === "subchat-rows" && !(id in modules))
         return load("subchat-rows.ts", { "@milagre/shared/subchats": require("../packages/shared/src/subchats.ts") }, "", cache);
-      // The Subchats pill and panel read the session, the Mac's Routines and a clock: a test draws them as named elements, with no
+      // The Agents pill and panel read the session, the Mac's Routines and a clock: a test draws them as named elements, with no
       // Subchat. A Delegation report's marker (subchat-marker.tsx) is one too; the states it reads (subchat-states.ts) are pure.
-      if (base === "subchat-pill" && !(id in modules))
+      if (base === "agents-pill" && !(id in modules))
         return {
-          SubchatPill: "SubchatPill",
+          AgentsPill: "AgentsPill",
           SubchatAsk: "SubchatAsk",
-          SubchatPanel: "SubchatPanel",
-          useSubchatPanel: () => ({ phase: "closed", keys: [], deeper: [] }),
+          AgentsPanel: "AgentsPanel",
+          useAgentsPanel: () => ({ phase: "closed", keys: [], deeper: [] }),
         };
       if (base === "subchat-marker" && !(id in modules)) return { SubchatMarker: "SubchatMarker" };
       // A Subchat's escalation notes: which message is which is pure (subchat-notes.ts, subchat-escalation.ts); the cards, the capsule over
@@ -736,6 +735,8 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           "",
           cache,
         );
+      // The Artifact page's comment overlay runs as written, over the faked comment sheet.
+      if (base === "page-comment-overlay" && !(id in modules)) return load("page-comment-overlay.tsx", modules, "", cache);
       if (base === "comment-sheet" && !(id in modules))
         return {
           CommentSheet: function CommentSheet() {
@@ -761,6 +762,23 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "pi-stats" && !(id in modules)) return { PiStats: () => null };
       // The signed-out provider notice above the composer reads the session's CLI status; its copy is tested in providers.test.mjs.
       if (base === "provider-setup-notice" && !(id in modules)) return { ProviderSetupNotice: () => null };
+      // Run in Terminal: which fences run is plain logic, and the queue between a reply and the Terminal loads for real.
+      if (id === "@milagre/shared/terminal-command" && !(id in modules)) return require("../packages/shared/src/terminal-command.ts");
+      if (base === "terminal-run" && !(id in modules))
+        return load(
+          "terminal-run.ts",
+          {
+            react: modules.react,
+            "expo-router": modules["expo-router"] ?? { router: {} },
+            "./terminal": modules["./terminal"] ?? modules["../terminal"] ?? { terminalPlaces: () => undefined },
+            "./beside-session": modules["./beside-session"] ?? modules["../beside-session"] ?? { touchPane() {} },
+          },
+          "",
+          cache,
+        );
+      if (base === "terminal-profiles" && !(id in modules)) return load("terminal-profiles.ts", modules, "", cache);
+      if (base === "model-sheet-route" && !(id in modules))
+        return load("model-sheet-route.ts", { "expo-router": modules["expo-router"] ?? { router: {} } }, "", cache);
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
       if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
       // The @ menu has its own module; no test here opens it.
@@ -1292,7 +1310,7 @@ test("the phone's background line opens the numeric Chat in its tasks sheet", ()
   assert.equal(route.params.id, "7");
 });
 
-test("the phone selects the computer's shell for new Terminals and keeps selection on save failure", async (t) => {
+test("the phone selects the computer's shell for new Terminals, keeps selection on save failure and runs only its own computer's commands", async (t) => {
   const react = hookHost();
   t.after(() => react.cleanup());
   const calls = [],
@@ -1323,7 +1341,16 @@ test("the phone selects the computer's shell for new Terminals and keeps selecti
       throw new Error(`Unexpected method: ${method}`);
     },
   };
+  const runs = load("terminal-run.ts", {
+    react: { ...react, createContext: () => ({}), useEffect: (fn, deps) => react.effect(fn, deps) },
+    "expo-router": { router: { push: (route) => pushed.push(route) } },
+    "./terminal": { terminalPlaces: () => undefined },
+    "./beside-session": { touchPane: (pane) => panes.push(pane) },
+  });
+  const pushed = [],
+    panes = [];
   const { TerminalSheet } = load("terminal.tsx", {
+    "./terminal-run": runs,
     react: { ...react, useEffect: (fn, deps) => react.effect(fn, deps), useImperativeHandle() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx },
     "react-native": {
@@ -1403,6 +1430,25 @@ test("the phone selects the computer's shell for new Terminals and keeps selecti
   find(render(), (node) => node.type === "PullDown").props.onSelect("automatic");
   await settle();
   assert.equal(find(render(), (node) => node.type === "PullDown").props.nativeTrigger.title, "Automatic");
+  const runner = (hostId, docked = true, secondary = false) =>
+    runs.terminalRunner({ chatId: "/p#1", chat: {}, offline: false, docked, dock() {}, hostId, secondary });
+  const opened = () => calls.filter((call) => call.method === "terminal:open").map((call) => call.args[0].command);
+  runner("other computer")("rm -rf build");
+  await settle();
+  assert.deepEqual(opened(), [undefined], "a Chat with the same id on another computer doesn't run here");
+  runner("computer")("npm test");
+  await settle();
+  assert.deepEqual(opened(), [undefined, "npm test"]);
+  runner("computer", false)("git status");
+  await settle();
+  const { run, ...route } = pushed.at(-1).params;
+  assert.deepEqual({ ...route }, { hostId: "computer", chatId: "/p#1" }, "the Terminal sheet's route carries no command");
+  assert.deepEqual(opened(), [undefined, "npm test"], "a Run for a sheet waits in no queue, so a Terminal opened later never runs it");
+  assert.equal(runs.takeSheetRun("made-up"), undefined, "a link can't make up a Run");
+  assert.deepEqual({ ...runs.takeSheetRun(run) }, { hostId: "computer", chatId: "/p#1", command: "git status" });
+  assert.equal(runs.takeSheetRun(run), undefined, "a Run is used once");
+  runner("computer", false, true)("ls");
+  assert.deepEqual(panes, ["routed", "beside"], "a Run opens the sheet on its own pane's computer");
 });
 
 test("the floating inbox defaults off and its switch updates and persists the phone preference", async () => {
@@ -4076,6 +4122,11 @@ function chatHost({
     setQuotes: (fn) => {
       session.quotes = fn(session.quotes);
     },
+    addQuotes: (chatId, added) => {
+      const held = session.quotes[chatId] || [];
+      session.setQuotes((current) => ({ ...current, [chatId]: [...held, ...added] }));
+      session.setDrafts((current) => ({ ...current, [chatId]: appendQuoteMentions(current[chatId] || "", held.length, added.length) }));
+    },
     preferences: {},
     compactRequests: {},
     requestCompact(chatId) {
@@ -4299,7 +4350,6 @@ function chatHost({
       PullRequestMerge: "PullRequestMerge",
       PullRequestReview: "PullRequestReview",
       HeaderPullRequestChip: "HeaderPullRequestChip",
-      SubagentChip: "SubagentChip",
       BackgroundRing: "BackgroundRing",
     },
     "../use-chat-pull-requests": {
@@ -4566,10 +4616,7 @@ test("archived-only subagents hide the mobile Chat menu action and pill", () => 
   chat.params.id = "7";
   chat.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, subagents: [{ id: "done", status: "completed", archived: true }] };
   assert.equal(chatMenuEntry(chat.render(), "Subagents"), undefined);
-  assert.equal(
-    find(chat.render(), (node) => node.type === "SubagentChip"),
-    undefined,
-  );
+  assert.deepEqual(find(chat.render(), (node) => node.type === "AgentsPill")?.props.agents ?? [], []);
 });
 
 test("/btw with an unsent quote never adds a message to the main Chat", async () => {
@@ -7905,7 +7952,7 @@ test("a failed first send restores the sent text alongside the next draft and re
   assert.equal(find(screen.render(), (node) => node.type === "ErrorNotice").props.message, "Connection lost");
 });
 
-test("quoted passages ride over the phone composer, go out as blockquotes before the text, and come back as quotes when the send fails", async () => {
+test("quoted passages go in the phone draft as numbered tokens, go out as blockquotes where their tokens sit, and come back when the send fails", async () => {
   const screen = chatHost({ effects: true });
   const quote = (passage, from) => find(screen.render(), (node) => node.type === "ChatLinkProvider").props.ask(passage, from);
   const chips = () => find(screen.render(), (node) => node.type === "QuoteChips").props;
@@ -7922,11 +7969,13 @@ test("quoted passages ride over the phone composer, go out as blockquotes before
     ],
     "an empty selection adds nothing; the rest stack in order",
   );
-  chips().onRemove(chips().quotes[2].id);
+  assert.equal(screen.session.drafts["/p#new:1"], "first message\n[Quote #1]\n[Quote #2]\n[Quote #3] ");
+  chips().onRemove(3);
+  assert.equal(screen.session.drafts["/p#new:1"], "first message\n[Quote #1]\n[Quote #2]\n", "removing a quote takes its token too");
   screen.send();
   await settle();
   const sent = screen.calls.find((call) => call.method === "chat:send").args[0];
-  assert.equal(sent.body, "> first passage\n\n> my own\n> words\n\nfirst message");
+  assert.equal(sent.body, "first message\n\n> first passage\n\n> my own\n> words");
   assert.equal(transcriptMessages(screen)[0]?.body, sent.body, "the pending bubble shows what went");
   assert.equal(chips().quotes.length, 0, "the quotes leave with the message");
   assert.equal(screen.field().value, "");
@@ -7936,7 +7985,7 @@ test("quoted passages ride over the phone composer, go out as blockquotes before
     Array.from(chips().quotes, ({ text }) => text),
     ["first passage", "my own\nwords"],
   );
-  assert.equal(screen.field().value, "first message");
+  assert.equal(screen.session.drafts["/p#new:1"], "first message\n[Quote #1]\n[Quote #2]\n");
 });
 
 test("the phone sends a quote alone, with nothing typed", async () => {
@@ -13098,6 +13147,13 @@ function artifactHost(client, pushes = [], router = { back() {} }, openTab = nul
     "\nexports.TestArtifactWebView = ArtifactWebView;\nexports.ArtifactCard = ArtifactCard;",
   );
   const injected = [];
+  // The comment overlay (page-comment-overlay.tsx) holds no state, so it renders in place to show the sheet or hint it opens.
+  const withOverlay = (node) => {
+    if (Array.isArray(node)) return node.map(withOverlay);
+    if (!node || typeof node !== "object") return node;
+    if (node.type?.name === "PageCommentOverlay") return withOverlay(node.type(node.props));
+    return node.props?.children === undefined ? node : { ...node, props: { ...node.props, children: withOverlay(node.props.children) } };
+  };
   const host = {
     snapshot,
     files,
@@ -13110,7 +13166,7 @@ function artifactHost(client, pushes = [], router = { back() {} }, openTab = nul
     },
     render(name, props) {
       react.begin();
-      const tree = source[name](props);
+      const tree = withOverlay(source[name](props));
       react.flush();
       return tree;
     },
@@ -13679,7 +13735,6 @@ test("a reply shows the thinking it wrote nothing after, once it waits on a ques
     "./artifact": { ArtifactCards: "ArtifactCards", DesignFeedbackCard: "DesignFeedbackCard" },
     "@milagre/shared/page-comments": { parsePageComments: () => null },
     "./page-comments-card": { PageCommentsCard: "PageCommentsCard" },
-    "./answer-card": { AnswerCard: "AnswerCard" },
     "./chat-display-setting": { useToolCallDisplay: () => ["compact", () => {}] },
     "./pr-action-card": { PullRequestActionCard: "PullRequestActionCard" },
     "./issue-card": { IssueCard: "IssueCard" },
@@ -13690,20 +13745,24 @@ test("a reply shows the thinking it wrote nothing after, once it waits on a ques
     "@milagre/shared/pr-action": require("@milagre/shared/pr-action"),
     "@milagre/shared/linear-issue": require("@milagre/shared/linear-issue"),
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
-    "./theme": { hex: () => "#000" },
+    "./theme": { hex: () => "#000", useTheme: () => ({ colors: fakePalette, textPx: 15 }) },
     "./viewer-store": { showImages() {} },
     "./ui": { colors: {}, styles: { card: {}, row: {}, muted: {} } },
   });
-  // Answers to the agent's questions show as a card, not as the summary text.
-  const answered = [{ header: "Color", question: "Which color?", answers: ["Red"] }];
+  const answered = [{ header: "Computer", question: "Which computer?", answers: ['Use @computer:"Build Mac".'] }];
   const answerTree = ChatReply({
-    message: { id: 1, session_id: 1, body: "Red", context: null, role: "user", answered },
+    message: { id: 1, session_id: 1, body: 'Computer: Use @computer:"Build Mac".', context: null, role: "user", answered },
     onActivity() {},
     media: (path) => path,
   });
   const findType = (node, type) =>
     Array.isArray(node) ? node.some((child) => findType(child, type)) : !!node?.props && (node.type === type || findType(node.props.children, type));
-  assert.ok(findType(answerTree, "AnswerCard"));
+  const answerCard = find(answerTree, (node) => node.type?.name === "AnswerCard");
+  assert.ok(answerCard);
+  const answer = answerCard.type(answerCard.props);
+  const computerChip = find(answer, (node) => node.type?.name === "ComputerMentionChip");
+  assert.equal(computerChip?.props.name, "Build Mac");
+  assert.ok(find(answer, (node) => node.type === "Text" && node.props.accessibilityLabel === "Use computer Build Mac."));
   // So does a PR-blocker pill's action, instead of its body text.
   const prTree = ChatReply({
     message: {
@@ -14615,6 +14674,7 @@ function subagentGlance() {
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
     "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
     "./subagent-face": { SubagentFace: "SubagentFace" },
     "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
@@ -14770,6 +14830,7 @@ test("mobile subagent detail reads the whole transcript when the host sent only 
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
     "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
     "./subagent-face": { SubagentFace: "SubagentFace" },
     "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
@@ -14805,6 +14866,7 @@ test("mobile subagent detail reads an archived subagent's transcript on demand",
     "@milagre/shared/agent-activity": require("@milagre/shared/agent-activity"),
     "@milagre/shared/subagent-glance": require("@milagre/shared/subagent-glance"),
     "@milagre/shared/subagent-identity": require("@milagre/shared/subagent-identity"),
+    "@milagre/shared/agents-pill": require("@milagre/shared/agents-pill"),
     "./subagent-face": { SubagentFace: "SubagentFace" },
     "@milagre/shared/subagent-transcript": require("@milagre/shared/subagent-transcript"),
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
@@ -17970,6 +18032,10 @@ test("on the Artifact page, highlighted text opens a comment that goes to the Ch
     undefined,
     "no Send button waits in the header",
   );
+  // Comment mode hints at both ways to start, as on Designs.
+  find(tree, (node) => node.props?.label === "Comment on the page").props.onPress();
+  tree = h.render("ArtifactSheet", props);
+  assert.equal(find(tree, (node) => node.type?.name === "CommentHint")?.props.label, "Drag across text to highlight, tap to pin");
   // A drag over text highlights it; the page scrolls the new comment into view and draws its text as the open one.
   h.say(tree, { t: "press", x: 0.4, y: 0.6, a: "main:1/h2:1@0.5,0.5", near: "Why requests queue", q: "requests queue", sx: 120, sy: 640 });
   tree = h.render("ArtifactSheet", props);

@@ -312,7 +312,7 @@ export type CliProgress =
   | { provider: ModelProvider; phase: "download"; received: number; total: number }
   | { provider: ModelProvider; phase: "install" | "extract" | "validate" | "done" };
 
-export type MilagreBridge = {
+export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBridge & {
   /** `source` is the page's Chat and files, which its `assets/<name>` references load from that Chat's computer. */
   createArtifactPreview: (
     html: string,

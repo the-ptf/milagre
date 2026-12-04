@@ -109,7 +109,7 @@ import { useWorktreeLinearIssues } from "./components/useWorktreeLinearIssues";
 import { LinkIssueHost } from "./components/LinkIssueDialog";
 import { restoredDraft } from "@milagre/shared/linear";
 import { issueSendFields, issueStartContext, issueStartMessage, issueWorktreeFields, type PickedIssue } from "@milagre/shared/issue-start";
-import { chatPullRequests, ownBranchPullRequest, pullRequestRefsCache } from "./lib/chat-pull-requests";
+import { chatPullRequests, mergePill, ownBranchPullRequest, pullRequestRefsCache } from "./lib/chat-pull-requests";
 import { chatPullRequestLink } from "./components/markdown/LinkMenu";
 import { usePastedImages } from "./components/usePastedImages";
 import { DotBackground } from "./components/DotBackground";
@@ -141,7 +141,7 @@ import { buildCommands } from "./lib/app-commands";
 import { findSetting } from "./lib/settings-find";
 import { noteScopeOpening, prefetchChatMessages, useChatMessages } from "./lib/chat-messages";
 import { beginChatSwitch, markChatSwitch } from "./lib/chat-switch-timing";
-import { newChatProject, PROJECT_REMOVED, RECENT_PROJECTS_CHANGED, type RecentProject } from "./lib/project-list";
+import { newChatProject, nextRecentProject, PROJECT_REMOVED, RECENT_PROJECTS_CHANGED, type RecentProject } from "./lib/project-list";
 import { useHiddenProjects } from "./lib/hidden-projects";
 import { useProjectImages } from "./lib/project-images";
 import { createDraftStore, draftKey } from "./lib/draft-store";
@@ -1400,14 +1400,9 @@ function App() {
     setSelectedWorktreeId(null);
     setOnboarding(false);
     if (!keepView) setView("chat");
-    void window.milagre
-      .listRecentProjects()
-      .then((list) => {
-        const next = list.find((entry) => !entry.hidden && entry.path !== removed);
-        if (next && navigation === projectNavigation.current && !projectRef.current) return switchProject(next.path, { keepView });
-        return undefined;
-      })
-      .catch(() => {});
+    void nextRecentProject(removed).then((path) =>
+      path && navigation === projectNavigation.current && !projectRef.current ? switchProject(path, { keepView }) : undefined,
+    );
   });
   useEffect(() => {
     window.addEventListener(PROJECT_REMOVED, onProjectRemoved);
@@ -2155,15 +2150,19 @@ function App() {
     selectedLinkRef.current = null;
     setSelectedLink(null);
     setView("chat");
-    void window.milagre
-      .listRecentProjects()
-      .then((list) => {
-        const next = list.find((entry) => !entry.hidden);
-        if (!next || navigation !== projectNavigation.current || selectedLinkRef.current || next.path === projectRef.current?.path) return undefined;
-        return switchProject(next.path);
-      })
-      .catch(() => {});
+    void nextRecentProject().then((path) =>
+      path && navigation === projectNavigation.current && !selectedLinkRef.current && path !== projectRef.current?.path ? switchProject(path) : undefined,
+    );
     return true;
+  }
+  async function openOrchestratorFromLink() {
+    const [loaded, link, navigation] = [projectRef.current?.path, selectedLinkRef.current?.link.id, projectNavigation.current];
+    const path = loaded ?? (await nextRecentProject());
+    if (!path || !link || selectedLinkRef.current?.link.id !== link || navigation !== projectNavigation.current) return;
+    showView("orchestrator");
+    if (path !== loaded) return void switchProject(path, { keepView: true });
+    selectedLinkRef.current = null;
+    setSelectedLink(null);
   }
   async function linkEdited(link: NamedProjectLink) {
     window.dispatchEvent(new Event(RECENT_PROJECTS_CHANGED));
@@ -2285,6 +2284,7 @@ function App() {
       archivingChats={archivingChats}
       onArchiving={trackLinkArchive}
       scopeChatActions={scopeChatActions}
+      onOpenOrchestrator={() => void openOrchestratorFromLink()}
     />
   );
   const linkDialogs = (
@@ -2639,9 +2639,8 @@ function App() {
                                   void executeSend(pullRequestActionBody(pullRequestActionRequest), permissionMode, [], [], true, pullRequestActionRequest);
                                 },
                               }
-                            : selectedSession && branchPr?.state === "OPEN" && branchPr.readyToMerge && !prShown
-                              ? // Nothing blocks the Chat's PR: the pill opens its panel, where it merges.
-                                { label: `Merge #${branchPr.number}`, tone: "green", onRun: changes.showPullRequest }
+                            : selectedSession
+                              ? mergePill(branchPr, prShown, changes.showPullRequest)
                               : undefined
                         }
                         pullRequestReview={
@@ -2673,6 +2672,7 @@ function App() {
                         onArchiveSubagent={archiveChild}
                         onStopAdvisor={stopAdvisor}
                         onRetryAdvisor={retryAdvisor}
+                        agentsFamily={{ sessions: state?.sessions, work: linkedWork, onOpenChat: openLinkedChat }}
                         waitingForSubagents={run?.waitingForSubagents}
                         activity={selectedSession ? chatActivity(selectedSession, run) : undefined}
                         plan={selectedSession?.plan}

@@ -278,11 +278,11 @@ async function browserChecks() {
     await evaluate("window.setExtraMessages([])");
     await evaluate("window.setContext({ used: 366000, size: 1000000 })");
     assert.ok(await evaluate(`document.querySelector("${pill}").getBoundingClientRect().height <= 28`), "the composer-row pill is 28px, like a Chip");
-    // The pill sits right next to Subagents, on the same row.
+    // The pill sits right next to Agents, on the same row.
     const gap = await evaluate(
       `(() => {const a=document.querySelector("${pill}").getBoundingClientRect(), b=document.querySelector("[data-slot=subagent-track] [data-face=pill] button").getBoundingClientRect();return {gap:b.left-a.right,dy:Math.abs(a.top-b.top)}})()`,
     );
-    assert.ok(gap.gap >= 0 && gap.gap <= 12 && gap.dy < 1, `Pill is not beside Subagents: ${JSON.stringify(gap)}`);
+    assert.ok(gap.gap >= 0 && gap.gap <= 12 && gap.dy < 1, `Pill is not beside Agents: ${JSON.stringify(gap)}`);
     // Closed, the panel face is mounted but out of reach.
     await assertFaces(false);
     for (const theme of ["dark", "light"]) {
@@ -444,7 +444,7 @@ async function browserChecks() {
     await waitFor('!document.querySelector("[data-slot=task-track]") && !document.querySelector("[data-slot=task-popover]")');
     assert.ok(await evaluate('!!document.querySelector("[data-slot=subagent-track] [data-face=pill] button")'));
     console.log(
-      "PASS: pill label, placement beside Subagents, pill-to-panel morph (faces, corner, size, reduced motion), rows and statuses, light and dark, Escape, collapse and outside click, focus return, narrow layout, hidden when empty, context card tones and Compact now, compaction divider",
+      "PASS: pill label, placement beside Agents, pill-to-panel morph (faces, corner, size, reduced motion), rows and statuses, light and dark, Escape, collapse and outside click, focus return, narrow layout, hidden when empty, context card tones and Compact now, compaction divider",
     );
     app.exit(0);
   } catch (error) {

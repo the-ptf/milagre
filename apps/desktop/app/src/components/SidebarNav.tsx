@@ -37,8 +37,7 @@ import { IconButton } from "./primitives/Button";
 import { Icon } from "./primitives/Icon";
 import { ProjectAvatar } from "./primitives/ProjectAvatar";
 import { FiltersButton, type PickerProject } from "./sidebar/FiltersMenu";
-import { AddProjectButton, SidebarSearchResults, SidebarSearchRow } from "./sidebar/SidebarSearchRow";
-import { sidebarNeedle } from "../lib/sidebar-search";
+import { NewMenuButton } from "./sidebar/NewMenuButton";
 import { reuseRows } from "../lib/stable";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { ScrollArea } from "./primitives/ScrollArea";
@@ -327,8 +326,6 @@ export default memo(function SidebarNav({
     onJumpChatsChange?.(jumpIds);
   }, [jumpIds, onJumpChatsChange]);
   const [resizing, setResizing] = useState(false);
-  const [searchQuery, setSearchQuery] = useState("");
-  const needle = sidebarNeedle(searchQuery);
   const [namedLinks, setNamedLinks] = useState(() => lastLists.links);
   const [registeredProjects, setRegisteredProjects] = useState(() => lastLists.registered);
   const [recentProjects, setRecentProjects] = useState(() => lastLists.recent);
@@ -909,7 +906,7 @@ export default memo(function SidebarNav({
 
   const newChat = () => onNewChat?.();
   const newCurrentScopeChat = () => (onNewCurrentScopeChat ?? onNewChat)?.();
-  const addProject = <AddProjectButton collapsed={collapsed} onClick={() => onOpenProject?.()} />;
+  const newMenu = <NewMenuButton onNewChat={() => (oneList ? newChat() : newCurrentScopeChat())} onAddProject={() => onOpenProject?.()} />;
   const filters = (
     <FiltersButton
       projects={pickerProjects}
@@ -1171,14 +1168,6 @@ export default memo(function SidebarNav({
       >
         <div className="flex min-h-0 w-full shrink-0 flex-col">
           {orchestrator}
-          <SidebarSearchRow
-            collapsed={collapsed}
-            query={searchQuery}
-            onQuery={setSearchQuery}
-            filters={filters}
-            addProject={addProject}
-            onNewChat={() => (oneList ? newChat() : newCurrentScopeChat())}
-          />
           <ScrollArea
             ref={scrollRef}
             onScroll={(event) => {
@@ -1187,9 +1176,7 @@ export default memo(function SidebarNav({
             className="sidebar-scroll flex-1 overflow-x-hidden"
           >
             <SidebarLinksProvider scopes={linkScopes} projects={registeredProjects} onAskChat={onAskChat}>
-              {showAll && needle ? (
-                <SidebarSearchResults needle={needle} homes={homeGroups} groups={groups} order={chatOrder} scopes={flatScopes} />
-              ) : showAll ? (
+              {showAll ? (
                 <>
                   <PinnedArea anyPinned={anyPinned} label={!oneList}>
                     {homeGroups.map(({ key }) => (
@@ -1313,12 +1300,8 @@ export default memo(function SidebarNav({
             className={`flex py-1.5 ${usage ? "mt-0.5" : "mt-3"} ${collapsed ? "mx-auto w-8 flex-col-reverse items-center gap-1" : "mx-2 w-[calc(100%-16px)] items-center justify-between"}`}
           >
             <div className={collapsed ? "flex flex-col-reverse items-center gap-1" : "flex items-center gap-1"}>
-              {collapsed && (
-                <>
-                  {addProject}
-                  {filters}
-                </>
-              )}
+              {newMenu}
+              {filters}
               {usageButton}
             </div>
             <Tooltip label="Settings" shortcut={keys.settings} align={collapsed ? "start" : "end"}>

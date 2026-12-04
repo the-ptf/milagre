@@ -5,7 +5,8 @@ export type PromptPart =
   | { kind: "chat"; text: string; id: number; start: number }
   | { kind: "computer"; text: string; name: string }
   | { kind: "project"; text: string; name: string }
-  | { kind: "image"; text: string; index: number };
+  | { kind: "image"; text: string; index: number }
+  | { kind: "quote"; text: string; index: number };
 export type PromptImageBlock<T> = { type: "text"; text: string } | { type: "image"; index: number; image: T };
 export function promptParts(
   prompt: string,
@@ -13,9 +14,19 @@ export function promptParts(
     skills: readonly string[];
     files: (path: string) => boolean;
     images?: number | ((index: number) => boolean);
+    quotes?: number | ((index: number) => boolean);
     chats?: (id: number) => boolean;
     computers?: (name: string) => boolean;
     projects?: (name: string) => boolean;
+  },
+): PromptPart[];
+export function sentPromptParts(
+  prompt: string,
+  opts: {
+    skills: readonly string[];
+    files: (path: string) => boolean;
+    images?: number | ((index: number) => boolean);
+    chats?: (id: number) => boolean;
   },
 ): PromptPart[];
 export function promptImageBlocks<T>(prompt: string, images?: readonly T[]): PromptImageBlock<T>[];
@@ -32,7 +43,17 @@ export function quoteMarkdown(passage: string): string;
 /** A quote chip for the composer, or null when the passage has no text. */
 export function composerQuote(passage: string, source?: string): ComposerQuote | null;
 export function quoteSource(from: string | undefined, provider: string | undefined): string;
+export function formatQuoteMention(index: number): string;
+export function quoteLabel(index: number): string;
+/** The draft with `[Quote #N]` tokens for `count` quotes added after the `existing` ones, on a new line. */
+export function appendQuoteMentions(draft: string, existing: number, count: number): string;
+/** The message a composer sends: each `[Quote #N]` in prose becomes `quotes[N - 1]` as a blockquote at that spot; a quote no token names stays out. */
 export function quotedMessage(quotes: readonly (ComposerQuote | string)[], text: string): string;
+export type QuoteSegment = { kind: "quote" | "text"; text: string };
+/** A message as its blockquote paragraphs and the text between them; one whole text segment when it has none. */
+export function quoteSegments(body: string): QuoteSegment[];
+/** A sent message back as a composer draft, its quotes as `[Quote #N]` tokens. */
+export function quotedDraft(body: string): { quotes: string[]; text: string };
 export function quoteKeys(quotes: readonly string[]): { key: string; text: string }[];
 /** A message's leading blockquotes and the rest; a body without leading quotes comes back whole. */
 export function splitQuotes(body: string): { quotes: string[]; text: string };

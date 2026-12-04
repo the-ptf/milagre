@@ -18,7 +18,8 @@ import {
   WrenchIcon,
 } from "./icon-data";
 import { subagentActivityLabel } from "@milagre/shared/agent-activity";
-import { subagentByline, subagentIdentity, subagentState } from "@milagre/shared/subagent-identity";
+import { agentByline, subagentKind } from "@milagre/shared/agents-pill";
+import { subagentState } from "@milagre/shared/subagent-identity";
 import { SubagentFace } from "./subagent-face";
 import type { AgentTask, ModelProvider, Subagent, ToolCategory } from "@milagre/shared/model";
 import { qaPersona, qaPersonaMood, type QaPersona } from "@milagre/shared/qa-personas";
@@ -189,7 +190,7 @@ export function SubagentRow({
     .filter(Boolean)
     .join(" · ");
   const persona = qaPersona(agent);
-  const byline = persona ? undefined : subagentByline(subagentIdentity(agent, provider));
+  const byline = persona ? undefined : agentByline({ type: "subagent", key: agent.id, kind: subagentKind(agent), agent }, provider);
   return (
     <Pressable
       accessibilityRole="button"

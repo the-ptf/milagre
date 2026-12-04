@@ -333,11 +333,14 @@ test("only the page helper's own messages, by shape, reach the viewer", () => {
     sy: 20,
   });
   assert.deepEqual(readPageMessage({ t: "anchor", k: "k1", sx: 1, sy: 2 }), { t: "anchor", k: "k1", sx: 1, sy: 2, shown: true });
+  assert.deepEqual(readPageMessage({ t: "anchor", k: "k1", sx: 1, sy: 2, sb: 20, shown: false }), { t: "anchor", k: "k1", sx: 1, sy: 2, sb: 20, shown: false });
+  assert.deepEqual(readPageMessage({ t: "pin", k: "k1", sx: 1, sy: 2, sb: null }), { t: "pin", k: "k1", sx: 1, sy: 2 });
+  assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "plan", sx: 0, sy: 4, sb: 22 }) as { sb?: number }).sb, 22);
+  assert.equal("sb" in (readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", sx: 0, sy: 4, sb: 22 }) ?? {}), false, "a point pin has no line");
   assert.deepEqual(readPageMessage({ t: "zoom", dy: -3, cx: 1, cy: 2 }), { t: "zoom", dy: -3, cx: 1, cy: 2 });
   assert.equal(readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 })?.t, "press");
   assert.equal((readPageMessage({ t: "press", x: 0, y: 0, a: "", near: "", q: "x".repeat(500), sx: 0, sy: 0 }) as { q?: string }).q?.length, 400);
   assert.deepEqual(readPageMessage({ t: "select", q: "", a: "p:1@0,0", near: "x" }), { t: "select", q: "", x: 0, y: 0, a: "", near: "", sx: 0, sy: 0, sb: 0 });
-  assert.deepEqual(readPageMessage({ t: "anchors", list: [{ k: "a", sy: 4 }, { k: 3, sy: 1 }, null] }), { t: "anchors", list: [{ k: "a", sy: 4 }] });
   for (const bad of [
     null,
     "milagre:artifact-escape",

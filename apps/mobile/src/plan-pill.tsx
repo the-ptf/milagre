@@ -20,7 +20,7 @@ import { ArrowShrink02Icon, ListTodoIcon } from "./icon-data";
 import { taskCounts } from "@milagre/shared/chat-plan";
 import type { ChatPlan } from "@milagre/shared/model";
 import { planPillLabel } from "./plan-label";
-import { morphRect, planPanelFrame } from "./plan-panel-frame";
+import { morphRect, pillAnchor, planPanelFrame } from "./plan-panel-frame";
 import { PlanPhaseGraph, PlanTree } from "./plan-view";
 import { useMotionScale, useReducedMotion } from "./motion";
 import { STATUS_PILL, StatusPill, StatusPillFace } from "./status-pill";
@@ -67,21 +67,24 @@ export function usePillPanel(available: boolean, chatId: string) {
     overlay.current = node;
   }, []);
   const measure = useCallback((then?: () => void) => {
-    chip.current?.measureInWindow((x, y, width, height) => {
-      if (!width || !height) return;
-      const place = (span: Span | null, ox: number, oy: number) => {
-        setPill({ x, y, width, height });
-        setRoom(span);
-        setOrigin({ x: ox, y: oy });
-        setKeyboard(Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0);
-        then?.();
-      };
-      const inOverlay = (span: Span | null) => {
-        if (overlay.current) overlay.current.measureInWindow((ox, oy) => place(span, ox, oy));
-        else place(span, 0, 0);
-      };
-      if (column.current) column.current.measureInWindow((cx, _cy, cwidth) => inOverlay(cwidth ? { x: cx, width: cwidth } : null));
-      else inOverlay(null);
+    const place = (box: Box | null, span: Span | null, ox: number, oy: number) => {
+      setPill(box);
+      setRoom(span);
+      setOrigin({ x: ox, y: oy });
+      setKeyboard(Keyboard.isVisible() ? (Keyboard.metrics()?.height ?? 0) : 0);
+      then?.();
+    };
+    const inOverlay = (box: Box | null, span: Span | null) => {
+      if (overlay.current) overlay.current.measureInWindow((ox, oy) => place(box, span, ox, oy));
+      else place(box, span, 0, 0);
+    };
+    const inColumn = (box: Box | null) => {
+      if (column.current) column.current.measureInWindow((cx, _cy, cwidth) => inOverlay(box, cwidth ? { x: cx, width: cwidth } : null));
+      else inOverlay(box, null);
+    };
+    if (!chip.current) return inColumn(null);
+    chip.current.measureInWindow((x, y, width, height) => {
+      if (width && height) inColumn({ x, y, width, height });
     });
   }, []);
   const show = useCallback(
@@ -183,6 +186,7 @@ export function PillPanel({
   title,
   count,
   face,
+  accessory,
   children,
 }: {
   panel: PillPanelState;
@@ -191,6 +195,8 @@ export function PillPanel({
   title: string;
   count?: number;
   face: ReactNode;
+  /** A control in the header, before Collapse. */
+  accessory?: ReactNode;
   children: ReactNode;
 }) {
   const { colors } = useTheme();
@@ -206,7 +212,7 @@ export function PillPanel({
   const panelFace = useSharedValue(0);
   const heading = useRef<TextInstance>(null);
   const { phase, close, settle, attachOverlay, keyboard, room, origin } = panel;
-  const pill = panel.pill ?? { x: window.width - 80, y: window.height - insets.bottom - 96, width: 48, height: STATUS_PILL.height };
+  const pill = panel.pill ?? pillAnchor({ window, insets, room: room ?? undefined, height: STATUS_PILL.height });
   const { from, to } = planPanelFrame({ window, insets, pill, room: room ?? undefined, content: header + body, keyboard, origin });
   const surfaceStyle = useAnimatedStyle(() => {
     const rect = morphRect(from, to, progress.get());
@@ -317,6 +323,7 @@ export function PillPanel({
               <SectionLabel flush trailing={count} ref={heading}>
                 {title}
               </SectionLabel>
+              {accessory}
               <IconButton label={`Collapse ${noun}`} icon={ArrowShrink02Icon} tone="ink3" size={36} onPress={close} />
             </View>
           </GestureDetector>

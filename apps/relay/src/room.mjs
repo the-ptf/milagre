@@ -24,7 +24,7 @@ export function frame(type, conn, payload = new Uint8Array()) {
 }
 export function unframe(bytes) {
   const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  return { type: view[0], conn: new DataView(view.buffer, view.byteOffset).getBigUint64(1), payload: view.slice(9) };
+  return { type: view[0], conn: new DataView(view.buffer, view.byteOffset).getBigUint64(1), payload: view.subarray(9) };
 }
 
 const TOO_BIG = Symbol("too-big");

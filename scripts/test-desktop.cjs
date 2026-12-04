@@ -7,6 +7,7 @@ const { spawn, execFileSync } = require("node:child_process");
 const { once } = require("node:events");
 const { setTimeout: delay } = require("node:timers/promises");
 const { pathToFileURL } = require("node:url");
+const { NEW_CHAT } = require("./sidebar-new-menu.cjs");
 
 const root = path.resolve(__dirname, "..");
 
@@ -445,7 +446,7 @@ async function checkApp({ executable, args, profile, project, expectTheme, expec
         await shared.call("chat:git-note", [home.path + "#" + homeChat.id, "A saved conversation for scoped menu checks."]);
         await evaluate("window.milagre.openInboxChat(" + JSON.stringify(home.path + "#" + homeChat.id) + ")");
         await waitFor(() => evaluate('document.body.textContent.includes("A saved conversation for scoped menu checks.")'), "personal Chat opens");
-        await evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+        await evaluate(NEW_CHAT);
         await waitFor(() => evaluate('!!document.querySelector("[data-new-chat-heading]")'), "new Chat draft opens in the real Project");
         // A window at most 1024 px wide (the CI macOS runner's screen) collapses the sidebar, whose rail shows only the
         await evaluate(`document.querySelector('[aria-label="Expand sidebar"]')?.click()`);
