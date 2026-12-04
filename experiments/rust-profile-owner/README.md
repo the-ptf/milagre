@@ -342,6 +342,40 @@ The Chats home is left out of `project_list` and `validateProject`, where Node l
 doesn't serve the Chats home at all. `empty_chat` refuses a Project with `adoptionPending` or `releasedAt` as
 Node's `assertWritable` does; the Worktree checks (changing Chat mode, a shared-Chat preparation) wait for Links.
 
+## CP5c: linked Worktree reads, chat_fork and unopened Projects (fake providers)
+
+Served on top of CP5b, 18 tools now (`tests/agent-tool-contract.cjs` SERVED, contract regenerated):
+
+- **Linked reads** (`src/agent_tools/linked.rs`): linked-worktrees.cjs `sides` from the registry snapshot, the
+  registry's `linked_worktrees` and each Project's active Worktrees (registry `identify`); `linked_overview` with
+  linked-summary.cjs's blocks (status words, background count, last reply clipped, archived Chats left out, newest
+  first, per-Worktree and total caps dropping the oldest Chats, `neutralizeTags`, open Delegations and Negotiations
+  from `delegations.json`); `read_linked_chat` (label, ranges, steps without thinking, Delegation and Chat-message
+  senders, 40,000-character cap); `linked_git` (status, diff, staged diff, log with limit and path) and
+  `search_linked_files` (`git grep -F`, 200 lines) through git/client.cjs's analysis-only Git: no `GIT_*`
+  variables, no prompts, hooks, fsmonitor, submodule recursion, external diff, textconv or repository filters;
+  `read_linked_file` with Node's path containment (real paths, symlinks followed) and the 2 MB cap.
+- **`chat_fork`** through the operations journal, reconciled from `localMcpOperations` on a pending retry as Node's
+  `reconcile` does for `chat_create` and `chat_fork`, and the lifecycle fork Node's `chat:fork` runs.
+- **Registered Projects that aren't open:** the management tools read them as Node's `readProject` does (opened
+  and locked here on first read), not only Projects in the recent list.
+
+**Evidence.** `tests/cp5c_differential.rs` with `tests/cp5c-differential.cjs` (reusing the CP5b harness): the CP5b
+fixture plus a linked Worktree (`alpha-feature`), a third Git Project that is registered but never opened, two
+registry Links (whole Project and Worktree to Worktree), archived, untitled and step-carrying Chats, tracked,
+modified and untracked files: **74 cases, 62 `command:run`**, every linked tool from three callers with their
+error paths (unlinked Worktree, outside paths, `-` arguments, missing files, a directory, unknown Chats, ranges),
+`chat_fork` retries, conflicts, archived, missing message and unknown Chats, management reads of the unopened
+Project from a Full Chat, and the states after each change. **0 differences** on repeated runs; CP5a and CP5b
+(now 134 cases) stay at 0. The Worktree diff counts and the `linked_git` channels are left out: Node's diff
+refresh runs when `git status` wakes its watcher, and the owner has no diff refresh yet.
+
+**Known gaps:** shared Link Chats (Link-scope keys and Worktrees with `sharedChat`) are refused; `chat_start`,
+`chat_set_mode`, `chat_respond`, `chat_edit`, `worktree_create/remove/link/unlink`, designs, artifacts and
+`browser_list` are unserved; Projects outside scope are still refused instead of an approval card; Delegations
+(`delegate`, reports, Subchats, `conclude_negotiation`, `delegation_detach`) and the HTTP MCP endpoint are not
+ported.
+
 ## Checks
 
 ```sh
