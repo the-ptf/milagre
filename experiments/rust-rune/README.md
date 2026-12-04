@@ -88,7 +88,9 @@ scripts/bundle-macos.sh                     # release bundle, Chromium included
 ```
 
 The first `--features cef` build downloads the CEF minimal distribution (about 350 MB unpacked) into `CEF_PATH`
-(default `~/.cache/milagre-rune-cef`) and builds its C++ wrapper with CMake and Ninja.
+(default `~/.cache/milagre-rune-cef`) and builds its C++ wrapper with CMake and Ninja. `cef-macos.sh` sets that
+default, so export `CEF_PATH` in your shell too: `cargo clippy --features cef` without it downloads another copy into
+the target folder, and switching between the two rebuilds `cef-dll-sys` and everything above it (about 15 s in debug).
 
 **Binding.** The `cef` crate (tauri-apps/cef-rs), pinned to `=158.0.0` (CEF 158.0.6, Chromium 158). It is the
 maintained Rust binding: generated from CEF's C API, released per CEF version, with macOS arm64 builds and the whole
@@ -114,8 +116,12 @@ Milagre Rune.app/Contents/
   Resources/chromium-credits.html, cef-LICENSE.txt
 ```
 
-`scripts/cef-macos.sh assemble APP HELPER` writes the Frameworks part into any bundle; `run` uses it for
-`$CARGO_TARGET_DIR/debug/cef-dev/Milagre Rune.app` (`com.milagre.rune-poc.dev`), `bundle-macos.sh` for the release one.
+`scripts/cef-macos.sh assemble APP HELPER` writes the Frameworks part into any bundle; `run` keeps
+`$CARGO_TARGET_DIR/debug/cef-dev/Milagre Rune.app` (`com.milagre.rune-poc.dev`), `bundle-macos.sh` makes the release one.
+`run` copies and ad-hoc signs only the parts newer than the bundle's: macOS checks every new or re-signed executable
+on its first launch, about 6 ms per MB of a 250 MB debug binary on an idle Mac, and far longer on a busy one. It
+starts the app as a child rather than `exec`, because Rune times "setup in `main` before `run`" from the process's
+start, which an `exec` would date back to the script's, build included.
 A build without the framework in its bundle (plain `cargo run --features cef`) prints why and keeps the stand-in.
 
 **Sessions.** One request context per computer, in `<state>/Browser/<computer>.<generation>` (Chromium opens only
