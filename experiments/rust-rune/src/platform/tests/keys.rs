@@ -139,7 +139,8 @@ fn the_window_routes_keys_to_commands() {
     }
 
     press(&mut rt, cmd('k'));
-    assert_eq!(read(&mut rt, |s| s.host.pending.clone()), vec![Command::CommandPalette]);
+    assert!(read(&mut rt, |s| s.palette.open));
+    assert!(read(&mut rt, |s| s.host.pending.is_empty()));
 }
 
 #[test]

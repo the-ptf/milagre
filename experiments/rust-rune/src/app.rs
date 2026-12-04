@@ -69,6 +69,14 @@ pub struct State {
     pub chat_column: crate::workspace::chat::transcript::ColumnState,
     /// The Browser panel: each Chat's tabs and the native pages over its card.
     pub browser: crate::workspace::panel::browser::BrowserState,
+    /// The command palette (⌘K) and message search (⌘⇧K).
+    pub palette: crate::palette::Palette,
+    /// Add Project and the other small dialogs.
+    pub dialogs: crate::dialogs::Dialogs,
+    /// The update pill and card, the notice over the composer, toasts and failed saves.
+    pub notices: crate::notices::Notices,
+    /// First launch: the Dawn intro, the Agent and Project steps, the first Chat's starters.
+    pub onboarding: crate::onboarding::Onboarding,
 }
 
 impl State {
@@ -91,6 +99,7 @@ impl State {
     pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>, open_families: &[String]) -> State {
         let sidebar = workspace::sidebar::SidebarState::load(Arc::clone(&source), open_families);
         let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.chat.project);
+        let onboarding = crate::onboarding::Onboarding::read(source.as_ref());
         State {
             ap: Appearance::default(),
             sidebar_open: true,
@@ -116,6 +125,10 @@ impl State {
             sidebar,
             chat_column: Default::default(),
             browser: Default::default(),
+            palette: Default::default(),
+            dialogs: Default::default(),
+            notices: Default::default(),
+            onboarding,
         }
         .with_composer()
     }
@@ -261,5 +274,6 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let live = false;
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
+    let sidebar = crate::notices::poll(s, clock, tx) | sidebar;
     gallery || markdown || column || live || sidebar || review || browser
 }

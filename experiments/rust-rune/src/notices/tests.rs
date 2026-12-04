@@ -1,0 +1,191 @@
+use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+
+use super::provider::{Channel, Pill, Progress, ProviderUpdate, Status, download_percent, installed_line, progress_line, update_pill};
+use super::scenes::{self, VERSION, cli_updates};
+use super::{Mode, NOTICE_SECONDS, update};
+use crate::app::{State, WINDOW_SIZE, spec};
+use crate::platform::updates::UpdateStatus;
+
+fn runtime() -> Runtime<State> {
+    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn read<T>(rt: &mut Runtime<State>, f: impl FnOnce(&State) -> T) -> T {
+    let mut out = None;
+    rt.update(|s, _| out = Some(f(s)));
+    out.expect("update ran")
+}
+
+fn codex() -> ProviderUpdate {
+    ProviderUpdate::available("codex", "0.170.0", "0.171.0", Some(Channel::HomebrewCask))
+}
+
+fn claude() -> ProviderUpdate {
+    ProviderUpdate::available("claude", "2.1.300", "2.1.311", Some(Channel::Installer))
+}
+
+fn with(item: ProviderUpdate, status: Status, progress: Option<Progress>) -> ProviderUpdate {
+    ProviderUpdate { status, progress, ..item }
+}
+
+fn label(pill: Option<Pill>) -> String {
+    match pill.expect("a pill") {
+        Pill::Updating { label, .. } | Pill::Failed { label, .. } | Pill::Done { label } | Pill::Available { label, .. } => label,
+    }
+}
+
+#[test]
+fn the_pill_names_one_update_counts_several_and_counts_milagres_own() {
+    assert_eq!(update_pill(&[codex()], 0), Some(Pill::Available { providers: vec!["codex"], label: "Codex 0.171.0".into() }));
+    assert_eq!(label(update_pill(&[claude(), codex()], 0)), "2 updates");
+    assert_eq!(label(update_pill(&[codex()], 1)), "2 updates");
+    assert_eq!(update_pill(&[], 0), None);
+}
+
+#[test]
+fn the_pill_follows_an_install_to_failed_or_installed() {
+    let download = Some(Progress::Download { received: 42.0, total: 100.0 });
+    assert_eq!(
+        update_pill(&[with(codex(), Status::Updating, download), claude()], 0),
+        Some(Pill::Updating { provider: "codex", label: "Updating Codex".into(), percent: Some(42) })
+    );
+    assert_eq!(label(update_pill(&[with(codex(), Status::Updating, Some(Progress::Install))], 0)), "Installing Codex…");
+    assert_eq!(label(update_pill(&[with(codex(), Status::Failed, None)], 0)), "Codex update failed");
+    assert_eq!(label(update_pill(&[with(codex(), Status::Done, None)], 0)), "Codex 0.171.0 installed");
+    assert_eq!(label(update_pill(&[with(codex(), Status::Done, None), with(claude(), Status::Done, None)], 0)), "2 updates installed");
+}
+
+#[test]
+fn progress_reads_in_whole_percent_and_megabytes() {
+    assert_eq!(download_percent(Some(Progress::Download { received: 999.0, total: 1000.0 })), Some(99));
+    assert_eq!(download_percent(Some(Progress::Download { received: 5.0, total: 0.0 })), None);
+    assert_eq!(download_percent(Some(Progress::Install)), None);
+    assert_eq!(progress_line(Some(Progress::Download { received: 14_200_000.0, total: 38_400_000.0 })), "Downloading · 14.2 of 38.4 MB");
+    assert_eq!(progress_line(None), "Installing…");
+    assert_eq!(installed_line(&codex(), None), "You have 0.170.0, installed with Homebrew.");
+    assert_eq!(installed_line(&ProviderUpdate { channel: Some(Channel::Other), ..codex() }, Some("Studio")), "You have 0.170.0 on Studio.");
+}
+
+#[test]
+fn a_downloaded_update_opens_the_card_once_and_close_folds_it_to_the_pill() {
+    let mut state = State::fixture();
+    assert!(!state.notices.shown(state.host.updates.state()));
+    scenes::update_card(&mut state);
+    let update = state.host.updates.state().clone();
+    assert!(state.notices.open(&update));
+    assert_eq!(update::title(&state.notices, &update), "Update available");
+    state.update_close();
+    assert!(!state.notices.open(&update));
+    assert!(state.notices.shown(&update));
+    assert_eq!(state.notices.presentation.version, VERSION);
+    state.update_expand();
+    assert!(state.notices.open(&update));
+}
+
+#[test]
+fn dismissing_hides_milagres_update_until_the_next_version() {
+    let mut state = State::fixture();
+    scenes::update_card(&mut state);
+    state.update_dismiss();
+    let update = state.host.updates.state().clone();
+    assert!(!state.notices.shown(&update));
+    assert!(state.notices.presentation.dismissed);
+}
+
+#[test]
+fn install_and_restart_moves_the_update_to_installing_and_the_card_stays() {
+    let mut state = State::fixture();
+    scenes::update_card(&mut state);
+    state.update_act();
+    let update = state.host.updates.state().clone();
+    assert_eq!(update.status, UpdateStatus::Installing);
+    state.update_close();
+    state.update_dismiss();
+    assert!(state.notices.open(&update));
+    assert_eq!(update::title(&state.notices, &update), "Restarting Milagre");
+}
+
+#[test]
+fn a_failed_download_opens_its_card_and_try_again_downloads_again() {
+    let mut state = State::fixture();
+    scenes::update_failed(&mut state);
+    let update = state.host.updates.state().clone();
+    assert!(state.notices.open(&update));
+    assert_eq!(update::title(&state.notices, &update), "Update failed");
+    state.update_act();
+    assert_eq!(state.host.updates.state().status, UpdateStatus::Downloading);
+}
+
+#[test]
+fn the_card_holds_one_cli_or_a_list_with_milagre_first() {
+    let mut state = State::fixture();
+    scenes::provider_update(&mut state);
+    let update = state.host.updates.state().clone();
+    assert_eq!(state.notices.mode(&update), Mode::Cli);
+    assert_eq!(update::title(&state.notices, &update), "Codex 0.171.0");
+    let mut state = State::fixture();
+    scenes::updates_list(&mut state);
+    let update = state.host.updates.state().clone();
+    assert_eq!(state.notices.mode(&update), Mode::List);
+    assert_eq!(update::title(&state.notices, &update), "3 updates");
+    assert_eq!(state.notices.providers.iter().map(|item| item.provider).collect::<Vec<_>>(), ["claude", "codex"]);
+}
+
+#[test]
+fn a_cli_update_this_window_cant_install_fails_and_says_why() {
+    let mut state = State::fixture();
+    state.notices.set_providers(cli_updates());
+    state.provider_update_all();
+    assert!(state.notices.providers.iter().all(|item| item.status == Status::Failed && item.error.is_some()));
+    state.update_dismiss();
+    assert!(state.notices.providers.is_empty());
+}
+
+#[test]
+fn installed_cli_updates_leave_the_pill_after_a_while() {
+    let mut rt = runtime();
+    rt.update(|s, _| s.notices.set_providers(vec![with(codex(), Status::Done, None)]));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(read(&mut rt, |s| s.notices.providers.len()), 1);
+    rt.frame(super::DONE_LINGER + 0.5);
+    rt.frame(super::DONE_LINGER + 1.0);
+    assert!(read(&mut rt, |s| s.notices.providers.is_empty()));
+}
+
+#[test]
+fn the_notice_over_the_composer_goes_after_twelve_seconds_or_on_dismiss() {
+    let mut rt = runtime();
+    rt.update(|s, tx| s.notify("Studio is offline.", tx));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.presented(super::update::NOTICE_KEY).is_some());
+    rt.frame(NOTICE_SECONDS + 1.0);
+    assert!(read(&mut rt, |s| s.notices.notice.is_none()));
+    rt.update(|s, tx| s.notify("again", tx));
+    rt.update(|s, _| s.notice_dismiss());
+    assert!(read(&mut rt, |s| s.notices.notice.is_none()));
+}
+
+#[test]
+fn escape_folds_the_card_and_the_pill_opens_it_again() {
+    let mut rt = runtime();
+    rt.update(|s, _| scenes::update_card(s));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.presented("update/card").is_some());
+    rt.key(KeyEvent { key: Key::Escape, mods: Mods::default() });
+    rt.frame(2.0 / 60.0);
+    assert!(!read(&mut rt, |s| s.notices.open(s.host.updates.state())));
+    rt.frame(1.0);
+    assert!(rt.presented("update/pill").is_some());
+}
+
+#[test]
+fn save_failures_show_a_card_per_project_and_retry_says_why_it_cant() {
+    let mut state = State::fixture();
+    scenes::save_failure(&mut state);
+    let unsaved = super::save::unsaved(&state);
+    assert_eq!(unsaved.len(), 1);
+    state.save_retry(&unsaved[0].scope);
+    assert_eq!(state.notices.save_errors.len(), 1);
+}

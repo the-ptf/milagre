@@ -195,6 +195,7 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .gap(HEADING_GAP)
         .px(24.0)
         .child(heading(s, tray, look, layer))
+        .children(crate::onboarding::starters::view(s, look).map(|starters| starters.max_w(column)))
         .child(
             col()
                 .key("new-chat/tray")

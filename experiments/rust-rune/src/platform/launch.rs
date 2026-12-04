@@ -48,6 +48,11 @@ pub fn configure(app: App<State>) -> App<State> {
             s.browser = crate::workspace::panel::browser::BrowserState::load(Some(dir.join(crate::workspace::panel::browser::FILE_NAME)));
             s.layout = Layout::load(Some(dir.join(crate::workspace::layout::FILE_NAME)));
             s.dock = Dock::new(Some(dir.join(DOCK_FILE)));
+            s.palette.file = Some(dir.join(crate::palette::RECENT_FILE));
+            s.onboarding.remember_in(dir.join(crate::onboarding::INTRO_SEEN_FILE));
+        }
+        if std::env::var(crate::onboarding::FIXTURE_VAR).is_ok_and(|value| value == "first-launch") {
+            crate::onboarding::scenes::first_launch_fixture(s);
         }
     });
     let ready = handle.clone();

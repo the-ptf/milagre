@@ -183,6 +183,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let look: Look = s.look(cx.system_dark());
     overlay::install(cx, look);
+    if s.onboarding.active {
+        return crate::onboarding::view(s, look, cx);
+    }
     let mut layer = Layer::new();
     let base = el()
         .key("window")
@@ -201,7 +204,10 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(top_bar::view(s, look));
     layer.extend(sidebar::overlays(s, look));
     layer.extend(chat::overlays(s, look, cx));
+    crate::notices::overlay(s, look, &mut layer);
     panel::pr::commit::dialog(s, look, &mut layer);
+    crate::dialogs::overlay(s, look, &mut layer);
+    crate::palette::overlay(s, look, &mut layer);
     let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
     crate::settings::mount(s, look, window, cx)
 }
