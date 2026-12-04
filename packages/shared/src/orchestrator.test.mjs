@@ -195,6 +195,17 @@ test("accounts: least used under its limit, else the Project's", () => {
   assert.equal(pickAccount({ mode: "least-used", accounts, projectAccountId: "team" }).accountId, "personal");
   assert.equal(pickAccount({ mode: "project", accounts, projectAccountId: "team" }).accountId, "team");
   assert.equal(pickAccount({ mode: "least-used", accounts: [], projectAccountId: "team" }).accountId, "team");
+  assert.equal(
+    pickAccount({ mode: "project", accounts, projectAccountId: "full" }).accountId,
+    "personal",
+    "a limited Project account falls back to one with room",
+  );
+  assert.equal(
+    pickAccount({ mode: "project", accounts, projectAccountId: "unknown" }).accountId,
+    "unknown",
+    "an account with no usage keeps the Project's choice",
+  );
+  assert.equal(pickAccount({ mode: "project", accounts: [accounts[2]], projectAccountId: "full" }).accountId, "full");
 });
 
 test("computers: the one with most room wins, preferences weigh it, manual ones are skipped", () => {

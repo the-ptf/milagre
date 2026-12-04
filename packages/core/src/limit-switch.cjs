@@ -13,7 +13,8 @@ function read(file) {
   }
 }
 
-function createLimitSwitch({ file, assign, scope, chats, now = Date.now }) {
+/** `pinned` says a Chat runs on the account Angelo chose for its task, which a Project switch can't move; Angelo moves the task instead. */
+function createLimitSwitch({ file, assign, scope, chats, pinned = async () => false, now = Date.now }) {
   const limited = new Map();
   const key = (provider, accountId) => `${provider}:${accountId}`;
 
@@ -58,7 +59,7 @@ function createLimitSwitch({ file, assign, scope, chats, now = Date.now }) {
     if (!limit?.accountId) return null;
     const resetsAt = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN;
     limited.set(key(limit.provider, limit.accountId), Number.isFinite(resetsAt) && resetsAt > now() ? resetsAt : now() + UNKNOWN_RESET_MS);
-    if (!autoSwitch()) return null;
+    if (!autoSwitch() || (await pinned(chatId, limit.provider))) return null;
     const projectPath = projectOfKey(chatId);
     const group = (await scope(projectPath)).providers.find((item) => item.provider === limit.provider);
     if (token && !token.valid()) return { continued: false, cancelled: true };

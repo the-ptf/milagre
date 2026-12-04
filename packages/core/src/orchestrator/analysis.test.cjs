@@ -300,6 +300,11 @@ test("a pinned analysis never changes provider on a usage limit", async (t) => {
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(calls.sent.length, 1);
   assert.equal(store.task(task.id).limit.provider, "codex");
+  await until(() => store.read().messages.some((message) => message.taskId === task.id && message.kind === "failed"));
+  assert.match(
+    store.read().messages.find((message) => message.taskId === task.id && message.kind === "failed").text,
+    /^Out of usage limit: every Codex account/,
+  );
   const next = await orchestrator.send("review happiergym timer", { analysis });
   await settled(orchestrator, next.id);
   assert.equal(store.task(next.id).state, "failed");

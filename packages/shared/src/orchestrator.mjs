@@ -694,10 +694,18 @@ export function recordTrust(trust, kind, outcome) {
 /** Picks among a provider's saved accounts: the least used one under its limit, else the Project's. */
 export function pickAccount({ mode, accounts, projectAccountId }) {
   const usable = accounts.filter((account) => !account.limited);
-  if (mode === "project" || usable.length === 0) return { accountId: projectAccountId ?? null, reason: "The Project's account" };
-  const sorted = [...usable].sort((a, b) => (a.usedPercent ?? 0) - (b.usedPercent ?? 0));
-  const pick = sorted[0];
-  return { accountId: pick.id, reason: Number.isFinite(pick.usedPercent) ? `Least used today (${Math.round(pick.usedPercent)}%)` : "Least used today" };
+  const own = { accountId: projectAccountId ?? null, reason: "The Project's account" };
+  if (usable.length === 0) return own;
+  if (mode === "project") {
+    const projectAccount = accounts.find((account) => account.id === projectAccountId);
+    if (!projectAccount?.limited) return own;
+  }
+  const pick = [...usable].sort((a, b) => (a.usedPercent ?? 0) - (b.usedPercent ?? 0))[0];
+  const used = Number.isFinite(pick.usedPercent) ? ` (${Math.round(pick.usedPercent)}%)` : "";
+  return {
+    accountId: pick.id,
+    reason: mode === "project" ? `The Project's account is at its usage limit, so the least used one${used}` : `Least used today${used}`,
+  };
 }
 
 const PREFERENCE_WEIGHT = { prefer: 1.25, normal: 1, less: 0.6, manual: 0, never: 0 };
