@@ -16,6 +16,21 @@ const repo = path.resolve(__dirname, "../../..");
 const [command, first, second] = process.argv.slice(2);
 const DATE = Date.parse("2026-11-01T10:00:00.000Z");
 const SERVED = require("../src/agent_tools.json").tools.map((tool) => tool.name);
+const CP5B = [
+  "linked_overview",
+  "tasks_set",
+  "task_update",
+  "tasks_read",
+  "phase_set",
+  "project_list",
+  "worktree_list",
+  "chat_list",
+  "chat_read",
+  "chat_search",
+  "chat_create",
+  "chat_stop",
+  "chat_update",
+];
 
 function layoutOf(rootArg) {
   const root = fs.realpathSync(rootArg);
@@ -176,7 +191,18 @@ function scenario({ root, alpha, beta }) {
     tool("tasks_set", { tasks: "x" }),
     tool("tasks_set", { tasks: [{ title: "" }] }),
     tool("tasks_set", { tasks: [{ title: "a", status: "nope" }] }),
-    tool("tasks_set", { tasks: [{ title: "  Build  ", children: [{ title: "Schema", status: "completed" }, { id: "x", title: "Parser", activeForm: "Parsing" }] }, { title: "Ship" }] }),
+    tool("tasks_set", {
+      tasks: [
+        {
+          title: "  Build  ",
+          children: [
+            { title: "Schema", status: "completed" },
+            { id: "x", title: "Parser", activeForm: "Parsing" },
+          ],
+        },
+        { title: "Ship" },
+      ],
+    }),
     { state: true },
     tool("tasks_read", {}),
     tool("task_update", { id: "x", status: "in_progress" }),
@@ -184,7 +210,12 @@ function scenario({ root, alpha, beta }) {
     tool("task_update", { id: "zz", title: "No" }),
     tool("task_update", { id: "2", title: " Ship it ", activeForm: "Shipping" }),
     tool("task_update", {}),
-    tool("tasks_set", { tasks: [{ id: "a", title: "One" }, { id: "a", title: "Two" }] }),
+    tool("tasks_set", {
+      tasks: [
+        { id: "a", title: "One" },
+        { id: "a", title: "Two" },
+      ],
+    }),
     tool("tasks_set", { tasks: [{ title: "L1", children: [{ title: "L2", children: [{ title: "L3", children: [{ title: "L4" }] }] }] }] }),
     tool("phase_set", { phase: "build" }),
     tool("phase_set", { phase: "build" }),
@@ -296,7 +327,7 @@ function parsedResult(result) {
   }
 }
 
-async function run(layout, client, emit) {
+async function run(layout, client, emit, { steps = scenario(layout), served = SERVED } = {}) {
   const events = [];
   // A project:state repeating the state clients already have (Node's diff refresh, at times of its own) isn't news.
   const announced = new Map();
@@ -323,14 +354,16 @@ async function run(layout, client, emit) {
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
-  for (const step of scenario(layout)) {
+  for (const step of steps) {
     if (step.emit) {
       const chatId = `${layout.alpha}#${step.emit[0]}`;
       const from = events.length;
       await emit(chatId, step.emit[1], "claude");
       await until(async () => {
         await client.call("chat:runs", []);
-        return events.slice(from).some((event) => event.channel === "agent:event" && event.payload.chatId === chatId && event.payload.event.type === step.emit[1].type);
+        return events
+          .slice(from)
+          .some((event) => event.channel === "agent:event" && event.payload.chatId === chatId && event.payload.event.type === step.emit[1].type);
       }, "an agent event was never announced");
       continue;
     }
@@ -366,8 +399,8 @@ async function run(layout, client, emit) {
     try {
       let result = await client.call(method, args);
       if (method === "project:read") announced.set(args[0], known(result.state));
-      if (step.list) result = { served: result.filter((tool) => SERVED.includes(tool.name)) };
-      outcome = { result: method === "command:run" ? parsedResult(result) : (result ?? null) };
+      if (step.list) result = { served: result.filter((tool) => served.includes(tool.name)) };
+      outcome = { result: method === "command:run" ? parsedResult(step.post ? step.post(result) : result) : (result ?? null) };
     } catch (error) {
       outcome = { error: { code: error.code, message: error.message } };
     }
@@ -388,7 +421,7 @@ async function run(layout, client, emit) {
   return cases;
 }
 
-async function nodeRun(layout, out) {
+async function nodeRun(layout, out, plan = {}) {
   cleanEnvironment(layout);
   const { browserOwnerToken, OWNER_VARIABLE } = require(path.join(repo, "packages/core/src/browser-owner.cjs"));
   const { startDaemon } = require(path.join(repo, "apps/daemon/src/server.cjs"));
@@ -424,17 +457,22 @@ async function nodeRun(layout, out) {
   });
   const client = await connect({ dataDir: layout.dataDir });
   try {
-    const cases = await run(layout, client, async (chatId, event) => {
-      const live = () => sessions.findLast((item) => !item.closed && item.turnActive && item.options.env?.[OWNER_VARIABLE] === browserOwnerToken(chatId));
-      const deadline = Date.now() + 10000;
-      while (!live()) {
-        assert(Date.now() < deadline, `no running agent session for ${chatId}`);
-        await new Promise((resolve) => setTimeout(resolve, 10));
-      }
-      const session = live();
-      if (/^turn-(completed|failed|cancelled)$/.test(event.type)) session.turnActive = false;
-      session.options.emit(event);
-    });
+    const cases = await run(
+      layout,
+      client,
+      async (chatId, event) => {
+        const turning = () => sessions.findLast((item) => !item.closed && item.turnActive && item.options.env?.[OWNER_VARIABLE] === browserOwnerToken(chatId));
+        const deadline = Date.now() + 10000;
+        while (!turning()) {
+          assert(Date.now() < deadline, `no running agent session for ${chatId}`);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        const session = turning();
+        if (/^turn-(completed|failed|cancelled)$/.test(event.type)) session.turnActive = false;
+        session.options.emit(event);
+      },
+      plan,
+    );
     fs.writeFileSync(out, JSON.stringify({ cases, interrupts: interrupts.length }, null, 2));
   } finally {
     client.close();
@@ -442,16 +480,20 @@ async function nodeRun(layout, out) {
   }
 }
 
-async function clientRun(layout, out) {
+async function clientRun(layout, out, plan = {}) {
   const { connect } = require(path.join(repo, "apps/daemon/src/client.cjs"));
   const answers = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const client = await connect({ dataDir: layout.dataDir });
   try {
-    const cases = await run(layout, client, async (chatId, event, provider) => {
-      process.stdout.write(`EMIT ${JSON.stringify({ chatId, event, provider })}\n`);
-      const { value } = await answers.next();
-      assert.equal(value, "OK");
-    });
+    const cases = await run(
+      layout,
+      client,
+      async (chatId, event, provider) => {
+        process.stdout.write(`EMIT ${JSON.stringify({ chatId, event, provider })}\n`);
+        assert.equal((await answers.next()).value, "OK");
+      },
+      plan,
+    );
     fs.writeFileSync(out, JSON.stringify({ cases }, null, 2));
   } finally {
     client.close();
@@ -479,21 +521,26 @@ function compare(aFile, bFile) {
   const kind = (item) => (item.method === "command:run" ? `run ${item.args[0]?.name ?? "-"}` : (item.method ?? "state"));
   const counts = {};
   for (const item of a.cases) counts[kind(item)] = (counts[kind(item)] ?? 0) + 1;
-  console.log(JSON.stringify({ cases: a.cases.length, runs: a.cases.filter((item) => item.method === "command:run").length, counts, differences: differences.length }));
+  console.log(
+    JSON.stringify({ cases: a.cases.length, runs: a.cases.filter((item) => item.method === "command:run").length, counts, differences: differences.length }),
+  );
 }
 
-(async () => {
-  if (command === "setup") return setup(first);
-  if (command === "node") return nodeRun(layoutOf(first), second);
-  if (command === "client") return clientRun(layoutOf(first), second);
-  if (command === "compare") return compare(first, second);
-  throw new Error(`Unknown command ${command}`);
-})().then(
-  () => {
-    if (command === "node" || command === "client") process.exit(process.exitCode ?? 0);
-  },
-  (error) => {
-    console.error(error);
-    process.exit(1);
-  },
-);
+module.exports = { CP5B, DATE, alphaState, betaState, cleanEnvironment, clientRun, compare, gitEnv, layoutOf, nodeRun, normalize, parsedResult, setup };
+
+if (require.main === module)
+  (async () => {
+    if (command === "setup") return setup(first);
+    if (command === "node") return nodeRun(layoutOf(first), second);
+    if (command === "client") return clientRun(layoutOf(first), second);
+    if (command === "compare") return compare(first, second);
+    throw new Error(`Unknown command ${command}`);
+  })().then(
+    () => {
+      if (command === "node" || command === "client") process.exit(process.exitCode ?? 0);
+    },
+    (error) => {
+      console.error(error);
+      process.exit(1);
+    },
+  );

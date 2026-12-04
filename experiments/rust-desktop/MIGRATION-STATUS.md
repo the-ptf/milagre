@@ -453,6 +453,39 @@ the "outside scope" answer matches); the 800-line cap (`agent_tools.rs` is Rust,
 
 No installed Milagre, live profile, registered Project or credential touched; nothing pushed.
 
+### CP5c: linked Worktree reads and chat_fork on the profile owner (2026-12-04)
+
+Commits after `ec569c6c4`. Fake providers only; no real turn, no CLI login read.
+
+**Scope reached:** the linked reads of item 3 (`linked_overview` with Links, `read_linked_chat`, `linked_git`,
+`read_linked_file`, `search_linked_files`, with Node's analysis-only Git), `chat_fork` through the operations
+journal, and management tools on registered Projects that aren't open. 18 tools served.
+
+**Evidence:** `tests/cp5c_differential.rs` + `cp5c-differential.cjs`: **74 cases (62 `command:run`), 0
+differences** on repeated runs; CP5a and CP5b (134 cases) still at 0. Strict Clippy on profile-owner (default,
+`chat-fixture`, `real-providers`) and rust-owner, `cargo fmt --check`, `agent-tool-contract.cjs --check` clean.
+rust-owner's `tests/chat.rs` `rust_chat_host_matches_node` fails (6 of 262 steps, chat-summaries `open`); the
+only rust-owner change here is one added function, so it is the known oracle drift.
+
+**Independent review:** a cold opus review found 1 P1, 3 P2 and several P3. Fixed: P1 the linked Git reads had
+no timeout or output cap while holding the owner (now checkpoints' bounded runner, shared: 10 s, 16 MiB, SIGKILL,
+Node's failure texts); P2 `linked_overview` with remote delegation on now refuses instead of leaving out Node's
+other-computers section; P2 a Chat titled by a missing `agent_name` reads `""` in the summary and a title Node
+can't make fails `read_linked_chat`; P2 (also in Node) `log.showSignature=false`, and filter drivers are emptied
+through `GIT_CONFIG_KEY_n`/`VALUE_n` so a driver named with `=` can't escape (unit test); P3 JS whitespace in
+`clip`, the four linked reads exempt from the caller recheck, ranges and limits read as numbers, `undefined` for
+missing names, labels and diff counts, Node's fs error texts. Not taken: a `receive-only` suffix (no receive-only
+Chats here) and lone surrogates after a cut.
+
+**Left after CP5c:**
+
+- MCP tools: `chat_start`, `chat_set_mode`, `chat_respond`, `chat_edit`, `worktree_create/remove/link/unlink`,
+  designs, artifacts, `browser_list`; approval cards for Projects outside scope (refused unless Full); lazy
+  `project:state` on first admission; the HTTP MCP endpoint (`/mcp/<token>`, sessions, per-Chat tool lists).
+- Links: shared Link Chats, Link roots, canvas Chat modes, the Worktree parts of `assertWritable`.
+- Delegations: `delegate`, reports back, Subchats, Negotiations (`conclude_negotiation`), `delegation_detach`.
+- Item 2 and item 5 of CP5b's list are unchanged; diff refresh is still missing (the differential strips it).
+
 Local branch `poc/rust-tauri-local`, parent Chat `/Users/victor/Code/personal/milagre-ade#10904`. Nothing pushed. The migration is **not complete**: the ordinary installed Rust shell still needs the production Node owner; the separate Rust Preview owns its dedicated Rust backend. Keep the existing React UI and retained features. Only browser embedding, voice, floating inbox and decorative effects may be omitted.
 
 Never restart/replace the production host, take over live locks, launch a second live writer or change the native mobile fingerprint without explicit approval. Experimental ownership checks use separate dedicated roots or isolated copies. Real-provider evidence is stated explicitly below; other provider checks remain fake-process evidence. A passing library test is not a production cutover.

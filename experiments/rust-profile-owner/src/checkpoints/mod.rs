@@ -1,7 +1,7 @@
 //! checkpoints.cjs `createCheckpoints`: a task's files before and after it, kept under `<dataDir>/checkpoints` in the
 //! layout Node reads (`<id>/manifest.json` and `blobs/<sha256>`), and Undo / Redo of them.
 mod files;
-mod git;
+pub(crate) mod git;
 pub mod glob;
 pub mod secrets;
 

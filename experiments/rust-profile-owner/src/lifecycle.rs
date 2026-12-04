@@ -526,7 +526,7 @@ impl Profile {
     }
 
     /// chat-fork.cjs forkChat: a new Chat with the messages up to `messageId`, then a fork divider.
-    fn fork(
+    pub(super) fn fork(
         &self,
         core: &mut Core,
         path: &Path,

@@ -610,6 +610,24 @@ impl Profile {
         if !self.is_recent(path)? {
             return Err(failed("Open this project in Milagre first."));
         }
+        let mut project = self.read_project(core, path, publication)?;
+        // server.cjs: `{ state: false }` answers { path, name, git } and the number of the state last sent.
+        if args
+            .get(1)
+            .is_some_and(|read| read.get("state") == Some(&Value::Bool(false)))
+        {
+            project.as_object_mut().unwrap().shift_remove("state");
+        }
+        Ok(self.stamp(core, project))
+    }
+
+    /// runtime.cjs readProject: the Project opened here when it isn't yet, its Worktrees found again, its state read.
+    fn read_project(
+        &self,
+        core: &mut Core,
+        path: &str,
+        publication: &milagre_owner_wire::Publication<'_>,
+    ) -> RpcResult {
         if let Some(loaded) = core.loaded.get_mut(Path::new(path)) {
             // readProject matches every read with the Worktrees found now.
             loaded.worktrees = self.discover(Path::new(path))?.worktrees;
@@ -620,16 +638,9 @@ impl Profile {
             core.host.open_project(Path::new(path)).map_err(store)?;
             self.mark_disconnected(core, path, publication)?;
         }
-        let mut project = self.project(core, path)?;
+        let project = self.project(core, path)?;
         self.resume_titles(core, path, &project["state"]);
-        // server.cjs: `{ state: false }` answers { path, name, git } and the number of the state last sent.
-        if args
-            .get(1)
-            .is_some_and(|read| read.get("state") == Some(&Value::Bool(false)))
-        {
-            project.as_object_mut().unwrap().shift_remove("state");
-        }
-        Ok(self.stamp(core, project))
+        Ok(project)
     }
 
     fn state_read(&self, core: &mut Core, args: &[Value]) -> RpcResult {
@@ -1061,7 +1072,7 @@ impl Profile {
     }
 }
 
-#[path = "agent_tools.rs"]
+#[path = "agent_tools/mod.rs"]
 mod agent_tools;
 #[path = "chat_handler.rs"]
 mod chat_handler;

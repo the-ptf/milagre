@@ -166,7 +166,7 @@ fn is_str(value: Option<&Value>, text: &str) -> bool {
 }
 
 /// WhiteSpace and LineTerminator (`String.prototype.trim`, regex `\s`).
-fn js_space(unit: u16) -> bool {
+pub fn js_space(unit: u16) -> bool {
     matches!(
         unit,
         0x09 | 0x0A | 0x0B | 0x0C | 0x0D | 0x20 | 0xA0 | 0x1680 | 0x2000
@@ -557,12 +557,37 @@ fn short_title(line: Vec<u16>) -> Vec<u16> {
     }
 }
 
+/// chats.mjs `chatTitle(session, messages)` as text: `None` for an `agent_name` that is `undefined` or `null`, an
+/// error where Node's would throw.
+pub fn chat_title_text(
+    session: &Value,
+    messages: &[&Value],
+) -> std::result::Result<Option<String>, String> {
+    let titled = title_line(Some(session), messages).map_err(|error| error.to_string())?;
+    let name = opt_prop(Some(session), "agent_name");
+    match titled {
+        Some(title) => Ok(Some(title)),
+        None if nullish(name) => Ok(None),
+        None => s_cap(name, usize::MAX)
+            .map(Some)
+            .map_err(|error| error.to_string()),
+    }
+}
+
 /// chats.mjs `chatTitle(session, messages)`: the title, or `session.agent_name` (any value) when there is none.
 fn chat_title(session: Option<&Value>, messages: &[&Value], cap: usize) -> Result<String> {
+    match title_line(session, messages)? {
+        Some(title) => Ok(title),
+        None => s_cap(opt_prop(session, "agent_name"), cap),
+    }
+}
+
+/// chatTitle without its `agent_name` fallback: `None` where that fallback answers.
+fn title_line(session: Option<&Value>, messages: &[&Value]) -> Result<Option<String>> {
     for key in ["title", "generatedTitle"] {
         if let Some(title) = opt_trim(opt_prop(session, key), "a Chat title")? {
             if !title.is_empty() {
-                return Ok(title);
+                return Ok(Some(title));
             }
         }
     }
@@ -615,9 +640,9 @@ fn chat_title(session: Option<&Value>, messages: &[&Value], cap: usize) -> Resul
         }
     };
     if line.is_empty() {
-        return s_cap(opt_prop(session, "agent_name"), cap);
+        return Ok(None);
     }
-    Ok(jsjson::from_utf16(&short_title(line)))
+    Ok(Some(jsjson::from_utf16(&short_title(line))))
 }
 
 // ---- handover.cjs ---------------------------------------------------------------------------------------------------
