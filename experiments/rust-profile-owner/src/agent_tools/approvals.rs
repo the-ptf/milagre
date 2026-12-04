@@ -35,6 +35,9 @@ fn card_key(request: &Value) -> String {
     )
 }
 
+/// A run of a command: its result, what it waits on, and what it and the runs before it got.
+type Waited = (RpcResult, Option<(String, Wait)>, Vec<(String, Value)>);
+
 fn settled(result: RpcResult) -> Value {
     result.unwrap_or_else(|error| json!({"failed": error.message}))
 }
@@ -49,17 +52,18 @@ impl Profile {
     ) -> RpcResult {
         let mut answers: Vec<(String, Value)> = Vec::new();
         loop {
-            let (result, wait): (RpcResult, Option<(String, Wait)>) =
-                context.events.transaction(|publication| {
-                    let mut core = self.begin(publication)?;
-                    core.replay = Replay {
-                        used: vec![false; answers.len()],
-                        answers: answers.clone(),
-                        wait: None,
-                    };
-                    let result = self.agent_command(&mut core, method, args, publication);
-                    Ok((result, core.replay.wait.take()))
-                })?;
+            let (result, wait, kept): Waited = context.events.transaction(|publication| {
+                let mut core = self.begin(publication)?;
+                core.replay = Replay {
+                    used: vec![false; answers.len()],
+                    answers: std::mem::take(&mut answers),
+                    wait: None,
+                };
+                let result = self.agent_command(&mut core, method, args, publication);
+                let replay = std::mem::take(&mut core.replay);
+                Ok((result, replay.wait, replay.answers))
+            })?;
+            answers = kept;
             let Some((key, wait)) = wait else {
                 return result;
             };
@@ -89,12 +93,32 @@ impl Profile {
     }
 
     /// What an earlier run of the command got for `key`, once per run.
-    fn replayed(core: &mut Core, key: &str) -> Option<Value> {
+    pub(super) fn replayed(core: &mut Core, key: &str) -> Option<Value> {
         let replay = &mut core.replay;
         let index = (0..replay.answers.len())
             .find(|&index| !replay.used[index] && replay.answers[index].0 == key)?;
         replay.used[index] = true;
         Some(replay.answers[index].1.clone())
+    }
+
+    /// Keeps what `key` got for the command's later runs.
+    pub(super) fn remember(core: &mut Core, key: String, value: Value) {
+        core.replay.answers.push((key, value));
+        core.replay.used.push(true);
+    }
+
+    /// A change made once per command: what its first run got.
+    pub(super) fn once(
+        core: &mut Core,
+        key: String,
+        change: impl FnOnce(&mut Core) -> Tool<Value>,
+    ) -> Tool<Value> {
+        if let Some(done) = Self::replayed(core, &key) {
+            return Ok(done);
+        }
+        let done = change(core)?;
+        Self::remember(core, key, done.clone());
+        Ok(done)
     }
 
     /// A mode change or answer handed to an agent once per command: its result once settled.
@@ -111,8 +135,7 @@ impl Profile {
         }
         let wait = match hand(core)? {
             Handed::Done(done) => {
-                core.replay.answers.push((key, done.clone()));
-                core.replay.used.push(true);
+                Self::remember(core, key, done.clone());
                 return Ok(done);
             }
             Handed::Mode(id) => Wait::Mode(id),
@@ -139,8 +162,7 @@ impl Profile {
         }
         match core.sessions.ask(chat, card) {
             Asked::Decided(decision) => {
-                core.replay.answers.push((key, json!(decision)));
-                core.replay.used.push(true);
+                Self::remember(core, key, json!(decision));
                 Ok(decision)
             }
             Asked::Waiting(id) => {

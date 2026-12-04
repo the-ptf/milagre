@@ -103,6 +103,8 @@ fn approval_cards_and_steering_answer_as_node_does() {
     claude.state.lock().unwrap().start_results = (1..=5)
         .map(|n| json!({"turnId": format!("turn-{n}"), "steered": false}))
         .collect();
+    codex.state.lock().unwrap().start_results =
+        vec![json!({"turnId": "turn-3", "steered": false})].into();
     let owner = start_with_fixture(
         &Options {
             data_dir: root.join("profile"),

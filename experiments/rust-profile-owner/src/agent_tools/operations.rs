@@ -1,5 +1,6 @@
 //! local-mcp-operations.cjs: a request id runs its change once.
 use super::*;
+use milagre_owner_store::LookupField;
 use scope::private_json;
 
 /// local-mcp-operations.cjs canonical: objects with their keys sorted (by UTF-16 code units, as Array.sort does).
@@ -53,44 +54,82 @@ impl Profile {
                 .save(FILE, &Value::Object(next), true)
                 .map_err(ToolError::from)
         };
-        let previous = present(records.get(&id)).filter(|record| !record.is_null());
-        if previous.is_some_and(|record| record["fingerprint"] != fingerprint.as_str()) {
-            return Err("requestId was already used with different arguments".into());
-        }
-        if let Some(record) = previous.filter(|record| record["status"] == "complete") {
-            return Ok(record["result"].clone());
-        }
-        if previous.is_some() {
-            let project = input["projectPath"].as_str().unwrap_or_default();
-            let state = self.tool_project(core, project, publication)?;
-            let found = jsjson::js_entries(state["sessions"].as_object().unwrap_or(&Map::new()))
-                .into_iter()
-                .find(|(_, session)| {
-                    session["localMcpOperations"]
-                        .as_array()
-                        .is_some_and(|ids| ids.iter().any(|known| known == id.as_str()))
-                })
-                .map(|(_, session)| {
-                    json!({"chatId": format!("{project}#{}", jsjson::property_key(session.get("id")))})
-                });
-            let Some(result) = found.filter(|_| matches!(name, "chat_create" | "chat_fork")) else {
-                return Err("Operation outcome is uncertain. Inspect progress in Milagre before taking further action; this request was not replayed.".into());
-            };
+        let marker = format!("operation\0{id}");
+        if Self::replayed(core, &marker).is_none() {
+            let previous = present(records.get(&id)).filter(|record| !record.is_null());
+            if previous.is_some_and(|record| record["fingerprint"] != fingerprint.as_str()) {
+                return Err("requestId was already used with different arguments".into());
+            }
+            if let Some(record) = previous.filter(|record| record["status"] == "complete") {
+                return Ok(record["result"].clone());
+            }
+            if previous.is_some() {
+                let project = input["projectPath"].as_str().unwrap_or_default();
+                let Some(result) = self.reconciled(core, name, project, &id, publication)? else {
+                    return Err("Operation outcome is uncertain. Inspect progress in Milagre before taking further action; this request was not replayed.".into());
+                };
+                save(
+                    core,
+                    json!({"fingerprint": fingerprint, "status": "complete", "result": result}),
+                )?;
+                return Ok(result);
+            }
             save(
                 core,
-                json!({"fingerprint": fingerprint, "status": "complete", "result": result}),
+                json!({"fingerprint": fingerprint, "status": "pending"}),
             )?;
-            return Ok(result);
+            Self::remember(core, marker, Value::Null);
         }
-        save(
-            core,
-            json!({"fingerprint": fingerprint, "status": "pending"}),
-        )?;
         let result = execute(self, core, &id)?;
         save(
             core,
             json!({"fingerprint": fingerprint, "status": "complete", "result": result}),
         )?;
         Ok(result)
+    }
+
+    /// local-mcp-host.cjs reconcile: what an operation whose outcome wasn't saved did, found in its Project.
+    fn reconciled(
+        &self,
+        core: &mut Core,
+        name: &str,
+        project: &str,
+        id: &str,
+        publication: &Publication<'_>,
+    ) -> Tool<Option<Value>> {
+        let state = self.tool_project(core, project, publication)?;
+        let empty = Map::new();
+        let sessions = jsjson::js_entries(state["sessions"].as_object().unwrap_or(&empty));
+        let chat = |session: &Value| format!("{project}#{}", jsjson::property_key(Some(session)));
+        let listed = |field: &str, matches: &dyn Fn(&Value) -> bool| {
+            sessions
+                .iter()
+                .find(|(_, session)| {
+                    session[field]
+                        .as_array()
+                        .is_some_and(|items| items.iter().any(matches))
+                })
+                .map(|(_, session)| session["id"].clone())
+        };
+        match name {
+            "chat_create" | "chat_fork" => Ok(listed("localMcpOperations", &|known| known == id)
+                .map(|session| json!({"chatId": chat(&session)}))),
+            "chat_start" => {
+                let key = Path::new(project);
+                let sent = if core.chat_admitted.contains(key) {
+                    core.host
+                        .states
+                        .find_message(key, LookupField::OperationId, &json!(id))
+                        .map_err(store)?
+                        .map(|message| message.value()["session_id"].clone())
+                } else {
+                    None
+                };
+                Ok(sent
+                    .or_else(|| listed("queued", &|entry| entry["operationId"] == id))
+                    .map(|session| json!({"chatId": chat(&session), "accepted": true})))
+            }
+            _ => Ok(None),
+        }
     }
 }

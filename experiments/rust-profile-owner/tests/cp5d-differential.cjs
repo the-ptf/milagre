@@ -168,6 +168,58 @@ function steering({ alpha }) {
     { emit: [1, { type: "turn-completed" }] },
     { idle: true },
     { state: true },
+    ...starting({ alpha }),
+  ];
+}
+
+function starting({ alpha }) {
+  const chat = (id) => `${alpha}#${id}`;
+  const command = (caller, input) => ["command:run", [{ chatId: chat(caller), name: "chat_start", input: { projectPath: alpha, ...input } }]];
+  const begin = (caller, requestId, input) => ({ call: command(caller, { requestId, ...input }) });
+  const start = (as, caller, requestId, input) => ({ start: command(caller, { requestId, ...input }), as });
+  const card = (decision) => ({ card: { chatId: chat(1), decision } });
+  const file = `${alpha}/a.txt`;
+  const turn = (id, provider) => [
+    { emit: [id, { type: "session-started", nativeId: `native-${id}` }], provider },
+    { emit: [id, { type: "turn-completed" }], provider },
+    { idle: true },
+  ];
+  return [
+    begin(1, "s-1", { chatId: chat(99), prompt: "Hi" }),
+    begin(1, "s-1", { chatId: chat(99), prompt: "Hi" }),
+    begin(1, "s-1", { chatId: chat(98), prompt: "Hi" }),
+    begin(1, "s-2", { chatId: chat(3), prompt: "Hi" }),
+    begin(1, "s-3", { chatId: chat(5), prompt: "Hi" }),
+    begin(1, "s-4", { chatId: chat(5), prompt: "Hi", model: "m", files: [file] }),
+    begin(1, "s-5", { chatId: chat(9), prompt: "Hi", files: ["a.txt"] }),
+    begin(1, "s-6", { chatId: chat(9), prompt: "Hi", files: [`${alpha}/missing.txt`] }),
+    begin(1, "s-7", { chatId: chat(9), prompt: "Hi", files: ["/etc/hosts"] }),
+    begin(1, "s-8", { chatId: chat(9), prompt: "Hi", images: [file] }),
+    begin(1, "s-9", { chatId: chat(9), prompt: "   " }),
+    begin(7, "s-10", { chatId: chat(9), prompt: "Hi" }),
+    {
+      call: ["chat:send", [{ projectPath: alpha, sessionId: 1, provider: "claude", model: "m", body: "Hand off", prompt: "Hand off", images: [], files: [], clientMessageId: "cm-4", permissionMode: "ask" }]],
+      quiet: true,
+    },
+    { emit: [1, { type: "session-started", nativeId: "native-1" }] },
+    start("deny", 1, "s-11", { chatId: chat(9), prompt: "  Ship it  " }),
+    card("deny"),
+    { finish: "deny" },
+    begin(1, "s-11", { chatId: chat(9), prompt: "  Ship it  " }),
+    start("allow", 1, "s-12", { chatId: chat(9), prompt: "Ship it", files: [file] }),
+    card("allow"),
+    { finish: "allow" },
+    { emit: [9, { type: "session-started", nativeId: "native-9" }] },
+    { emit: [9, { type: "turn-completed" }] },
+    { emit: [1, { type: "turn-completed" }] },
+    { idle: true },
+    begin(1, "s-12", { chatId: chat(9), prompt: "Ship it", files: [file] }),
+    begin(1, "s-13", { chatId: chat(2), prompt: "Take it slow", permissionMode: "ask", effort: "low" }),
+    begin(1, "s-15", { chatId: chat(2), prompt: "Take it slow", permissionMode: "ask", effort: "low", model: "x" }),
+    ...turn(2, "codex"),
+    begin(1, "s-14", { chatId: chat(12), prompt: "Feature?", model: "m2" }),
+    ...turn(12),
+    { state: true },
   ];
 }
 

@@ -403,6 +403,7 @@ async function run(layout, client, emit, { steps = scenario(layout), served = SE
             event.channel === "agent:event" &&
             event.payload.chatId === chatId &&
             event.payload.event.type === "permission-request" &&
+            event.payload.event.tool === "Milagre" &&
             !answered.has(event.payload.event.requestId),
         );
         return Boolean(card);

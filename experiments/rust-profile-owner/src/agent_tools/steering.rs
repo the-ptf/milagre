@@ -99,7 +99,7 @@ fn given_answers(question: &Value, answers: Option<&Value>) -> Tool<Value> {
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
-            .map(str::trim)
+            .map(milagre_tools::schema::js_trim)
             .filter(|value| !value.is_empty())
             .map(|value| json!(value))
             .collect();
