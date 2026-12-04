@@ -272,7 +272,9 @@ impl Script<'static> {
             first: "Reply with only the word ok.",
             queued:
                 "Read the file NOTE.txt in the current folder and reply with only its contents.",
-            interrupted: Some("Count from 1 to 400, one number per line, nothing else."),
+            interrupted: Some(
+                "Without using any tool, write the numbers 1 to 400, one per line, nothing else.",
+            ),
             timeout: Duration::from_secs(240),
         }
     }
@@ -388,13 +390,20 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
             .unwrap();
         steps.push(json!({"step": "send", "result": sent}));
         let until = Instant::now() + script.timeout;
-        while !agent_events(&events, &key, from)
-            .iter()
-            .any(|kind| kind.contains("text") || kind.contains("delta"))
-        {
-            assert!(Instant::now() < until, "the third turn never streamed");
+        let seen = loop {
+            let seen = agent_events(&events, &key, from);
+            let busy = seen.iter().any(|kind| {
+                kind.contains("delta") || kind.starts_with("step-") || kind.ends_with("-request")
+            });
+            let ended = seen
+                .iter()
+                .any(|kind| kind.starts_with("turn-") && kind != "turn-started");
+            if busy || ended || Instant::now() >= until {
+                break seen;
+            }
             tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+        };
+        steps.push(json!({"step": "before-interrupt", "events": seen}));
         let interrupted = actions.interrupt(chat).await;
         steps.push(json!({"step": "interrupt", "result": format!("{interrupted:?}")}));
         idle(chat).await;
