@@ -123,8 +123,8 @@ export async function handleHookRequest(request, { lookupRoom, forwardToRoom }) 
 }
 
 /**
- * One room's hook storage over SQLite (`sql.exec(query, ...bindings)` → a cursor with toArray and one, as a Durable
- * Object's `ctx.storage.sql` is). Makes its tables on first use.
+ * One room's hook storage over SQLite (`sql.exec(query, ...bindings)` → a cursor with toArray, one and row-by-row
+ * iteration, as a Durable Object's `ctx.storage.sql` is). Makes its tables on first use.
  */
 export function sqlHookStorage(sql) {
   sql.exec("CREATE TABLE IF NOT EXISTS hooks (id TEXT PRIMARY KEY)");
@@ -132,6 +132,7 @@ export function sqlHookStorage(sql) {
     "CREATE TABLE IF NOT EXISTS deliveries (id TEXT PRIMARY KEY, hook TEXT NOT NULL, received_at INTEGER NOT NULL, size INTEGER NOT NULL, headers TEXT NOT NULL, query TEXT NOT NULL, body BLOB NOT NULL)",
   );
   const entry = (row) => ({ id: row.id, hook: row.hook, receivedAt: Number(row.received_at), size: Number(row.size) });
+  const full = (row) => ({ ...entry(row), headers: JSON.parse(row.headers), query: JSON.parse(row.query), body: new Uint8Array(row.body) });
   return {
     hooks: {
       has: (id) => sql.exec("SELECT 1 AS x FROM hooks WHERE id = ?", id).toArray().length > 0,
@@ -159,13 +160,25 @@ export function sqlHookStorage(sql) {
         ),
       get: (id) => {
         const row = sql.exec("SELECT * FROM deliveries WHERE id = ?", id).toArray()[0];
-        if (!row) return null;
-        return { ...entry(row), headers: JSON.parse(row.headers), query: JSON.parse(row.query), body: new Uint8Array(row.body) };
+        return row ? full(row) : null;
       },
       delete: (id) => void sql.exec("DELETE FROM deliveries WHERE id = ?", id),
+      *[Symbol.iterator]() {
+        for (const row of sql.exec("SELECT * FROM deliveries ORDER BY received_at, rowid")) yield full(row);
+      },
       list: () => sql.exec("SELECT id, hook, received_at, size FROM deliveries ORDER BY received_at, rowid").toArray().map(entry),
       size: () => Number(sql.exec("SELECT COUNT(*) AS n FROM deliveries").one().n),
       bytes: () => Number(sql.exec("SELECT COALESCE(SUM(size), 0) AS n FROM deliveries").one().n),
+      stats: (hook) => {
+        const row = sql
+          .exec(
+            "SELECT COUNT(*) AS stored, COALESCE(SUM(size), 0) AS bytes, COALESCE(SUM(CASE WHEN hook = ? THEN 1 ELSE 0 END), 0) AS waiting, COALESCE(SUM(CASE WHEN hook = ? THEN size ELSE 0 END), 0) AS hookBytes FROM deliveries",
+            hook,
+            hook,
+          )
+          .one();
+        return { stored: Number(row.stored), bytes: Number(row.bytes), waiting: Number(row.waiting), hookBytes: Number(row.hookBytes) };
+      },
     },
   };
 }
@@ -173,7 +186,7 @@ export function sqlHookStorage(sql) {
 export function splitHookFrame(payload) {
   const at = payload.indexOf(10);
   if (at < 0) throw new Error("A HOOK frame needs a header line");
-  return { header: JSON.parse(decoder.decode(payload.subarray(0, at))), body: payload.slice(at + 1) };
+  return { header: JSON.parse(decoder.decode(payload.subarray(0, at))), body: payload.subarray(at + 1) };
 }
 
 function packHookRequest({ headers, query, body }) {
@@ -194,10 +207,12 @@ function hookFrame(delivery) {
   const head = encoder.encode(
     JSON.stringify({ id: delivery.id, hookId: delivery.hook, receivedAt: delivery.receivedAt, headers: delivery.headers, query: delivery.query }) + "\n",
   );
-  const payload = new Uint8Array(head.byteLength + delivery.body.byteLength);
-  payload.set(head);
-  payload.set(delivery.body, head.byteLength);
-  return frame(HOOK, 0n, payload);
+  const out = new Uint8Array(9 + head.byteLength + delivery.body.byteLength);
+  out[0] = HOOK;
+  new DataView(out.buffer).setBigUint64(1, 0n);
+  out.set(head, 9);
+  out.set(delivery.body, 9 + head.byteLength);
+  return out;
 }
 
 /**
@@ -223,7 +238,8 @@ function hookSetOf(payload) {
 
 /**
  * One Mac's hooks inside its room. `storage.hooks` is the set registered here; `storage.deliveries` holds what waits for
- * the Mac ({ put, get, delete, list → [{ id, hook, receivedAt, size }] oldest first, size, bytes }). `directory` is the
+ * the Mac ({ put, get, delete, list → [{ id, hook, receivedAt, size }] oldest first, iterating → those deliveries whole,
+ * oldest first, one query behind, size, bytes, stats(hook) → { stored, bytes, waiting, hookBytes } }). `directory` is the
  * cross-room map ({ claim(hookId, roomId) → boolean, release(hookId, roomId) }, sync or async). `send(bytes)` delivers a
  * whole frame to the Mac and says whether it could; the last one handed over (onHostReady, onFrame or the option) is used
  * for live forwarding, and failing to forward never loses a delivery, which stays stored until HOOK_ACK or expiry.
@@ -240,9 +256,8 @@ export function createHookRoom({ storage, directory, roomId, now = Date.now, ran
     }
   };
   const flush = () => {
-    for (const { id } of storage.deliveries.list()) {
-      const delivery = storage.deliveries.get(id);
-      if (delivery && !forward(delivery)) return;
+    for (const delivery of storage.deliveries) {
+      if (!forward(delivery)) return;
     }
   };
   let desired = null;
@@ -287,12 +302,11 @@ export function createHookRoom({ storage, directory, roomId, now = Date.now, ran
       if (typeof hookId !== "string" || !storage.hooks.has(hookId)) return NOT_FOUND;
       const body = request.body instanceof Uint8Array ? request.body : new Uint8Array(request.body ?? 0);
       if (body.byteLength > MAX_HOOK_BODY) return TOO_LARGE;
-      const waiting = storage.deliveries.list().filter((entry) => entry.hook === hookId);
-      const hookBytes = waiting.reduce((sum, entry) => sum + entry.size, 0);
+      const { stored, bytes, waiting, hookBytes } = storage.deliveries.stats(hookId);
       if (
-        storage.deliveries.size() >= MAX_STORED ||
-        storage.deliveries.bytes() + body.byteLength > MAX_STORED_BYTES ||
-        waiting.length >= MAX_STORED_PER_HOOK ||
+        stored >= MAX_STORED ||
+        bytes + body.byteLength > MAX_STORED_BYTES ||
+        waiting >= MAX_STORED_PER_HOOK ||
         hookBytes + body.byteLength > MAX_STORED_BYTES_PER_HOOK
       )
         return FULL;
@@ -396,9 +410,27 @@ export function memoryHookStorage() {
         rows.delete(id);
         bytes -= old.size;
       },
+      *[Symbol.iterator]() {
+        yield* rows.values();
+      },
       list: () => [...rows.values()].map(({ id, hook, receivedAt, size }) => ({ id, hook, receivedAt, size })),
       size: () => rows.size,
       bytes: () => bytes,
+      stats(hook) {
+        let stored = 0,
+          totalBytes = 0,
+          waiting = 0,
+          hookBytes = 0;
+        for (const delivery of rows.values()) {
+          stored += 1;
+          totalBytes += delivery.size;
+          if (delivery.hook === hook) {
+            waiting += 1;
+            hookBytes += delivery.size;
+          }
+        }
+        return { stored, bytes: totalBytes, waiting, hookBytes };
+      },
     },
   };
 }
