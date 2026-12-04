@@ -194,7 +194,7 @@ export function FiltersButton({
 
   return (
     <>
-      <Tooltip label={filtersLabel(hiddenComputerCount, hiddenCount)} side="bottom" asChild>
+      <Tooltip label={filtersLabel(hiddenComputerCount, hiddenCount)} asChild>
         <button
           ref={buttonRef}
           type="button"

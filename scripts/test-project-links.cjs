@@ -8,6 +8,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { pathToFileURL } = require("node:url");
 const { startDaemon } = require("@milagre/daemon/server");
 const { connect: connectHost } = require("@milagre/daemon/client");
+const { NEW_CHAT, ADD_PROJECT } = require("./sidebar-new-menu.cjs");
 const root = path.resolve(__dirname, "..");
 async function waitFor(read, description) {
   for (let i = 0; i < 400; i++) {
@@ -143,10 +144,7 @@ async function main() {
       });
       return result.value;
     }, "renderer document ready");
-    await waitFor(
-      () => evaluate(`!!document.querySelector('button[aria-label="Add Project"]') && !document.querySelector('.startup-splash-screen')`),
-      "desktop ready",
-    );
+    await waitFor(() => evaluate(`!!document.querySelector('[data-sidebar-new]') && !document.querySelector('.startup-splash-screen')`), "desktop ready");
     await evaluate(
       `window.milagrePreferences.set("milagre-settings", JSON.stringify({ ...JSON.parse(window.milagrePreferences.get("milagre-settings").value || "{}"), chatList: "grouped" })); window.dispatchEvent(new StorageEvent("storage", { key: "milagre-settings" }))`,
     );
@@ -156,7 +154,7 @@ async function main() {
         `(() => {const input = document.querySelector(${JSON.stringify(selector)}); if (input.matches('[data-prompt-editor]')) input.value = ${JSON.stringify(value)}; else Object.getOwnPropertyDescriptor(input.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', {bubbles:true})); })()`,
       );
     const linkProjects = async () => {
-      await evaluate(`document.querySelector('button[aria-label="Add Project"]').click()`);
+      await evaluate(ADD_PROJECT);
       await waitFor(() => evaluate(`!!document.querySelector('[data-add-project-mode="link"]')`), "Add Project dialog");
       await evaluate(`document.querySelector('[data-add-project-mode="link"]').click()`);
     };
@@ -486,7 +484,7 @@ async function main() {
     await evaluate(`document.querySelector('button[aria-label="Send"]').click()`);
     await waitFor(() => providerCalls === 2, "second turn");
     assert.deepEqual((await client.call("link:snapshot", [link.id])).state.sessions[session.id].worktrees, session.worktrees);
-    await evaluate(`document.querySelector('button[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await input("[data-prompt-editor]", "An independent new Chat draft");
     await openScope(scopeOf("food-api"));
     await waitFor(() => isCurrent(scopeOf("food-api")), "Project switch");
@@ -506,7 +504,7 @@ async function main() {
       `#!/bin/sh\nprintf started > ${quote(worktreeStarted)}\nwhile test ! -f ${quote(worktreeGate)}; do sleep 0.1; done\n`,
       { mode: 0o755 },
     );
-    await evaluate(`document.querySelector('button[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await input("[data-prompt-editor]", "Slow new shared Chat");
     await evaluate(`document.querySelector('button[aria-label="Send"]').click()`);
     await waitFor(
@@ -518,7 +516,7 @@ async function main() {
       "slow Worktree creation started",
     );
     assert.equal(providerCalls, 3, "The send's turn started; its agent's Worktree creation is what waits");
-    await evaluate(`document.querySelector('button[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await input("[data-prompt-editor]", "Slow new shared Chat");
     await fs.writeFile(worktreeGate, "ready");
     await waitFor(() => providerCalls === 3, "earlier send finishes");
@@ -531,7 +529,7 @@ async function main() {
     await evaluate(`[...document.querySelectorAll('button[data-row]')].find(button => button.textContent.includes('Update status.txt')).click()`);
     await fs.unlink(worktreeGate);
     await fs.unlink(worktreeStarted);
-    await evaluate(`document.querySelector('button[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await input("[data-prompt-editor]", "Send then switch scope");
     await evaluate(`document.querySelector('button[aria-label="Send"]').click()`);
     await waitFor(
