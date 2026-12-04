@@ -272,7 +272,8 @@ fn list(s: &State, look: Look, room: f32) -> El {
     } else {
         rows.is_empty().then(|| format!("No results for “{}”", s.palette.text()))
     };
-    let height = list_height(&groups, selected.as_deref(), state.is_some()).min(room);
+    let natural = list_height(&groups, selected.as_deref(), state.is_some());
+    let height = natural.min(room);
     let content = col()
         .key("palette/list")
         .role("listbox")
@@ -280,11 +281,15 @@ fn list(s: &State, look: Look, room: f32) -> El {
         .w_full()
         .pt(6.0)
         .pl(6.0)
+        .pr(if natural > room { SCROLLBAR_WIDTH } else { 0.0 })
         .pb(8.0)
         .children(groups.iter().map(|(name, items)| group(s, look, name, items, selected.as_deref())))
         .children(state.map(|words| empty(look, words)));
     scroll_area(look, "palette/scroll", content, 16.0).h(height)
 }
+
+/// The width WebKit's classic scrollbar takes from an overflowing list (`::-webkit-scrollbar` in styles.css).
+const SCROLLBAR_WIDTH: f32 = 10.0;
 
 /// The palette and its scrim, for the window's overlay layer.
 pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
