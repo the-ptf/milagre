@@ -13,6 +13,8 @@
 //! | `color.rs`    | `Rgba` and `hex`: a colour as plain floats, for a fixture tile or a brand colour  |                                                                                               |
 //! | `image.rs`    | `ImageData`, `ImageFormat`: an image's encoded bytes, decoded by the UI           | `project:image`                                                                               |
 //! | `edge.rs`     | Conversions into the `src/logic` rules' input structs                            |                                                                                               |
+//! | `actions.rs` | `ChatAction`, `ActionReply`, `Checkpoint`: what the Chat column asks a host to do | the daemon methods named on each variant |
+//! | `transcript_fixture.rs` | The open Chat's long transcript: every message, step and context kind |  |
 //! | `source.rs`   | The read-only [`DataSource`] trait, one method per daemon method                 | the daemon methods named on each method                                                       |
 //! | `fixture.rs`  | [`FixtureSource`]: three computers, their Projects and Chats, behind the trait   |                                                                                               |
 //!
@@ -26,6 +28,7 @@
 //! Views turn domain types into their own view models (the sidebar's `ChatRow`), so this module never depends on
 //! `workspace/` or `ui/`.
 
+mod actions;
 mod chat;
 mod color;
 mod edge;
@@ -37,11 +40,13 @@ mod project;
 mod provider;
 mod runs;
 mod source;
+pub mod transcript_fixture;
 mod usage;
 
 #[cfg(test)]
 mod tests;
 
+pub use actions::*;
 pub use chat::*;
 pub use color::{Rgba, hex};
 pub use fixture::FixtureSource;
