@@ -268,6 +268,21 @@ fn a_narrow_chat_keeps_its_parts_inside_the_column() {
     assert!(tabs[0] + tabs[2] <= refresh[0] + 0.5, "the PR tabs run under Refresh: {tabs:?} {refresh:?}");
 }
 
+#[test]
+fn a_tall_terminal_leaves_the_chat_its_quarter() {
+    let rt = runtime(|s| {
+        s.terminals.height = 2000.0;
+        s.terminal_open = true;
+    });
+    let pane = rect(&rt, "main/chat");
+    let drawer = rect(&rt, "terminal");
+    assert!(drawer[3] <= (pane[3] - GUTTER) * 0.75 + 0.5, "the drawer {drawer:?} takes more than three quarters of {pane:?}");
+    let composer = rect(&rt, "composer");
+    assert!(composer[1] + composer[3] <= drawer[1] + 0.5, "the composer {composer:?} runs into the drawer {drawer:?}");
+    let pills = rect(&rt, "pills");
+    assert!(pills[1] + pills[3] <= composer[1] + 0.5);
+}
+
 fn fixture_key(title: &str) -> String {
     let source = crate::data::FixtureSource::new();
     source
