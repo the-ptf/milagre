@@ -79,8 +79,6 @@ pub struct DiffPane {
     pub chat: Option<String>,
     pub comments: Vec<DiffComment>,
     pub draft: Option<Draft>,
-    /// Text for the Chat ("Send N comments", "Fix in Chat", "Send to Chat"): the composer sends it.
-    pub outbox: Option<String>,
     /// Review threads folded or unfolded by hand, by id.
     pub threads_open: HashMap<String, bool>,
     /// The thread being replied to, and the reply.
@@ -273,7 +271,8 @@ pub fn poll(s: &mut State, tx: &mut Tx) -> bool {
     true
 }
 
-/// "Send N comments": the comments that still apply go to the Chat as one message and leave the diff.
+/// "Send N comments" (`sendDiffComments`): the comments that still apply go to the Chat as one message, and leave the
+/// diff once it is sent.
 pub fn send_comments(s: &mut State) {
     let mode = s.review.shown_mode();
     let files = s.review.diff_files();
@@ -294,7 +293,9 @@ pub fn send_comments(s: &mut State) {
     };
     let message = comments::format_message(&sent, mode != Mode::Uncommitted, base.as_deref());
     s.review.close_diff();
-    s.review.diff.outbox = Some(message);
+    if !s.composer_send_text(&message) {
+        return;
+    }
     let ids: Vec<String> = sent.into_iter().map(|comment| comment.id).collect();
     let review = &mut s.review;
     review.diff.remove(&mut review.prefs, &ids);

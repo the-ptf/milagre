@@ -15,8 +15,8 @@ use anyhow::anyhow;
 
 use super::color::{Rgba, hex};
 use super::review::fixture::ReviewFixture;
-use super::review::pr::{PrWrite, PullRequestDetail, RepoLabel};
-use super::review::repo::{CommitResult, GeneratedText, GitChanges, OpenPrResult, PushResult};
+use super::review::pr::{PullRequestDetail, RepoLabel};
+use super::review::repo::{GeneratedText, GitChanges};
 use super::review::{DiffQuery, PrFileRef};
 use super::source::ready;
 use super::*;
@@ -1021,10 +1021,6 @@ impl DataSource for FixtureSource {
         ready(Ok(self.review(|review| review.pr_reviewer_candidates())))
     }
 
-    fn pr_write(&self, _cwd: Arc<str>, number: u32, write: PrWrite) -> DataFuture<()> {
-        ready(self.review(|review| review.pr_write(number, &write)).map_err(|message| anyhow!(message)))
-    }
-
     fn diff_files(&self, _cwd: Arc<str>, query: DiffQuery) -> DataFuture<DiffFilesResult> {
         ready(Ok(self.review(|review| review.diff_files(&query))))
     }
@@ -1045,17 +1041,6 @@ impl DataSource for FixtureSource {
         ready(self.review(|review| review.generate()).ok_or_else(|| anyhow!("Couldn't write a message.")))
     }
 
-    fn repo_commit(&self, _cwd: Arc<str>, message: String) -> DataFuture<CommitResult> {
-        ready(Ok(self.review(|review| review.commit(&message))))
-    }
-
-    fn repo_push(&self, _cwd: Arc<str>) -> DataFuture<PushResult> {
-        ready(Ok(self.review(|review| review.push())))
-    }
-
-    fn repo_open_pr(&self, _cwd: Arc<str>, title: String, body: String) -> DataFuture<OpenPrResult> {
-        ready(Ok(self.review(|review| review.open_pr(&title, &body))))
-    }
     fn read_settings(&self) -> DataFuture<SettingsMap> {
         ready(Ok(self.settings.read()))
     }
@@ -1145,6 +1130,18 @@ impl DataSource for FixtureSource {
                 }
             }
             Write::Chat(action) => return self.act(action),
+            Write::Pr { number, write, .. } => {
+                let applied = self.review(|review| review.pr_write(number, &write));
+                return ready(applied.map(|()| ActionReply::default()).map_err(|message| anyhow!(message)));
+            }
+            Write::Repo { write, .. } => {
+                let reply = self.review(|review| match write {
+                    RepoWrite::Commit { message } => RepoReply::Commit(review.commit(&message)),
+                    RepoWrite::Push => RepoReply::Push(review.push()),
+                    RepoWrite::OpenPr { title, body } => RepoReply::OpenPr(review.open_pr(&title, &body)),
+                });
+                return ready(Ok(ActionReply { repo: Some(reply), ..ActionReply::default() }));
+            }
         }
         ready(Ok(ActionReply::default()))
     }
