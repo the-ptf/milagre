@@ -32,7 +32,7 @@ pub const BLOCK_MARGIN: f32 = 8.0;
 /// `px-3 py-2` inside a code block's `pre`.
 pub const CODE_PAD: [f32; 2] = [12.0, 8.0];
 /// `px-1` on an inline code chip.
-const CHIP_PAD: f32 = 4.0;
+pub const CHIP_PAD: f32 = 4.0;
 /// `.markdown :where(th, td)`: `padding: 0.3em 0.65em` at the table's 12px.
 const CELL_PAD_EM: [f32; 2] = [0.65, 0.3];
 

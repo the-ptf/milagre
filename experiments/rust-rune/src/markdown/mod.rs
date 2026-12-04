@@ -212,12 +212,12 @@ impl Ctx {
     }
 }
 
-/// The look of a link by destination: chips in `ink` with an `ink3` underline under the pointer, other links in
+/// The look of a link by destination: chips keep `CODE_CHIP` (`hover-2`, `ink`) with an `ink3` underline under the pointer, other links in
 /// `accent-ink` underlined at 40%, fully under the pointer.
 pub fn chip_look(look: Look, url: &str) -> (Span, LinkPaint) {
     let t = look.t;
     if url.starts_with(CHIP_SCHEME) {
-        (Span::new(0, 0).color(t.ink), LinkPaint::new().underline(t.ink3))
+        (Span::new(0, 0).color(t.ink).bg(t.hover2, style::CHIP_PAD), LinkPaint::new().underline(t.ink3))
     } else {
         (Span::new(0, 0).color(t.accent_ink).underline(t.accent_ink.alpha(0.4)), LinkPaint::new().underline(t.accent_ink))
     }
