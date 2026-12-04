@@ -67,10 +67,11 @@ directories before file access, bounds images to 5 MiB and keeps symlink targets
 
 ## Known differences from Node
 
-- **No first-load side effects.** Node's first `readProject` also marks running subagents disconnected, asks again for unknown permission modes and migrates images (changes it saves), resumes Chats a quit stopped and continues queued messages (providers), names Chats with `titlePending`, sweeps Routine run Chats, recovers handoffs, closes stale suggestion cards and refreshes diff stats; `withWorktreeChats` brings back Chats saved in linked Worktrees. None of that happens here: the saved state is answered as reconciled in memory. At start Node also loads every recent Project with a pending turn (`resumeRecentProjects`); this owner loads nothing until a `project:read`. A data dir Node served last already holds the results of those saves.
+- **Disconnected subagents.** As Node's `markDisconnectedSubagents` does on each read, `project:read` of an admitted Project marks running subagents of Chats without a live agent session `unknown` (with `endedAt` and Node's "Session disconnected" activity), drops `backgroundTasks`, saves only when something changed and publishes `project:state`. A Project not yet admitted is answered marked in memory. Node also closes idle sessions on its own; a Rust session stays live until reload, delete or a session stop closes it.
+- **No other first-load side effects.** Node's first `readProject` also asks again for unknown permission modes and migrates images (changes it saves), resumes Chats a quit stopped and continues queued messages (providers), names Chats with `titlePending`, sweeps Routine run Chats, recovers handoffs, closes stale suggestion cards and refreshes diff stats; `withWorktreeChats` brings back Chats saved in linked Worktrees. None of that happens here: the saved state is answered as reconciled in memory. At start Node also loads every recent Project with a pending turn (`resumeRecentProjects`); this owner loads nothing until a `project:read`. A data dir Node served last already holds the results of those saves.
 - **No Project state events.** No `project:state` is published (Node publishes one on a scope's first `state:read` and on every change). Settings events and the wire's `daemon:stopping` advance `eventSeq`. Project `version` is always 1 and `epoch` is a new random id per run.
 - **Registry without writes.** Node's `project:known` scans `~/Developer` and `~/.milagre/worktrees` for coordination files while the registry isn't marked `scanned`, and drops entries whose folder went away through a write that checks every entry with Git. Here: no scan, no write; an entry is listed only when its folder (and Git directory) resolves, links followed, to a real path inside the copy, so a gone entry and a link leading outside are both left out unread. Ordering compares `openedAt` by bytes (Node: `localeCompare`; the same for ISO timestamps). Saved paths outside the copy are left out of both lists.
-- **Not served yet:** the Chats home (`project:read` of an existing one answers `NOT_SUPPORTED`), Links (`state:read`, `chat:messages`, `chat:message` of a `milagre-link:` scope answer `NOT_SUPPORTED`; the snapshot's `links` is empty), every Chat/state write, send, provider, account, Routine, phone, computer, `desktop:*` and `project:open`. `project:current` answers only on a connection that read a Project with options (the wire routes it to `project:snapshot`), as Node's does with a view.
+- **Not served yet:** the Chats home (`project:read` of an existing one answers `NOT_SUPPORTED`), Links (`state:read`, `chat:messages`, `chat:message` of a `milagre-link:` scope answer `NOT_SUPPORTED`; the snapshot's `links` is empty), every Chat/state write, send, provider and account command outside the `chat-fixture` constructor (see CP4a and CP4b), Routine, phone, computer, `desktop:*` and `project:open`. `project:current` answers only on a connection that read a Project with options (the wire routes it to `project:snapshot`), as Node's does with a view.
 - **Git discovery** is `milagre-registry`'s hardened `identify` (`/usr/bin/git`, no global config, a 3 s limit per command): it refuses repositories Node would open (a symlink at the top of a Git directory or under `refs/`/`worktrees/`, config includes, `core.worktree`, more than 4,096 entries under `refs/` and `worktrees/`, implicit bare repositories, Git directories outside the copy); object counts and hard-linked objects (`git clone --local`) are fine. Origins (`Registry::origin_url`) are read only from a verified identity inside the copy, with the same locked-down Git (no global or system config, no hooks or fsmonitor, the copy as discovery ceiling); Node runs `git remote get-url origin` in its own environment, so a global `url.*.insteadOf` rewrite applies there and not here. `originId`'s URL parsing is ported for the forms Git reports (equal to Node's on 25 forms) without IDNA or percent-encoding of hosts and paths.
 - **Projects without a saved state** (opened in Node, never given a Chat: Node saves a state only after a change): read as runtime.cjs `readStoredState`'s `null`, reconciled into a fresh state (a Chat made for each Worktree); the Project is locked outside `ProjectStates`, its pages are empty and `chat:message` finds nothing, as in Node.
 - **Chats removed by reconcile:** `chat:messages` answers an empty page for a Chat whose Worktree went away, as Node's state does; `chat:message` still finds such a message in chats.db.
@@ -106,9 +107,47 @@ and rejected-send non-persistence. After Rust stops, Node's production store and
 both reopen the writes and return identical messages/sessions; the daemon stops and Rust opens them again.
 This is not a full Node differential of send semantics. Provider work is synthetic throughout.
 
-Remaining CP4 work: adopting profile account selection/assignment with captured authority, real provider
-composition, `chat:delete`, `chat:reload`, `chat:detach`, usage-limit switch/resume and related lifecycle
-cleanup. The dedicated Rust runtime does not already provide these handlers; they require implementation.
+## CP4b: Chat lifecycle and accounts (fake providers)
+
+`start_with_fixture(options, providers, identities)` also serves 12 lifecycle and account commands:
+`chat:delete`, `chat:reload`, `chat:fork`, `chat:detach`, `subagent:stop`, `chat:limit-switch`,
+`chat:limit-resume`, `chat:limit-resume:cancel`, `accounts:list`, `accounts:scope`, `accounts:select` and
+`accounts:assign`. `identities` stands in for Node's provider sign-in probe. They are advertised and executed
+only with the fixture; `start` and the CLI answer them as unknown commands. Results, errors, the
+`project:state` and `accounts:changed` events and saved files follow Node's. A command that has to stop a running
+turn interrupts it, waits outside the profile lock and runs again, as Node awaits the interrupt.
+
+Each case below is refused with "… isn't supported by the Rust owner yet." before anything is written or a
+turn is cancelled:
+
+- `chat:detach` (a Subchat's parent is a Delegation, which isn't served).
+- `accounts:scope`/`accounts:assign` while the registry isn't marked `scanned` (Node's scan isn't ported).
+- `chat:limit-resume` scheduling (cancel is served).
+- `chat:limit-switch` continuing a turn without its agent session, or one saved with routing, guards or
+  another provider.
+- Stopping a Chat in a running Negotiation, deleting a Chat with a Heartbeat, or deleting a Chat with Designs
+  (`artifacts/<id>/`) or page comments: Node cleans those up and this owner doesn't yet.
+
+Accounts are read from `accounts.json` as Node reads them (a `scopes` array keyed by index), and writes check
+that the accounts folder is a 0700 directory owned by the user, with Node's messages. Known differences:
+`accounts:scope`/`assign` results carry no `limitedUntil`; `chat:reload` of a Chat that keeps starting turns
+answers "The Chat kept starting new turns." where Node keeps waiting; `chat:fork` lacks Node's Link and
+Chat-mode-change refusals (neither is served); an unreadable `accounts.json` fails the account commands one by
+one where Node fails at start.
+
+`tests/chat_differential.rs` with `tests/chat-differential.cjs` runs one scenario against this worktree's
+Node daemon and the Rust owner on two copies of the same throwaway Node-format profile (fake providers on
+both sides): 78 cases (73 calls, 5 state captures) and 17 events, equal (key order included) after
+normalizing timestamps, turn ids, epochs and versions. Rust then stops, and Node's store reopens the Rust copy
+with the same `accounts.json` and the same sessions and messages as the Rust run's last state (with Node's
+reopen marking of disconnected subagents applied).
+`tests/chat_fixture.rs` covers the opt-in boundary, refusals before any write (bytes compared), unchanged
+`InstalledOwner` client adoption of all 12 commands, limit-switch continuation refusals and the accounts
+folder check.
+
+Remaining CP4 work: real provider composition and qualification, `chat:limit-resume` scheduling, Links,
+Delegations, Negotiations, Heartbeats and Designs cleanup on delete, the Chats home, Node's registry scan,
+and a full Node differential of send semantics.
 
 ## Checks
 

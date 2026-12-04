@@ -127,6 +127,8 @@ pub(crate) struct Core {
     closed: bool,
     settings: crate::settings::Settings,
     keybindings: crate::keybindings::Keybindings,
+    sessions: crate::sessions::Sessions,
+    accounts: crate::accounts::Accounts,
 }
 
 /// The owner of one isolated data directory's reads and file-backed settings.
@@ -208,6 +210,8 @@ impl Profile {
                 closed: false,
                 settings,
                 keybindings: Default::default(),
+                sessions: Default::default(),
+                accounts: crate::accounts::Accounts::new(Arc::new(crate::accounts::NoIdentities)),
             }),
         })
     }
@@ -463,8 +467,11 @@ impl Profile {
     /// `saved` (a whole state these states hold) as Node holds it: reconciled, summaries current, in Node's key order.
     fn held(core: &Core, key: &Path, project: &str, saved: Option<Value>) -> Value {
         let loaded = &core.loaded[key];
-        let reconciled =
+        let mut reconciled =
             crate::reconcile::reconcile(saved.as_ref(), &project_name(project), &loaded.worktrees);
+        if !core.chat_admitted.contains(key) {
+            reconciled = crate::reconcile::mark_disconnected_subagents(reconciled, |_| false);
+        }
         let state = if saved.as_ref() == Some(&reconciled) {
             reconciled
         } else {
@@ -512,7 +519,41 @@ impl Profile {
         value
     }
 
-    fn project_read(&self, core: &mut Core, args: &[Value]) -> RpcResult {
+    /// readProject's markDisconnectedSubagents on a Project whose Chats this owner runs: a Chat whose agent session
+    /// ended loses its running subagents and background tasks, saved and sent as Node's updateProject does.
+    fn mark_disconnected(
+        &self,
+        core: &mut Core,
+        path: &str,
+        publication: &milagre_owner_wire::Publication<'_>,
+    ) -> Result<(), RpcError> {
+        let sessions = &core.sessions;
+        let live = |id: &str| sessions.live(&format!("{path}#{id}"));
+        let (_, changed) = core
+            .host
+            .states
+            .try_update(Path::new(path), Some(&[]), true, |state| {
+                let Some(current) = state.sessions() else {
+                    return Ok(None);
+                };
+                let current = json!({"sessions": current});
+                let marked = crate::reconcile::mark_disconnected_subagents(current.clone(), live);
+                Ok((marked != current)
+                    .then(|| state.with_field("sessions", marked["sessions"].clone())))
+            })
+            .map_err(store)?;
+        if changed {
+            self.broadcast(core, Path::new(path), publication)?;
+        }
+        Ok(())
+    }
+
+    fn project_read(
+        &self,
+        core: &mut Core,
+        args: &[Value],
+        publication: &milagre_owner_wire::Publication<'_>,
+    ) -> RpcResult {
         let path = args.first().and_then(Value::as_str);
         if let Some(path) = path.filter(|path| self.is_chats_home(path)) {
             if Path::new(path).exists() {
@@ -537,6 +578,7 @@ impl Profile {
         }
         if core.chat_admitted.contains(Path::new(path)) {
             core.host.open_project(Path::new(path)).map_err(store)?;
+            self.mark_disconnected(core, path, publication)?;
         }
         let mut project = self.project(core, path)?;
         // server.cjs: `{ state: false }` answers { path, name, git } and the number of the state last sent.
@@ -711,7 +753,12 @@ impl Handler for Profile {
             .map(|method| method.to_string())
             .collect();
         if locked(&self.core).chats_enabled {
-            methods.extend(crate::chats::METHODS.iter().map(|s| s.to_string()));
+            methods.extend(
+                crate::chats::METHODS
+                    .iter()
+                    .chain(crate::chats::LIFECYCLE)
+                    .map(|s| s.to_string()),
+            );
         }
         methods
     }
@@ -727,6 +774,9 @@ impl Handler for Profile {
         })
     }
     fn invoke(&self, method: &str, args: &[Value], context: &ClientContext) -> RpcResult {
+        if crate::chats::LIFECYCLE.contains(&method) && locked(&self.core).chats_enabled {
+            return self.lifecycle_invoke(method, args, context);
+        }
         context
             .events
             .transaction(|publication| self.command(method, args, publication))
@@ -874,7 +924,7 @@ impl Profile {
             }
             "project:known" => self.known(),
             "project:recent" => self.recent_projects(),
-            "project:read" => self.project_read(core, args),
+            "project:read" => self.project_read(core, args, publication),
             "project:snapshot" => {
                 let path = args.first().and_then(Value::as_str).unwrap_or_default();
                 let project = self.project(core, path)?;
@@ -940,3 +990,5 @@ impl Profile {
 
 #[path = "chat_handler.rs"]
 mod chat_handler;
+#[path = "lifecycle.rs"]
+mod lifecycle;

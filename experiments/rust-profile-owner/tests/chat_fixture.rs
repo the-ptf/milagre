@@ -348,6 +348,18 @@ fn normal_start_never_advertises_or_executes_chat_mutations() {
         "agent:interrupt",
         "chat:queue-send",
         "chat:queue-remove",
+        "chat:delete",
+        "chat:reload",
+        "chat:fork",
+        "chat:detach",
+        "subagent:stop",
+        "chat:limit-switch",
+        "chat:limit-resume",
+        "chat:limit-resume:cancel",
+        "accounts:list",
+        "accounts:scope",
+        "accounts:select",
+        "accounts:assign",
     ] {
         assert!(
             !methods.as_array().unwrap().contains(&json!(method)),
@@ -360,6 +372,17 @@ fn normal_start_never_advertises_or_executes_chat_mutations() {
     assert!(
         client.request("chat:send", send(p, "claude", "m", "refused", "no"))["error"].is_object()
     );
+    for (method, args) in [
+        ("chat:delete", json!([p, 1])),
+        ("chat:fork", json!([p, 1])),
+        ("accounts:select", json!(["claude", "default"])),
+    ] {
+        assert!(
+            client.request(method, args)["error"].is_object(),
+            "{method}"
+        );
+    }
+    assert!(!copy.options.data_dir.join("accounts").exists());
     stop(owner, client);
     assert_eq!(
         fs::read(p.join(".milagre/coordination.json")).unwrap(),
@@ -722,5 +745,300 @@ fn rejected_send_does_not_persist_reconciliation_or_initialize_fresh_project() {
     assert!(
         !empty.join(".milagre/coordination.json").exists(),
         "rejected send initialized a saved Project"
+    );
+}
+
+#[test]
+fn lifecycle_gates_refuse_before_any_write() {
+    let copy = Copy::new();
+    let p = &copy.projects[0];
+    fs::write(
+        p.join(".milagre/coordination.json"),
+        serde_json::to_vec(&json!({
+            "next_id": 10,
+            "worktrees": {"1": {"id": 1, "path": p, "name": "alpha"}},
+            "sessions": {"1": {"id": 1, "worktree_id": 1, "provider": "claude",
+                "limitTurn": {"provider": "claude", "accountId": "default", "at": "2099-01-01T00:00:00.000Z", "sourceMessageId": 2}},
+                "2": {"id": 2, "worktree_id": 1, "provider": "claude"},
+                "3": {"id": 3, "worktree_id": 1, "provider": "claude"},
+                "4": {"id": 4, "worktree_id": 1, "provider": "claude"}},
+            "messages": [
+                {"id": 1, "session_id": 1, "role": "user", "body": "q"},
+                {"id": 2, "session_id": 1, "role": "assistant", "body": "Usage limit reached"}
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let delegations = copy.options.data_dir.join("delegations.json");
+    fs::write(
+        &delegations,
+        serde_json::to_vec(&json!({"delegations": [{"id": "d1", "status": "running", "from_chat": format!("{}#1", p.display()), "to_chat": "y#1"}], "negotiations": [{"id": "n1", "status": "running", "chats": [format!("{}#1", p.display()), "y#1"]}], "grants": []})).unwrap(),
+    )
+    .unwrap();
+    let data = &copy.options.data_dir;
+    fs::write(
+        data.join("routines.json"),
+        serde_json::to_vec(&json!({"version": 1, "routines": [{"id": "r1", "target": {"kind": "chat", "chatId": format!("{}#2", p.display())}}]})).unwrap(),
+    )
+    .unwrap();
+    let hash = |chat: u32| {
+        use sha2::Digest;
+        hex::encode(sha2::Sha256::digest(format!("{}#{chat}", p.display())))[..32].to_owned()
+    };
+    fs::create_dir_all(data.join("artifacts").join(hash(3))).unwrap();
+    fs::create_dir_all(data.join("page-comments")).unwrap();
+    fs::write(
+        data.join("page-comments").join(format!("{}.json", hash(4))),
+        "[]",
+    )
+    .unwrap();
+    let state_before = fs::read(p.join(".milagre/coordination.json")).unwrap();
+    let delegations_before = fs::read(&delegations).unwrap();
+    let claude = MockProvider::new("claude");
+    let owner = copy.start(std::slice::from_ref(&claude));
+    let mut client = Client::new(&owner);
+    client.call("project:read", json!([p]));
+    for (method, args, gate) in [
+        (
+            "chat:detach",
+            json!([p, 1]),
+            "Detaching while Delegations are open",
+        ),
+        (
+            "accounts:scope",
+            json!([p]),
+            "Discovering Projects for account scopes",
+        ),
+        (
+            "accounts:assign",
+            json!([p, "claude", "default"]),
+            "Discovering Projects for account scopes",
+        ),
+        (
+            "chat:limit-resume",
+            json!([p, 1, 2]),
+            "Continuing a usage-limited turn at its reset",
+        ),
+        (
+            "chat:delete",
+            json!([p, 1]),
+            "Stopping a Chat in a running Negotiation",
+        ),
+        (
+            "chat:delete",
+            json!([p, 2]),
+            "Deleting a Chat with a Heartbeat",
+        ),
+        (
+            "chat:delete",
+            json!([p, 3]),
+            "Deleting a Chat's Designs and page comments",
+        ),
+        (
+            "chat:delete",
+            json!([p, 4]),
+            "Deleting a Chat's Designs and page comments",
+        ),
+    ] {
+        let reply = client.request(method, args);
+        let message = reply["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.starts_with(gate)
+                && message.ends_with("isn't supported by the Rust owner yet."),
+            "{method}: {reply}"
+        );
+    }
+    assert!(claude.state.lock().unwrap().turns.is_empty());
+    stop(owner, client);
+    assert_eq!(
+        fs::read(p.join(".milagre/coordination.json")).unwrap(),
+        state_before
+    );
+    assert_eq!(fs::read(&delegations).unwrap(), delegations_before);
+    assert!(!copy.options.data_dir.join("accounts").exists());
+}
+
+#[test]
+fn installed_owner_client_adopts_the_lifecycle_and_account_commands_unchanged() {
+    use milagre_daemon_client::{ClientOptions, Error, InstalledOwner};
+    let copy = Copy::new();
+    let p = copy.projects[0].clone();
+    let path = p.to_str().unwrap().to_owned();
+    fs::write(
+        copy.options.data_dir.join("project-registry.json"),
+        serde_json::to_vec(&json!({"scanned": true, "projects": [{"id": p, "path": p, "name": "alpha", "position": null, "openedAt": "2026-11-12T00:00:00.000Z"}], "links": []})).unwrap(),
+    )
+    .unwrap();
+    let owner = copy.start(&[MockProvider::new("claude")]);
+    futures::executor::block_on(async {
+        let installed = InstalledOwner::adopt_profile(&copy.options.data_dir)
+            .await
+            .expect("adopt_profile");
+        let project = installed.project(&path).expect("project authority");
+        let (client, _hello, notifications) = project
+            .connect(ClientOptions::default())
+            .await
+            .expect("connect");
+        client.load_view(&path).await.expect("load_view");
+        let forked = project
+            .fork_chat(&client, 1, None)
+            .await
+            .expect("fork_chat");
+        let id = forked["sessionId"].as_u64().expect("forked Chat id");
+        assert!(id >= 10, "{forked}");
+        project.delete_chat(&client, id).await.expect("delete_chat");
+        let read = client
+            .project_read(&path, true)
+            .await
+            .expect("project_read");
+        assert!(read["state"]["sessions"].get(id.to_string()).is_none());
+        match project.stop_subagent(&client, 1, "gone", false).await {
+            Err(Error::Remote { message, .. }) => {
+                assert_eq!(message, "That subagent is no longer running.")
+            }
+            other => panic!("stop_subagent: {other:?}"),
+        }
+        let accounts = project.accounts(&client, false).await.expect("accounts");
+        assert!(accounts.is_object(), "{accounts}");
+        project
+            .account_scope(&client, false)
+            .await
+            .expect("account_scope");
+        project
+            .assign_account(&client, "claude", None)
+            .await
+            .expect("assign_account");
+        notifications.discard();
+        client.disconnect();
+    });
+    let client = Client::new(&owner);
+    stop(owner, client);
+    assert!(copy
+        .options
+        .data_dir
+        .join("accounts/accounts.json")
+        .exists());
+}
+
+struct Ready;
+impl milagre_profile_owner::accounts::Identities for Ready {
+    fn installed(&self, provider: &str) -> bool {
+        provider == "claude"
+    }
+    fn inspect(&self, _provider: &str, id: &str) -> Value {
+        json!({"state": "ready", "email": format!("{id}@example.test")})
+    }
+}
+
+#[test]
+fn limit_switch_refuses_an_unsupported_continuation_before_any_write() {
+    const A: &str = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+    let copy = Copy::new();
+    let p = copy.projects[0].clone();
+    let limited = |id: u64, turn: Value| {
+        json!({"id": id, "worktree_id": 1, "provider": "claude", "limitTurn": {
+            "provider": "claude", "accountId": "default", "at": "2099-01-01T00:00:00.000Z",
+            "automatic": true, "sourceMessageId": 2, "turn": turn}})
+    };
+    fs::write(
+        p.join(".milagre/coordination.json"),
+        serde_json::to_vec(&json!({
+            "next_id": 10,
+            "worktrees": {"1": {"id": 1, "path": p, "name": "alpha"}},
+            "sessions": {
+                "1": limited(1, json!({"provider": "claude", "model": "m", "prompt": "q", "guard": {"wake": 1}})),
+                "2": limited(2, json!({"provider": "codex", "model": "m", "prompt": "q"})),
+            },
+            "messages": [
+                {"id": 1, "session_id": 1, "role": "user", "body": "q"},
+                {"id": 2, "session_id": 1, "role": "assistant", "body": "Usage limit reached"}
+            ]
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    let data = &copy.options.data_dir;
+    fs::write(
+        data.join("project-registry.json"),
+        serde_json::to_vec(&json!({"scanned": true, "projects": [{"id": p, "path": p, "name": "alpha", "position": null, "openedAt": "2026-11-12T00:00:00.000Z"}], "links": []})).unwrap(),
+    )
+    .unwrap();
+    fs::create_dir(data.join("accounts")).unwrap();
+    fs::write(
+        data.join("accounts/accounts.json"),
+        serde_json::to_vec(&json!({"scopes": {}, "accounts": [{"id": A, "provider": "claude", "label": "Work"}], "selected": {"claude": "default"}})).unwrap(),
+    )
+    .unwrap();
+    let state_before = fs::read(p.join(".milagre/coordination.json")).unwrap();
+    let accounts_before = fs::read(data.join("accounts/accounts.json")).unwrap();
+    let claude = MockProvider::new("claude");
+    let owner = milagre_profile_owner::start_with_fixture(
+        &copy.options,
+        vec![Box::new(claude.clone())],
+        std::sync::Arc::new(Ready),
+    )
+    .unwrap();
+    let mut client = Client::new(&owner);
+    client.call("project:read", json!([p]));
+    client.call("accounts:list", json!([true]));
+    for chat in [1, 2] {
+        let reply = client.request("chat:limit-switch", json!([p, chat, "claude", A]));
+        let message = reply["error"]["message"].as_str().unwrap_or_default();
+        assert!(
+            message.ends_with("isn't supported by the Rust owner yet."),
+            "{chat}: {reply}"
+        );
+    }
+    assert!(
+        client
+            .events
+            .iter()
+            .all(|event| event["channel"] != "accounts:changed"
+                && event["channel"] != "project:state")
+    );
+    assert!(claude.state.lock().unwrap().turns.is_empty());
+    stop(owner, client);
+    assert_eq!(
+        fs::read(p.join(".milagre/coordination.json")).unwrap(),
+        state_before
+    );
+    assert_eq!(
+        fs::read(data.join("accounts/accounts.json")).unwrap(),
+        accounts_before
+    );
+}
+
+#[test]
+fn accounts_refuse_a_folder_that_is_not_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let copy = Copy::new();
+    let folder = copy.options.data_dir.join("accounts");
+    fs::create_dir(&folder).unwrap();
+    let saved = br#"{"scopes":{},"accounts":[],"selected":{"claude":"default"}}"#;
+    fs::write(folder.join("accounts.json"), saved).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let owner = milagre_profile_owner::start_with_fixture(
+        &copy.options,
+        vec![Box::new(MockProvider::new("claude"))],
+        std::sync::Arc::new(Ready),
+    )
+    .unwrap();
+    let mut client = Client::new(&owner);
+    client.call("accounts:list", json!([true]));
+    let reply = client.request("accounts:select", json!(["claude", "default"]));
+    assert_eq!(
+        reply["error"]["message"],
+        format!(
+            "Private path must be owned by you with permissions 0700: {}",
+            folder.display()
+        ),
+        "{reply}"
+    );
+    stop(owner, client);
+    assert_eq!(fs::read(folder.join("accounts.json")).unwrap(), saved);
+    assert_eq!(
+        fs::metadata(&folder).unwrap().permissions().mode() & 0o777,
+        0o755
     );
 }

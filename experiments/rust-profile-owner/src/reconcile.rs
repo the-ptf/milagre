@@ -261,9 +261,109 @@ pub fn reconcile(state: Option<&Value>, project_name: &str, discovered: &[Value]
     }
 }
 
+/// markDisconnectedSubagents(state, liveSessionIds), which runtime.cjs readProject applies after reconcileState: a
+/// Chat with no live agent session has no background task left, and its running subagents stop claiming to run.
+pub fn mark_disconnected_subagents(mut state: Value, live: impl Fn(&str) -> bool) -> Value {
+    let running = |agent: &Value| {
+        agent.get("source").and_then(Value::as_str) != Some("milagre-advisor")
+            && matches!(
+                agent.get("status").and_then(Value::as_str),
+                Some("running" | "initializing" | "waiting")
+            )
+    };
+    let Some(Value::Object(sessions)) = state.get_mut("sessions") else {
+        return state;
+    };
+    for (id, session) in sessions.iter_mut() {
+        let Value::Object(session) = session else {
+            continue;
+        };
+        let busy = session
+            .get("subagents")
+            .and_then(Value::as_array)
+            .is_some_and(|agents| agents.iter().any(running))
+            || match session.get("backgroundTasks") {
+                Some(Value::Array(tasks)) => !tasks.is_empty(),
+                Some(Value::String(text)) => !text.is_empty(),
+                _ => false,
+            };
+        if live(id) || !busy {
+            continue;
+        }
+        session.shift_remove("backgroundTasks");
+        let Some(Value::Array(agents)) = session.get_mut("subagents") else {
+            continue;
+        };
+        for agent in agents.iter_mut() {
+            if !running(agent) {
+                continue;
+            }
+            let Value::Object(agent) = agent else {
+                continue;
+            };
+            agent.insert("status".into(), json!("unknown"));
+            match agent.get("updatedAt").cloned() {
+                Some(updated) => {
+                    agent.insert("endedAt".into(), updated);
+                }
+                None => {
+                    agent.shift_remove("endedAt");
+                }
+            }
+            agent.insert(
+                "latestActivity".into(),
+                json!("Session disconnected. Last received activity is shown below."),
+            );
+        }
+    }
+    state
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chats_without_a_live_session_lose_running_subagents_and_background_tasks() {
+        let task = json!({"id": "b1", "kind": "local_bash", "title": "sleep 75", "startedAt": 1});
+        let state = json!({"sessions": {
+            "1": {"id": 1, "subagents": [
+                {"id": "c", "status": "running", "updatedAt": 10, "transcript": [{"text": "partial"}]},
+                {"id": "a", "status": "waiting", "source": "milagre-advisor"},
+                {"id": "d", "status": "completed"},
+            ], "backgroundTasks": [task], "title": "t"},
+            "2": {"id": 2, "subagents": [{"id": "live", "status": "running"}], "backgroundTasks": [task]},
+            "3": {"id": 3, "subagents": [{"id": "e", "status": "initializing", "endedAt": 1}]},
+        }});
+        let restored = mark_disconnected_subagents(state, |id| id == "2");
+        assert_eq!(
+            restored["sessions"]["1"],
+            json!({"id": 1, "subagents": [
+                {"id": "c", "status": "unknown", "updatedAt": 10, "transcript": [{"text": "partial"}], "endedAt": 10,
+                 "latestActivity": "Session disconnected. Last received activity is shown below."},
+                {"id": "a", "status": "waiting", "source": "milagre-advisor"},
+                {"id": "d", "status": "completed"},
+            ], "title": "t"})
+        );
+        let keys: Vec<_> = restored["sessions"]["1"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect();
+        assert_eq!(keys, ["id", "subagents", "title"]);
+        assert_eq!(
+            restored["sessions"]["2"]["subagents"][0]["status"],
+            "running"
+        );
+        assert_eq!(restored["sessions"]["2"]["backgroundTasks"], json!([task]));
+        assert_eq!(
+            restored["sessions"]["3"]["subagents"][0],
+            json!({"id": "e", "status": "unknown",
+                   "latestActivity": "Session disconnected. Last received activity is shown below."})
+        );
+        let quiet = json!({"sessions": {"1": {"id": 1, "subagents": [{"id": "d", "status": "completed"}]}}});
+        assert_eq!(mark_disconnected_subagents(quiet.clone(), |_| false), quiet);
+    }
 
     #[test]
     fn a_saved_state_gains_the_read_fields_and_a_matching_one_is_kept() {

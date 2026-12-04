@@ -12,6 +12,7 @@
 //!    the socket and D's lock are released, in that order.
 //!
 //! See README.md for what is served and every known difference from Node.
+pub mod accounts;
 mod chats;
 pub mod handler;
 pub mod image;
@@ -19,6 +20,7 @@ pub mod keybindings;
 pub mod origin;
 pub mod policy;
 pub mod reconcile;
+mod sessions;
 pub mod settings;
 
 use handler::{DataLock, Profile};
@@ -197,7 +199,7 @@ fn home_default(path: Option<&PathBuf>, under: &str) -> Result<PathBuf, String> 
 /// Opens the isolation, takes D's lock and binds D's socket. Nothing is written before every check passed, and a
 /// failure after the lock was taken releases it.
 pub fn start(options: &Options) -> Result<Owner, String> {
-    start_inner(options, Vec::new())
+    start_inner(options, Vec::new(), Arc::new(accounts::NoIdentities))
 }
 
 /// Explicit synthetic provider composition for isolated tests. No CLI flag enables it.
@@ -206,15 +208,26 @@ pub fn start_with_providers(
     options: &Options,
     providers: Vec<Box<dyn milagre_owner_store::chat_host::Provider>>,
 ) -> Result<Owner, String> {
+    start_with_fixture(options, providers, Arc::new(accounts::NoIdentities))
+}
+
+/// [`start_with_providers`] with the provider accounts' sign-in states answered by `identities`.
+#[cfg(feature = "chat-fixture")]
+pub fn start_with_fixture(
+    options: &Options,
+    providers: Vec<Box<dyn milagre_owner_store::chat_host::Provider>>,
+    identities: Arc<dyn accounts::Identities>,
+) -> Result<Owner, String> {
     if providers.is_empty() {
         return Err("Pass at least one synthetic provider".into());
     }
-    start_inner(options, providers)
+    start_inner(options, providers, identities)
 }
 
 fn start_inner(
     options: &Options,
     providers: Vec<Box<dyn milagre_owner_store::chat_host::Provider>>,
+    identities: Arc<dyn accounts::Identities>,
 ) -> Result<Owner, String> {
     let data_dir = std::fs::canonicalize(&options.data_dir).map_err(|error| {
         format!(
@@ -270,7 +283,7 @@ fn start_inner(
             data_lock.clone(),
             options.app_version.clone(),
         )?);
-        profile.register_providers(providers);
+        profile.register_providers(providers, identities);
         let server = Server::bind_data_dir(endpoint, profile.clone(), Config::default())
             .map_err(|error| error.to_string())?;
         profile.watch_keybindings(server.events());
