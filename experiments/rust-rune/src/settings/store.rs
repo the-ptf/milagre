@@ -196,14 +196,22 @@ impl SettingsStore {
             show_context_size: flag("showContextSize", d.show_context_size),
             compact_button_display: text("compactButtonDisplay", &d.compact_button_display),
             other_computers: flag("otherComputers", d.other_computers),
-            dictation_language: text("dictationLanguage", &d.dictation_language),
+            dictation_language: Some(text("dictationLanguage", &d.dictation_language))
+                .filter(|code| super::voice::LANGUAGES.iter().any(|(known, _)| known == code))
+                .unwrap_or(d.dictation_language),
             dictation_model: text("dictationModel", &d.dictation_model),
             dictation_action: if text("dictationAction", "") == "send" { "send".into() } else { d.dictation_action },
-            dictation_shortcut_mode: text("dictationShortcutMode", &d.dictation_shortcut_mode),
+            dictation_shortcut_mode: if text("dictationShortcutMode", "") == "toggle" {
+                "toggle".into()
+            } else {
+                d.dictation_shortcut_mode
+            },
             dictation_enabled: settings.get("dictationEnabled") != Some(&Value::Bool(false)),
             dictation_symbols: settings.get("dictationSymbols") == Some(&Value::Bool(true)),
             dictation_fix_up: flag("dictationFixUp", d.dictation_fix_up),
-            dictation_fix_model: text("dictationFixModel", &d.dictation_fix_model),
+            dictation_fix_model: Some(text("dictationFixModel", &d.dictation_fix_model))
+                .filter(|model| super::voice::FIX_MODELS.iter().any(|(value, _)| value == model))
+                .unwrap_or(d.dictation_fix_model),
         }
     }
 
