@@ -172,7 +172,7 @@ pub fn view(s: &State, look: Look, kit: &Kit) -> El {
         .child(filters)
         .child(
             icon_button(look, "sidebar/add-project", &icons::FOLDER_ADD, "Add Project", CONTROL_MD)
-                .on_press(|s: &mut State| s.sidebar_send(HostWrite::AddProject)),
+                .on_press(|s: &mut State| s.dialogs.open_add_project()),
         )
         .child(
             icon_button(look, "sidebar/new-chat", &icons::PENCIL_EDIT_02, "New chat", CONTROL_MD)

@@ -31,10 +31,9 @@ impl State {
                     self.open_chat(&key);
                 }
             }
-            Command::AddProject => {
-                super::dialogs::choose_folder(tx, None, |s, folder, _| s.host.project_folders.extend(folder));
-                self.host.pending.push(command);
-            }
+            Command::CommandPalette => self.palette_toggle(tx),
+            Command::AddProject => self.dialogs.open_add_project(),
+            Command::OpenUsage => self.open_settings(Some(crate::settings::nav::Section::Usage)),
             Command::OpenSettings => self.open_settings(None),
             Command::CheckForUpdates => {
                 self.host.updates.check();

@@ -173,6 +173,14 @@ pub const SCENES: &[Scene] = &[
     ("panel-git-open-pr", review::git_dialog_open_pr),
     ("panel-git-hook", review::git_dialog_hook),
     ("panel-git-done", review::git_dialog_done),
+    ("palette", crate::palette::scenes::palette),
+    ("palette-query", crate::palette::scenes::query),
+    ("palette-chats", crate::palette::scenes::chats),
+    ("palette-empty", crate::palette::scenes::empty),
+    ("palette-messages", crate::palette::scenes::messages),
+    ("palette-messages-short", crate::palette::scenes::messages_short),
+    ("add-project", crate::palette::scenes::add_project),
+    ("add-project-clone", crate::palette::scenes::add_project_clone),
 ];
 
 #[cfg(test)]

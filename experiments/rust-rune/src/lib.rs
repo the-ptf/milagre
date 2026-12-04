@@ -8,12 +8,14 @@
 
 pub mod app;
 pub mod data;
+pub mod dialogs;
 pub mod genui;
 pub mod icons;
 #[cfg(feature = "live")]
 pub mod live;
 pub mod logic;
 pub mod markdown;
+pub mod palette;
 pub mod platform;
 pub mod settings;
 pub mod snapshot;

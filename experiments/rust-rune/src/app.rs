@@ -67,6 +67,10 @@ pub struct State {
     pub sidebar: workspace::sidebar::SidebarState,
     /// The Chat column: folds, answers, pills, find and quotes.
     pub chat_column: crate::workspace::chat::transcript::ColumnState,
+    /// The command palette (⌘K) and message search (⌘⇧K).
+    pub palette: crate::palette::Palette,
+    /// Add Project and the other small dialogs.
+    pub dialogs: crate::dialogs::Dialogs,
 }
 
 impl State {
@@ -113,6 +117,8 @@ impl State {
             surfaces: Surfaces::default(),
             sidebar,
             chat_column: Default::default(),
+            palette: Default::default(),
+            dialogs: Default::default(),
         }
         .with_composer()
     }

@@ -45,6 +45,7 @@ pub fn configure(app: App<State>) -> App<State> {
         if let Some(dir) = dir {
             s.layout = Layout::load(Some(dir.join(crate::workspace::layout::FILE_NAME)));
             s.dock = Dock::new(Some(dir.join(DOCK_FILE)));
+            s.palette.file = Some(dir.join(crate::palette::RECENT_FILE));
         }
     });
     let ready = handle.clone();
