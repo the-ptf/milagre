@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { useBridge } from "../../lib/computer-bridge";
-import { baguetteStatusLine, type BaguetteApi, type BaguetteStatus } from "@milagre/shared/simulator";
+import { baguetteStatusLine, BAGUETTE_URL, type BaguetteApi, type BaguetteStatus } from "@milagre/shared/simulator";
 import { Row } from "./SettingsGroup";
 
-const BAGUETTE_URL = "https://github.com/tddworks/baguette";
 const BAGUETTE_DESCRIPTION =
   "Chats list the paired iPhones on this computer's cable next to its simulators, to watch and touch. Through Baguette, which Milagre doesn't install.";
 

@@ -20,7 +20,7 @@ import { useSession } from "./session";
 import { duration, easing, radius } from "./design-tokens";
 import { useTheme } from "./theme";
 import * as Haptics from "expo-haptics";
-import { ArrowHorizontalIcon } from "@hugeicons/core-free-icons";
+import { ArrowHorizontalIcon } from "./icon-data";
 import { Icon } from "./icons";
 
 import { scaledTiming, useMotionScale } from "./motion";

@@ -1,7 +1,6 @@
 import { useMemo, useRef } from "react";
-import type { PullRequestThread, ReviewEvent } from "@milagre/shared/pull-request-review";
+import { threadFixMessage, type PullRequestThread, type ReviewEvent } from "@milagre/shared/pull-request-review";
 import type { DiffSelection } from "../../lib/diff-comments";
-import { threadFixMessage } from "../../lib/pull-request-view";
 import { useEvent } from "../../lib/stable";
 import type { PrDiffReview } from "./DiffView";
 import type { PullRequestPanelActions } from "./PullRequestPanel";

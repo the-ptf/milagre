@@ -4,7 +4,7 @@ const { claudeSubagents, codexSubagents } = require("./subagents.cjs");
 const { isTurnEnd: isTerminal } = require("@milagre/shared/agent-runs");
 
 const { applyToolResult, applyToolUse, codexPlanTasks } = require("./tasks.cjs");
-const { claudeStep, claudeStepResult, codexStep, codexStepResult, thinkingEnd, thinkingStep } = require("./steps.cjs");
+const { claudeStep, claudeStepResult, codexStep, codexStepResult, now, thinkingEnd, thinkingStep } = require("./steps.cjs");
 const { claudeDesignDrafts } = require("./design-drafts.cjs");
 const { saveToolImage } = require("./tool-image.cjs");
 const SUBAGENT_ARTIFACT_TOOLS = /^mcp__milagre__(design_show|design_apply|artifact_show|html_render)$/;
@@ -242,7 +242,12 @@ function codexUnauthorized(error) {
   return info === "unauthorized" || (Boolean(info) && typeof info === "object" && Object.values(info).some((detail) => detail?.httpStatusCode === 401));
 }
 
-const now = (state) => (state.now ?? Date.now)();
+const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
+
+function workspaceNote(cwd, roots = []) {
+  const others = roots.filter((root) => root !== cwd);
+  return [`Your working directory is ${cwd}.`, ...(others.length ? [`You may also work in: ${others.join(", ")}.`] : [])].join(" ");
+}
 
 function textDelta(state, text, startsMessage = false) {
   state.hasText = true;
@@ -629,4 +634,6 @@ module.exports = {
   mapCodexNotification,
   missingCliMessage,
   usageLimit,
+  sessionClosedError,
+  workspaceNote,
 };

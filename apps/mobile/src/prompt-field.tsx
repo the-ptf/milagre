@@ -24,7 +24,7 @@ import {
   shownPrompt,
   shownSelection,
 } from "@milagre/shared/prompt-mentions";
-import { ArrowRightToLineIcon } from "@hugeicons/core-free-icons";
+import { ArrowRightToLineIcon } from "./icon-data";
 import { Icon } from "./icons";
 import { withAlpha } from "@milagre/shared/themes";
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";

@@ -10,7 +10,7 @@ import {
   RepeatIcon,
   Shield01Icon,
   SparklesIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { fallbackApplies, isCommentRoutine, promptHint, PROMPT_PLACEHOLDER, type RoutineFormState } from "@milagre/shared/routine-form";
 import { placeholdersFor } from "@milagre/shared/routine-prompt";
 import { PERMISSION_MODES } from "@milagre/shared/model-copy";

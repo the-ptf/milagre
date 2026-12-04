@@ -1,10 +1,10 @@
 const crypto = require("node:crypto");
-const { auth } = require("@modelcontextprotocol/sdk/client/auth.js");
 const { listenForCallback, ConnectorError } = require("./callback.cjs");
 const { scopeFor, authorizationUrl } = require("./google.cjs");
 
 /** One browser sign-in: a loopback callback for this attempt, then the MCP SDK's discovery, registration and code exchange. */
 async function runSignIn({ attempt, connector, port, timeoutMs, providerFor, openBrowser, fetchImpl }) {
+  const { auth } = require("@modelcontextprotocol/sdk/client/auth.js");
   const state = crypto.randomBytes(16).toString("hex");
   const callback = await listenForCallback({ state, name: connector.name, port, timeoutMs });
   attempt.callback = callback;

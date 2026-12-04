@@ -341,12 +341,7 @@ export function NewChatHeader({
               isEmpty={branchRows.length === 0}
               className={`absolute ${popoverEdge} w-[420px] max-w-[calc(100vw-2rem)]`}
               style={popoverStyle}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  event.preventDefault();
-                  close();
-                }
-              }}
+              onClose={close}
             >
               {branchRows.map((row) => (
                 <PickerRow

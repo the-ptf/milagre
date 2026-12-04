@@ -3,7 +3,7 @@ import { Linking, AppState, Pressable, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Clipboard from "expo-clipboard";
-import { Cancel01Icon, Copy01Icon, EthernetPortIcon, StopCircleIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Copy01Icon, EthernetPortIcon, StopCircleIcon } from "./icon-data";
 import type { AgentPort } from "@milagre/shared/model";
 import type { Client } from "./client";
 import { listensBeyondLoopback, reachableUrl } from "@milagre/shared/loopback-url";

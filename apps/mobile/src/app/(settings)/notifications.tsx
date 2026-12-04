@@ -1,6 +1,6 @@
 import { Linking, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { Notification01Icon } from "@hugeicons/core-free-icons";
+import { Notification01Icon } from "../../icon-data";
 import { notificationChimeLabel } from "@milagre/shared/notification-chimes";
 import { useActivity } from "../../live-activity";
 import { usePush } from "../../push";

@@ -26,6 +26,7 @@ import { InlineError } from "./primitives/InlineError";
 import { SectionLabel } from "./primitives/SectionLabel";
 import Tooltip from "./primitives/Tooltip";
 import { fileManager } from "../lib/shortcut-hints";
+import { SETTINGS_CARD } from "./settings/SettingsGroup";
 
 const badge = "shrink-0 rounded-full bg-field px-2 py-px text-11 font-medium text-ink-2";
 const scopeLabel = (scope: SkillScope) => SKILL_SCOPES.find((item) => item.scope === scope)?.label ?? scope;
@@ -91,7 +92,7 @@ export function SkillsSettings({ projectPath }: { projectPath: string }) {
           <SectionLabel className="mb-2 px-1">
             {group.label} · {group.skills.length}
           </SectionLabel>
-          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+          <ul className={SETTINGS_CARD}>
             {group.skills.map((skill) => (
               <SkillRow key={skill.path} skill={skill} hidden={shadowedBy(shadowed, skill).length} onOpen={() => setSelectedPath(skill.path)} />
             ))}
@@ -111,7 +112,7 @@ export function SkillsSettings({ projectPath }: { projectPath: string }) {
       {warnings.length > 0 && (
         <section data-skill-warnings>
           <SectionLabel className="mb-2 px-1">Warnings · {warnings.length}</SectionLabel>
-          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+          <ul className={SETTINGS_CARD}>
             {warnings.map((warning) => (
               <li key={warning} className="break-words px-4 py-2 text-12 text-ink-2 [overflow-wrap:anywhere]">
                 {shortenHome(warning)}
@@ -244,7 +245,7 @@ function SkillDetail({
       {hidden.length > 0 && (
         <section data-skill-shadowed>
           <SectionLabel className="mb-2 px-1">{others(hidden.length)}</SectionLabel>
-          <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">
+          <ul className={SETTINGS_CARD}>
             {hidden.map((item) => (
               <li key={item.path} className="grid gap-0.5 px-4 py-2">
                 <span className="flex items-center gap-2 text-12 text-ink-2">

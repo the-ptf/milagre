@@ -5,7 +5,7 @@ import { router } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon } from "./icon-data";
 import type { OrchestratorMessage, OrchestratorSnapshot, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { pendingMessage, threadRows, workingStatus } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, space, type } from "./design-tokens";

@@ -7,6 +7,7 @@ const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
 const { readProjectState } = require("./project-store.cjs");
 const { savedRows } = require("./message-store.cjs");
+const { pollUntil } = require("./agents/test-helpers.cjs");
 
 // Lazy message memory (#321) through the whole runtime: a Chat that left memory takes turns, handoffs, subagent
 // updates, archive and restarts as if it never had.
@@ -67,14 +68,7 @@ async function fixture(t) {
   return { project, dataDir, sessions, make };
 }
 
-const until = async (check) => {
-  for (let i = 0; i < 300; i++) {
-    const value = await check();
-    if (value) return value;
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  throw new Error("Timed out");
-};
+const until = (check) => pollUntil(check, { tries: 300, delayMs: 10, message: "Timed out" });
 
 async function openChat(t) {
   const context = await fixture(t);

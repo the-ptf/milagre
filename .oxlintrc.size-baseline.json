@@ -12,7 +12,7 @@
     {
       "files": ["apps/daemon/src/command.cjs"],
       "rules": {
-        "complexity": ["error", 81]
+        "complexity": ["error", 79]
       }
     },
     {
@@ -150,7 +150,7 @@
             "skipComments": true
           }
         ],
-        "complexity": ["error", 370]
+        "complexity": ["error", 367]
       }
     },
     {
@@ -177,7 +177,7 @@
             "skipComments": true
           }
         ],
-        "complexity": ["error", 71]
+        "complexity": ["error", 61]
       }
     },
     {
@@ -186,7 +186,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 505,
+            "max": 473,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -364,7 +364,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 395,
+            "max": 394,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -446,7 +446,7 @@
         "max-lines": [
           "error",
           {
-            "max": 1323,
+            "max": 1301,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -454,12 +454,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 1105,
+            "max": 1095,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 83]
+        "complexity": ["error", 80]
       }
     },
     {
@@ -514,7 +514,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 359,
+            "max": 357,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -546,7 +546,7 @@
         "max-lines": [
           "error",
           {
-            "max": 2319,
+            "max": 2318,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -554,12 +554,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 2085,
+            "max": 2079,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 484]
+        "complexity": ["error", 479]
       }
     },
     {
@@ -574,7 +574,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 337,
+            "max": 336,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -588,7 +588,7 @@
         "max-lines": [
           "error",
           {
-            "max": 860,
+            "max": 858,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -643,12 +643,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 521,
+            "max": 505,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 79]
+        "complexity": ["error", 74]
       }
     },
     {
@@ -775,7 +775,7 @@
         "max-lines": [
           "error",
           {
-            "max": 823,
+            "max": 817,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -783,7 +783,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 563,
+            "max": 558,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -807,7 +807,7 @@
     {
       "files": ["apps/mobile/src/simulator.tsx"],
       "rules": {
-        "complexity": ["error", 51]
+        "complexity": ["error", 50]
       }
     },
     {
@@ -816,7 +816,7 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 313,
+            "max": 311,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -1390,7 +1390,7 @@
         "max-lines": [
           "error",
           {
-            "max": 842,
+            "max": 841,
             "skipBlankLines": true,
             "skipComments": true
           }

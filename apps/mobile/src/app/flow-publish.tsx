@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Add01Icon, InformationCircleIcon, MinusSignIcon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, InformationCircleIcon, MinusSignIcon, PencilEdit02Icon } from "../icon-data";
 import { flowChanges, flowProblems, needsAnswer } from "@milagre/shared/routine-flows";
 import { useSession } from "../session";
 import { useRoutines } from "../use-routines";

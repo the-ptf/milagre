@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { View } from "react-native";
-import { PencilEdit02Icon, Copy01Icon, GitForkIcon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { PencilEdit02Icon, Copy01Icon, GitForkIcon, Tick02Icon } from "./icon-data";
 import * as Clipboard from "expo-clipboard";
 import type { ChatMessage } from "@milagre/shared/model";
 import type { AgentRun } from "@milagre/shared/agent-runs";

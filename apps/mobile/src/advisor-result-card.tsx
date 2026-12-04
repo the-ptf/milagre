@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { ArrowExpand01Icon, ArrowShrink01Icon } from "@hugeicons/core-free-icons";
+import { ArrowExpand01Icon, ArrowShrink01Icon } from "./icon-data";
 import { advisorResultLabel, advisorResultRole } from "@milagre/shared/advisor-result";
 import type { AdvisorResultContext } from "@milagre/shared/model";
 import { Icon, ProviderLogo } from "./icons";

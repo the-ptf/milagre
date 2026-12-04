@@ -1,4 +1,4 @@
-import { PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import { PencilEdit02Icon } from "./icon-data";
 import type { ChatMessage, MessageEditContext } from "@milagre/shared/model";
 import { isMessageEdit, messageEditText } from "@milagre/shared/message-edit";
 import { isCheckpointRestore } from "@milagre/shared/checkpoint-restore";

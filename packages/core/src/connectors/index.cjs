@@ -1,4 +1,3 @@
-const { UnauthorizedError } = require("@modelcontextprotocol/sdk/client/auth.js");
 const { openInBrowser } = require("../antigravity-account.cjs");
 const { createConnectorStore, isConnectorId } = require("./store.cjs");
 const { ConnectorError, CALLBACK_PATH } = require("./callback.cjs");
@@ -11,7 +10,10 @@ const { connectorUrl, connectorName, connectorHeaders, connectorEnv, connectorCo
 const CALLBACK_PORT = 47616;
 
 const messageOf = (error) => (error instanceof Error ? error.message : String(error));
-const needsSignIn = (error) => error instanceof UnauthorizedError || error?.code === "needs-sign-in";
+const needsSignIn = (error) => {
+  const { UnauthorizedError } = require("@modelcontextprotocol/sdk/client/auth.js");
+  return error instanceof UnauthorizedError || error?.code === "needs-sign-in";
+};
 const needsApp = (error) => /dynamic client registration/i.test(messageOf(error));
 const failure = (error) =>
   needsApp(error) ? { state: "needs-app" } : needsSignIn(error) ? { state: "needs-sign-in" } : { state: "failed", problem: messageOf(error) };

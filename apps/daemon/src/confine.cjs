@@ -61,19 +61,10 @@ const PATHS = Object.freeze({
   "simlock:identity": denySimulator,
   "simlock:models": denySimulator,
   "simlock:lease": denySimulator,
-  "simlock:release": denySimulator,
   "browser:list": denied,
-  "browser:attach": denied,
-  "browser:open": denied,
-  "browser:open-page": denied,
   "browser:page-url": denied,
   "browser:release-page-url": denied,
   "browser:keep-page-url": denied,
-  "browser:frame": denied,
-  "browser:status": denied,
-  "browser:control": denied,
-  "browser:input": denied,
-  "browser:close": denied,
   "terminal:list": denied,
   "terminal:profiles": denied,
   "terminal:setShell": denied,
@@ -136,8 +127,6 @@ const PATHS = Object.freeze({
   "project:forget": ([projectPath]) => [projectPath],
   "project:find": none,
   "project:scan-children": ([folder]) => [folder],
-  "folder-repos:detect:read": none,
-  "folder-repos:detect:save": denied,
   "project:image": ([projectPath]) => [projectPath],
   "project:set-icon": ([projectPath]) => [projectPath],
   "project-git:read": ([projectPath]) => [projectPath],
@@ -156,12 +145,9 @@ const PATHS = Object.freeze({
   "designs:enabled:save": denied,
   "linear:move-to-started:save": denied,
   "connectors:list": none,
-  "connectors:check": denied,
   "connectors:remove": denied,
   "connectors:sign-out": denied,
   "connectors:access": denied,
-  "connectors:tools": denied,
-  "connectors:movable": denied,
   "connectors:moved": none,
   "connectors:dismiss-moved": denied,
   "email:disconnect": denied,
@@ -196,7 +182,6 @@ const PATHS = Object.freeze({
   "orchestrator:computers": none,
   "orchestrator:settings:save": denied,
   "orchestrator:send": denied,
-  "chat:run": denied,
   "orchestrator:task:project": denied,
   "orchestrator:task:sidebar": denied,
   "orchestrator:task:undo": denied,
@@ -207,7 +192,6 @@ const PATHS = Object.freeze({
   "orchestrator:task:answer": denied,
   "orchestrator:task:start": denied,
   "orchestrator:task:cancel": denied,
-  "orchestrator:task:message": denied,
   "orchestrator:message:images": denied,
   "orchestrator:memory:import": denied,
   "orchestrator:memory:save": denied,
@@ -222,7 +206,6 @@ const PATHS = Object.freeze({
   "routines:list": none,
   "routines:targets": none,
   "routines:linear-options": denied,
-  "routines:enabled:save": denied,
   "routines:update": denied,
   "routines:delete": denied,
   "routines:run-now": denied,
@@ -234,9 +217,7 @@ const PATHS = Object.freeze({
   "linear:issues": none,
   "linear:worktree-issues": ([projectPath]) => [projectPath],
   "github:issues": ([value]) => [value?.projectPath],
-  "chat:runs": none,
   "chat:send-status": ([projectPath]) => [projectPath],
-  "chat:inbox": none,
   "checkpoint:list": ([value]) => [chatProject(value?.chatId)],
   "checkpoint:preview": ([value]) => [chatProject(value?.chatId)],
   "checkpoint:restore": ([value]) => [chatProject(value?.chatId)],
@@ -271,7 +252,6 @@ const PATHS = Object.freeze({
   "accounts:scope": none,
   "accounts:assign": none,
   "accounts:list": none,
-  "accounts:add": none,
   "accounts:select": none,
   "accounts:login": none,
   "accounts:cancel": none,
@@ -300,7 +280,6 @@ const PATHS = Object.freeze({
   "local-mcp:disableClient": denied,
   "usage:read": (args) => (args[0] == null ? [] : [args[0]]),
   "token-usage:read": denied,
-  "usage:cached": (args) => (args[0] == null ? [] : [args[0]]),
   "usage:accounts:read": denied,
   "usage:accounts:cached": denied,
   "agent:answer-question": ([value]) => [chatProject(value?.chatId)],
@@ -324,9 +303,7 @@ const PATHS = Object.freeze({
   "chat:task-output": ([chatId]) => [chatProject(chatId)],
   "worktree:pull-request": ([worktreePath]) => [worktreePath],
   "worktree:pull-requests": ([worktreePath]) => [worktreePath],
-  "pull-requests:open": ([projectPath]) => [projectPath],
   "pull-requests:list": denied,
-  "pull-requests:checks": denied,
   "pr-reviews:fix": denied,
   "pr-reviews:read": denied,
   "pr-reviews:counts": denied,
@@ -436,11 +413,6 @@ function createConfinement({ allowedRoot, uploadsDir }) {
     if ((method === "project:recent" || method === "project:known" || method === "project:find") && Array.isArray(result)) {
       const kept = await Promise.all(result.map((entry) => allows(entry?.path)));
       return result.filter((_entry, index) => kept[index]);
-    }
-    if (method === "chat:runs" && result && typeof result === "object" && result.runs && typeof result.runs === "object") {
-      const entries = Object.entries(result.runs);
-      const kept = await Promise.all(entries.map(([chatId]) => allows(chatProject(chatId))));
-      return { ...result, runs: Object.fromEntries(entries.filter((_entry, index) => kept[index])) };
     }
     if (method === "routines:list" && result && Array.isArray(result.routines)) {
       const kept = await Promise.all(result.routines.map((routine) => allows(routineProject(routine))));

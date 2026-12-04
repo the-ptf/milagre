@@ -139,15 +139,6 @@ const uiHooks = {
     ].map((name) => [name, name]),
   ),
 };
-const designsOn = {
-  enabled: true,
-  saving: false,
-  stale: false,
-  error: "",
-  refresh: async () => {},
-  save: async () => {},
-  connectionChanged() {},
-};
 /** The split layout on a phone (split-context.tsx): the Chats list is a page or slides over, never pinned. */
 const phoneSplit = { widthClass: "compact", available: true, dockable: false, pinned: false, hidden: false, toggle() {} };
 /** A Chat with no listening ports (useChatPorts in ports.tsx). */
@@ -186,6 +177,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
   vm.runInNewContext(compiled, {
     exports,
     require: (id) => {
+      if (/^\.\.?\/(?:\.\.\/)*icon-data(?:\.ts)?$/.test(id)) id = "@hugeicons/core-free-icons";
       // The sidebar's pure rows (navigation-rows.ts) name their imports with extensions for Node's own tests.
       if (file === "navigation-rows.ts" && /^\.\/.+\.ts$/.test(id)) id = id.slice(0, -3);
       if (/^\.\.?\/offline-tray$/.test(id) && !(id in modules))
@@ -593,11 +585,9 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       // A phone's width: simulators and designs open full screen, never in the panel docked beside the Chat (panel-tabs.tsx).
       if (base === "panel-tabs" && !(id in modules)) return { PanelTabsContext: ({ children }) => children, usePanelTabs: () => null };
       if (base === "side-panels" && !(id in modules)) return { useChatPanelTabs: () => null, useRightPanelScreen: () => ({ screen: null, shown: false }) };
-      // The Artifact's page menu and its Share entries load with the sheet's own fakes; the pages each Chat last viewed
-      // (artifact-pages.ts) and a link's status copy (page-share-status.ts) are pure, one copy for every sheet.
+      // The Artifact's page menu and its Share entries load with the sheet's own fakes.
       if (["artifact-page-menu", "use-share-available", "design-share-actions"].includes(base) && !(id in modules))
         return load(base === "artifact-page-menu" ? `${base}.tsx` : `${base}.ts`, modules, "", cache);
-      if (["artifact-pages", "page-share-status"].includes(base) && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // The Project library's reads and Add to Project library load with the sheet's own fakes; the iPad tab picks its sheet
       // (artifact-panel.tsx) from the same fakes, and a library page draws as a named element unless a test supplies it.
       if (["design-library", "artifact-panel", "artifact-page-actions"].includes(base) && !(id in modules))
@@ -3482,7 +3472,6 @@ function sessionHost(
       "./chat-pages": { prefetchChatPage: () => {}, noteChatProjectOpening: () => {} },
       "./pr-status": { pullRequestsChanged: () => {} },
       "./use-links": { refreshLinks },
-      "./use-designs": { useDesigns: () => designsOn },
     },
     "\nexport { useSessionState, PendingChatsProvider };",
   );
@@ -4096,7 +4085,6 @@ function chatHost({
   };
   const params = { worktreeId: "1" };
   const session = {
-    designs: designsOn,
     client: {
       upload: async (_project, name) => ({ path: `/p/uploads/${name}` }),
       url: "mac",
@@ -8784,48 +8772,6 @@ test("switching the requested diff hides old content and ignores its late respon
   cleanup?.();
 });
 
-test("late Chat rename cannot pop another screen after its form loses focus", async () => {
-  const saving = deferred(),
-    react = hookHost();
-  let cleanup,
-    backs = 0;
-  const session = {
-    client: { call: () => saving.promise },
-    snapshot: { project: { path: "/A", state: { sessions: { 1: { id: 1, title: "Chat" } } } }, runs: { runs: {} } },
-    isSelected: () => true,
-    refresh: async () => {},
-  };
-  const { default: Form } = load("app/chat-details.tsx", {
-    "../archive-progress": archiveProgress,
-    "../chat-actions": { runChatAction: async () => {} },
-    react,
-    "react/jsx-runtime": { jsx, jsxs: jsx },
-    "react-native": { Text: "Text" },
-    "expo-router": {
-      Redirect: "Redirect",
-      router: { back: () => backs++ },
-      useLocalSearchParams: () => ({ id: "1" }),
-      useFocusEffect: (fn) => {
-        cleanup = fn();
-      },
-    },
-    "../session": { useSession: () => session, useComposer: () => session, usePendingChats: () => session },
-    "../use-links": { useLinks: () => linksState() },
-    "../chat-links": chatLinks(),
-    "../attachment-picker": { pickAttachments: async () => [] },
-    "../attachments": require("../apps/mobile/src/attachments.ts"),
-    "../status-indicators": { ChatStatus: "ChatStatus", AgentStatus: "AgentStatus", WorktreeStatus: "WorktreeStatus" },
-    "../ui": { ...Object.fromEntries(["PillButton", "ErrorNotice", "Field", "PageScroll"].map((name) => [name, name])), styles: {} },
-  });
-  react.begin();
-  const tree = Form();
-  find(tree, (n) => n.type === "PillButton" && n.props.title === "Save name").props.onPress();
-  cleanup?.();
-  saving.resolve({});
-  await settle();
-  assert.equal(backs, 0);
-});
-
 test("selection guards expire when Project or connection changes", async () => {
   const render = sessionHost({ call: async (method, args) => (method === "project:recent" ? [] : { path: args?.[0] }), snapshot: async (p) => snapshot(p) });
   await render().connect({ address: "address", token: "token" });
@@ -13104,7 +13050,7 @@ function viewerChrome(react, keyboard = { isVisible: false, height: 0 }) {
   });
 }
 
-function artifactHost(client, pushes = [], router = { back() {} }, feature = designsOn, openTab = null) {
+function artifactHost(client, pushes = [], router = { back() {} }, openTab = null) {
   const snapshot = { project: { state: { sessions: {} } }, runs: { runs: {} } };
   const react = hookHost({ effects: true }),
     files = new Map(),
@@ -13187,7 +13133,7 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
         "@milagre/shared/attachment-download": require("../packages/shared/src/attachment-download.mjs"),
         "@milagre/shared/artifact-assets": require("../packages/shared/src/artifact-assets.mjs"),
       }),
-      "./session": { useSession: () => ({ client, snapshot, designs: feature }) },
+      "./session": { useSession: () => ({ client, snapshot }) },
       "./use-design-catalog": load("use-design-catalog.ts", {
         react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
         "./design-catalog": require("../apps/mobile/src/design-catalog.ts"),
@@ -13254,7 +13200,7 @@ function artifactHost(client, pushes = [], router = { back() {} }, feature = des
 }
 
 /** DesignsSheet with its native pieces faked; `open` walks it to a loaded design on a canvas page that said ready. */
-function designsHost(client, router = { back() {} }, feature = designsOn, pushes = []) {
+function designsHost(client, router = { back() {} }, pushes = []) {
   const snapshot = { project: { state: { sessions: {} } }, runs: { runs: {} } };
   let reconnects = 0;
   const react = hookHost({ effects: true }),
@@ -13317,7 +13263,7 @@ function designsHost(client, router = { back() {} }, feature = designsOn, pushes
       "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
       "./html-reply": { HtmlReply: "HtmlReply" },
       "./design-outbox": require("../apps/mobile/src/design-outbox.ts"),
-      "./session": { useSession: () => ({ client, snapshot, designs: feature, reconnects }) },
+      "./session": { useSession: () => ({ client, snapshot, reconnects }) },
       "./use-design-catalog": { markDesignDeleted() {} },
       "./icons": { Icon: "Icon", SpinnerRing: "SpinnerRing" },
       "./ui": { PillButton: "PillButton", PullDown: "PullDown", CircleButton: "CircleButton", tap() {} },
@@ -17298,200 +17244,6 @@ test("Composer restores model and permission defaults after relaunch without a p
   assert.equal(defaults.pickedOn, undefined);
 });
 
-test("the phone Designs setting keeps the last confirmed value through refresh and reconnects", async () => {
-  const { createDesignsSetting } = require("../apps/mobile/src/designs-setting.ts");
-  let read = deferred();
-  const calls = [];
-  const setting = createDesignsSetting({
-    call(method, args) {
-      calls.push([method, args]);
-      return read.promise;
-    },
-  });
-  // An older Mac can still report Designs off.
-  const first = setting.refresh();
-  assert.equal(setting.getSnapshot().enabled, null);
-  read.resolve({ enabled: false });
-  await first;
-  assert.equal(setting.getSnapshot().stale, false);
-  assert.equal(setting.getSnapshot().enabled, false);
-  read = deferred();
-  const retry = setting.refresh();
-  read.resolve({ enabled: true });
-  await retry;
-  assert.equal(setting.getSnapshot().enabled, true);
-  read = deferred();
-  const checking = setting.refresh();
-  assert.equal(setting.getSnapshot().enabled, true, "refresh does not unmount an open design");
-  assert.equal(setting.getSnapshot().stale, true);
-  read.reject(new Error("Offline"));
-  await checking;
-  assert.equal(setting.getSnapshot().enabled, true);
-  assert.equal(setting.getSnapshot().error, "Offline");
-  read = deferred();
-  const stale = setting.refresh();
-  setting.unavailable("Reconnect");
-  read.resolve({ enabled: false });
-  await stale;
-  assert.equal(setting.getSnapshot().enabled, true, "a read from before disconnection cannot overwrite the last confirmation");
-  assert.equal(setting.getSnapshot().stale, true);
-  assert.equal(setting.getSnapshot().error, "Reconnect");
-  read = deferred();
-  const reconnected = setting.refresh();
-  read.resolve({ enabled: false });
-  await reconnected;
-  assert.equal(setting.getSnapshot().enabled, false, "confirmed remote OFF applies while the last value was ON");
-  assert.equal(setting.getSnapshot().stale, false);
-  assert.ok(
-    calls.every(([method]) => method === "designs:enabled:read"),
-    "the phone only reads the setting",
-  );
-  setting.dispose();
-  const unsupported = createDesignsSetting({ call: async () => null });
-  await unsupported.refresh();
-  assert.match(unsupported.getSnapshot().error, /Update Milagre/);
-  assert.equal(unsupported.getSnapshot().enabled, null, "a new or unsupported host has no previous confirmation");
-  unsupported.dispose();
-});
-
-test("the phone receives Designs changes without an open Project and clears only that host's pending feedback", async () => {
-  const react = hookHost({ effects: true });
-  const outbox = require("../apps/mobile/src/design-outbox.ts");
-  let enabled = true,
-    events,
-    closed = 0;
-  const client = {
-    url: "design-host",
-    call: async () => ({ enabled }),
-    live(projectPath, options) {
-      assert.equal(projectPath, "");
-      events = options;
-      return {
-        close() {
-          closed++;
-        },
-      };
-    },
-  };
-  const { useDesigns } = load("use-designs.ts", {
-    react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
-    "react-native": {
-      AppState: {
-        currentState: "active",
-        addEventListener: () => ({ remove() {} }),
-      },
-    },
-    "./designs-setting": require("../apps/mobile/src/designs-setting.ts"),
-    "./design-outbox": outbox,
-  });
-  const render = () => {
-    react.begin();
-    return useDesigns(client);
-  };
-  render();
-  await settle();
-  assert.equal(render().enabled, true);
-  const pending = { text: "Request", onSent() {} };
-  outbox.postDesignMessage("design-host|/p#7", pending);
-  outbox.postDesignMessage("other-host|/p#7", pending);
-  const artifactPending = { ...pending, kind: "artifacts" };
-  outbox.postDesignMessage("design-host|/p#8", artifactPending);
-  enabled = false;
-  events.onSignal("designs");
-  assert.equal(render().enabled, true, "the current design stays mounted until the host confirms OFF");
-  assert.equal(render().stale, true);
-  await settle();
-  assert.equal(render().enabled, false);
-  assert.equal(outbox.peekDesignMessage("design-host|/p#7"), null);
-  assert.equal(outbox.peekDesignMessage("other-host|/p#7"), pending);
-  assert.equal(outbox.peekDesignMessage("design-host|/p#8"), artifactPending, "turning Designs off keeps Artifact feedback");
-  outbox.designMessageSent("design-host|/p#8", artifactPending);
-  events.onStatus(true);
-  await settle();
-  events.onStatus(false);
-  assert.equal(render().enabled, false);
-  assert.equal(render().stale, true);
-  assert.match(render().error, /Reconnect/);
-  react.cleanup();
-  outbox.clearDesignMessages("other-host");
-  assert.equal(closed, 1);
-});
-
-test("a confined phone uses its allowed scope, then reuses the Project socket without resetting its confirmed Designs value", async () => {
-  const react = hookHost({ effects: true });
-  let enabled = true,
-    events,
-    closed = 0,
-    reads = 0;
-  const scopes = [];
-  const client = {
-    url: "confined-design-host",
-    call: async () => {
-      reads++;
-      return { enabled };
-    },
-    live(scope, options) {
-      assert.equal(scope, "/allowed", "a confined phone must not try the rejected global scope");
-      scopes.push(scope);
-      events = options;
-      return { close: () => closed++ };
-    },
-  };
-  const { useDesigns } = load("use-designs.ts", {
-    react: { ...react, useSyncExternalStore: (_subscribe, read) => read() },
-    "react-native": {
-      AppState: {
-        currentState: "active",
-        addEventListener: () => ({ remove() {} }),
-      },
-    },
-    "./designs-setting": require("../apps/mobile/src/designs-setting.ts"),
-    "./design-outbox": require("../apps/mobile/src/design-outbox.ts"),
-  });
-  let activeClient = client,
-    projectPath;
-  const render = () => {
-    react.begin();
-    return useDesigns(activeClient, projectPath, "/allowed");
-  };
-  render();
-  await settle();
-  events.onStatus(true);
-  await settle();
-  assert.equal(render().enabled, true);
-  projectPath = "/allowed";
-  assert.equal(render().enabled, true);
-  render().connectionChanged(true);
-  await settle();
-  assert.deepEqual(scopes, ["/allowed"], "opening the Project reuses its Session socket");
-  assert.equal(closed, 1);
-  const afterOpen = reads;
-  render().connectionChanged(true);
-  await settle();
-  assert.equal(reads, afterOpen, "repeated connected status does not refetch the setting");
-  enabled = false;
-  await render().refresh(); // Session forwards its Project socket's designs signal here.
-  assert.equal(render().enabled, false);
-  render().connectionChanged(false);
-  assert.equal(render().enabled, false);
-  assert.equal(render().stale, true);
-  enabled = true;
-  render().connectionChanged(true);
-  await settle();
-  assert.equal(render().enabled, true);
-  const firstAnswer = deferred();
-  activeClient = {
-    ...client,
-    url: "another-host",
-    call: () => firstAnswer.promise,
-  };
-  assert.equal(render().enabled, null, "another host never inherits a previous host's confirmation");
-  firstAnswer.resolve({ enabled: false });
-  await settle();
-  assert.equal(render().enabled, false);
-  react.cleanup();
-});
-
 test("legacy design feedback remains plain readable transcript text, including when mixed with structured feedback", async () => {
   const legacy = { id: "old", title: "Old landing", version: 2 };
   const modern = {
@@ -17523,82 +17275,6 @@ test("legacy design feedback remains plain readable transcript text, including w
   assert.ok(find(mixed, (node) => node.type === "Text" && node.props.children === plain.props.children));
   assert.ok(find(mixed, (node) => node.type === "Text" && node.props.children === "Enlarge the heading."));
   h.cleanup();
-});
-
-test("turning Designs off closes an open phone review and preserves plain feedback without design widgets or fetching", async () => {
-  const { createExampleDesign, designHtml } = require("../packages/shared/src/design.mjs");
-  const document = createExampleDesign();
-  const artifact = {
-    id: "sample",
-    format: "design",
-    title: "Sample",
-    version: 1,
-    latest: 1,
-    versions: 1,
-    width: 390,
-    height: 844,
-    document,
-    html: designHtml(document),
-  };
-  const calls = [];
-  const client = {
-    url: "off-host",
-    call: async (method) => {
-      calls.push(method);
-      return method === "artifact:list"
-        ? [artifact]
-        : method === "artifact:comments"
-          ? []
-          : method === "artifact:sharing-status"
-            ? { available: false }
-            : artifact;
-    },
-  };
-  const feature = { ...designsOn };
-  let backs = 0;
-  const h = designsHost(client, { back: () => backs++ }, feature);
-  const props = { hostId: client.url, chatId: "/p#7", id: "sample" };
-  let tree = await h.open(props);
-  assert.ok(find(tree, (node) => node.type === "PullDown"));
-  feature.enabled = false;
-  calls.length = 0;
-  tree = h.render("DesignsSheet", props);
-  assert.equal(backs, 1);
-  assert.equal(
-    find(tree, (node) => node.type === "PullDown" || node.type?.name === "DesignsCanvas"),
-    undefined,
-  );
-  assert.deepEqual(calls, []);
-  h.cleanup();
-  const cards = artifactHost(client, [], undefined, feature);
-  assert.equal(
-    cards.render("ArtifactCards", {
-      chatId: "/p#7",
-      steps: [{ id: "s", artifact }],
-    }),
-    null,
-  );
-  cards.cleanup();
-  const feedback = artifactHost(client, [], undefined, feature);
-  const plain = feedback.render("DesignFeedbackCard", {
-    chatId: "/p#7",
-    feedback: {
-      choice: artifact,
-      comments: [
-        {
-          design: artifact,
-          id: "123abc",
-          x: 0.2,
-          text: "Make the heading larger.",
-        },
-      ],
-    },
-  });
-  assert.equal(plain.type, "Text");
-  assert.equal(plain.props.children, "Chose Sample (version 1).\n\nSample (version 1): Make the heading larger.");
-  assert.doesNotMatch(plain.props.children, /design_read|design_apply|artifact_show|123abc/);
-  feedback.cleanup();
-  assert.deepEqual(calls, [], "off does not fetch saved designs or feedback");
 });
 
 test("phone cards preserve unmarked structured designs while excluding unverified refs, with one shared catalog per Chat", async () => {
@@ -17691,14 +17367,13 @@ test("the phone refuses a retired HTML design response even while Designs is ena
 
 test("mobile page sharing opens the Chat's Share sheet over the designs, regardless of the selected design or version", async () => {
   const design = { id: "one", version: 1, latest: 2, versions: 2, title: "One", format: "design", document: {}, html: "<main>One</main>" };
-  const feature = { ...designsOn };
   const client = {
     url: "mac",
     call: async (method) =>
       method === "artifact:sharing-status" ? { available: true } : method === "artifact:list" ? [design, { ...design, id: "two" }] : design,
   };
   const pushes = [];
-  const h = designsHost(client, { back() {} }, feature, pushes);
+  const h = designsHost(client, { back() {} }, pushes);
   const props = { hostId: "mac", chatId: "/p#7", id: "one", version: "1" };
   let tree = await h.open(props);
   find(tree, (node) => node.type === "PullDown").props.onSelect("share");
@@ -17727,12 +17402,6 @@ test("mobile page sharing opens the Chat's Share sheet over the designs, regardl
   assert.ok(
     menuItems(tree).find((item) => item.id === "share"),
     "another Chat's sheet changes nothing here",
-  );
-  feature.enabled = false;
-  tree = h.render("DesignsSheet", props);
-  assert.equal(
-    menuItems(tree).find((item) => item.id === "share"),
-    undefined,
   );
   h.cleanup();
 });
@@ -18330,89 +17999,6 @@ test("phone and iPad artifact/design canvases clear resolved pins while retainin
   }
 });
 
-test("HTML artifact opens the current single page with Designs off, without versions or Choose", async () => {
-  const page = { id: "current", format: "html", title: "How it works", version: 1, latest: 1, html: "<h1>Current explanation</h1>" };
-  const calls = [];
-  const client = {
-    url: "artifact-host",
-    call: async (method, args) => {
-      calls.push([method, args]);
-      if (method === "artifact:list") return [page];
-      if (method === "artifact:sharing-status") return { available: true };
-      if (method === "artifact:comments") return [];
-      return page;
-    },
-  };
-  const feature = { ...designsOn, enabled: false };
-  let backs = 0;
-  const pushes = [];
-  const h = artifactHost(client, pushes, { back: () => backs++ }, feature);
-  const props = { hostId: client.url, chatId: "/p#7", id: "historical-id", version: "3" };
-  let tree = await h.open(props);
-  assert.equal(backs, 0);
-  assert.ok(find(tree, (n) => n.props?.html === page.html));
-  assert.ok(find(tree, (n) => n.props?.label === "Close artifact"));
-  assert.equal(find(tree, (n) => n.type?.name === "ArtifactPageTitle").props.title, "How it works", "the header names the page");
-  assert.equal(
-    find(tree, (n) => n.type === "CircleButton" && n.props.filled),
-    undefined,
-    "nothing to send yet",
-  );
-  assert.equal(
-    find(
-      tree,
-      (n) =>
-        n.props?.title === "Choose" ||
-        n.props?.title === "Comment" ||
-        n.props?.children === "Experimental" ||
-        /version|Previous design|Next design/.test(n.props?.label ?? ""),
-    ),
-    undefined,
-  );
-  assert.deepEqual(
-    h.commands().find((command) => command.t === "mode"),
-    { t: "mode", input: "touch", comment: false },
-  );
-  page.html = "<h1>Updated in the same page</h1>";
-  h.appState("active");
-  h.render("ArtifactSheet", props);
-  await settle();
-  tree = h.render("ArtifactSheet", props);
-  assert.ok(find(tree, (n) => n.props?.html === page.html));
-  // Share is in ⋯: the whole Artifact (the workspace), or this page alone.
-  const menu = find(tree, (n) => n.type === "PullDown");
-  assert.deepEqual(JSON.parse(JSON.stringify(menu.props.sections.flatMap((section) => section.items).map((item) => item.id))), [
-    "resolved",
-    "share",
-    "share-page",
-  ]);
-  menu.props.onSelect("share");
-  assert.deepEqual(JSON.parse(JSON.stringify(pushes.at(-1))), {
-    pathname: "/design-share-sheet",
-    params: { hostId: client.url, chatId: "/p#7", kind: "workspace" },
-  });
-  menu.props.onSelect("share-page");
-  assert.deepEqual(JSON.parse(JSON.stringify(pushes.at(-1))), {
-    pathname: "/design-share-sheet",
-    params: { hostId: client.url, chatId: "/p#7", kind: "artifacts" },
-  });
-  assert.ok(calls.some(([method, args]) => method === "artifact:sharing-status" && args[0]?.kind === "workspace" && args[0]?.chatId === "/p#7"));
-  assert.equal(
-    calls.some(([method]) => method === "artifact:list"),
-    false,
-    "with Designs off the page menu never asks for designs",
-  );
-  h.share.shareAvailabilityChanged(client.url, "/p#7", false);
-  assert.equal(
-    find(h.render("ArtifactSheet", props), (n) => n.type === "PullDown")
-      .props.sections.flatMap((section) => section.items)
-      .some((item) => item.id === "share"),
-    false,
-    "the Share sheet says sharing went away",
-  );
-  h.cleanup();
-});
-
 test("on the Artifact page, highlighted text opens a comment that goes to the Chat at once, with the text and what is near it", async () => {
   const outbox = require("../apps/mobile/src/design-outbox.ts");
   const page = { id: "explainer", format: "html", title: "Routes", version: 4, latest: 4, html: "<main><h2>Why requests queue</h2></main>" };
@@ -18484,45 +18070,6 @@ test("on the Artifact page, highlighted text opens a comment that goes to the Ch
   h.cleanup();
 });
 
-test("HTML cards stay visible with Designs off and open without historical version selection", async () => {
-  const pushes = [];
-  const client = {
-    url: "html-card-host",
-    call: async (method) => (method === "artifact:list" ? [{ id: "current", format: "html", version: 1 }] : { id: "current", format: "html", version: 1 }),
-  };
-  const h = artifactHost(client, pushes, undefined, { ...designsOn, enabled: false });
-  const step = { id: "old-step", artifact: { id: "old", title: "Explanation", version: 9 } };
-  h.render("ArtifactCards", { steps: [step], chatId: "/p#7" });
-  await settle();
-  const tree = h.render("ArtifactCards", { steps: [step], chatId: "/p#7" });
-  assert.ok(find(tree, (n) => n.props.kind === "html"));
-  const card = h.render("ArtifactCard", { step, chatId: "/p#7", kind: "html" });
-  assert.equal(card.props.accessibilityLabel, "Artifact Explanation. Open full screen");
-  card.props.onPress();
-  assert.equal(pushes[0].params.kind, "html");
-  assert.equal(pushes[0].params.version, undefined);
-  h.cleanup();
-});
-
-test("Artifact feedback sends from the Chat while Designs is off", async () => {
-  const outbox = require("../apps/mobile/src/design-outbox.ts");
-  let recorded = 0;
-  const message = { kind: "artifacts", text: "Make the explanation shorter.", onSent: () => recorded++ };
-  outbox.postDesignMessage("mac|/p#7", message);
-  const h = chatHost({ effects: true, call: async () => ({}) });
-  h.params.id = "7";
-  h.session.designs = { ...designsOn, enabled: false };
-  h.session.snapshot.project.state.sessions[7] = { id: 7, worktree_id: 1, provider: "codex" };
-  h.render();
-  await settle();
-  assert.ok(
-    h.calls.some((call) => call.method === "chat:send"),
-    "Artifact feedback reaches the agent while Designs is off",
-  );
-  assert.equal(recorded, 1);
-  assert.equal(outbox.peekDesignMessage("mac|/p#7"), null);
-});
-
 test("two feedback batches handed over before the Chat sends both reach the agent in order, each recorded once", async () => {
   const outbox = require("../apps/mobile/src/design-outbox.ts");
   const recorded = [];
@@ -18563,36 +18110,6 @@ test("mobile catalog verifies historical HTML aliases without guessing disabled 
   );
   await readDesignCatalog(client, "/p#7", "old-html:1|structured:1", ["old-html", "structured"]);
   assert.deepEqual(reads, ["old-html", "structured"], "each revision resolves unknown ids once");
-});
-
-test("unmarked design cards reload their catalog after Designs is turned on", async () => {
-  const feature = { ...designsOn, enabled: false };
-  const client = {
-    url: "toggle-catalog",
-    call: async (method) => {
-      if (method === "artifact:list") return feature.enabled ? [{ id: "structured", format: "design", version: 1 }] : [];
-      throw Error("Designs is off");
-    },
-  };
-  const h = artifactHost(client, [], undefined, feature);
-  const props = { steps: [{ id: "step", artifact: { id: "structured", title: "Screen", version: 1 } }], chatId: "/p#7" };
-  h.render("ArtifactCards", props);
-  await settle();
-  assert.equal(h.render("ArtifactCards", props), null);
-  feature.enabled = true;
-  h.render("ArtifactCards", props);
-  await settle();
-  const tree = h.render("ArtifactCards", props);
-  assert.equal(tree.props.step.artifact.id, "structured");
-  feature.enabled = false;
-  h.render("ArtifactCards", props);
-  await settle();
-  assert.equal(h.render("ArtifactCards", props), null);
-  feature.enabled = true;
-  h.render("ArtifactCards", props);
-  await settle();
-  assert.equal(h.render("ArtifactCards", props).props.step.artifact.id, "structured", "seen revisions are invalidated on a second enable");
-  h.cleanup();
 });
 
 function canvasHost({ effects = false } = {}) {
@@ -22804,7 +22321,7 @@ test("artifact feedback carries the comment and tab through phone and dock navig
       const pushes = [],
         tabs = [];
       const client = { url: `feedback-${docked}`, call: async (method) => (method === "artifact:list" ? [page] : []) };
-      const h = artifactHost(client, pushes, undefined, designsOn, docked ? (tab) => tabs.push(tab) : null);
+      const h = artifactHost(client, pushes, undefined, docked ? (tab) => tabs.push(tab) : null);
       const props = { chatId: "/p#7", feedback: { choice: null, comments: [comment] } };
       h.render("DesignFeedbackCard", props);
       await settle();
@@ -22961,7 +22478,7 @@ test("the Artifact's page menu switches between Canvas and the HTML page in plac
   assert.deepEqual(JSON.parse(JSON.stringify(onPage)), [{ hostId: client.url, chatId: "/p#7", id: "login" }], "the iPad's tab shows the canvas instead");
   h.cleanup();
 
-  const d = designsHost(client, { back() {} }, designsOn, pushes);
+  const d = designsHost(client, { back() {} }, pushes);
   const canvasProps = { hostId: client.url, chatId: "/p#7", id: "signup", version: "1" };
   tree = await d.open(canvasProps);
   await settle();
@@ -24373,7 +23890,7 @@ test("the phone's Artifact menu lists the Project library's pages, and Add to Pr
     },
   };
   const pushes = [];
-  const h = designsHost(client, { back() {} }, designsOn, pushes);
+  const h = designsHost(client, { back() {} }, pushes);
   t.after(() => {
     h.cleanup();
     delete globalThis.promptAnswer;
@@ -24453,7 +23970,7 @@ test("a Project library page opens on the phone's canvas with who saved each ver
     "@hugeicons/core-free-icons": {},
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
     "./designs-sheet": { DesignsCanvas: "DesignsCanvas" },
-    "./session": { useSession: () => ({ client, designs: designsOn, reconnects: 0 }) },
+    "./session": { useSession: () => ({ client, reconnects: 0 }) },
     "./ui": { PullDown: "PullDown", CircleButton: "CircleButton", SheetHeader: "SheetHeader", ErrorNotice: "ErrorNotice", useStyles: () => ({ muted: {} }) },
     "./theme": { useTheme: () => ({ colors: { surface: "#fff", ink3: "#666", accent: "#07f" } }) },
   });
@@ -24523,7 +24040,7 @@ test("Open Design library in the phone's Artifact menu opens the Project's whole
       return design;
     },
   };
-  const h = designsHost(client, { back() {} }, designsOn, []);
+  const h = designsHost(client, { back() {} }, []);
   t.after(() => {
     h.cleanup();
     delete globalThis.openedDesignLibrary;
@@ -24789,7 +24306,7 @@ test("a library page opened from the Design library page starts on all its desig
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
     "./designs-sheet": { DesignsCanvas: "DesignsCanvas" },
     "./all-computers": { allComputers: { clientFor: () => null } },
-    "./session": { useSession: () => ({ client, designs: designsOn, reconnects: 0 }) },
+    "./session": { useSession: () => ({ client, reconnects: 0 }) },
     "./ui": { PullDown: "PullDown", CircleButton: "CircleButton", SheetHeader: "SheetHeader", ErrorNotice: "ErrorNotice", useStyles: () => ({ muted: {} }) },
     "./theme": { useTheme: () => ({ colors: { surface: "#fff", ink3: "#666", accent: "#07f" } }) },
   });
@@ -24838,7 +24355,7 @@ test("a library design opened from the Design library page reads and removes it 
     "@milagre/shared/artifact": require("../packages/shared/src/artifact.ts"),
     "./designs-sheet": { DesignsCanvas: "DesignsCanvas" },
     "./all-computers": { allComputers: { clientFor: () => null } },
-    "./session": { useSession: () => ({ client, designs: designsOn, reconnects: 0 }) },
+    "./session": { useSession: () => ({ client, reconnects: 0 }) },
     "./ui": { PullDown: "PullDown", CircleButton: "CircleButton", SheetHeader: "SheetHeader", ErrorNotice: "ErrorNotice", useStyles: () => ({ muted: {} }) },
     "./theme": { useTheme: () => ({ colors: { surface: "#fff", ink3: "#666", accent: "#07f" } }) },
   });

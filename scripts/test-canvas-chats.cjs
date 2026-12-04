@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck } = require("./electron-check.cjs");
 
 const fixture = `
 import React from "react";
@@ -95,7 +95,7 @@ async function browserChecks() {
   await app.whenReady();
   const offscreen = Boolean(process.env.MILAGRE_SCREENSHOT_DIR);
   const window = new BrowserWindow({ width: 1440, height: 900, show: false, webPreferences: { backgroundThrottling: false, offscreen } });
-  const evaluate = (code) => window.webContents.executeJavaScript(code);
+  const evaluate = evaluateIn(window);
   window.webContents.on("console-message", (event) => {
     if (event.level === "error") console.error("page:", event.message);
   });
@@ -289,47 +289,13 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "canvas-chats-fixture",
-        resolveId(id) {
-          if (id === "/__canvas_chats_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__canvas_chats_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url.split("?")[0] !== "/__canvas_chats__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__canvas_chats_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "canvas-chats-fixture",
+    module: "/__canvas_chats_fixture.tsx",
+    route: "/__canvas_chats__",
+    fixture,
+    matchQuery: true,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__canvas_chats__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

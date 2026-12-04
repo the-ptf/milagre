@@ -13,7 +13,7 @@ import {
   SmartPhone01Icon,
   Tag01Icon,
   TextFontIcon,
-} from "@hugeicons/core-free-icons";
+} from "../../icon-data";
 import { SettingsScroll } from "../../settings-find";
 import { Group, Row } from "../../settings-list";
 import { Icon, type IconData } from "../../icons";

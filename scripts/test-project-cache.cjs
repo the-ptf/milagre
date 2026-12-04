@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, evaluateIn, runCheck, tempProfile } = require("./electron-check.cjs");
 
 const data = `
 const stateFor = (name) => ({ next_id: 4, projects: { 1: { id: 1, name } },
@@ -167,7 +167,7 @@ const stubs = {
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-project-cache-")));
+  tempProfile(app, "milagre-project-cache-");
   setTimeout(() => {
     console.error("Project cache check timed out");
     app.exit(1);
@@ -186,7 +186,7 @@ async function browserChecks() {
       console.error(event.message);
     }
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   async function waitFor(source) {
     for (let i = 0; i < 240; i++) {
       if (await evaluate(source)) return;
@@ -355,7 +355,6 @@ async function browserChecks() {
 
 async function main() {
   const { createServer, transformWithEsbuild } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     configFile: path.resolve("apps/desktop/vite.config.ts"),
     server: { host: "127.0.0.1", port: 0 },
@@ -392,18 +391,9 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), server.resolvedUrls.local[0] + "__cache/"], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__cache/`);
   } finally {
     await server.close();
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

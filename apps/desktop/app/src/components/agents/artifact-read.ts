@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { createDesignFontReader, designScope, libraryProject, restoreDesignFonts, type Artifact } from "@milagre/shared/artifact";
-import { useDesignsEnabled } from "../../lib/designs-enabled";
 import { bridgeForKey, isRemoteKey, onComputerConnection } from "../../lib/computer-bridge";
 import { designPreviews } from "./design-preview-cache";
 
@@ -72,7 +71,6 @@ const keptArtifact = (chatId: string | null, id: string, version: number | null)
   (chatId && version !== null && versionsKept.get(`${chatId}\n${id}\n${version}`)) || null;
 
 export function useArtifact(chatId: string | null, id: string, version: number | null, revision?: number) {
-  const { enabled } = useDesignsEnabled(chatId);
   const kitRevision = useDesignKitRevision(chatId);
   const [state, setState] = useState<{
     artifact: Artifact | null;
@@ -94,8 +92,8 @@ export function useArtifact(chatId: string | null, id: string, version: number |
     return () => {
       live = false;
     };
-  }, [chatId, id, version, enabled, revision, kitRevision]);
-  return chatId && (enabled || state.artifact?.format === "html") ? state : { artifact: null, error: null };
+  }, [chatId, id, version, revision, kitRevision]);
+  return chatId ? state : { artifact: null, error: null };
 }
 
 /** Kept designs leave their fonts out: a frame that draws one puts them back for as long as it shows. */

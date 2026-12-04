@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, evaluateWithSource, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 window.milagre = Object.freeze({ listEditors: async () => [], on: () => window.milagre });
@@ -169,7 +170,7 @@ async function terminalPortCheck() {
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
   const { guardNavigation } = require("../apps/desktop/electron/links.cjs");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-ports-ui-")));
+  tempProfile(app, "milagre-ports-ui-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1000, height: 560, useContentSize: true, show: false, webPreferences: { backgroundThrottling: false } });
   const opened = [];
@@ -177,13 +178,7 @@ async function browserChecks() {
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") console.error(details.message);
   });
-  const evaluate = async (source) => {
-    try {
-      return await window.webContents.executeJavaScript(source);
-    } catch (error) {
-      throw new Error(`${source}: ${error.message}`, { cause: error });
-    }
-  };
+  const evaluate = evaluateWithSource(window);
   const screenshotDir = process.env.MILAGRE_SCREENSHOT_DIR;
   async function screenshot(name) {
     if (!screenshotDir) return;
@@ -192,13 +187,7 @@ async function browserChecks() {
     fs.mkdirSync(screenshotDir, { recursive: true });
     fs.writeFileSync(path.join(screenshotDir, `${name}.png`), (await window.webContents.capturePage()).toPNG());
   }
-  async function waitFor(source) {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  }
+  const waitFor = waitForIn(evaluate);
   const pill = "[data-slot=port-track] [data-face=pill] button";
   const firstRow = 'document.querySelector("[data-row]")';
   try {
@@ -361,7 +350,6 @@ async function main() {
   await realProcessCheck();
   await terminalPortCheck();
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     plugins: [
@@ -389,19 +377,10 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__ports__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__ports__`);
   } finally {
     await server.close();
   }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

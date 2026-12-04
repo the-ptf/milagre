@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { FadeInDown, FadeOutUp, type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
-import { CallDisabled02Icon, Mic01Icon, MicOff01Icon } from "@hugeicons/core-free-icons";
+import { CallDisabled02Icon, Mic01Icon, MicOff01Icon } from "./icon-data";
 import { callMascot } from "@milagre/shared/call-mascot";
 import { ComposerGlass } from "./composer-glass";
 import { radius, space, type } from "./design-tokens";

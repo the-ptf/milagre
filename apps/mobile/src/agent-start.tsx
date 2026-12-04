@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ScrollView, View } from "react-native";
-import { BubbleChatAddIcon, Idea01Icon } from "@hugeicons/core-free-icons";
+import { BubbleChatAddIcon, Idea01Icon } from "./icon-data";
 import { AGENT_START, agentStartProvider, agentStartProviders, type AgentStartKind } from "@milagre/shared/agents-pill";
 import type { ModelProvider } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";

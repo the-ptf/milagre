@@ -10,6 +10,7 @@ import {
 } from "@milagre/shared/artifact";
 import type { ArtifactRef, ImageAttachment } from "../../model";
 import { bridgeForKey } from "../../lib/computer-bridge";
+import { useEvent } from "../../lib/stable";
 import { htmlSentPins, placeOf, type DesignPin, type PinControls, type PinPlace } from "./comment-model";
 
 /** The two bodies of the Artifact panel: the canvas of every design, and the Chat's HTML page. */
@@ -108,7 +109,7 @@ export function useDockFeedback({
   const host = () => bridgeForKey(chatId).artifacts;
   const commentOf = (key: string) => shownSent.find((pin) => pin.key === key);
   const failed = (what: string) => setError(`The ${what} didn't send. Try again.`);
-  const sendPin = async (key: string) => {
+  const sendPin = useEvent(async (key: string) => {
     const pin = pins.find((item) => item.key === key);
     if (!onSend || sending || !pin || !isWritten(pin)) return;
     setSending(key);
@@ -126,8 +127,8 @@ export function useDockFeedback({
     } finally {
       setSending(null);
     }
-  };
-  const reply = async (key: string, text: string) => {
+  });
+  const reply = useEvent(async (key: string, text: string) => {
     const pin = commentOf(key);
     if (!onSend || !pin?.commentId || !text.trim()) return false;
     setError("");
@@ -139,14 +140,14 @@ export function useDockFeedback({
       .replyComment?.({ chatId, id: pin.commentId, text })
       .then(onCommentsAdded, () => {});
     return true;
-  };
-  const change = (key: string, request: { text?: string; resolved?: boolean } | "delete") => {
+  });
+  const change = useEvent((key: string, request: { text?: string; resolved?: boolean } | "delete") => {
     const id = commentOf(key)?.commentId;
     if (!id) return;
     const done = request === "delete" ? host().deleteComment?.({ chatId, id }) : host().updateComment?.({ chatId, id, ...request });
     void done?.then(onCommentsAdded, () => setError("That change didn't save. Try again."));
-  };
-  const highlight = async (design: ArtifactRef, x: number, y: number, place: PinPlace) => {
+  });
+  const highlight = useEvent(async (design: ArtifactRef, x: number, y: number, place: PinPlace) => {
     if (!onSend || sending) return;
     const key = newCommentId();
     const comment: DesignComment = { id: key, design, x, y, text: HIGHLIGHT, ...placeOf(place) };
@@ -160,7 +161,7 @@ export function useDockFeedback({
     } finally {
       setSending(null);
     }
-  };
+  });
   const choose = async (design: ArtifactRef) => {
     if (!onSend || sending) return;
     setSending(design.id);
@@ -172,38 +173,41 @@ export function useDockFeedback({
       setSending(null);
     }
   };
-  const controls: PinControls = {
-    showResolved,
-    pins,
-    sent: shownSent,
-    open: openPin,
-    sending,
-    onPin: (design, x, y, place) => {
-      const key = newCommentId();
-      setPins((current) => [...current.filter((pin) => pin.key !== openPin || isWritten(pin)), { key, design, x, y, text: "", ...placeOf(place ?? {}) }]);
-      setOpenPin(key);
-      return key;
-    },
-    onOpen: setOpenPin,
-    onText: (key, text) => setPins((current) => current.map((pin) => (pin.key === key ? { ...pin, text } : pin))),
-    onImages: (key, images) => setPins((current) => current.map((pin) => (pin.key === key ? { ...pin, images } : pin))),
-    onRemove: (key) => {
-      setPins((current) => current.filter((pin) => pin.key !== key));
-      setOpenPin((current) => (current === key ? null : current));
-    },
-    onSendPin: (key) => void sendPin(key),
-    onReply: reply,
-    onResolve: (key, resolved) => {
-      change(key, { resolved });
-      if (resolved) setOpenPin((current) => (current === key ? null : current));
-    },
-    onEdit: (key, text) => change(key, { text }),
-    onDelete: (key) => {
-      change(key, "delete");
-      setOpenPin((current) => (current === key ? null : current));
-    },
-    onHighlight: (design, x, y, place) => void highlight(design, x, y, place),
-  };
+  const controls: PinControls = useMemo(
+    () => ({
+      showResolved,
+      pins,
+      sent: shownSent,
+      open: openPin,
+      sending,
+      onPin: (design, x, y, place) => {
+        const key = newCommentId();
+        setPins((current) => [...current.filter((pin) => pin.key !== openPin || isWritten(pin)), { key, design, x, y, text: "", ...placeOf(place ?? {}) }]);
+        setOpenPin(key);
+        return key;
+      },
+      onOpen: setOpenPin,
+      onText: (key, text) => setPins((current) => current.map((pin) => (pin.key === key ? { ...pin, text } : pin))),
+      onImages: (key, images) => setPins((current) => current.map((pin) => (pin.key === key ? { ...pin, images } : pin))),
+      onRemove: (key) => {
+        setPins((current) => current.filter((pin) => pin.key !== key));
+        setOpenPin((current) => (current === key ? null : current));
+      },
+      onSendPin: (key) => void sendPin(key),
+      onReply: reply,
+      onResolve: (key, resolved) => {
+        change(key, { resolved });
+        if (resolved) setOpenPin((current) => (current === key ? null : current));
+      },
+      onEdit: (key, text) => change(key, { text }),
+      onDelete: (key) => {
+        change(key, "delete");
+        setOpenPin((current) => (current === key ? null : current));
+      },
+      onHighlight: (design, x, y, place) => void highlight(design, x, y, place),
+    }),
+    [showResolved, pins, shownSent, openPin, sending, sendPin, reply, change, highlight],
+  );
   const numbers = useMemo(() => {
     const byId = sentNumbers(hostComments);
     return new Map([...byId].map(([id, number]) => [`sent:${id}`, number] as const));

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "./icon-data";
 import { SpinnerRing } from "./icons";
 import { CircleButton, useStyles } from "./ui";
 

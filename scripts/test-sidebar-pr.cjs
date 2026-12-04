@@ -1,8 +1,7 @@
 // Browser integration check using the app's existing Electron/Vite dependencies.
 const assert = require("node:assert/strict");
-const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { useState } from "react";
@@ -55,19 +54,13 @@ async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
   const { guardNavigation } = require("../apps/desktop/electron/links.cjs");
   // A fresh profile, so a zoom level saved for 127.0.0.1 in the shared Electron profile can't change the layout.
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-sidebar-pr-")));
+  tempProfile(app, "milagre-sidebar-pr-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 600, height: 400, show: false, webPreferences: { backgroundThrottling: false } });
   const opened = [];
   guardNavigation(window.webContents, { appUrl: process.argv[2], openExternal: (url) => opened.push(url) });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  }
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
   try {
     await window.loadURL(process.argv[2]);
     await waitFor('!!document.querySelector("[data-chat-pr]")');
@@ -287,47 +280,12 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "sidebar-pr-fixture",
-        resolveId(id) {
-          if (id === "/__sidebar_pr_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__sidebar_pr_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__sidebar_pr__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__sidebar_pr_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "sidebar-pr-fixture",
+    module: "/__sidebar_pr_fixture.tsx",
+    route: "/__sidebar_pr__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__sidebar_pr__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

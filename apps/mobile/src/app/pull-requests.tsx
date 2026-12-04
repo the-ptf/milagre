@@ -3,7 +3,7 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useState } from "rea
 import { Linking, Platform, RefreshControl, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { GitPullRequestIcon, SlidersHorizontalIcon } from "@hugeicons/core-free-icons";
+import { GitPullRequestIcon, SlidersHorizontalIcon } from "../icon-data";
 import { filterPullRequests, groupPullRequests, sortPullRequests, type PullRequestRow } from "@milagre/shared/pull-request-list";
 import { useSession } from "../session";
 import { usePullRequests } from "../use-pull-requests";

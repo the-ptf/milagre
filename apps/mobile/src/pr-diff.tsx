@@ -1,10 +1,10 @@
 import { memo, useMemo, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon } from "./icon-data";
 import type { DiffLine } from "@milagre/shared/diff-parse";
 import type { Range } from "@milagre/shared/diff-layout";
 import type { DiffFileResult, DiffFilesResult } from "@milagre/shared/git-diff";
-import type { PullRequestThread } from "@milagre/shared/pull-request-review";
+import { threadFixMessage, type PullRequestThread } from "@milagre/shared/pull-request-review";
 import type { Client } from "./client";
 import { useScreenActive } from "./display-clock";
 import { useRpc } from "./use-rpc";
@@ -16,7 +16,7 @@ import { fonts, useTheme } from "./theme";
 import { usePrDetail, writePr } from "./pr-store";
 import { sendToChat } from "./pr-chat";
 import { ThreadCard } from "./pr-lists";
-import { attachThreads, fileName, lineMessage, lineTarget, neighbours, splitDiffRows, threadFixMessage, type SplitDiffRow } from "./pr-review";
+import { attachThreads, fileName, lineMessage, lineTarget, neighbours, splitDiffRows, type SplitDiffRow } from "./pr-review";
 
 const MARKER = { add: "+", remove: "−", context: "" } as const;
 /** Wide enough to show old and new side by side (an iPad, a phone in landscape stays unified). */

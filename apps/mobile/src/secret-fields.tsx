@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Alert02Icon, ViewIcon, ViewOffIcon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ViewIcon, ViewOffIcon } from "./icon-data";
 import { SECRETS_COPY, loginHost, secretFlags, secretScopeText, type SecretDelivery, type SecretKind, type SecretSummary } from "@milagre/shared/secrets";
 import { ago } from "@milagre/shared/main-sync";
 import { CheckRow, Field, Group, InlineError, pressStyle, useStyles } from "./ui";

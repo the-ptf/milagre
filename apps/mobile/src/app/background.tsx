@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Text, View } from "react-native";
 import { usePageClose, usePageParams } from "../panel-page";
 import { PopoverFrame } from "../popover-frame";
-import { ArrowLeft01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Cancel01Icon } from "../icon-data";
 import { BACKGROUND_ITEM_LABELS, backgroundItems, type BackgroundItem } from "@milagre/shared/chat-activity";
 import type { Subagent } from "@milagre/shared/model";
 import { qaFleetFirst, qaPersona, qaPersonaMood } from "@milagre/shared/qa-personas";

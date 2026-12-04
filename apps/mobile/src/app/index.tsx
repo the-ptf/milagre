@@ -2,7 +2,7 @@ import { useOutbox } from "../outbox";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, RefreshControl, View } from "react-native";
 import { Stack, router, useFocusEffect } from "expo-router";
-import { Add01Icon, ComputerIcon, LaptopIcon, Settings01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ComputerIcon, LaptopIcon, Settings01Icon } from "../icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSession, type HostLink } from "../session";
 import { usePush } from "../push";

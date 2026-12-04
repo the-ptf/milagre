@@ -4,15 +4,6 @@ import type { Attachment } from "./attachments";
 export type DesignMessage = { text: string; onSent: () => void; kind?: "designs" | "artifacts"; images?: Attachment[] };
 const waiting = new Map<string, DesignMessage[]>();
 
-export function clearDesignMessages(hostId: string) {
-  for (const [key, messages] of waiting) {
-    if (!key.startsWith(`${hostId}|`)) continue;
-    const kept = messages.filter((message) => message.kind === "artifacts");
-    if (kept.length) waiting.set(key, kept);
-    else waiting.delete(key);
-  }
-}
-
 export function postDesignMessage(chatKey: string, message: DesignMessage) {
   waiting.set(chatKey, [...(waiting.get(chatKey) ?? []), message]);
 }

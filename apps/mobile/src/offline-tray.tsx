@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View, type StyleProp, type TextStyle } from "react-native";
-import { AlertCircleIcon, Attachment01Icon, Cancel01Icon, Clock01Icon, Image01Icon, LaptopIcon } from "@hugeicons/core-free-icons";
+import { AlertCircleIcon, Attachment01Icon, Cancel01Icon, Clock01Icon, Image01Icon, LaptopIcon } from "./icon-data";
 import { canCancelOutbox, type OutboxItem } from "@milagre/shared/outbox";
 import { outbox, useOutbox } from "./outbox";
 import { useTheme } from "./theme";

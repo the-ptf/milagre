@@ -13,7 +13,7 @@ type Found = { key: string; designs: ArtifactSummary[]; page: ArtifactSummary | 
  * `select` opens it (the design or tab last viewed there) through `open`, else in the iPad's panel or full screen on a phone.
  */
 export function useArtifactShortcuts(client: Caller | null, projectPath: string | undefined, id: string | undefined, open?: (target: DesignsTab) => void) {
-  const { snapshot, designs: feature } = useSession();
+  const { snapshot } = useSession();
   const openTab = usePanelTabs();
   const show = (target: DesignsTab) => (open ? open(target) : openDesigns(openTab, target));
   const chatId = projectPath && id ? `${projectPath}#${id}` : undefined;
@@ -37,7 +37,7 @@ export function useArtifactShortcuts(client: Caller | null, projectPath: string 
     };
   }, [client, chatId, lastId, run]);
   const shown = found?.key === key ? found : null;
-  const designs = feature.enabled === true ? (shown?.designs ?? []) : [];
+  const designs = shown?.designs ?? [];
   const page = shown?.page ?? null;
   const items = artifactShortcuts(designs.length, page);
   const select = (choice: string) => {

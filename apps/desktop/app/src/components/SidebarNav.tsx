@@ -38,6 +38,7 @@ import { Icon } from "./primitives/Icon";
 import { ProjectAvatar } from "./primitives/ProjectAvatar";
 import { FiltersButton, type PickerProject } from "./sidebar/FiltersMenu";
 import { NewMenuButton } from "./sidebar/NewMenuButton";
+import { reuseRows } from "../lib/stable";
 import { useShortcutHints } from "../lib/shortcut-hints";
 import { ScrollArea } from "./primitives/ScrollArea";
 import { projectMenu } from "./sidebar/project-menu";
@@ -93,19 +94,6 @@ import { foldTabRows, frontChat, isRowOf, reopenFromDone, wakeFromSnoozed, witho
 const IS_MAC = typeof navigator !== "undefined" && /Mac/.test(navigator.userAgent);
 const copy = (text: string) => void navigator.clipboard.writeText(text).catch(() => {});
 
-const WORKSPACE = { key: "creamery", name: "Creamery Ops", monogram: "C" };
-
-const DEFAULT_RECENTS: SidebarRecent[] = [
-  { id: "suppliers", label: "Supplier records" },
-  { id: "todos", label: "Urgent to-dos this morning" },
-  { id: "flavor", label: "Flavor page ticket" },
-  { id: "workload", label: "Workload summary" },
-  { id: "offboarding", label: "Off-board a supplier" },
-  { id: "restock", label: "Batch restock function" },
-  { id: "edits", label: "Propose flavor edits" },
-  { id: "subway", label: "Subway surfing" },
-];
-
 type SidebarNavProps = {
   selectedLink?: { id: string; projects: Array<{ path: string; name: string }> };
   onSwitchLink?: (id: string) => void;
@@ -113,10 +101,9 @@ type SidebarNavProps = {
   onOpenComputerSettings?: (id: string | null) => void;
   onEditLink?: (id: string) => void;
   onDeleteLink?: (id: string) => void;
-  workspaceName?: string;
+  workspaceName: string;
   workspaceImage?: string | null;
   onOpenProject?: () => void;
-  activeTitle?: string | null;
   activeId?: string | null;
   className?: string;
   fill?: boolean;
@@ -137,13 +124,12 @@ type SidebarNavProps = {
   attentionPaths?: string[];
   onOpenProjectSettings?: (path: string) => void;
   onNewChatInScope?: (scopeKey: string) => void;
-  recents?: SidebarRecent[];
+  recents: SidebarRecent[];
   chatActions?: ChatRowActions;
   scopeChatActions?: (scopeKey: string, gitless: boolean) => ChatRowActions;
   usage?: ReactNode;
   usageButton?: ReactNode;
   orchestrator?: ReactNode;
-  variant?: string;
   runningKeys?: string;
   waitingKeys?: string;
   askingKeys?: string;
@@ -231,7 +217,7 @@ const FILTERS_BUTTON =
 const RETRY = "relative cursor-pointer text-accent-ink underline-offset-2 hover:underline before:absolute before:-inset-x-1 before:-inset-y-1";
 
 export default memo(function SidebarNav({
-  workspaceName = WORKSPACE.name,
+  workspaceName,
   workspaceImage,
   selectedLink,
   onAddComputer,
@@ -241,7 +227,6 @@ export default memo(function SidebarNav({
   onOpenProject,
   onSwitchLink,
   onSwitchProject,
-  activeTitle,
   activeId,
   className = "",
   fill = false,
@@ -260,7 +245,7 @@ export default memo(function SidebarNav({
   onNewChatWithoutProject,
   onOpenProjectSettings,
   attentionPaths = NO_PATHS,
-  recents: hostRecents = DEFAULT_RECENTS,
+  recents: hostRecents,
   chatActions = NO_CHAT_ACTIONS,
   scopeChatActions,
   usage,
@@ -341,7 +326,6 @@ export default memo(function SidebarNav({
     onJumpChatsChange?.(jumpIds);
   }, [jumpIds, onJumpChatsChange]);
   const [resizing, setResizing] = useState(false);
-  const [demoActiveTitle, setDemoActiveTitle] = useState<string | null>(null);
   const [namedLinks, setNamedLinks] = useState(() => lastLists.links);
   const [registeredProjects, setRegisteredProjects] = useState(() => lastLists.registered);
   const [recentProjects, setRecentProjects] = useState(() => lastLists.recent);
@@ -349,14 +333,7 @@ export default memo(function SidebarNav({
   const scopeOrder = useRef<string[]>(lastLists.order ?? readScopeOrder());
   const showHints = useShortcutHints() && hintsEnabled;
 
-  const selectedTitle = activeTitle === undefined ? demoActiveTitle : activeTitle;
-  const pickChat = useCallback(
-    (item: SidebarRecent) => {
-      if (activeTitle === undefined) setDemoActiveTitle(item.label);
-      onPick?.(frontChat(item), item.label, item.prompt);
-    },
-    [activeTitle, onPick],
-  );
+  const pickChat = useCallback((item: SidebarRecent) => onPick?.(frontChat(item), item.label, item.prompt), [onPick]);
   const workspace = { name: workspaceName, image: workspaceImage, monogram: workspaceName.trim().slice(0, 1).toUpperCase() || "M" };
   const projects = projectPath
     ? projectRows({ recent: recentProjects, currentPath: projectPath, currentName: workspaceName })
@@ -503,8 +480,14 @@ export default memo(function SidebarNav({
     if (snoozePending.size) for (const [key, rows] of hostRows) settleSnoozePending(key, rows);
   });
   const unarchived = (key: string, rows: SidebarRecent[]) => (archivingChats?.size ? rows.filter((row) => !archivingChats.has(`${key}#${row.id}`)) : rows);
-  const scopeRows = (key: string, state: Parameters<typeof scopeChats>[1], gitless = false) =>
-    foldTabRows(unarchived(key, pendingDone(key, scopeChats(key, state, chatOrder, marks, { gitless, pins }))), workspaceTabs);
+  const scopeRowCache = useRef(new Map<string, SidebarRecent[]>());
+  const scopeRows = (key: string, state: Parameters<typeof scopeChats>[1], gitless = false) => {
+    const cacheKey = `${key}|${gitless}`;
+    const next = foldTabRows(unarchived(key, pendingDone(key, scopeChats(key, state, chatOrder, marks, { gitless, pins }))), workspaceTabs);
+    const rows = reuseRows(scopeRowCache.current.get(cacheKey) ?? [], next);
+    scopeRowCache.current.set(cacheKey, rows);
+    return rows;
+  };
   const linkProjectIdOf = (key: string | undefined) =>
     key && !key.startsWith("milagre-link:") && !isRemoteKey(key) ? (registeredProjects.find((project) => project.path === key)?.id ?? null) : null;
   const groups = buildGroups
@@ -515,7 +498,7 @@ export default memo(function SidebarNav({
         const rows = withoutSetAside(all);
         const list = current
           ? {
-              isActive: (item: SidebarRecent) => (activeId !== undefined ? isRowOf(item, activeId) : item.label === selectedTitle),
+              isActive: (item: SidebarRecent) => (activeId !== undefined ? isRowOf(item, activeId) : false),
               collapsed: false,
               actions: chatActions,
               showHints,
@@ -553,7 +536,7 @@ export default memo(function SidebarNav({
         const all = withBeats(key, current ? listedRecents : state ? scopeRows(key, state, true) : []);
         const rows = withoutSetAside(all);
         const list = {
-          isActive: current ? (item: SidebarRecent) => (activeId !== undefined ? isRowOf(item, activeId) : item.label === selectedTitle) : NEVER_ACTIVE,
+          isActive: current ? (item: SidebarRecent) => (activeId !== undefined ? isRowOf(item, activeId) : false) : NEVER_ACTIVE,
           collapsed: false,
           actions: current ? chatActions : actionsFor(key, true),
           showHints: current && showHints,
@@ -836,7 +819,7 @@ export default memo(function SidebarNav({
           key: `${scopeKey}#${row.id}`,
           name: scope?.name ?? CHATS_GROUP_LABEL,
           icon: scope ? scopeIcon(scope, current) : <Icon icon={BubbleChatIcon} size={18} />,
-          current: current && (activeId !== undefined ? isRowOf(row, activeId) : row.label === selectedTitle),
+          current: current && (activeId !== undefined ? isRowOf(row, activeId) : false),
           status: railLive([row]).status,
           chats: [row],
           chat: { scopeKey, id: row.id },
@@ -868,7 +851,6 @@ export default memo(function SidebarNav({
         onNewChat={
           onNewChatWithoutProject &&
           (() => {
-            if (activeTitle === undefined) setDemoActiveTitle(null);
             onNewChatWithoutProject();
           })
         }
@@ -922,14 +904,8 @@ export default memo(function SidebarNav({
     </>
   );
 
-  const newChat = () => {
-    if (activeTitle === undefined) setDemoActiveTitle(null);
-    onNewChat?.();
-  };
-  const newCurrentScopeChat = () => {
-    if (activeTitle === undefined) setDemoActiveTitle(null);
-    (onNewCurrentScopeChat ?? onNewChat)?.();
-  };
+  const newChat = () => onNewChat?.();
+  const newCurrentScopeChat = () => (onNewCurrentScopeChat ?? onNewChat)?.();
   const newMenu = <NewMenuButton onNewChat={() => (oneList ? newChat() : newCurrentScopeChat())} onAddProject={() => onOpenProject?.()} />;
   const filters = (
     <FiltersButton
@@ -1291,7 +1267,7 @@ export default memo(function SidebarNav({
                   projectImage={workspace.image}
                   projectInitial={workspace.name}
                   scopeKey={currentKey}
-                  isActive={(item) => (activeId !== undefined ? isRowOf(item, activeId) : item.label === selectedTitle)}
+                  isActive={(item) => (activeId !== undefined ? isRowOf(item, activeId) : false)}
                   collapsed={collapsed}
                   actions={chatActions}
                   showHints={showHints}

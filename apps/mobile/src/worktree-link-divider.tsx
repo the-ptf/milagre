@@ -1,5 +1,5 @@
 import { Text } from "react-native";
-import { GitBranchIcon, Link04Icon } from "@hugeicons/core-free-icons";
+import { GitBranchIcon, Link04Icon } from "./icon-data";
 import type { WorktreeLinkedContext } from "@milagre/shared/model";
 import { linkedSummaryText, worktreeLinkLabel, worktreeLinkText } from "@milagre/shared/worktree-link";
 import type { Client } from "./client";

@@ -1,16 +1,7 @@
-import { currentPhase, taskCounts } from "@milagre/shared/chat-plan";
-import type { ChatPhase, ChatPlan } from "@milagre/shared/model";
+import { currentPhase, PHASE_LABELS, taskCounts } from "@milagre/shared/chat-plan";
+import type { ChatPlan } from "@milagre/shared/model";
 
-export const PHASE_LABELS: Record<ChatPhase, string> = {
-  start: "Start",
-  plan: "Plan",
-  build: "Build",
-  test: "Test",
-  review: "Review",
-  merge: "Merge",
-  release: "Release",
-  done: "Done",
-};
+export { PHASE_LABELS };
 
 export function planPillLabel(plan: ChatPlan | undefined): string | null {
   if (!plan) return null;

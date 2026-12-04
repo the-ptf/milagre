@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, InformationCircleIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowLeft01Icon, ArrowRight01Icon, BubbleChatIcon, InformationCircleIcon } from "./icon-data";
 import type { AgentQuestion, QuestionRequest } from "@milagre/shared/model";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { asksInComposer } from "@milagre/shared/question-composer";

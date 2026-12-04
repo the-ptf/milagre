@@ -3,7 +3,7 @@ import { Platform, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimen
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useNavigation } from "expo-router";
-import { Cancel01Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Search01Icon } from "./icon-data";
 import { HeaderButton } from "./ui";
 import { SettingsResults, SettingsView } from "./app/(settings)/settings";
 import { Field } from "./primitives/field";

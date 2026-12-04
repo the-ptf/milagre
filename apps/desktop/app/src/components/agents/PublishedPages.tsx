@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DesignPageShare } from "@milagre/shared/artifact";
+import { shareScopeLabel, shareStateLabel, type DesignPageShare } from "@milagre/shared/artifact";
 import { ipcErrorMessage } from "@milagre/shared/result";
 import { bridgeForKey } from "../../lib/computer-bridge";
-import { scopeLabel, shareState } from "../../lib/page-share-status";
 import { showToast } from "../../lib/toast";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
@@ -64,11 +63,11 @@ export function PublishedPages({ onClose }: { onClose: () => void }) {
     }
   }
   const row = (share: DesignPageShare) => (
-    <div data-share-id={share.id} data-share-state={shareState(share)} className="space-y-2 py-3">
+    <div data-share-id={share.id} data-share-state={shareStateLabel(share)} className="space-y-2 py-3">
       <div className="flex items-baseline justify-between gap-3">
         <span className="truncate text-13 font-medium">{share.title}</span>
         <span data-slot="design-page-scope" className="shrink-0 text-11 text-ink-3">
-          {scopeLabel(share)} · {shareState(share)}
+          {shareScopeLabel(share.kind)} · {shareStateLabel(share)}
         </span>
       </div>
       <p className="text-11 text-ink-3">{when(share)}</p>

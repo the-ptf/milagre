@@ -13,7 +13,7 @@ import {
   Tick02Icon,
   CommandLineIcon,
   Wrench01Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import type { ChatRowShow } from "@milagre/shared/chat-row";
 import { Icon } from "./icons";
 import { tap } from "./primitives/tap";

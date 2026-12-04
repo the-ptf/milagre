@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image, Pressable, Text, View, type ViewInstance } from "react-native";
 import { router } from "expo-router";
-import { Image01Icon } from "@hugeicons/core-free-icons";
+import { Image01Icon } from "./icon-data";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import type { Client } from "./client";
 import { lineHeight, radius, space, type } from "./design-tokens";

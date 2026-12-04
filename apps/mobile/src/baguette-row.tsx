@@ -1,12 +1,10 @@
 import { useCallback, useState } from "react";
 import { Linking, Text, View } from "react-native";
 import { useFocusEffect } from "expo-router";
-import { baguetteStatusLine, type BaguetteStatus } from "@milagre/shared/simulator";
+import { baguetteStatusLine, BAGUETTE_URL, type BaguetteStatus } from "@milagre/shared/simulator";
 import { useSession } from "./session";
 import { Row } from "./settings-list";
 import { useStyles } from "./ui";
-
-const BAGUETTE_URL = "https://github.com/tddworks/baguette";
 
 /** Whether this computer found Baguette, which lists and streams the iPhones on its cable. Older hosts show nothing. */
 export function BaguetteRow() {

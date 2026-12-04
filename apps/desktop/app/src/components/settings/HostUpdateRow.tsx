@@ -12,9 +12,8 @@ import {
 import { ipcErrorMessage } from "@milagre/shared/result";
 import type { MilagreBridge } from "../../electron";
 import { Row } from "./SettingsGroup";
+import { SECONDARY_BUTTON } from "./settings-parts";
 
-const BUTTON =
-  "rounded-control border border-line bg-surface px-3 py-1.5 text-12 font-medium text-ink transition-colors hover:border-line-strong hover:bg-hover disabled:cursor-default disabled:opacity-50";
 const FOLLOW_MS = 2000;
 
 export function HostUpdateRow({ bridge, name }: { bridge: Pick<MilagreBridge, "readHostUpdate" | "checkHostUpdate" | "installHostUpdate">; name: string }) {
@@ -74,11 +73,11 @@ export function HostUpdateRow({ bridge, name }: { bridge: Pick<MilagreBridge, "r
     <div data-computer-update={update?.status ?? (restarting ? "installing" : "closed")}>
       <Row label={label} description={description}>
         {update === null ? null : update?.status === "downloaded" && !restarting ? (
-          <button type="button" data-computer-update-install className={BUTTON} onClick={() => void install()}>
+          <button type="button" data-computer-update-install className={SECONDARY_BUTTON} onClick={() => void install()}>
             Install & restart
           </button>
         ) : (
-          <button type="button" data-computer-update-check className={BUTTON} disabled={following} onClick={() => void run(bridge.checkHostUpdate)}>
+          <button type="button" data-computer-update-check className={SECONDARY_BUTTON} disabled={following} onClick={() => void run(bridge.checkHostUpdate)}>
             {restarting || update?.status === "installing" ? "Restarting…" : "Check for updates"}
           </button>
         )}

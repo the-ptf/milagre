@@ -1,16 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
-import {
-  AiBrain01Icon,
-  BookOpen01Icon,
-  ChartColumnIcon,
-  FolderTreeIcon,
-  LaptopIcon,
-  Plug01Icon,
-  SmartphoneIcon,
-  UserCircleIcon,
-} from "@hugeicons/core-free-icons";
+import { AiBrain01Icon, BookOpen01Icon, ChartColumnIcon, FolderTreeIcon, LaptopIcon, Plug01Icon, SmartphoneIcon, UserCircleIcon } from "../../icon-data";
 import { useSession } from "../../session";
 import { usePush } from "../../push";
 import { savedHosts } from "../../hosts-native";

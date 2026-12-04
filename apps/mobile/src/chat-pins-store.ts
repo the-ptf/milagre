@@ -1,26 +1,10 @@
 import { parseDevicePins, setPin, type DevicePins } from "@milagre/shared/chat-pins";
+import { keyFor, utf8Length, MAX_BYTES } from "./secure-store-keys.ts";
 
 type Storage = { getItemAsync: (key: string) => Promise<string | null>; setItemAsync: (key: string, value: string) => Promise<void> };
 type Sessions = Iterable<{ id: number; pinned?: boolean; pin_order?: number }>;
 const keyPrefix = "milagre.chat-pins.v1.";
-// As project-order-store: some iOS releases refused SecureStore values above about 2048 bytes.
-const MAX_BYTES = 1900;
 const NONE: DevicePins = Object.freeze({});
-
-function utf8Length(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0)!;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-}
-
-function keyFor(hostId: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < hostId.length; i++) hash = Math.imul(hash ^ hostId.charCodeAt(i), 0x01000193) >>> 0;
-  return `${keyPrefix}${hash.toString(16)}`;
-}
 
 export function boundedPins(hostId: string, pins: DevicePins): DevicePins {
   const scopes = Object.entries(pins);
@@ -49,7 +33,7 @@ export function createChatPinsStore(storage: Storage) {
   };
   let pending = Promise.resolve();
   const save = (hostId: string, value: DevicePins) => {
-    pending = pending.then(() => storage.setItemAsync(keyFor(hostId), JSON.stringify({ h: hostId, p: value }))).catch(() => {});
+    pending = pending.then(() => storage.setItemAsync(keyFor(keyPrefix, hostId), JSON.stringify({ h: hostId, p: value }))).catch(() => {});
     return pending;
   };
   const store = {
@@ -66,7 +50,7 @@ export function createChatPinsStore(storage: Storage) {
       let work = loading.get(hostId);
       if (!work) {
         work = storage
-          .getItemAsync(keyFor(hostId))
+          .getItemAsync(keyFor(keyPrefix, hostId))
           .catch(() => null)
           .then((raw) => {
             if (pins.has(hostId)) return undefined;

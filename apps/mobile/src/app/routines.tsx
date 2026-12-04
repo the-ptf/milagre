@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
-import { Add01Icon, ArrowRight01Icon, RepeatIcon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowRight01Icon, RepeatIcon } from "../icon-data";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { canEditRoutine, canRunNow, unreadRunChatsOf, unreadRunRoutines } from "@milagre/shared/routines";
 import { useSession } from "../session";

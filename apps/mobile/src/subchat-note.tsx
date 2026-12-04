@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { CornerDownRightIcon } from "@hugeicons/core-free-icons";
+import { CornerDownRightIcon } from "./icon-data";
 import {
   escalationLine,
   suggestionOutcomeLine,

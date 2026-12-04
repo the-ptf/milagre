@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Alert02Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon } from "./icon-data";
 import type { ModelProvider } from "@milagre/shared/model";
 import { providerSetup } from "@milagre/shared/providers";
 import { lineHeight, radius, type } from "./design-tokens";

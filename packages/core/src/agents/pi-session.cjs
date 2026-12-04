@@ -11,7 +11,16 @@ const { PiRpc } = require("./pi-rpc.cjs");
 const { asClaudeTool, assistantError, closeThinking, createTurnMetrics, mapPiEvent } = require("./pi-events.cjs");
 const { toolCallRequest, writePiExtension } = require("./pi-extension.cjs");
 const { HIDDEN_MODEL_MESSAGE, NO_MODELS_MESSAGE, listPiModels } = require("./pi-profile.cjs");
-const { OLLAMA_DOWN_MESSAGE, RESUME_FAILED_MESSAGE, crashMessage, failedWith, missingCliMessage, sessionInstructions } = require("./events.cjs");
+const {
+  OLLAMA_DOWN_MESSAGE,
+  RESUME_FAILED_MESSAGE,
+  crashMessage,
+  failedWith,
+  missingCliMessage,
+  sessionInstructions,
+  sessionClosedError,
+  workspaceNote,
+} = require("./events.cjs");
 const { watchStart } = require("./start-watch.cjs");
 const { PendingPermissions, WorkspaceAccess, claudeAccessRequest, claudeRequest, insideWorkspace, writesRemote } = require("./permissions.cjs");
 const { PendingQuestions } = require("./questions.cjs");
@@ -20,8 +29,6 @@ const PROVIDER = "pi";
 const START_TIMEOUT_MS = 60_000;
 const COMMAND_TIMEOUT_MS = 15_000;
 const STATS_TIMEOUT_MS = 5_000;
-
-const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
 
 function piPrompt(prompt, images = []) {
   const text = [];
@@ -42,11 +49,6 @@ function mcpServer(def, deferred) {
 }
 
 const modelKey = (model) => (model ? `${model.provider}/${model.id}` : null);
-
-function workspaceNote(cwd, roots = []) {
-  const others = roots.filter((root) => root !== cwd);
-  return [`Your working directory is ${cwd}.`, ...(others.length ? [`You may also work in: ${others.join(", ")}.`] : [])].join(" ");
-}
 
 // Pi in RPC mode, from a Milagre-owned Pi profile (PI_CODING_AGENT_DIR; see pi-profile.cjs), running local Ollama
 // models and every hosted provider Pi is connected to. Milagre's extension in that profile sends every tool call that

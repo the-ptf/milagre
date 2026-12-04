@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { applyProjectOrder, boundedOrder, createProjectOrderStore, dropBefore, moveProject } from "./project-order-store.ts";
-
-function storage() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItemAsync: async (key: string) => values.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => {
-      values.set(key, value);
-    },
-  };
-}
+import { memoryStorage as storage } from "./test-storage.ts";
 const paths = (items: { path: string }[]) => items.map((item) => item.path);
 const list = (...names: string[]) => names.map((name) => ({ path: `/code/${name}`, name }));
 

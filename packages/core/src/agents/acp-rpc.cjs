@@ -1,6 +1,8 @@
 const { spawnCommand } = require("./command.cjs");
 const { spawn } = require("node:child_process");
 const { EventEmitter } = require("node:events");
+const fs = require("node:fs/promises");
+const os = require("node:os");
 const path = require("node:path");
 const { createInterface } = require("node:readline");
 const { killTree } = require("./process-tree.cjs");
@@ -132,4 +134,54 @@ class AcpRpc extends EventEmitter {
   }
 }
 
-module.exports = { AcpRpc };
+const errorText = (error) => {
+  const data = error?.rpcError?.data;
+  return `${error?.message ?? ""} ${typeof data === "string" ? data : data ? JSON.stringify(data) : ""}`;
+};
+
+function acpInitializeParams(clientVersion, extra) {
+  return {
+    protocolVersion: 1,
+    clientInfo: { name: "milagre", title: "Milagre", version: clientVersion },
+    clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false, ...extra },
+  };
+}
+
+async function queryAcpSession({ spec, name, tmpPrefix, clientVersion, createRpc, timeoutMs }, use) {
+  const cwd = await fs.mkdtemp(path.join(os.tmpdir(), tmpPrefix));
+  let rpc;
+  try {
+    rpc = createRpc({ ...spec(), cwd, name });
+    rpc.on("request", ({ id }) => rpc.respondError(id, "Model discovery cannot run tools."));
+    rpc.start();
+    const deadline = Date.now() + timeoutMs;
+    const request = (method, params) => rpc.request(method, params, { timeoutMs: Math.max(1, deadline - Date.now()) });
+    await request("initialize", acpInitializeParams(clientVersion));
+    const session = await request("session/new", { cwd, mcpServers: [] });
+    return await use(session, request);
+  } catch {
+    return null;
+  } finally {
+    try {
+      await rpc?.close({ descendants: true });
+    } finally {
+      await fs.rm(cwd, { recursive: true, force: true });
+    }
+  }
+}
+
+const acpSpawn =
+  (defaultArgs) =>
+  ({ command, args, env }) => ({ command, args: args ?? defaultArgs, env: { ...env } });
+
+function crashDetailFrom(stderr, strip = null) {
+  const lines = String(stderr ?? "")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const error = lines.findLast((line) => /\bERROR\b|^error:/i.test(line));
+  const detail = error ?? lines.at(-1) ?? "";
+  return (strip ? detail.replace(strip, "") : detail).replace(/^error:\s*/i, "");
+}
+
+module.exports = { AcpRpc, acpInitializeParams, acpSpawn, crashDetailFrom, errorText, queryAcpSession };

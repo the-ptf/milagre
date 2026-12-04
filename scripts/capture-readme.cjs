@@ -113,15 +113,23 @@ const replies = {
 window.milagre = new Proxy({}, {get(_, name) {
   if (name === 'git') return {diffStats: async () => ({added:0,removed:0}), diffFiles: async () => []};
   if (name.startsWith('on')) return () => () => {};
-  if (name === 'readPullRequest') return async p => {
-    const index = ${JSON.stringify(topics)}.findIndex(t => p.endsWith(t[1]));
-    if (index < 0) return null;
-    const [title,,number] = ${JSON.stringify(topics)}[index];
-    return {number,title,url:'https://github.com/the-ptf/milagre-ade/pull/'+number,state:'OPEN',checks:index===0?'running':'passed',readyToMerge:index===5};
-  };
-  if (name === 'readPullRequests') return async (_, paths) => paths.map(() => null);
-  // As an older host: the sidebar reads each Worktree's PR from readPullRequest above.
-  if (name === 'readPullRequestSnapshot') return async () => { throw new Error('Unknown command: pull-requests:snapshot'); };
+  if (name === 'readPullRequestSnapshot') return async () => (${JSON.stringify({
+    worktrees: Object.fromEntries(
+      topics.map(([title, branch, number], index) => [
+        `${projectPath}/${branch}`,
+        {
+          number,
+          title,
+          url: `https://github.com/the-ptf/milagre-ade/pull/${number}`,
+          state: "OPEN",
+          checks: index === 0 ? "running" : "passed",
+          readyToMerge: index === 5,
+        },
+      ]),
+    ),
+    chats: {},
+    pending: false,
+  })});
   return async () => name in replies ? replies[name] : null;
 }});
 localStorage.setItem('milagre-settings', JSON.stringify({theme:'light',defaultPermissionMode:'auto',notifyWhenWaiting:false,notifyOnCompletion:false,showDockBadge:false,showUsageInSidebar:false}));

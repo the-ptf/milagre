@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { windowChrome } = require("../apps/desktop/electron/window-chrome.cjs");
+const { checkProcess, runCheck, waitForIn } = require("./electron-check.cjs");
 const fixture = `
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,7 +23,7 @@ const artifact = { id: "chrome", title: "Window controls", format: "design", ver
 window.milagre = {
   listRecentProjects: async () => [], listProjects: async () => [], listNamedLinks: async () => [],
   getProjectImage: async () => null, listEditors: async () => [],
-  readDesignsEnabled: async () => ({ enabled: true }), onDesignsEnabledChanged: () => () => {}, onAgentEvent: () => () => {},
+  onAgentEvent: () => () => {},
   artifacts: { list: async () => [artifact], get: async () => artifact, sharingStatus: async () => ({ available: false }) },
 };
 window.milagreWindowChrome = { controls: new URLSearchParams(location.search).get("controls") };
@@ -108,13 +109,7 @@ async function browserChecks() {
         win.webContents.executeJavaScript(source).catch((cause) => {
           throw new Error(`Could not evaluate: ${source}`, { cause });
         });
-      const waitFor = async (source) => {
-        for (let i = 0; i < 200; i++) {
-          if (await evaluate(source)) return;
-          await delay(25);
-        }
-        throw new Error(`Timed out: ${source}`);
-      };
+      const waitFor = waitForIn(evaluate);
       const clickAt = (x, y) => {
         win.webContents.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, x: Math.round(x), y: Math.round(y) });
         win.webContents.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, x: Math.round(x), y: Math.round(y) });
@@ -243,7 +238,6 @@ async function browserChecks() {
 
 async function main() {
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const root = path.resolve(__dirname, "../apps/desktop");
   const server = await createServer({
     root: path.join(root, "app"),
@@ -279,20 +273,11 @@ async function main() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-chrome-"));
   try {
     await server.listen();
-    const env = { ...process.env, MILAGRE_CHROME_TEST_PROFILE: profile };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__chrome__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__chrome__`, { env: { MILAGRE_CHROME_TEST_PROFILE: profile } });
   } finally {
     await server.close();
     // Electron holds profile files open on Windows until its process exits.
     fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { Add01Icon, Cancel01Icon, FlashIcon, Search01Icon, Tick02Icon, UserMultipleIcon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Cancel01Icon, FlashIcon, Search01Icon, Tick02Icon, UserMultipleIcon } from "../icon-data";
 import type { AgentCliStatus, ModelProvider } from "@milagre/shared/model";
 import { useComposer, useSession } from "../session";
 import { PermissionChip, useChatPermissionMode } from "../agent-controls";

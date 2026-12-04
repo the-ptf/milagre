@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, type ComponentType } from "react";
 import { View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { Activity01Icon, File01Icon, Flowchart01Icon } from "@hugeicons/core-free-icons";
+import { Activity01Icon, File01Icon, Flowchart01Icon } from "./icon-data";
 import type { IconData } from "./icons";
 import { PanelTab } from "./panel-tab";
 import { usePanelTabs, type ChatTab, type PageTab, type PagePath } from "./panel-tabs";

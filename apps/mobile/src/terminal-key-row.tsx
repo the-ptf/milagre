@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Add01Icon, ArrowDown01Icon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowDown01Icon, Cancel01Icon } from "./icon-data";
 import { TrailingFade } from "./bottom-fade";
 import { useTheme } from "./theme";
 import { CircleButton, IconButton, PageScroll, SheetHeader } from "./ui";

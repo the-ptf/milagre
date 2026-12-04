@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, evaluateIn, runCheck } = require("./electron-check.cjs");
 
 const fixture = `
 import React from "react";
@@ -33,7 +34,7 @@ async function browserChecks() {
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") console.error("Sidebar renderer:", details.message);
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   let dragging = false;
   const mouse = (type, x, y) => {
     window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount: 1, modifiers: type === "mouseMove" && dragging ? ["leftButtonDown"] : [] });
@@ -171,7 +172,6 @@ async function browserChecks() {
 
 async function main() {
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0 },
     plugins: [
@@ -200,24 +200,13 @@ async function main() {
   const profile = fs.mkdtempSync(path.join(os.tmpdir(), "milagre-sidebar-resize-"));
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__sidebar_resize__`, `--user-data-dir=${profile}`], {
-      env,
-      stdio: "inherit",
-      timeout: 60_000,
-      killSignal: "SIGKILL",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__sidebar_resize__`, {
+      args: [`--user-data-dir=${profile}`],
+      spawn: { timeout: 60_000, killSignal: "SIGKILL" },
     });
   } finally {
     await server.close();
     fs.rmSync(profile, { recursive: true, force: true });
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

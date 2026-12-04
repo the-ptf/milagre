@@ -17,7 +17,7 @@ import {
   Refresh01Icon,
   Sent02Icon,
   WifiDisconnected01Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import type { BrowserList, BrowserTarget } from "@milagre/shared/browser";
 import { PAGE_PICK_CANCEL, pagePickScript, pagePinsScript, type PagePin, type PagePinPosition } from "@milagre/shared/page-picker";
 import { pageKey, type PageElement, type SavedPageComment } from "@milagre/shared/page-comments";
@@ -39,7 +39,6 @@ import { AddressBar, DockedToolbar } from "./browser-address";
 
 function useBrowsers(client: Client | null, chatId: string | undefined, visible = true) {
   const [list, setList] = useState<BrowserList | null>(null);
-  const refresh = useRef<() => Promise<void>>(async () => {});
   const listed = useRef("");
   useFocusEffect(
     useCallback(() => {
@@ -63,7 +62,6 @@ function useBrowsers(client: Client | null, chatId: string | undefined, visible 
           busy = false;
         }
       };
-      refresh.current = load;
       void load();
       const timer = setInterval(load, 15000);
       const subscription = AppState.addEventListener("change", () => {
@@ -76,7 +74,7 @@ function useBrowsers(client: Client | null, chatId: string | undefined, visible 
       };
     }, [client, chatId, visible]),
   );
-  return { list, setList, refresh: () => refresh.current() };
+  return { list };
 }
 
 export function useBrowserShortcut({ chatId, openInPanel }: { chatId?: string; openInPanel?: ((tab: ChatTab) => void) | null }) {

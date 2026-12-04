@@ -1,7 +1,6 @@
 const assert = require("node:assert/strict");
-const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, screenshotOf, tempProfile } = require("./electron-check.cjs");
 const fixture = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -31,10 +30,10 @@ createRoot(document.getElementById('root')).render(<App />);
 `;
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-permission-chip-")));
+  tempProfile(app, "milagre-permission-chip-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1000, height: 760, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const errors = [];
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
@@ -49,14 +48,7 @@ async function browserChecks() {
   const chip = () =>
     evaluate(`({ ask: "Ask", auto: "Auto", full: "Full" })[document.querySelector('[data-promptbar] [data-permission-mode]').dataset.permissionMode]`);
   const emit = (event) => evaluate(`window.emitAgent(${JSON.stringify(event)})`);
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    const fs = require("node:fs");
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    window.webContents.invalidate();
-    await delay(900);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, `${name}.png`), (await window.webContents.capturePage()).toPNG());
-  };
+  const screenshot = screenshotOf(window, { delayMs: 900, invalidate: true });
   try {
     await window.loadURL(process.argv[2]);
     await waitFor(String.raw`!!document.querySelector("[data-prompt-editor]")`, 800);
@@ -104,46 +96,6 @@ async function browserChecks() {
   }
 }
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "permission-chip-fixture",
-        resolveId(id) {
-          if (id === "/__chip.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__chip.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__chip") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(request.url, '<html><body><div id="root"></div><script type="module" src="/__chip.tsx"></script></body></html>'),
-            );
-          });
-        },
-      },
-    ],
-  });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__chip`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
+  await fixtureCheck({ entry: __filename, name: "permission-chip-fixture", module: "/__chip.tsx", route: "/__chip", fixture });
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

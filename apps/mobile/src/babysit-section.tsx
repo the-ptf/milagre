@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View, type TextInputInstance } from "react-native";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { useFocusEffect } from "expo-router";
-import { Add01Icon, ArrowRight01Icon, File01Icon, Message01Icon, Tick02Icon, Upload01Icon, UserCheck01Icon, Wrench01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowRight01Icon, File01Icon, Message01Icon, Tick02Icon, Upload01Icon, UserCheck01Icon, Wrench01Icon } from "./icon-data";
 import {
   BABYSIT_DEFAULTS,
   BABYSIT_LEVELS,

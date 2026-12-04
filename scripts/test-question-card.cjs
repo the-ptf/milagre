@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, waitForIn } = require("./electron-check.cjs");
 const capture = Boolean(process.env.MILAGRE_SCREENSHOT_DIR);
 const fixture = `
 import React, { useState } from "react";
@@ -53,14 +53,8 @@ async function browserChecks() {
     show: false,
     webPreferences: { backgroundThrottling: false },
   });
-  const evaluate = (source) => win.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(20);
-    }
-    throw Error(`Timed out: ${source}`);
-  }
+  const evaluate = evaluateIn(win);
+  const waitFor = waitForIn(evaluate, { delayMs: 20 });
   async function shot(name) {
     if (!capture) return;
     await delay(600);
@@ -258,47 +252,12 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "question-fixture",
-        resolveId(id) {
-          if (id === "/__question_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__question_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__question__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__question_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "question-fixture",
+    module: "/__question_fixture.tsx",
+    route: "/__question__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__question__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

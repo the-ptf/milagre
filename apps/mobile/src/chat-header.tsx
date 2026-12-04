@@ -2,7 +2,7 @@ import { UI_COPY } from "@milagre/shared/model-copy";
 import { useCallback, useLayoutEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Platform, Text, View, useWindowDimensions } from "react-native";
 import { Stack, router } from "expo-router";
-import { ArrowLeft01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, SidebarLeftIcon, UnfoldMoreIcon } from "./icon-data";
 import { isChatInfoItem } from "./chat-header-slots";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";

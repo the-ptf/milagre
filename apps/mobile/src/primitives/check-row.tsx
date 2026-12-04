@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, Text, View } from "react-native";
-import { Tick02Icon } from "@hugeicons/core-free-icons";
+import { Tick02Icon } from "../icon-data";
 import { Icon } from "../icons";
 import { useTheme } from "../theme";
 import { useStyles } from "./styles";

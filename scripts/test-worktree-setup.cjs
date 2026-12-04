@@ -1,10 +1,9 @@
 // Run with npm test -- --only worktree-setup. Exercises the real App with an isolated project and mocked Electron IPC:
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateWithSource, fixtureCheck, runCheck, tempProfile } = require("./electron-check.cjs");
 const { openRenderer } = require("./renderer-ready.cjs");
 const { NEW_CHAT } = require("./sidebar-new-menu.cjs");
 
@@ -90,7 +89,7 @@ createRoot(document.getElementById("root")).render(<App />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-worktree-setup-ui-")));
+  tempProfile(app, "milagre-worktree-setup-ui-");
   await app.whenReady();
   const window = new BrowserWindow({
     width: 1100,
@@ -102,13 +101,7 @@ async function browserChecks() {
   window.webContents.on("console-message", (event) => {
     if (event.level === "error") console.error(event.message);
   });
-  const evaluate = async (source) => {
-    try {
-      return await window.webContents.executeJavaScript(source);
-    } catch (error) {
-      throw new Error(`${source}: ${error.message}`, { cause: error });
-    }
-  };
+  const evaluate = evaluateWithSource(window);
   async function waitFor(source, timeout = 5000) {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -333,48 +326,13 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "worktree-setup-fixture",
-        resolveId(id) {
-          if (id === "/__worktree_setup_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__worktree_setup_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__worktree_setup__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__worktree_setup_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "worktree-setup-fixture",
+    module: "/__worktree_setup_fixture.tsx",
+    route: "/__worktree_setup__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__worktree_setup__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

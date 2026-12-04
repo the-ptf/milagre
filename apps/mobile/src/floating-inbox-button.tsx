@@ -4,7 +4,7 @@ import { useSafeAreaFrame, useSafeAreaInsets } from "react-native-safe-area-cont
 import { GestureDetector, usePanGesture, useTapGesture, useCompetingGestures } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, ReduceMotion, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { BubbleChatIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon } from "./icon-data";
 import type { InboxStatus } from "@milagre/shared/attention";
 import { Icon, SpinnerRing } from "./icons";
 import { springTo, useMotionScale } from "./motion";

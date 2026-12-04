@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { ReduceMotion } from "react-native-reanimated";
-import { Archive02Icon, StopIcon } from "@hugeicons/core-free-icons";
+import { Archive02Icon, StopIcon } from "./icon-data";
 import { type } from "./design-tokens";
 import { Icon } from "./icons";
 import { useReducedMotion } from "./motion";

@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
 const { acpStep, acpStepResult } = require("./acp-events.cjs");
-const { code } = require("./steps.cjs");
+const { code, str } = require("./steps.cjs");
 const { active, update: setSubagent } = require("./subagents.cjs");
 
 // Antigravity's subagents as Milagre subagents (docs/providers.md). ACP says nothing about
@@ -26,8 +26,6 @@ function decode(value) {
   }
   return value;
 }
-
-const str = (value) => (typeof value === "string" ? value : "");
 
 function systemMessage(step) {
   const match = /\[Message\][^\n]*?\bsender=(\S+)[^\n]*?\bcontent=([\s\S]*?)\s*<\/SYSTEM_MESSAGE>/.exec(str(step.content));
