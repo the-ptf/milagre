@@ -40,6 +40,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 alacritty_terminal = { version = "=0.26.0", default-features = false }
 qrcode = { version = "0.14", default-features = false }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+base64 = "0.22"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db", features = ["native-file-dialog"] }

@@ -53,7 +53,7 @@ fn every_command_has_a_unique_id_and_a_key_it_can_read() {
 
 #[test]
 fn the_catalogue_matches_the_ts_in_size_order_and_flags() {
-    assert_eq!(KEYBINDING_COMMANDS.len(), 26);
+    assert_eq!(KEYBINDING_COMMANDS.len(), 27);
     assert_eq!(KEYBINDING_COMMANDS[0].id, "commandPalette.toggle");
     assert_eq!(KEYBINDING_COMMANDS[0].defaults, &["mod+k"]);
     assert_eq!(KEYBINDING_COMMANDS[25].id, "simulator.toggle");
@@ -72,7 +72,8 @@ fn the_catalogue_matches_the_ts_in_size_order_and_flags() {
             "artifacts.toggle",
             "designs.toggle",
             "browser.toggle",
-            "simulator.toggle"
+            "simulator.toggle",
+            "simulator.focus"
         ]
     );
     assert_eq!(KEYBINDING_COMMANDS.iter().filter(|c| c.mobile).count(), 6 + 9);
@@ -390,7 +391,7 @@ fn chords_spell_out_the_platform_modifiers() {
 #[test]
 fn every_default_becomes_one_chord() {
     let all = pairs(&default_keybindings(), true);
-    assert_eq!(all.len(), 26);
+    assert_eq!(all.len(), 27);
     assert_eq!(all[0], ("super+k".to_string(), "commandPalette.toggle".to_string()));
     assert!(all.iter().any(|(k, c)| k == "super+1" && c == "chat.jump.1"));
     assert!(all.iter().any(|(k, c)| k == "super+b" && c == "sidebar.toggle"));

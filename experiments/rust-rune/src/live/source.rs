@@ -248,6 +248,10 @@ impl DataSource for LiveSource {
         self.live.request(SETTINGS, &computer, &method, args)
     }
 
+    fn simulator_call(&self, lane: &str, computer: ComputerId, method: String, args: Value) -> DataFuture<Value> {
+        self.live.request(lane, &computer, &method, args)
+    }
+
     fn read_keybindings(&self, computer: ComputerId) -> DataFuture<KeybindingsState> {
         then(self.live.request(SETTINGS, &computer, "keybindings:read", json!([])), |answer| Ok(keybindings(&answer)))
     }

@@ -11,6 +11,7 @@ pub mod devices;
 pub mod models;
 pub mod projects;
 pub mod secrets;
+pub mod simulators;
 pub mod skills;
 pub mod usage;
 pub mod voice;
@@ -53,6 +54,7 @@ struct Hosts {
     projects: projects::Host,
     angelo: angelo::Host,
     voice: voice::Host,
+    simulators: simulators::Host,
 }
 
 #[derive(Debug, Default)]
@@ -108,16 +110,19 @@ impl MemoryHost {
         self.held.lock().unwrap_or_else(|p| p.into_inner()).get(method).map(|gate| Held { gate: gate.clone() })
     }
 
-    /// Answers `method` on `computer` as the page's handler does; a method no page knows is an error.
+    /// Answers `method` on `computer` as the page's handler does; a method no page knows is an error. Every call but
+    /// a streaming viewer's frame pulls is recorded.
     pub fn call(&self, computer: &str, method: &str, args: Value) -> anyhow::Result<Value> {
-        self.calls.lock().unwrap_or_else(|p| p.into_inner()).push(Call {
-            computer: computer.into(),
-            method: method.into(),
-            args: args.clone(),
-        });
+        if method != "simulator:frame" {
+            self.calls.lock().unwrap_or_else(|p| p.into_inner()).push(Call {
+                computer: computer.into(),
+                method: method.into(),
+                args: args.clone(),
+            });
+        }
         let mut hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
         let hosts = &mut *hosts;
-        let handlers: [&mut dyn Handler; 13] = [
+        let handlers: [&mut dyn Handler; 14] = [
             &mut hosts.usage,
             &mut hosts.models,
             &mut hosts.accounts,
@@ -131,6 +136,7 @@ impl MemoryHost {
             &mut hosts.projects,
             &mut hosts.angelo,
             &mut hosts.voice,
+            &mut hosts.simulators,
         ];
         for handler in handlers {
             if let Some(answer) = handler.call(computer, method, &args) {

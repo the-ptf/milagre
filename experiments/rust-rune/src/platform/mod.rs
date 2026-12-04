@@ -18,6 +18,7 @@ pub mod menu;
 pub mod notify;
 pub mod openers;
 pub mod updates;
+pub mod video;
 pub mod webview;
 pub mod window_state;
 
