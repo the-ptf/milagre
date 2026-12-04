@@ -1061,7 +1061,7 @@ impl Profile {
     }
 }
 
-#[path = "agent_tools.rs"]
+#[path = "agent_tools/mod.rs"]
 mod agent_tools;
 #[path = "chat_handler.rs"]
 mod chat_handler;
