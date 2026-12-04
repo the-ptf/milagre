@@ -12,9 +12,9 @@ Every `DataSource` method has a live implementation; none answers "can't" any mo
 | Method | Live | Notes |
 | --- | --- | --- |
 | `computers`, `recent_projects`, `current_project`, `read_project`, `read_state`, `chat_runs`, `chat_messages` | Store | Folded from `runtime:snapshot`, `project:state`, `agent:event` and the refresh. |
-| `open_project` | Wired | `project:open [folder, { takeNotice: true }]` on `WRITES`, then the recent list refreshes. A refusal that lands after the first poll is lost (the dialogs poll once). |
+| `open_project` | Wired | `project:open [folder, { takeNotice: true }]` on `WRITES`, then the recent list refreshes. Add Project and onboarding stay open until the host answers and show its refusal. |
 | `new_project` | Wired | `onboarding:clone [url, parent]` / `onboarding:create [name]`; Add Project and onboarding wait for it ("Cloning…"). |
-| `send_message`, `start_chat`, `interrupt`, `send_queued_now`, `remove_queued`, `write(Composer)` | Wired | `chat:send` (steer and queue), `worktree:create` then `chat:send` for a new Worktree, `agent:interrupt`, `chat:queue-send`, `chat:queue-remove`. |
+| `send_message`, `start_chat`, `interrupt`, `send_queued_now`, `remove_queued`, `write(Composer)` | Wired | `chat:send` (steer and queue), `link:send` for a Link Chat, `worktree:create` then `chat:send` for a new Worktree, `agent:interrupt`, `chat:queue-send`, `chat:queue-remove`. |
 | `write(Chat)` | Wired | `agent:respond-permission`, `agent:answer-question`, `subagent:stop`, `chat:btw`, advisors, `checkpoint:preview` then `checkpoint:restore`. |
 | `write(Host)` | Wired | Sidebar writes, archive with undo, Link writes, `chat:git-note`, `scope:retry-save`. Pins, hidden computers, row fields and family folds stay on this device, in memory only. |
 | `write(Pr)`, `write(Repo)` | Wired | `pr:*` writes (`pr:set-labels`, `pr:reply` with `number`), `git:commit`, `git:push`, `git:open-pr`. |
@@ -29,6 +29,7 @@ Every `DataSource` method has a live implementation; none answers "can't" any mo
 | `read_settings`, `save_settings` | Wired | Daemon-kept settings read in the background at start and again after their pushes; the rest in `settings.json`. |
 | `settings_call`, `simulator_call`, `routine_call`, keybindings, terminals | Wired | Through the daemon's lanes. `routine_call` still blocks on `Live::command`. |
 | `draft`, `save_draft` | Memory | Drafts are kept for the window's life only; main keeps them on disk. |
+| `searches_messages`, `search_messages` | Wired | `chats:search [query, { scope?, archived, limit: 100 }]` on the open Project's computer, on its own `search` connection, 120 ms after the query and filters settle; the Projects it couldn't read list under the hits. The fixture searches the messages it holds. |
 | `browser_proxy` | Wired | `computers:browser-proxy [computerId]` → `{ port }`, filling `BrowserState.proxies` for remote Chats' pages. |
 | `topic`, `disconnected`, `wakes_window` | Wired | Push versions, the reconnecting notice, the store's waker. |
 
@@ -63,10 +64,9 @@ Every `DataSource` method has a live implementation; none answers "can't" any mo
 
 ## Still missing
 
-- Message search in the palette searches only Chats whose windows are loaded; main asks `chats:search` / `chat:search`.
+- The messages under the commands when no command matches still come from the Chats the window holds; main asks the host with `chat:search`.
 - Provider CLI updates and their progress (`agent:provider-updates`, `agent:update-cli`, `agent:cli-progress`).
 - Onboarding's Install / Sign in buttons point to Settings › Accounts instead of signing in.
-- Link Chats send through `chat:send`; main uses `link:send`.
 - Composer send errors are dropped (the composer polls once); attachments of remote Chats aren't uploaded, and pasted images without a file path aren't sent.
 - A new Chat started from the composer isn't opened when the host answers.
 - Drafts and device-local sidebar prefs aren't persisted.
