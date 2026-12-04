@@ -867,6 +867,7 @@ pub struct FixtureSource {
     /// Every [`ChatAction`] sent, oldest first (tests read it through [`FixtureSource::actions`]).
     actions: Arc<std::sync::Mutex<Vec<ChatAction>>>,
     terminals: Arc<super::terminal::FakeShells>,
+    routines: Arc<super::routines::store::RoutineStore>,
 }
 
 impl FixtureSource {
@@ -881,6 +882,7 @@ impl FixtureSource {
             actions: Arc::default(),
             review: Arc::default(),
             terminals: Arc::default(),
+            routines: Arc::default(),
         }
     }
 
@@ -896,6 +898,7 @@ impl FixtureSource {
             actions: Arc::default(),
             review: Arc::default(),
             terminals: Arc::default(),
+            routines: Arc::default(),
         }
     }
 
@@ -961,6 +964,14 @@ impl FixtureSource {
             sent.push(action);
         }
         ready(Ok(reply))
+    }
+
+    fn routine_host(&self, computer: &str) -> anyhow::Result<()> {
+        self.reachable(computer)?;
+        match self.data.computers.computers.iter().find(|known| known.id.as_ref() == computer) {
+            Some(known) if known.state == ComputerState::Offline => Err(anyhow!("{} is offline.", known.name)),
+            _ => Ok(()),
+        }
     }
 
     fn reachable(&self, computer: &str) -> anyhow::Result<()> {
@@ -1102,6 +1113,14 @@ impl DataSource for FixtureSource {
 
     fn read_settings(&self) -> DataFuture<SettingsMap> {
         ready(Ok(self.settings.read()))
+    }
+
+    fn routines(&self, computer: ComputerId) -> DataFuture<Vec<super::routines::Routine>> {
+        ready(self.routine_host(&computer).map(|()| self.routines.list(&self.data, &computer)))
+    }
+
+    fn routine_call(&self, computer: ComputerId, call: super::routines::RoutineCall) -> DataFuture<super::routines::RoutineReply> {
+        ready(self.routine_host(&computer).and_then(|()| self.routines.call(&self.data, &computer, call, NOW)))
     }
 
     fn settings_call(&self, computer: ComputerId, method: String, args: serde_json::Value) -> DataFuture<serde_json::Value> {

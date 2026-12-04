@@ -11,4 +11,5 @@ pub mod marks;
 pub mod plan;
 pub mod prompts;
 pub mod prs;
+pub mod routines;
 pub mod usage;

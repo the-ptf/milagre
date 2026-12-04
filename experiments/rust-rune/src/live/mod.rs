@@ -18,6 +18,7 @@ pub mod held;
 pub mod host;
 pub mod map;
 pub mod patch;
+pub mod routines;
 pub mod runs;
 pub mod shell;
 pub mod source;

@@ -19,6 +19,7 @@
 //! | `source.rs`   | The read-only [`DataSource`] trait, one method per daemon method                 | the daemon methods named on each method                                                       |
 //! | `write.rs`    | [`HostWrite`]: the writes views send through [`DataSource::write`]                |                                                                                               |
 //! | `settings_host/` | [`settings_host::MemoryHost`]: the daemon methods Settings pages call, kept in memory for the fixture | the daemon methods named in each file |
+//! | `routines/`   | `Routine`, `Run`, `FlowStep`, `FlowRun`, `RoutineCall`; the fixture Routines and their memory store | `Routine`, `RoutineRun`, `RoutineFlow`, `FlowRun` in `model.ts`; the `routines:*` methods in `preload.cjs` |
 //! | `fixture.rs`  | [`FixtureSource`]: three computers, their Projects and Chats, behind the trait   |                                                                                               |
 //!
 //! Where a `src/logic` module already had the full TypeScript shape, this module re-exports it instead of copying it
@@ -42,6 +43,7 @@ mod pr;
 mod project;
 mod provider;
 pub mod review;
+pub mod routines;
 mod runs;
 mod send;
 pub mod settings;

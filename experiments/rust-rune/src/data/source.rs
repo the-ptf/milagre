@@ -204,6 +204,19 @@ pub trait DataSource: Send + Sync + 'static {
         ready(Err(anyhow::anyhow!("This window can't run {method}.")))
     }
 
+    /// `routines:enabled:read` + `routines:list` on `computer` → its Routines that haven't ended, newest first, each with
+    /// its latest Runs first (`Routine & { runs: RoutineRun[] }`).
+    fn routines(&self, computer: ComputerId) -> DataFuture<Vec<super::routines::Routine>> {
+        let _ = computer;
+        ready(Err(anyhow::anyhow!("This window can't read Routines.")))
+    }
+
+    /// One of the Routines pages' `routines:*` calls on `computer` (each variant names its daemon method).
+    fn routine_call(&self, computer: ComputerId, call: super::routines::RoutineCall) -> DataFuture<super::routines::RoutineReply> {
+        let _ = computer;
+        ready(Err(anyhow::anyhow!("This window can't run {}.", call.method())))
+    }
+
     /// `terminal:profiles` on the Chat's computer → `TerminalProfiles`: the shells new Terminals can run.
     fn terminal_profiles(&self, chat: Arc<str>) -> DataFuture<super::terminal::TerminalProfiles> {
         let _ = chat;
