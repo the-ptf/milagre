@@ -91,12 +91,13 @@ fn glass(look: Look, base: El, tone: PillTone) -> El {
         .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: drop, inset: false })
 }
 
-/// What a pill shows besides its label.
+/// What a pill shows besides its label, and whether its label gives way (ending in …) when the row runs out of room.
 #[derive(Default)]
 struct Parts {
     leading: Option<El>,
     icon: Option<&'static rune::Icon>,
     medium: bool,
+    shrinks: bool,
 }
 
 /// `StatusPill`: `h-7 gap-1.5 px-2.5 text-12 rounded-full`, `leading`, then a 12 px icon, then the label.
@@ -115,8 +116,11 @@ fn status_pill(look: Look, key: &str, tone: PillTone, parts: Parts, label: &str)
         .label(label.to_owned())
         .children(parts.leading)
         .children(parts.icon.map(|icon| icons::glyph(icon, IconSize::S12, ink)))
-        .children((!label.is_empty()).then(|| text(label.to_owned()).font(font).color(ink).nowrap()));
-    glass(look, base, tone)
+        .children((!label.is_empty()).then(|| {
+            let words = text(label.to_owned()).font(font).color(ink).nowrap();
+            if parts.shrinks { words.truncate().shrink() } else { words }
+        }));
+    glass(look, if parts.shrinks { base.min_w(0.0).shrink() } else { base }, tone)
 }
 
 fn toggle(panel: Panel) -> impl Fn(&mut State) + 'static {
@@ -213,7 +217,7 @@ fn agents_pill(s: &State, look: Look) -> Option<El> {
     let label = agents_label(&entries);
     let spoken = if summary.is_empty() { "Agents".to_owned() } else { agents_spoken(&entries) };
     let open = s.chat_column.pills.open == Some(Panel::Agents);
-    let parts = Parts { leading: faces::pill_faces(s, look, &entries), ..Parts::default() };
+    let parts = Parts { leading: faces::pill_faces(s, look, &entries), shrinks: true, ..Parts::default() };
     let pill = status_pill(look, "pills/agents", tone, parts, if label.is_empty() { "Agents" } else { &label });
     Some(pill.gap(8.0).label(spoken).help("Subchats and subagents").expanded(open).on_press(toggle(Panel::Agents)))
 }

@@ -396,4 +396,6 @@ fn a_narrow_chat_cuts_a_step_title_at_its_end_not_its_first_word() {
     let width = |rt: &Runtime<State>, part: usize| rt.presented(&format!("{title}/{part}")).expect("a title part").0[2];
     assert_eq!(width(&narrow, 0), width(&wide, 0), "\"Run \" keeps its width beside an open panel");
     assert!(width(&narrow, 1) < width(&wide, 1), "the command chip gives way instead");
+    let browser = runtime_with(|s| s.toggle_dock(crate::workspace::dock::PanelKind::Browser)).0;
+    assert_eq!(width(&browser, 0), width(&wide, 0), "and beside the Browser panel");
 }
