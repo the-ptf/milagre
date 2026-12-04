@@ -32,5 +32,6 @@ hex = "0.4"
 milagre-daemon-client = { path = "../rust-daemon-client", features = ["installed-owner"] }
 futures = "0.3"
 tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "time", "macros"] }
 
 [workspace]
