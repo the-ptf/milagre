@@ -55,6 +55,7 @@ const SCHEMA = `
 `;
 const MAX_ID = Number.MAX_SAFE_INTEGER;
 const DROPPED_KEPT_MS = 7 * 24 * 60 * 60 * 1000;
+const BUSY_WAIT_MS = 2000;
 
 async function withDatabase(projectPath, work, { create = false } = {}) {
   const file = dbFile(projectPath);
@@ -75,7 +76,7 @@ function withDatabaseSync(projectPath, work) {
 }
 
 function open(file, work) {
-  const db = new (database().DatabaseSync)(file);
+  const db = new (database().DatabaseSync)(file, { timeout: BUSY_WAIT_MS });
   try {
     db.exec(SCHEMA);
     return work(db);
