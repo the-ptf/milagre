@@ -4,7 +4,7 @@ use serde_json::json;
 use super::*;
 use crate::app::WINDOW_SIZE;
 use crate::data::FixtureSource;
-use crate::data::fixture::{DEER, NOW};
+use crate::data::fixture::{HARBOR, NOW};
 
 fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
@@ -36,7 +36,7 @@ fn the_page_reads_sessions_and_imported_sites() {
     {
         assert!(tree.contains(words), "{words} is on the page");
     }
-    assert!(tree.contains(&sign_out_hint(Some("deer"))), "each computer has its own row");
+    assert!(tree.contains(&sign_out_hint(Some("harbor"))), "each computer has its own row");
     assert!(rt.find(&row_key(SIGN_OUT)).is_some(), "search's Sign out hit lands on the first session");
     assert!(rt.find(&row_key(SIGN_IN_IMPORT_ROW)).is_some());
 }
@@ -55,10 +55,10 @@ fn open_links_in_saves_the_choice() {
 fn sign_out_clears_one_session_then_says_so() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    press(&mut rt, &format!("settings/browser/sign-out/{DEER}"));
+    press(&mut rt, &format!("settings/browser/sign-out/{HARBOR}"));
     let calls = fixture.settings_host().calls_of("browser:sign-ins:clear");
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0].args, json!([DEER]));
+    assert_eq!(calls[0].args, json!([HARBOR]));
     assert!(tree(&rt).contains(SIGNED_OUT));
     rt.state.settings.clock = Some(NOW + SIGNED_OUT_FOR);
     rt.invalidate();

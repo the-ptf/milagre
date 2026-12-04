@@ -233,7 +233,7 @@ pub fn repo_labels() -> Vec<RepoLabel> {
 
 /// Who a reviewer can be requested from.
 pub fn reviewer_candidates() -> Vec<String> {
-    ["marcosgenesis", "jefo3", "reviewer-one", "ana-maria", "the-ptf/desktop", "victor", "cloud-bot"].map(str::to_string).to_vec()
+    ["sam-ortiz", "jo-park", "reviewer-one", "ana-maria", "the-ptf/desktop", "alex", "cloud-bot"].map(str::to_string).to_vec()
 }
 
 /// The fixture PR.
@@ -253,8 +253,8 @@ pub fn detail_at(number: u32, variant: Variant, now: i64) -> PullRequestDetail {
         resolved: false,
         outdated: false,
         comments: vec![
-            comment("c-t1", "marcosgenesis", REVIEW_BODY, 95, now),
-            comment("c-t2", "victor", "Good catch, building it lazily now.", 70, now),
+            comment("c-t1", "sam-ortiz", REVIEW_BODY, 95, now),
+            comment("c-t2", "alex", "Good catch, building it lazily now.", 70, now),
         ],
     };
     let resolved = Thread {
@@ -264,7 +264,7 @@ pub fn detail_at(number: u32, variant: Variant, now: i64) -> PullRequestDetail {
         side: Side::Right,
         resolved: true,
         outdated: false,
-        comments: vec![comment("c-t3", "jefo3", "Should UNSTABLE merge?", 300, now)],
+        comments: vec![comment("c-t3", "jo-park", "Should UNSTABLE merge?", 300, now)],
     };
     let passing = |n: usize| (0..n).map(|i| check(&format!("test shard {}", i + 1), Some("CI"), Outcome::Pass)).collect::<Vec<_>>();
     let mut checks = passing(4);
@@ -280,7 +280,7 @@ pub fn detail_at(number: u32, variant: Variant, now: i64) -> PullRequestDetail {
         body: BODY.to_string(),
         state: PullState::Open,
         is_draft: false,
-        author: "victor".to_string(),
+        author: "alex".to_string(),
         created_at: now - 26 * 60 * MINUTE,
         updated_at: now - 125 * MINUTE,
         base_ref_name: "main".to_string(),
@@ -297,8 +297,8 @@ pub fn detail_at(number: u32, variant: Variant, now: i64) -> PullRequestDetail {
         viewer_is_author: false,
         checks,
         reviewers: vec![
-            Reviewer::new("marcosgenesis", ReviewerState::Approved),
-            Reviewer::new("jefo3", ReviewerState::Commented),
+            Reviewer::new("sam-ortiz", ReviewerState::Approved),
+            Reviewer::new("jo-park", ReviewerState::Commented),
             Reviewer { team: true, ..Reviewer::new("the-ptf/desktop", ReviewerState::Requested) },
         ],
         labels: vec![Label { name: "desktop".into(), color: "1d76db".into() }, Label { name: "gpui".into(), color: "7057ff".into() }],
@@ -308,12 +308,12 @@ pub fn detail_at(number: u32, variant: Variant, now: i64) -> PullRequestDetail {
             comment("c1", "cloud-bot", "Preview deployed: the PR panel snapshot is attached to the run.", 240, now),
             comment(
                 "c2",
-                "jefo3",
+                "jo-park",
                 "Can we show the merge method somewhere other than the menu?\n\nI kept looking for it next to the button.",
                 180,
                 now,
             ),
-            comment("c3", "victor", "It is in the \u{22ef} menu on purpose, like the desktop.", 150, now),
+            comment("c3", "alex", "It is in the \u{22ef} menu on purpose, like the desktop.", 150, now),
         ],
         pending_review: None,
         local_commits: 1,
@@ -323,7 +323,7 @@ pub fn detail_at(number: u32, variant: Variant, now: i64) -> PullRequestDetail {
         Variant::Pending => {
             pr.merge_state_status = "BLOCKED".to_string();
             pr.review_decision = Some(ReviewDecision::ReviewRequired);
-            pr.reviewers = vec![Reviewer::new("marcosgenesis", ReviewerState::Requested), Reviewer::new("jefo3", ReviewerState::Requested)];
+            pr.reviewers = vec![Reviewer::new("sam-ortiz", ReviewerState::Requested), Reviewer::new("jo-park", ReviewerState::Requested)];
             for (i, c) in pr.checks.iter_mut().enumerate() {
                 if (2..5).contains(&i) {
                     c.outcome = Outcome::Running;
@@ -344,8 +344,8 @@ pub fn detail_at(number: u32, variant: Variant, now: i64) -> PullRequestDetail {
             pr.review_decision = Some(ReviewDecision::ChangesRequested);
             pr.viewer_can_merge_as_admin = true;
             pr.reviewers = vec![
-                Reviewer::new("marcosgenesis", ReviewerState::ChangesRequested),
-                Reviewer { stale: true, ..Reviewer::new("jefo3", ReviewerState::Approved) },
+                Reviewer::new("sam-ortiz", ReviewerState::ChangesRequested),
+                Reviewer { stale: true, ..Reviewer::new("jo-park", ReviewerState::Approved) },
             ];
             pr.checks[0].outcome = Outcome::Fail;
             pr.checks[4].outcome = Outcome::Fail;

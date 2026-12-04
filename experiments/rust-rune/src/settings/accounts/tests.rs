@@ -7,7 +7,7 @@ use serde_json::json;
 use super::code_key;
 use super::model::AccountState;
 use crate::app::{State, WINDOW_SIZE};
-use crate::data::fixture::{DEER, TIANXU};
+use crate::data::fixture::{ATLAS, HARBOR};
 use crate::data::{FixtureSource, LOCAL};
 use crate::settings::nav::Section;
 use crate::settings::rows::row_key;
@@ -126,17 +126,17 @@ fn signing_in_cancels_and_removing_drops_the_account() {
 fn the_computer_menu_shows_a_paired_computers_accounts() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    rt.state.accounts_choose_computer(DEER);
+    rt.state.accounts_choose_computer(HARBOR);
     redraw(&mut rt);
-    assert_eq!(fixture.settings_host().calls_of("accounts:list").last().map(|call| call.computer.clone()), Some(DEER.to_string()));
+    assert_eq!(fixture.settings_host().calls_of("accounts:list").last().map(|call| call.computer.clone()), Some(HARBOR.to_string()));
     let shown = tree(&rt);
     assert!(shown.contains("Not installed on"), "{shown}");
     assert!(rt.find("settings/accounts/codex").is_none());
     assert!(rt.find("settings/project-accounts/claude/row").is_some(), "the switch stays on this computer");
 
-    rt.state.accounts_choose_computer(TIANXU);
+    rt.state.accounts_choose_computer(ATLAS);
     redraw(&mut rt);
-    assert!(fixture.settings_host().calls_of("accounts:list").iter().all(|call| call.computer != TIANXU), "offline isn't asked");
+    assert!(fixture.settings_host().calls_of("accounts:list").iter().all(|call| call.computer != ATLAS), "offline isn't asked");
     assert!(tree(&rt).contains("Checking accounts…"));
     assert_eq!(rt.state.settings.pages.accounts.auto_switch, Some(false));
     assert_eq!(rt.state.settings.pages.accounts.resume, None);

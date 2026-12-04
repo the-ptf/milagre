@@ -124,7 +124,7 @@ mod tests {
         vec![
             project("/code/milagre-ade", "milagre-ade", false),
             project("/code/happiergym", "happiergym", false),
-            project("/code/rd-mobile", "rd-mobile", false),
+            project("/code/orbit-mobile", "orbit-mobile", false),
         ]
     }
 
@@ -156,12 +156,12 @@ mod tests {
             [
                 row("/code/milagre-ade", "milagre-ade", "M", true),
                 row("/code/happiergym", "happiergym", "H", false),
-                row("/code/rd-mobile", "rd-mobile", "R", false)
+                row("/code/orbit-mobile", "orbit-mobile", "O", false)
             ]
         );
         let checked: Vec<(String, bool)> =
             project_rows(&recent(), "/code/happiergym", None).into_iter().map(|row| (row.name, row.current)).collect();
-        assert_eq!(checked, [("milagre-ade".to_owned(), false), ("happiergym".to_owned(), true), ("rd-mobile".to_owned(), false)]);
+        assert_eq!(checked, [("milagre-ade".to_owned(), false), ("happiergym".to_owned(), true), ("orbit-mobile".to_owned(), false)]);
     }
 
     #[test]
@@ -174,7 +174,7 @@ mod tests {
                 ("plain folder".to_owned(), true),
                 ("milagre-ade".to_owned(), false),
                 ("happiergym".to_owned(), false),
-                ("rd-mobile".to_owned(), false)
+                ("orbit-mobile".to_owned(), false)
             ]
         );
         // Before the list loads, the menu shows the open project alone.
@@ -191,7 +191,7 @@ mod tests {
         list.push(project("/code/blank", "  ", false));
         let rows = project_rows(&list, "/code/milagre-ade", None);
         let paths: Vec<&str> = rows.iter().map(|row| row.path.as_str()).collect();
-        assert_eq!(paths, ["/code/milagre-ade", "/code/happiergym", "/code/rd-mobile", "/code/blank"]);
+        assert_eq!(paths, ["/code/milagre-ade", "/code/happiergym", "/code/orbit-mobile", "/code/blank"]);
         assert_eq!(rows[3].initial, "M");
     }
 
@@ -202,9 +202,9 @@ mod tests {
 
     #[test]
     fn a_new_chat_from_a_link_or_another_computers_project_starts_in_this_macs_most_recent_project() {
-        let mut mixed = vec![project("deer|/code/rd-events", "rd-events", false), project("/code/hidden", "hidden", true)];
+        let mut mixed = vec![project("harbor|/code/orbit-events", "orbit-events", false), project("/code/hidden", "hidden", true)];
         mixed.extend(recent());
-        assert_eq!(new_chat_project(Some("deer|/code/rd-events"), false, &mixed).as_deref(), Some("/code/milagre-ade"));
+        assert_eq!(new_chat_project(Some("harbor|/code/orbit-events"), false, &mixed).as_deref(), Some("/code/milagre-ade"));
         assert_eq!(new_chat_project(Some("/code/happiergym"), false, &mixed).as_deref(), Some("/code/happiergym"));
         assert_eq!(new_chat_project(None, false, &mixed).as_deref(), Some("/code/milagre-ade"));
         assert_eq!(new_chat_project(Some(""), false, &mixed).as_deref(), Some("/code/milagre-ade"));
@@ -213,8 +213,8 @@ mod tests {
     #[test]
     fn a_hidden_project_of_this_mac_is_used_only_when_it_is_the_only_one() {
         let only_hidden = [project("/code/hidden", "hidden", true)];
-        assert_eq!(new_chat_project(Some("deer|/code/rd-events"), false, &only_hidden).as_deref(), Some("/code/hidden"));
-        assert_eq!(new_chat_project(Some("deer|/code/rd-events"), false, &[]), None);
+        assert_eq!(new_chat_project(Some("harbor|/code/orbit-events"), false, &only_hidden).as_deref(), Some("/code/hidden"));
+        assert_eq!(new_chat_project(Some("harbor|/code/orbit-events"), false, &[]), None);
     }
 
     #[test]

@@ -48,7 +48,7 @@ fn drag(rt: &mut Runtime<State>, from: &str, to: &str) -> String {
 fn links_classify_by_destination() {
     assert_eq!(LinkTarget::of("https://example.com", None), LinkTarget::Web("https://example.com".into()));
     assert_eq!(LinkTarget::of("mailto:a@b.c", None), LinkTarget::Other("mailto:a@b.c".into()));
-    assert!(matches!(LinkTarget::of("/Users/victor/a.md", None), LinkTarget::File(_)));
+    assert!(matches!(LinkTarget::of("/Users/you/a.md", None), LinkTarget::File(_)));
     match LinkTarget::of("milagre-chip:src/lib.rs:7", None) {
         LinkTarget::Chip(target) => assert_eq!((target.path.as_str(), target.line), ("src/lib.rs", Some(7))),
         other => panic!("{other:?}"),

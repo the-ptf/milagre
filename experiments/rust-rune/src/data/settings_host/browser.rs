@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 
 use super::Handler;
 use crate::data::LOCAL;
-use crate::data::fixture::{DEER, NOW, TIANXU};
+use crate::data::fixture::{ATLAS, HARBOR, NOW};
 
 const MINUTE: i64 = 60_000;
 
@@ -35,14 +35,14 @@ impl Handler for Host {
             "browser:sign-ins" => Some(Ok(json!({
                 "sessions": [
                     { "id": LOCAL, "name": null },
-                    { "id": TIANXU, "name": "tianxu" },
-                    { "id": DEER, "name": "deer" },
+                    { "id": ATLAS, "name": "atlas" },
+                    { "id": HARBOR, "name": "harbor" },
                 ],
                 "imported": self.imported,
             }))),
             "browser:sign-ins:clear" => {
                 let computer = args.get(0).and_then(Value::as_str).unwrap_or(LOCAL);
-                if ![LOCAL, TIANXU, DEER].contains(&computer) {
+                if ![LOCAL, ATLAS, HARBOR].contains(&computer) {
                     return Some(Err(anyhow!("This Mac has no Browser sign-ins for that computer.")));
                 }
                 self.cleared.push(computer.to_string());

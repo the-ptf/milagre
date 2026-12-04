@@ -474,7 +474,7 @@ fn branch_names_and_initials() {
     assert_eq!(branch_name("refs/heads/main"), "main");
     assert_eq!(branch_name("refs/remotes/origin/main"), "origin/main");
     assert_eq!(branch_name("main"), "main");
-    assert_eq!(commit_initials("  victor lucas  "), "VL");
+    assert_eq!(commit_initials("  alex rivera  "), "AR");
     assert_eq!(commit_initials("Ada Byron King"), "AB");
     assert_eq!(commit_initials("cher"), "C");
     assert_eq!(commit_initials("   "), "?");

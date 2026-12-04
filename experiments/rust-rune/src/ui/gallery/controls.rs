@@ -288,9 +288,9 @@ fn openers(look: Look, g: &Gallery, layer: &mut Layer) -> El {
     };
     let card = col()
         .gap(4.0)
-        .child(text("Victor Lucas").font(look.ui(weight(TEXT_13, SEMIBOLD))).color(look.t.ink))
+        .child(text("Alex Rivera").font(look.ui(weight(TEXT_13, SEMIBOLD))).color(look.t.ink))
         .child(text("Reviewing #1427 · 3 Chats running").font(look.ui(TEXT_12)).color(look.t.ink3));
-    let handle = text("@victor").key("hover-handle").font(look.ui(TEXT_13)).color(look.t.accent_ink);
+    let handle = text("@alex").key("hover-handle").font(look.ui(TEXT_13)).color(look.t.accent_ink);
     let model = select(
         look,
         Spot::of(&g.surfaces, "model", "Model"),
@@ -343,7 +343,7 @@ fn openers(look: Look, g: &Gallery, layer: &mut Layer) -> El {
                 )
                 .child(hover_card(
                     look,
-                    Spot { key: "who", label: "Victor Lucas", open: g.card },
+                    Spot { key: "who", label: "Alex Rivera", open: g.card },
                     handle,
                     card,
                     |s: &mut State, on| gallery(s).card = on,

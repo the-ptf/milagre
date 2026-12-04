@@ -6,7 +6,7 @@ use serde_json::json;
 use super::report::{Day, Metric, calendar_levels, calendar_summary, calendar_weeks, day_label, format_share, format_tokens, format_usd};
 use super::{Tab, scene};
 use crate::app::{State, WINDOW_SIZE};
-use crate::data::fixture::{DEER, TIANXU};
+use crate::data::fixture::{ATLAS, HARBOR};
 use crate::data::{FixtureSource, LOCAL};
 use crate::settings::rows::row_key;
 
@@ -99,7 +99,7 @@ fn a_failed_refresh_keeps_the_last_numbers() {
     let shown = tree(&rt);
     assert!(shown.contains("Couldn't refresh account usage. Try again."), "{shown}");
     assert!(shown.contains("82% used"), "the last numbers stay");
-    rt.state.usage_choose_computer(TIANXU);
+    rt.state.usage_choose_computer(ATLAS);
     redraw(&mut rt);
     assert!(tree(&rt).contains("Couldn't refresh account usage. Try again."));
 }
@@ -135,10 +135,10 @@ fn analytics_shows_empty_and_failed_reads() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
     rt.state.usage_set_tab(Tab::Analytics);
-    rt.state.usage_choose_computer(DEER);
+    rt.state.usage_choose_computer(HARBOR);
     redraw(&mut rt);
     assert!(tree(&rt).contains("No usage in this period"));
-    rt.state.usage_choose_computer(TIANXU);
+    rt.state.usage_choose_computer(ATLAS);
     redraw(&mut rt);
-    assert!(tree(&rt).contains("Couldn't read token usage: Could not reach tianxu-mini."));
+    assert!(tree(&rt).contains("Couldn't read token usage: Could not reach atlas-mini."));
 }

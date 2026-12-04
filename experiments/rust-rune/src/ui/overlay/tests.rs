@@ -83,9 +83,9 @@ fn view(s: &App, cx: &mut rune::Cx<App>) -> El {
         ))
         .child(hover_card(
             look,
-            Spot { key: "who", label: "Victor", open: s.card },
-            text("@victor").key("handle"),
-            col().child(text("Victor Lucas")),
+            Spot { key: "who", label: "Alex", open: s.card },
+            text("@alex").key("handle"),
+            col().child(text("Alex Rivera")),
             |s: &mut App, on| s.card = on,
             &mut layer,
         ))

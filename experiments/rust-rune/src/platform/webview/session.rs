@@ -68,13 +68,13 @@ mod tests {
         let mac = Session::for_computer("local", None);
         assert_eq!(mac, Session::this_computer());
         assert_eq!(mac.store(), Session::this_computer().store());
-        let tianxu = Session::for_computer("tianxu", Some(51000));
-        assert_eq!(tianxu.store(), Session::computer("tianxu", None).store(), "the proxy port doesn't change the sign-ins");
-        assert_ne!(tianxu.store(), mac.store());
-        assert_ne!(tianxu.store(), Session::for_computer("santo", None).store());
+        let atlas = Session::for_computer("atlas", Some(51000));
+        assert_eq!(atlas.store(), Session::computer("atlas", None).store(), "the proxy port doesn't change the sign-ins");
+        assert_ne!(atlas.store(), mac.store());
+        assert_ne!(atlas.store(), Session::for_computer("santo", None).store());
         assert!(Session::isolated().store().is_none());
         let id = mac.store().unwrap();
         assert_eq!(id[6] >> 4, 4, "a version 4 UUID");
-        assert!(!Session::computer("tianxu", None).partition.unwrap().contains("tianxu"));
+        assert!(!Session::computer("atlas", None).partition.unwrap().contains("atlas"));
     }
 }

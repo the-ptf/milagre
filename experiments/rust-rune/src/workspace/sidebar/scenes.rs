@@ -94,7 +94,7 @@ pub fn drag_link(s: &mut State) {
 }
 
 pub fn hidden(s: &mut State) {
-    s.sidebar_set_computer_hidden("tianxu-mini", true);
+    s.sidebar_set_computer_hidden("atlas-mini", true);
 }
 
 pub fn filters(s: &mut State) {

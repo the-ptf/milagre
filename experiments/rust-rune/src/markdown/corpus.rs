@@ -38,7 +38,7 @@ useEffect(() => {
 See [the compositor notes](https://milagre.cloud/design) for the rest."#;
 
 /// Inline kinds, raw HTML, an image, a nested markdown fence, a diff, a language Rune spells differently, math.
-pub const KINDS: &str = r#"Text can be **strong**, _emphasised_, ~~struck~~ and `inline`, with a [web link](https://example.com) and a [file link](/Users/victor/Code/app/README.md).
+pub const KINDS: &str = r#"Text can be **strong**, _emphasised_, ~~struck~~ and `inline`, with a [web link](https://example.com) and a [file link](/Users/you/Code/app/README.md).
 
 Raw <b>HTML</b> stays text, and an image is a link: ![the build graph](https://example.com/graph.png)
 
@@ -124,7 +124,7 @@ root = Stack([title, summary, note, prs, progress, bars, trend, actions])
 title = Heading(\"Three PRs are waiting on you\")
 summary = KeyValue([[\"Open\", \"3\"], [\"Failing CI\", \"1\"], [\"Oldest\", \"4 days\"]])
 note = Callout(\"One check is red on #390.\", \"warning\", \"Heads up\")
-prs = Table([\"PR\", \"Author\", \"CI\"], [[\"#403 Worktree link line\", \"victor\", \"green\"], [\"#390 Sidebar Links\", \"victor\", \"red\"], [\"#388 Archive progress\", \"marcos\", \"green\"]])
+prs = Table([\"PR\", \"Author\", \"CI\"], [[\"#403 Worktree link line\", \"alex\", \"green\"], [\"#390 Sidebar Links\", \"alex\", \"red\"], [\"#388 Archive progress\", \"sam\", \"green\"]])
 progress = Progress(\"Reviewed\", 0.66)
 bars = BarChart([\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\"], [4, 7, 12, 9, 15], \"Merged PRs\")
 trend = LineChart([\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\"], [3, 2, 4, 1, 1], \"Failing checks\")

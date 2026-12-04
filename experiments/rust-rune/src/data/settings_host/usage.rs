@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::Handler;
 use crate::data::LOCAL;
-use crate::data::fixture::{DEER, NOW};
+use crate::data::fixture::{HARBOR, NOW};
 use crate::logic::usage::time::{DAY, FixedZone, HOUR, MINUTE, day_key, format_iso, parse_iso_ms};
 
 #[derive(Debug, Default)]
@@ -88,7 +88,7 @@ fn plan_usage(computer: &str) -> anyhow::Result<Value> {
                 Some("Kiro doesn't report usage."),
             ),
         ]
-    } else if computer == DEER {
+    } else if computer == HARBOR {
         vec![entry(
             "claude",
             account("default", "Claude Code", "work@example.com", true),
@@ -128,7 +128,7 @@ fn calendar(today: i64) -> Vec<(String, i64, f64)> {
 }
 
 fn token_usage(computer: &str, request: &Value) -> anyhow::Result<Value> {
-    if computer != LOCAL && computer != DEER {
+    if computer != LOCAL && computer != HARBOR {
         return Err(anyhow!("Could not reach {computer}."));
     }
     let now = clock();
