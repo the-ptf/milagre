@@ -121,7 +121,9 @@ async function browserChecks() {
       `document.querySelectorAll('[aria-label="${skillMenu}"] [role="option"]')[1].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`,
     );
     assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "the pointer moves the selection");
-    await evaluate(`document.querySelector('[data-picker-panel]').dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))`);
+    await evaluate(
+      `document.querySelectorAll('[aria-label="${skillMenu}"] [role="option"]')[1].dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))`,
+    );
     assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "leaving the menu keeps the selection");
     await press("Enter");
     await waitFor(`${editor}.value === '/milagre-advisor '`, "Enter picks the selected row");

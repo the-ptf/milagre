@@ -67,6 +67,8 @@ type HardwareKeysModule = {
 };
 // Builds older than the iPad one have no module: Return keeps adding a line and there are no shortcuts.
 const native = Platform.OS === "ios" ? requireOptionalNativeModule<HardwareKeysModule>("MilagreHardwareKeys") : null;
+/** Whether Return, Tab and the arrows reach the app from a hardware keyboard: iOS builds with the module, never Android. */
+export const HARDWARE_KEYS = native !== null;
 
 export function chatShortcutIndex(command: KeybindingCommandId) {
   const match = /^chat\.jump\.([1-9])$/.exec(command);

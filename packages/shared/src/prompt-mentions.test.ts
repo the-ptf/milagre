@@ -11,6 +11,7 @@ import {
   mentionedFiles,
   mentionedProject,
   projectsNamed,
+  menuSelection,
   stepMenuSelection,
 } from "./prompt-mentions.mjs";
 import { promptParts } from "./prompt-parts.mjs";
@@ -157,4 +158,10 @@ test("arrow keys move the menu selection and wrap at both ends", () => {
   assert.equal(stepMenuSelection(0, -1, 3), 2);
   assert.equal(stepMenuSelection(5, -1, 3), 1, "a selection past a shrunk list steps from its last row");
   assert.equal(stepMenuSelection(0, 1, 0), 0);
+});
+
+test("the menu shows and picks the same row after its results shrink", () => {
+  assert.equal(menuSelection(5, 3), 2);
+  assert.equal(menuSelection(1, 3), 1);
+  assert.equal(menuSelection(4, 0), 0);
 });

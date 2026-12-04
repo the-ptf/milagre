@@ -8,7 +8,17 @@ import { PageScroll } from "./ui";
 export type SuggestionItem = { key: string; title: string; subtitle?: string; leading?: ReactNode; onPress: () => void };
 
 /** One row of the `/` and `@` menus: the name, then its description on the same line, the selected row filled. */
-function SuggestionRow({ item, selected, onLayout }: { item: SuggestionItem; selected: boolean; onLayout: (frame: LayoutRectangle) => void }) {
+function SuggestionRow({
+  item,
+  selected,
+  onLayout,
+  onHover,
+}: {
+  item: SuggestionItem;
+  selected: boolean;
+  onLayout: (frame: LayoutRectangle) => void;
+  onHover?: () => void;
+}) {
   const { colors } = useTheme();
   return (
     <Pressable
@@ -16,12 +26,13 @@ function SuggestionRow({ item, selected, onLayout }: { item: SuggestionItem; sel
       accessibilityLabel={item.subtitle ? `${item.title}. ${item.subtitle}` : item.title}
       accessibilityState={{ selected }}
       onLayout={(event) => onLayout(event.nativeEvent.layout)}
+      onHoverIn={onHover}
       onPress={() => {
         tap();
         item.onPress();
       }}
       style={({ pressed }) => ({
-        minHeight: 44,
+        minHeight: 52,
         flexDirection: "row",
         alignItems: "center",
         gap: space.md,
@@ -54,18 +65,23 @@ function SuggestionRow({ item, selected, onLayout }: { item: SuggestionItem; sel
 
 /**
  * The menu above the composer while a `/` or `@` token is under the caret. The first row is selected as soon as it
- * opens, so a hardware keyboard's Return or Tab picks it; the arrows move the selection.
+ * opens, so a hardware keyboard's Return or Tab picks it; the arrows and the pointer move the selection, and every new
+ * `menuKey` (a new token or query) scrolls back to the top.
  */
 export function SuggestionList({
   label,
   items,
   selected,
+  menuKey,
+  onSelect,
   style,
   children,
 }: {
   label: string;
   items: readonly SuggestionItem[];
   selected: number;
+  menuKey: string;
+  onSelect?: (index: number) => void;
   style: ViewStyle;
   children?: ReactNode;
 }) {
@@ -74,7 +90,7 @@ export function SuggestionList({
   const view = useRef({ offset: 0, height: 0 });
   const selectedKey = items[selected]?.key;
   useEffect(() => {
-    if (selected === 0) {
+    if (selected <= 0) {
       scroll.current?.scrollTo({ y: 0, animated: false });
       return;
     }
@@ -83,7 +99,7 @@ export function SuggestionList({
     const { offset, height } = view.current;
     if (frame.y < offset) scroll.current?.scrollTo({ y: Math.max(0, frame.y - 4), animated: true });
     else if (frame.y + frame.height > offset + height) scroll.current?.scrollTo({ y: frame.y + frame.height + 4 - height, animated: true });
-  }, [selected, selectedKey]);
+  }, [selected, selectedKey, menuKey]);
   return (
     <PageScroll
       ref={scroll}
@@ -100,7 +116,13 @@ export function SuggestionList({
       }}
     >
       {items.map((item, index) => (
-        <SuggestionRow key={item.key} item={item} selected={index === selected} onLayout={(frame) => frames.current.set(item.key, frame)} />
+        <SuggestionRow
+          key={item.key}
+          item={item}
+          selected={index === selected}
+          onLayout={(frame) => frames.current.set(item.key, frame)}
+          onHover={onSelect && (() => onSelect(index))}
+        />
       ))}
       {children}
     </PageScroll>

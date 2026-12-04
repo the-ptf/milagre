@@ -22,7 +22,7 @@ import { ProviderLogo } from "./ProviderLogo";
 import { Attachments } from "./Attachments";
 import { useProjectFiles } from "./useProjectFiles";
 import { promptToken, fileMentionPath, insertImageMentions, insertPromptToken } from "../lib/file-mentions";
-import { mentionedImages, shiftImageMentions, stepMenuSelection } from "@milagre/shared/prompt-mentions";
+import { menuSelection, mentionedImages, shiftImageMentions, stepMenuSelection } from "@milagre/shared/prompt-mentions";
 import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
@@ -538,7 +538,7 @@ export function PromptComposer({
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
         event.preventDefault();
-        const row = rows[active] ?? rows[0];
+        const row = rows[menuSelection(active, rows.length)];
         if (row) pick(row);
         return;
       }
@@ -567,7 +567,7 @@ export function PromptComposer({
           <PromptMenu
             label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}
             rows={rows}
-            active={active}
+            active={menuSelection(active, rows.length)}
             mentions={menu === "at"}
             onActive={setActive}
             onPick={pick}

@@ -41,7 +41,7 @@ export function PromptMenu({
   const listRef = useRef<HTMLElement>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [rowBox, setRowBox] = useState<{ top: number; height: number } | null>(null);
-  const selected = rows.length ? Math.min(active, rows.length - 1) : -1;
+  const selected = rows.length ? active : -1;
   useLayoutEffect(() => {
     const target = rowRefs.current[selected];
     const list = listRef.current;

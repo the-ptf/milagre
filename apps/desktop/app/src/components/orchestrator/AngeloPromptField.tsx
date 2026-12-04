@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 import { ANGELO_COMMANDS } from "@milagre/shared/orchestrator";
-import { matchingMentionComputers, matchingMentionProjects, mentionedProject, projectsNamed, stepMenuSelection } from "@milagre/shared/prompt-mentions";
+import {
+  matchingMentionComputers,
+  matchingMentionProjects,
+  mentionedProject,
+  menuSelection,
+  projectsNamed,
+  stepMenuSelection,
+} from "@milagre/shared/prompt-mentions";
 import { formatComputerMention, formatFileMention, formatProjectMention, promptParts } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
 import { insertPromptToken, promptToken } from "../../lib/file-mentions";
@@ -109,6 +116,7 @@ export function AngeloPromptField({
             ...milagreMentionRows(true, query).filter((row) => row.key !== "orchestrator"),
           ]
         : [];
+  const selected = menuSelection(active, rows.length);
 
   useEffect(() => {
     setActive(0);
@@ -169,7 +177,7 @@ export function AngeloPromptField({
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
         event.preventDefault();
-        const row = rows[active] ?? rows[0];
+        const row = rows[selected];
         if (row) pick(row);
         return;
       }
@@ -191,7 +199,7 @@ export function AngeloPromptField({
         <PromptMenu
           label={menu === "slash" ? "Commands and skills" : "Projects, computers and files"}
           rows={rows}
-          active={active}
+          active={selected}
           mentions={menu === "at"}
           onActive={setActive}
           onPick={pick}

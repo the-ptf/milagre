@@ -569,7 +569,7 @@ export function PromptField({
       )}
       {query ? (
         <Animated.View entering={openSkills(motionScale)}>
-          <SuggestionList label="Skills" items={menu.items} selected={menu.selected} style={menuStyle}>
+          <SuggestionList label="Skills" items={menu.items} selected={menu.selected} menuKey={menu.key} onSelect={menu.select} style={menuStyle}>
             {loading ? (
               <Text style={[styles.muted, { padding: 12 }]}>Loading skills…</Text>
             ) : error ? (
@@ -582,7 +582,7 @@ export function PromptField({
       ) : null}
       {fileToken ? (
         <Animated.View entering={openSkills(motionScale)}>
-          <SuggestionList label="Mentions" items={menu.items} selected={menu.selected} style={menuStyle}>
+          <SuggestionList label="Mentions" items={menu.items} selected={menu.selected} menuKey={menu.key} onSelect={menu.select} style={menuStyle}>
             <MentionStatus files={mentionFiles} empty={!menu.items.length} />
           </SuggestionList>
         </Animated.View>
