@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PLAN_PANEL, morphRect, planPanelFrame } from "./plan-panel-frame.ts";
+import { PLAN_PANEL, morphRect, pillAnchor, planPanelFrame } from "./plan-panel-frame.ts";
 
 const window = { width: 402, height: 874 };
 const insets = { top: 62, bottom: 34, left: 0, right: 0 };
@@ -67,4 +67,14 @@ test("the morph starts on the pill and ends on the panel", () => {
   const half = morphRect(from, to, 0.5);
   assert.equal(half.width, (from.width + to.width) / 2);
   assert.equal(half.y + half.height, from.y + from.height, "the bottom edge never moves");
+});
+
+test("a panel with no pill yet grows from the bottom right of its iPad pane and stays inside it", () => {
+  const ipad = { width: 1024, height: 768 };
+  const room = { x: 520, width: 504 };
+  const anchor = pillAnchor({ window: ipad, insets, room, height: 24 });
+  assert.ok(anchor.x >= room.x && anchor.x + anchor.width <= room.x + room.width, "the anchor sits in the pane");
+  const { to } = planPanelFrame({ window: ipad, insets, pill: anchor, room, content: 300 });
+  assert.equal(to.x, room.x + PLAN_PANEL.edge);
+  assert.equal(to.width, room.width - 2 * PLAN_PANEL.edge);
 });

@@ -11,6 +11,8 @@ const MAX_INPUT = 64 * 1024;
 const READ_WAIT_MS = 8000;
 const MIN_READ_LIMIT = 4096;
 const TITLE_POLL_MS = 1500;
+const SHELL_SETTLE_MS = 300;
+const SHELL_START_LIMIT_MS = 10_000;
 const MAX_PER_CHAT = 12;
 const MAX_TOTAL = 64;
 const UNIX_SHELLS = new Set(["zsh", "bash", "fish", "sh", "dash", "ksh", "tcsh", "csh", "nu", "xonsh", "elvish"]);
@@ -146,6 +148,35 @@ function savedShell(settingsFile) {
   }
 }
 
+function requireChatId(request) {
+  if (typeof request?.chatId !== "string" || !request.chatId) throw new Error("A Chat is required.");
+  return request.chatId;
+}
+
+function openCommand(request) {
+  const command = request.command;
+  if (command !== undefined && (typeof command !== "string" || command.length > MAX_INPUT)) throw new Error("Invalid Terminal command.");
+  return command;
+}
+
+// Shells such as PowerShell drop keys typed before their first prompt, so a command waits for the startup output to settle.
+function typeWhenSettled(terminal, data, open) {
+  let settle = null;
+  const type = () => {
+    clearTimeout(settle);
+    clearTimeout(limit);
+    listener.dispose();
+    if (!terminal.exited && open()) terminal.pty.write(data);
+  };
+  const limit = setTimeout(type, SHELL_START_LIMIT_MS);
+  limit.unref?.();
+  const listener = terminal.pty.onData(() => {
+    clearTimeout(settle);
+    settle = setTimeout(type, SHELL_SETTLE_MS);
+    settle.unref?.();
+  });
+}
+
 function createTerminals(options = {}) {
   const {
     resolveChat,
@@ -209,10 +240,6 @@ function createTerminals(options = {}) {
       rows: terminal.rows,
       createdAt: terminal.createdAt,
     };
-  }
-  function requireChatId(request) {
-    if (typeof request?.chatId !== "string" || !request.chatId) throw new Error("A Chat is required.");
-    return request.chatId;
   }
   function find(request) {
     if (closed) throw new Error("Terminals are closed.");
@@ -331,6 +358,7 @@ function createTerminals(options = {}) {
     async open(request) {
       const chatId = requireChatId(request);
       if (closed) throw new Error("Terminals are closed.");
+      const command = openCommand(request);
       const worktrees = await resolveChat(chatId);
       if (!Array.isArray(worktrees) || !worktrees.length) throw new Error("This Chat has no Worktree to open a Terminal in.");
       const chosen = request.cwd == null ? worktrees[0] : worktrees.find((worktree) => worktree.path === request.cwd);
@@ -369,6 +397,7 @@ function createTerminals(options = {}) {
       terminal.title = foreground(terminal);
       terminals.set(terminal.id, terminal);
       pty.onData((data) => append(terminal, data));
+      if (command) typeWhenSettled(terminal, `${command.replace(/\r?\n/g, "\r")}\r`, () => terminals.has(terminal.id));
       pty.onExit(() => {
         terminal.exited = true;
         finish(terminal);

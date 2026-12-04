@@ -16,6 +16,7 @@ const { doneDue } = require("@milagre/shared/done");
 const { isHiddenRunChat } = require("@milagre/shared/chats");
 const { PERMISSION_MODES } = require("../agents/permissions.cjs");
 const { githubIssueMessage } = require("./github-issue-start.cjs");
+const { registerSubchatStart } = require("./subchat-start.cjs");
 
 function registerChatControls({
   commands,
@@ -740,6 +741,7 @@ function registerChatLifecycle({
     reopenDoneChat: (...args) => reopenDoneChat(...args),
     wakeSnoozedChat: (...args) => wakeSnoozedChat(...args),
   });
+  registerSubchatStart({ commands, agents, chats, scopeStates, existingChat, sendAsUser });
   const retirement = createChatRetirement({
     agents,
     background,

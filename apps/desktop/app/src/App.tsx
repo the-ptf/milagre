@@ -109,7 +109,7 @@ import { useWorktreeLinearIssues } from "./components/useWorktreeLinearIssues";
 import { LinkIssueHost } from "./components/LinkIssueDialog";
 import { restoredDraft } from "@milagre/shared/linear";
 import { issueSendFields, issueStartContext, issueStartMessage, issueWorktreeFields, type PickedIssue } from "@milagre/shared/issue-start";
-import { chatPullRequests, ownBranchPullRequest, pullRequestRefsCache } from "./lib/chat-pull-requests";
+import { chatPullRequests, mergePill, ownBranchPullRequest, pullRequestRefsCache } from "./lib/chat-pull-requests";
 import { chatPullRequestLink } from "./components/markdown/LinkMenu";
 import { usePastedImages } from "./components/usePastedImages";
 import { DotBackground } from "./components/DotBackground";
@@ -2639,9 +2639,8 @@ function App() {
                                   void executeSend(pullRequestActionBody(pullRequestActionRequest), permissionMode, [], [], true, pullRequestActionRequest);
                                 },
                               }
-                            : selectedSession && branchPr?.state === "OPEN" && branchPr.readyToMerge && !prShown
-                              ? // Nothing blocks the Chat's PR: the pill opens its panel, where it merges.
-                                { label: `Merge #${branchPr.number}`, tone: "green", onRun: changes.showPullRequest }
+                            : selectedSession
+                              ? mergePill(branchPr, prShown, changes.showPullRequest)
                               : undefined
                         }
                         pullRequestReview={
@@ -2673,6 +2672,7 @@ function App() {
                         onArchiveSubagent={archiveChild}
                         onStopAdvisor={stopAdvisor}
                         onRetryAdvisor={retryAdvisor}
+                        agentsFamily={{ sessions: state?.sessions, work: linkedWork, onOpenChat: openLinkedChat }}
                         waitingForSubagents={run?.waitingForSubagents}
                         activity={selectedSession ? chatActivity(selectedSession, run) : undefined}
                         plan={selectedSession?.plan}

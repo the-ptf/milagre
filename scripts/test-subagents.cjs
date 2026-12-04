@@ -156,7 +156,7 @@ async function browserChecks() {
     await waitFor('!!document.querySelector("[data-slot=subagent-track]")');
     await assertMainGutters();
     assert.equal(await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill]").textContent.includes("active")'), false);
-    assert.equal(await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill]").textContent.includes("failed")'), false);
+    assert.match(await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill]").textContent'), /1 failed · 1 working/);
     await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill] button").click()');
     await waitFor('document.querySelector("[data-slot=subagent-popover]")?.dataset.state === "open"');
     assert.equal(await evaluate('document.querySelectorAll("dialog[open], [aria-modal=true]").length'), 0);
@@ -178,7 +178,7 @@ async function browserChecks() {
     await clickLabel("Restore Run tests");
     await evaluate('document.querySelector("[data-subagent-archived-toggle]").click()');
     await waitFor('document.querySelectorAll("[data-subagent-row]").length === 2');
-    await evaluate('document.querySelector("[data-subagent-open]").click()');
+    await evaluate('document.querySelector("[data-subagent-open][data-subagent-id=review]").click()');
     await waitFor('!!document.querySelector("[data-slot=subagent-transcript]")');
     assert.ok(await evaluate('document.querySelector("[data-slot=subagent-transcript]").textContent.includes("Child-only finding")'));
     for (const [width, height] of [
@@ -224,10 +224,18 @@ async function browserChecks() {
     );
     assert.equal(await evaluate('document.querySelector("[data-subagent-plan]").textContent.includes("1 of 3 done")'), true);
     await screenshot("subagent-plan");
-    await clickLabel("Back to subagents");
+    await clickLabel("Back to agents");
     await waitFor('document.querySelectorAll("[data-subagent-row]").length === 2');
-    assert.ok(await evaluate('document.querySelector("[data-subagent-row]").textContent.includes("1 of 3 · 6 files read · 2 commands")'));
-    assert.ok(await evaluate('document.querySelector("[data-subagent-row]").textContent.includes("Now running the auth suite to confirm.")'));
+    assert.ok(
+      await evaluate(
+        'document.querySelector("[data-subagent-id=review]").closest("[data-subagent-row]").textContent.includes("1 of 3 · 6 files read · 2 commands")',
+      ),
+    );
+    assert.ok(
+      await evaluate(
+        'document.querySelector("[data-subagent-id=review]").closest("[data-subagent-row]").textContent.includes("Now running the auth suite to confirm.")',
+      ),
+    );
     await screenshot("subagents-glance-list");
     await evaluate("window.setChildren(window.savedChildren)");
     // Nested subagents sit under the one that started them; a folded branch stays folded through live updates.
@@ -242,13 +250,13 @@ async function browserChecks() {
     await evaluate(nested("running"));
     await waitFor('document.querySelectorAll("[data-subagent-row]").length === 5');
     assert.deepEqual(await evaluate(treeRows), [
-      ["review", 0],
       ["tests", 0],
       ["unit", 1],
       ["flake", 2],
       ["e2e", 1],
+      ["review", 0],
     ]);
-    assert.ok(await evaluate('document.querySelector("[data-slot=subagent-popover]").textContent.includes("3 running · 1 failed · 1 done")'));
+    assert.ok(await evaluate('document.querySelector("[data-slot=subagent-popover]").textContent.includes("1 failed · 3 working · 1 done")'));
     const iconX = (id) => evaluate(`document.querySelector('[data-subagent-id="${id}"] [data-subagent-title]').getBoundingClientRect().left`);
     assert.equal((await iconX("unit")) - (await iconX("tests")), 20, "A child's row starts one indent past its parent's");
     await screenshot("subagents-tree");
@@ -268,15 +276,15 @@ async function browserChecks() {
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Left" });
     await waitFor('document.querySelectorAll("[data-subagent-row]").length === 4');
     assert.deepEqual(await evaluate(treeRows), [
-      ["review", 0],
       ["tests", 0],
       ["unit", 1],
       ["e2e", 1],
+      ["review", 0],
     ]);
     await evaluate("window.setChildren(window.savedChildren)");
     await waitFor('document.querySelectorAll("[data-subagent-row]").length === 2');
     assert.equal(await evaluate('document.querySelectorAll("[data-subagent-branch]").length'), 0, "A flat list draws no tree");
-    await clickLabel("Collapse subagents");
+    await clickLabel("Collapse agents");
     assert.equal(await evaluate('document.activeElement === document.querySelector("[data-slot=subagent-track] [data-face=pill] button")'), true);
     await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill] button").click()');
     window.webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
@@ -294,7 +302,7 @@ async function browserChecks() {
     assert.ok(await evaluate('document.querySelector("[data-subagent-archive-finished]").disabled'));
     assert.ok(await evaluate('document.querySelector("[data-subagent-row]").textContent.includes("Review authentication")'));
     await evaluate("window.finishChildren()");
-    await waitFor('!document.querySelector("[data-slot=subagent-track] [data-face=pill] button svg")');
+    await waitFor('!document.querySelector("[data-slot=subagent-track] [data-face=pill] button").textContent.includes("working")');
     await waitFor('!document.querySelector("[data-subagent-archive-finished]").disabled');
     await evaluate('document.querySelector("[data-subagent-archive-finished]").click()');
     await waitFor('document.querySelectorAll("[data-subagent-row]").length===0');
@@ -389,7 +397,7 @@ async function browserChecks() {
       await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill] button").click()');
     await evaluate('document.querySelector("[data-slot=subagent-track] [data-face=pill] button").click()');
     await waitFor('!!document.querySelector("[data-advisor-stop]")');
-    assert.ok(await evaluate('document.querySelector("[data-subagent-row]").textContent.includes("Codex · Advisor")'));
+    assert.ok(await evaluate('document.querySelector("[data-subagent-row]").textContent.includes("Advisor · Codex")'));
     await screenshot("advisor-running");
     await clickLabel("Stop Security");
     await waitFor('!!document.querySelector("[data-advisor-retry]")');
@@ -403,7 +411,7 @@ async function browserChecks() {
     await waitFor('!!document.querySelector("[data-slot=subagent-transcript]")');
     assert.ok(await evaluate('document.querySelector("[data-slot=subagent-transcript]").textContent.includes("Advisor finding")'));
     await screenshot("advisor-output");
-    await clickLabel("Collapse subagents");
+    await clickLabel("Collapse agents");
     assert.equal(await evaluate('document.querySelector("[data-advisor-result]").getAttribute("aria-label")'), "Codex advisor result: Security");
     assert.equal(await evaluate('document.querySelector("[data-advisor-result]").closest("article").dataset.from'), "app");
     assert.equal(await evaluate('document.querySelector("[data-advisor-result] h3").textContent'), "Security");
@@ -485,7 +493,7 @@ async function browserChecks() {
     await waitFor('document.querySelector("[data-slot=subagent-popover]")?.dataset.state === "open"');
     // The list may still show the archived children from the checks above.
     await evaluate(
-      'document.querySelector("[data-subagent-archived-toggle]")?.textContent === "Back to subagents" && document.querySelector("[data-subagent-archived-toggle]").click()',
+      'document.querySelector("[data-subagent-archived-toggle]")?.textContent === "Back to agents" && document.querySelector("[data-subagent-archived-toggle]").click()',
     );
     await waitFor('document.querySelectorAll("[data-subagent-row]").length === 2');
     assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-subagent-title]")].map(title => title.textContent.trim())'), [
@@ -504,7 +512,7 @@ async function browserChecks() {
     for (const text of ["Ran `sleep 4; cat a.txt`", "Read `a.txt`", "File a: hello from a."])
       assert.ok(await evaluate(`document.querySelector("[data-slot=subagent-transcript]").textContent.includes(${JSON.stringify(text)})`), text);
     await screenshot("antigravity-subagent-transcript");
-    await clickLabel("Collapse subagents");
+    await clickLabel("Collapse agents");
     await evaluate("window.setChildren([])");
     await waitFor('!document.querySelector("[data-slot=subagent-track]")');
     // QA fleet personas (qa-personas.ts): grouped first under their header, each with its avatar, name and QA tag; the
@@ -536,7 +544,7 @@ async function browserChecks() {
     for (const text of ["The mobile user", "375 × 812", "Slow 3G"])
       assert.ok(await evaluate(`document.querySelector("[data-qa-persona-card]").textContent.includes(${JSON.stringify(text)})`), text);
     await screenshot("qa-persona-detail");
-    await clickLabel("Collapse subagents");
+    await clickLabel("Collapse agents");
     await evaluate("window.setChildren([])");
     await waitFor('!document.querySelector("[data-slot=subagent-track]")');
     // A host that sends only the end of each transcript (subagent-tails-v1): the panel reads the whole one once, then
@@ -568,7 +576,7 @@ async function browserChecks() {
     assert.equal(shown.at(-1), "Long entry 31");
     assert.equal(await evaluate("window.subagentReads.length"), 1, "A tail that follows on doesn't read the transcript again");
     await screenshot("subagent-transcript-tails");
-    await clickLabel("Collapse subagents");
+    await clickLabel("Collapse agents");
     await evaluate("window.setChildren([])");
     await waitFor('!document.querySelector("[data-slot=subagent-track]")');
     // A host that sends archived subagents as summaries (archived-subagent-summaries-v1): opening one from the Archived
@@ -624,19 +632,19 @@ async function browserChecks() {
       window.summaryReads.push([scope, chatId, agentId]);
       return window.summaryReads.length === 1 ? Promise.reject(new Error("offline")) : Promise.resolve({ ...window.summaryOf(1), id: "offline", prompt: "After reconnecting", transcript: [] });
     } }; window.setChildren(items => [...items, { ...window.summaryOf(window.summaryAt), id: "offline", title: "Offline review" }])`);
-    await evaluate("document.querySelector(\"[data-slot=subagent-popover] [aria-label='Back to subagents']\").click()");
+    await evaluate("document.querySelector(\"[data-slot=subagent-popover] [aria-label='Back to agents']\").click()");
     await waitFor('[...document.querySelectorAll("[data-subagent-open]")].some(button => button.textContent.includes("Offline review"))');
     await evaluate('[...document.querySelectorAll("[data-subagent-open]")].find(button => button.textContent.includes("Offline review")).click()');
     await waitFor('!!document.querySelector("[data-subagent-failed]")');
     await delay(300);
     assert.equal(await evaluate("window.summaryReads.length"), 1, "a failed read isn't retried while the panel stays open");
     await screenshot("archived-subagent-failed");
-    await evaluate("document.querySelector(\"[data-slot=subagent-popover] [aria-label='Back to subagents']\").click()");
+    await evaluate("document.querySelector(\"[data-slot=subagent-popover] [aria-label='Back to agents']\").click()");
     await waitFor('!!document.querySelector("[data-subagent-open]")');
     await evaluate('[...document.querySelectorAll("[data-subagent-open]")].find(button => button.textContent.includes("Offline review")).click()');
     await waitFor('document.querySelector("[data-slot=subagent-transcript]").textContent.includes("After reconnecting")');
     assert.equal(await evaluate("window.summaryReads.length"), 2, "opening it again reads again");
-    await clickLabel("Collapse subagents");
+    await clickLabel("Collapse agents");
     await evaluate("window.setChildren([])");
     await waitFor('!document.querySelector("[data-slot=subagent-track]")');
     await evaluate(
@@ -661,6 +669,42 @@ async function browserChecks() {
     await evaluate('[...document.querySelectorAll("dialog button")].find(b => b.textContent === "Stop all work").click()');
     await waitFor("window.stopCalls.length === 3");
     assert.deepEqual(await evaluate("window.stopCalls[2]"), ["/fixture#1", "live", true]);
+    assert.equal(await evaluate('document.querySelector("[data-agents-stop-all]").textContent.trim()'), "Stop all 1");
+    await evaluate('document.querySelector("[data-agents-stop-all]").click()');
+    await waitFor('document.querySelector("dialog[open]")?.textContent.includes("cannot stop its subagents on their own")');
+    assert.deepEqual(await evaluate("window.stopCalls[3]"), ["/fixture#1", "live", false]);
+    await evaluate('[...document.querySelectorAll("dialog[open] button")].find(b => b.textContent === "Stop all work").click()');
+    await waitFor("window.stopCalls.length === 5");
+    assert.deepEqual(await evaluate("window.stopCalls[4]"), ["/fixture#1", "live", true]);
+    await evaluate(
+      `window.startCalls = []; window.milagre = { ...window.milagre, getModels: async () => ({ codex: [{ id: "c", name: "C" }], claude: [{ id: "a", name: "A" }] }), createAdvisor: async (...args) => { window.startCalls.push(["advisor", ...args]); return {}; }, createSubchat: async (...args) => { window.startCalls.push(["subchat", ...args]); return { chatKey: "/fixture#9" }; } }; null;`,
+    );
+    await evaluate('document.querySelector("[data-agent-start-toggle]").click()');
+    await waitFor('!!document.querySelector("[data-agent-start=advisor]")');
+    await evaluate('document.querySelector("[data-agent-start=advisor]").click()');
+    await waitFor('document.querySelectorAll("[data-agent-start-form=advisor] [role=radio]").length === 2');
+    assert.equal(await evaluate('document.querySelectorAll("[data-agent-start-form] [role=radio][aria-checked=true]").length'), 1);
+    await evaluate(
+      '(t => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "Check the stop path"); t.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector("[data-agent-start-form] textarea"))',
+    );
+    await evaluate('[...document.querySelectorAll("[data-agent-start-form] button")].find(b => b.textContent === "Ask").click()');
+    await waitFor("window.startCalls.length === 1");
+    assert.deepEqual(await evaluate("window.startCalls[0].slice(0, 2)"), ["advisor", "/fixture#1"]);
+    assert.equal(await evaluate("window.startCalls[0][2].prompt"), "Check the stop path");
+    await waitFor('!document.querySelector("[data-agent-start-form]")');
+    await evaluate('document.querySelector("[data-agent-start-toggle]").click()');
+    await waitFor('!!document.querySelector("[data-agent-start=subchat]")');
+    await evaluate('document.querySelector("[data-agent-start=subchat]").click()');
+    await waitFor('!!document.querySelector("[data-agent-start-form=subchat] textarea")');
+    await evaluate(
+      '(t => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set.call(t, "QA the pill on iPad"); t.dispatchEvent(new Event("input", { bubbles: true })); t.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); })(document.querySelector("[data-agent-start-form] textarea"))',
+    );
+    await waitFor("window.startCalls.length === 2");
+    assert.deepEqual(await evaluate("[window.startCalls[1][0], window.startCalls[1][1], window.startCalls[1][2].body]"), [
+      "subchat",
+      "/fixture#1",
+      "QA the pill on iPad",
+    ]);
     await evaluate(
       `window.answers = []; window.milagre = { ...window.milagre, respondToPermission: async (...args) => { window.answers.push(args); if (window.answers.length === 1) throw new Error("Computer disconnected"); return true; } }; window.setChildren([{ id: "advisor:exec", source: "milagre-advisor", mode: "execution", provider: "codex", title: "Run the tests", status: "waiting", startedAt: Date.now(), updatedAt: Date.now(), transcript: [], approvals: [{ requestId: "advisor:exec/1", kind: "command", title: "Run the auth suite", tool: "Bash", command: "npm test", allowForChat: true }] }]);`,
     );

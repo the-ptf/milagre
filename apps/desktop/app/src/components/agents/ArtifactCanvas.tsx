@@ -71,7 +71,6 @@ export type PageState = {
   mode?: { input: "mouse"; comment: boolean; cursor?: string };
   pins?: PagePin[];
   watch?: string | null;
-  rail?: boolean;
   scale?: number;
   reveal?: { key: string; nonce: number };
 };
@@ -122,7 +121,7 @@ export function ArtifactFrame({
     const parts: [string, Record<string, unknown> & { t: string }][] = [];
     if (state.mode) parts.push(["mode", { t: "mode", ...state.mode }]);
     if (state.scale !== undefined) parts.push(["scale", { t: "scale", s: state.scale }]);
-    if (state.pins) parts.push(["pins", { t: "pins", pins: state.pins, watch: state.watch ?? null, rail: !!state.rail }]);
+    if (state.pins) parts.push(["pins", { t: "pins", pins: state.pins, watch: state.watch ?? null }]);
     if (state.reveal) parts.push(["reveal", { t: "reveal", k: state.reveal.key, n: state.reveal.nonce }]);
     for (const [name, command] of parts) {
       const key = JSON.stringify(command);

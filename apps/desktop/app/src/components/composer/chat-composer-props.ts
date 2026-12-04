@@ -1,4 +1,5 @@
 import type { PullRequestLink } from "../markdown/LinkMenu";
+import type { AgentsFamily } from "../agents/SubagentTrack";
 import type { MessageDelivery } from "@milagre/shared/queued-messages";
 import type { AgentSession } from "@milagre/shared/model";
 import type { AgentPort, BackgroundTask, ChatPlan, ContextUsage, ImageAttachment, Subagent } from "../../model";
@@ -74,6 +75,8 @@ export interface ChatComposerProps {
   onArchiveSubagent?: (id: string, archived: boolean) => void;
   onStopAdvisor?: (id: string) => void;
   onRetryAdvisor?: (id: string) => void;
+  /** The open Chat's family, so the Agents pill lists its Subchats beside its subagents and opens one. */
+  agentsFamily?: AgentsFamily;
   waitingForSubagents?: boolean;
   activity?: ChatActivity;
   plan?: ChatPlan;

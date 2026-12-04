@@ -3,11 +3,11 @@ import { SettleDrag, type SettleActions } from "./settle-drag";
 import { Image, Pressable, ScrollView, Text, View, type ViewInstance, type ViewStyle } from "react-native";
 import { useOpenFile } from "./panel-page";
 import { ArrowUp01Icon, Attachment01Icon, Cancel01Icon, File01Icon, StopIcon, Video01Icon } from "./icon-data";
-import type { ChatMessage, ContextUsage } from "@milagre/shared/model";
+import type { ChatMessage, ContextUsage, Subagent } from "@milagre/shared/model";
 import { compactionContext } from "@milagre/shared/compaction";
 import { NO_PROJECT_LABEL } from "@milagre/shared/chats-home";
 import type { ComposerQuote } from "@milagre/shared/prompt-parts";
-import { shiftImageMentions, type MentionChat, type MentionComputer } from "@milagre/shared/prompt-mentions";
+import { mentionedQuotes, shiftImageMentions, shiftQuoteMentions, type MentionChat, type MentionComputer } from "@milagre/shared/prompt-mentions";
 import type { Client, Snapshot } from "./client";
 import { useComposer, useComposerDrafts } from "./session";
 import { ComposerTray, OfflineTray, type OfflineTrayTarget } from "./offline-tray";
@@ -26,9 +26,9 @@ import { useTheme } from "./theme";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { PersistenceNotice } from "./persistence-notice";
 import { ProviderUpdatePill } from "./provider-update-notice";
-import { SubchatAsk, SubchatPill, type SubchatPanelState } from "./subchat-pill";
+import { AgentsPill, SubchatAsk, type AgentsPanelState } from "./agents-pill";
 import { PlanPill, type PlanPanelState } from "./plan-pill";
-import { PullRequestAction, PullRequestMerge, PullRequestReview, SubagentChip } from "./status-indicators";
+import { PullRequestAction, PullRequestMerge, PullRequestReview } from "./status-indicators";
 import { TerminalChip, terminalPlaces } from "./terminal";
 import { PortsChip } from "./ports";
 import { SimulatorChip } from "./simulator";
@@ -56,7 +56,7 @@ type DockChipsProps = {
   chatId: string;
   savedId?: string;
   chatsHomeOpen: boolean;
-  subchatPanel: SubchatPanelState;
+  agentsPanel: AgentsPanelState;
   messages: ChatMessage[];
   actionPr?: PullRequest;
   actionDisabled: boolean;
@@ -71,8 +71,7 @@ type DockChipsProps = {
   onTerminal: () => void;
   ports: Parameters<typeof PortsChip>[0]["ports"];
   planPanel: PlanPanelState;
-  agents: Parameters<typeof SubagentChip>[0]["agents"];
-  onAgents: () => void;
+  agents: readonly Subagent[];
 };
 
 function DockChips(props: DockChipsProps) {
@@ -88,7 +87,6 @@ function DockChips(props: DockChipsProps) {
       contentContainerStyle={{ flexGrow: 1, flexDirection: "row", alignItems: "center", paddingHorizontal: 16, gap: 8 }}
     >
       <ProviderUpdatePill />
-      {own && <SubchatPill panel={props.subchatPanel} messages={props.messages} />}
       {props.actionPr && own && <PullRequestAction pr={props.actionPr} disabled={props.actionDisabled} onRun={props.onAction} />}
       {props.mergeable && own && pr && <PullRequestMerge pr={pr} onOpen={() => props.onOpenPr()} />}
       {own && pr && props.openThreads > 0 && <PullRequestReview count={props.openThreads} onOpen={() => props.onOpenPr("threads")} />}
@@ -106,7 +104,7 @@ function DockChips(props: DockChipsProps) {
       {saved && <PortsChip key={`ports-${chatId}`} chatId={chatId} ports={props.ports} />}
       <PlanPill panel={props.planPanel} />
       {saved && <SimulatorChip key={chatId} chatId={chatId} />}
-      {props.agents.length > 0 && <SubagentChip agents={props.agents} provider={chat?.provider} onPress={props.onAgents} />}
+      {own && <AgentsPill panel={props.agentsPanel} messages={props.messages} agents={props.agents} provider={chat?.provider} />}
     </ScrollView>
   );
 }
@@ -322,7 +320,7 @@ function DraftComposer(props: DraftComposerProps) {
   const draft = held.drafts[chatId] || "";
   const quotes = held.quotes[chatId] || NO_QUOTES;
   const attachments = held.attachments[chatId] || NO_ATTACHMENTS;
-  const empty = !draft.trim() && !quotes.length && !attachments.length;
+  const empty = !draft.trim() && !attachments.length;
   const sendDisabled = props.sendBlocked || empty;
   const focused = useRef(false);
   const field = useRef<ViewInstance>(null);
@@ -358,8 +356,12 @@ function DraftComposer(props: DraftComposerProps) {
       )}
       <QuoteChips
         quotes={quotes}
+        named={mentionedQuotes(draft, quotes.length)}
         disabled={busy}
-        onRemove={(id) => composer.setQuotes((current) => ({ ...current, [chatId]: (current[chatId] || []).filter((quote) => quote.id !== id) }))}
+        onRemove={(index) => {
+          composer.setQuotes((current) => ({ ...current, [chatId]: quotes.filter((_, at) => at !== index - 1) }));
+          composer.setDrafts((current) => ({ ...current, [chatId]: shiftQuoteMentions(draft, index) }));
+        }}
       />
       {!!attachments.length && <AttachmentStrip chatId={chatId} attachments={attachments} disabled={busy || picking} />}
       <PromptField
@@ -379,6 +381,7 @@ function DraftComposer(props: DraftComposerProps) {
         provider={props.provider}
         attachmentNames={attachments.map((item) => item.name)}
         quoteTexts={quotes.map((quote) => quote.text)}
+        quotes={quotes.length}
         images={attachments.filter((item) => item.image).length}
         onImagePaste={props.onImagePaste}
         known={props.known}
@@ -398,9 +401,7 @@ function DraftComposer(props: DraftComposerProps) {
         }}
         focusRequest={props.focusRequest}
         onTouchStart={props.onTouchStart}
-        onChangeText={(value) => {
-          composer.setDrafts((current) => ({ ...current, [chatId]: value }));
-        }}
+        onChangeText={(value) => composer.setDrafts((current) => ({ ...current, [chatId]: value }))}
         renderControls={(mic) => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 2 }}>
             {props.controls}
@@ -439,12 +440,12 @@ type ChatComposerDockProps = {
   chatId: string;
   chatsHomeOpen: boolean;
   disconnected: boolean;
-  subchatPanel: SubchatPanelState;
+  agentsPanel: AgentsPanelState;
   messages: ChatMessage[];
   onOpenChat: (chatKey: string) => void;
   question?: Question;
   answering: boolean;
-  chips: Omit<DockChipsProps, "chat" | "chatId" | "chatsHomeOpen" | "subchatPanel" | "messages">;
+  chips: Omit<DockChipsProps, "chat" | "chatId" | "chatsHomeOpen" | "agentsPanel" | "messages">;
   running: boolean;
   canSteer: boolean;
   actionBusy: boolean;
@@ -525,9 +526,11 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
         failure={project.state.persistence}
         offline={props.disconnected}
       />
-      {chat && !chatsHomeOpen && asking && <SubchatAsk panel={props.subchatPanel} messages={props.messages} onOpenChat={props.onOpenChat} />}
+      {chat && !chatsHomeOpen && asking && (
+        <SubchatAsk panel={props.agentsPanel} messages={props.messages} agents={props.chips.agents} onOpenChat={props.onOpenChat} />
+      )}
       {asking && (
-        <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} subchatPanel={props.subchatPanel} messages={props.messages} />
+        <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} agentsPanel={props.agentsPanel} messages={props.messages} />
       )}
       {chat?.queued?.length ? (
         <QueuedMessages
