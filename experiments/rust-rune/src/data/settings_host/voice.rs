@@ -1,6 +1,7 @@
-//! The fixture's answers to Voice's speech-model methods (`app:dictation-status`, `-download`, `-cancel` and
-//! `-remove`, the window's `dictation` bridge in main), kept in memory: Whisper Large v3 Turbo downloaded, Parakeet
-//! part way down.
+//! The fixture's answers to dictation's methods, kept in memory: the speech models (`app:dictation-status`,
+//! `-download`, `-cancel`, `-remove` and `-prepare`, the window's `dictation` bridge in main) with Whisper Large v3
+//! Turbo downloaded and Parakeet part way down, and the daemon's `dictation:context` (the Project's names and saved
+//! spellings) and `dictation:polish` (the fix-up, which here spells "code X" as Codex and "rune" as Rune).
 
 use anyhow::anyhow;
 use serde_json::{Value, json};
@@ -63,6 +64,16 @@ impl Handler for Host {
                 model.ready = false;
                 model.received = None;
             }),
+            "app:dictation-prepare" => Ok(Value::Null),
+            "dictation:context" => Ok(json!({
+                "terms": ["Milagre", "Codex", "PromptComposer", "voice-dictation.ts"],
+                "corrections": [{ "heard": "mill agree", "spelling": "Milagre" }],
+            })),
+            "dictation:polish" => {
+                let text = args.get(0).and_then(|request| request.get("text")).and_then(Value::as_str).unwrap_or_default();
+                let fixed = text.replace("code X", "Codex").replace("rune", "Rune");
+                Ok(json!({ "polished": fixed != text, "text": fixed }))
+            }
             _ => return None,
         })
     }

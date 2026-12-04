@@ -69,6 +69,7 @@ pub const KEYBINDING_COMMANDS: &[KeybindingCommand] = &[
     command("chat.jump.9", "Open Chat 9", Navigation, &["mod+9"], true, false),
     command("chat.find", "Find in Chat", Chat, &["mod+f"], false, false),
     command("chat.quote", "Quote the selected text in the next message", Chat, &["mod+shift+'"], false, false),
+    command("dictation.toggle", "Dictate", Chat, &["alt+space"], true, false),
     command("changes.toggle", "Show or hide Changes", Panels, &["mod+shift+d"], true, true),
     command("terminal.toggle", "Show or hide Terminals", Panels, &["mod+j"], false, false),
     command("terminal.new", "New Terminal", Panels, &["mod+t"], false, false),

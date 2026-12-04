@@ -36,3 +36,17 @@ Neither holds code from MonoCode (hardbeat920/monocode); its MIT notice stays wi
 - Here: `assets/logos/connector-*.svg`.
 - Licence: CC0 1.0 (repository copy: `licenses/simple-icons-LICENSE.md`). The marks are their owners' trademarks, used to
   name each service.
+
+## whisper.cpp and the speech models
+
+- Source: whisper.cpp (ggml-org/whisper.cpp), built from source by the `whisper-rs-sys` crate 0.15 that `whisper-rs`
+  0.16 wraps, a dependency with the `whisper` feature only (on with `live`), not copied code. Listed here because a
+  bundle built with it links whisper.cpp and ggml into the binary, which transcribes dictation
+  (`src/platform/speech/engine.rs`).
+- Licence: MIT, Copyright (c) 2023-2026 The ggml authors.
+- Models: never shipped or copied. Settings › Speech model downloads them on request into the profile's `dictation/`
+  folder, the same files main's desktop app uses: Whisper weights in ggml form from
+  `huggingface.co/ggerganov/whisper.cpp` (OpenAI Whisper, MIT, Copyright (c) 2022 OpenAI), and Parakeet TDT 0.6B v3
+  from `huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8` (NVIDIA, CC-BY-4.0).
+- Platform: the microphone (`src/platform/audio.rs`, through `cpal`) and transcription run on macOS only. Default
+  builds, tests and snapshots don't compile whisper.cpp; the fixture scripts each take.

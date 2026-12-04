@@ -13,6 +13,7 @@ mod bar;
 pub mod catalog;
 mod commands;
 mod context;
+pub mod dictation;
 mod editor;
 pub mod footer;
 mod menu;
@@ -328,6 +329,7 @@ impl Composer {
             follow_ups: self.follow_ups,
             compacting: self.compacting,
             blocked: self.block.is_some(),
+            dictating: false,
         }
     }
 

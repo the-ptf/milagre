@@ -6,6 +6,7 @@ use crate::app::State;
 use crate::settings::scenes as settings;
 use crate::theme::ColorMode;
 use crate::ui::gallery;
+use crate::workspace::chat::composer::dictation::scenes as dictation;
 use crate::workspace::chat::composer::scenes as composer;
 use crate::workspace::dock::PanelKind;
 use crate::workspace::panel::changes::scenes as review;
@@ -130,6 +131,13 @@ pub const SCENES: &[Scene] = &[
     ("composer-new-chat", composer::new_chat),
     ("composer-pr-pill", composer::pr_pill),
     ("composer-archived", composer::archived),
+    ("dictation-idle", dictation::idle),
+    ("dictation-download", dictation::download),
+    ("dictation-recording", dictation::recording),
+    ("dictation-transcribing", dictation::transcribing),
+    ("dictation-fixing", dictation::fixing),
+    ("dictation-permission", dictation::permission),
+    ("dictation-failed", dictation::failed),
     ("gallery", gallery::scene_gallery),
     ("gallery-menu", gallery::scene_menu),
     ("gallery-select", gallery::scene_select),

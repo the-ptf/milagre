@@ -5,7 +5,7 @@
 
 use rune::{El, Tx, el, row, text};
 
-use super::{SendAction, catalog, context, picker};
+use super::{SendAction, SendState, catalog, context, dictation, picker};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::copy::model_copy::{PermissionMode as Mode, effort_copy};
@@ -100,7 +100,7 @@ pub fn model_chip(s: &State, look: Look) -> El {
 pub fn send_button(s: &State, look: Look) -> El {
     let t = look.t;
     let c = &s.composer;
-    let state = c.send_state();
+    let state = SendState { dictating: s.dictation.dictating(), ..c.send_state() };
     let action = state.button();
     let fill = if c.model_option().ultracode && c.ultracode { t.purple } else { t.ink };
     let mark = match action {
@@ -157,5 +157,12 @@ pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
         .child(if asking { el().size(SEND_BUTTON, SEND_BUTTON) } else { attach(look) })
         .child(el().grow(1.0))
         .child(picker::view(s, look, model_chip(s, look), layer))
-        .child(row().gap(6.0).items_center().children(context::view(s, look, layer)).child(answer.unwrap_or_else(|| send_button(s, look))))
+        .child(
+            row()
+                .gap(6.0)
+                .items_center()
+                .children(context::view(s, look, layer))
+                .children(dictation::view::view(s, look, layer))
+                .child(answer.unwrap_or_else(|| send_button(s, look))),
+        )
 }

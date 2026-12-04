@@ -44,6 +44,7 @@ impl State {
             }
             Command::FindInChat => crate::workspace::chat::find::toggle(self, tx),
             Command::QuoteSelection => crate::workspace::chat::find::quote(self, tx),
+            Command::Dictate => crate::workspace::chat::composer::dictation::shortcut::toggle(self),
             Command::Minimize => tx.minimize(),
             Command::Zoom => tx.toggle_maximized(),
             Command::ToggleFullScreen => tx.toggle_full_screen(),

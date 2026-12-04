@@ -197,7 +197,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     landed || ran
 }
 
-fn land(s: &mut State) -> bool {
+pub(crate) fn land(s: &mut State) -> bool {
     if s.settings_calls.waiting.is_empty() {
         return false;
     }

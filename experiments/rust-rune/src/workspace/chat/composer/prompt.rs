@@ -199,6 +199,20 @@ fn source_upto(edit: &TextEdit, end: usize) -> String {
     out
 }
 
+/// Where byte `at` of the editor's text falls in its prompt.
+pub fn source_offset(edit: &TextEdit, at: usize) -> usize {
+    source_upto(edit, at).len()
+}
+
+/// Where byte `at` of the prompt `source` falls in the editor that [`edit_from`] makes of it.
+pub fn edit_offset(source: &str, at: usize, known: Known) -> usize {
+    let mut at = at.min(source.len());
+    while !source.is_char_boundary(at) {
+        at -= 1;
+    }
+    labelled(&source[..at], known).0.len()
+}
+
 /// The editor's text and pills for `source`.
 fn labelled(source: &str, known: Known) -> (String, Vec<MarkRange>) {
     let mut text = String::with_capacity(source.len());
