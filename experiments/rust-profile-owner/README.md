@@ -283,13 +283,20 @@ and passes.
 - `tests/support/mod.rs` counted any `turn-*` event but `turn-started` as a turn end.
 - `checkpoint:restore` had no `assertWritable` (the Link-free part is ported).
 
-**Known gaps (CP5b):** diff-refresh's `worktrees[*].diff` after a turn (the differential strips it); checkpoint
-capture and restore run synchronously under the profile lock; one root per Worktree (Link roots are CP5b), and
-`checkpoint:list`, `preview` and `rewind` admit the Project where Node's `rootsFor` reads it read-only; the Worktree
-parts of `assertWritable` (a Worktree changing Chat mode or in a shared Chat), which need Links; checkpoint discard,
-which Node does only for an aborted limit-resume; real title models, and a title model call isn't cancelled when its
-15 s timeout fires (`TitleModel` has no cancel); Claude's `state.compactWindow` from usage for the context meter; a
-prompt cut at 300 UTF-16 units that splits a surrogate pair becomes U+FFFD where Node keeps the lone surrogate.
+**Closed after CP5a:** checkpoint capture, finish and restore run on their own ordered queue off the profile lock,
+and a send answers once its start capture is in (a held queue still serves reads); a title model call gets Node's
+`signal`, aborted at the 15 s timeout; `worktrees[*].diff` refreshes 1.2 s after a file-changing step or turn end and
+on a Project's first read (the differential compares it); the Claude adapter measures usage against
+`state.compactWindow` (the setting, then Claude Code's `get_context_usage`); an event with `limitResumeAborted`
+discards its message's checkpoint.
+
+**Known gaps (CP5b):** one root per Worktree (Link roots are CP5b), and `checkpoint:list`, `preview` and `rewind`
+admit the Project where Node's `rootsFor` reads it read-only; the Worktree parts of `assertWritable` (a Worktree
+changing Chat mode or in a shared Chat), which need Links; usage-limit continuations: the ChatHost records no
+`limitTurn`, so `chat:limit-resume` stays refused and nothing schedules, sweeps or runs one (or emits
+`limitResumeAborted`); diff refreshes on focus (`focused`, `focusedChat`) and `worktree:refresh-diffs`; real title
+models; a prompt cut at 300 UTF-16 units that splits a surrogate pair becomes U+FFFD where Node keeps the lone
+surrogate.
 
 ## CP5b: a Chat's agent tools through command:list/describe/run (fake providers)
 
@@ -342,6 +349,28 @@ The Chats home is left out of `project_list` and `validateProject`, where Node l
 doesn't serve the Chats home at all. `empty_chat` refuses a Project with `adoptionPending` or `releasedAt` as
 Node's `assertWritable` does; the Worktree checks (changing Chat mode, a shared-Chat preparation) wait for Links.
 
+## CP5b: OpenCode, Pi, Antigravity, Kiro and Grok Chats (opt-in, fake providers)
+
+The provider launch also takes `opencode` and `kiro` (`{program, home, path, user}`) and `pi`, `antigravity` and
+`grok` (`{program, home, configDirectory, path, user}`, the folder being the profile Milagre owns for the agent:
+`PI_CODING_AGENT_DIR`, `GEMINI_HOME`, `GROK_HOME`). Their adapters come from `milagre-agent-providers` through
+`milagre_rust_runtime::agent_providers`; a router per provider keys them by folder and `tldrEnabled`, since each
+adapter's instructions are fixed. All OpenCode adapters of one owner share one `opencode serve` per program, stopped
+with the owner; Pi's adapters share `listPiModels`' cache; ACP agents report the owner's `--app-version` in
+`initialize`.
+
+The owner expects the app to have prepared Antigravity's and Grok's profiles (`prepareAntigravityProfile`,
+`prepareGrokProfile`) and never makes them itself. Only HOME, PATH, USER and LOGNAME (plus the profile variable)
+reach these CLIs, so API keys in the app's environment (OpenRouter for Pi, `OLLAMA_HOST`) are not passed; Pi still
+reads the sign-ins in `$HOME/.pi/agent`.
+
+**Evidence:** the providers' differentials in `experiments/rust-agent-providers` (Node session against Rust adapter
+on the same fake) and `tests/real_providers.rs` here: OpenCode, Pi and the three ACP agents each run a first and a
+queued turn through the installed-owner client against their fake CLI, and no process outlives the owner's stop.
+
+**Known gaps:** `agent:models` is not served for any provider (each crate lists its own models); no command
+classifiers, MCP servers, images or advisor modes for these providers (each asks instead, see the crate README).
+
 ## CP5c: linked Worktree reads, chat_fork and unopened Projects (fake providers)
 
 Served on top of CP5b, 18 tools now (`tests/agent-tool-contract.cjs` SERVED, contract regenerated):
@@ -368,7 +397,7 @@ error paths (unlinked Worktree, outside paths, `-` arguments, missing files, a d
 `chat_fork` retries, conflicts, archived, missing message and unknown Chats, management reads of the unopened
 Project from a Full Chat, and the states after each change. **0 differences** on repeated runs; CP5a and CP5b
 (now 134 cases) stay at 0. The Worktree diff counts and the `linked_git` channels are left out: Node's diff
-refresh runs when `git status` wakes its watcher, and the owner has no diff refresh yet.
+refresh runs when `git status` wakes its watcher, and the owner refreshes diffs only after a turn and on a Project's first read.
 
 **Known gaps:** shared Link Chats (Link-scope keys and Worktrees with `sharedChat`) are refused; `chat_start`,
 `chat_set_mode`, `chat_respond`, `chat_edit`, `worktree_create/remove/link/unlink`, designs, artifacts and

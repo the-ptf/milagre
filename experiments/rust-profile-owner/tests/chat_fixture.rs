@@ -1078,3 +1078,36 @@ fn without_a_title_model_a_chat_stays_waiting_for_its_title() {
     assert!(session.get("generatedTitle").is_none());
     stop(owner, client);
 }
+
+#[test]
+fn a_start_capture_runs_off_the_profile_lock_and_its_turn_waits_for_it() {
+    let copy = Copy::new();
+    let claude = MockProvider::new("claude");
+    let owner = copy.start(std::slice::from_ref(&claude));
+    let mut client = Client::new(&owner);
+    let a = &copy.projects[0];
+    client.call("project:read", json!([a, {"state": true}]));
+    let hold = owner.hold_checkpoints();
+    let sender = {
+        let mut sending = Client::new(&owner);
+        let request = send(a, "claude", "model-a", "captured first", "held-1");
+        std::thread::spawn(move || sending.call("chat:send", request))
+    };
+    // The send saved its message and waits for its capture, while other commands still run.
+    client.wait(|c| {
+        c.call("state:read", json!([a]))["state"]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["body"] == "captured first")
+    });
+    assert!(client.call("chat:runs", json!([]))["runs"]
+        .as_object()
+        .is_some_and(|runs| !runs.is_empty()));
+    assert!(claude.state.lock().unwrap().turns.is_empty());
+    assert!(!sender.is_finished());
+    drop(hold);
+    assert_eq!(sender.join().unwrap(), json!({"sessionId": 1}));
+    assert_eq!(claude.state.lock().unwrap().turns.len(), 1);
+    stop(owner, client);
+}

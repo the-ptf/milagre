@@ -1,0 +1,26 @@
+[package]
+name = "milagre-agent-providers"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+description = "Antigravity, Kiro, Grok, OpenCode and Pi adapters for Milagre's Rust ChatHost."
+
+# Standalone: not a member of any other Rust workspace in the repo.
+[workspace]
+
+[dependencies]
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["std", "alloc"] }
+getrandom = "0.4"
+milagre-owner-store = { path = "../rust-owner" }
+milagre-acp = { path = "../rust-acp", default-features = false }
+libc = "0.2"
+regex = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tokio = { version = "1.47", features = ["rt-multi-thread", "process", "io-util", "sync", "time", "macros", "net"] }
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"

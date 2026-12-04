@@ -1,6 +1,8 @@
 //! Providers registered with the shared `ChatHost`, wrapped so the owner can end one Chat's agent session
 //! (Node's `agents.closeChat`): reload, delete and stopping a subagent's whole session, and add the notes Milagre
-//! tells the agent to the next turn it starts (runtime.cjs `agentNotes`).
+//! tells the agent to the next turn it starts (runtime.cjs `agentNotes`). A turn whose task checkpoint is still being
+//! captured starts once that capture finished, as runtime.cjs awaits `beforeTask` before it starts the turn.
+use crate::checkpoint_queue::Gate;
 use milagre_owner_store::{
     chat_host::{
         AnswerId, ImageInput, ModeChangeId, Provider, ProviderError, ProviderEvent, TurnId,
@@ -16,6 +18,8 @@ use std::{
 type Shared = Arc<Mutex<Box<dyn Provider>>>;
 type Latest = Arc<Mutex<HashMap<String, TurnId>>>;
 type Notes = Arc<Mutex<HashMap<String, Vec<String>>>>;
+/// The start capture each Chat's next turn waits for, by the Chat key providers get.
+pub type Gates = Arc<Mutex<HashMap<String, Arc<Gate>>>>;
 
 fn locked<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex
@@ -23,26 +27,69 @@ fn locked<T: ?Sized>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+/// A turn waiting for its Chat's start capture.
+struct Waiting {
+    chat: String,
+    turn: TurnId,
+    request: RawJson,
+    images: Vec<ImageInput>,
+    interrupted: bool,
+    gate: Arc<Gate>,
+}
+
+/// One registered provider and what the owner keeps beside it.
+#[derive(Clone)]
+struct Handle {
+    inner: Shared,
+    latest: Latest,
+    notes: Notes,
+    waiting: Arc<Mutex<Vec<Waiting>>>,
+    /// Failed starts of waiting turns, handed to the host with the provider's next events.
+    left: Arc<Mutex<Vec<ProviderEvent>>>,
+}
+
 /// Every registered provider's session handle, by provider name.
 #[derive(Default)]
 pub struct Sessions {
-    providers: Vec<(Shared, Latest)>,
+    providers: Vec<Handle>,
     notes: Notes,
+    gates: Gates,
 }
 
 impl Sessions {
     /// Wraps `provider` for the host and keeps a handle to it.
     pub fn wrap(&mut self, provider: Box<dyn Provider>) -> Box<dyn Provider> {
         let name = provider.name().to_owned();
-        let shared: Shared = Arc::new(Mutex::new(provider));
-        let latest: Latest = Arc::default();
-        self.providers.push((shared.clone(), latest.clone()));
+        let handle = Handle {
+            inner: Arc::new(Mutex::new(provider)),
+            latest: Arc::default(),
+            notes: self.notes.clone(),
+            waiting: Arc::default(),
+            left: Arc::default(),
+        };
+        self.providers.push(handle.clone());
         Box::new(Closable {
             name,
-            inner: shared,
-            latest,
-            notes: self.notes.clone(),
+            handle,
+            gates: self.gates.clone(),
         })
+    }
+
+    /// Where the checkpoint hook leaves the capture a Chat's next turn waits for.
+    pub fn gates(&self) -> Gates {
+        self.gates.clone()
+    }
+
+    /// The capture `chat`'s next turn waits for.
+    pub fn wait_for(gates: &Gates, chat: &str, gate: Arc<Gate>) {
+        locked(gates).insert(outbound(chat), gate);
+    }
+
+    /// Starts every waiting turn whose capture finished.
+    pub fn start_ready(&self) {
+        for handle in &self.providers {
+            handle.start_ready();
+        }
     }
 
     /// `agentNotes` `tell`: a `<milagre_note>` the Chat's next turn starts with, after its prompt.
@@ -58,18 +105,19 @@ impl Sessions {
         let chat = outbound(chat);
         self.providers
             .iter()
-            .any(|(_, latest)| locked(latest).contains_key(&chat))
+            .any(|handle| locked(&handle.latest).contains_key(&chat))
     }
 
     /// Ends the Chat's session in every provider that ran a turn for it. Returns whether any was ended.
     pub fn close(&self, chat: &str) -> Result<bool, String> {
         let chat = outbound(chat);
         let mut closed = false;
-        for (provider, latest) in &self.providers {
-            let Some(turn) = locked(latest).remove(&chat) else {
+        for handle in &self.providers {
+            let Some(turn) = locked(&handle.latest).remove(&chat) else {
                 continue;
             };
-            locked(provider)
+            handle.drop_waiting(&chat, turn);
+            locked(&handle.inner)
                 .close_chat(&chat, turn)
                 .map_err(|error| error.message.clone())?;
             closed = true;
@@ -83,14 +131,15 @@ fn outbound(chat: &str) -> String {
     milagre_owner_store::jsjson::decode_text_strict(chat).unwrap_or_else(|_| chat.to_owned())
 }
 
-struct Closable {
-    name: String,
-    inner: Shared,
-    latest: Latest,
-    notes: Notes,
+fn chat_of(request: &RawJson) -> &str {
+    request
+        .0
+        .get("chatId")
+        .and_then(Value::as_str)
+        .unwrap_or("")
 }
 
-impl Closable {
+impl Handle {
     /// runtime.cjs startTurn: the prompt, then the notes waiting for the Chat, each after a blank line. The notes go
     /// back in front of any told meanwhile when the start fails.
     fn with_notes(
@@ -98,11 +147,7 @@ impl Closable {
         request: &RawJson,
         start: impl FnOnce(&RawJson) -> Result<(), ProviderError>,
     ) -> Result<(), ProviderError> {
-        let chat = request
-            .0
-            .get("chatId")
-            .and_then(Value::as_str)
-            .unwrap_or("");
+        let chat = chat_of(request);
         let notes = locked(&self.notes).remove(chat).unwrap_or_default();
         if notes.is_empty() {
             return start(request);
@@ -123,11 +168,90 @@ impl Closable {
         result
     }
 
+    fn start(
+        &self,
+        turn: TurnId,
+        request: &RawJson,
+        images: &[ImageInput],
+    ) -> Result<(), ProviderError> {
+        let inner = self.inner.clone();
+        self.with_notes(request, |request| {
+            let mut inner = locked(&inner);
+            if images.is_empty() {
+                inner.start_turn(turn, request)
+            } else {
+                inner.start_turn_with_images(turn, request, images)
+            }
+        })
+    }
+
     fn started(&self, turn: TurnId, request: &RawJson) {
         if let Some(chat) = request.0.get("chatId").and_then(Value::as_str) {
             locked(&self.latest).insert(chat.to_owned(), turn);
         }
     }
+
+    /// A turn starts now, or once its Chat's start capture finished.
+    fn accept(
+        &self,
+        gates: &Gates,
+        turn: TurnId,
+        request: &RawJson,
+        images: &[ImageInput],
+    ) -> Result<(), ProviderError> {
+        let chat = chat_of(request).to_owned();
+        let gate = locked(gates).remove(&chat).filter(|gate| !gate.is_open());
+        if let Some(gate) = gate {
+            locked(&self.waiting).push(Waiting {
+                chat,
+                turn,
+                request: request.clone(),
+                images: images.to_vec(),
+                interrupted: false,
+                gate,
+            });
+        } else {
+            self.start(turn, request, images)?;
+        }
+        self.started(turn, request);
+        Ok(())
+    }
+
+    /// The waiting turns whose capture finished start, in the order they were asked for. A failed start is told as
+    /// the provider tells one; an interrupt asked for meanwhile follows the start.
+    fn start_ready(&self) {
+        let ready: Vec<Waiting> = {
+            let mut waiting = locked(&self.waiting);
+            let (ready, still) = std::mem::take(&mut *waiting)
+                .into_iter()
+                .partition(|waiting| waiting.gate.is_open());
+            *waiting = still;
+            ready
+        };
+        for waiting in ready {
+            match self.start(waiting.turn, &waiting.request, &waiting.images) {
+                Ok(()) if waiting.interrupted => {
+                    let _ = locked(&self.inner).interrupt(&waiting.chat, waiting.turn);
+                }
+                Ok(()) => {}
+                Err(error) => locked(&self.left).push(ProviderEvent::StartFailed {
+                    chat: waiting.chat,
+                    turn: waiting.turn,
+                    error,
+                }),
+            }
+        }
+    }
+
+    fn drop_waiting(&self, chat: &str, turn: TurnId) {
+        locked(&self.waiting).retain(|waiting| waiting.chat != chat || waiting.turn != turn);
+    }
+}
+
+struct Closable {
+    name: String,
+    handle: Handle,
+    gates: Gates,
 }
 
 impl Provider for Closable {
@@ -135,17 +259,17 @@ impl Provider for Closable {
         &self.name
     }
     fn supports_image_inputs(&self) -> bool {
-        locked(&self.inner).supports_image_inputs()
+        locked(&self.handle.inner).supports_image_inputs()
     }
     fn failed(&self) -> bool {
-        locked(&self.inner).failed()
+        locked(&self.handle.inner).failed()
     }
     fn validate_image_turn(
         &self,
         request: &RawJson,
         images: &[ImageInput],
     ) -> Result<(), ProviderError> {
-        locked(&self.inner).validate_image_turn(request, images)
+        locked(&self.handle.inner).validate_image_turn(request, images)
     }
     fn start_turn_with_images(
         &mut self,
@@ -153,21 +277,20 @@ impl Provider for Closable {
         request: &RawJson,
         images: &[ImageInput],
     ) -> Result<(), ProviderError> {
-        let inner = self.inner.clone();
-        self.with_notes(request, |request| {
-            locked(&inner).start_turn_with_images(turn, request, images)
-        })?;
-        self.started(turn, request);
-        Ok(())
+        self.handle.accept(&self.gates, turn, request, images)
     }
     fn start_turn(&mut self, turn: TurnId, request: &RawJson) -> Result<(), ProviderError> {
-        let inner = self.inner.clone();
-        self.with_notes(request, |request| locked(&inner).start_turn(turn, request))?;
-        self.started(turn, request);
-        Ok(())
+        self.handle.accept(&self.gates, turn, request, &[])
     }
     fn interrupt(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
-        locked(&self.inner).interrupt(chat, turn)
+        if let Some(waiting) = locked(&self.handle.waiting)
+            .iter_mut()
+            .find(|waiting| waiting.chat == chat && waiting.turn == turn)
+        {
+            waiting.interrupted = true;
+            return Ok(());
+        }
+        locked(&self.handle.inner).interrupt(chat, turn)
     }
     fn respond_permission(
         &mut self,
@@ -177,7 +300,7 @@ impl Provider for Closable {
         request_id: &str,
         decision: &str,
     ) -> Result<(), ProviderError> {
-        locked(&self.inner).respond_permission(chat, turn, answer, request_id, decision)
+        locked(&self.handle.inner).respond_permission(chat, turn, answer, request_id, decision)
     }
     fn answer_question(
         &mut self,
@@ -187,7 +310,7 @@ impl Provider for Closable {
         request_id: &str,
         answers: &RawJson,
     ) -> Result<(), ProviderError> {
-        locked(&self.inner).answer_question(chat, turn, answer, request_id, answers)
+        locked(&self.handle.inner).answer_question(chat, turn, answer, request_id, answers)
     }
     fn set_mode(
         &mut self,
@@ -196,21 +319,72 @@ impl Provider for Closable {
         change: ModeChangeId,
         mode: &str,
     ) -> Result<(), ProviderError> {
-        locked(&self.inner).set_mode(chat, turn, change, mode)
+        locked(&self.handle.inner).set_mode(chat, turn, change, mode)
     }
     fn close_chat(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
-        let mut latest = locked(&self.latest);
+        let mut latest = locked(&self.handle.latest);
         if latest.get(chat) == Some(&turn) {
             latest.remove(chat);
         }
         drop(latest);
-        locked(&self.inner).close_chat(chat, turn)
+        self.handle.drop_waiting(chat, turn);
+        locked(&self.handle.inner).close_chat(chat, turn)
     }
     fn shutdown(&mut self) {
-        locked(&self.latest).clear();
-        locked(&self.inner).shutdown()
+        locked(&self.handle.latest).clear();
+        locked(&self.handle.waiting).clear();
+        locked(&self.handle.inner).shutdown()
     }
     fn take_events(&mut self) -> Vec<ProviderEvent> {
-        locked(&self.inner).take_events()
+        self.handle.start_ready();
+        let mut events = std::mem::take(&mut *locked(&self.handle.left));
+        events.extend(locked(&self.handle.inner).take_events());
+        events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use milagre_owner_store::chat_host::MockProvider;
+    use serde_json::json;
+
+    #[test]
+    fn a_turn_waits_for_its_capture_keeps_an_interrupt_and_drops_on_close() {
+        let mock = MockProvider::new("claude");
+        let mut sessions = Sessions::default();
+        let mut provider = sessions.wrap(Box::new(mock.clone()));
+        let gates = sessions.gates();
+        let request = |chat: &str| RawJson(json!({ "chatId": chat, "prompt": "go" }));
+
+        let gate = Arc::new(Gate::default());
+        Sessions::wait_for(&gates, "/p#1", gate.clone());
+        provider.start_turn(TurnId(1), &request("/p#1")).unwrap();
+        provider.interrupt("/p#1", TurnId(1)).unwrap();
+        assert!(provider.take_events().is_empty());
+        assert!(mock.state.lock().unwrap().turns.is_empty());
+        assert!(sessions.live("/p#1"));
+        gate.open();
+        sessions.start_ready();
+        assert_eq!(mock.state.lock().unwrap().turns.len(), 1);
+        assert_eq!(mock.state.lock().unwrap().interrupts, ["/p#1"]);
+        assert!(matches!(
+            provider.take_events().as_slice(),
+            [ProviderEvent::Started {
+                turn: TurnId(1),
+                ..
+            }]
+        ));
+
+        let gate = Arc::new(Gate::default());
+        Sessions::wait_for(&gates, "/p#2", gate.clone());
+        provider.start_turn(TurnId(2), &request("/p#2")).unwrap();
+        assert!(sessions.close("/p#2").unwrap());
+        gate.open();
+        assert!(provider.take_events().is_empty());
+        assert_eq!(mock.state.lock().unwrap().turns.len(), 1);
+
+        provider.start_turn(TurnId(3), &request("/p#3")).unwrap();
+        assert_eq!(mock.state.lock().unwrap().turns.len(), 2);
     }
 }

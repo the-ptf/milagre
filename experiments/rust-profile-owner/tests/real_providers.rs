@@ -219,3 +219,305 @@ fn an_interrupted_turn_is_cancelled_and_its_process_reaped_at_stop() {
         assert!(!alive(agent), "agent process {agent} outlived the owner");
     }
 }
+
+fn fake_opencode(dir: &Path) -> PathBuf {
+    let output = std::process::Command::new("/usr/bin/which")
+        .arg("node")
+        .output()
+        .unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join("opencode");
+    let server =
+        repo().join("experiments/rust-agent-providers/tests/fixtures/opencode/fake-opencode.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nexport FAKE_OPENCODE_LOG='{}'\nexec '{}' '{}' \"$@\"\n",
+            dir.join("opencode.log").display(),
+            node.display(),
+            server.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
+    program
+}
+
+#[test]
+fn opencode_turns_run_through_the_shared_server_and_stop_with_the_owner() {
+    let (_temp, layout, tools) = fresh();
+    let home = tools.join("home");
+    fs::create_dir_all(&home).unwrap();
+    let launch = tools.join("launch.json");
+    fs::write(
+        &launch,
+        json!({
+            "skillsDirectory": repo().join("packages/core/src/bundled-skills"),
+            "opencode": {"program": fake_opencode(&tools), "home": home, "path": "/usr/bin:/bin", "user": "cp5b"},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let owner = Running::owner(
+        &layout,
+        &["--provider-launch", launch.to_str().unwrap()],
+        &[],
+    );
+    let script = Script {
+        provider: "opencode",
+        model: "opencode:opencode/big-pickle",
+        effort: None,
+        first: "plain first",
+        queued: "plain queued",
+        interrupted: None,
+        timeout: Duration::from_secs(30),
+        ..Script::real("codex")
+    };
+    let recorded = block_on(support::run(&layout, script));
+    let messages: Vec<_> = recorded["messages"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| (message["role"].clone(), message["body"].clone()))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            (json!("user"), json!("plain first")),
+            (json!("assistant"), json!("Hello from first")),
+            (json!("user"), json!("plain queued")),
+            (json!("assistant"), json!("Hello from queued")),
+        ],
+        "{recorded:#}"
+    );
+    assert_eq!(recorded["session"]["provider"], "opencode");
+    let servers = descendants(owner.pid());
+    assert!(
+        !servers.is_empty(),
+        "no OpenCode server ran under the owner"
+    );
+    assert!(owner.stop().success());
+    for server in servers {
+        assert!(
+            !alive(server),
+            "OpenCode process {server} outlived the owner"
+        );
+    }
+    let log = fs::read_to_string(tools.join("opencode.log")).unwrap();
+    assert_eq!(log.matches("\"method\":\"START\"").count(), 1, "{log}");
+}
+
+fn fake_pi(dir: &Path) -> PathBuf {
+    let output = std::process::Command::new("/usr/bin/which")
+        .arg("node")
+        .output()
+        .unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join("pi");
+    let agent = repo().join("packages/core/src/agents/fixtures/fake-pi-agent.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\nexport FAKE_SCENARIO=plain\nexec '{}' '{}' \"$@\"\n",
+            dir.join("pi.log").display(),
+            node.display(),
+            agent.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
+    program
+}
+
+#[test]
+fn pi_turns_run_from_the_owned_profile_and_stop_with_the_owner() {
+    let (_temp, layout, tools) = fresh();
+    let home = tools.join("home");
+    let profile = tools.join("pi-profile");
+    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(&profile).unwrap();
+    let launch = tools.join("launch.json");
+    fs::write(
+        &launch,
+        json!({
+            "skillsDirectory": repo().join("packages/core/src/bundled-skills"),
+            "pi": {"program": fake_pi(&tools), "home": home, "configDirectory": profile, "path": "/usr/bin:/bin", "user": "cp5b"},
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let owner = Running::owner(
+        &layout,
+        &["--provider-launch", launch.to_str().unwrap()],
+        &[],
+    );
+    let script = Script {
+        provider: "pi",
+        model: "pi:openrouter/z-ai/glm-4.6",
+        effort: None,
+        interrupted: None,
+        timeout: Duration::from_secs(30),
+        ..Script::real("codex")
+    };
+    let recorded = block_on(support::run(&layout, script));
+    let messages: Vec<_> = recorded["messages"]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|message| (message["role"].clone(), message["body"].clone()))
+        .collect();
+    assert_eq!(
+        messages,
+        [
+            (json!("user"), json!(script.first)),
+            (json!("assistant"), json!("Hi there.")),
+            (json!("user"), json!(script.queued)),
+            (json!("assistant"), json!("Hi there.")),
+        ],
+        "{recorded:#}"
+    );
+    assert_eq!(recorded["session"]["provider"], "pi");
+    let agents = descendants(owner.pid());
+    assert!(owner.stop().success());
+    for agent in agents {
+        assert!(!alive(agent), "Pi process {agent} outlived the owner");
+    }
+    assert!(profile.join("milagre-extension.mjs").is_file());
+    assert!(profile.join("models.json").is_file());
+    let log = fs::read_to_string(tools.join("pi.log")).unwrap();
+    assert!(
+        log.lines()
+            .any(|line| line.contains("--provider openrouter --model z-ai/glm-4.6")),
+        "{log}"
+    );
+}
+
+fn fake_acp(dir: &Path, vendor: &str) -> PathBuf {
+    let output = std::process::Command::new("/usr/bin/which")
+        .arg("node")
+        .output()
+        .unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join(vendor);
+    let agent = repo().join("experiments/rust-agent-providers/tests/fixtures/acp/fake-agent.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nenv | grep -E '^(GEMINI_HOME|GROK_HOME|HOME)=' | sort >> '{log}'\necho \"$@\" >> '{log}'\nexport FAKE_VENDOR={vendor}\nexec '{}' '{}' \"$@\"\n",
+            node.display(),
+            agent.display(),
+            log = dir.join(format!("{vendor}.log")).display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(
+        &program,
+        std::os::unix::fs::PermissionsExt::from_mode(0o700),
+    )
+    .unwrap();
+    program
+}
+
+#[test]
+fn acp_agents_run_turns_from_their_profiles_and_stop_with_the_owner() {
+    let (_temp, layout, tools) = fresh();
+    let home = tools.join("home");
+    let gemini = tools.join("antigravity-profile");
+    let grok = tools.join("grok-profile");
+    for dir in [&home, &gemini, &grok] {
+        fs::create_dir_all(dir).unwrap();
+    }
+    let entry = |vendor: &str, profile: Option<&Path>| {
+        let mut entry = json!({"program": fake_acp(&tools, vendor), "home": home, "path": "/usr/bin:/bin", "user": "cp5b"});
+        if let Some(profile) = profile {
+            entry["configDirectory"] = json!(profile);
+        }
+        entry
+    };
+    let launch = tools.join("launch.json");
+    fs::write(
+        &launch,
+        json!({
+            "skillsDirectory": repo().join("packages/core/src/bundled-skills"),
+            "antigravity": entry("antigravity", Some(&gemini)),
+            "kiro": entry("kiro", None),
+            "grok": entry("grok", Some(&grok)),
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let owner = Running::owner(
+        &layout,
+        &["--provider-launch", launch.to_str().unwrap()],
+        &[],
+    );
+    for (provider, model) in [
+        ("antigravity", "antigravity:gemini-3.8-flash-high"),
+        ("kiro", "kiro:auto"),
+        ("grok", "grok:grok-code-fast-1"),
+    ] {
+        let script = Script {
+            provider,
+            model,
+            effort: None,
+            interrupted: None,
+            timeout: Duration::from_secs(30),
+            ..Script::real("codex")
+        };
+        let recorded = block_on(support::run(&layout, script));
+        let messages: Vec<_> = recorded["messages"]["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|message| (message["role"].clone(), message["body"].clone()))
+            .collect();
+        assert_eq!(
+            messages,
+            [
+                (json!("user"), json!(script.first)),
+                (json!("assistant"), json!("Hello")),
+                (json!("user"), json!(script.queued)),
+                (json!("assistant"), json!("Hello")),
+            ],
+            "{provider}: {recorded:#}"
+        );
+        assert_eq!(recorded["session"]["provider"], provider);
+    }
+    let agents = descendants(owner.pid());
+    assert!(!agents.is_empty(), "no ACP agent ran under the owner");
+    assert!(owner.stop().success());
+    for agent in agents {
+        assert!(!alive(agent), "ACP agent {agent} outlived the owner");
+    }
+    let log = |vendor: &str| fs::read_to_string(tools.join(format!("{vendor}.log"))).unwrap();
+    assert!(
+        log("antigravity").contains(&format!("GEMINI_HOME={}", gemini.display())),
+        "{}",
+        log("antigravity")
+    );
+    assert!(
+        log("kiro").contains("acp --agent-engine v3"),
+        "{}",
+        log("kiro")
+    );
+    assert!(!log("kiro").contains("GROK_HOME"), "{}", log("kiro"));
+    assert!(
+        log("grok").contains(&format!("GROK_HOME={}", grok.display())),
+        "{}",
+        log("grok")
+    );
+}

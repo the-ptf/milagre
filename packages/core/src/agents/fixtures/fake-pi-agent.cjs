@@ -77,6 +77,37 @@ async function play() {
     settle();
   } else if (scenario === "error") {
     settle(false, [{ role: "assistant", content: [], stopReason: "error", errorMessage: "model not found" }]);
+  } else if (scenario === "plain") {
+    send({ type: "turn_start" });
+    send({ type: "message_start", message: { role: "assistant", content: [] } });
+    update({ type: "text_delta", contentIndex: 0, delta: "Hi " });
+    update({ type: "text_delta", contentIndex: 0, delta: "there." });
+    send({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 40, output: 3 } } });
+    settle();
+  } else if (scenario === "steps") {
+    send({ type: "turn_start" });
+    send({ type: "message_start", message: { role: "assistant", content: [] } });
+    update({ type: "thinking_start", contentIndex: 0 });
+    update({ type: "thinking_delta", contentIndex: 0, delta: "Looking" });
+    update({ type: "thinking_end", contentIndex: 0, content: "Looking around." });
+    update({ type: "text_delta", contentIndex: 1, delta: "Let me look." });
+    send({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 50, output: 5 } } });
+    send({ type: "tool_execution_start", toolCallId: "call-r", toolName: "read", args: { path: "notes.md" } });
+    send({ type: "tool_execution_end", toolCallId: "call-r", toolName: "read", result: { content: [{ type: "text", text: "notes" }] }, isError: false });
+    send({ type: "tool_execution_start", toolCallId: "call-g", toolName: "grep", args: { pattern: "todo", path: "src" } });
+    send({ type: "tool_execution_update", toolCallId: "call-g", toolName: "grep", partialResult: { content: [{ type: "text", text: "a.md:1\n" }] } });
+    send({ type: "tool_execution_end", toolCallId: "call-g", toolName: "grep", result: { content: [{ type: "text", text: "grep failed" }] }, isError: true });
+    send({ type: "tool_execution_start", toolCallId: "call-l", toolName: "ls", args: { path: "." } });
+    send({ type: "message_start", message: { role: "assistant", content: [] } });
+    update({ type: "text_delta", contentIndex: 0, delta: "Done." });
+    send({ type: "message_end", message: { role: "assistant", content: [], usage: { input: 70, output: 2 } } });
+    settle();
+  } else if (scenario === "retry") {
+    send({ type: "auto_retry_end", success: false, attempt: 3, finalError: "429 rate limit reached" });
+    settle();
+  } else if (scenario === "crash") {
+    process.stderr.write("boom\n");
+    process.exit(3);
   }
   if (scenario !== "hang") streaming = false;
 }

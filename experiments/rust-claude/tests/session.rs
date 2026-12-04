@@ -13,6 +13,8 @@ fn handshake() -> Vec<Value> {
     vec![
         json!({"expect":{"subtype":"initialize"}}),
         json!({"reply":{}}),
+        json!({"expect":{"subtype":"get_context_usage"}}),
+        json!({"reply":{}}),
         json!({"expect":{"subtype":"set_max_thinking_tokens"}}),
         json!({"reply":{}}),
     ]
@@ -87,6 +89,45 @@ async fn a_chosen_compact_window_launches_as_claude_codes_auto_compact_window() 
     turn.compact_window = Some(600_000);
     session.start_turn(turn).await.unwrap();
     assert_eq!(kinds(&until(&mut events, "turn-completed").await), ["turn-started", "session-started", "turn-completed"]);
+    session.close().await;
+}
+
+#[tokio::test]
+async fn usage_is_measured_against_the_window_claude_code_compacts_at() {
+    let usage = |input: u64| json!({"emit":{"type":"assistant","message":{"model":"sonnet","content":[],"usage":{"input_tokens":input}}}});
+    let window = json!({"emit":{"type":"result","subtype":"success","num_turns":1,"result":"done","modelUsage":{"sonnet":{"contextWindow":200000}}}});
+    let answer = scratch("compact-window").join("answer");
+    let script = vec![
+        json!({"expect":{"subtype":"initialize"}}),
+        json!({"reply":{}}),
+        json!({"expect":{"subtype":"get_context_usage","fields":{"/request/detail":"summary"},"as":"usage"}}),
+        json!({"expect":{"subtype":"set_max_thinking_tokens"}}),
+        json!({"reply":{}}),
+        json!({"expect":{"type":"user"}}),
+        init(),
+        usage(10),
+        window.clone(),
+        json!({"wait_file": answer}),
+        json!({"reply_to":{"name":"usage","payload":{"rawMaxTokens":150000}}}),
+        json!({"expect":{"type":"user"}}),
+        usage(20),
+        window,
+    ];
+    let (session, mut events) = session(script);
+    let mut turn = request("one");
+    turn.compact_window = Some(600_000);
+    session.start_turn(turn).await.unwrap();
+    let sizes = |trace: &[Value]| trace.iter().filter(|e| e["type"] == "context-usage").map(|e| e["size"].clone()).collect::<Vec<_>>();
+    assert_eq!(sizes(&until(&mut events, "turn-completed").await), [json!(600000), json!(200000)], "the setting until Claude Code answers");
+    assert_eq!(session.compact_window(), Some(600_000));
+    std::fs::write(&answer, "").unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    while session.compact_window() != Some(150_000) {
+        assert!(tokio::time::Instant::now() < deadline, "Claude Code's window never applied");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    session.start_turn(request("two")).await.unwrap();
+    assert_eq!(sizes(&until(&mut events, "turn-completed").await), [json!(150000), json!(150000)], "what Claude Code compacts at");
     session.close().await;
 }
 
@@ -485,6 +526,9 @@ async fn turn_settings_apply_in_order_and_task_output_is_shaped() {
         // Node beginTurn order: model, mode, effort/ultracode, fast mode, reply style.
         json!({"expect":{"subtype":"set_model","fields":{"/request/model":"opus"}}}),
         json!({"reply":{}}),
+        // Node reads the compact window again after a model switch, without waiting for it.
+        json!({"expect":{"subtype":"get_context_usage","fields":{"/request/detail":"summary"}}}),
+        json!({"reply":{"rawMaxTokens":400000}}),
         json!({"expect":{"subtype":"set_permission_mode","fields":{"/request/mode":"acceptEdits"}}}),
         json!({"reply":{}}),
         json!({"expect":{"subtype":"apply_flag_settings","fields":{"/request/settings":{"effortLevel":"high","ultracode":true}}}}),

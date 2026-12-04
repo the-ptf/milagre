@@ -1,9 +1,13 @@
 //! checkpoint-runtime.cjs `registerCheckpoints`: the `checkpoint:*` commands, a checkpoint before each new task and
-//! its end capture when the turn ends.
+//! its end capture when the turn ends. The store's work runs on its serial queue (checkpoint_queue.rs), off the
+//! profile lock: a send waits for its start capture without holding it, and its turn starts once the capture is done.
 use super::*;
+use crate::checkpoint_queue::{Gate, Opens, Queue};
 use crate::checkpoints::{Guard, Store};
+use crate::sessions::{Gates, Sessions};
 use milagre_owner_store::agent_runs::{chat_key, project_of_key};
 use milagre_owner_wire::Publication;
+use std::cell::RefCell;
 
 pub const METHODS: &[&str] = &[
     "checkpoint:list",
@@ -11,6 +15,13 @@ pub const METHODS: &[&str] = &[
     "checkpoint:restore",
     "checkpoint:rewind",
 ];
+
+thread_local! {
+    /// The start captures asked for by the command running on this thread, which it waits for before it answers.
+    static CAPTURES: RefCell<Vec<Arc<Gate>>> = const { RefCell::new(Vec::new()) };
+}
+
+type Job = Box<dyn FnOnce(&mut Store) -> Result<Value, String> + Send>;
 
 fn key_text(value: &Value) -> Option<String> {
     match value {
@@ -35,38 +46,106 @@ fn checkpoint_error(message: String) -> RpcError {
 }
 
 impl Profile {
-    /// ChatHost `beforeTask`: the Chat's Worktree as it is before the task starts.
-    pub(super) fn checkpoint_hook(&self) -> milagre_owner_store::chat_host::BeforeTask {
-        let store = self.checkpoints.clone();
+    /// ChatHost `beforeTask`: the Chat's Worktree as it is before the task starts, captured on the checkpoint queue.
+    /// The task's turn waits for the capture (`gates`), and so does the command that asked for it.
+    pub(super) fn checkpoint_hook(
+        &self,
+        gates: Gates,
+    ) -> milagre_owner_store::chat_host::BeforeTask {
+        let queue = self.checkpoints.clone();
         Box::new(move |request| {
-            let Some(chat) = request["chatId"].as_str() else {
+            let Some(chat) = request["chatId"].as_str().map(str::to_string) else {
                 return;
             };
-            let Some(root) = request["cwd"].as_str() else {
-                eprintln!("Checkpoint start capture failed: The Chat has no Worktree");
-                return;
-            };
-            if let Err(error) = locked(&store).begin(
-                chat,
-                &[root.to_string()],
-                request.get("permissionMode"),
-                request.get("messageId"),
-                request.get("body"),
-            ) {
-                eprintln!("Checkpoint start capture failed: {error}");
-            }
+            let gate = Arc::new(Gate::default());
+            Sessions::wait_for(&gates, &chat, gate.clone());
+            CAPTURES.with(|captures| captures.borrow_mut().push(gate.clone()));
+            let root = request["cwd"].as_str().map(str::to_string);
+            let field = |name: &str| request.get(name).cloned();
+            let (mode, message, body) =
+                (field("permissionMode"), field("messageId"), field("body"));
+            queue.submit(move |store| {
+                let _opens = Opens(gate);
+                let Some(root) = root else {
+                    eprintln!("Checkpoint start capture failed: The Chat has no Worktree");
+                    return;
+                };
+                if let Err(error) = store.begin(
+                    &chat,
+                    &[root],
+                    mode.as_ref(),
+                    message.as_ref(),
+                    body.as_ref(),
+                ) {
+                    eprintln!("Checkpoint start capture failed: {error}");
+                }
+            });
         })
     }
 
     /// runtime.cjs `publishAgentEvent`: a turn's end closes its checkpoint, before a message queued behind it begins
-    /// its own (Node's checkpoint queue runs them in that order).
+    /// its own (both go through the checkpoint queue in that order).
     pub(super) fn checkpoint_turn_ended(&self) -> milagre_owner_store::chat_host::TurnEnded {
-        let store = self.checkpoints.clone();
+        let queue = self.checkpoints.clone();
         Box::new(move |chat| {
-            if let Err(error) = locked(&store).finish(chat) {
-                eprintln!("Checkpoint end capture failed: {error}");
-            }
+            let chat = chat.to_string();
+            queue.submit(move |store| {
+                if let Err(error) = store.finish(&chat) {
+                    eprintln!("Checkpoint end capture failed: {error}");
+                }
+            });
         })
+    }
+
+    /// runtime.cjs `publishAgentEvent`: an aborted usage-limit continuation's message is gone, and so is its checkpoint.
+    pub(super) fn discard_aborted_checkpoint(&self, chat: &str, event: &Value) {
+        if !milagre_owner_store::jsjson::truthy(event.get("limitResumeAborted")) {
+            return;
+        }
+        let (chat, message) = (
+            chat.to_string(),
+            event
+                .get("messageId")
+                .cloned()
+                .unwrap_or_else(milagre_owner_store::jsjson::undefined),
+        );
+        self.checkpoints.submit(move |store| {
+            if let Err(error) = store.discard(&chat, &message) {
+                eprintln!(
+                    "Milagre couldn't discard a cancelled continuation's checkpoint: {error}"
+                );
+            }
+        });
+    }
+
+    /// After a command: waits, off the profile lock, for the start captures it asked for, then starts their turns, so
+    /// it answers once its turn started, as Node's send does after awaiting `beforeTask`.
+    pub(super) fn settle_starts(&self, context: &ClientContext) {
+        let captures = CAPTURES.with(|captures| std::mem::take(&mut *captures.borrow_mut()));
+        if captures.is_empty() {
+            return;
+        }
+        for gate in &captures {
+            gate.wait();
+        }
+        let _ = context.events.transaction(|publication| {
+            self.check_owned()?;
+            let mut core = locked(&self.core);
+            if core.closed {
+                return Ok(());
+            }
+            core.sessions.start_ready();
+            for error in core.host.pump() {
+                eprintln!("profile ChatHost pump: {error}");
+            }
+            self.publish_chat_notices(&mut core, publication)
+        });
+        Self::forget_captures();
+    }
+
+    /// The pump's own captures (a queued message it started) start with a later pump; nothing waits for them here.
+    pub(super) fn forget_captures() {
+        CAPTURES.with(|captures| captures.borrow_mut().clear());
     }
 
     /// `rootsFor(chatId)`: the Worktree an open Project's Chat works in.
@@ -174,13 +253,50 @@ impl Profile {
         busy
     }
 
-    pub(super) fn checkpoint_command(
+    /// A `checkpoint:*` command: checked and its Chat's folders read under the profile lock, the store's work done on
+    /// the checkpoint queue without it (after every capture asked for before), then a restore's note under the lock.
+    pub(super) fn checkpoint_invoke(
+        &self,
+        method: &str,
+        args: &[Value],
+        context: &ClientContext,
+    ) -> RpcResult {
+        let (job, restored) = context.events.transaction(|publication| {
+            self.check_owned()?;
+            let mut core = locked(&self.core);
+            if core.closed {
+                return Err(RpcError::new("CLOSING", "The daemon is closing"));
+            }
+            Self::check_chat_projects(&mut core);
+            self.publish_chat_notices(&mut core, publication)?;
+            core.host.states.advance(now_ms());
+            self.checkpoint_job(&mut core, method, args)
+        })?;
+        let result = self
+            .checkpoints
+            .run(job)
+            .unwrap_or_else(|| Err("Checkpoint work failed".into()))
+            .map_err(checkpoint_error)?;
+        if let Some(chat) = restored {
+            context.events.transaction(|publication| {
+                self.check_owned()?;
+                let mut core = locked(&self.core);
+                if core.closed {
+                    return Ok(());
+                }
+                self.note_restore(&mut core, &chat, &result, publication)
+            })?;
+        }
+        Ok(result)
+    }
+
+    /// What a command asks of the store, and the Chat a restore notes.
+    fn checkpoint_job(
         &self,
         core: &mut Core,
         method: &str,
         args: &[Value],
-        publication: &Publication<'_>,
-    ) -> RpcResult {
+    ) -> Result<(Job, Option<String>), RpcError> {
         let request = match args.first() {
             None => json!({}),
             Some(Value::Null) => {
@@ -188,43 +304,40 @@ impl Profile {
             }
             Some(request) => request.clone(),
         };
-        if method == "checkpoint:rewind" {
-            let message = request["messageId"]
-                .as_i64()
-                .filter(|m| m.abs() < (1 << 53))
-                .ok_or_else(|| failed("Choose a message of this Chat"))?;
-            let roots = self.checkpoint_roots(core, request.get("chatId"))?;
-            let guard = Guard {
-                roots: Ok(roots.clone()),
-                busy: Self::busy_roots(core),
-            };
-            let chat = request["chatId"].as_str().unwrap_or("");
-            return locked(&self.checkpoints)
-                .rewind(chat, message, &roots, &guard)
-                .map_err(checkpoint_error);
-        }
+        let message = if method == "checkpoint:rewind" {
+            Some(
+                request["messageId"]
+                    .as_i64()
+                    .filter(|m| m.abs() < (1 << 53))
+                    .ok_or_else(|| failed("Choose a message of this Chat"))?,
+            )
+        } else {
+            None
+        };
         let roots = self.checkpoint_roots(core, request.get("chatId"))?;
         let chat = request["chatId"].as_str().unwrap_or("").to_string();
         let guard = Guard {
-            roots: Ok(roots),
+            roots: Ok(roots.clone()),
             busy: Self::busy_roots(core),
         };
-        let mut checkpoints = locked(&self.checkpoints);
-        match method {
-            "checkpoint:list" => checkpoints.list(&chat).map_err(checkpoint_error),
-            "checkpoint:preview" => checkpoints
-                .preview(&chat, &request["id"], &guard)
-                .map_err(checkpoint_error),
+        let job: Job = match (method, message) {
+            (_, Some(message)) => {
+                Box::new(move |store| store.rewind(&chat, message, &roots, &guard))
+            }
+            ("checkpoint:list", _) => Box::new(move |store| store.list(&chat)),
+            ("checkpoint:preview", _) => {
+                Box::new(move |store| store.preview(&chat, &request["id"], &guard))
+            }
             _ => {
                 Self::assert_writable(core, &chat)?;
-                let result = checkpoints
-                    .restore(&chat, &request, &guard)
-                    .map_err(checkpoint_error)?;
-                drop(checkpoints);
-                self.note_restore(core, &chat, &result, publication)?;
-                Ok(result)
+                let noted = chat.clone();
+                return Ok((
+                    Box::new(move |store| store.restore(&chat, &request, &guard)),
+                    Some(noted),
+                ));
             }
-        }
+        };
+        Ok((job, None))
     }
 
     /// The `checkpoint-restore` note a restore that wrote files leaves in the Chat.
@@ -273,6 +386,6 @@ impl Profile {
     }
 }
 
-pub(super) fn new_store(data_dir: &Path) -> Arc<Mutex<Store>> {
-    Arc::new(Mutex::new(Store::new(data_dir.join("checkpoints"))))
+pub(super) fn new_store(data_dir: &Path) -> Arc<Queue> {
+    Queue::new(Store::new(data_dir.join("checkpoints")))
 }

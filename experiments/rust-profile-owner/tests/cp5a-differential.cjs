@@ -13,8 +13,10 @@ const path = require("node:path");
 const readline = require("node:readline");
 const { spawn, execFileSync } = require("node:child_process");
 const { once } = require("node:events");
+const { isDeepStrictEqual } = require("node:util");
 
 const repo = path.resolve(__dirname, "../../..");
+const { readDiffStat } = require(path.join(repo, "packages/core/src/diffstat.cjs"));
 const [command, first, second] = process.argv.slice(2);
 const DATE = Date.parse("2026-11-01T10:00:00.000Z");
 const TOKEN = `ghp_${"Q".repeat(24)}`;
@@ -122,11 +124,13 @@ function scenario(alpha) {
     ...during,
     { emit: [session, { type: "turn-completed" }] },
     { idle: true },
+    { diffed: true },
   ];
   const list = (id, save) => ({ call: ["checkpoint:list", [{ chatId: chat(id) }]], ...(save ? { save } : {}) });
   return [
     { call: ["project:read", [alpha, { state: true }]], quiet: true },
     { titled: true },
+    { diffed: true },
     { state: true },
     { call: ["checkpoint:list", []] },
     { call: ["checkpoint:list", [null]] },
@@ -205,6 +209,7 @@ function scenario(alpha) {
     { call: ["checkpoint:rewind", [{ chatId: chat(1), messageId: 0 }]] },
     { emit: [2, { type: "turn-completed" }] },
     { idle: true },
+    { diffed: true },
     list(2),
     // A message queued behind a turn gets its own checkpoint, begun after the first one's end capture.
     { call: send(1, "Queue first", "cm-6"), quiet: true },
@@ -217,6 +222,7 @@ function scenario(alpha) {
     { write: { "q.txt": "second\n" } },
     { emit: [1, { type: "turn-completed" }] },
     { idle: true },
+    { diffed: true },
     list(1),
     ...turn(3, "Name this chat after the release notes", "cm-4"),
     ...turn(4, "INVALID title wanted", "cm-5"),
@@ -291,18 +297,7 @@ function resolve(value, saved) {
 const RECORDED = new Set(["project:state"]);
 async function run(layout, client, emit) {
   const events = [];
-  // A project:state that only moves a Worktree's diff line counts is Node's diff refresh, at times of its own (CP5b).
-  let announced = null;
-  client.on("event", (event) => {
-    if (event.channel === "project:state" && event.payload?.state) {
-      const state = structuredClone(event.payload.state);
-      for (const worktree of Object.values(state.worktrees ?? {})) delete worktree.diff;
-      const text = JSON.stringify(state);
-      if (text === announced) return;
-      announced = text;
-    }
-    events.push(event);
-  });
+  client.on("event", (event) => events.push(event));
   const cases = [];
   const saved = {};
   const runs = async () => Object.keys((await client.call("chat:runs", [])).runs ?? {}).length;
@@ -346,10 +341,16 @@ async function run(layout, client, emit) {
       }
       continue;
     }
+    if (step.diffed) {
+      // diff-refresh.cjs reads a Worktree's line counts 1.2 s after a turn ends, and on a Project's first read.
+      await until(async () => {
+        const { state } = await client.call("state:read", [layout.alpha]);
+        return isDeepStrictEqual(state.worktrees[1].diff, await readDiffStat(layout.alpha, state.worktrees[1].base));
+      }, "a Worktree's diff never settled");
+      continue;
+    }
     if (step.state) {
       const { state } = await client.call("state:read", [layout.alpha]);
-      // diff-refresh.cjs writes each Worktree's line counts after a turn; the Rust owner doesn't (CP5b).
-      for (const worktree of Object.values(state.worktrees ?? {})) delete worktree.diff;
       cases.push({ state: normalize(state) });
       continue;
     }
@@ -368,8 +369,7 @@ async function run(layout, client, emit) {
     } catch (error) {
       outcome = { error: { code: error.code, message: error.message } };
     }
-    // Which channels a command announced on, not how often: Node's diff refresh adds project:state broadcasts at
-    // times of its own, and the read-only checkpoint commands announce nothing themselves.
+    // Which channels a command announced on, not how often; the read-only checkpoint commands announce nothing.
     const channels = [...new Set(events.slice(from).map((event) => event.channel))].filter((channel) => RECORDED.has(channel));
     const quiet = step.quiet || ["checkpoint:list", "checkpoint:preview", "checkpoint:rewind"].includes(method);
     cases.push({ method, args: normalize(args), ...normalize(outcome), ...(quiet ? {} : { channels }) });
@@ -445,6 +445,7 @@ async function nodeRun(layout, out) {
 }
 
 async function clientRun(layout, out) {
+  cleanEnvironment(layout);
   const { connect } = require(path.join(repo, "apps/daemon/src/client.cjs"));
   const answers = readline.createInterface({ input: process.stdin })[Symbol.asyncIterator]();
   const client = await connect({ dataDir: layout.dataDir });

@@ -1,15 +1,15 @@
 {
   "sources": {
-    "packages/shared/src/agent-runs.mjs": "bfda8a66cd891f1b0469431af9c78669a8db064c8cea5c3a60e818cdc8e0adb9",
-    "packages/shared/src/tool-activity.mjs": "c220e638418391fce7e13b8440a91bbe3a088175ef27cfb750095cc2c716a0da",
-    "packages/core/src/agents/acp-rpc.cjs": "702769b847ea03a30c557204eea1c9730da3c0635d825bf666808465ce0e04cf",
-    "packages/core/src/agents/fixtures/fake-acp-agent.cjs": "cbcc552f1b622e664ca6c208c6c4f21ac187c7fc7c35c5b93acc4b2ed3464882",
-    "packages/core/src/agents/acp-session.cjs": "363bed1ff5ef78dc999ace20664199d81fe130a471aea05864b1508d1c966418",
-    "packages/core/src/agents/acp-events.cjs": "e282c657b609c934d02a59993be3ccf4816c5bdb7b970e7c3ca1c8dce1049a60",
-    "packages/core/src/agents/permissions.cjs": "b26d0da47f19465af7ee53f04064adc72eb1a3c493b5582e3e688a714f570e94",
-    "packages/core/src/agents/steps.cjs": "64c56979bba5d24df75fda1d9c6f03e4785077542415d5344f0406cadb3ed5c9",
-    "packages/core/src/agents/tasks.cjs": "d613588383532268c95377b97046e918a1f745847531348746dd2f04b33ab94a",
-    "packages/core/src/agents/questions.cjs": "88480e14edcf42ecedd9573ea52b80d3dea007e4e3b94479fad367681020afdd"
+    "packages/shared/src/agent-runs.mjs": "32bb67894ed45112e2476dbe85b62f3d6aa1fbb81c4088b71ae6768c4b76c733",
+    "packages/shared/src/tool-activity.mjs": "0422a6628cfdd916b7c14ebda8616e48969a47575dda384cba2d084de39d9d79",
+    "packages/core/src/agents/acp-rpc.cjs": "b310df1fc11ea242dcee40dc6424be2bc45ff10d945702b51d9ec593eb24d0c2",
+    "packages/core/src/agents/fixtures/fake-acp-agent.cjs": "f3afac13c7d677565aa68d30196052c384635df57fd56a88ee82c57da803d5c7",
+    "packages/core/src/agents/acp-session.cjs": "c2bd3ddcce368eecec0041c2f58c240b09aa2e5d89d9d4ab3ed5ad7f4964eb44",
+    "packages/core/src/agents/acp-events.cjs": "0c8a0275b9dd59ad9e70762a62af82e6254ec8e67e4bfec84a578c10d6226b98",
+    "packages/core/src/agents/permissions.cjs": "709e9f36c3c6967dcf6f298798d3130394744f8c68b8f26c967687f71443f1b9",
+    "packages/core/src/agents/steps.cjs": "899e77f47cb2f2ae43337662256e5928a7b789d6b37a075e8c6765242634bb0f",
+    "packages/core/src/agents/tasks.cjs": "5e0536ef925f449f4ae2817b5071ef2e119c2d566d0114260371c113205789ce",
+    "packages/core/src/agents/questions.cjs": "dd392bba5050000c8d8054bb747c91b3d0f5f5fc8cfaf6287712e962142fd688"
   },
   "cases": [
     {
@@ -64,6 +64,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -95,7 +97,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -169,6 +174,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -201,7 +208,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -269,6 +279,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -288,6 +300,7 @@
             "description": "gemini-pro-agent"
           }
         ],
+        "contextUsed": 1200,
         "thinking": null
       },
       "frames": [
@@ -300,7 +313,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -368,6 +384,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -387,6 +405,7 @@
             "description": "gemini-pro-agent"
           }
         ],
+        "contextUsed": 1200,
         "thinking": null
       },
       "frames": [
@@ -399,7 +418,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -504,6 +526,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -535,7 +559,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -646,7 +673,9 @@
           "kind": "edit",
           "tool": "Edit files",
           "title": "Edit notes.txt?",
-          "files": ["/checkout/notes.txt"],
+          "files": [
+            "/checkout/notes.txt"
+          ],
           "diff": "--- /checkout/notes.txt\n+++ /checkout/notes.txt\n@@ -2,1 +2,1 @@\n-b\n+c"
         }
       ],
@@ -668,6 +697,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -699,7 +730,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -806,6 +840,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -837,7 +873,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -905,6 +944,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -936,7 +977,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -991,6 +1035,8 @@
         "calls": [],
         "editDiffs": [],
         "turnCredits": 0.04,
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "vibe",
         "model": "auto",
         "models": [
@@ -1013,7 +1059,13 @@
               "kiro": {
                 "rateMultiplier": 2,
                 "rateUnit": "Credit",
-                "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+                "effortLevels": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
                 "defaultEffortLevel": "medium"
               }
             }
@@ -1032,7 +1084,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -1165,7 +1220,9 @@
           "kind": "edit",
           "tool": "Edit files",
           "title": "Create notes.txt?",
-          "files": ["/checkout/notes.txt"],
+          "files": [
+            "/checkout/notes.txt"
+          ],
           "diff": "--- /checkout/notes.txt\n+++ /checkout/notes.txt\n@@ -0,0 +1,1 @@\n+hello"
         },
         {
@@ -1227,6 +1284,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "vibe",
         "model": "auto",
         "models": [
@@ -1249,7 +1308,13 @@
               "kiro": {
                 "rateMultiplier": 2,
                 "rateUnit": "Credit",
-                "effortLevels": ["low", "medium", "high", "xhigh", "max"],
+                "effortLevels": [
+                  "low",
+                  "medium",
+                  "high",
+                  "xhigh",
+                  "max"
+                ],
                 "defaultEffortLevel": "medium"
               }
             }
@@ -1268,7 +1333,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -1317,6 +1385,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -1348,7 +1418,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",
@@ -1397,6 +1470,8 @@
         "steps": [],
         "calls": [],
         "editDiffs": [],
+        "compactRequested": false,
+        "compactionSeen": false,
         "mode": "default",
         "model": "gemini-3.8-flash-high",
         "models": [
@@ -1428,7 +1503,10 @@
                 "readTextFile": false,
                 "writeTextFile": false
               },
-              "terminal": false
+              "terminal": false,
+              "session": {
+                "compaction": {}
+              }
             },
             "clientInfo": {
               "name": "milagre",

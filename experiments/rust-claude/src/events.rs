@@ -197,6 +197,9 @@ pub struct ClaudeMapper {
     limit_hit: bool,
     compacting: bool,
     context_window: Option<u64>,
+    /// The window Claude Code compacts at (`state.compactWindow`): Milagre's setting, then what
+    /// `get_context_usage` reports. The context meter measures against the smaller of it and the model's window.
+    pub compact_window: Option<u64>,
     context_used: Option<u64>,
     thinking_count: u64,
     thinking: Option<Thinking>,
@@ -332,6 +335,7 @@ impl ClaudeMapper {
             limit_hit: false,
             compacting: false,
             context_window: None,
+            compact_window: None,
             context_used: None,
             thinking_count: 0,
             thinking: None,
@@ -391,9 +395,9 @@ impl ClaudeMapper {
 
     fn context_usage(&mut self, used: u64) -> Vec<Value> {
         self.context_used = Some(used);
-        match self.context_window {
-            Some(size) if size > 0 => vec![json!({ "type": "context-usage", "used": used, "size": size })],
-            _ => Vec::new(),
+        match [self.context_window, self.compact_window].into_iter().flatten().filter(|size| *size > 0).min() {
+            Some(size) => vec![json!({ "type": "context-usage", "used": used, "size": size })],
+            None => Vec::new(),
         }
     }
 

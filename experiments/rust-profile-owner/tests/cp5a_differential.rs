@@ -179,6 +179,7 @@ fn checkpoints_titles_and_turn_records_match_node_and_node_reopens_them() {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
+    let mut ended = std::collections::HashMap::new();
     for line in BufReader::new(child.stdout.take().unwrap()).lines() {
         let line = line.unwrap();
         if let Some(emitted) = line.strip_prefix("EMIT ") {
@@ -188,10 +189,24 @@ fn checkpoints_titles_and_turn_records_match_node_and_node_reopens_them() {
             } else {
                 &claude
             };
-            provider.emit(
-                emitted["chatId"].as_str().unwrap(),
-                emitted["event"].clone(),
-            );
+            let chat = emitted["chatId"].as_str().unwrap();
+            // As the Node side waits for a live session: a turn starts once its start capture finished.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+            while provider.current(chat).is_none()
+                || provider.current(chat) == ended.get(chat).copied()
+            {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "no running agent turn for {chat}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            provider.emit(chat, emitted["event"].clone());
+            if emitted["event"]["type"].as_str().is_some_and(|kind| {
+                matches!(kind, "turn-completed" | "turn-failed" | "turn-cancelled")
+            }) {
+                ended.insert(chat.to_string(), provider.current(chat).unwrap());
+            }
             writeln!(input, "OK").unwrap();
         } else if line == "DONE" {
             break;

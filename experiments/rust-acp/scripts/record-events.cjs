@@ -11,6 +11,16 @@ const read = (name) => {
   sources[name] = crypto.createHash("sha256").update(source).digest("hex");
   return source;
 };
+// bundled-skills.cjs reads the real skills folder when it loads; its bundledSkillRead is copied here over a fixed
+// directory, and the source is hashed so a change to it shows as drift.
+read("packages/core/src/bundled-skills.cjs");
+const SKILLS = "/fixture/bundled-skills";
+const SKILL_FILE = new RegExp(`${SKILLS.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")}[\\\\/]([\\w-]+)[\\\\/]SKILL\\.md`);
+const READS = /^\s*(?:cat|head|tail|less|bat|sed -n)\b/;
+function bundledSkillRead({ file, command } = {}) {
+  if (typeof file === "string") return SKILL_FILE.exec(file)?.[1] ?? null;
+  return typeof command === "string" && READS.test(command) ? (SKILL_FILE.exec(command)?.[1] ?? null) : null;
+}
 const loaded = new Map();
 const unused = () => {
   throw new Error("Unmapped dependency invoked by pure recorder");
@@ -26,7 +36,8 @@ function load(name) {
     if (id === "../chat-plan-tools.cjs") return { PLAN_TOOL_NAMES: [] };
     if (id === "../routines/tools.cjs") return { ROUTINE_TOOL_NAMES: [] };
     if (id === "../babysit-guard.cjs") return { babysitDenial: unused };
-    if (id === "../bundled-skills.cjs") return { BUNDLED_SKILLS_DIRECTORY: "/fixture/unused" };
+    if (id === "../bundled-skills.cjs") return { BUNDLED_SKILLS_DIRECTORY: SKILLS, bundledSkillRead };
+    if (id === "@milagre/shared/orchestrator") return { TASK_BLOCKED_TOOL: "task_blocked" };
     if (["./permissions.cjs", "./steps.cjs", "./tasks.cjs"].includes(id)) return load(`packages/core/src/agents/${id.slice(2)}`);
     throw new Error(`Unexpected require ${id}`);
   };
@@ -311,6 +322,63 @@ for (const options of [
   record("readConfigOptions", [options], state({ effortLevel: "old", models: ["old"] }));
 for (const reason of [null, "end_turn", "cancelled", "max_tokens", "max_turn_requests", "refusal", "future", 4])
   for (const name of ["Kiro", "Antigravity"]) record("stopReasonEvent", [reason, name]);
+for (const entries of ["x", 3, { entries: [] }, [{ content: "only" }]]) sequence("plan-shapes", [{ sessionUpdate: "plan", entries }]);
+const usage = (used, size = 100) => ({ sessionUpdate: "usage_update", used, size });
+const compaction = (compactionId, status) => ({ sessionUpdate: "compaction_update", compactionId, status });
+const turn = { turnId: "turn-1", hasText: false, textBreak: false, calls: [], steps: [], editDiffs: [] };
+for (const compactRequested of [false, true]) {
+  sequence(`compaction/${compactRequested}`, [usage(80), compaction("c1", "in_progress"), compaction("c1", "in_progress"), usage(20), compaction("c1", "completed"), usage(25)], {
+    ...turn,
+    compactRequested,
+  });
+  sequence(`compaction-failed/${compactRequested}`, [usage(80), compaction("c1", "in_progress"), usage(30), compaction("c1", "failed"), compaction("c1", "completed")], {
+    ...turn,
+    compactRequested,
+  });
+}
+sequence("compaction-shapes", [
+  compaction(null, "completed"),
+  compaction(3, "in_progress"),
+  compaction("done", "completed"),
+  compaction("done", "in_progress"),
+  compaction("cancelled", "cancelled"),
+  { sessionUpdate: "compaction_update", compactionId: "late", status: "completed" },
+  usage("10"),
+  usage(5, 0),
+]);
+sequence("compaction-without-usage", [compaction("c", "in_progress"), compaction("c", "completed")], turn);
+sequence("available-commands", [
+  { sessionUpdate: "available_commands_update", availableCommands: [{ name: "help" }] },
+  { sessionUpdate: "available_commands_update", availableCommands: [{ name: "/compact" }] },
+  { sessionUpdate: "available_commands_update", availableCommands: [{ name: "compact" }, null] },
+  { sessionUpdate: "available_commands_update", availableCommands: "compact" },
+  { sessionUpdate: "available_commands_update" },
+  { sessionUpdate: "available_commands_update", availableCommands: [{ name: 7 }, { name: "compact" }] },
+]);
+for (const s of [
+  {},
+  { compactRequested: true },
+  { compactRequested: true, compactionSeen: true, compactBefore: 10, contextUsed: 4 },
+  { compactRequested: true, compactBefore: 10, contextUsed: 4 },
+  { compactRequested: true, compactBefore: 10, contextUsed: 10 },
+  { compactRequested: true, contextUsed: 7 },
+  { compactRequested: true, compactBefore: 9 },
+])
+  record("unreportedCompaction", [], state(s));
+sequence("skill-reads", [
+  { sessionUpdate: "tool_call", toolCallId: "s1", kind: "read", status: "completed", locations: [{ path: `${SKILLS}/design/SKILL.md` }] },
+  { sessionUpdate: "tool_call", toolCallId: "s2", kind: "read", status: "completed", rawInput: { path: `${SKILLS}\\qa-fleet\\SKILL.md` } },
+  { sessionUpdate: "tool_call", toolCallId: "s3", kind: "read", status: "completed", rawInput: { path: `${SKILLS}/design/references/layers.md` } },
+  { sessionUpdate: "tool_call", toolCallId: "s4", kind: "read", status: "completed", rawInput: { path: `/other${SKILLS}/x/SKILL.md` } },
+  { sessionUpdate: "tool_call", toolCallId: "s5", kind: "execute", status: "completed", rawInput: { command: `cat ${SKILLS}/design/SKILL.md` } },
+]);
+sequence("grok-kind", [
+  { sessionUpdate: "tool_call", toolCallId: "g1", title: "read_file", _meta: { "x.ai/tool": { kind: "read" } }, rawInput: { path: "/repo/a.rs" } },
+  { sessionUpdate: "tool_call", toolCallId: "g2", title: "shell", kind: "", _meta: { "x.ai/tool": { kind: "execute" } }, rawInput: { command: "ls" } },
+  { sessionUpdate: "tool_call", toolCallId: "g3", title: "x", kind: "search", _meta: { "x.ai/tool": { kind: "execute" } }, rawInput: { query: "q" } },
+  { sessionUpdate: "tool_call_update", toolCallId: "g1", status: "completed" },
+  { sessionUpdate: "tool_call_update", toolCallId: "g2", status: "completed", _meta: { "x.ai/tool": { kind: "read" } } },
+]);
 // Supplemental Unicode and numeric presentation boundaries that remain representable in Rust.
 for (const title of ["café", "👩‍💻 read", "x".repeat(78) + "🌍tail", "\u0085not-whitespace\u0085", "\u2003Run foo?\u2003"]) {
   // Keep surrogate-splitting cases in the explicit deviation recorder below.
