@@ -14,6 +14,7 @@
 //! See README.md for what is served and every known difference from Node.
 pub mod accounts;
 mod chats;
+pub mod checkpoints;
 pub mod handler;
 pub mod image;
 pub mod keybindings;
