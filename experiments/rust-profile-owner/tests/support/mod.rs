@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::{BufRead, BufReader, Write},
-    os::unix::net::UnixStream,
+    os::unix::{fs::PermissionsExt, net::UnixStream},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{Arc, Mutex},
@@ -27,6 +27,27 @@ pub fn repo() -> PathBuf {
         .join("../..")
         .canonicalize()
         .unwrap()
+}
+
+/// A stand-in `codex` CLI: Milagre's fake app server under `scenario`.
+pub fn fake_codex(dir: &Path, scenario: &str) -> PathBuf {
+    let output = Command::new("/usr/bin/which").arg("node").output().unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join(format!("codex-{scenario}"));
+    let server = repo().join("packages/core/src/agents/fixtures/fake-app-server.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = app-server ] || exit 92\nexport FAKE_SCENARIO={scenario}\nexec '{}' '{}'\n",
+            node.display(),
+            server.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    program
 }
 
 pub struct Layout {
@@ -288,7 +309,7 @@ pub async fn run(layout: &Layout, script: Script<'_>) -> Value {
                 break;
             };
             let entry = if channel == "agent:event" {
-                json!({"channel": channel, "chat": payload["chatId"], "type": payload["event"]["type"]})
+                json!({"channel": channel, "chat": payload["chatId"], "type": payload["event"]["type"], "event": payload["event"]})
             } else {
                 json!({"channel": channel})
             };

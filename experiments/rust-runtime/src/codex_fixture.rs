@@ -88,6 +88,40 @@ struct Queue {
     items: VecDeque<ProviderEvent>,
     bytes: usize,
 }
+
+struct Settled<T> {
+    result: Option<T>,
+    cancelled: bool,
+}
+
+async fn settle<T>(
+    work: impl std::future::Future<Output = T>,
+    close: &mut watch::Receiver<bool>,
+    interrupt: &mut watch::Receiver<u64>,
+    turn: TurnId,
+    grace: Duration,
+) -> Settled<T> {
+    tokio::pin!(work);
+    let mut cancel: Option<tokio::time::Instant> = None;
+    loop {
+        let deadline = tokio::time::sleep_until(
+            cancel.unwrap_or_else(|| tokio::time::Instant::now() + Duration::from_secs(86_400)),
+        );
+        tokio::select! { biased;
+            _ = close.changed() => return Settled { result: None, cancelled: cancel.is_some() },
+            changed = interrupt.changed(), if cancel.is_none() => {
+                if changed.is_err() {
+                    return Settled { result: None, cancelled: false };
+                }
+                if *interrupt.borrow() == turn.0 {
+                    cancel = Some(tokio::time::Instant::now() + grace);
+                }
+            }
+            _ = deadline, if cancel.is_some() => return Settled { result: None, cancelled: true },
+            result = &mut work => return Settled { result: Some(result), cancelled: cancel.is_some() },
+        }
+    }
+}
 type NativeObservation = (String, Option<u32>, Option<String>);
 struct Shared {
     queue: Mutex<Queue>,
@@ -791,6 +825,17 @@ impl Worker {
             terminal,
         )
     }
+    fn cancelled(&self, id: TurnId) {
+        self.shared.emit(
+            ProviderEvent::Started {
+                chat: self.chat.clone(),
+                turn: id,
+                result: RawJson(json!({"turnId":null,"steered":false})),
+            },
+            false,
+        );
+        self.agent(id, json!({"type":"turn-cancelled"}), true);
+    }
     fn exit(&self, id: TurnId) {
         self.shared.emit(
             ProviderEvent::Exited {
@@ -879,11 +924,12 @@ impl Worker {
         let mut options =
             codex::SessionOptions::new(codex::ConnectOptions::new(spawn, "fixture"), cwd);
         options.resume_thread_id = first.request["resumeId"].as_str().map(str::to_owned);
-        options.interrupt_grace = if self.configured.is_some() {
+        let grace = if self.configured.is_some() {
             Duration::from_secs(3)
         } else {
             Duration::from_millis(200)
         };
+        options.interrupt_grace = grace;
         options.event_queue = milagre_providers::queue::QueueLimits {
             max_events: 128,
             max_bytes: BYTES,
@@ -895,19 +941,30 @@ impl Worker {
         if let Some(context) = &self.configured {
             thread.developer_instructions = Some(context.developer_instructions.clone());
         }
-        let startup = CodexSession::start(options, thread);
-        let result = tokio::select! { biased; _=close.changed()=>None, _=interrupt.changed()=>None, result=startup=>Some(result) };
-        let (session, mut events) = match result {
+        let startup = settle(
+            CodexSession::start(options, thread),
+            &mut close,
+            &mut interrupt,
+            latest,
+            grace,
+        )
+        .await;
+        let cancelled = startup.cancelled;
+        let (session, mut events) = match startup.result {
             Some(Ok(value)) => value,
             _ => {
-                self.shared.emit(
-                    ProviderEvent::StartFailed {
-                        chat: self.chat.clone(),
-                        turn: latest,
-                        error: failed(),
-                    },
-                    true,
-                );
+                if cancelled {
+                    self.cancelled(latest);
+                } else {
+                    self.shared.emit(
+                        ProviderEvent::StartFailed {
+                            chat: self.chat.clone(),
+                            turn: latest,
+                            error: failed(),
+                        },
+                        true,
+                    );
+                }
                 drop(answers);
                 self.exit(latest);
                 return;
@@ -922,14 +979,28 @@ impl Worker {
         }
         *self.native_thread.lock().unwrap() = session.thread_id();
         let mut reply_tasks = tokio::task::JoinSet::new();
-        let mut pending = Some(first);
+        let mut pending = if cancelled {
+            self.cancelled(latest);
+            None
+        } else {
+            Some(first)
+        };
         let mut running = false;
         let mut native: Option<String> = None;
         loop {
             if let Some(start) = pending.take() {
                 latest = start.id;
+                if !*close.borrow()
+                    && *interrupt.borrow() == latest.0
+                    && self
+                        .configured
+                        .as_ref()
+                        .is_none_or(|c| c.validate().is_ok())
+                {
+                    self.cancelled(latest);
+                    continue;
+                }
                 if *close.borrow()
-                    || *interrupt.borrow() == latest.0
                     || self
                         .configured
                         .as_ref()
@@ -958,8 +1029,19 @@ impl Worker {
                 );
                 settings.effort = start.request["effort"].as_str().map(str::to_owned);
                 settings.permission_mode = Some(permission_mode(&start.request));
-                let result = tokio::select! { biased; _=close.changed()=>None, _=interrupt.changed()=>None, result=session.send(settings)=>Some(result) };
-                match result {
+                let sent = settle(
+                    session.send(settings),
+                    &mut close,
+                    &mut interrupt,
+                    latest,
+                    grace,
+                )
+                .await;
+                match sent.result {
+                    None | Some(Err(_)) if sent.cancelled => {
+                        self.cancelled(latest);
+                        break;
+                    }
                     Some(Ok(outcome)) => {
                         if self
                             .configured
@@ -985,8 +1067,8 @@ impl Worker {
                         ) {
                             break;
                         }
-                        if !self.agent(latest, json!({"type":"message-sent"}), false) {
-                            break;
+                        if sent.cancelled {
+                            tokio::select! { biased; _=close.changed()=>break, _=session.interrupt()=>{} }
                         }
                     }
                     _ => {

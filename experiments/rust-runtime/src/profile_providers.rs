@@ -99,7 +99,9 @@ pub fn codex(
     let skills = skills_directory.canonicalize().map_err(text)?;
     let writing = std::fs::read_to_string(skills.join("tldr/default.md")).map_err(text)?;
     let bundle = Bundle::new(
-        skills.to_str().ok_or("The bundled skills path isn't UTF-8")?,
+        skills
+            .to_str()
+            .ok_or("The bundled skills path isn't UTF-8")?,
         &writing,
     )
     .map_err(text)?;
