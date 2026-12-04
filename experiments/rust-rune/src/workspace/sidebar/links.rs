@@ -375,7 +375,7 @@ impl State {
         let (first, second) = link_endpoints(a, b, scope);
         self.sidebar_send(HostWrite::AddLink { a: first.clone(), b: second.clone() });
         self.sidebar.next_link += 1;
-        let link = CanvasLink { id: format!("link-{}", self.sidebar.next_link), a: first, b: second };
+        let link = CanvasLink::new(format!("link-{}", self.sidebar.next_link), first, second);
         self.sidebar.data.links.push(link.clone());
         if allow {
             self.sidebar_send(HostWrite::GrantDelegations { chat: source.key.clone(), link: link.id.clone() });

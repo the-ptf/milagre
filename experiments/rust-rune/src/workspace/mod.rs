@@ -123,7 +123,10 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
             &s.dock,
             room,
             |kind| match kind {
-                PanelKind::Changes => (Some(panel::changes::header(s, look)), panel::changes::panel(s, look, layer)),
+                PanelKind::Changes => (
+                    Some(panel::changes::header(s, look)),
+                    crate::link::changes::panel(s, look).unwrap_or_else(|| panel::changes::panel(s, look, layer)),
+                ),
                 PanelKind::Browser => panel::browser::content(s, look, !s.browser.expanded),
                 PanelKind::Simulator => panel::simulator::content(s, look),
                 PanelKind::Artifacts => panel::designs::content(s, look, layer, !s.designs.expanded),
@@ -157,11 +160,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
             }
         })
         .child(backdrop::view(look, s.window))
-        .child(main(s, look, &mut layer))
+        .child(if s.canvas.open { crate::canvas::view::view(s, look) } else { main(s, look, &mut layer) })
         .children(sidebar_card::view(s, look))
-        .children(details::view(s, look))
+        .children((!s.canvas.open).then(|| details::view(s, look)).flatten())
         .children(panel::simulator::focus_card(s, look))
         .child(top_bar::view(s, look));
+    crate::canvas::chrome::overlays(s, look, &mut layer);
     layer.extend(sidebar::overlays(s, look));
     layer.extend(chat::overlays(s, look, cx));
     panel::simulator::overlays(s, look, &mut layer);

@@ -310,6 +310,7 @@ pub fn chat(value: &Value, path: &str) -> Result<Chat> {
             Ok(LimitResume { at: r.str("at")?, source_message_id: r.opt_u64("sourceMessageId")?.unwrap_or(0), send_id: r.str("sendId")? })
         })
         .transpose()?;
+    chat.read_only_reason = o.opt_str("readOnlyReason")?;
     Ok(chat)
 }
 

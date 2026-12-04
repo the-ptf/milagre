@@ -53,10 +53,10 @@ fn every_command_has_a_unique_id_and_a_key_it_can_read() {
 
 #[test]
 fn the_catalogue_matches_the_ts_in_size_order_and_flags() {
-    assert_eq!(KEYBINDING_COMMANDS.len(), 28);
+    assert_eq!(KEYBINDING_COMMANDS.len(), 29);
     assert_eq!(KEYBINDING_COMMANDS[0].id, "commandPalette.toggle");
     assert_eq!(KEYBINDING_COMMANDS[0].defaults, &["mod+k"]);
-    assert_eq!(KEYBINDING_COMMANDS[26].id, "simulator.toggle");
+    assert_eq!(KEYBINDING_COMMANDS[27].id, "simulator.toggle");
     let jump: Vec<_> = KEYBINDING_COMMANDS.iter().filter(|c| c.id.starts_with("chat.jump.")).collect();
     assert_eq!(jump.len(), 9);
     assert_eq!(jump[4].title, "Open Chat 5");
@@ -67,6 +67,7 @@ fn the_catalogue_matches_the_ts_in_size_order_and_flags() {
         [
             "settings.open",
             "theme.toggle",
+            "canvas.open",
             "usage.open",
             "changes.toggle",
             "artifacts.toggle",
@@ -391,7 +392,7 @@ fn chords_spell_out_the_platform_modifiers() {
 #[test]
 fn every_default_becomes_one_chord() {
     let all = pairs(&default_keybindings(), true);
-    assert_eq!(all.len(), 28);
+    assert_eq!(all.len(), 29);
     assert_eq!(all[0], ("super+k".to_string(), "commandPalette.toggle".to_string()));
     assert!(all.iter().any(|(k, c)| k == "super+1" && c == "chat.jump.1"));
     assert!(all.iter().any(|(k, c)| k == "super+b" && c == "sidebar.toggle"));

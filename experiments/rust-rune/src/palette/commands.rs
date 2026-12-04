@@ -111,6 +111,8 @@ pub enum Action {
     /// Closes Settings, back to the Chat.
     BackToChat,
     StartChat(String),
+    /// One of the open Link's Chats, or a new one (`pick`).
+    LinkPick(Option<crate::data::ChatId>),
     /// A surface this port doesn't draw yet: the command waits like an unknown menu command.
     Unported(&'static str),
 }

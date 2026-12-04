@@ -225,6 +225,31 @@ pub trait DataSource: Send + Sync + 'static {
         ready(Err(anyhow::anyhow!("This window can't run {}.", call.method())))
     }
 
+    /// `canvas:snapshot` → `CanvasSnapshot`: this computer's Projects with their states, Links and named groups.
+    fn canvas(&self) -> DataFuture<super::CanvasSnapshot> {
+        ready(Err(anyhow::anyhow!("This window can't read the canvas.")))
+    }
+
+    /// `linked:snapshot` → `LinkedWork`: the Delegations and Negotiations open across Links.
+    fn linked_work(&self) -> DataFuture<super::LinkedWork> {
+        ready(Ok(super::LinkedWork::default()))
+    }
+
+    /// One canvas write; the Link writes answer every Link after it, the others `None`.
+    fn canvas_write(&self, write: super::CanvasWrite) -> DataFuture<Option<Vec<super::CanvasLink>>> {
+        ready(Err(anyhow::anyhow!("This window can't run {}.", write.method())))
+    }
+
+    /// `link:list` → `NamedProjectLink[]`: this computer's named Links.
+    fn named_links(&self) -> DataFuture<Vec<super::NamedLink>> {
+        ready(Ok(Vec::new()))
+    }
+
+    /// `link:open [id]` → `OpenLink`: a named Link with its Projects, its Chats and their Worktrees.
+    fn open_link(&self, id: String) -> DataFuture<super::OpenLink> {
+        ready(Err(anyhow::anyhow!("This window can't open the Link {id}.")))
+    }
+
     /// `terminal:profiles` on the Chat's computer → `TerminalProfiles`: the shells new Terminals can run.
     fn terminal_profiles(&self, chat: Arc<str>) -> DataFuture<super::terminal::TerminalProfiles> {
         let _ = chat;

@@ -54,6 +54,7 @@ pub const ENTRIES: &[Entry] = &[
     item(EDIT, "Quote Selection", Command::QuoteSelection),
     item(EDIT, "Dictate", Command::Dictate),
     item(VIEW, "Show or Hide Sidebar", Command::ToggleSidebar),
+    item(VIEW, "Canvas", Command::OpenCanvas),
     item(VIEW, "Search Commands, Chats and Projects…", Command::CommandPalette),
     Entry::Separator(VIEW),
     item(VIEW, "Changes", Command::ToggleChanges),

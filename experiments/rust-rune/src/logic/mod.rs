@@ -1,4 +1,5 @@
 pub mod activity;
+pub mod canvas;
 pub mod copy;
 pub mod design_layout;
 pub mod design_ops;

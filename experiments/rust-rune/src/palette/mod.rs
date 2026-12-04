@@ -279,6 +279,7 @@ impl State {
                 self.composer.edit = edit;
             }
             Action::BackToChat => self.close_settings(),
+            Action::LinkPick(session) => self.link_pick(session),
             Action::Unported("routines.open") => self.open_routines(),
             Action::Unported("design-library") => self.designs_page_toggle(),
             Action::Unported(id) => self.palette.waiting.push(id),
@@ -298,10 +299,9 @@ fn messages_chord(ev: &KeyEvent) -> bool {
 }
 
 /// Main's defaults for the commands this port's keybinding catalog doesn't list yet.
-const UNLISTED: [(&str, &str); 5] = [
+const UNLISTED: [(&str, &str); 4] = [
     ("messages.search", "mod+shift+k"),
     ("worktree.new", "mod+shift+n"),
-    ("canvas.open", "mod+shift+l"),
     ("pull-requests.open", "mod+shift+p"),
     ("orchestrator.open", "mod+shift+space"),
 ];

@@ -868,29 +868,26 @@ pub struct FixtureSource {
     actions: Arc<std::sync::Mutex<Vec<ChatAction>>>,
     terminals: Arc<super::terminal::FakeShells>,
     routines: Arc<super::routines::store::RoutineStore>,
+    /// The canvas, its Links and the named Links' Chats.
+    canvas: Arc<super::canvas_fixture::CanvasFixture>,
 }
 
 impl FixtureSource {
     pub fn new() -> Self {
-        Self {
-            data: Arc::new(FixtureData::new()),
-            no_project: false,
-            settings: Arc::default(),
-            host: Arc::default(),
-            recorder: Recorder::default(),
-            writes: Arc::default(),
-            actions: Arc::default(),
-            review: Arc::default(),
-            terminals: Arc::default(),
-            routines: Arc::default(),
-        }
+        Self::built(false)
     }
 
     /// The fixture of a first launch: the same data, but no current Project, so the window opens on onboarding.
     pub fn without_project() -> Self {
+        Self::built(true)
+    }
+
+    fn built(no_project: bool) -> Self {
+        let mut data = FixtureData::new();
+        let canvas = Arc::new(super::canvas_fixture::CanvasFixture::build(&mut data));
         Self {
-            data: Arc::new(FixtureData::new()),
-            no_project: true,
+            data: Arc::new(data),
+            no_project,
             settings: Arc::default(),
             host: Arc::default(),
             recorder: Recorder::default(),
@@ -899,6 +896,7 @@ impl FixtureSource {
             review: Arc::default(),
             terminals: Arc::default(),
             routines: Arc::default(),
+            canvas,
         }
     }
 
@@ -1039,8 +1037,8 @@ impl DataSource for FixtureSource {
     }
 
     fn read_state(&self, scope: ScopeKey) -> DataFuture<StateRead> {
-        let found = self.data.scope_at(&scope).map(|fixture| StateRead { state: fixture.state.clone(), stamp: stamp() });
-        ready(found.ok_or_else(|| anyhow!("Open the Project before reading its state.")))
+        let found = self.data.scope_at(&scope).map(|fixture| fixture.state.clone()).or_else(|| self.canvas.state(&scope));
+        ready(found.map(|state| StateRead { state, stamp: stamp() }).ok_or_else(|| anyhow!("Open the Project before reading its state.")))
     }
 
     fn chat_runs(&self, computer: ComputerId) -> DataFuture<ChatRuns> {
@@ -1056,6 +1054,9 @@ impl DataSource for FixtureSource {
     }
 
     fn chat_messages(&self, scope: ScopeKey, chat: ChatId, page: PageRequest) -> DataFuture<MessagePage> {
+        if let Some(page) = self.canvas.messages(&scope, chat, page) {
+            return ready(Ok(page));
+        }
         let result = match self.data.scope_at(&scope) {
             None => Err(anyhow!("Open the Project before reading its messages.")),
             Some(_) => match self.data.messages(&scope, chat) {
@@ -1091,8 +1092,29 @@ impl DataSource for FixtureSource {
         ready(Ok(self.review(|review| review.pr_reviewer_candidates())))
     }
 
-    fn diff_files(&self, _cwd: Arc<str>, query: DiffQuery) -> DataFuture<DiffFilesResult> {
-        ready(Ok(self.review(|review| review.diff_files(&query))))
+    fn diff_files(&self, cwd: Arc<str>, query: DiffQuery) -> DataFuture<DiffFilesResult> {
+        let all = self.review(|review| review.diff_files(&query));
+        ready(Ok(self.canvas.member_files(&cwd, &query, all.clone()).unwrap_or(all)))
+    }
+
+    fn canvas(&self) -> DataFuture<CanvasSnapshot> {
+        ready(Ok(self.canvas.snapshot(&self.data)))
+    }
+
+    fn linked_work(&self) -> DataFuture<LinkedWork> {
+        ready(Ok(self.canvas.linked_work()))
+    }
+
+    fn canvas_write(&self, write: CanvasWrite) -> DataFuture<Option<Vec<CanvasLink>>> {
+        ready(self.canvas.write(write))
+    }
+
+    fn named_links(&self) -> DataFuture<Vec<NamedLink>> {
+        ready(Ok(self.canvas.named_links()))
+    }
+
+    fn open_link(&self, id: String) -> DataFuture<OpenLink> {
+        ready(self.canvas.open_link(&id))
     }
 
     fn diff_file(&self, _cwd: Arc<str>, _query: DiffQuery, path: String, _old_path: Option<String>) -> DataFuture<DiffFileResult> {

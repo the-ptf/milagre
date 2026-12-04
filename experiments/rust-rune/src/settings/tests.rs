@@ -258,7 +258,7 @@ fn the_recorder_saves_asks_replaces_unbinds_and_resets() {
     state.read_keybindings(LOCAL);
     let before = own(&state.settings.keys.state.rules, "chat.find").len();
 
-    recorded(&mut state, "chat.find", None, "mod+shift+l");
+    recorded(&mut state, "chat.find", None, "mod+shift+y");
     let keys = own(&state.settings.keys.state.rules, "chat.find");
     assert_eq!(keys.len(), before + 1);
     assert!(state.host.keymap.menu_chord(Command::FindInChat).is_some());

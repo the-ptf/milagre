@@ -80,10 +80,90 @@ fn toggle(key: &str, icon: &'static rune::Icon, label: &str, title: &str, open: 
         .toggle(if open { Toggle::On } else { Toggle::Off })
 }
 
+/// The Canvas button: pressed while the canvas shows (`CanvasButton`).
+fn canvas_button(s: &State, look: Look) -> El {
+    let open = s.canvas.open;
+    IconButton::new("corner/canvas", &icons::FLOW_CONNECTION, "Canvas")
+        .size(IconSide::S32)
+        .tooltip(if open { "Back to the Chat" } else { "Canvas" })
+        .shortcut(shortcut(s, Command::OpenCanvas))
+        .toggle(if open { Toggle::On } else { Toggle::Off })
+        .on_press(|s: &mut State, tx| s.run_command(Command::OpenCanvas, tx))
+        .build(look)
+}
+
+fn changes_toggle(s: &State, look: Look) -> El {
+    toggle(
+        "corner/changes",
+        &icons::FILE_DIFF,
+        "Toggle changes panel",
+        "Changes",
+        s.dock.is_open(PanelKind::Changes),
+        shortcut(s, Command::ToggleChanges),
+    )
+    .on_press(|s: &mut State, tx| s.run_command(Command::ToggleChanges, tx))
+    .build(look)
+}
+
+/// The side panels' toggles: Artifact while its panel is open, Browser, Simulators while the Chat has one.
+fn side_toggles(s: &State, look: Look, buttons: &mut Vec<El>) {
+    let dock = |kind: PanelKind, key, icon, label, title, command| {
+        toggle(key, icon, label, title, s.dock.is_open(kind), shortcut(s, command))
+            .on_press(move |s: &mut State, tx| s.run_command(command, tx))
+            .build(look)
+    };
+    if s.dock.is_open(PanelKind::Artifacts) {
+        buttons.push(dock(
+            PanelKind::Artifacts,
+            "corner/artifacts",
+            &icons::PAINT_BOARD,
+            "Toggle artifact panel",
+            "Artifact",
+            Command::ToggleArtifacts,
+        ));
+    }
+    buttons.push(dock(
+        PanelKind::Browser,
+        "corner/browser",
+        &icons::GLOBE_02,
+        "Toggle browser panel",
+        "Browser panel",
+        Command::ToggleBrowser,
+    ));
+    if s.simulator.offered() {
+        buttons.push(
+            toggle(
+                "corner/simulator",
+                &icons::SMARTPHONE,
+                "Toggle simulator panel",
+                "Simulators",
+                s.simulator.opened,
+                shortcut(s, Command::ToggleSimulator),
+            )
+            .on_press(|s: &mut State, tx| s.run_command(Command::ToggleSimulator, tx))
+            .build(look),
+        );
+    }
+}
+
 /// The corner buttons, left to right: Details, Terminals, Changes, Artifact and Browser, Simulators, then Canvas.
-/// Artifact shows while its panel is open, Simulators while the Chat has a simulator attached.
+/// Artifact shows while its panel is open, Simulators while the Chat has a simulator attached. Only Canvas shows
+/// over the canvas; the Link workspace's corner is its panel toggles, Changes while a Chat shows, and Canvas
+/// (`LinkCornerButtons`).
 pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
     let mut buttons = Vec::new();
+    if s.canvas.open {
+        buttons.push(canvas_button(s, look));
+        return buttons;
+    }
+    if s.link.open.is_some() {
+        side_toggles(s, look, &mut buttons);
+        if s.link_shown() {
+            buttons.push(changes_toggle(s, look));
+        }
+        buttons.push(canvas_button(s, look));
+        return buttons;
+    }
     if s.open.is_some() {
         let details = s.layout.details_open;
         buttons.push(
@@ -103,53 +183,10 @@ pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
             .on_press(|s: &mut State, tx| s.run_command(Command::ToggleTerminal, tx))
             .build(look),
         );
-        let dock = |kind: PanelKind, key, icon, label, title, command| {
-            toggle(key, icon, label, title, s.dock.is_open(kind), shortcut(s, command))
-                .on_press(move |s: &mut State, tx| s.run_command(command, tx))
-                .build(look)
-        };
-        buttons.push(dock(
-            PanelKind::Changes,
-            "corner/changes",
-            &icons::FILE_DIFF,
-            "Toggle changes panel",
-            "Changes",
-            Command::ToggleChanges,
-        ));
-        if s.dock.is_open(PanelKind::Artifacts) {
-            buttons.push(dock(
-                PanelKind::Artifacts,
-                "corner/artifacts",
-                &icons::PAINT_BOARD,
-                "Toggle artifact panel",
-                "Artifact",
-                Command::ToggleArtifacts,
-            ));
-        }
-        buttons.push(dock(
-            PanelKind::Browser,
-            "corner/browser",
-            &icons::GLOBE_02,
-            "Toggle browser panel",
-            "Browser panel",
-            Command::ToggleBrowser,
-        ));
-        if s.simulator.offered() {
-            buttons.push(
-                toggle(
-                    "corner/simulator",
-                    &icons::SMARTPHONE,
-                    "Toggle simulator panel",
-                    "Simulators",
-                    s.simulator.opened,
-                    shortcut(s, Command::ToggleSimulator),
-                )
-                .on_press(|s: &mut State, tx| s.run_command(Command::ToggleSimulator, tx))
-                .build(look),
-            );
-        }
+        buttons.push(changes_toggle(s, look));
+        side_toggles(s, look, &mut buttons);
     }
-    buttons.push(IconButton::new("corner/canvas", &icons::FLOW_CONNECTION, "Canvas").size(IconSide::S32).build(look));
+    buttons.push(canvas_button(s, look));
     buttons
 }
 
@@ -169,6 +206,7 @@ pub fn view(s: &State, look: Look) -> El {
         .h(CHROME_HEIGHT)
         .window_drag()
         .child(bar(s, look))
-        .children(s.open.is_some().then(|| title(s, look, corner_width)))
+        .children(s.canvas.open.then(|| crate::canvas::chrome::bar(s, look, s.canvas_model().as_ref())))
+        .children((s.open.is_some() && !s.canvas.open).then(|| title(s, look, corner_width)))
         .child(corner)
 }

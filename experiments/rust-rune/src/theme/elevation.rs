@@ -9,7 +9,8 @@ use rune::{Color, El, Shadow};
 use super::Theme;
 use super::colors::color;
 
-fn ring(color: Color, spread: f32) -> Shadow {
+/// A ring `spread` points wide around the element (`ring-*`).
+pub fn ring(color: Color, spread: f32) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread, color, inset: false }
 }
 

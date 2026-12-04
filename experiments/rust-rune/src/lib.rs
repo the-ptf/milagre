@@ -7,10 +7,12 @@
 //! `snapshot` (the headless scenes). CONVENTIONS.md says where new code goes.
 
 pub mod app;
+pub mod canvas;
 pub mod data;
 pub mod dialogs;
 pub mod genui;
 pub mod icons;
+pub mod link;
 #[cfg(feature = "live")]
 pub mod live;
 pub mod logic;
