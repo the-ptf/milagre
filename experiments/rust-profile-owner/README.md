@@ -283,13 +283,20 @@ and passes.
 - `tests/support/mod.rs` counted any `turn-*` event but `turn-started` as a turn end.
 - `checkpoint:restore` had no `assertWritable` (the Link-free part is ported).
 
-**Known gaps (CP5b):** diff-refresh's `worktrees[*].diff` after a turn (the differential strips it); checkpoint
-capture and restore run synchronously under the profile lock; one root per Worktree (Link roots are CP5b), and
-`checkpoint:list`, `preview` and `rewind` admit the Project where Node's `rootsFor` reads it read-only; the Worktree
-parts of `assertWritable` (a Worktree changing Chat mode or in a shared Chat), which need Links; checkpoint discard,
-which Node does only for an aborted limit-resume; real title models, and a title model call isn't cancelled when its
-15 s timeout fires (`TitleModel` has no cancel); Claude's `state.compactWindow` from usage for the context meter; a
-prompt cut at 300 UTF-16 units that splits a surrogate pair becomes U+FFFD where Node keeps the lone surrogate.
+**Closed after CP5a:** checkpoint capture, finish and restore run on their own ordered queue off the profile lock,
+and a send answers once its start capture is in (a held queue still serves reads); a title model call gets Node's
+`signal`, aborted at the 15 s timeout; `worktrees[*].diff` refreshes 1.2 s after a file-changing step or turn end and
+on a Project's first read (the differential compares it); the Claude adapter measures usage against
+`state.compactWindow` (the setting, then Claude Code's `get_context_usage`); an event with `limitResumeAborted`
+discards its message's checkpoint.
+
+**Known gaps (CP5b):** one root per Worktree (Link roots are CP5b), and `checkpoint:list`, `preview` and `rewind`
+admit the Project where Node's `rootsFor` reads it read-only; the Worktree parts of `assertWritable` (a Worktree
+changing Chat mode or in a shared Chat), which need Links; usage-limit continuations: the ChatHost records no
+`limitTurn`, so `chat:limit-resume` stays refused and nothing schedules, sweeps or runs one (or emits
+`limitResumeAborted`); diff refreshes on focus (`focused`, `focusedChat`) and `worktree:refresh-diffs`; real title
+models; a prompt cut at 300 UTF-16 units that splits a surrogate pair becomes U+FFFD where Node keeps the lone
+surrogate.
 
 ## CP5b: a Chat's agent tools through command:list/describe/run (fake providers)
 

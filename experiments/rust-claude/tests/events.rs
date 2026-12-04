@@ -23,6 +23,7 @@ fn mapper_matches_map_claude_message() {
         let initial = &case["initial"];
         mapper.session_id = initial["sessionId"].as_str().map(str::to_owned);
         mapper.suggestion_turn_id = initial["suggestionTurnId"].as_str().map(str::to_owned);
+        mapper.compact_window = initial["compactWindow"].as_u64();
         for (index, step) in case["steps"].as_array().unwrap().iter().enumerate() {
             clock.store(step["at"].as_u64().unwrap(), Ordering::SeqCst);
             let mut events = Value::Array(match step["message"]["settle"].as_str() {

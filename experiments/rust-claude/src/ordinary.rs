@@ -415,7 +415,16 @@ pub mod node_trace {
             }
             fields.insert(format!("/request/hooks/{name}/0/hookCallbackIds/0"), json!(hook_id(name)?));
         }
-        Ok(vec![launch, json!({"expect": {"type": "control_request", "subtype": "initialize", "fields": fields}}), json!({"reply": {}})])
+        // `readCompactWindow` asks as soon as the query starts; the recorded fake query has no `getContextUsage`.
+        let usage =
+            json!({"expect": {"type": "control_request", "subtype": "get_context_usage", "fields": {"/request/detail": "summary"}}});
+        Ok(vec![
+            launch,
+            json!({"expect": {"type": "control_request", "subtype": "initialize", "fields": fields}}),
+            json!({"reply": {}}),
+            usage,
+            json!({"reply": {}}),
+        ])
     }
 
     /// Hook callbacks answered exactly as Node's recorded hook functions answered.

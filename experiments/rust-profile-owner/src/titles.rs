@@ -11,6 +11,47 @@ pub trait TitleModel: Send + Sync {
         system: &str,
         prompt: &str,
     ) -> Option<String>;
+
+    /// [`TitleModel::reply`] with Node's `signal`: aborted when the 15 s timeout fires, so a model that can stop its
+    /// call (end its process or request) does. A model that ignores it is only no longer waited for, as in Node.
+    fn reply_with_signal(
+        &self,
+        provider: &str,
+        model: Option<&Value>,
+        system: &str,
+        prompt: &str,
+        _signal: &TitleSignal,
+    ) -> Option<String> {
+        self.reply(provider, model, system, prompt)
+    }
+}
+
+/// An `AbortSignal` for one title model call.
+#[derive(Default)]
+pub struct TitleSignal {
+    aborted: Mutex<bool>,
+    changed: std::sync::Condvar,
+}
+
+impl TitleSignal {
+    pub fn aborted(&self) -> bool {
+        *locked(&self.aborted)
+    }
+
+    /// Waits up to `timeout` for the abort; returns whether it came.
+    pub fn wait(&self, timeout: Duration) -> bool {
+        let aborted = locked(&self.aborted);
+        *self
+            .changed
+            .wait_timeout_while(aborted, timeout, |aborted| !*aborted)
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .0
+    }
+
+    fn abort(&self) {
+        *locked(&self.aborted) = true;
+        self.changed.notify_all();
+    }
 }
 
 /// generateChatTitle's `timeoutMs`.
@@ -24,14 +65,27 @@ pub(crate) struct Titles {
     running: Mutex<HashSet<(PathBuf, i64)>>,
 }
 
-fn ask_model(model: Arc<dyn TitleModel>, ask: TitleAsk) -> Option<String> {
+/// chat-title.cjs `modelTitle`: the model's title, or none once `timeout` passed, when its call is aborted.
+fn ask_model(model: Arc<dyn TitleModel>, ask: TitleAsk, timeout: Duration) -> Option<String> {
     let (sent, answer) = std::sync::mpsc::channel();
+    let signal = Arc::new(TitleSignal::default());
+    let call = signal.clone();
     std::thread::spawn(move || {
-        let _ =
-            sent.send(model.reply(&ask.provider, ask.model.as_ref(), TITLE_SYSTEM, &ask.prompt));
+        let _ = sent.send(model.reply_with_signal(
+            &ask.provider,
+            ask.model.as_ref(),
+            TITLE_SYSTEM,
+            &ask.prompt,
+            &call,
+        ));
     });
-    let reply = answer.recv_timeout(TITLE_TIMEOUT).ok().flatten()?;
-    title_from_reply(&reply)
+    match answer.recv_timeout(timeout) {
+        Ok(reply) => title_from_reply(&reply?),
+        Err(_) => {
+            signal.abort();
+            None
+        }
+    }
 }
 
 impl Profile {
@@ -73,7 +127,7 @@ impl Profile {
             };
             let (owner, events) = (owner.clone(), events.clone());
             std::thread::spawn(move || {
-                let title = ask_model(model, ask);
+                let title = ask_model(model, ask, TITLE_TIMEOUT);
                 let Some(profile) = owner.upgrade() else {
                     return;
                 };
@@ -117,6 +171,62 @@ impl Profile {
             waiting
                 .into_iter()
                 .map(|session| (PathBuf::from(path), session)),
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A model that answers only once its call is aborted, and tells when that happened.
+    struct Blocking(std::sync::mpsc::SyncSender<()>);
+    impl TitleModel for Blocking {
+        fn reply(&self, _: &str, _: Option<&Value>, _: &str, _: &str) -> Option<String> {
+            unreachable!("the owner passes the signal")
+        }
+        fn reply_with_signal(
+            &self,
+            _: &str,
+            _: Option<&Value>,
+            _: &str,
+            _: &str,
+            signal: &TitleSignal,
+        ) -> Option<String> {
+            while !signal.wait(Duration::from_secs(60)) {}
+            let _ = self.0.send(());
+            Some(r#"{"title":"Too late"}"#.into())
+        }
+    }
+
+    struct Quick;
+    impl TitleModel for Quick {
+        fn reply(&self, _: &str, _: Option<&Value>, _: &str, _: &str) -> Option<String> {
+            Some(r#"{"title":"Named in time"}"#.into())
+        }
+    }
+
+    fn ask() -> TitleAsk {
+        TitleAsk {
+            provider: "claude".into(),
+            model: None,
+            prompt: "<first_message>\nhi\n</first_message>".into(),
+        }
+    }
+
+    #[test]
+    fn a_title_call_is_aborted_when_its_timeout_fires() {
+        let (told, aborted) = std::sync::mpsc::sync_channel(1);
+        assert_eq!(
+            ask_model(Arc::new(Blocking(told)), ask(), Duration::ZERO),
+            None
+        );
+        aborted
+            .recv_timeout(Duration::from_secs(30))
+            .expect("the model saw the abort");
+        assert_eq!(
+            ask_model(Arc::new(Quick), ask(), Duration::from_secs(30)).as_deref(),
+            Some("Named in time")
         );
     }
 }

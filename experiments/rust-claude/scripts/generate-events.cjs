@@ -218,6 +218,22 @@ const cases = [
     ],
   ],
   [
+    "usage-against-a-smaller-compact-window",
+    [
+      assistant([], { message: { model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 20 } } }),
+      success({ modelUsage: { "claude-opus-5-5": { contextWindow: 200000 } } }),
+    ],
+    { compactWindow: 150000 },
+  ],
+  [
+    "usage-against-a-larger-compact-window",
+    [
+      assistant([], { message: { model: "claude-opus-5-5", usage: { input_tokens: 10, output_tokens: 20 } } }),
+      success({ modelUsage: { "claude-opus-5-5": { contextWindow: 200000 } } }),
+    ],
+    { compactWindow: 1000000 },
+  ],
+  [
     "compaction",
     [
       { type: "system", subtype: "status", status: "compacting", parent_tool_use_id: null },

@@ -64,7 +64,7 @@ async fn half_emoji_output_does_not_end_a_healthy_chat_turn() {
     let (launch, dir) = fake(
         "session-surrogates",
         json!([
-            {"expect":{"subtype":"initialize"}},{"reply":{}},{"expect":{"subtype":"set_max_thinking_tokens"}},{"reply":{}},
+            {"expect":{"subtype":"initialize"}},{"reply":{}},{"expect":{"subtype":"get_context_usage"}},{"reply":{}},{"expect":{"subtype":"set_max_thinking_tokens"}},{"reply":{}},
             {"expect":{"type":"user"}},{"emit_raw":format!("{raw}\n")},
             {"emit":{"type":"assistant","message":{"content":[{"type":"tool_use","id":"r","name":"Read","input":{"file_path":"fixture"}}]}}},
             {"emit_raw":format!("{output}\n")},{"emit_raw":format!("{result}\n")}
