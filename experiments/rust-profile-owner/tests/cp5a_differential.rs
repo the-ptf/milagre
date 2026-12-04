@@ -251,7 +251,7 @@ fn checkpoints_titles_and_turn_records_match_node_and_node_reopens_them() {
         .filter_map(|case| case["result"]["restored"].as_i64())
         .collect();
     assert_eq!(restored, [3, 0, 3, 5]);
-    assert_eq!(last_list["result"].as_array().unwrap().len(), 5);
+    assert_eq!(last_list["result"].as_array().unwrap().len(), 7);
     assert_eq!(reopened["list"], last_list["result"]);
     assert_eq!(
         reopened["preview"]["files"],

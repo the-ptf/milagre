@@ -58,16 +58,15 @@ impl Profile {
         })
     }
 
-    /// runtime.cjs `publishAgentEvent`: a turn's end closes its checkpoint.
-    pub(super) fn checkpoint_turn_ended(&self, chat: &str, event: &Value) {
-        if matches!(
-            event["type"].as_str(),
-            Some("turn-completed" | "turn-failed" | "turn-cancelled")
-        ) {
-            if let Err(error) = locked(&self.checkpoints).finish(chat) {
+    /// runtime.cjs `publishAgentEvent`: a turn's end closes its checkpoint, before a message queued behind it begins
+    /// its own (Node's checkpoint queue runs them in that order).
+    pub(super) fn checkpoint_turn_ended(&self) -> milagre_owner_store::chat_host::TurnEnded {
+        let store = self.checkpoints.clone();
+        Box::new(move |chat| {
+            if let Err(error) = locked(&store).finish(chat) {
                 eprintln!("Checkpoint end capture failed: {error}");
             }
-        }
+        })
     }
 
     /// `rootsFor(chatId)`: the Worktree an open Project's Chat works in.

@@ -191,6 +191,40 @@ fn before_task_hears_each_new_task_with_its_saved_message() {
 }
 
 #[test]
+fn a_turn_end_is_heard_before_the_queued_message_it_starts() {
+    let mut copy = Copy::plain();
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let (began, ended) = (heard.clone(), heard.clone());
+    copy.host.set_before_task(Box::new(move |request| {
+        began
+            .lock()
+            .unwrap()
+            .push(format!("begin {}", request["body"].as_str().unwrap()))
+    }));
+    copy.host.set_turn_ended(Box::new(move |chat| {
+        ended.lock().unwrap().push(format!("end {chat}"))
+    }));
+    copy.send("claude", "first", "c1");
+    let request = json!({ "projectPath": copy.project.display().to_string(), "sessionId": 1, "provider": "claude", "model": "m", "body": "second", "clientMessageId": "c2", "delivery": "queue" });
+    copy.host.send(&request).unwrap();
+    assert!(copy.host.pump().is_empty());
+    let claude = copy.claude.clone();
+    claude.emit(
+        &copy.chat(),
+        json!({ "type": "session-started", "nativeId": "native-1" }),
+    );
+    copy.end(&claude);
+    assert_eq!(
+        *heard.lock().unwrap(),
+        [
+            "begin first".to_string(),
+            format!("end {}", copy.chat()),
+            "begin second".to_string()
+        ]
+    );
+}
+
+#[test]
 fn a_pending_title_asks_for_one_from_the_first_message() {
     let mut copy = Copy::new(
         json!({ "1": { "id": 1, "worktree_id": 1, "provider": "codex", "titlePending": true } }),

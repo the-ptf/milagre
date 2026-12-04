@@ -61,7 +61,7 @@ pub use routine_fixture::{
     quiet_summary as routine_quiet_summary, routine_reply_text, RoutineFixtureError,
 };
 pub use runtime_hooks::{
-    title_from_reply, BeforeSend, BeforeTask, TitleAsk, TitleWork, TITLE_SYSTEM,
+    title_from_reply, BeforeSend, BeforeTask, TitleAsk, TitleWork, TurnEnded, TITLE_SYSTEM,
 };
 enum SendAdmission {
     Ordinary,
@@ -1133,6 +1133,8 @@ pub struct ChatHost {
     /// runtime.cjs `beforeTask` (the checkpoint's start capture), run once a new task's message is saved, before its
     /// turn starts.
     pub(crate) before_task: Option<BeforeTask>,
+    /// Told each turn end once it is folded, before the queued message it lets start.
+    pub(crate) turn_ended: Option<TurnEnded>,
     /// Notes waiting for the Chat's turn to end (Node's `notes`).
     notes: HashMap<String, Vec<Value>>,
 }
@@ -1209,6 +1211,7 @@ impl ChatHost {
             natives: HashMap::new(),
             before_send: None,
             before_task: None,
+            turn_ended: None,
             notes: HashMap::new(),
         }
     }
@@ -3163,6 +3166,11 @@ impl ChatHost {
         }
         self.sync_busy();
         let ended = folded?;
+        if terminal {
+            if let Some(hook) = self.turn_ended.as_mut() {
+                hook(chat);
+            }
+        }
         if terminal && ended {
             if let Err(error) = self.after_turn(chat, event) {
                 self.notice(Notice::Failed {

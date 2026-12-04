@@ -8,6 +8,9 @@ pub type BeforeSend = Box<dyn FnMut(&mut Map<String, Value>) + Send>;
 /// runtime.cjs `beforeTask`: told `{ ...request, chatId, sessionId, cwd, resumeId, messageId }` once a new task's
 /// message is saved, before its turn starts. Node awaits it and only logs its failures.
 pub type BeforeTask = Box<dyn FnMut(&Value) + Send>;
+/// runtime.cjs `publishAgentEvent`'s checkpoint finish: told a Chat's turn ended, before a queued message it lets
+/// start is saved (Node's checkpoint queue runs that finish before the next task's begin).
+pub type TurnEnded = Box<dyn FnMut(&str) + Send>;
 
 /// The message a started turn was sent for.
 pub(super) struct NativeTarget {
@@ -96,6 +99,10 @@ impl ChatHost {
 
     pub fn set_before_task(&mut self, hook: BeforeTask) {
         self.before_task = Some(hook);
+    }
+
+    pub fn set_turn_ended(&mut self, hook: TurnEnded) {
+        self.turn_ended = Some(hook);
     }
 
     pub(super) fn before_task(

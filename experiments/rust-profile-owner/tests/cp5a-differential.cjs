@@ -204,6 +204,18 @@ function scenario(alpha) {
     { emit: [2, { type: "turn-completed" }] },
     { idle: true },
     list(2),
+    // A message queued behind a turn gets its own checkpoint, begun after the first one's end capture.
+    { call: send(1, "Queue first", "cm-6"), quiet: true },
+    { emit: [1, { type: "session-started", nativeId: "native-1" }] },
+    { call: send(1, "Queue second", "cm-7", { delivery: "queue" }), quiet: true },
+    { write: { "q.txt": "first\n" } },
+    { emit: [1, { type: "turn-completed" }] },
+    { queueStarted: 1 },
+    { emit: [1, { type: "session-started", nativeId: "native-1" }] },
+    { write: { "q.txt": "second\n" } },
+    { emit: [1, { type: "turn-completed" }] },
+    { idle: true },
+    list(1),
     ...turn(3, "Name this chat after the release notes", "cm-4"),
     ...turn(4, "INVALID title wanted", "cm-5"),
     { titled: true },
@@ -306,6 +318,15 @@ async function run(layout, client, emit) {
     }
     if (step.idle) {
       await until(async () => !(await runs()), "a turn never ended");
+      continue;
+    }
+    if (step.queueStarted) {
+      const chatId = `${layout.alpha}#${step.queueStarted}`;
+      await until(async () => {
+        const { state } = await client.call("state:read", [layout.alpha]);
+        const queued = state.sessions[step.queueStarted]?.queued ?? [];
+        return queued.length === 0 && Boolean((await client.call("chat:runs", [])).runs?.[chatId]);
+      }, "a queued message never started");
       continue;
     }
     if (step.titled) {

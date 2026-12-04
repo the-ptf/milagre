@@ -59,6 +59,7 @@ impl Profile {
             core.host
                 .set_before_send(Box::new(move |request| locked(&defaults).complete(request)));
             core.host.set_before_task(self.checkpoint_hook());
+            core.host.set_turn_ended(self.checkpoint_turn_ended());
         }
         for provider in providers {
             let provider = core.sessions.wrap(provider);
@@ -208,7 +209,6 @@ impl Profile {
                     seq,
                     with_state,
                 } => {
-                    self.checkpoint_turn_ended(&chat, &event);
                     let path = Path::new(project_of_key(&chat));
                     if core.host.require_project_ready(path).is_err() {
                         core.notices.pop_front();
