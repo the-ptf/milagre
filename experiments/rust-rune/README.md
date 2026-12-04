@@ -66,6 +66,68 @@ The bundle is `com.milagre.rune-poc` with a violet icon (`scripts/make-icon.sh`)
 notifications or panels. Its own files (the window frame) go in `~/Library/Application Support/Milagre Rune`, or
 `MILAGRE_RUNE_STATE_DIR`.
 
+## Browser panel (Chromium)
+
+Browser panel pages are embedded Chromium, behind the `cef` feature. Default `cargo build`, `cargo test` and the
+`--snap` scenes don't download it: they keep `webview::Recorder` and the panel's stand-in.
+
+```sh
+scripts/cef-macos.sh run                    # cargo build --features cef, a dev bundle, then the app
+MILAGRE_RUNE_SOURCE=fixture MILAGRE_RUNE_STATE_DIR=$(mktemp -d) scripts/cef-macos.sh run
+scripts/bundle-macos.sh                     # release bundle, Chromium included
+```
+
+The first `--features cef` build downloads the CEF minimal distribution (about 350 MB unpacked) into `CEF_PATH`
+(default `~/.cache/milagre-rune-cef`) and builds its C++ wrapper with CMake and Ninja.
+
+**Binding.** The `cef` crate (tauri-apps/cef-rs), pinned to `=158.0.0` (CEF 158.0.6, Chromium 158). It is the
+maintained Rust binding: generated from CEF's C API, released per CEF version, with macOS arm64 builds and the whole
+API including DevTools messages and request contexts. `cef-rs` only wraps the C API, so the host's code reads as
+CEF's own docs. Pages are windowed child NSViews on the window's content view (Alloy style), as the wry pages were and
+as Electron's `<webview>` is; off-screen rendering would need an external texture in Rune's Metal pass, which Rune
+doesn't have. The sandbox is off (`default-features = false`), so the bundle needs no sandbox library or
+entitlements.
+
+**Processes.** Chromium starts helpers from the bundle. `app::run` first calls `webview::run_helper_if_asked`, which
+runs `cef::execute_process` and exits when argv has `--type=`, so the main binary could serve as its own helper. The
+bundle uses a separate `milagre-rune-cef-helper` binary in each helper app, so the main binary's Info.plist and Dock
+icon never start for a helper. CEF runs on an external message pump: `on_schedule_message_pump_work` queues
+`do_message_loop_work` on the main dispatch queue, which Rune's AppKit loop drains, and winit's NSApplication gains
+the `CrAppControlProtocol` methods Chromium asks for. CEF starts on the first page and stops in `App::on_quit`.
+
+```
+Milagre Rune.app/Contents/
+  MacOS/milagre-rune
+  Frameworks/Chromium Embedded Framework.framework
+  Frameworks/milagre-rune Helper.app            (+ " (GPU)", " (Renderer)", " (Plugin)", " (Alerts)")
+             └ Contents/MacOS/milagre-rune Helper …   the milagre-rune-cef-helper binary
+  Resources/chromium-credits.html, cef-LICENSE.txt
+```
+
+`scripts/cef-macos.sh assemble APP HELPER` writes the Frameworks part into any bundle; `run` uses it for
+`$CARGO_TARGET_DIR/debug/cef-dev/Milagre Rune.app` (`com.milagre.rune-poc.dev`), `bundle-macos.sh` for the release one.
+A build without the framework in its bundle (plain `cargo run --features cef`) prints why and keeps the stand-in.
+
+**Sessions.** One request context per computer, in `<state>/Browser/<computer>.<generation>` (Chromium opens only
+a profile directly in its root cache path); another computer's pages go through its SOCKS5 proxy (the context's
+`proxy` preference). Settings › Browser › Sign out deletes that context's cookies, HTTP cache and auth, then moves it
+to a fresh generation folder (Chromium keeps an open profile's files locked), reopening its pages signed out; older
+generations are deleted at the next launch. Saved passwords use a mock Keychain unless `MILAGRE_RUNE_KEYCHAIN=1`
+(then "Milagre Rune Safe Storage"), so a dev run never prompts for or reads another app's Keychain items.
+
+**DevTools.** Chromium's own remote-debugging port stays closed, as Electron's is in main. Instead
+`webview::cdp` is main's `cdp-proxy` over CEF's DevTools message API: a loopback HTTP and WebSocket server on a random
+port behind a random `/<48 hex>` prefix, answering `/json/version`, `/json/list`, `/devtools/page/<32 HEX id>` and
+`PUT /files/<name>`, with the same Host check, Origin refusal and refused domains (`Target`, `Browser`, `Storage`,
+`SystemInfo`, `Tethering`, cookies, flattened sessions). Every Chat page is listed under its Chat, and the
+publication main sends the daemon as `browser:panel-pages` (`{port, prefix, pages: [{id, chatId, title, url}]}`) is
+written to `<state>/browser-panel-pages.json` (mode 0600):
+
+```sh
+d=$MILAGRE_RUNE_STATE_DIR; base="http://127.0.0.1:$(jq .port $d/browser-panel-pages.json)$(jq -r .prefix $d/browser-panel-pages.json)"
+curl "$base/json/version"
+```
+
 ## Compared with main
 
 Rendered at main's default window, 1240x820 @2x, against main's dev app in the same state. The frame matches: the

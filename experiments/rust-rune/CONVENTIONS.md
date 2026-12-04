@@ -157,7 +157,7 @@ and tests to port.
 | WP-18 menus and keymap      | `src/platform/{menu,keys,commands}.rs`: Electron's menu bar plus every catalogue command, the keymap routed to commands |
 | WP-17 native host           | `src/platform/`: notify and badge, clipboard, panels, openers, links, window frame; daemon-backed calls left |
 | WP-56 updates and packaging | `src/platform/updates.rs` (no feed), `packaging/`, `scripts/bundle-macos.sh`, `scripts/live-macos.sh` |
-| WP-34 web content host      | `src/platform/webview/`: wry child views, sessions per computer, hidden under overlays |
+| WP-34 web content host      | `src/platform/webview/`: CEF child views, sessions per computer, CDP, hidden under overlays |
 | WP-35 Browser panel         | `src/workspace/panel/browser/`: tabs, address bar, streamed pages, start page; daemon feed and Settings › Browser left |
 
 ### Collapsed into Rune or rune-kit
@@ -205,7 +205,7 @@ and tests to port.
 | WP-32 PR panel, review, Git actions  | L   | L   | Goes before WP-31                                                                 |
 | WP-31 diff view and line comments    | XL  | M   | `kit/diff/` has unified, split, words, annotations, line selection                |
 | WP-33 terminal                       | XL  | L   | `el/grid.rs` paints; alacritty_terminal and the daemon PTY client remain          |
-| WP-34 web content host               | XL  | L   | wry child view on `with_raw_handle`; hide under overlays (`COMPONENT-FIT.md`)     |
+| WP-34 web content host               | XL  | L   | CEF child view on `with_raw_handle`; hide under overlays (`COMPONENT-FIT.md`)     |
 | WP-36 Designs canvas                 | XL  | L   | `kit/zoom_pan`; the layer renderer is Milagre's (`logic/design_layout`)           |
 | WP-55 Design page editor             | XL  | XL  | Selection, handles, snapping, inspector are Milagre's                             |
 | WP-37 simulator viewer               | L   | M   | Frames as images or a `rune-media` native surface                                 |
