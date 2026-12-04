@@ -3,12 +3,13 @@
 
 use rune::{El, col, row, text};
 
-use super::rows::{check, group, note, page_title, select, setting, toggle_pill};
+use super::rows::{check, group, note, page_title, select_w, setting, toggle_pill};
 use super::store::Schedule;
 use crate::app::State;
+use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, Size, Variant};
+use crate::theme::metrics::RADIUS_CONTROL;
+use crate::theme::typography::TEXT_12;
 use crate::ui::overlay::Layer;
 
 /// `NOTIFICATION_CHIMES`.
@@ -37,8 +38,26 @@ pub fn half_hours() -> Vec<(String, String)> {
         .collect()
 }
 
-fn local_zone() -> String {
-    std::env::var("TZ").ok().filter(|zone| !zone.is_empty()).unwrap_or_else(|| "UTC".into())
+/// This computer's IANA zone: `TZ`, else where /etc/localtime points, else UTC.
+pub fn local_zone() -> String {
+    if let Some(zone) = std::env::var("TZ").ok().filter(|zone| !zone.is_empty()) {
+        return zone.trim_start_matches(':').to_string();
+    }
+    std::fs::read_link("/etc/localtime")
+        .ok()
+        .and_then(|link| link.to_str().and_then(|l| l.split_once("zoneinfo/")).map(|(_, zone)| zone.to_string()))
+        .unwrap_or_else(|| "UTC".into())
+}
+
+/// `notificationTimeZones`: this computer's zone, UTC, then every zone, once each.
+pub fn time_zones(local: &str) -> Vec<String> {
+    let mut zones: Vec<String> = Vec::new();
+    for zone in [local, "UTC"].into_iter().chain(include_str!("time-zones.txt").lines()) {
+        if !zone.is_empty() && !zones.iter().any(|z| z == zone) {
+            zones.push(zone.to_string());
+        }
+    }
+    zones
 }
 
 fn schedule_mode(schedule: Option<&Schedule>) -> usize {
@@ -54,7 +73,14 @@ fn hours(look: Look, s: &State, schedule: &Schedule, layer: &mut Layer) -> El {
     let times = half_hours();
     let labels: Vec<&str> = times.iter().map(|(_, label)| label.as_str()).collect();
     let start = times.iter().position(|(v, _)| *v == schedule.start).unwrap_or(18);
-    let end = times.iter().position(|(v, _)| *v == schedule.end).unwrap_or(34);
+    let ends: Vec<(String, String)> = times.iter().filter(|(v, _)| *v != schedule.start).cloned().collect();
+    let end_labels: Vec<&str> = ends.iter().map(|(_, label)| label.as_str()).collect();
+    let end = ends.iter().position(|(v, _)| *v == schedule.end).unwrap_or(0);
+    let end_values: Vec<String> = ends.iter().map(|(v, _)| v.clone()).collect();
+    let zones = time_zones(&local_zone());
+    let zone_labels: Vec<String> = zones.iter().map(|z| z.replace('_', " ")).collect();
+    let zone_refs: Vec<&str> = zone_labels.iter().map(String::as_str).collect();
+    let zone = zones.iter().position(|z| *z == schedule.time_zone).unwrap_or(0);
     let days = DAYS.iter().enumerate().fold(
         row().key("settings/days").role("group").label("Notification days").gap(6.0).flex_wrap(),
         |r, (i, day)| {
@@ -75,7 +101,7 @@ fn hours(look: Look, s: &State, schedule: &Schedule, layer: &mut Layer) -> El {
             }))
         },
     );
-    let start_select = select(look, s, "settings/schedule-start", "Notification start time", &labels, start, layer, |s, i, _| {
+    let start_select = select_w(look, s, "settings/schedule-start", "Notification start time", &labels, start, 130.0, layer, |s, i, _| {
         let times = half_hours();
         s.settings_change(|store| {
             if let Some(schedule) = &mut store.schedule {
@@ -86,16 +112,23 @@ fn hours(look: Look, s: &State, schedule: &Schedule, layer: &mut Layer) -> El {
             }
         });
     });
-    let end_select = select(look, s, "settings/schedule-end", "Notification end time", &labels, end, layer, |s, i, _| {
-        let times = half_hours();
+    let end_select = select_w(look, s, "settings/schedule-end", "Notification end time", &end_labels, end, 130.0, layer, move |s, i, _| {
+        let value = end_values[i].clone();
         s.settings_change(|store| {
-            if let Some(schedule) = &mut store.schedule
-                && times[i].0 != schedule.start
-            {
-                schedule.end = times[i].0.clone();
+            if let Some(schedule) = &mut store.schedule {
+                schedule.end = value;
             }
         });
     });
+    let zone_select =
+        select_w(look, s, "settings/schedule-zone", "Notification timezone", &zone_refs, zone, 280.0, layer, move |s, i, _| {
+            let value = zones[i].clone();
+            s.settings_change(|store| {
+                if let Some(schedule) = &mut store.schedule {
+                    schedule.time_zone = value;
+                }
+            });
+        });
     let overnight = if schedule.start > schedule.end { "Ends the next day. " } else { "" };
     col()
         .gap(16.0)
@@ -110,7 +143,7 @@ fn hours(look: Look, s: &State, schedule: &Schedule, layer: &mut Layer) -> El {
                 .child(start_select)
                 .child(text("to").font(look.ui(TEXT_12)).color(t.ink3))
                 .child(end_select)
-                .child(text(schedule.time_zone.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink2).truncate()),
+                .child(zone_select.max_w(220.0).min_w(0.0)),
         )
         .child(note(look, &format!("{overnight}Applies to Chat alerts and sounds on this Mac. Quiet-hour alerts are not sent later.")))
 }
@@ -118,7 +151,7 @@ fn hours(look: Look, s: &State, schedule: &Schedule, layer: &mut Layer) -> El {
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let store = &s.settings.store;
     let mode = schedule_mode(store.schedule.as_ref());
-    let mode_select = select(look, s, "settings/schedule", "Notification schedule", &MODES, mode, layer, |s, i, _| {
+    let mode_select = select_w(look, s, "settings/schedule", "Notification schedule", &MODES, mode, 200.0, layer, |s, i, _| {
         s.settings_change(|store| {
             let zone = store.schedule.as_ref().map_or_else(local_zone, |s| s.time_zone.clone());
             store.schedule = match i {
@@ -136,13 +169,24 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     };
     let chime = CHIMES.iter().position(|(id, _)| *id == store.chime).unwrap_or(0);
     let chimes: Vec<&str> = CHIMES.iter().map(|(_, label)| *label).collect();
-    let chime_select = select(look, s, "settings/chime", "Notification chime", &chimes, chime, layer, |s, i, _| {
+    let chime_select = select_w(look, s, "settings/chime", "Notification chime", &chimes, chime, 200.0, layer, |s, i, _| {
         let id = CHIMES[i].0.to_string();
         s.settings.played = Some(id.clone());
         s.settings_change(|store| store.chime = id);
     });
-    let play = Button::new("settings/chime-play", "Play").variant(Variant::Ghost).size(Size::Sm).on_press(move |s: &mut State, _| {
-        s.settings.played = Some(s.settings.store.chime.clone());
+    let play = (store.chime != "system").then(|| {
+        row()
+            .key("settings/chime-play")
+            .role("button")
+            .label("Play notification chime")
+            .focusable(true)
+            .size(28.0, 28.0)
+            .center()
+            .radius(RADIUS_CONTROL)
+            .fill(look.t.hover)
+            .no_window_drag()
+            .child(icons::glyph(&icons::VOLUME_HIGH, IconSize::S14, look.t.ink2))
+            .on_press(|s: &mut State| s.settings.played = Some(s.settings.store.chime.clone()))
     });
     col()
         .w_full()
@@ -190,7 +234,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
                 s,
                 "Notification chime",
                 Some("Plays when a Chat finishes or needs you. Picking one plays it."),
-                row().gap(4.0).center_y().child(play.build(look)).child(chime_select),
+                row().gap(6.0).center_y().children(play).child(chime_select),
             )],
         ))
         .child(group(

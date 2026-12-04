@@ -87,6 +87,8 @@ pub struct Settings {
     /// The editors installed on this computer, found when the window starts.
     pub editors: Vec<editors::Editor>,
     pub zone: Option<i32>,
+    /// Church shows Angelo's page.
+    pub angelo: bool,
 }
 
 impl Settings {
@@ -95,6 +97,7 @@ impl Settings {
         self.section = section;
         self.target = target;
         self.highlight = None;
+        self.angelo = false;
         self.surfaces.close();
     }
 }

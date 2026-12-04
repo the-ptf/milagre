@@ -100,6 +100,36 @@ pub fn setting(look: Look, s: &State, title: &str, description: Option<&str>, co
     if lit(s, title) { r.fill(t.hover2) } else { r }
 }
 
+/// [`setting`] with an accent dot after its title (`UpdateLabel`).
+pub fn setting_dot(look: Look, s: &State, title: &str, description: Option<&str>, control: El) -> El {
+    let t = look.t;
+    let title_row = row()
+        .gap(8.0)
+        .center_y()
+        .child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
+        .child(el().size(6.0, 6.0).radius(3.0).fill(t.accent).a11y_hidden());
+    row()
+        .key(row_key(title))
+        .role("group")
+        .label(title)
+        .min_h(ROW_TWO_LINE)
+        .w_full()
+        .px(16.0)
+        .py(8.0)
+        .gap(24.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(title_row)
+                .children(description.map(|d| text(d).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())),
+        )
+        .child(control)
+        .fill(if lit(s, title) { t.hover2 } else { rune::Color::TRANSPARENT })
+}
+
 /// The 16px box of a checkbox, ticked when `on`.
 pub fn check_box(look: Look, on: bool) -> El {
     let t = look.t;

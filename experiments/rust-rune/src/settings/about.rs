@@ -3,7 +3,7 @@
 
 use rune::{El, col};
 
-use super::rows::{check, group, page_title, select, setting, value};
+use super::rows::{check, group, page_title, select, setting, setting_dot, value};
 use crate::app::State;
 use crate::platform::updates::{AppUpdate, AppVersion, ReleaseChannel, UpdateStatus};
 use crate::theme::Look;
@@ -37,6 +37,15 @@ pub fn update_description(update: &AppUpdate) -> String {
         UpdateStatus::Error => update.error.clone().unwrap_or_else(|| "Couldn't check for updates. Try again.".into()),
         UpdateStatus::Unavailable => "Update checks are available in the installed app.".into(),
         UpdateStatus::Idle => "Check for the latest Milagre release.".into(),
+    }
+}
+
+/// `installNote`: said beside Install & restart, which restarts at once.
+pub fn install_note(update: &AppUpdate) -> &'static str {
+    if update.status == UpdateStatus::Downloaded && !update.auto && update.error.is_none() {
+        "Running Chats are saved and resume after the restart."
+    } else {
+        ""
     }
 }
 
@@ -94,10 +103,17 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             s.host.updates.unavailable();
         }
     });
-    let updates_title = match (&update.version, ready) {
-        (Some(version), true) => format!("Milagre {version}"),
-        _ => "Updates".to_string(),
-    };
+    let description = [update_description(update), install_note(update).to_string()]
+        .into_iter()
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let updates = if ready {
+        setting_dot(look, s, "Update available", Some(&description), action.build(look))
+    } else {
+        setting(look, s, "Updates", Some(&description), action.build(look))
+    }
+    .key(super::rows::row_key("Updates"));
     col().w_full().child(page_title(look, "About")).child(group(
         look,
         s,
@@ -106,7 +122,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
         vec![
             setting(look, s, "Version", None, value(look, &AppVersion::current().display())),
             setting(look, s, "Release channel", Some(channel_hint(store.release_channel)), channel_select),
-            setting(look, s, &updates_title, Some(&update_description(update)), action.build(look)).key(super::rows::row_key("Updates")),
+            updates,
             check(look, s, AUTO_UPDATE, Some(AUTO_UPDATE_HINT), store.auto_update, |s, on| {
                 s.settings_change(|store| store.auto_update = on)
             }),
