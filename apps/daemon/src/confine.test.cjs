@@ -681,6 +681,12 @@ test("a confined phone reads Linear status and the switch but can't change it", 
   await assert.rejects(confine.checkCall("linear:move-to-started:save", [true]), { status: 403, message: REFUSED });
 });
 
+test("a confined phone reads Designs availability but cannot change the host setting", async () => {
+  const confine = createConfinement({ allowedRoot: os.tmpdir() });
+  await confine.checkCall("designs:enabled:read", []);
+  await assert.rejects(confine.checkCall("designs:enabled:save", [false]), { status: 403, message: REFUSED });
+});
+
 // Babysit settings go into every future babysit Run on the Mac, in every Chat: a confined phone only reads them.
 test("a confined phone reads the Babysit PRs settings but can't change them", async () => {
   const confine = createConfinement({ allowedRoot: os.tmpdir() });

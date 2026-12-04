@@ -30,6 +30,8 @@ const METHODS = new Set([
   "triage:prepare",
   "linear:enabled:read",
   "linear:enabled:save",
+  "designs:enabled:read",
+  "designs:enabled:save",
   "linear:move-to-started:save",
   "connectors:list",
   "connectors:remove",

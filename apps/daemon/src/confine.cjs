@@ -141,6 +141,8 @@ const PATHS = Object.freeze({
   "triage:prepare": denied,
   "linear:enabled:read": none,
   "linear:enabled:save": denied,
+  "designs:enabled:read": none,
+  "designs:enabled:save": denied,
   "linear:move-to-started:save": denied,
   "connectors:list": none,
   "connectors:remove": denied,
