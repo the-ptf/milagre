@@ -103,6 +103,31 @@ async function browserChecks() {
       ["/milagre", "/milagre-advisor", "/milagre-committee", "/milagre-help"],
     );
     await screenshot("milagre-skills-menu");
+    // The first row is selected the moment the menu opens: one highlight on it, Enter or Tab would pick it.
+    const selectedIn = (label) => evaluate(`document.querySelector('[aria-label="${label}"] [aria-selected="true"] [data-row-name]')?.textContent ?? null`);
+    const press = (name) => evaluate(`${editor}.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true, cancelable: true }))`);
+    const skillMenu = "Commands and skills";
+    assert.equal(await selectedIn(skillMenu), "/milagre", "the first row is selected as soon as the menu opens");
+    assert.equal(await evaluate(`document.querySelectorAll('[aria-label="${skillMenu}"] [aria-selected="true"]').length`), 1);
+    const highlightOnSelected = `(() => { const mark = document.querySelector('[data-prompt-menu-highlight]'); const row = document.querySelector('[aria-label="${skillMenu}"] [aria-selected="true"]'); return mark.style.opacity === '1' && parseFloat(mark.style.top) === row.offsetTop && parseFloat(mark.style.height) === row.offsetHeight; })()`;
+    await waitFor(highlightOnSelected, "the highlight sits on the first row before any key or pointer");
+    await press("ArrowDown");
+    assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "ArrowDown moves to the next row");
+    await press("ArrowUp");
+    await press("ArrowUp");
+    assert.equal(await selectedIn(skillMenu), "/milagre-help", "ArrowUp from the first row wraps to the last");
+    await waitFor(highlightOnSelected, "the highlight follows the keyboard");
+    await evaluate(
+      `document.querySelectorAll('[aria-label="${skillMenu}"] [role="option"]')[1].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`,
+    );
+    assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "the pointer moves the selection");
+    await evaluate(`document.querySelector('[data-picker-panel]').dispatchEvent(new MouseEvent('mouseleave', { bubbles: false }))`);
+    assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "leaving the menu keeps the selection");
+    await press("Enter");
+    await waitFor(`${editor}.value === '/milagre-advisor '`, "Enter picks the selected row");
+    await type("/milagre");
+    await waitFor(`document.querySelectorAll('[aria-label="${skillMenu}"] [role="option"]').length === 4`);
+    assert.equal(await selectedIn(skillMenu), "/milagre", "a menu opened again starts on its first row");
     await type("run /tldr");
     await waitFor(`${editor}.querySelector('[data-chip="skill"]')?.textContent === 'Tldr'`);
     await escape();
@@ -210,7 +235,12 @@ async function browserChecks() {
     await type("@review");
     await waitFor(`document.querySelector('[aria-label="Project files and Chats"]')?.textContent.includes('Plan review')`);
     assert.ok(!(await evaluate(`document.querySelector('[aria-label="Project files and Chats"]').textContent`)).includes("Current review"));
-    await evaluate(`[...document.querySelectorAll('[aria-label="Project files and Chats"] button')].find(b => b.textContent.includes('Plan review')).click()`);
+    const mentionMenu = "Project files and Chats";
+    await waitFor(`document.querySelector('[aria-label="${mentionMenu}"] [role="option"]')?.textContent.includes('review.md')`);
+    assert.equal(await selectedIn(mentionMenu), "review.md", "the @ menu selects its first row on open");
+    await press("ArrowDown");
+    assert.equal(await selectedIn(mentionMenu), "Plan review");
+    await press("Tab");
     await waitFor(`${editor}.querySelector('[data-chip="chat"]')?.textContent === 'Plan review'`);
     assert.equal(await evaluate(`${editor}.value`), "@chat:12 ");
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#sent-mentions [data-chip="chat"]')].map(el => [el.tagName, el.textContent])`), [

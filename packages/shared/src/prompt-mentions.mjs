@@ -323,3 +323,10 @@ export function editShownPrompt(draft, shown, next, selection) {
   const moved = start !== range.start || end !== range.end || inserted !== range.inserted;
   return { value, caret: moved ? from + inserted.length : null };
 }
+
+/** The row the `/` or `@` menu selects after an arrow key: the next or previous of `count`, wrapping at both ends. */
+export function stepMenuSelection(active, step, count) {
+  if (count <= 0) return 0;
+  const from = Math.min(Math.max(active, 0), count - 1);
+  return (from + step + count) % count;
+}

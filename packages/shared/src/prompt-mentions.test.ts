@@ -11,6 +11,7 @@ import {
   mentionedFiles,
   mentionedProject,
   projectsNamed,
+  stepMenuSelection,
 } from "./prompt-mentions.mjs";
 import { promptParts } from "./prompt-parts.mjs";
 
@@ -148,4 +149,12 @@ test("a Project mention picked from the menu carries its path, so two Projects w
   );
   const parts = promptParts("in @project:/home/app now", { skills: [], files: () => false, projects: (name) => projectsNamed(name, projects).length > 0 });
   assert.equal(shownPrompt(parts, () => undefined).text, "in @app now", "the field reads the folder, not the path");
+});
+
+test("arrow keys move the menu selection and wrap at both ends", () => {
+  assert.equal(stepMenuSelection(0, 1, 3), 1);
+  assert.equal(stepMenuSelection(2, 1, 3), 0);
+  assert.equal(stepMenuSelection(0, -1, 3), 2);
+  assert.equal(stepMenuSelection(5, -1, 3), 1, "a selection past a shrunk list steps from its last row");
+  assert.equal(stepMenuSelection(0, 1, 0), 0);
 });

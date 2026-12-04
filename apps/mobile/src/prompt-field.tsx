@@ -7,12 +7,12 @@ import { Pressable, Text, View } from "react-native";
 import Animated, { Easing, FadeInDown, ReduceMotion } from "react-native-reanimated";
 import type { SkillCatalog } from "@milagre/shared/model";
 import { projectMentionLabel, promptParts, type PromptPart } from "@milagre/shared/prompt-parts";
-import { MentionMenu } from "./prompt-mention-menu";
+import { MentionStatus } from "./prompt-mention-menu";
+import { SuggestionList } from "./prompt-suggestions";
+import { useComposerSuggestions } from "./composer-suggestions";
+import { rankSkillMatches } from "@milagre/shared/skill-catalog";
 import {
   PROMPT_PLACEHOLDER,
-  matchingMentionChats,
-  matchingMentionComputers,
-  matchingMentionProjects,
   projectsNamed,
   type MentionChat,
   type MentionComputer,
@@ -32,7 +32,7 @@ import { promptSkillAtSelection, promptSkillParts, promptSkillQuery } from "@mil
 import type { Client } from "./client";
 import { fileQueryAt, mentionPaths, type KnownFiles } from "./file-mentions";
 import { useRpc } from "./use-rpc";
-import { Field, ListRow, PageScroll, useAnnounce, useStyles } from "./ui";
+import { Field, ListRow, useAnnounce, useStyles } from "./ui";
 import { duration, easing, lineHeight, radius, space, type } from "./design-tokens";
 import { useTheme } from "./theme";
 import { useImagePaste } from "./use-image-paste";
@@ -246,8 +246,6 @@ export function PromptField({
   const inputSize = Math.round(16 * typeScale);
   const menuStyle = { maxHeight: 180, backgroundColor: colors.surface, borderRadius: radius.card, borderCurve: "continuous" as const };
   const paste = useImagePaste(onImagePaste);
-  const enter = useReturnKey(paste.ref, onSubmit);
-  const onScreenReturn = useOnScreenReturn(onSubmit);
   const glyphs = useChipGlyphs();
   const scope = skillScope ?? projectPath;
   const { data, loading, error, refresh } = useRpc<SkillCatalog>(scope || angelo ? client : null, "skills:list", [scope || null]);
@@ -458,11 +456,7 @@ export function PromptField({
         (skills ?? []).map((item) => item.name),
       )
     : null;
-  const suggestions = query
-    ? (skills ?? [])
-        .filter((item) => `${item.name} ${item.description}`.toLowerCase().includes(query.query))
-        .sort((a, b) => Number(b.name.toLowerCase().startsWith(query.query)) - Number(a.name.toLowerCase().startsWith(query.query)))
-    : [];
+  const suggestions = query ? rankSkillMatches(skills ?? [], query.query, (item) => item) : [];
   const fileToken = focused && !query ? fileQueryAt(draft, selection.start) : null;
   const chooseMention = (mention: string, path?: string) => {
     if (!fileToken) return;
@@ -484,6 +478,23 @@ export function PromptField({
     applyEdit({ value: next, caret });
   };
   const files = useFileSearch(client, projectPath, onMention ? (fileToken?.query ?? null) : null);
+  const mentionFiles = onMention ? files : null;
+  const menu = useComposerSuggestions({
+    client,
+    skillToken: query,
+    skills: suggestions,
+    chooseSkill: choose,
+    mentionToken: fileToken,
+    files: mentionFiles,
+    chats,
+    computers: nameable,
+    currentId,
+    angelo,
+    chooseMention,
+    onSubmit,
+  });
+  const enter = useReturnKey(paste.ref, menu.onReturn);
+  const onScreenReturn = useOnScreenReturn(menu.onReturn);
   useFieldAnnouncements(dictation.download !== null, skill && !query ? skill : null);
 
   const mic = (
@@ -558,37 +569,22 @@ export function PromptField({
       )}
       {query ? (
         <Animated.View entering={openSkills(motionScale)}>
-          <PageScroll
-            accessibilityLabel="Skills"
-            style={menuStyle}
-            contentContainerStyle={{ padding: 4, paddingBottom: 4, gap: 0 }}
-            keyboardShouldPersistTaps="always"
-          >
-            {suggestions.map((item) => (
-              <ListRow key={item.name} title={`/${item.name}`} subtitle={item.description} subtitleLines={3} onPress={() => choose(item.name)} />
-            ))}
+          <SuggestionList label="Skills" items={menu.items} selected={menu.selected} style={menuStyle}>
             {loading ? (
               <Text style={[styles.muted, { padding: 12 }]}>Loading skills…</Text>
             ) : error ? (
-              <ListRow title="Could not load skills" subtitle="Tap to retry" onPress={refresh} />
+              <ListRow title="Could not load skills" subtitle="Tap to retry" chevron={false} onPress={refresh} />
             ) : !suggestions.length ? (
               <Text style={[styles.muted, { padding: 12 }]}>No matching skills</Text>
             ) : null}
-          </PageScroll>
+          </SuggestionList>
         </Animated.View>
       ) : null}
       {fileToken ? (
         <Animated.View entering={openSkills(motionScale)}>
-          <MentionMenu
-            client={client}
-            query={fileToken.query}
-            files={onMention ? files : null}
-            chats={matchingMentionChats(chats, fileToken.query, currentId)}
-            computers={matchingMentionComputers(nameable, fileToken.query)}
-            projects={angelo ? matchingMentionProjects(angelo.projects, fileToken.query) : null}
-            style={menuStyle}
-            choose={chooseMention}
-          />
+          <SuggestionList label="Mentions" items={menu.items} selected={menu.selected} style={menuStyle}>
+            <MentionStatus files={mentionFiles} empty={!menu.items.length} />
+          </SuggestionList>
         </Animated.View>
       ) : null}
       <FieldRow pill={pill} mic={mic} dictate={startDictation} dictating={dictating}>

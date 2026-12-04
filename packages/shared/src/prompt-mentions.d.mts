@@ -40,3 +40,4 @@ export function editShownPrompt(
   next: string,
   selection?: { start: number; end: number },
 ): { value: string; caret: number | null };
+export function stepMenuSelection(active: number, step: 1 | -1, count: number): number;

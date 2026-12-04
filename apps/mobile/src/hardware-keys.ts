@@ -76,7 +76,8 @@ export function chatShortcutIndex(command: KeybindingCommandId) {
 export function useHardwareShortcuts(rules: readonly KeybindingRule[], onShortcut: (command: KeybindingCommandId) => void) {
   const latest = useRef(onShortcut);
   const history = useUndoShortcuts();
-  const commentKeys = useSyncExternalStore(subscribeCommentKeys, commentKeysSnapshot);
+  const commentKeys = useSyncExternalStore(subscribeFieldKeys, commentKeysSnapshot);
+  const menuKeysOffered = useSyncExternalStore(subscribeFieldKeys, menuKeysSnapshot);
   useEffect(() => {
     latest.current = onShortcut;
   }, [onShortcut]);
@@ -84,6 +85,7 @@ export function useHardwareShortcuts(rules: readonly KeybindingRule[], onShortcu
     if (!native) return;
     const subscription = native.addListener("shortcut", ({ id }) => {
       if (commentShortcuts.some((shortcut) => shortcut.id === id)) commentSend?.();
+      else if (menuShortcuts.some((shortcut) => shortcut.id === id)) menuKeys?.(id === MENU_PICK ? "pick" : id === MENU_UP ? "up" : "down");
       else if (id === UNDO.id) undoHistory.undo();
       else if (id === REDO.id) undoHistory.redo();
       else if (keybindingCommand(commandOf(id))?.mobile) latest.current(commandOf(id));
@@ -94,8 +96,8 @@ export function useHardwareShortcuts(rules: readonly KeybindingRule[], onShortcu
     };
   }, []);
   useEffect(() => {
-    if (native) void native.setShortcutsAsync([...hardwareShortcuts(rules), ...history, ...commentKeys]).catch(() => {});
-  }, [rules, history, commentKeys]);
+    if (native) void native.setShortcutsAsync([...hardwareShortcuts(rules), ...history, ...commentKeys, ...menuKeysOffered]).catch(() => {});
+  }, [rules, history, commentKeys, menuKeysOffered]);
 }
 
 const commentShortcuts: Shortcut[] = [
@@ -103,11 +105,11 @@ const commentShortcuts: Shortcut[] = [
   { id: "comment.send.control", input: "\r", modifiers: ["control"], title: "Send comments" },
 ];
 let commentSend: (() => void) | null = null;
-const commentKeyListeners = new Set<() => void>();
-const subscribeCommentKeys = (listener: () => void) => {
-  commentKeyListeners.add(listener);
+const fieldKeyListeners = new Set<() => void>();
+const subscribeFieldKeys = (listener: () => void) => {
+  fieldKeyListeners.add(listener);
   return () => {
-    commentKeyListeners.delete(listener);
+    fieldKeyListeners.delete(listener);
   };
 };
 const commentKeysSnapshot = () => (commentSend ? commentShortcuts : NO_SHORTCUTS);
@@ -122,10 +124,44 @@ export function useCommentSendKey(active: boolean, onSend: () => void) {
     if (!active) return;
     const send = () => latest.current();
     commentSend = send;
-    commentKeyListeners.forEach((listener) => listener());
+    fieldKeyListeners.forEach((listener) => listener());
     return () => {
       if (commentSend === send) commentSend = null;
-      commentKeyListeners.forEach((listener) => listener());
+      fieldKeyListeners.forEach((listener) => listener());
+    };
+  }, [active]);
+}
+
+const MENU_UP = "menu.up";
+const MENU_DOWN = "menu.down";
+const MENU_PICK = "menu.pick";
+const menuShortcuts: Shortcut[] = [
+  { id: MENU_UP, input: "UIKeyInputUpArrow", modifiers: [], title: "Previous suggestion" },
+  { id: MENU_DOWN, input: "UIKeyInputDownArrow", modifiers: [], title: "Next suggestion" },
+  { id: MENU_PICK, input: "\t", modifiers: [], title: "Pick suggestion" },
+];
+export type MenuKey = "up" | "down" | "pick";
+let menuKeys: ((key: MenuKey) => void) | null = null;
+const menuKeysSnapshot = () => (menuKeys ? menuShortcuts : NO_SHORTCUTS);
+
+/**
+ * ↑ and ↓ move the selection of the composer's `/` or `@` menu and Tab picks it, offered only while that menu is open:
+ * a hardware shortcut wins over the focused field's own key, so offering it for longer would take the arrows from the
+ * field. Return goes through useReturnKey.
+ */
+export function useMenuKeys(active: boolean, onKey: (key: MenuKey) => void) {
+  const latest = useRef(onKey);
+  useEffect(() => {
+    latest.current = onKey;
+  }, [onKey]);
+  useEffect(() => {
+    if (!active) return;
+    const handle = (key: MenuKey) => latest.current(key);
+    menuKeys = handle;
+    fieldKeyListeners.forEach((listener) => listener());
+    return () => {
+      if (menuKeys === handle) menuKeys = null;
+      fieldKeyListeners.forEach((listener) => listener());
     };
   }, [active]);
 }

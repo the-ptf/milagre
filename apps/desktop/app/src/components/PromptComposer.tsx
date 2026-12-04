@@ -22,7 +22,7 @@ import { ProviderLogo } from "./ProviderLogo";
 import { Attachments } from "./Attachments";
 import { useProjectFiles } from "./useProjectFiles";
 import { promptToken, fileMentionPath, insertImageMentions, insertPromptToken } from "../lib/file-mentions";
-import { mentionedImages, shiftImageMentions } from "@milagre/shared/prompt-mentions";
+import { mentionedImages, shiftImageMentions, stepMenuSelection } from "@milagre/shared/prompt-mentions";
 import { milagreMention, milagreMentionRows } from "../lib/milagre-mentions";
 import { formatChatMention, formatComputerMention, formatFileMention, promptParts, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
@@ -194,7 +194,6 @@ export function PromptComposer({
   const [query, setQuery] = useState("");
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [active, setActive] = useState(0);
-  const [engaged, setEngaged] = useState(false);
   const inputRef = useRef<PromptEditorHandle>(null);
   const popoverRootRef = useRef<HTMLDivElement>(null);
   const [anchor, setAnchor] = useState<{
@@ -335,7 +334,6 @@ export function PromptComposer({
 
   useEffect(() => {
     setActive(0);
-    setEngaged(false);
   }, [menu, tokenQuery, projectPath, skills]);
 
   useDismiss(
@@ -535,8 +533,7 @@ export function PromptComposer({
     if (menu && rows.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setEngaged(true);
-        setActive((current) => (current + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+        setActive((current) => stepMenuSelection(current, event.key === "ArrowDown" ? 1 : -1, rows.length));
         return;
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
@@ -571,11 +568,8 @@ export function PromptComposer({
             label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}
             rows={rows}
             active={active}
-            engaged={engaged}
             mentions={menu === "at"}
-            groups={!tokenQuery}
             onActive={setActive}
-            onEngaged={setEngaged}
             onPick={pick}
             inside={
               <>
@@ -586,7 +580,11 @@ export function PromptComposer({
                 )}
                 {rows.length === 0 && (
                   <div className="flex h-8 items-center px-2 text-12 text-ink-3">
-                    {fileSearch.loading && menu === "at" ? "Searching files..." : `No matches for "${tokenQuery}"`}
+                    {menu === "slash" && skillsLoading
+                      ? "Loading skills…"
+                      : fileSearch.loading && menu === "at"
+                        ? "Searching files..."
+                        : `No matches for "${tokenQuery}"`}
                   </div>
                 )}
               </>
@@ -596,11 +594,6 @@ export function PromptComposer({
                 {menu === "slash" && skillWarnings.length > 0 && (
                   <div role="status" title={skillWarnings.join("\n")} className="px-2 py-1 text-11 text-ink-3">
                     {skillWarnings.length === 1 ? skillWarnings[0] : `${skillWarnings.length} skills could not be loaded. Hover for details.`}
-                  </div>
-                )}
-                {menu === "slash" && (
-                  <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-11 text-ink-3">
-                    {skillsLoading ? "Loading skills…" : "Type to search commands & skills"}
                   </div>
                 )}
               </>

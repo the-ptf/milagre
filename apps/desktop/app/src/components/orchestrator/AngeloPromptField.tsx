@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type Ref } from "react";
 import { ANGELO_COMMANDS } from "@milagre/shared/orchestrator";
-import { matchingMentionComputers, matchingMentionProjects, mentionedProject, projectsNamed } from "@milagre/shared/prompt-mentions";
+import { matchingMentionComputers, matchingMentionProjects, mentionedProject, projectsNamed, stepMenuSelection } from "@milagre/shared/prompt-mentions";
 import { formatComputerMention, formatFileMention, formatProjectMention, promptParts } from "@milagre/shared/prompt-parts";
 import { rankSkillMatches } from "@milagre/shared/skill-catalog";
 import { insertPromptToken, promptToken } from "../../lib/file-mentions";
@@ -50,7 +50,6 @@ export function AngeloPromptField({
   const [caret, setCaret] = useState(value.length);
   const [dismissed, setDismissed] = useState(false);
   const [active, setActive] = useState(0);
-  const [engaged, setEngaged] = useState(false);
   const browsing = useRef<{ index: number; stash: string } | null>(null);
   const { projects } = useOrchestratorNames();
   const computers = useMentionComputers();
@@ -113,7 +112,6 @@ export function AngeloPromptField({
 
   useEffect(() => {
     setActive(0);
-    setEngaged(false);
   }, [menu, query, project?.path]);
 
   const setRef = (handle: PromptEditorHandle | null) => {
@@ -166,8 +164,7 @@ export function AngeloPromptField({
     if (menu && rows.length > 0) {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
         event.preventDefault();
-        setEngaged(true);
-        setActive((current) => (current + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length);
+        setActive((current) => stepMenuSelection(current, event.key === "ArrowDown" ? 1 : -1, rows.length));
         return;
       }
       if ((event.key === "Enter" && !event.shiftKey) || event.key === "Tab") {
@@ -195,11 +192,8 @@ export function AngeloPromptField({
           label={menu === "slash" ? "Commands and skills" : "Projects, computers and files"}
           rows={rows}
           active={active}
-          engaged={engaged}
           mentions={menu === "at"}
-          groups={!query}
           onActive={setActive}
-          onEngaged={setEngaged}
           onPick={pick}
           inside={
             rows.length === 0 && (
@@ -207,10 +201,6 @@ export function AngeloPromptField({
                 {menu === "slash" && catalog.loading ? "Loading skills…" : `No matches for "${query}"`}
               </div>
             )
-          }
-          footer={
-            menu === "slash" &&
-            !project && <div className="mt-1 border-t border-line px-2 pt-1.5 pb-1 text-11 text-ink-3">Mention a Project with @ to see its skills too</div>
           }
         />
       )}
