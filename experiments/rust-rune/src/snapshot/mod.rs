@@ -8,6 +8,7 @@ use crate::theme::ColorMode;
 use crate::ui::gallery;
 use crate::workspace::chat::composer::scenes as composer;
 use crate::workspace::dock::PanelKind;
+use crate::workspace::panel::changes::scenes as review;
 use crate::workspace::sidebar::scenes as sidebar;
 
 fn shell(_: &mut State) {}
@@ -151,6 +152,27 @@ pub const SCENES: &[Scene] = &[
     ("chat-agents", crate::workspace::chat::transcript::scenes::agents),
     ("chat-undo", crate::workspace::chat::transcript::scenes::undo),
     ("chat-find", crate::workspace::chat::transcript::scenes::find),
+    ("panel-changes-files", review::changes),
+    ("panel-changes-small", review::changes_small),
+    ("panel-changes-clean", review::changes_clean),
+    ("panel-commits", review::commits),
+    ("panel-comparison", review::comparison),
+    ("panel-pr-ready", review::pr_ready),
+    ("panel-pr-pending", review::pr_pending),
+    ("panel-pr-draft", review::pr_draft),
+    ("panel-pr-blocked", review::pr_blocked),
+    ("panel-pr-merged", review::pr_merged),
+    ("panel-pr-closed", review::pr_closed),
+    ("panel-pr-files", review::pr_files),
+    ("panel-pr-menu", review::pr_menu),
+    ("panel-diff", review::diff),
+    ("panel-diff-split", review::diff_split),
+    ("panel-diff-pr", review::diff_pr),
+    ("panel-git", review::git_dialog),
+    ("panel-git-base", review::git_dialog_base),
+    ("panel-git-open-pr", review::git_dialog_open_pr),
+    ("panel-git-hook", review::git_dialog_hook),
+    ("panel-git-done", review::git_dialog_done),
 ];
 
 #[cfg(test)]

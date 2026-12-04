@@ -1,0 +1,132 @@
+use rune::{Env, Runtime};
+
+use super::{Mode, history, scenes};
+use crate::app::{State, WINDOW_SIZE};
+use crate::workspace;
+
+pub(crate) fn runtime(scene: fn(&mut State)) -> Runtime<State> {
+    let mut state = State::fixture();
+    scene(&mut state);
+    let mut rt = Runtime::new(state, workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    step(&mut rt, 0.0);
+    rt
+}
+
+pub(crate) fn step(rt: &mut Runtime<State>, clock: f64) {
+    rt.update(|s, tx| {
+        super::poll(s, clock, tx);
+        crate::workspace::panel::diff::poll(s, tx);
+    });
+    rt.frame(clock);
+}
+
+pub(crate) fn click(rt: &mut Runtime<State>, key: &str) {
+    let (x, y) = rt.find(key).unwrap_or_else(|| panic!("{key} is not drawn"));
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    let clock = rt.state.review.clock + 0.016;
+    step(rt, clock);
+}
+
+pub(crate) fn key_with(rt: &Runtime<State>, part: &str) -> Option<String> {
+    rt.elements().into_iter().filter(|element| !element.exiting).filter_map(|element| element.key).find(|key| key.contains(part))
+}
+
+pub(crate) fn tree(rt: &Runtime<State>) -> String {
+    format!("{:?}", rt.accessibility_tree())
+}
+
+#[test]
+fn the_changes_tab_lists_the_uncommitted_and_branch_files() {
+    let rt = runtime(scenes::changes);
+    assert!(rt.presented("changes").is_some());
+    assert_eq!(rt.state.review.shown_mode(), Mode::Uncommitted);
+    let tree = tree(&rt);
+    for label in ["Changes and pull requests", "Not committed", "On this branch", "Refresh changes"] {
+        assert!(tree.contains(label), "{label} missing");
+    }
+    let files = rt.state.review.files(Mode::Uncommitted);
+    assert!(!files.is_empty());
+}
+
+#[test]
+fn the_changes_card_draws_the_tabs_as_its_header_and_closes_with_the_dock() {
+    let mut rt = runtime(scenes::changes);
+    assert!(rt.presented("dock/changes").is_some());
+    assert!(rt.presented("changes/tabs-row").is_some());
+    assert!(rt.presented("dock/changes/tab").is_none(), "the tabs row replaces the generic header");
+    rt.update(|s, _| s.toggle_dock(crate::workspace::dock::PanelKind::Changes));
+    step(&mut rt, 2.0);
+    assert!(!super::shown(&rt.state));
+    assert!(rt.presented("changes").is_none());
+}
+
+#[test]
+fn the_pr_pills_open_the_changes_card_on_the_pr() {
+    let mut rt = runtime(|s| {
+        scenes::pr_ready(s);
+        s.toggle_dock(crate::workspace::dock::PanelKind::Changes);
+        let source = s.source.clone();
+        s.review.choose_tab(source.as_ref(), None);
+    });
+    assert!(!super::pr_shown(&rt.state));
+    rt.update(|s, _| super::show_pr(s));
+    step(&mut rt, 0.1);
+    assert!(super::pr_shown(&rt.state));
+    assert!(tree(&rt).contains("Pull request"));
+}
+
+#[test]
+fn a_folder_folds_and_unfolds_its_files() {
+    let mut rt = runtime(scenes::changes);
+    let key = key_with(&rt, "/folder:").expect("a folder row");
+    let before = rt.state.review.collapsed.len();
+    click(&mut rt, &key);
+    assert_eq!(rt.state.review.collapsed.len(), before + 1);
+    click(&mut rt, &key);
+    assert_eq!(rt.state.review.collapsed.len(), before);
+}
+
+#[test]
+fn the_clean_folder_says_so() {
+    let rt = runtime(scenes::changes_clean);
+    assert!(tree(&rt).contains("No changes yet."));
+}
+
+#[test]
+fn the_commits_view_lists_commits_and_copies_a_sha() {
+    let mut rt = runtime(scenes::commits);
+    assert!(rt.state.review.comparison.commits);
+    let sha = key_with(&rt, "changes/commit-sha:").expect("a SHA chip");
+    click(&mut rt, &sha);
+    let full = sha.trim_start_matches("changes/commit-sha:").to_string();
+    assert_eq!(rt.state.review.comparison.copied.get(&full).copied(), Some("SHA copied"));
+}
+
+#[test]
+fn the_files_and_commits_switch_keeps_its_choice() {
+    let mut rt = runtime(scenes::changes);
+    rt.update(|s, _| history::set_view(s, true));
+    step(&mut rt, 0.1);
+    assert!(rt.state.review.comparison.commits);
+    rt.update(|s, _| history::set_view(s, false));
+    step(&mut rt, 0.2);
+    assert!(!rt.state.review.comparison.commits);
+}
+
+#[test]
+fn a_pr_tab_switches_to_the_pr_and_back() {
+    let mut rt = runtime(scenes::changes);
+    let number = rt.state.review.target.prs.first().and_then(|pr| pr.number).expect("the Chat has a PR");
+    click(&mut rt, &format!("changes/tab/pr:{number}"));
+    assert_eq!(rt.state.review.shown_mode(), Mode::Pr);
+    assert!(tree(&rt).contains("Pull request"));
+    click(&mut rt, "changes/tab/changes");
+    assert_eq!(rt.state.review.shown_mode(), Mode::Uncommitted);
+}
+
+#[test]
+fn the_comparison_picker_opens_with_its_search() {
+    let rt = runtime(scenes::comparison);
+    assert!(tree(&rt).contains("Search"));
+}

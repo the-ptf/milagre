@@ -25,7 +25,6 @@ use crate::theme::elevation::BLUR_CHIP;
 use crate::theme::metrics::CONTROL_SM;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
 use crate::ui::chip::PillTone;
-use crate::workspace::dock::PanelKind;
 
 pub use agents::{AgentEntry, AgentKind, agents, agents_label, agents_spoken};
 
@@ -152,11 +151,11 @@ pub fn blocker_action(s: &State) -> Option<(u32, String, Blocker)> {
 }
 
 fn pr_panel_shown(s: &State) -> bool {
-    s.dock.is_open(PanelKind::Changes)
+    crate::workspace::panel::changes::pr_shown(s)
 }
 
 fn open_pr_panel(s: &mut State) {
-    s.open_dock(PanelKind::Changes);
+    crate::workspace::panel::changes::show_pr(s);
 }
 
 /// `mergePill`: "Merge #N" on an open PR that's ready, while its panel is closed.

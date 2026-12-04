@@ -24,6 +24,7 @@ pub mod details;
 pub mod dock;
 pub mod layout;
 pub mod model;
+pub mod panel;
 pub mod sidebar;
 pub mod sidebar_card;
 pub mod top_bar;
@@ -153,14 +154,17 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         .h_full()
         .w(dock::cards::chat_width(&s.dock, room))
         .pb(if s.terminal_open { GUTTER } else { 0.0 })
-        .child(chat::card(s, look, layer))
+        .child(panel::diff::card(s, look, layer).unwrap_or_else(|| chat::card(s, look, layer)))
         .children(s.terminal_open.then(|| terminal(s, look)));
     row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window[1] - CHROME_HEIGHT).max(0.0)).child(chat).child(
-        row().key("main/dock").h_full().pb(GUTTER).children(dock::cards(
+        row().key("main/dock").h_full().pb(GUTTER).children(dock::cards::cards_with(
             look,
             &s.dock,
             room,
-            |kind| panel_body(look, kind),
+            |kind| match kind {
+                PanelKind::Changes => (Some(panel::changes::header(s, look)), panel::changes::panel(s, look, layer)),
+                kind => (None, panel_body(look, kind)),
+            },
             |s: &mut State| &mut s.dock,
         )),
     )
@@ -191,6 +195,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(top_bar::view(s, look));
     layer.extend(sidebar::overlays(s, look));
     layer.extend(chat::overlays(s, look, cx));
+    panel::pr::commit::dialog(s, look, &mut layer);
     let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
     crate::settings::mount(s, look, window, cx)
 }

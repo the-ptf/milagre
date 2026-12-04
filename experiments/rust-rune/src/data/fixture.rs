@@ -9,13 +9,18 @@
 //! listed top-level Chat and the opened family's Subchats) holds exactly [`LISTED_ROWS`] rows.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use anyhow::anyhow;
 
 use super::color::{Rgba, hex};
+use super::review::fixture::ReviewFixture;
+use super::review::pr::{PrWrite, PullRequestDetail, RepoLabel};
+use super::review::repo::{CommitResult, GeneratedText, GitChanges, OpenPrResult, PushResult};
+use super::review::{DiffQuery, PrFileRef};
 use super::source::ready;
 use super::*;
+use crate::logic::diff::git::{DiffFileResult, DiffFilesResult, GitHistory};
 
 /// Rows in the sidebar's All Chats list, pinned ones included, with the fixture's opened families.
 pub const LISTED_ROWS: usize = 500;
@@ -850,6 +855,8 @@ pub struct FixtureSource {
     data: Arc<FixtureData>,
     /// The fixture switch for a Mac with no Project yet: `project:current` answers `None` and onboarding shows.
     no_project: bool,
+    /// The review panels' fixture: which PR, changes and folder state it plays, and the Git dialog's progress.
+    review: Arc<Mutex<ReviewFixture>>,
     /// Settings and keybindings saved while the window runs.
     settings: Arc<MemorySettings>,
     recorder: Recorder,
@@ -868,6 +875,7 @@ impl FixtureSource {
             recorder: Recorder::default(),
             writes: Arc::default(),
             actions: Arc::default(),
+            review: Arc::default(),
         }
     }
 
@@ -880,12 +888,22 @@ impl FixtureSource {
             recorder: Recorder::default(),
             writes: Arc::default(),
             actions: Arc::default(),
+            review: Arc::default(),
         }
     }
 
     /// The actions sent so far, oldest first.
     pub fn actions(&self) -> Vec<ChatAction> {
         self.actions.lock().map(|sent| sent.clone()).unwrap_or_default()
+    }
+
+    /// The same fixture with the review panels playing `review`.
+    pub fn with_review(self, review: ReviewFixture) -> Self {
+        Self { review: Arc::new(Mutex::new(review)), ..self }
+    }
+
+    fn review<T>(&self, read: impl FnOnce(&mut ReviewFixture) -> T) -> T {
+        read(&mut self.review.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
     }
 
     pub fn data(&self) -> &FixtureData {
@@ -970,6 +988,58 @@ impl DataSource for FixtureSource {
         ready(Ok(if computer.as_ref() == LOCAL { self.data.usage.clone() } else { UsageSnapshot::default() }))
     }
 
+    fn pr_detail(&self, _cwd: Arc<str>, number: u32) -> DataFuture<PullRequestDetail> {
+        ready(Ok(self.review(|review| review.pr_detail(number))))
+    }
+
+    fn pr_diff_file(&self, _cwd: Arc<str>, file: PrFileRef) -> DataFuture<DiffFileResult> {
+        let found = self.review(|review| review.pr_diff_file(&file));
+        ready(found.ok_or_else(|| anyhow!("{} is not in the PR.", file.path)))
+    }
+
+    fn pr_labels(&self, _cwd: Arc<str>) -> DataFuture<Vec<RepoLabel>> {
+        ready(Ok(self.review(|review| review.pr_labels())))
+    }
+
+    fn pr_reviewer_candidates(&self, _cwd: Arc<str>) -> DataFuture<Vec<String>> {
+        ready(Ok(self.review(|review| review.pr_reviewer_candidates())))
+    }
+
+    fn pr_write(&self, _cwd: Arc<str>, number: u32, write: PrWrite) -> DataFuture<()> {
+        ready(self.review(|review| review.pr_write(number, &write)).map_err(|message| anyhow!(message)))
+    }
+
+    fn diff_files(&self, _cwd: Arc<str>, query: DiffQuery) -> DataFuture<DiffFilesResult> {
+        ready(Ok(self.review(|review| review.diff_files(&query))))
+    }
+
+    fn diff_file(&self, _cwd: Arc<str>, _query: DiffQuery, path: String, _old_path: Option<String>) -> DataFuture<DiffFileResult> {
+        ready(Ok(self.review(|review| review.diff_file(&path)).unwrap_or_default()))
+    }
+
+    fn history(&self, _cwd: Arc<str>, _base: Option<String>, _recorded: Option<String>, limit: u32) -> DataFuture<GitHistory> {
+        ready(Ok(self.review(|review| review.history(limit))))
+    }
+
+    fn repo_changes(&self, _cwd: Arc<str>) -> DataFuture<GitChanges> {
+        ready(Ok(self.review(|review| review.changes())))
+    }
+
+    fn repo_generate(&self, _cwd: Arc<str>) -> DataFuture<GeneratedText> {
+        ready(self.review(|review| review.generate()).ok_or_else(|| anyhow!("Couldn't write a message.")))
+    }
+
+    fn repo_commit(&self, _cwd: Arc<str>, message: String) -> DataFuture<CommitResult> {
+        ready(Ok(self.review(|review| review.commit(&message))))
+    }
+
+    fn repo_push(&self, _cwd: Arc<str>) -> DataFuture<PushResult> {
+        ready(Ok(self.review(|review| review.push())))
+    }
+
+    fn repo_open_pr(&self, _cwd: Arc<str>, title: String, body: String) -> DataFuture<OpenPrResult> {
+        ready(Ok(self.review(|review| review.open_pr(&title, &body))))
+    }
     fn read_settings(&self) -> DataFuture<SettingsMap> {
         ready(Ok(self.settings.read()))
     }

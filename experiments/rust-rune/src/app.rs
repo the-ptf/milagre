@@ -55,6 +55,8 @@ pub struct State {
     pub gallery: Option<Box<Gallery>>,
     /// The transcript's markdown: Copy ticks, diagrams showing their Source, the reply being written.
     pub markdown: crate::markdown::MarkdownState,
+    /// The Changes, PR and diff panels.
+    pub review: crate::workspace::panel::changes::Review,
     /// Settings: open or not, its page, and every value it edits.
     pub settings: crate::settings::Settings,
     /// The open Chat's composer, or the new-Chat tray's.
@@ -86,6 +88,7 @@ impl State {
     /// persisted.
     pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>, open_families: &[String]) -> State {
         let sidebar = workspace::sidebar::SidebarState::load(Arc::clone(&source), open_families);
+        let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.chat.project);
         State {
             ap: Appearance::default(),
             sidebar_open: true,
@@ -104,6 +107,7 @@ impl State {
             live: None,
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
+            review,
             settings: crate::settings::Settings::default(),
             composer: Composer::default(),
             surfaces: Surfaces::default(),
@@ -246,11 +250,12 @@ fn quit_request(_: &mut State, reason: QuitReason, _: &mut Tx) -> QuitResponse {
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let gallery = gallery::poll(s, clock, tx);
     let markdown = crate::markdown::poll(s, clock, tx);
+    let review = crate::workspace::panel::changes::poll(s, clock, tx) | crate::workspace::panel::diff::poll(s, tx);
     let column = crate::workspace::chat::transcript::state::poll(s, clock, tx) | crate::workspace::chat::pills::poll(s);
     #[cfg(feature = "live")]
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
     let sidebar = s.sidebar_poll(clock, tx);
-    gallery || markdown || column || live || sidebar
+    gallery || markdown || column || live || sidebar || review
 }

@@ -61,11 +61,17 @@ fn edge<S: 'static>(kind: PanelKind, width: f32, access: super::DockAccess<S>) -
 
 /// One card, `width` wide, `body` under its header.
 pub fn card<S: 'static>(look: Look, kind: PanelKind, width: f32, body: El, access: super::DockAccess<S>) -> El {
+    card_with(look, kind, width, (None, body), access)
+}
+
+/// One card, `width` wide, `body` under `header`, or under the panel's name as its tab when the panel draws no header
+/// of its own.
+pub fn card_with<S: 'static>(look: Look, kind: PanelKind, width: f32, (head, body): (Option<El>, El), access: super::DockAccess<S>) -> El {
     let t = look.t;
     let frame = el().key(format!("dock/{}", kind.name())).role("region").label(kind.label()).w(width).h_full().fill(t.surface);
     let inner = col()
         .children(crate::workspace::backdrop::panel_grain(look))
-        .child(header(look, kind))
+        .child(head.unwrap_or_else(|| header(look, kind)))
         .child(col().w_full().grow(1.0).min_h(0.0).child(body));
     lifted(frame, RADIUS_WINDOW, shadow_card(t), inner).child(edge(kind, width, access))
 }
@@ -73,8 +79,19 @@ pub fn card<S: 'static>(look: Look, kind: PanelKind, width: f32, body: El, acces
 /// The open panels' cards, left to right, each with the gap before it, for a dock area `room` wide (the Chat and
 /// the cards with their gaps).
 pub fn cards<S: 'static>(look: Look, dock: &Dock, room: f32, body: impl Fn(PanelKind) -> El, access: super::DockAccess<S>) -> Vec<El> {
+    cards_with(look, dock, room, |kind| (None, body(kind)), access)
+}
+
+/// [`cards`] where a panel may draw its own header: `content` answers the header, if any, and the body.
+pub fn cards_with<S: 'static>(
+    look: Look,
+    dock: &Dock,
+    room: f32,
+    mut content: impl FnMut(PanelKind) -> (Option<El>, El),
+    access: super::DockAccess<S>,
+) -> Vec<El> {
     let gaps = CARD_GAP * dock.open_panels().len() as f32;
-    dock.widths(room - gaps).into_iter().map(|(kind, width)| card(look, kind, width, body(kind), access).ml(CARD_GAP)).collect()
+    dock.widths(room - gaps).into_iter().map(|(kind, width)| card_with(look, kind, width, content(kind), access).ml(CARD_GAP)).collect()
 }
 
 /// The Chat's width beside the open cards in a dock area `room` wide.
