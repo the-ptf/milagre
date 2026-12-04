@@ -397,7 +397,8 @@ async function browserChecks() {
     width: 1280,
     height: 820,
     useContentSize: true,
-    show: keepOpen,
+    // Xvfb needs a mapped window to paint scrolled content and notify the preview's IntersectionObserver.
+    show: keepOpen || process.platform === "linux",
     webPreferences: { backgroundThrottling: false },
   });
   // The app's own guard: a design's frame can't navigate away from its srcdoc.
@@ -1665,8 +1666,15 @@ async function browserChecks() {
     );
     if (!keepOpen) app.exit(0);
   } catch (error) {
-    await screenshot("failure");
     console.error(error);
+    console.error(
+      "Artifact cards at failure",
+      await evaluate(`Array.from(document.querySelectorAll('[data-slot="artifact-card"]'), card => ({
+        id: card.dataset.artifact, bounds: card.getBoundingClientRect().toJSON(),
+        mounted: !!card.querySelector("iframe"), revised: card.querySelector("iframe")?.srcdoc.includes("How this works 2"),
+      }))`).catch(() => "Renderer unavailable"),
+    );
+    await screenshot("failure");
     app.exit(1);
   }
 }
