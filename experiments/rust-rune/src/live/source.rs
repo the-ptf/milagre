@@ -47,7 +47,13 @@ pub struct LiveSource {
     settings_file: Option<PathBuf>,
     recorder: Recorder,
     archives: Arc<Archives>,
+    /// The [`HOST_PUSHES`] the host settings were last read after.
+    host_pushes: Arc<std::sync::atomic::AtomicU64>,
 }
+
+/// The pushes that change a setting the daemon keeps (main's `onContextSettings`, `onDoneSettings`,
+/// `onDeviceNotesChanged`, `onAutoUpdateChanged`): the window reads its host settings again after one.
+const HOST_PUSHES: [&str; 4] = ["context:settings", "done:settings", "device-notes:changed", "app-update:auto"];
 
 impl LiveSource {
     /// The live source, keeping the window's own settings in [`SETTINGS_FILE`] under this app's folder.
@@ -64,6 +70,7 @@ impl LiveSource {
             settings_file: file,
             recorder: Recorder::default(),
             archives: Arc::new(Archives::new(writes::after())),
+            host_pushes: Arc::default(),
         };
         source.read_host_settings();
         source
@@ -155,6 +162,15 @@ impl DataSource for LiveSource {
         ready(Ok(projects.into_iter().filter(|project| !project.hidden).find_map(|project| self.open(project))))
     }
 
+    fn new_project(&self, computer: ComputerId, how: crate::data::NewProject) -> DataFuture<OpenProject> {
+        let made = self.commands().send(super::calls::WRITES, &computer, how.method(), reads::new_project_args(&how));
+        let live = self.live.clone();
+        started(then(made, move |body| {
+            live.follow(Follow::Computers);
+            super::map::open_project(&body)
+        }))
+    }
+
     fn open_project(&self, computer: ComputerId, folder: Arc<str>) -> DataFuture<OpenProject> {
         let opened =
             self.commands().send(super::calls::WRITES, &computer, "project:open", json!([folder.as_ref(), { "takeNotice": true }]));
@@ -205,7 +221,14 @@ impl DataSource for LiveSource {
     }
 
     fn topic(&self, channel: &str) -> u64 {
-        self.live.store.read(|reducer| reducer.topics.version(channel))
+        let (version, pushes) = self
+            .live
+            .store
+            .read(|reducer| (reducer.topics.version(channel), HOST_PUSHES.iter().map(|push| reducer.topics.version(push)).sum::<u64>()));
+        if channel == crate::data::HOST_SETTINGS && self.host_pushes.swap(pushes, std::sync::atomic::Ordering::Relaxed) != pushes {
+            self.read_host_settings();
+        }
+        version
     }
 
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {

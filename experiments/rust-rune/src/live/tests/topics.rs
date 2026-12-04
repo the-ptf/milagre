@@ -97,6 +97,17 @@ fn composer_files_and_skills_decode_from_the_hosts_answers() {
 }
 
 #[test]
+fn clone_and_create_go_out_as_mains_onboarding_calls() {
+    use crate::data::NewProject;
+    let clone = NewProject::Clone { url: "https://github.com/o/r".into(), parent: None };
+    assert_eq!((clone.method(), reads::new_project_args(&clone)), ("onboarding:clone", json!(["https://github.com/o/r", null])));
+    let into = NewProject::Clone { url: "git@x:o/r".into(), parent: Some("/Users/me/src".into()) };
+    assert_eq!(reads::new_project_args(&into), json!(["git@x:o/r", "/Users/me/src"]));
+    let create = NewProject::Create { name: "weekend-app".into() };
+    assert_eq!((create.method(), reads::new_project_args(&create)), ("onboarding:create", json!(["weekend-app"])));
+}
+
+#[test]
 fn undo_points_keep_tasks_that_changed_files_as_undoable_tasks_does() {
     let points = reads::checkpoints(&json!([
         { "id": "a", "kind": "task", "messageId": 7, "prompt": "Fix it", "createdAt": 1, "completedAt": 5, "changed": 3 },

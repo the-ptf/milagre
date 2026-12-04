@@ -15,8 +15,9 @@ use std::path::PathBuf;
 use rune::{Cx, El, TextEdit, Tx};
 
 use crate::app::State;
-use crate::data::{DataSource, LOCAL, Polled, poll_once};
+use crate::data::{DataSource, LOCAL, NewProject, OpenProject, Polled, poll_once};
 use crate::theme::Look;
+use crate::workspace::panel::changes::load::Read;
 
 pub use agent::{AgentRow, AgentState, PROVIDERS, agent_rows};
 pub use intro::key as intro_key;
@@ -52,7 +53,7 @@ pub struct Form {
 }
 
 /// First launch's state.
-#[derive(Clone, Debug, Default)]
+#[derive(Debug, Default)]
 pub struct Onboarding {
     /// No Project is open: the window shows onboarding instead of the workspace.
     pub active: bool,
@@ -72,6 +73,8 @@ pub struct Onboarding {
     pub first_chat: Option<String>,
     /// The intro drawn where it comes to rest, without motion (snapshots and tests).
     pub still: bool,
+    /// The Project the host is cloning or making.
+    pub making: Option<Read<OpenProject>>,
 }
 
 impl Onboarding {
@@ -190,11 +193,41 @@ impl State {
         if value.is_empty() {
             return;
         }
-        let what = match form.kind {
-            FormKind::Clone => "project:clone",
-            FormKind::Create => "project:create",
+        if self.onboarding.making.is_some() {
+            return;
+        }
+        let how = match form.kind {
+            FormKind::Clone => NewProject::Clone { url: value, parent: None },
+            FormKind::Create => NewProject::Create { name: value },
         };
-        self.onboarding.error = Some(format!("Couldn't open {value}: {THIS_COMPUTER}'s host doesn't answer {what} here yet."));
+        let mut read = Read::default();
+        read.start(self.source.new_project(LOCAL.into(), how));
+        self.onboarding.error = None;
+        self.onboarding.making = Some(read);
+        self.onboarding_land();
+    }
+
+    /// Lands the Project the host made: onboarding ends on its first Chat, or the step says why it couldn't.
+    pub fn onboarding_land(&mut self) -> bool {
+        let Some(read) = self.onboarding.making.as_mut() else { return false };
+        read.land();
+        if read.loading() {
+            return false;
+        }
+        let Some(read) = self.onboarding.making.take() else { return false };
+        match (read.ok(), read.error()) {
+            (Some(opened), _) => {
+                self.onboarding.active = false;
+                self.onboarding.first_chat = Some(opened.project.name.to_string());
+                self.host.project_folders.push(PathBuf::from(opened.project.path.as_ref()));
+                self.composer_open_new_chat();
+            }
+            (None, error) => {
+                let value = self.onboarding.form.as_ref().map(|form| form.value.text.trim().to_owned()).unwrap_or_default();
+                self.onboarding.error = Some(format!("Couldn't open {value}: {}", error.unwrap_or("the host didn't answer.")));
+            }
+        }
+        true
     }
 
     /// Install, Update, Sign in or Cancel on an agent's row.

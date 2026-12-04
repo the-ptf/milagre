@@ -54,6 +54,12 @@ pub trait DataSource: Send + Sync + 'static {
     /// (registering it and putting it at the top of the recent list) and returns it with its state.
     fn open_project(&self, computer: ComputerId, folder: Arc<str>) -> DataFuture<OpenProject>;
 
+    /// [`NewProject`] on `computer` → `OpenProject`: the folder the host cloned or made, opened as a Project.
+    fn new_project(&self, computer: ComputerId, how: super::NewProject) -> DataFuture<OpenProject> {
+        let _ = computer;
+        ready(Err(anyhow::anyhow!("this computer's host doesn't answer {} here yet.", how.method())))
+    }
+
     /// `project:read [path, { state }]` on `computer` → `OpenProject` with its stamp, or with `with_state: false`
     /// `ProjectRead`: the Project and the number of its last state, without the state.
     fn read_project(&self, computer: ComputerId, path: Arc<str>, with_state: bool) -> DataFuture<OpenProject>;

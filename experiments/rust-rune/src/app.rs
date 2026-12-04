@@ -304,6 +304,6 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let terminals = crate::workspace::panel::designs::poll(s, clock, tx) | terminals;
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
     let terminals = dictation::poll(s, clock, tx) | terminals;
-    let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
+    let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx) | s.dialogs_land() | s.onboarding_land();
     gallery || markdown || column || live || sidebar || review || browser || terminals || timers
 }

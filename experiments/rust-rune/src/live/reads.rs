@@ -4,7 +4,8 @@
 //! - `project:files [root, ""]` → `string[]`: the composer's `@` files, read from the Project's own folder.
 //! - `skills:list [projectPath]` → `SkillOption[]`: its `/` skills.
 //! - `checkpoint:list [{ chatId }]` → `Checkpoint[]`: the Undo panel's tasks, filtered as `undoableTasks` does.
-//! - `project:open [folder, { takeNotice: true }]` → `OpenProject`: Add Project.
+//! - `project:open [folder, { takeNotice: true }]` → `OpenProject`: Add Project's Open a folder.
+//! - `onboarding:clone` / `onboarding:create` ([`new_project_args`]) → `OpenProject`: Clone and Start from scratch.
 //! - `usage:cached` and `agent:models` on a paired computer ([`remote_key`]): its usage and its Chats' models.
 
 use std::sync::Arc;
@@ -23,6 +24,14 @@ fn text(value: &Value, key: &str) -> Arc<str> {
 /// Where the window holds a paired computer's own read of `method` (`usage:cached`, `agent:models`).
 pub fn remote_key(method: &str, computer: &str) -> String {
     format!("{method}@{computer}")
+}
+
+/// `onboarding:clone [url, parent]` (`null` parent: the host's `~/Code`) or `onboarding:create [name]`.
+pub fn new_project_args(how: &crate::data::NewProject) -> Value {
+    match how {
+        crate::data::NewProject::Clone { url, parent } => json!([url, parent]),
+        crate::data::NewProject::Create { name } => json!([name]),
+    }
 }
 
 /// The `project:files` request for a scope's own folder (the host strips a paired computer's prefix).
