@@ -2,8 +2,8 @@
 //! New chat; and the Filters menu: what a row shows, how the list groups and orders, the row style, and which
 //! computers and hidden Projects it lists.
 
-use rune::{El, el, row};
-use rune_kit::{Kit, Menu, MenuEntry, MenuItem, TextInput};
+use rune::{El, PointerPress, el, row};
+use rune_kit::{Kit, MenuEntry, MenuItem, TextInput, context_menu};
 
 use crate::app::State;
 use crate::data::HostWrite;
@@ -20,6 +20,8 @@ use super::state::RowStyle;
 /// The row's height (`h-9`).
 pub const SEARCH_ROW: f32 = 36.0;
 pub const SEARCH_PAD_X: f32 = 8.0;
+/// Where the Filters menu opens: under the Filters button.
+pub const FILTERS_MENU_X: f32 = super::SIDEBAR_WIDTH - 84.0;
 
 impl State {
     pub fn sidebar_open_filters(&mut self) {
@@ -171,13 +173,9 @@ pub fn overlay(s: &State, kit: &Kit, layer: &mut Vec<El>) {
         })
         .collect();
     let show_hidden = s.sidebar.prefs.show_hidden;
-    let menu = Menu::new("sidebar/filters-menu")
-        .trigger(
-            el().key("sidebar/filters-menu-anchor")
-                .size(0.0, 0.0)
-                .absolute(super::SIDEBAR_WIDTH - 84.0, super::super::TOP_ROW + SEARCH_ROW),
-        )
-        .open(true)
+    let at = PointerPress { x: FILTERS_MENU_X, y: super::super::TOP_ROW + SEARCH_ROW };
+    let menu = context_menu("sidebar/filters-menu", el().key("sidebar/filters-menu-anchor").size(0.0, 0.0), Some(at))
+        .label("Filters")
         .min_width(220.0)
         .on_close(|s: &mut State| s.sidebar_close_filters())
         .item(sub("show", "Show", open, fields))

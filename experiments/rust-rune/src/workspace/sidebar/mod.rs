@@ -12,12 +12,14 @@
 //! | `drag.rs`   | Drag and drop, by pointer and by keyboard                                       |
 //! | `links.rs`  | Canvas Links: the rules, the Create Link popover and the pickers               |
 //! | `search.rs` | The search row and the Filters menu                                             |
+//! | `scenes.rs` | Its snapshot scenes                                                             |
 
 pub mod drag;
 pub mod links;
 pub mod list;
 pub mod menu;
 pub mod row;
+pub mod scenes;
 pub mod search;
 pub mod state;
 pub mod undo;

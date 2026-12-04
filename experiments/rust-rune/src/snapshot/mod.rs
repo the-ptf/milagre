@@ -4,6 +4,7 @@
 
 use crate::app::{PanelTab, State};
 use crate::theme::ColorMode;
+use crate::workspace::sidebar::scenes as sidebar;
 
 fn shell(_: &mut State) {}
 
@@ -50,6 +51,22 @@ pub const SCENES: &[Scene] = &[
     ("focus", focus),
     ("appearance-large", appearance_large),
     ("panel-designs", panel_designs),
+    ("sidebar-menu", sidebar::menu),
+    ("sidebar-menu-open-in", sidebar::menu_open_in),
+    ("sidebar-rename", sidebar::rename),
+    ("sidebar-toast", sidebar::toast),
+    ("sidebar-group-project", sidebar::group_project),
+    ("sidebar-group-computer", sidebar::group_computer),
+    ("sidebar-classic", sidebar::classic),
+    ("sidebar-search", sidebar::search),
+    ("sidebar-search-empty", sidebar::search_empty),
+    ("sidebar-done-open", sidebar::done_open),
+    ("sidebar-link-popover", sidebar::link_popover),
+    ("sidebar-link-picker", sidebar::link_picker),
+    ("sidebar-drag", sidebar::drag),
+    ("sidebar-drag-link", sidebar::drag_link),
+    ("sidebar-hidden", sidebar::hidden),
+    ("sidebar-filters", sidebar::filters),
 ];
 
 #[cfg(test)]
