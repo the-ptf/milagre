@@ -173,6 +173,19 @@ export function selectBrowserTab(chatKey: string, tabId: string) {
 
 const REOPENABLE_TABS = 10;
 const closedTabs = new Map<string, string[]>();
+const closedPages = new Set<string>();
+
+/**
+ * Keeps a Chat's Browser on the page its Workspace tab shows in front, and closed while no page tab is in front. A page
+ * closed from its tab stays closed while the strip moves to the tab on its left, instead of opening the Browser again
+ * on a new blank page that takes the front.
+ */
+export function followStagedPage(chatKey: string, pageId: string | null) {
+  if (pageId === null) return setBrowserOpen(chatKey, false);
+  if (closedPages.has(pageId)) return;
+  selectBrowserTab(chatKey, pageId);
+  setBrowserOpen(chatKey, true);
+}
 
 /** Opens the page the Chat's panel closed last again, as Chrome's ⌘⇧T does; false when none is left. */
 export function reopenClosedBrowserTab(chatKey: string): boolean {
@@ -193,6 +206,7 @@ export function closeBrowserTab(chatKey: string, tabId: string) {
     const index = chat.tabs.findIndex((tab) => tab.id === tabId);
     if (index < 0) return chat;
     const closing = chat.tabs[index]!;
+    closedPages.add(tabId);
     if (closing.url !== "about:blank") closedTabs.set(chatKey, [...(closedTabs.get(chatKey) ?? []), closing.url].slice(-REOPENABLE_TABS));
     const tabs = chat.tabs.filter((tab) => tab.id !== tabId);
     if (!tabs.length) return { open: false, tabs: [], active: null };
@@ -205,6 +219,7 @@ export function closeBrowserTabs(chatKey: string): number {
   let closed = 0;
   update(chatKey, (chat) => {
     closed = chat.tabs.length;
+    for (const tab of chat.tabs) closedPages.add(tab.id);
     if (!closed && !chat.open) return chat;
     return { open: false, tabs: [], active: null };
   });
