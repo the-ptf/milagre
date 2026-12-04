@@ -323,3 +323,18 @@ fn the_canvas_rereads_its_snapshot_every_minute_while_open() {
     press(&mut rt, "canvas/back");
     assert!(!rt.state.timers.pending("canvas/refresh"));
 }
+
+#[test]
+fn a_links_push_reads_the_links_again_for_the_sidebar() {
+    let fixture = crate::data::FixtureSource::new();
+    let mut rt = Runtime::new(State::on_fixture(fixture.clone()), crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.update(|s, tx| {
+        super::poll(s, 0.0, tx);
+        s.sidebar.data.links.clear();
+    });
+    fixture.recorder().push("canvas:links-changed");
+    rt.update(|s, tx| {
+        super::poll(s, 0.0, tx);
+    });
+    assert!(!rt.state.sidebar.data.links.is_empty());
+}

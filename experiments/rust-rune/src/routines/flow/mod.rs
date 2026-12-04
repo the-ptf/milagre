@@ -372,7 +372,7 @@ impl State {
         let Some(key) = self.flow_key() else { return };
         self.routines.flow.error = None;
         let mut read: Read<RoutineReply> = Read::default();
-        read.start_waking(self.source.routine_call(key.computer.as_str().into(), call), self.routine_wake());
+        read.start_waking(self.source.routine_call(key.computer.as_str().into(), call), self.read_waker());
         if read.loading() {
             self.routines.flow.calls.push((key.computer, read, after));
         } else {

@@ -1226,6 +1226,10 @@ impl DataSource for FixtureSource {
         self.recorder.searches().is_some()
     }
 
+    fn topic(&self, channel: &str) -> u64 {
+        self.recorder.pushes(channel)
+    }
+
     fn search_messages(&self, computer: ComputerId, _: String, _: Option<String>, _: bool) -> DataFuture<super::MessageSearch> {
         ready(self.recorder.searches().ok_or_else(|| anyhow!("{computer}'s host doesn't search messages here yet.")))
     }

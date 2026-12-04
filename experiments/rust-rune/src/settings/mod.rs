@@ -20,6 +20,7 @@ pub mod computers;
 pub mod connectors;
 pub mod devices;
 pub mod editors;
+pub mod follow;
 pub mod general;
 pub mod keybindings;
 pub mod models;
@@ -38,6 +39,8 @@ pub mod usage;
 pub mod voice;
 pub mod worktrees;
 
+#[cfg(test)]
+mod follow_tests;
 #[cfg(test)]
 mod tests;
 
@@ -137,6 +140,7 @@ pub struct Settings {
     pub pages: Pages,
     /// The [`crate::data::HOST_SETTINGS`] reads the store was read after.
     pub host_read: u64,
+    pub followed: follow::Followed,
 }
 
 impl Settings {

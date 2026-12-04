@@ -108,6 +108,8 @@ pub struct Terminals {
     started: bool,
     opening: Option<Opening>,
     listing: Vec<(String, Receiver<Answer<Vec<TerminalInfo>>>)>,
+    /// The `terminal:changed` pushes the lists were read after.
+    pushes: u64,
     profiles_read: Option<Receiver<Answer<TerminalProfiles>>>,
     profiles_due: f64,
     shell_write: Option<Receiver<Answer<TerminalProfiles>>>,
@@ -139,6 +141,7 @@ impl Default for Terminals {
             started: false,
             opening: None,
             listing: Vec::new(),
+            pushes: 0,
             profiles_read: None,
             profiles_due: 0.0,
             shell_write: None,
@@ -285,6 +288,22 @@ fn list(s: &mut State, chat: String) {
         Ok(Err(_)) => {}
         Err(pending) => s.terminals.listing.push((chat, pending)),
     }
+}
+
+/// `terminal:changed`: every Chat this window shows Terminals for, and the open one, list theirs again.
+fn follow(s: &mut State) -> bool {
+    let pushes = s.source.topic("terminal:changed");
+    if pushes == s.terminals.pushes {
+        return false;
+    }
+    s.terminals.pushes = pushes;
+    let mut chats: Vec<String> = s.terminals.chats.keys().cloned().chain(s.open.clone()).collect();
+    chats.sort();
+    chats.dedup();
+    for chat in chats {
+        list(s, chat);
+    }
+    true
 }
 
 fn apply_list(s: &mut State, chat: &str, terminals: Vec<TerminalInfo>) {
@@ -469,7 +488,7 @@ fn blink(s: &mut State, clock: f64) -> (bool, Option<f64>) {
 /// `AppSpec::poll`: lands the Terminal calls, follows the open Chat, reads on and blinks the cursor.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     s.terminals.clock = clock;
-    let mut changed = land_opening(s);
+    let mut changed = land_opening(s) | follow(s);
     let listed: Vec<_> = std::mem::take(&mut s.terminals.listing);
     for (chat, mut pending) in listed {
         let mut slot = Some(pending);

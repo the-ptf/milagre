@@ -170,6 +170,11 @@ pub(super) fn read_devices(s: &mut State) {
     });
 }
 
+/// `computer-use:settings`: Computer use's status again.
+pub fn follow_computer_use(s: &mut State) {
+    read_computer_use(s);
+}
+
 fn read_computer_use(s: &mut State) {
     read(s, COMPUTER_USE, LOCAL, "computer-use:status", json!([]), |s, answer| {
         if let Ok(value) = answer {

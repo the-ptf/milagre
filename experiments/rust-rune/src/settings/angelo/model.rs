@@ -329,6 +329,23 @@ pub fn load(s: &mut State) {
     });
 }
 
+/// `orchestrator:changed`: Angelo's settings and memory again; a field being typed in keeps its text.
+pub fn follow(s: &mut State) {
+    s.settings_request(READ, LOCAL, "orchestrator:read", json!([]), |s, answer| {
+        let Ok(snapshot) = answer else { return };
+        let model = &mut s.settings.pages.angelo;
+        model.loaded = snapshot.get("settings").is_some();
+        model.settings = parse_settings(snapshot.get("settings"));
+        model.memory = parse_memory(snapshot.get("memory"));
+        if !model.name.focused {
+            model.name = TextEdit::new(model.str("name"));
+        }
+        if !model.delay.focused {
+            model.delay = TextEdit::new((model.number("startDelaySeconds").round() as u64).to_string());
+        }
+    });
+}
+
 fn read_projects(s: &mut State) {
     s.settings_request(PROJECTS, LOCAL, "orchestrator:projects", json!([]), |s, answer| {
         s.settings.pages.angelo.projects = Some(answer.map(|list| parse_projects(&list)).unwrap_or_default());

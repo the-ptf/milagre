@@ -184,6 +184,7 @@ pub struct Recorder {
     started: Arc<Mutex<Option<String>>>,
     away: Arc<Mutex<Option<String>>>,
     searches: Arc<Mutex<Option<super::MessageSearch>>>,
+    pushes: Arc<Mutex<HashMap<String, u64>>>,
 }
 
 impl Recorder {
@@ -238,6 +239,16 @@ impl Recorder {
     /// What a host search answers, when the source searches as a host does.
     pub fn searches(&self) -> Option<super::MessageSearch> {
         self.searches.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The host pushes on `channel`, as the live source counts its pushes.
+    pub fn push(&self, channel: &str) {
+        *self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(channel.to_owned()).or_default() += 1;
+    }
+
+    /// How many times the host pushed on `channel`.
+    pub fn pushes(&self, channel: &str) -> u64 {
+        self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(channel).copied().unwrap_or(0)
     }
 
     /// Keeps `text` as the Chat's draft; an empty one forgets it.

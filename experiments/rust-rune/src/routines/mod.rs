@@ -204,13 +204,8 @@ impl State {
 
     pub fn routines_reload(&mut self, computer: &str) {
         let future = self.source.routines(computer.into());
-        let wake = self.routine_wake();
+        let wake = self.read_waker();
         self.routines.lists.entry(computer.to_string()).or_insert_with(Read::sticky).start_waking(future, wake);
-    }
-
-    /// Wakes the window when a Routines read lands.
-    pub fn routine_wake(&self) -> std::task::Waker {
-        crate::settings::calls::waker(&self.source)
     }
 
     pub fn open_routine(&mut self, key: RoutineKey) {

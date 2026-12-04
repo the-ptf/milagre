@@ -142,6 +142,12 @@ impl State {
         }
     }
 
+    /// A waker for a [`crate::workspace::panel::changes::load::Read`] started with `start_waking`: the window wakes
+    /// once a late answer is there to land.
+    pub fn read_waker(&self) -> Waker {
+        waker(&self.source)
+    }
+
     /// Whether a Settings call in `slot` is waiting for its answer.
     pub fn settings_loading(&self, slot: &str) -> bool {
         self.settings_calls.waiting(slot)
@@ -185,7 +191,7 @@ pub fn both<A: Send + 'static, B: Send + 'static>(
 /// `AppSpec::poll`: hands every answer that landed to its page and runs the window effects they asked for. True when
 /// one did.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
-    let followed = s.follow_host_settings() | super::accounts::follow(s) | s.follow_keybindings();
+    let followed = s.follow_host_settings() | super::accounts::follow(s) | s.follow_keybindings() | super::follow::follow(s);
     let landed = land(s) | followed;
     let effects = std::mem::take(&mut s.settings_calls.effects);
     let ran = !effects.is_empty();
