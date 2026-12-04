@@ -53,5 +53,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(if s.sidebar_open { sidebar::view(s, look) } else { sidebar::rail(look) })
         .child(chat::card(s, look).mr(if s.panel_open { CARD_GAP / 2.0 } else { CARD_GAP }))
         .children(s.panel_open.then(|| panel::view(s, look)));
-    col().key("window").w_full().h_full().fill(t.canvas).child(top_bar::view(s, look)).child(body)
+    let window = col().key("window").w_full().h_full().fill(t.canvas).child(top_bar::view(s, look)).child(body);
+    crate::settings::mount(s, look, window, cx)
 }

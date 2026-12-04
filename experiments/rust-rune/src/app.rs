@@ -47,6 +47,8 @@ pub struct State {
     pub live: Option<crate::live::shell::LiveShell>,
     /// The kit gallery, drawn instead of the shell while set.
     pub gallery: Option<Box<Gallery>>,
+    /// Settings: open or not, its page, and every value it edits.
+    pub settings: crate::settings::Settings,
 }
 
 impl State {
@@ -69,6 +71,7 @@ impl State {
             #[cfg(feature = "live")]
             live: None,
             gallery: None,
+            settings: crate::settings::Settings::default(),
         }
     }
 
@@ -77,9 +80,9 @@ impl State {
     pub fn start() -> State {
         #[cfg(feature = "live")]
         if let crate::live::Choice::Daemon(profile) = crate::live::Choice::from_env() {
-            return State::live(profile);
+            return State::live(profile).with_saved_settings();
         }
-        State::fixture()
+        State::fixture().with_saved_settings()
     }
 
     /// What this frame draws with; remembers the scheme for [`State::toggle_theme`].

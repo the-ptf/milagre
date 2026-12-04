@@ -1,0 +1,417 @@
+//! Settings (WP-39 to WP-41, `components/Settings.tsx` and `settings/SettingsModal.tsx`): an in-window dialog with
+//! the page list on the left, ⌘F search above it, and the page on the right. Voice is not in this window.
+//!
+//! - `store.rs`: every value the pages edit, read from and saved to [`crate::data::DataSource`].
+//! - `nav.rs` and `search.rs`: the pages, the list and the search over pages and rows.
+//! - `rows.rs`: groups, rows, checkboxes, choice cards and selects in `SettingsGroup.tsx`'s look.
+//! - One module per page; `stubs.rs` draws the pages whose data this window doesn't read yet.
+
+pub mod about;
+pub mod appearance;
+pub mod chat;
+pub mod church;
+pub mod general;
+pub mod keybindings;
+pub mod nav;
+pub mod notifications;
+pub mod rows;
+pub mod search;
+pub mod store;
+pub mod stubs;
+
+#[cfg(test)]
+mod tests;
+
+use rune::{Cx, El, KeyEvent, Transition, Tx, col, el, row, text, text_input};
+
+use crate::app::State;
+use crate::data::{LOCAL, Polled, Project, poll_once};
+use crate::icons::{self, IconSize};
+use crate::platform::keys::Keymap;
+use crate::theme::Look;
+use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
+use crate::theme::metrics::{CONTROL_SM, RADIUS_CONTROL, RADIUS_WINDOW};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
+use crate::ui::motion::{SWAP, spring};
+use crate::ui::overlay::{self, Layer, Surfaces};
+use crate::ui::scroll::scroll_area;
+use nav::{NAV_WIDTH, Section};
+use search::{Entry, Hit};
+use store::SettingsStore;
+
+pub use rune::TextEdit;
+
+/// The computer or Project a Computer or Project page shows.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Target {
+    #[default]
+    None,
+    Computer(String),
+    Project(String),
+}
+
+/// The dialog's widest and tallest, and its margin from the window's edges.
+pub const DIALOG_WIDTH: f32 = 1120.0;
+pub const DIALOG_HEIGHT: f32 = 800.0;
+pub const DIALOG_MARGIN: f32 = 24.0;
+/// The page column's widest.
+pub const PAGE_WIDTH: f32 = 680.0;
+/// The search field's key.
+pub const SEARCH: &str = "settings/search";
+
+/// Settings as the window holds it.
+#[derive(Clone, Debug, Default)]
+pub struct Settings {
+    pub open: bool,
+    pub section: Section,
+    pub target: Target,
+    pub store: SettingsStore,
+    pub query: TextEdit,
+    /// The row a search result jumped to, by title, lit until another page opens.
+    pub highlight: Option<String>,
+    /// The select open on the page.
+    pub surfaces: Surfaces,
+    pub keys: keybindings::Keys,
+    pub custom: appearance::CustomEdit,
+    /// Why the last save failed.
+    pub error: Option<String>,
+    /// The chime Notifications last played.
+    pub played: Option<String>,
+}
+
+impl Settings {
+    /// Shows `section`, on `target` for a Computer or Project page.
+    pub fn go(&mut self, section: Section, target: Target) {
+        self.section = section;
+        self.target = target;
+        self.highlight = None;
+        self.surfaces.close();
+    }
+}
+
+fn surfaces(s: &mut State) -> &mut Surfaces {
+    &mut s.settings.surfaces
+}
+
+fn query(s: &mut State) -> &mut TextEdit {
+    &mut s.settings.query
+}
+
+impl State {
+    /// This state with the saved settings applied: the store, the Appearance it draws with, Auto update and this
+    /// computer's keybindings in the key router.
+    pub fn with_saved_settings(mut self) -> State {
+        if let Polled::Ready(Ok(saved)) = poll_once(self.source.read_settings()) {
+            self.settings.store = SettingsStore::read(&saved);
+        }
+        self.settings.custom = appearance::CustomEdit::of(&self.settings.store.appearance);
+        self.apply_settings();
+        self.read_keybindings(LOCAL);
+        self
+    }
+
+    /// Opens Settings, on `section` when given.
+    pub fn open_settings(&mut self, section: Option<Section>) {
+        self.settings.open = true;
+        if let Some(section) = section {
+            self.settings.go(section, Target::None);
+        }
+        self.settings.query.focused = true;
+    }
+
+    pub fn close_settings(&mut self) {
+        let settings = &mut self.settings;
+        settings.open = false;
+        settings.surfaces.close();
+        settings.query = TextEdit::default();
+        settings.highlight = None;
+        settings.keys.stop();
+    }
+
+    /// Writes the store into what the window draws with.
+    pub fn apply_settings(&mut self) {
+        self.settings.store.appearance.apply(&mut self.ap);
+        self.host.updates.set_auto(self.settings.store.auto_update);
+    }
+
+    /// Changes the store, saves what changed and applies it at once. A failed save keeps the change on screen and
+    /// says why.
+    pub fn settings_change(&mut self, change: impl FnOnce(&mut SettingsStore)) {
+        let before = self.settings.store.clone();
+        change(&mut self.settings.store);
+        let patch = self.settings.store.patch_since(&before);
+        if patch.is_empty() {
+            return;
+        }
+        self.apply_settings();
+        self.settings.error = match poll_once(self.source.save_settings(patch)) {
+            Polled::Ready(Err(error)) => Some(format!("Couldn't save settings: {error}")),
+            _ => None,
+        };
+    }
+
+    /// Paired computers as `(id, name, connected)`.
+    pub fn settings_computers(&self) -> Vec<(String, String, bool)> {
+        match poll_once(self.source.computers()) {
+            Polled::Ready(Ok(snapshot)) => {
+                snapshot.computers.iter().map(|c| (c.id.to_string(), c.name.to_string(), !snapshot.is_offline(&c.id))).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// This computer's name, as This Mac's search keywords.
+    pub fn settings_this_mac(&self) -> String {
+        match poll_once(self.source.computers()) {
+            Polled::Ready(Ok(snapshot)) => snapshot.this_mac.to_string(),
+            _ => String::new(),
+        }
+    }
+
+    /// This computer's recent Projects, as the nav lists them.
+    pub fn settings_projects(&self) -> Vec<Project> {
+        match poll_once(self.source.recent_projects(LOCAL.into())) {
+            Polled::Ready(Ok(projects)) => projects.into_iter().filter(|p| !p.hidden).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The hits for the search field's text.
+    pub fn settings_hits(&self) -> Vec<Hit> {
+        let query = self.settings.query.text.trim();
+        if query.is_empty() {
+            return Vec::new();
+        }
+        let computers: Vec<(String, String)> = self.settings_computers().into_iter().map(|(id, name, _)| (id, name)).collect();
+        let projects: Vec<(String, String)> =
+            self.settings_projects().into_iter().map(|p| (p.path.to_string(), p.name.to_string())).collect();
+        search::search(&search::entries(&self.settings_this_mac(), &computers, &projects), query, search::LIMIT)
+    }
+
+    /// Opens what a search hit names, lights its row and scrolls to it.
+    pub fn settings_jump(&mut self, entry: &Entry, tx: &mut Tx) {
+        self.settings.go(entry.page, entry.target.clone());
+        let row = entry.target == Target::None && entry.title != entry.page.title();
+        if row {
+            self.settings.highlight = Some(entry.title.clone());
+            tx.scroll_center(rows::row_key(&entry.title));
+        }
+        self.settings.query = TextEdit::default();
+    }
+
+    /// Reads `computer`'s keybindings into the page, and into the key router for this computer.
+    pub fn read_keybindings(&mut self, computer: &str) {
+        let keys = &mut self.settings.keys;
+        keys.computer = computer.to_string();
+        match poll_once(self.source.read_keybindings(computer.into())) {
+            Polled::Ready(Ok(state)) => {
+                keys.state = state;
+                keys.read_error = None;
+            }
+            Polled::Ready(Err(error)) => keys.read_error = Some(error.to_string()),
+            Polled::Pending(_) => keys.read_error = Some("Reading keybindings…".into()),
+        }
+        if computer == LOCAL && keys.read_error.is_none() {
+            self.host.keymap = Keymap::new(&self.settings.keys.state.rules);
+        }
+    }
+}
+
+fn search_field(look: Look, s: &State) -> El {
+    let t = look.t;
+    let input = text_input(&s.settings.query, look.ui(weight(TEXT_13, REGULAR)))
+        .key(SEARCH)
+        .label("Search settings")
+        .placeholder("Search settings", t.ink3)
+        .caret(t.ink, t.accent.alpha(0.25))
+        .color(t.ink)
+        .single_line()
+        .grow(1.0)
+        .min_w(0.0)
+        .on_edit(query)
+        .on_submit(|s: &mut State, tx: &mut Tx| {
+            if let Some(hit) = s.settings_hits().into_iter().next() {
+                s.settings_jump(&hit.entry, tx);
+            }
+        });
+    row()
+        .key("settings/search-box")
+        .h(CONTROL_SM + 4.0)
+        .ml(8.0)
+        .mr(18.0)
+        .mb(4.0)
+        .pl(7.0)
+        .pr(8.0)
+        .gap(4.0)
+        .center_y()
+        .radius(RADIUS_CONTROL)
+        .fill(t.field)
+        .border(1.0, t.line)
+        .child(el().w(18.0).child(icons::glyph(&icons::SEARCH_01, IconSize::S16, t.ink3)))
+        .child(input)
+}
+
+fn hit_row(look: Look, index: usize, hit: &Hit) -> El {
+    let t = look.t;
+    let trail = search::trail(&hit.entry);
+    let entry = hit.entry.clone();
+    let mut title = row();
+    let chars: Vec<char> = hit.entry.title.chars().collect();
+    let mut at = 0;
+    for &(start, end) in hit.ranges.iter().chain(std::iter::once(&(chars.len(), chars.len()))) {
+        if start > at {
+            title = title
+                .child(text(chars[at..start].iter().collect::<String>()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink2).nowrap());
+        }
+        if end > start {
+            title = title
+                .child(text(chars[start..end].iter().collect::<String>()).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).nowrap());
+        }
+        at = end;
+    }
+    row()
+        .key(format!("settings/hit/{index}"))
+        .role("button")
+        .label(hit.entry.title.clone())
+        .description(trail.clone())
+        .focusable(true)
+        .mx(8.0)
+        .px(8.0)
+        .py(6.0)
+        .gap(6.0)
+        .center_y()
+        .radius(RADIUS_CONTROL)
+        .hover(t.hover)
+        .press(t.hover2)
+        .no_window_drag()
+        .child(icons::glyph(hit.entry.page.icon(), IconSize::S16, t.ink2))
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .child(title.min_w(0.0))
+                .children((trail != hit.entry.title).then(|| text(trail).font(look.ui(TEXT_12)).color(t.ink3).truncate())),
+        )
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| s.settings_jump(&entry, tx))
+}
+
+fn hits(look: Look, hits: &[Hit]) -> El {
+    if hits.is_empty() {
+        return col()
+            .key("settings/hits")
+            .child(text("No settings match.").font(look.ui(TEXT_13)).color(look.t.ink3).mx(16.0).mt(12.0).role("status"));
+    }
+    let list =
+        hits.iter().enumerate().fold(col().key("settings/hits").role("list").label("Settings search results").pb(8.0), |list, (i, hit)| {
+            list.child(hit_row(look, i, hit))
+        });
+    scroll_area(look, "settings/hits-scroll", list, 0.0).grow(1.0)
+}
+
+fn sidebar(look: Look, s: &State) -> El {
+    let t = look.t;
+    let query = !s.settings.query.text.trim().is_empty();
+    let body = if query {
+        hits(look, &s.settings_hits())
+    } else {
+        let update_ready = s.host.updates.state().ready();
+        let list = nav::list(look, &s.settings, &s.settings_computers(), &s.settings_projects(), update_ready);
+        scroll_area(look, "settings/nav-scroll", list, 0.0).grow(1.0)
+    };
+    col()
+        .key("settings/sidebar")
+        .label("Settings navigation")
+        .w(NAV_WIDTH)
+        .h_full()
+        .pt(12.0)
+        .fill(t.page)
+        .border_sides([0.0, 1.0, 0.0, 0.0], t.line)
+        .child(search_field(look, s))
+        .child(body)
+}
+
+fn page_body(s: &State, look: Look, layer: &mut Layer) -> El {
+    match s.settings.section {
+        Section::General => general::page(s, look, layer),
+        Section::Appearance => appearance::page(s, look, layer),
+        Section::Chat => chat::page(s, look, layer),
+        Section::Notifications => notifications::page(s, look, layer),
+        Section::Keybindings => keybindings::page(s, look, layer),
+        Section::Experimental => church::page(s, look),
+        Section::About => about::page(s, look, layer),
+        other => stubs::page(s, look, other),
+    }
+}
+
+fn content(s: &State, look: Look, layer: &mut Layer) -> El {
+    let t = look.t;
+    let page = col()
+        .key(format!("settings/page/{}", s.settings.section.id()))
+        .w_full()
+        .max_w(PAGE_WIDTH)
+        .px(32.0)
+        .pt(32.0)
+        .pb(40.0)
+        .child(page_body(s, look, layer))
+        .children(
+            s.settings
+                .error
+                .as_ref()
+                .map(|error| text(error.clone()).font(look.ui(TEXT_12)).color(t.red_ink).mt(16.0).role("alert").wrap()),
+        );
+    let centred = row().w_full().justify_center().child(page);
+    scroll_area(look, "settings/content", centred, 0.0).grow(1.0).min_w(0.0).h_full()
+}
+
+fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.is_command('f') {
+        s.settings.query.focused = true;
+        tx.focus(SEARCH, true);
+        return true;
+    }
+    false
+}
+
+/// The dialog over `base` while Settings is open; `base` alone otherwise.
+pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
+    if !s.settings.open {
+        return base;
+    }
+    overlay::install(cx, look);
+    let t = look.t;
+    let (w, h) = cx.window_size();
+    let mut layer = Vec::new();
+    let body = content(s, look, &mut layer);
+    let (dw, dh) = ((w - DIALOG_MARGIN * 2.0).min(DIALOG_WIDTH), (h - DIALOG_MARGIN * 2.0).min(DIALOG_HEIGHT));
+    let close = crate::ui::icon_button(look, "settings/close", &icons::CANCEL_01, "Close Settings", CONTROL_SM)
+        .absolute(dw - 12.0 - CONTROL_SM, 12.0)
+        .on_press(|s: &mut State| s.close_settings());
+    let surface = col()
+        .key("settings")
+        .role("dialog")
+        .label("Settings")
+        .w(dw)
+        .h(dh)
+        .radius(RADIUS_WINDOW)
+        .fill(t.surface)
+        .clip_rounded(RADIUS_WINDOW)
+        .child(row().w_full().h_full().min_h(0.0).child(sidebar(look, s)).child(body))
+        .child(close)
+        .on_key(on_key)
+        .transition(Transition::scale(0.96).combined(Transition::opacity()))
+        .token_motion(spring(SWAP, look.ap.motion));
+    let surface = with_shadows(surface, shadow_overlay(t)).modal_tx(true, |s: &mut State, _: &mut Tx| s.close_settings());
+    let scrim = el()
+        .key("settings-scrim")
+        .absolute(0.0, 0.0)
+        .w_full()
+        .h_full()
+        .fill(t.scrim)
+        .backdrop_blur(BLUR_OVERLAY)
+        .a11y_hidden()
+        .transition(Transition::opacity())
+        .token_motion(spring(SWAP, look.ap.motion));
+    let mut all = vec![scrim, el().absolute(0.0, 0.0).w_full().h_full().center().child(surface)];
+    all.append(&mut layer);
+    overlay::mount(base, all, surfaces)
+}

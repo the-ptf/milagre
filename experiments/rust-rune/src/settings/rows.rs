@@ -1,0 +1,241 @@
+//! The parts every page is built of (`SettingsGroup.tsx`, `settings-parts.tsx`): a page title, a group (a label over
+//! a card of divided rows), a row (label and description left, its control right), a checkbox row, choice cards and
+//! a select. A row keyed by its title is what a search hit scrolls to and lights.
+
+use std::rc::Rc;
+
+use rune::{El, Tx, col, el, row, text};
+
+use super::search::fold;
+use crate::app::State;
+use crate::icons::{self, IconSize};
+use crate::theme::Look;
+use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, ROW_TWO_LINE};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
+use crate::ui::overlay::Layer;
+use crate::ui::overlay::Spot;
+use crate::ui::overlay::menu::{Choice, select as menu_select};
+
+/// The row or group a title names, for search to scroll to.
+pub fn row_key(title: &str) -> String {
+    let slug: String = fold(title).chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    format!("settings/row/{}", slug.trim_matches('-'))
+}
+
+/// Whether search lit the row `title`.
+pub fn lit(s: &State, title: &str) -> bool {
+    s.settings.highlight.as_deref() == Some(title)
+}
+
+/// The page's title, `text-22` semibold.
+pub fn page_title(look: Look, title: &str) -> El {
+    text(title).font(look.ui(weight(TEXT_22, SEMIBOLD))).color(look.t.ink).role("heading").level(1)
+}
+
+/// A muted paragraph under a title or a group.
+pub fn note(look: Look, words: &str) -> El {
+    text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).w_full().wrap()
+}
+
+fn label(look: Look, s: &State, title: &str) -> El {
+    let t = look.t;
+    let e = text(title)
+        .key(row_key(title))
+        .font(look.ui(weight(TEXT_13, MEDIUM)))
+        .color(t.ink2)
+        .px(4.0)
+        .py(1.0)
+        .radius(RADIUS_CHIP)
+        .role("heading")
+        .level(2);
+    if lit(s, title) { e.fill(t.hover2) } else { e }
+}
+
+/// A titled group: its label, an optional description, then `rows` in one bordered card divided by lines.
+pub fn group(look: Look, s: &State, title: Option<&str>, description: Option<&str>, rows: Vec<El>) -> El {
+    let t = look.t;
+    let mut card = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
+    for (i, r) in rows.into_iter().enumerate() {
+        if i > 0 {
+            card = card.child(el().h(1.0).w_full().fill(t.line));
+        }
+        card = card.child(r);
+    }
+    col()
+        .mt(24.0)
+        .w_full()
+        .children(title.map(|title| {
+            col().mb(8.0).px(1.0).child(row().child(label(look, s, title))).children(description.map(|d| note(look, d).px(4.0).mt(2.0)))
+        }))
+        .child(card)
+}
+
+/// A group of choice cards under a label.
+pub fn choice_group(look: Look, s: &State, title: &str, cards: El) -> El {
+    col().mt(24.0).w_full().child(row().mb(8.0).child(label(look, s, title))).child(cards)
+}
+
+/// A row: its label and description on the left, `control` on the right.
+pub fn setting(look: Look, s: &State, title: &str, description: Option<&str>, control: El) -> El {
+    let t = look.t;
+    let mut r = row()
+        .key(row_key(title))
+        .role("group")
+        .label(title)
+        .min_h(ROW_TWO_LINE)
+        .w_full()
+        .px(16.0)
+        .py(8.0)
+        .gap(24.0)
+        .center_y()
+        .child(
+            col()
+                .grow(1.0)
+                .min_w(0.0)
+                .gap(2.0)
+                .child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).w_full().wrap())
+                .children(description.map(|d| text(d).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())),
+        )
+        .child(control);
+    if let Some(d) = description {
+        r = r.description(d);
+    }
+    if lit(s, title) { r.fill(t.hover2) } else { r }
+}
+
+/// The 16px box of a checkbox, ticked when `on`.
+pub fn check_box(look: Look, on: bool) -> El {
+    let t = look.t;
+    let b = el().size(16.0, 16.0).radius(RADIUS_INLINE).center().a11y_hidden();
+    if on { b.fill(t.ink).child(icons::glyph(&icons::TICK_02, IconSize::S14, t.on_ink)) } else { b.fill(t.surface).border(1.0, t.ink3) }
+}
+
+/// A row whose control is a checkbox; a press anywhere on the row toggles it.
+pub fn check(look: Look, s: &State, title: &str, description: Option<&str>, on: bool, toggle: impl Fn(&mut State, bool) + 'static) -> El {
+    let t = look.t;
+    let control = el().key(format!("{}/box", row_key(title))).child(check_box(look, on));
+    setting(look, s, title, description, control)
+        .role("checkbox")
+        .checked(on)
+        .focusable(true)
+        .no_window_drag()
+        .hover(t.hover)
+        .on_press(move |s: &mut State| toggle(s, !on))
+}
+
+/// One choice card: `label` and `description`, chosen when `on`.
+pub struct Card<'a> {
+    pub id: &'a str,
+    pub label: &'a str,
+    pub description: &'a str,
+}
+
+type Pick = Rc<dyn Fn(&mut State, &str)>;
+
+/// Choice cards in two columns (`ChoiceCards`): one picked out of a few, each a radio with its description.
+pub fn cards(
+    look: Look,
+    s: &State,
+    key: &str,
+    label: &str,
+    choices: &[Card],
+    selected: &str,
+    pick: impl Fn(&mut State, &str) + 'static,
+) -> El {
+    let t = look.t;
+    let pick: Pick = Rc::new(pick);
+    let mut grid = col().key(key).role("radiogroup").label(label).focus_group().gap(10.0).w_full();
+    for pair in choices.chunks(2) {
+        let mut line = row().gap(10.0).w_full();
+        for card in pair {
+            let on = card.id == selected;
+            let id = card.id.to_string();
+            let pick = pick.clone();
+            let mut c = col()
+                .key(row_key(card.label))
+                .role("radio")
+                .label(card.label)
+                .description(card.description)
+                .checked(on)
+                .focusable(true)
+                .grow(1.0)
+                .w(0.0)
+                .min_w(0.0)
+                .padding(12.0)
+                .gap(4.0)
+                .radius(RADIUS_CARD)
+                .border(if on { 2.0 } else { 1.0 }, if on { t.ink } else { t.line })
+                .fill(t.surface)
+                .no_window_drag()
+                .child(
+                    row()
+                        .gap(8.0)
+                        .center_y()
+                        .child(text(card.label).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).grow(1.0).truncate())
+                        .children(on.then(|| icons::glyph(&icons::TICK_02, IconSize::S14, t.ink))),
+                )
+                .child(text(card.description).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap())
+                .on_press(move |s: &mut State| pick(s, &id));
+            if lit(s, card.label) {
+                c = c.fill(t.hover2);
+            } else if !on {
+                c = c.hover(t.hover);
+            }
+            line = line.child(c);
+        }
+        if pair.len() == 1 {
+            line = line.child(el().grow(1.0).w(0.0));
+        }
+        grid = grid.child(line);
+    }
+    grid
+}
+
+fn surfaces(s: &mut State) -> &mut crate::ui::overlay::Surfaces {
+    &mut s.settings.surfaces
+}
+
+/// A select of `options`, `selected` ticked, opening in the settings layer.
+#[allow(clippy::too_many_arguments)]
+pub fn select(
+    look: Look,
+    s: &State,
+    key: &str,
+    label: &str,
+    options: &[&str],
+    selected: usize,
+    layer: &mut Layer,
+    on_select: impl Fn(&mut State, usize, &mut Tx) + 'static,
+) -> El {
+    let choices: Vec<Choice> = options.iter().map(|label| Choice { group: None, label }).collect();
+    let spot = Spot::of(&s.settings.surfaces, key, label);
+    let on_select = move |s: &mut State, i: usize, tx: &mut Tx| {
+        s.settings.surfaces.close();
+        on_select(s, i, tx);
+    };
+    menu_select(look, spot, &choices, selected, surfaces, on_select, layer)
+}
+
+/// A secondary text in a row's control spot.
+pub fn value(look: Look, words: &str) -> El {
+    text(words).font(look.ui(TEXT_13)).color(look.t.ink2).nowrap()
+}
+
+/// A day or option toggle: ink when on.
+pub fn toggle_pill(look: Look, key: String, label: &str, on: bool, disabled: bool, press: impl Fn(&mut State) + 'static) -> El {
+    let t = look.t;
+    let mut b = row()
+        .key(key)
+        .role("button")
+        .label(label)
+        .checked(on)
+        .focusable(!disabled)
+        .h(32.0)
+        .px(12.0)
+        .center()
+        .radius(RADIUS_CONTROL)
+        .no_window_drag()
+        .child(text(label).font(look.ui(weight(TEXT_12, MEDIUM))).color(if on { t.on_ink } else { t.ink2 }));
+    b = if on { b.fill(t.ink).border(1.0, t.ink) } else { b.border(1.0, t.line).hover(t.hover) };
+    if disabled { b.opacity(0.4) } else { b.on_press(press) }
+}

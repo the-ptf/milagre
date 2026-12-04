@@ -13,6 +13,7 @@ pub mod icons;
 pub mod live;
 pub mod logic;
 pub mod platform;
+pub mod settings;
 pub mod snapshot;
 pub mod theme;
 pub mod ui;
