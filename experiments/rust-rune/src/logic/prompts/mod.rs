@@ -8,5 +8,6 @@
 
 pub mod mentions;
 pub mod parts;
+pub mod quotes;
 pub mod skills;
 pub mod text;

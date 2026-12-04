@@ -125,9 +125,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     let column = &mut s.chat_column;
     if column.chat != s.model.chat.key {
-        let quotes = std::mem::take(&mut column.find.quotes);
         *column = ColumnState { chat: s.model.chat.key.clone(), ..ColumnState::default() };
-        column.find.quotes = quotes;
         changed = true;
     }
     if column.opened.is_none() {

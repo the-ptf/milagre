@@ -31,6 +31,7 @@ use std::sync::Arc;
 use rune::{El, TextEdit, col};
 
 pub use attachments::Attachment;
+pub use editor::INPUT;
 pub use menu::{MenuRow, MenuState, Pick};
 pub use new_chat::{NewChat, NewChatProject};
 pub use prompt::{History, Known, MenuKind, PromptToken};
@@ -133,6 +134,8 @@ pub struct Composer {
     pub queued: Vec<QueuedMessage>,
     pub queue_held: bool,
     pub attachments: Vec<Attachment>,
+    /// The passages quoted into the draft (`[Quote #N]` names `quotes[N - 1]`), kept when a chip goes so undo brings it back.
+    pub quotes: Vec<crate::logic::prompts::parts::ComposerQuote>,
     /// Why the last attachment or send failed, shown over the attachments.
     pub error: Option<String>,
     pub files: Vec<Arc<str>>,
@@ -184,6 +187,7 @@ impl Default for Composer {
             queued: Vec::new(),
             queue_held: false,
             attachments: Vec::new(),
+            quotes: Vec::new(),
             error: None,
             files: Vec::new(),
             skills: Vec::new(),
@@ -284,6 +288,7 @@ impl Composer {
             chats: &self.chats,
             computers: &self.computers,
             images: self.attachments.iter().filter(|attachment| attachment.is_image()).count(),
+            quotes: &self.quotes,
         }
     }
 
@@ -295,6 +300,7 @@ impl Composer {
             chats: &self.chats,
             computers: &self.computers,
             images: self.attachments.iter().filter(|attachment| attachment.is_image()).count(),
+            quotes: &self.quotes,
         };
         (&mut self.edit, known)
     }

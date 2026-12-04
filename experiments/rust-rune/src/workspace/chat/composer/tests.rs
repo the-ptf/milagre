@@ -672,3 +672,32 @@ fn the_controls_are_labelled() {
         assert!(tree.contains(label), "{label}");
     }
 }
+
+#[test]
+fn quotes_wait_in_the_prompt_as_chips_and_send_where_they_stand() {
+    let (mut rt, recorder) = runtime(|s| s.composer.running = false);
+    let quote = crate::logic::prompts::parts::composer_quote("Is the fallback logged?", Some("Your message")).expect("a passage");
+    rt.update(move |s, tx| s.composer_add_quotes(vec![quote], tx));
+    rt.frame(0.0);
+    let pills: Vec<String> = rt.state.composer.edit.pills().map(|(_, id)| id.to_owned()).collect();
+    assert_eq!(pills, ["quote:[Quote #1]"]);
+    assert!(rt.state.composer.edit.text.starts_with('\u{201C}'), "the chip reads as the passage");
+    type_text(&mut rt, "Yes, at warn");
+    press(&mut rt, Key::Enter);
+    assert_eq!(sent(&recorder).last().map(|(body, _)| body.as_str()), Some("> Is the fallback logged?\n\nYes, at warn"));
+    assert!(rt.state.composer.quotes.is_empty(), "sending clears the draft's quotes");
+}
+
+#[test]
+fn a_deleted_quote_chip_leaves_its_passage_out() {
+    let (mut rt, recorder) = runtime(|s| s.composer.running = false);
+    let quote = crate::logic::prompts::parts::composer_quote("Dropped passage", None).expect("a passage");
+    rt.update(move |s, tx| s.composer_add_quotes(vec![quote], tx));
+    rt.frame(0.0);
+    press(&mut rt, Key::Backspace);
+    press(&mut rt, Key::Backspace);
+    assert_eq!(rt.state.composer.edit.pills().count(), 0);
+    type_text(&mut rt, "Only this");
+    press(&mut rt, Key::Enter);
+    assert_eq!(sent(&recorder).last().map(|(body, _)| body.as_str()), Some("Only this"));
+}
