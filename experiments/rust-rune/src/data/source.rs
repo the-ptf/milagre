@@ -203,6 +203,58 @@ pub trait DataSource: Send + Sync + 'static {
         let _ = (computer, args);
         ready(Err(anyhow::anyhow!("This window can't run {method}.")))
     }
+
+    /// `terminal:profiles` on the Chat's computer → `TerminalProfiles`: the shells new Terminals can run.
+    fn terminal_profiles(&self, chat: Arc<str>) -> DataFuture<super::terminal::TerminalProfiles> {
+        let _ = chat;
+        no_terminals()
+    }
+
+    /// `terminal:setShell [{ shell }]` → `TerminalProfiles`: the shell new Terminals run; `None` is Automatic.
+    fn terminal_set_shell(&self, chat: Arc<str>, shell: Option<String>) -> DataFuture<super::terminal::TerminalProfiles> {
+        let _ = (chat, shell);
+        no_terminals()
+    }
+
+    /// `terminal:list [{ chatId }]` → the Chat's running Terminals.
+    fn terminal_list(&self, chat: Arc<str>) -> DataFuture<Vec<super::terminal::TerminalInfo>> {
+        let _ = chat;
+        no_terminals()
+    }
+
+    /// `terminal:open [{ chatId, cwd, cols, rows, command }]` → `TerminalInfo`: a new shell in the Chat's Worktree.
+    fn terminal_open(&self, request: super::terminal::OpenTerminal) -> DataFuture<super::terminal::TerminalInfo> {
+        let _ = request;
+        no_terminals()
+    }
+
+    /// `terminal:read [{ terminalId, after, limit }]` → `TerminalRead`: what the Terminal printed after `after`. The
+    /// host holds the call until there is output or a few seconds pass.
+    fn terminal_read(&self, chat: Arc<str>, id: Arc<str>, after: u64, limit: Option<u64>) -> DataFuture<super::terminal::TerminalRead> {
+        let _ = (chat, id, after, limit);
+        no_terminals()
+    }
+
+    /// `terminal:input [{ terminalId, data }]` → whether the shell took it.
+    fn terminal_input(&self, chat: Arc<str>, id: Arc<str>, data: String) -> DataFuture<bool> {
+        let _ = (chat, id, data);
+        no_terminals()
+    }
+
+    /// `terminal:resize [{ terminalId, cols, rows }]`: the PTY's size in cells.
+    fn terminal_resize(&self, chat: Arc<str>, id: Arc<str>, cols: u16, rows: u16) -> DataFuture<()> {
+        let _ = (chat, id, cols, rows);
+        no_terminals()
+    }
+
+    /// `terminal:close [{ terminalId }]`: ends the shell.
+    fn terminal_close(&self, chat: Arc<str>, id: Arc<str>) -> DataFuture<()> {
+        let _ = (chat, id);
+        no_terminals()
+    }
+
+    /// Wakes the window after a call answered on another thread (the live source's long-polling Terminal reads).
+    fn terminal_wake(&self) {}
 }
 
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {
@@ -228,6 +280,10 @@ pub fn repo_step<T: Send + 'static>(
     then(source.write(Write::Repo { cwd, write }), move |reply| {
         reply.repo.and_then(pick).ok_or_else(|| anyhow::anyhow!("{method} gave no answer."))
     })
+}
+
+fn no_terminals<T: Send + 'static>() -> DataFuture<T> {
+    ready(Err(anyhow::anyhow!("This window can't open Terminals.")))
 }
 
 /// A future that is already done, for sources that answer synchronously (the fixture, tests).

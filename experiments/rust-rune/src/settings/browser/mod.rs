@@ -143,6 +143,7 @@ impl State {
     /// Signs one Browser panel session out (`browser:sign-ins:clear`): this Mac's Chats' or one computer's.
     pub fn browser_sign_out(&mut self, computer: &str) {
         self.settings.pages.browser.set(computer, SignOut::Busy);
+        self.browser_clear_session(computer);
         let state = match self.settings_call(LOCAL, "browser:sign-ins:clear", json!([computer])) {
             Ok(_) => SignOut::Done(now(self)),
             Err(error) => SignOut::Failed(error.to_string()),

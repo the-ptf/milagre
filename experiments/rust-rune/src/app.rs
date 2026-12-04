@@ -77,6 +77,8 @@ pub struct State {
     pub notices: crate::notices::Notices,
     /// First launch: the Dawn intro, the Agent and Project steps, the first Chat's starters.
     pub onboarding: crate::onboarding::Onboarding,
+    /// Each Chat's Terminals and the drawer's height (`workspace::panel::terminal`).
+    pub terminals: crate::workspace::panel::terminal::Terminals,
 }
 
 impl State {
@@ -129,6 +131,7 @@ impl State {
             dialogs: Default::default(),
             notices: Default::default(),
             onboarding,
+            terminals: crate::workspace::panel::terminal::Terminals::load(),
         }
         .with_composer()
     }
@@ -274,6 +277,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let live = false;
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
+    let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar;
-    gallery || markdown || column || live || sidebar || review || browser
+    gallery || markdown || column || live || sidebar || review || browser || terminals
 }

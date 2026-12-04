@@ -866,6 +866,7 @@ pub struct FixtureSource {
     writes: Arc<std::sync::Mutex<Vec<HostWrite>>>,
     /// Every [`ChatAction`] sent, oldest first (tests read it through [`FixtureSource::actions`]).
     actions: Arc<std::sync::Mutex<Vec<ChatAction>>>,
+    terminals: Arc<super::terminal::FakeShells>,
 }
 
 impl FixtureSource {
@@ -879,6 +880,7 @@ impl FixtureSource {
             writes: Arc::default(),
             actions: Arc::default(),
             review: Arc::default(),
+            terminals: Arc::default(),
         }
     }
 
@@ -893,6 +895,7 @@ impl FixtureSource {
             writes: Arc::default(),
             actions: Arc::default(),
             review: Arc::default(),
+            terminals: Arc::default(),
         }
     }
 
@@ -908,6 +911,21 @@ impl FixtureSource {
 
     fn review<T>(&self, read: impl FnOnce(&mut ReviewFixture) -> T) -> T {
         read(&mut self.review.lock().unwrap_or_else(|poisoned| poisoned.into_inner()))
+    }
+
+    /// The fake shells behind the Terminals; clones of this source share them.
+    pub fn terminals(&self) -> &super::terminal::FakeShells {
+        &self.terminals
+    }
+
+    fn terminal_place(&self, chat: &str) -> anyhow::Result<(Arc<str>, Arc<str>)> {
+        let (scope, id) = chat.rsplit_once('#').ok_or_else(|| anyhow!("This Chat has no Worktree to open a Terminal in."))?;
+        let fixture = self.data.scope_at(&ScopeKey(scope.into()));
+        let worktree = fixture.and_then(|fixture| fixture.state.worktree_of(fixture.state.chat(id.parse().ok()?)?));
+        let path =
+            worktree.map(|worktree| worktree.path.clone()).ok_or_else(|| anyhow!("This Chat has no Worktree to open a Terminal in."))?;
+        let label = path.rsplit('/').next().unwrap_or(&path).into();
+        Ok((path, label))
     }
 
     pub fn data(&self) -> &FixtureData {
@@ -955,6 +973,38 @@ impl FixtureSource {
 }
 
 impl DataSource for FixtureSource {
+    fn terminal_profiles(&self, _: Arc<str>) -> DataFuture<super::terminal::TerminalProfiles> {
+        ready(Ok(self.terminals.profiles()))
+    }
+
+    fn terminal_set_shell(&self, _: Arc<str>, shell: Option<String>) -> DataFuture<super::terminal::TerminalProfiles> {
+        ready(self.terminals.set_shell(shell))
+    }
+
+    fn terminal_list(&self, chat: Arc<str>) -> DataFuture<Vec<super::terminal::TerminalInfo>> {
+        ready(Ok(self.terminals.list(&chat)))
+    }
+
+    fn terminal_open(&self, request: super::terminal::OpenTerminal) -> DataFuture<super::terminal::TerminalInfo> {
+        ready(self.terminal_place(&request.chat).and_then(|(cwd, label)| self.terminals.open(request, cwd, label)))
+    }
+
+    fn terminal_read(&self, _: Arc<str>, id: Arc<str>, after: u64, limit: Option<u64>) -> DataFuture<super::terminal::TerminalRead> {
+        ready(self.terminals.read(&id, after, limit))
+    }
+
+    fn terminal_input(&self, _: Arc<str>, id: Arc<str>, data: String) -> DataFuture<bool> {
+        ready(self.terminals.input(&id, &data))
+    }
+
+    fn terminal_resize(&self, _: Arc<str>, id: Arc<str>, cols: u16, rows: u16) -> DataFuture<()> {
+        ready(self.terminals.resize(&id, cols, rows))
+    }
+
+    fn terminal_close(&self, _: Arc<str>, id: Arc<str>) -> DataFuture<()> {
+        ready(self.terminals.close(&id))
+    }
+
     fn computers(&self) -> DataFuture<ComputersSnapshot> {
         ready(Ok(self.data.computers.clone()))
     }

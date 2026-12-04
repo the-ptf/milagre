@@ -9,6 +9,7 @@ use crate::ui::gallery;
 use crate::workspace::chat::composer::scenes as composer;
 use crate::workspace::dock::PanelKind;
 use crate::workspace::panel::changes::scenes as review;
+use crate::workspace::panel::terminal::scenes as terminal_scenes;
 use crate::workspace::sidebar::scenes as sidebar;
 
 fn shell(_: &mut State) {}
@@ -94,6 +95,12 @@ pub const SCENES: &[Scene] = &[
     ("panel-browser-expanded", crate::workspace::panel::browser::scenes::expanded),
     ("panel-artifact", panel_artifact),
     ("terminal", terminal),
+    ("terminal-commands", terminal_scenes::commands),
+    ("terminal-light", terminal_scenes::light),
+    ("terminal-busy-close", terminal_scenes::busy_close),
+    ("terminal-menu", terminal_scenes::menu),
+    ("terminal-shell", terminal_scenes::shell),
+    ("terminal-link", terminal_scenes::link),
     ("composer-idle", composer::idle),
     ("composer-pills", composer::pills),
     ("composer-menu-at", composer::menu_at),

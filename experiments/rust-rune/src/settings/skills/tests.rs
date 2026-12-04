@@ -8,6 +8,7 @@ use crate::data::fixture::NOW;
 
 fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
+    state.onboarding.active = false;
     state.settings.clock = Some(NOW);
     state.open_settings(Some(Section::Skills));
     state.settings.query.focused = false;

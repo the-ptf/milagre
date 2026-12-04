@@ -26,6 +26,7 @@ impl State {
             Command::ToggleBrowser => self.toggle_dock(PanelKind::Browser),
             Command::ToggleSimulator => self.toggle_dock(PanelKind::Simulator),
             Command::ToggleTerminal => self.toggle_terminal(),
+            Command::NewTerminal => crate::workspace::panel::terminal::open_new(self, None, None),
             Command::JumpToChat(index) => {
                 if let Some(key) = self.model.rows.get(usize::from(index)).map(|row| row.key.clone()) {
                     self.open_chat(&key);

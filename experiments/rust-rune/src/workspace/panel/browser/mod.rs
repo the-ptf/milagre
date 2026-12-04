@@ -355,8 +355,8 @@ impl State {
         self.browser.expanded = !self.browser.expanded;
     }
 
-    /// Settings › Browser's Sign out: every site in one computer's session.
-    pub fn browser_sign_out(&mut self, computer: &str) {
+    /// Settings › Browser's Sign out on this window's side: every site in one computer's session.
+    pub fn browser_clear_session(&mut self, computer: &str) {
         let proxy = self.browser.proxies.get(computer).and_then(|proxy| proxy.as_ref().ok().copied());
         webview::clear_session(&Session::for_computer(computer, proxy));
     }
