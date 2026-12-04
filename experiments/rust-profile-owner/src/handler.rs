@@ -142,6 +142,8 @@ pub(crate) struct Core {
     naming: Vec<(PathBuf, i64)>,
     /// Projects whose first read resumed their waiting titles (runtime.cjs `readOnce`).
     titles_resumed: HashSet<PathBuf>,
+    /// Projects whose first read refreshed their Worktrees' diff line counts (runtime.cjs `readOnce`).
+    diffs_read: HashSet<PathBuf>,
 }
 
 /// The owner of one isolated data directory's reads and file-backed settings.
@@ -161,6 +163,7 @@ pub struct Profile {
     titles: titles::Titles,
     turn_defaults: Arc<Mutex<crate::turn_defaults::TurnDefaults>>,
     checkpoints: Arc<crate::checkpoint_queue::Queue>,
+    diffs: diffs::Diffs,
 }
 
 impl Profile {
@@ -213,6 +216,7 @@ impl Profile {
         }));
         Ok(Self {
             titles: Default::default(),
+            diffs: Default::default(),
             checkpoints: checkpoint_handler::new_store(&data_dir),
             turn_defaults: Arc::new(Mutex::new(crate::turn_defaults::TurnDefaults::new(
                 defaults,
@@ -247,6 +251,7 @@ impl Profile {
                 drains: Drains::default(),
                 naming: Vec::new(),
                 titles_resumed: HashSet::new(),
+                diffs_read: HashSet::new(),
             }),
         })
     }
@@ -622,6 +627,7 @@ impl Profile {
         }
         let mut project = self.project(core, path)?;
         self.resume_titles(core, path, &project["state"]);
+        self.refresh_diffs_on_first_read(core, path, &project["state"]);
         // server.cjs: `{ state: false }` answers { path, name, git } and the number of the state last sent.
         if args
             .get(1)
@@ -745,6 +751,7 @@ impl Profile {
         if core.closed {
             return Ok(());
         }
+        self.diffs.close();
         core.host.shutdown(true).map_err(store)?;
         Self::drain_agents(&core.drains)?;
         if !self.checkpoints.drain(DRAIN_TIMEOUT) {
@@ -1078,6 +1085,8 @@ mod agent_tools;
 mod chat_handler;
 #[path = "checkpoint_handler.rs"]
 mod checkpoint_handler;
+#[path = "diffs.rs"]
+mod diffs;
 #[path = "lifecycle.rs"]
 mod lifecycle;
 #[path = "titles.rs"]

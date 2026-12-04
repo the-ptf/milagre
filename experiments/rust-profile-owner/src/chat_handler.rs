@@ -215,6 +215,7 @@ impl Profile {
                         core.notices.pop_front();
                         continue;
                     }
+                    self.diffs.observe(&chat, &event, now_ms());
                     let mut payload = json!({"chatId": chat, "event":event});
                     if let Some(seq) = seq {
                         payload["seq"] = json!(seq);
@@ -310,6 +311,7 @@ impl Profile {
                     eprintln!("profile ChatHost tick: {error}");
                 }
                 Self::forget_captures();
+                owner.refresh_due_diffs(&mut core, now_ms());
                 owner.publish_chat_notices(&mut core, publication)
             });
             if result
