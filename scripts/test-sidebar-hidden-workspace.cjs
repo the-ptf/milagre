@@ -10,6 +10,7 @@ const fixture = `
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { updateSettings } from "/src/lib/settings";
+import { ORCHESTRATOR_DEFAULTS, normalizeOrchestratorMemory } from "@milagre/shared/orchestrator";
 import "/src/styles.css";
 const local = { next_id: 3, projects: { 1: { id: 1, name: "milagre-ade" } }, worktrees: { 1: { id: 1, name: "main", path: "/work/milagre-ade", project_id: 1 } }, sessions: { 2: { id: 2, worktree_id: 1, agent_name: "Claude", provider: "claude", status: "Idle", title: "Local chat" } }, connections: {}, events: [], messages: [{ id: 2, session_id: 2, role: "user", body: "Local" }], approvals: [], tasks: {}, artifacts: {}, outputs: [], conflicts: [] };
 window.computerList = [
@@ -62,6 +63,7 @@ window.milagre = new Proxy({
   getAppVersion: async () => "0.0.0",
   getLinkedWork: async () => ({ delegations: [], negotiations: [], receiveOnly: [] }),
   getRuns: async () => ({ runs: {}, seq: 0 }),
+  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true }, tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null }),
   on: (id) => remoteBridge,
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   listDevices: async () => [],
@@ -127,6 +129,7 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector('[data-sidebar-scope="${KEY}"] [data-chat-id]') && !document.querySelector('.startup-splash-screen')`, 20000);
     await evaluate("window.scopeDelay = 400");
     assert.deepEqual(await open(LINK, "3"), ["4"], "a new Link sidebar keeps the remote list while its own reads are pending");
+    assert.equal(await evaluate(`document.querySelectorAll('aside [data-orchestrator-row]').length`), 1, "a Link's sidebar shows Angelo's row");
     assert.deepEqual(await open(KEY, "4"), ["4"]);
     await open(LINK, "3");
     await evaluate(`window.pushRemote([4, 5])`);
@@ -162,9 +165,25 @@ async function browserChecks() {
       "every frame keeps the sidebar's scroll offset: " + JSON.stringify([...new Set(frames.map((frame) => frame.top))]),
     );
     await screenshot("one-list-after-link-switch");
+    const slot = () => evaluate(`document.querySelector('[data-workspace-slot]').dataset.workspaceSlot`);
+    const angeloShown = `document.querySelector('[data-workspace-slot]').dataset.workspaceSlot === 'project' && document.querySelector('aside [data-orchestrator-row]')?.getAttribute('aria-current') === 'page'`;
+    assert.equal(await slot(), "link");
+    await evaluate(`document.querySelector('button[aria-label="Command palette"]').click()`);
+    await waitFor(`[...document.querySelectorAll('dialog[aria-label="Command palette"] [role=option]')].some((option) => option.textContent === 'Angelo')`);
+    await evaluate(
+      `[...document.querySelectorAll('dialog[aria-label="Command palette"] [role=option]')].find((option) => option.textContent === 'Angelo').click()`,
+    );
+    await waitFor(angeloShown);
+    await evaluate(`document.querySelector('aside [data-chat-id="3"] [data-row]').click()`);
+    await waitFor(`document.querySelector('[data-workspace-slot]').dataset.workspaceSlot === 'link'`);
+    await evaluate(`document.querySelector('aside [data-orchestrator-row]').click()`);
+    await waitFor(angeloShown);
+    await screenshot("angelo-from-link");
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
-    console.log("PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars");
+    console.log(
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, and both show Angelo",
+    );
     app.exit(0);
   } catch (error) {
     console.error(error);

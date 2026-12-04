@@ -141,7 +141,7 @@ import { buildCommands } from "./lib/app-commands";
 import { findSetting } from "./lib/settings-find";
 import { noteScopeOpening, prefetchChatMessages, useChatMessages } from "./lib/chat-messages";
 import { beginChatSwitch, markChatSwitch } from "./lib/chat-switch-timing";
-import { newChatProject, PROJECT_REMOVED, RECENT_PROJECTS_CHANGED, type RecentProject } from "./lib/project-list";
+import { newChatProject, nextRecentProject, PROJECT_REMOVED, RECENT_PROJECTS_CHANGED, type RecentProject } from "./lib/project-list";
 import { useHiddenProjects } from "./lib/hidden-projects";
 import { useProjectImages } from "./lib/project-images";
 import { createDraftStore, draftKey } from "./lib/draft-store";
@@ -1400,14 +1400,9 @@ function App() {
     setSelectedWorktreeId(null);
     setOnboarding(false);
     if (!keepView) setView("chat");
-    void window.milagre
-      .listRecentProjects()
-      .then((list) => {
-        const next = list.find((entry) => !entry.hidden && entry.path !== removed);
-        if (next && navigation === projectNavigation.current && !projectRef.current) return switchProject(next.path, { keepView });
-        return undefined;
-      })
-      .catch(() => {});
+    void nextRecentProject(removed).then((path) =>
+      path && navigation === projectNavigation.current && !projectRef.current ? switchProject(path, { keepView }) : undefined,
+    );
   });
   useEffect(() => {
     window.addEventListener(PROJECT_REMOVED, onProjectRemoved);
@@ -2018,6 +2013,7 @@ function App() {
     showView("routines");
   });
   const openOrchestrator = useEvent(() => showView("orchestrator"));
+  const openOrchestratorFromLink = useEvent(() => leaveLink("orchestrator"));
   const openPullRequests = useEvent(() => showView("pull-requests"));
   const openUsage = useEvent(() => {
     changes.closeDiff();
@@ -2151,19 +2147,19 @@ function App() {
     window.dispatchEvent(new Event(RECENT_PROJECTS_CHANGED));
     setLastLink((current) => (current?.link.id === id ? null : current));
     if (selectedLinkRef.current?.link.id !== id) return false;
+    leaveLink("chat");
+    return true;
+  }
+  function leaveLink(next: AppView) {
     const navigation = ++projectNavigation.current;
     selectedLinkRef.current = null;
     setSelectedLink(null);
-    setView("chat");
-    void window.milagre
-      .listRecentProjects()
-      .then((list) => {
-        const next = list.find((entry) => !entry.hidden);
-        if (!next || navigation !== projectNavigation.current || selectedLinkRef.current || next.path === projectRef.current?.path) return undefined;
-        return switchProject(next.path);
-      })
-      .catch(() => {});
-    return true;
+    showView(next);
+    void nextRecentProject().then((path) =>
+      path && navigation === projectNavigation.current && !selectedLinkRef.current && path !== projectRef.current?.path
+        ? switchProject(path, { keepView: true })
+        : undefined,
+    );
   }
   async function linkEdited(link: NamedProjectLink) {
     window.dispatchEvent(new Event(RECENT_PROJECTS_CHANGED));
@@ -2285,6 +2281,7 @@ function App() {
       archivingChats={archivingChats}
       onArchiving={trackLinkArchive}
       scopeChatActions={scopeChatActions}
+      onOpenOrchestrator={openOrchestratorFromLink}
     />
   );
   const linkDialogs = (
