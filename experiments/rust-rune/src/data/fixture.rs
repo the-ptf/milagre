@@ -44,6 +44,23 @@ const DONE_TABLE: [(usize, &str, i64, i64, i64, Provider); 18] = [
     (HOME, "Plan the Lisbon trip", 5_000, 4_100, 845, Provider::Claude),
     (ADE, "Archive progress row overlay", 6_000, 5_300, 1_204, Provider::Claude),
 ];
+/// The files `@` offers in every fixture Project.
+pub const FILES: [&str; 14] = [
+    "src/app.rs",
+    "src/workspace/chat/composer/mod.rs",
+    "src/workspace/chat/transcript.rs",
+    "apps/desktop/app/src/components/PromptComposer.tsx",
+    "apps/desktop/app/src/components/PromptEditor.tsx",
+    "apps/desktop/app/src/lib/editor-model.ts",
+    "packages/shared/src/prompt-parts.mjs",
+    "packages/shared/src/prompt-mentions.mjs",
+    "assets/hugeicons/magic-wand-01.svg",
+    "docs/agents/ui.md",
+    "DESIGN.md",
+    "README.md",
+    "Cargo.toml",
+    "scripts/release.sh",
+];
 /// The fixture's clock: 2026-11-11T10:00:00Z.
 pub const NOW: Millis = 1_794_391_200_000;
 const MINUTE: Millis = 60_000;
@@ -816,20 +833,26 @@ pub struct FixtureSource {
     data: Arc<FixtureData>,
     /// The fixture switch for a Mac with no Project yet: `project:current` answers `None` and onboarding shows.
     no_project: bool,
+    recorder: Recorder,
 }
 
 impl FixtureSource {
     pub fn new() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: false }
+        Self { data: Arc::new(FixtureData::new()), no_project: false, recorder: Recorder::default() }
     }
 
     /// The fixture of a first launch: the same data, but no current Project, so the window opens on onboarding.
     pub fn without_project() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: true }
+        Self { data: Arc::new(FixtureData::new()), no_project: true, recorder: Recorder::default() }
     }
 
     pub fn data(&self) -> &FixtureData {
         &self.data
+    }
+
+    /// The composer's writes and drafts so far; clones of this source share them.
+    pub fn recorder(&self) -> &Recorder {
+        &self.recorder
     }
 
     fn reachable(&self, computer: &str) -> anyhow::Result<()> {
@@ -898,5 +921,57 @@ impl DataSource for FixtureSource {
 
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
         ready(Ok(if computer.as_ref() == LOCAL { self.data.usage.clone() } else { UsageSnapshot::default() }))
+    }
+
+    fn project_files(&self, scope: ScopeKey) -> DataFuture<Vec<Arc<str>>> {
+        ready(Ok(if self.data.scope_at(&scope).is_some() { FILES.iter().map(|path| Arc::from(*path)).collect() } else { Vec::new() }))
+    }
+
+    fn skills(&self, _scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+        let skill = |name: &str, description: &str, scope: SkillScope, provider: &str| Skill {
+            name: name.into(),
+            description: description.into(),
+            scope,
+            provider: provider.into(),
+        };
+        ready(Ok(vec![
+            skill("tldr", "Shorten a long thread to what matters", SkillScope::Bundled, "milagre"),
+            skill("frontend-design", "Distinctive, production-grade interfaces", SkillScope::Workspace, "claude"),
+            skill("review-pr", "Review a pull request for correctness", SkillScope::User, "codex"),
+        ]))
+    }
+
+    fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>> {
+        ready(Ok(self.recorder.draft(&chat_key)))
+    }
+
+    fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()> {
+        self.recorder.save_draft(&chat_key, text);
+        ready(Ok(()))
+    }
+
+    fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
+        self.recorder.record(Action::Send { scope, chat, message });
+        ready(Ok(()))
+    }
+
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()> {
+        self.recorder.record(Action::StartChat(request));
+        ready(Ok(()))
+    }
+
+    fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()> {
+        self.recorder.record(Action::Interrupt { scope, chat });
+        ready(Ok(()))
+    }
+
+    fn send_queued_now(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
+        self.recorder.record(Action::SendQueuedNow { scope, chat, id });
+        ready(Ok(()))
+    }
+
+    fn remove_queued(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
+        self.recorder.record(Action::RemoveQueued { scope, chat, id });
+        ready(Ok(()))
     }
 }
