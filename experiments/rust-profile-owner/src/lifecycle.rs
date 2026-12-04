@@ -11,6 +11,23 @@ use milagre_owner_wire::Publication;
 const LIMIT_PROMPT: &str = "Your last turn stopped because the account hit its plan's usage limit, and Milagre switched this chat to another account. Continue where you left off; if the last request has no answer yet, answer it now. Check what is already done before repeating any of it.";
 const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
 const KEEP: usize = 200;
+/// chat-host.cjs's saved turn: its provider and model, then turnOptions.
+const SAVED_TURN_FIELDS: &[&str] = &[
+    "provider",
+    "model",
+    "permissionMode",
+    "effort",
+    "ultracode",
+    "fastMode",
+    "replies",
+    "tldrEnabled",
+];
+
+struct Continuation {
+    id: i64,
+    turn: Value,
+    prompt: Value,
+}
 
 pub(super) enum Step {
     Done(Value),
@@ -140,6 +157,7 @@ impl Profile {
                 let project = arg(0).map(js_text).unwrap_or_default();
                 let chat = format!("{project}#{id}");
                 let path = self.existing_chat(core, &chat, "deleting it")?;
+                retire_gate(core, &chat, true)?;
                 self.cancel_limit_resume(core, &path, id, None, publication)?;
                 if core.host.is_busy(&chat) {
                     core.host.interrupt(&chat).map_err(store)?;
@@ -176,6 +194,9 @@ impl Profile {
                 let session = self.session(core, &path, id)?;
                 if jsjson::truthy(session.get("readOnlyReason")) {
                     return Err(failed(js_text(&session["readOnlyReason"])));
+                }
+                if core.host.is_busy(&chat) {
+                    retire_gate(core, &chat, false)?;
                 }
                 self.cancel_limit_resume(core, &path, id, None, publication)?;
                 let session = self.session(core, &path, id)?;
@@ -269,6 +290,7 @@ impl Profile {
                 if !stop_session {
                     return done(json!({"stopped": false, "requiresSessionStop": true}));
                 }
+                retire_gate(core, &chat, false)?;
                 self.cancel_limit_resume(core, &path, id, None, publication)?;
                 core.host.interrupt(&chat).map_err(store)?;
                 core.sessions.close(&chat).map_err(failed)?;
@@ -883,6 +905,7 @@ impl Profile {
         publication: &Publication<'_>,
     ) -> RpcResult {
         let provider = provider.cloned().unwrap_or_else(jsjson::undefined);
+        let plan = self.continuation(core, project, session)?;
         let snapshot =
             self.assign_account(core, &json!(project), &provider, account, publication)?;
         let entry = snapshot["providers"]
@@ -903,22 +926,25 @@ impl Profile {
                     .cloned()
             })
             .unwrap_or(json!("another account"));
-        let continued =
-            self.continue_after_limit(core, project, session, &provider, &label, publication)?;
+        let continued = match plan {
+            Some(plan) => {
+                self.continue_after_limit(core, project, plan, &provider, &label, publication)?
+            }
+            None => false,
+        };
         Ok(json!({"continued": continued, "label": label}))
     }
 
-    fn continue_after_limit(
+    /// chat-host.cjs continueAfterLimit's turn, decided before anything is written: `None` when Node continues
+    /// nothing, a refusal for a turn this owner can't send yet.
+    fn continuation(
         &self,
         core: &mut Core,
         project: &str,
         session: Option<&Value>,
-        provider: &Value,
-        label: &Value,
-        publication: &Publication<'_>,
-    ) -> Result<bool, RpcError> {
+    ) -> Result<Option<Continuation>, RpcError> {
         let Some(id) = milagre_owner_store::message_store::chat_number(session) else {
-            return Ok(false);
+            return Ok(None);
         };
         let path = PathBuf::from(project);
         let state = self.state(core, &path, project)?;
@@ -928,10 +954,10 @@ impl Profile {
             .unwrap_or(Value::Null);
         let chat = format!("{project}#{id}");
         if !jsjson::truthy(Some(&saved)) || core.host.is_busy(&chat) {
-            return Ok(false);
+            return Ok(None);
         }
         let native = jsjson::truthy(saved.get("native_session_id"));
-        let (mut turn, prompt) = match core.host.turn_settings(&chat) {
+        let (turn, prompt) = match core.host.turn_settings(&chat) {
             Some(turn) if native => (turn, json!(LIMIT_PROMPT)),
             Some(_) => {
                 return Err(store(milagre_owner_store::chat_host::gate(
@@ -942,12 +968,24 @@ impl Profile {
                 .get("turn")
                 .filter(|t| jsjson::truthy(Some(t)))
             {
-                None => return Ok(false),
+                None => return Ok(None),
                 Some(turn) => {
                     let mut turn = crate::settings::spread(turn);
                     let prompt = turn
                         .shift_remove("prompt")
                         .unwrap_or_else(jsjson::undefined);
+                    let plain = turn
+                        .keys()
+                        .all(|key| SAVED_TURN_FIELDS.contains(&key.as_str()));
+                    let last = last_turn_provider(&ProjectState::from_value(&state), id, &saved);
+                    if !plain
+                        || !turn.get("provider").is_some_and(Value::is_string)
+                        || turn.get("provider") != last.as_ref()
+                    {
+                        return Err(store(milagre_owner_store::chat_host::gate(
+                            "Continuing a limited turn saved with routing, guards or another provider",
+                        )));
+                    }
                     (
                         Value::Object(turn),
                         if native { json!(LIMIT_PROMPT) } else { prompt },
@@ -955,6 +993,23 @@ impl Profile {
                 }
             },
         };
+        Ok(Some(Continuation { id, turn, prompt }))
+    }
+
+    fn continue_after_limit(
+        &self,
+        core: &mut Core,
+        project: &str,
+        plan: Continuation,
+        provider: &Value,
+        label: &Value,
+        publication: &Publication<'_>,
+    ) -> Result<bool, RpcError> {
+        let Continuation {
+            id,
+            mut turn,
+            prompt,
+        } = plan;
         let context = json!({"kind": "account-switch", "provider": provider, "label": label});
         let fields = turn.as_object_mut().expect("turn settings");
         fields.insert("projectPath".into(), json!(project));
@@ -977,6 +1032,62 @@ impl Profile {
         sent?;
         Ok(true)
     }
+}
+
+/// What Node's stopChat and retireChat change outside the Project state and this owner doesn't yet: a running
+/// Negotiation the Chat is in (ended by delegations.cjs stop), and for a deleted Chat its Heartbeats (completed),
+/// Designs (`artifacts/<hash>/`) and page comments (`page-comments/<hash>.json`). Refused before any write.
+fn retire_gate(core: &Core, chat: &str, deleting: bool) -> Result<(), RpcError> {
+    let files = &core.settings.files;
+    let negotiations = files.value("delegations.json");
+    if negotiations["negotiations"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|n| {
+            n["status"] == "running"
+                && n["chats"]
+                    .as_array()
+                    .is_some_and(|chats| chats.iter().any(|c| c == chat))
+        })
+    {
+        return Err(store(milagre_owner_store::chat_host::gate(
+            "Stopping a Chat in a running Negotiation",
+        )));
+    }
+    if !deleting {
+        return Ok(());
+    }
+    let routines = files.value("routines.json");
+    let heartbeat = routines["routines"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|r| {
+            r["target"]["kind"] == "chat"
+                && r["target"]["chatId"] == chat
+                && !jsjson::truthy(r.get("completedAt"))
+        });
+    if heartbeat || (routines.is_null() && !files.missing("routines.json")) {
+        return Err(store(milagre_owner_store::chat_host::gate(
+            "Deleting a Chat with a Heartbeat",
+        )));
+    }
+    use sha2::Digest;
+    let hash = &hex::encode(sha2::Sha256::digest(chat.as_bytes()))[..32];
+    let kept = [
+        files.path("artifacts").join(hash),
+        files.path("page-comments").join(format!("{hash}.json")),
+    ];
+    if kept
+        .iter()
+        .any(|path| !matches!(std::fs::symlink_metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound))
+    {
+        return Err(store(milagre_owner_store::chat_host::gate(
+            "Deleting a Chat's Designs and page comments",
+        )));
+    }
+    Ok(())
 }
 
 /// handoff.mjs lastTurnProvider.
