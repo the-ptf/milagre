@@ -4,7 +4,7 @@ const vm = require("node:vm");
 const { createHash } = require("node:crypto");
 const { patchSession } = require("../../../packages/shared/src/project-edits.mjs");
 const { isRunChat, withRunChatsHidden } = require("../../../packages/core/src/routines/runtime-adapter.cjs");
-const source = fs.readFileSync(require.resolve("../../../packages/core/src/runtime.cjs"), "utf8");
+const source = fs.readFileSync(require.resolve("../../../packages/core/src/runtime/chat-lifecycle.cjs"), "utf8");
 const input = JSON.parse(fs.readFileSync(0, "utf8"));
 let state = input.state,
   now = 0,
@@ -17,9 +17,8 @@ function section(start, end) {
   return source.slice(a, b);
 }
 const code = [
-  section("  async function keepRunChat(", "  // `done`"),
-  section("  function sessionPatch(", "  // Writing to a Done Chat"),
-  section('  commands.handle("chat:patch",', '  commands.handle("chat:delete",'),
+  section("  async function keepRunChat(", "  async function reopenDoneChat("),
+  section('  commands.handle("chat:patch",', '  commands.handle("chat:fork",'),
 ].join("\n");
 vm.runInNewContext(code, {
   Date: { now: () => now },
@@ -31,7 +30,13 @@ vm.runInNewContext(code, {
   editProject: async (_path, edit) => {
     state = edit(state);
   },
-  routines: { chatDone: (chat) => done.push(chat) },
+  routines: () => ({ chatDone: (chat) => done.push(chat) }),
+  needsUserCount: () => 0,
+  needsUserAt: new Map(),
+  archiveChat: async () => {
+    throw Error("The chat:patch oracle never archives");
+  },
+  wakeSnoozedChat: async () => false,
   commands: {
     handle: (_name, fn) => {
       handler = fn;
