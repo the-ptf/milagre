@@ -23478,12 +23478,11 @@ test("Project Git settings on phone save as you type, validate names and preserv
   assert.equal(field("Branch name").props.value, "");
 });
 
-test("comment Cmd/Ctrl+Return sends the current draft only while its field owns the keyboard", async () => {
+function hardwareKeyboard() {
   const react = hookHost({ effects: true });
   react.useSyncExternalStore = (_subscribe, snapshot) => snapshot();
   let listener,
-    offered = [],
-    sent = 0;
+    offered = [];
   const native = {
     addListener: (_name, callback) => {
       listener = callback;
@@ -23497,7 +23496,7 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
       offered = keys;
     },
   };
-  const { useHardwareShortcuts, useCommentSendKey } = load("hardware-keys.ts", {
+  const keys = load("hardware-keys.ts", {
     react,
     "react-native": { Platform: { OS: "ios" }, TextInput: { State: { currentlyFocusedInput: () => null } } },
     "expo-modules-core": { requireOptionalNativeModule: () => native },
@@ -23505,6 +23504,49 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
     "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
     "./undo-history": { undoHistory: { subscribe() {}, toast: () => null } },
   });
+  return { react, keys, offered: () => offered, press: (id) => listener({ id }), listening: () => Boolean(listener) };
+}
+
+test("a pending iPad Tab applies only to the composer query that registered it", () => {
+  const { react, keys, offered, press } = hardwareKeyboard();
+  const { useComposerSuggestions } = load("composer-suggestions.ts", {
+    react,
+    "./hardware-keys": keys,
+    "./prompt-mention-menu": { useMentionItems: () => [] },
+  });
+  const picked = [];
+  const render = (query) => {
+    react.begin();
+    useComposerSuggestions({
+      skillToken: { start: 0, query },
+      skills: [{ name: query, description: "" }],
+      chooseSkill: (name) => picked.push(name),
+    });
+    keys.useHardwareShortcuts([], () => assert.fail("menu shortcut reached Chat commands"));
+    return offered().find((shortcut) => shortcut.input === "\t").id;
+  };
+  const firstTab = render("review");
+  const nextTab = render("lint");
+  press(firstTab);
+  assert.deepEqual(picked, [], "a queued Tab cannot pick a row in the new query");
+  press(nextTab);
+  assert.deepEqual(picked, ["lint"]);
+  const reopenedTab = render("review");
+  press(firstTab);
+  press(reopenedTab);
+  assert.deepEqual(picked, ["lint", "review"], "returning to an earlier query registers a fresh Tab");
+  react.unmount();
+});
+
+test("comment Cmd/Ctrl+Return sends the current draft only while its field owns the keyboard", async () => {
+  const {
+    react,
+    keys: { useHardwareShortcuts, useCommentSendKey },
+    offered,
+    press,
+    listening,
+  } = hardwareKeyboard();
+  let sent = 0;
   const render = (active, value) => {
     react.begin();
     useCommentSendKey(active, () => {
@@ -23514,22 +23556,22 @@ test("comment Cmd/Ctrl+Return sends the current draft only while its field owns 
   };
   render(true, 1);
   assert.deepEqual(
-    Array.from(offered, (key) => Array.from(key.modifiers)),
+    Array.from(offered(), (key) => Array.from(key.modifiers)),
     [["command"], ["control"]],
   );
-  listener({ id: "comment.send" });
+  press("comment.send");
   assert.equal(sent, 1);
   render(true, 2);
-  listener({ id: "comment.send.control" });
+  press("comment.send.control");
   assert.equal(sent, 2, "sends the latest edited draft");
   render(false, 3);
-  assert.equal(offered.length, 0, "blur restores the ordinary keyboard shortcuts");
-  listener({ id: "comment.send" });
+  assert.equal(offered().length, 0, "blur restores the ordinary keyboard shortcuts");
+  press("comment.send");
   assert.equal(sent, 2, "a late native event cannot send after blur");
   render(true, 4);
   react.unmount();
-  assert.equal(offered.length, 0);
-  assert.equal(listener, null);
+  assert.equal(offered().length, 0);
+  assert.equal(listening(), false);
 });
 
 test("the shared comment bubble stays by its pin when an iPad sheet already fits above the keyboard", () => {

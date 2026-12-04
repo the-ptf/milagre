@@ -70,11 +70,12 @@ export function useComposerSuggestions({
   const items = skillToken ? skillItems : mentionToken ? mentionItems : [];
   const key = token ? `${skillToken ? "/" : "@"}${token.start}:${token.query}` : "";
   const [moved, setMoved] = useState<{ key: string; item: string | null }>({ key, item: null });
-  const current = moved.key === key ? moved.item : null;
-  if (moved.key !== key || (current === null && items[0])) setMoved({ key, item: current ?? items[0]?.key ?? null });
-  const selected = menuSelection(items, current);
-  const pick = items.length ? (items[selected] ?? items[0]!).onPress : null;
-  useMenuKeys(items.length > 0, (press) => {
+  const selected = menuSelection(items, moved.key === key ? moved.item : null);
+  const row = items[selected];
+  const current = row?.key ?? null;
+  if (moved.key !== key || moved.item !== current) setMoved({ key, item: current });
+  const pick = row?.onPress;
+  useMenuKeys(items.length ? key : null, (press) => {
     if (press === "pick") pick?.();
     else setMoved({ key, item: stepMenuSelection(items, current, press === "down" ? 1 : -1) });
   });

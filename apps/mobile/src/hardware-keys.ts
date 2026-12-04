@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore, type RefObject } from "react";
 import { Platform, TextInput, findNodeHandle, type TextInputInstance, type TextInputProps } from "react-native";
 import { requireOptionalNativeModule, type EventSubscription } from "expo-modules-core";
 import { useKeyboardState } from "react-native-keyboard-controller";
@@ -157,13 +157,13 @@ function pressMenuKey(id: string) {
  * a hardware shortcut wins over the focused field's own key, so offering it for longer would take the arrows from the
  * field. Return goes through useReturnKey.
  */
-export function useMenuKeys(active: boolean, onKey: (key: MenuKey) => void) {
+export function useMenuKeys(tokenKey: string | null, onKey: (key: MenuKey) => void) {
   const latest = useRef(onKey);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = onKey;
   }, [onKey]);
-  useEffect(() => {
-    if (!active) return;
+  useLayoutEffect(() => {
+    if (tokenKey === null) return;
     const id = ++menuOwners;
     const owner: MenuOwner = { id, press: (key) => latest.current(key), shortcuts: menuShortcuts(id) };
     menuOwner = owner;
@@ -172,7 +172,7 @@ export function useMenuKeys(active: boolean, onKey: (key: MenuKey) => void) {
       if (menuOwner === owner) menuOwner = null;
       fieldKeyListeners.forEach((listener) => listener());
     };
-  }, [active]);
+  }, [tokenKey]);
 }
 
 const UNDO: Shortcut = { id: "history.undo", input: "z", modifiers: ["command"], title: "Undo" };

@@ -41,7 +41,7 @@ function Fixture() {
   window.setDraft = setDraft;
   window.setProject = setRoot;
   const model = suggestOptions.provider ? MODEL_CATALOG.find(item => item.provider === suggestOptions.provider) : MODEL_CATALOG[0];
-  const chats = root === '/other' ? [] : [{id: 12, title: 'Plan review', branch: 'feature', at: 12, available: true}, {id: 13, title: 'Current review', branch: 'main', at: 13, available: true}, {id: 14, title: 'Chat', branch: 'old', at: 14, available: false}];
+  const chats = root === '/other' ? [] : [{id: 12, title: 'Plan review', branch: 'feature', at: 12, available: true}, {id: 13, title: 'Current review', branch: 'main', at: 13, available: true}, {id: 14, title: 'Chat', branch: 'old', at: 14, available: false}, ...(suggestOptions.extraChats ?? [])];
   return <ChatMentionsContext value={{chats, project: '/fixture', currentId: 13, onOpen: key => window.opened = key}}><div style={{ width: '100%', maxWidth: 720, margin: '260px auto' }}>
     <PromptComposer projectPath={root} skillScope={skillScope} draft={draft} onDraftChange={setDraft}
       imageDraft={{ images: [], files: [], loading: false, error: '', onPaste: noop, remove: noop, removeFile: noop }}
@@ -235,13 +235,17 @@ async function browserChecks() {
     await evaluate(`window.setSkillScope(undefined)`);
     await evaluate(`window.setProject('/fixture')`);
     await evaluate(`window.filesGate = new Promise((resolve) => { window.releaseFiles = resolve; }); true`);
+    await evaluate(`window.setSuggestOptions({ extraChats: [{ id: 15, title: 'Draft review', branch: 'draft', at: 15, available: true }] })`);
     await type("@review");
-    await waitFor(`document.querySelector('[aria-label="Project files and Chats"]')?.textContent.includes('Plan review')`);
+    const mentionMenu = "Project files and Chats";
+    const selectedMention = `document.querySelector('[aria-label="${mentionMenu}"] [aria-selected="true"] [data-row-name]')?.textContent`;
+    await waitFor(`${selectedMention} === 'Draft review'`);
+    await evaluate(`window.setSuggestOptions({})`);
+    await waitFor(`${selectedMention} === 'Plan review'`);
     await evaluate(`window.releaseFiles(); window.filesGate = undefined`);
     assert.ok(!(await evaluate(`document.querySelector('[aria-label="Project files and Chats"]').textContent`)).includes("Current review"));
-    const mentionMenu = "Project files and Chats";
     await waitFor(`document.querySelector('[aria-label="${mentionMenu}"] [role="option"]')?.textContent.includes('review.md')`);
-    assert.equal(await selectedIn(mentionMenu), "Plan review", "the row selected on open stays selected when a file arrives above it");
+    assert.equal(await selectedIn(mentionMenu), "Plan review", "the replacement for a removed Chat stays selected when a file arrives above it");
     await press("ArrowUp");
     assert.equal(await selectedIn(mentionMenu), "review.md", "the arrows move from the kept row");
     await press("ArrowDown");

@@ -8,10 +8,11 @@ import { menuSelection, stepMenuSelection } from "@milagre/shared/prompt-mention
  */
 export function useMenuSelection(rows: readonly { key: string }[], scope: string) {
   const [state, setState] = useState<{ scope: string; key: string | null }>({ scope, key: null });
-  const current = state.scope === scope ? state.key : null;
-  if (state.scope !== scope || (current === null && rows[0])) setState({ scope, key: current ?? rows[0]?.key ?? null });
+  const selected = menuSelection(rows, state.scope === scope ? state.key : null);
+  const current = rows[selected]?.key ?? null;
+  if (state.scope !== scope || state.key !== current) setState({ scope, key: current });
   return {
-    selected: menuSelection(rows, current),
+    selected,
     step: (step: 1 | -1) => setState({ scope, key: stepMenuSelection(rows, current, step) }),
     select: (index: number) => setState({ scope, key: rows[index]?.key ?? null }),
   };
