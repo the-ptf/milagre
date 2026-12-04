@@ -56,12 +56,13 @@ impl ChatAction {
     }
 }
 
-/// What an action answers: a new Subchat's key, or that a subagent can only stop with its parent's turn
-/// (`{ requiresSessionStop }`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// What a write answers: a new Subchat's key, that a subagent can only stop with its parent's turn
+/// (`{ requiresSessionStop }`), or a commit dialog step's result.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct ActionReply {
     pub chat_key: Option<String>,
     pub requires_session_stop: bool,
+    pub repo: Option<super::RepoReply>,
 }
 
 /// `Checkpoint`: the files one turn changed, which the Undo panel can put back (`checkpoint:list`).

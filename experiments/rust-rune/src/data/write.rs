@@ -1,5 +1,6 @@
 //! [`Write`]: every write a view asks the host for, sent through the one [`super::DataSource::write`]: the composer's
-//! [`Action`]s, the sidebar's [`HostWrite`]s and the Chat column's [`ChatAction`]s, each variant one daemon call
+//! [`Action`]s, the sidebar's [`HostWrite`]s, the Chat column's [`ChatAction`]s, and the review panels' PR writes and
+//! commit dialog steps ([`Write::Pr`], [`Write::Repo`]), each variant one daemon call
 //! (named in its doc and by its `method`). The sidebar applies each change to its own copy of the data at once (the
 //! desktop's optimistic update, held while the host catches up), then sends the write; an undo sends the opposite
 //! write.
@@ -7,6 +8,10 @@
 //! [`super::FixtureSource`] records every write so a test reads what an action sent; the daemon adapter maps each
 //! variant to its method.
 
+use std::sync::Arc;
+
+use super::review::pr::PrWrite;
+use super::review::repo::{CommitResult, OpenPrResult, PushResult};
 use super::{Action, ChatAction};
 
 /// What a Chat patch changes (`chat:patch [scope, id, patch]`).
@@ -90,6 +95,8 @@ pub enum HostWrite {
     GrantDelegations { chat: String, link: String },
     /// "Link and ask": a plain user message to the Chat (`body` shown, `prompt` sent).
     AskChat { chat: String, body: String, prompt: String },
+    /// `chat:git-note`: what the commit dialog ran, as a note in the Chat (`context: { kind: "git-action" }`).
+    GitNote { chat: String, body: String },
 }
 
 impl HostWrite {
@@ -115,16 +122,71 @@ impl HostWrite {
             HostWrite::RestoreLink { .. } => "canvas:link-restore",
             HostWrite::GrantDelegations { .. } => "linked:grant",
             HostWrite::AskChat { .. } => "chat:send",
+            HostWrite::GitNote { .. } => "chat:git-note",
         }
     }
 }
 
-/// One write. The reply carries what a Chat column action answers, and is empty for the others.
+/// A step of the "Commit and open PR" dialog in a folder; its answer comes back as a [`RepoReply`].
+#[derive(Clone, Debug, PartialEq)]
+pub enum RepoWrite {
+    /// `git:commit [{ cwd, message }]`.
+    Commit { message: String },
+    /// `git:push [{ cwd }]`.
+    Push,
+    /// `git:open-pr [{ cwd, title, body }]`.
+    OpenPr { title: String, body: String },
+}
+
+impl RepoWrite {
+    pub fn method(&self) -> &'static str {
+        match self {
+            RepoWrite::Commit { .. } => "git:commit",
+            RepoWrite::Push => "git:push",
+            RepoWrite::OpenPr { .. } => "git:open-pr",
+        }
+    }
+}
+
+/// What a [`RepoWrite`] answered: the step's result, a refusal included.
+#[derive(Clone, Debug, PartialEq)]
+pub enum RepoReply {
+    Commit(CommitResult),
+    Push(PushResult),
+    OpenPr(OpenPrResult),
+}
+
+impl RepoReply {
+    pub fn commit(self) -> Option<CommitResult> {
+        if let RepoReply::Commit(result) = self { Some(result) } else { None }
+    }
+
+    pub fn push(self) -> Option<PushResult> {
+        if let RepoReply::Push(result) = self { Some(result) } else { None }
+    }
+
+    pub fn open_pr(self) -> Option<OpenPrResult> {
+        if let RepoReply::OpenPr(result) = self { Some(result) } else { None }
+    }
+}
+
+/// One write. The reply carries what a Chat column action or a dialog step answers, and is empty for the others.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Write {
     Composer(Action),
     Host(HostWrite),
     Chat(ChatAction),
+    /// A write to the PR `number` of the repository at `cwd`; the error says why GitHub refused it.
+    Pr {
+        cwd: Arc<str>,
+        number: u32,
+        write: PrWrite,
+    },
+    /// A step of the commit dialog in the folder `cwd`.
+    Repo {
+        cwd: Arc<str>,
+        write: RepoWrite,
+    },
 }
 
 impl Write {
@@ -134,6 +196,8 @@ impl Write {
             Write::Composer(action) => action.method(),
             Write::Host(write) => write.method(),
             Write::Chat(action) => action.method(),
+            Write::Pr { write, .. } => write.method(),
+            Write::Repo { write, .. } => write.method(),
         }
     }
 }

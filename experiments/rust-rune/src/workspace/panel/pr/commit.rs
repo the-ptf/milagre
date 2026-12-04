@@ -8,10 +8,10 @@ use rune::{El, ScrollSpec, TextEdit, Tx, col, el, row, text};
 
 use super::git::{DialogButton, DialogMode, GitRunResult, GitStep, RunPr, dialog_mode, git_run_note, hook_failure_message, pr_target_line};
 use crate::app::State;
-use crate::data::DataSource;
 use crate::data::review::repo::{
     CommitKind, CommitResult, GeneratedText, GitChanges, GitFileChange, GitFileStatus, OpenPrResult, PushResult, RepoChanges,
 };
+use crate::data::{DataSource, RepoReply, RepoWrite, repo_step};
 use crate::icons;
 use crate::logic::diff::codes::git_message;
 use crate::logic::lists::order::format_line_count;
@@ -266,17 +266,19 @@ impl CommitDialog {
         self.write = Some(match step {
             GitStep::Commit => {
                 let mut read = Read::default();
-                read.start(source.repo_commit(cwd, self.commit_message.text.clone()));
+                let message = self.commit_message.text.clone();
+                read.start(repo_step(source, cwd, RepoWrite::Commit { message }, RepoReply::commit));
                 Write::Commit(read)
             }
             GitStep::Push => {
                 let mut read = Read::default();
-                read.start(source.repo_push(cwd));
+                read.start(repo_step(source, cwd, RepoWrite::Push, RepoReply::push));
                 Write::Push(read)
             }
             GitStep::Pr => {
                 let mut read = Read::default();
-                read.start(source.repo_open_pr(cwd, self.pr_title.text.clone(), self.pr_body.text.clone()));
+                let (title, body) = (self.pr_title.text.clone(), self.pr_body.text.clone());
+                read.start(repo_step(source, cwd, RepoWrite::OpenPr { title, body }, RepoReply::open_pr));
                 Write::Pr(read)
             }
         });

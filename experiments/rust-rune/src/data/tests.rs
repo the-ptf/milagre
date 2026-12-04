@@ -238,3 +238,20 @@ fn every_write_goes_through_one_method_and_keeps_its_daemon_name() {
     assert_eq!(source.writes(), vec![HostWrite::Pin { chat: "/repo#7".into(), order: Some(1.0) }]);
     assert!(matches!(&source.actions()[..], [ChatAction::CreateSubchat { .. }]));
 }
+
+#[test]
+fn review_writes_go_through_the_one_write_and_answer_with_what_the_host_did() {
+    use super::review::pr::{MergeMethod, PrWrite};
+    let source = FixtureSource::new();
+    let merge =
+        |number| Write::Pr { cwd: "/repo".into(), number, write: PrWrite::Merge { method: MergeMethod::Squash, admin: false, auto: None } };
+    assert_eq!(merge(412).method(), "pr:merge");
+    assert_eq!(now(source.write(merge(412))).expect("a ready PR merges"), ActionReply::default());
+    let refused = now(source.write(merge(3))).expect_err("a blocked PR refuses the merge");
+    assert!(refused.to_string().contains("not mergeable"), "{refused}");
+    let commit = RepoWrite::Commit { message: "Fix it".into() };
+    assert_eq!([commit.method(), RepoWrite::Push.method()], ["git:commit", "git:push"]);
+    assert_eq!(now(repo_step(&source, "/repo".into(), commit, RepoReply::commit)).expect("the commit answers"), Ok("3f9a1c2".to_string()));
+    let wrong = now(repo_step(&source, "/repo".into(), RepoWrite::Push, RepoReply::commit)).expect_err("a push answers no commit");
+    assert_eq!(wrong.to_string(), "git:push gave no answer.");
+}

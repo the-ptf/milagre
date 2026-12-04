@@ -325,6 +325,23 @@ pub enum PrWrite {
     },
 }
 
+impl PrWrite {
+    /// The daemon method the write goes out as.
+    pub fn method(&self) -> &'static str {
+        match self {
+            PrWrite::Merge { .. } => "pr:merge",
+            PrWrite::Ready { .. } => "pr:ready",
+            PrWrite::Reviewers { .. } => "pr:request-reviewers",
+            PrWrite::Labels { .. } => "pr:labels:set",
+            PrWrite::Reply { .. } => "pr:reply",
+            PrWrite::Comment { .. } => "pr:comment",
+            PrWrite::Resolve { .. } => "pr:resolve-thread",
+            PrWrite::DeleteComment { .. } => "pr:delete-comment",
+            PrWrite::SubmitReview { .. } => "pr:submit-review",
+        }
+    }
+}
+
 /// What `write` does to a detail, the way GitHub would show it afterwards.
 pub fn apply(pr: &PullRequestDetail, write: &PrWrite) -> PullRequestDetail {
     let mut next = pr.clone();

@@ -160,7 +160,7 @@ impl PrPane {
         self.busy = Some(label);
         let change = (optimistic && self.detail.ok().is_some()).then(|| write.clone());
         let mut read = Read::default();
-        read.start(source.pr_write(cwd, number, write));
+        read.start(crate::data::then(source.write(crate::data::Write::Pr { cwd, number, write }), |_| Ok(())));
         self.writes.push(InFlight { label, change, read });
         self.settle(source);
     }

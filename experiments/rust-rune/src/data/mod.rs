@@ -64,6 +64,6 @@ pub use provider::Provider;
 pub use runs::*;
 pub use send::*;
 pub use settings::{MemorySettings, SettingsMap};
-pub use source::{DataFuture, DataSource, Polled, now, poll_once, ready};
+pub use source::{DataFuture, DataSource, Polled, now, poll_once, ready, repo_step, then};
 pub use usage::*;
 pub use write::*;

@@ -26,10 +26,10 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use super::AgentModels;
-use super::review::pr::{PrWrite, PullRequestDetail, RepoLabel};
-use super::review::repo::{CommitResult, GeneratedText, GitChanges, OpenPrResult, PushResult};
+use super::review::pr::{PullRequestDetail, RepoLabel};
+use super::review::repo::{GeneratedText, GitChanges};
 use super::review::{DiffQuery, PrFileRef};
-use super::{ActionReply, Checkpoint, Write};
+use super::{ActionReply, Checkpoint, RepoReply, RepoWrite, Write};
 use super::{ChatId, ChatRuns, ComputerId, ComputersSnapshot, MessagePage, OpenProject, PageRequest, Project, PullRequestSnapshot};
 use super::{NewChatRequest, OutgoingMessage, ScopeKey, Skill, StateRead, UsageSnapshot};
 use crate::logic::diff::git::{DiffFileResult, DiffFilesResult, GitHistory};
@@ -95,13 +95,6 @@ pub trait DataSource: Send + Sync + 'static {
         not_read("pr:reviewer-candidates", &cwd, "")
     }
 
-    /// A write to a PR (`pr:merge`, `pr:ready`, `pr:labels:set`, `pr:request-reviewers`, `pr:reply`, `pr:comment`,
-    /// `pr:resolve-thread`, `pr:delete-comment`, `pr:submit-review`); the error says why GitHub refused it.
-    fn pr_write(&self, cwd: Arc<str>, number: u32, write: PrWrite) -> DataFuture<()> {
-        let _ = write;
-        not_read("a PR write", &cwd, number)
-    }
-
     /// `git:diff-files [{ cwd, mode, base, commit }]` → `DiffFilesResult`: a Worktree's changed files.
     fn diff_files(&self, cwd: Arc<str>, query: DiffQuery) -> DataFuture<DiffFilesResult> {
         not_read("git:diff-files", &cwd, format!("{:?}", query.mode))
@@ -128,23 +121,6 @@ pub trait DataSource: Send + Sync + 'static {
     /// `git:generate [{ cwd }]` → `GitTextResult`: a commit message and PR text written from the diff.
     fn repo_generate(&self, cwd: Arc<str>) -> DataFuture<GeneratedText> {
         not_read("git:generate", &cwd, "")
-    }
-
-    /// `git:commit [{ cwd, message }]` → the short SHA or why it failed. A write.
-    fn repo_commit(&self, cwd: Arc<str>, message: String) -> DataFuture<CommitResult> {
-        let _ = message;
-        not_read("git:commit", &cwd, "")
-    }
-
-    /// `git:push [{ cwd }]` → the branch and remote, or why it failed. A write.
-    fn repo_push(&self, cwd: Arc<str>) -> DataFuture<PushResult> {
-        not_read("git:push", &cwd, "")
-    }
-
-    /// `git:open-pr [{ cwd, title, body }]` → the PR's URL and number, or why it failed. A write.
-    fn repo_open_pr(&self, cwd: Arc<str>, title: String, body: String) -> DataFuture<OpenPrResult> {
-        let _ = (title, body);
-        not_read("git:open-pr", &cwd, "")
     }
 
     /// The desktop's settings object (`AppSettings`, which Electron's renderer keeps in localStorage, with the
@@ -199,9 +175,10 @@ pub trait DataSource: Send + Sync + 'static {
     fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels>;
 
     /// One write to the host, as [`Write::method`] names its daemon method: the composer's [`Write::Composer`]
-    /// (`/compact`, the PR pill, `/btw`, Restore Chat), the sidebar's [`Write::Host`] and the Chat column's
-    /// [`Write::Chat`], answered with the column action's reply (empty for the others). A source that can't write
-    /// answers an error the view shows.
+    /// (`/compact`, the PR pill, `/btw`, Restore Chat), the sidebar's [`Write::Host`], the Chat column's
+    /// [`Write::Chat`], a PR's [`Write::Pr`] and the commit dialog's [`Write::Repo`], answered with what the column
+    /// action or the dialog step replies (empty for the others). A source that can't write answers an error the view
+    /// shows.
     fn write(&self, write: Write) -> DataFuture<ActionReply> {
         ready(Err(anyhow::anyhow!("This computer can't {} yet.", write.method())))
     }
@@ -222,6 +199,27 @@ pub trait DataSource: Send + Sync + 'static {
 
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {
     ready(Err(anyhow::anyhow!("This window doesn't run {method} ({cwd} {what}).")))
+}
+
+/// `future`'s answer passed through `f`, as a future of its own.
+pub fn then<T: Send + 'static, U: Send + 'static>(
+    future: DataFuture<T>,
+    f: impl FnOnce(T) -> anyhow::Result<U> + Send + 'static,
+) -> DataFuture<U> {
+    Box::pin(async move { f(future.await?) })
+}
+
+/// A commit dialog step sent as [`Write::Repo`], answered with the part of its [`RepoReply`] that `pick` takes.
+pub fn repo_step<T: Send + 'static>(
+    source: &dyn DataSource,
+    cwd: Arc<str>,
+    write: RepoWrite,
+    pick: fn(RepoReply) -> Option<T>,
+) -> DataFuture<T> {
+    let method = write.method();
+    then(source.write(Write::Repo { cwd, write }), move |reply| {
+        reply.repo.and_then(pick).ok_or_else(|| anyhow::anyhow!("{method} gave no answer."))
+    })
 }
 
 /// A future that is already done, for sources that answer synchronously (the fixture, tests).
