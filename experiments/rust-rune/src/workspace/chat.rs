@@ -67,6 +67,7 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
         .corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
         .border_sides([CARD_BORDER, CARD_BORDER, 0.0, CARD_BORDER], t.line)
         .clip_corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
+        .on_layout(|s: &mut State, rect| s.composer.anchors.chat = rect)
         .children(s.composer.new_chat.is_none().then(|| transcript(s, look, column)))
         .child(if s.composer.new_chat.is_some() {
             composer::new_chat_view(s, look, column, layer)
