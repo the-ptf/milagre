@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use crate::app::State;
-use crate::data::{ChatAction, SubagentStatus};
+use crate::data::{ChatAction, Provider, SubagentStatus};
 use crate::workspace::chat::transcript::SubchatTone;
 use crate::workspace::chat::transcript::state::{Then, act};
 
@@ -37,12 +37,23 @@ pub struct AgentEntry {
     pub title: String,
     pub tone: SubchatTone,
     pub activity: Option<String>,
+    /// Who runs it; a Subchat's provider isn't read, so it shows the Chat's.
+    pub provider: Option<Provider>,
+    /// `agentByline`: "Explore · Claude · Haiku 4.5", "Advisor · Codex", "Subchat".
+    pub byline: String,
 }
 
 impl AgentEntry {
     pub fn live(&self) -> bool {
         matches!(self.tone, SubchatTone::Working | SubchatTone::NeedsYou)
     }
+}
+
+fn byline(agent: &crate::data::Subagent) -> String {
+    let advisor = agent.source.as_deref() == Some("milagre-advisor");
+    let word = if advisor { "Advisor" } else { agent.agent_type.as_deref().unwrap_or("Subagent") };
+    let provider = agent.provider.map(Provider::name);
+    [Some(word), provider, agent.model.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(" · ")
 }
 
 fn tone_of(status: SubagentStatus) -> SubchatTone {
@@ -60,7 +71,15 @@ pub fn agents(s: &State) -> Vec<AgentEntry> {
     let mut entries: Vec<AgentEntry> = thread
         .subchats
         .iter()
-        .map(|sub| AgentEntry { id: sub.key.clone(), kind: AgentKind::Subchat, title: sub.title.clone(), tone: sub.tone, activity: None })
+        .map(|sub| AgentEntry {
+            id: sub.key.clone(),
+            kind: AgentKind::Subchat,
+            title: sub.title.clone(),
+            tone: sub.tone,
+            activity: None,
+            provider: None,
+            byline: AgentKind::Subchat.label().into(),
+        })
         .collect();
     if let Some(chat) = &thread.chat {
         entries.extend(chat.subagents.iter().filter(|agent| !agent.archived).map(|agent| AgentEntry {
@@ -69,6 +88,8 @@ pub fn agents(s: &State) -> Vec<AgentEntry> {
             title: agent.title.to_string(),
             tone: tone_of(agent.status),
             activity: agent.latest_activity.as_deref().map(str::to_owned),
+            provider: agent.provider,
+            byline: byline(agent),
         }));
     }
     let rank = |tone: SubchatTone| match tone {
@@ -94,6 +115,11 @@ pub fn agents_summary(entries: &[AgentEntry]) -> Vec<String> {
     .filter(|(n, _, _)| *n > 0)
     .map(|(n, many, one)| format!("{n} {}", if n == 1 { one } else { many }))
     .collect()
+}
+
+/// `agentsSpoken`: "Agents, 2 need you, 3 working".
+pub fn agents_spoken(entries: &[AgentEntry]) -> String {
+    format!("Agents, {}", agents_summary(entries).join(", "))
 }
 
 /// `agentsPillLabel`: the summary's first two parts.

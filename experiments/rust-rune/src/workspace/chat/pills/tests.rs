@@ -1,7 +1,7 @@
 use rune::TextEdit;
 
-use super::agents::{agents, agents_label};
-use super::{Panel, StartMode};
+use super::agents::{agents, agents_label, agents_spoken};
+use super::{Panel, StartMode, toggle_undo};
 use crate::data::ChatAction;
 use crate::workspace::chat::transcript::SubchatTone;
 use crate::workspace::chat::transcript::tests::{press, runtime_with};
@@ -9,10 +9,18 @@ use crate::workspace::chat::transcript::tests::{press, runtime_with};
 #[test]
 fn the_row_shows_every_pill_that_applies() {
     let (rt, _) = runtime_with(|_| {});
-    for key in ["pills/pr/1019", "pills/review", "pills/tasks", "pills/agents", "pills/undo"] {
+    for key in ["pills/pr/1019", "pills/review", "pills/tasks", "pills/agents"] {
         assert!(rt.presented(key).is_some(), "{key} is not drawn");
     }
-    assert!(rt.presented("pills/pr/1020").is_none(), "a PR without a blocker has no pill");
+    assert!(rt.presented("pills/undo").is_none(), "Undo opens from the composer, not the row");
+    assert!(rt.presented("pills/pr/1020").is_none(), "one PR action at a time");
+    let pr = rt.presented("pills/pr/1019").expect("the PR action").0;
+    let tasks = rt.presented("pills/tasks").expect("Tasks").0;
+    let agents_pill = rt.presented("pills/agents").expect("Agents").0;
+    assert!(pr[0] < tasks[0] && tasks[0] < agents_pill[0], "the PR pills lead, then Tasks, then Agents");
+    let tree = format!("{:?}", rt.accessibility_tree());
+    assert!(tree.contains("Tasks, 4 of 6 done"), "Tasks speaks its count");
+    assert!(tree.contains(&agents_spoken(&agents(&rt.state))));
     assert!(rt.presented("pills/bottom").is_none(), "at the bottom, no Go to bottom");
     assert_eq!(agents_label(&agents(&rt.state)), "2 working · 1 done");
     assert_eq!(rt.state.chat_column.pills.review, Some(3));
@@ -22,9 +30,10 @@ fn the_row_shows_every_pill_that_applies() {
 }
 
 #[test]
-fn resolve_conflicts_asks_the_agent_with_the_skill() {
-    let (mut rt, _) = runtime_with(|_| {});
+fn resolve_conflicts_asks_the_agent_with_the_skill_once() {
+    let (mut rt, _) = runtime_with(|s| std::rc::Rc::make_mut(&mut s.model).chat.thread.run = None);
     press(&mut rt, "pills/pr/1019");
+    assert!(rt.presented("pills/pr/1019").is_none(), "the action hides once the agent is asked");
     let sent = rt.state.markdown.sent.last().expect("a prompt for the composer");
     assert!(sent.starts_with("Resolve the conflicts on pull request #1019 (https://"), "{sent}");
     assert!(sent.ends_with("/milagre-resolve-conflicts"), "{sent}");
@@ -72,6 +81,8 @@ fn stopping_a_subagent_that_needs_the_turn_asks_first() {
 fn stop_all_stops_every_live_agent() {
     let (mut rt, source) = runtime_with(|_| {});
     press(&mut rt, "pills/agents");
+    let live = agents(&rt.state).iter().filter(|entry| entry.live()).count();
+    assert!(format!("{:?}", rt.accessibility_tree()).contains(&format!("Stop all {live}")));
     press(&mut rt, "pills/agents/stop-all");
     let sent = source.actions();
     assert!(sent.iter().any(|a| matches!(a, ChatAction::StopAdvisor { id, .. } if id.as_ref() == "advisor-review")));
@@ -85,6 +96,7 @@ fn the_plus_starts_a_subchat_or_asks_an_advisor() {
         let (mut rt, source) = runtime_with(|_| {});
         press(&mut rt, "pills/agents");
         press(&mut rt, "pills/agents/add");
+        assert!(format!("{:?}", rt.accessibility_tree()).contains("Its own Chat in this Worktree"));
         assert!(rt.presented("pills/agents/menu").is_some());
         press(&mut rt, item);
         assert_eq!(rt.state.chat_column.pills.start, Some(mode));
@@ -106,7 +118,8 @@ fn the_plus_starts_a_subchat_or_asks_an_advisor() {
 #[test]
 fn undo_restores_a_turns_files() {
     let (mut rt, source) = runtime_with(|_| {});
-    press(&mut rt, "pills/undo");
+    rt.update(|s, _| toggle_undo(s));
+    rt.frame(0.016);
     assert!(rt.presented("pills/undo/cp-2").is_some());
     press(&mut rt, "pills/undo/cp-3/restore");
     assert!(matches!(&source.actions()[..], [ChatAction::RestoreCheckpoint { checkpoint, .. }] if checkpoint.as_ref() == "cp-3"));
@@ -136,4 +149,26 @@ fn far_from_the_bottom_offers_go_to_bottom() {
     rt.update(|s, _| s.chat_column.far = true);
     rt.frame(0.016);
     assert!(rt.presented("pills/bottom").is_some());
+}
+
+#[test]
+fn a_running_turn_holds_the_pr_action() {
+    let (mut rt, _) = runtime_with(|_| {});
+    press(&mut rt, "pills/pr/1019");
+    assert!(rt.state.markdown.sent.is_empty(), "disabled while the agent works");
+}
+
+#[test]
+fn the_tasks_panel_folds_a_parent_and_collapses() {
+    let (mut rt, _) = runtime_with(|_| {});
+    press(&mut rt, "pills/tasks");
+    assert!(rt.presented("pills/tasks/t4c").is_some());
+    rt.update(|s, _| {
+        s.chat_column.pills.folded.insert("t4".into());
+    });
+    rt.frame(0.016);
+    rt.frame(1.0);
+    assert!(rt.presented("pills/tasks/t4c").is_none(), "a folded parent hides its subtasks");
+    press(&mut rt, "pills/tasks/collapse");
+    assert_eq!(rt.state.chat_column.pills.open, None);
 }

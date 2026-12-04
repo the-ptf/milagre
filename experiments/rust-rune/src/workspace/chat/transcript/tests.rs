@@ -368,7 +368,8 @@ fn opening_another_chat_starts_the_column_over() {
 fn the_rows_are_reachable_by_assistive_tech() {
     let (rt, _) = runtime_with(|_| {});
     let tree = tree(&rt);
-    for label in ["Allow once", "Always allow in this Chat", "Deny", "Tool approval", "Resolve conflicts", "Tasks 4/6", "Undo"] {
+    for label in ["Allow once", "Always allow in this Chat", "Deny", "Tool approval", "Resolve conflicts", "Tasks, 4 of 6 done", "Agents, "]
+    {
         assert!(tree.contains(label), "{label} is not in the tree");
     }
 }
