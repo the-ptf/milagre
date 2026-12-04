@@ -14,6 +14,7 @@ fn runtime(fixture: &FixtureSource, clock: i64) -> Runtime<State> {
     state.settings.clock = Some(clock);
     state.open_settings(Some(Section::Devices));
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -54,6 +55,26 @@ fn opening_the_page_opens_the_pairing_window_and_acknowledges_new_devices() {
     assert!(rt.find("settings/devices/new/fixture-iphone").is_some(), "the new phone stays marked New this visit");
     assert!(rt.find("settings/devices/new/test-ipad").is_none());
     assert!(tree(&rt).contains("New devices can pair for 10 more minutes"));
+}
+
+#[test]
+fn the_open_page_reads_the_devices_again_every_fifteen_seconds_and_stops_once_closed() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, NOW);
+    let reads = || fixture.settings_host().calls_of("devices:list").len();
+    assert_eq!(reads(), 1);
+    rt.state.settings.clock = Some(NOW + 4 * MINUTE);
+    rt.frame(super::REREAD_EVERY - 0.1);
+    assert_eq!(reads(), 1);
+    assert!(tree(&rt).contains("New devices can pair for 10 more minutes"));
+    rt.frame(0.2);
+    assert_eq!(reads(), 2);
+    assert!(tree(&rt).contains("New devices can pair for 6 more minutes"), "the pairing window counts down");
+    rt.state.close_settings();
+    rt.frame(super::REREAD_EVERY);
+    rt.frame(super::REREAD_EVERY);
+    assert_eq!(reads(), 2, "a closed page stops reading");
+    assert!(!rt.state.timers.pending("settings/devices/reread"), "and its timer is gone");
 }
 
 #[test]
@@ -138,6 +159,8 @@ fn the_route_picks_the_code_and_the_copied_link() {
     press(&mut rt, &row_key("Copy link"));
     assert!(rt.state.settings.pages.devices.copied);
     assert!(tree(&rt).contains("Copied"));
+    rt.frame(super::COPIED_FOR + 0.1);
+    assert!(!tree(&rt).contains("Copied"), "Copy link comes back after 1.6 seconds");
 }
 
 #[test]

@@ -70,6 +70,27 @@ fn search_finds_rows_moves_and_opens_the_active_hit() {
 }
 
 #[test]
+fn a_row_a_search_hit_jumps_to_stays_lit_for_its_fade_and_then_goes_back() {
+    let mut rt = runtime(|s| s.settings.query = focused("theme"));
+    rt.poll = crate::app::spec().poll;
+    let entry = rt
+        .state
+        .settings_hits()
+        .into_iter()
+        .map(|hit| hit.entry)
+        .find(|entry| entry.target == super::Target::None && entry.title != entry.page.title())
+        .expect("a hit on a row");
+    rt.state.settings_jump(&entry, &mut rune::Tx::default());
+    rt.frame(0.0);
+    assert!(super::rows::lit(&rt.state, &entry.title));
+    rt.frame(super::FOUND_FOR - 0.1);
+    assert!(super::rows::lit(&rt.state, &entry.title), "still lit just before the fade ends");
+    rt.frame(0.2);
+    assert!(!super::rows::lit(&rt.state, &entry.title), "the light fades after 2.6 seconds");
+    assert_eq!(rt.state.settings.highlight.as_deref(), Some(entry.title.as_str()), "the page still knows the row it jumped to");
+}
+
+#[test]
 fn escape_clears_the_search_before_it_closes_settings() {
     let mut rt = runtime(|s| s.settings.query = focused("dots"));
     key(&mut rt, Key::Escape);

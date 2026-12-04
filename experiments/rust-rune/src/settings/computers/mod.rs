@@ -18,6 +18,7 @@ pub mod map;
 pub mod model;
 pub mod resources;
 pub mod this_mac;
+pub mod ticks;
 
 #[cfg(test)]
 mod tests;
@@ -150,6 +151,7 @@ pub fn load(s: &mut State) {
         _ => load_this_mac(s, &mut model),
     }
     s.settings.pages.computers = model;
+    ticks::arm(s);
 }
 
 fn load_this_mac(s: &State, model: &mut Model) {
@@ -212,7 +214,7 @@ impl State {
     /// Clean up worktrees…: Worktrees › Storage, its row lit.
     pub fn computers_clean_up(&mut self, tx: &mut Tx) {
         self.settings_go(Section::Worktrees, Target::None);
-        self.settings.highlight = Some("Clean up worktrees".into());
+        self.settings_light("Clean up worktrees");
         tx.scroll_center(row_key("Clean up worktrees"));
     }
 
@@ -268,6 +270,7 @@ impl State {
                 let fresh = self.settings_call(LOCAL, "computer-use:status", json!([])).ok().map(|v| ComputerUse::read(&v));
                 let page = self.computers_page();
                 page.computer_use = fresh.or_else(|| page.computer_use.take().map(|c| c.with_settings(&saved)));
+                ticks::arm_recheck(self);
             }
             Err(error) => self.computers_page().computer_use_error = Some(error.to_string()),
         }
@@ -289,6 +292,7 @@ impl State {
     /// Opens or leaves This Mac's Computer use page.
     pub fn computer_use_open(&mut self, open: bool) {
         self.computers_page().computer_use_page = open;
+        ticks::arm_recheck(self);
     }
 }
 

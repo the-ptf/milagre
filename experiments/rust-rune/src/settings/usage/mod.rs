@@ -54,6 +54,42 @@ pub struct Model {
     /// Where it went: Projects toggled open or shut, and those showing every Chat.
     pub open: BTreeMap<String, bool>,
     pub all: BTreeSet<String>,
+    /// The time resets and "Updated" count from, moved on every [`NOW_EVERY`] seconds.
+    pub now: i64,
+}
+
+/// How often resets and "Updated 5 min ago" count on (`useDisplayNow(30_000)`).
+pub const NOW_EVERY: f64 = 30.0;
+/// How often plan usage is read again while it shows (`useAccountUsage`'s five minutes).
+pub const PLAN_EVERY: f64 = 5.0 * 60.0;
+/// How often a report the host is still refreshing is read again (`REFRESHING_POLL_MS`).
+pub const REPORT_POLL: f64 = 2.5;
+
+fn shown_now(s: &State) -> i64 {
+    s.settings.clock.unwrap_or_else(now)
+}
+
+fn tick_now(s: &mut State) -> bool {
+    if !s.settings_showing(Section::Usage) {
+        return false;
+    }
+    s.settings.pages.usage.now = shown_now(s);
+    true
+}
+
+fn tick_plan(s: &mut State) -> bool {
+    if !s.settings_showing(Section::Usage) || s.settings.pages.usage.tab != Tab::Plan {
+        return false;
+    }
+    s.usage_read_plan(true);
+    true
+}
+
+fn poll_report(s: &mut State) {
+    let page = &s.settings.pages.usage;
+    if s.settings_showing(Section::Usage) && page.tab == Tab::Analytics && page.report.as_ref().is_some_and(|r| r.refreshing) {
+        s.usage_read_report();
+    }
 }
 
 /// The page's "now": the fixture clock in tests, the real one in the app.
@@ -69,8 +105,10 @@ pub fn load(s: &mut State) {
         computer: LOCAL.into(),
         metric: previous.metric,
         range: if previous.range.is_empty() { "7d".into() } else { previous.range },
+        now: shown_now(s),
         ..Model::default()
     };
+    s.timers.every("settings/usage/now", NOW_EVERY, tick_now);
     s.usage_read_plan(false);
     if s.settings.pages.usage.tab == Tab::Analytics {
         s.usage_read_report();
@@ -176,7 +214,7 @@ fn computer_menu(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let body = match s.settings.pages.usage.tab {
-        Tab::Plan => plan::view(s, look, now()),
+        Tab::Plan => plan::view(s, look, s.settings.pages.usage.now),
         Tab::Analytics => analytics::view(s, look),
     };
     let content = col()
@@ -263,6 +301,7 @@ impl State {
             self.settings.pages.usage.plan = Some(plan::read(&cached));
         }
         self.settings.pages.usage.plan_loading = true;
+        self.timers.every("settings/usage/plan", PLAN_EVERY, tick_plan);
         let answer = self.settings_call(&computer, "usage:accounts:read", json!([]));
         let page = &mut self.settings.pages.usage;
         page.plan_loading = false;
@@ -307,6 +346,14 @@ impl State {
                 page.report_error = None;
             }
             Err(error) => page.report_error = Some(error.to_string()),
+        }
+        self.usage_follow_report();
+    }
+
+    /// A report the host is still refreshing is read again in 2.5 seconds.
+    pub fn usage_follow_report(&mut self) {
+        if self.settings.pages.usage.report.as_ref().is_some_and(|r| r.refreshing) {
+            self.timers.after("settings/usage/report", REPORT_POLL, poll_report);
         }
     }
 

@@ -12,6 +12,7 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     state.open_settings(Some(Section::Browser));
     state.settings.query.focused = false;
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -60,10 +61,10 @@ fn sign_out_clears_one_session_then_says_so() {
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].args, json!([DEER]));
     assert!(tree(&rt).contains(SIGNED_OUT));
-    rt.state.settings.clock = Some(NOW + SIGNED_OUT_FOR);
-    rt.invalidate();
-    rt.frame(2.0);
-    assert!(!tree(&rt).contains(SIGNED_OUT), "the button offers Sign out again after three seconds");
+    rt.frame(SIGNED_OUT_FOR - 0.1);
+    assert!(tree(&rt).contains(SIGNED_OUT), "still signed out just before three seconds");
+    rt.frame(0.2);
+    assert!(!tree(&rt).contains(SIGNED_OUT), "the button offers Sign out again after three seconds, on its own");
 }
 
 #[test]

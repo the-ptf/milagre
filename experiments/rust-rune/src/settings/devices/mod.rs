@@ -32,6 +32,11 @@ use crate::ui::button::{Button, Size, Variant};
 use crate::ui::overlay::Layer;
 use model::{Baguette, PairedDevice, PhoneStatus, system_now};
 
+/// How long Copy link reads "Copied", in seconds (`DevicesSettings`' 1600 ms).
+pub const COPIED_FOR: f64 = 1.6;
+/// How often the open page reads the paired devices again and moves its ages and pairing window along.
+pub const REREAD_EVERY: f64 = 15.0;
+
 /// What the page shows, read when it opens.
 #[derive(Clone, Debug, Default)]
 pub struct Model {
@@ -73,6 +78,16 @@ pub fn load(s: &mut State) {
         s.settings.pages.devices.status = Some(PhoneStatus::read(&value));
     }
     simulators::load(s);
+    s.timers.every("settings/devices/reread", REREAD_EVERY, reread);
+}
+
+fn reread(s: &mut State) -> bool {
+    if !s.settings_showing(Section::Devices) {
+        return false;
+    }
+    s.settings.pages.devices.now = s.settings_now();
+    s.devices_read_list();
+    true
 }
 
 impl State {
@@ -149,6 +164,7 @@ impl State {
             tx.copy(link);
         }
         page.copied = true;
+        self.timers.after("settings/devices/copied", COPIED_FOR, |s| s.settings.pages.devices.copied = false);
     }
 }
 

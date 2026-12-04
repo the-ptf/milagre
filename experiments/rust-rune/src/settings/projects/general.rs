@@ -12,7 +12,7 @@ use crate::data::LOCAL;
 use crate::logic::identity::project_list::project_initial;
 use crate::settings::rows::{check, group, row_key, select, setting};
 use crate::settings::worktrees::MAIN_SYNC_TITLE;
-use crate::settings::worktrees::parts::{danger, now, secondary};
+use crate::settings::worktrees::parts::{danger, secondary};
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, weight};
@@ -277,7 +277,7 @@ pub fn top(look: Look, s: &State, layer: &mut Layer) -> Vec<El> {
         select(look, s, "settings/project/main-sync", MAIN_SYNC_TITLE, &options, selected, layer, |s: &mut State, i, _: &mut Tx| {
             s.project_sync_choice(i)
         });
-    let status = model.sync.as_ref().map(|v| sync_line(&v["last"], now(s)));
+    let status = model.sync.as_ref().map(|v| sync_line(&v["last"], model.now));
     let sync = setting(look, s, MAIN_SYNC_TITLE, status.as_deref(), control);
     vec![
         group(look, s, Some("Appearance"), None, vec![icon_row(look, model)]),

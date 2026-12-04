@@ -138,6 +138,8 @@ pub struct Field<'a> {
     pub line: Option<f32>,
     /// On the surface inside a faint line, padded 12, as the Project page's own fields are; the `field` fill when locked.
     pub plain: bool,
+    /// Runs after each keystroke, to arm an autosave for when typing pauses.
+    pub on_type: Option<fn(&mut State)>,
 }
 
 /// A field that saves when it loses focus and, on one line, on Return: `access` routes typing into the state and
@@ -173,6 +175,9 @@ pub fn field(
                 blur(s);
             }
         });
+        if let Some(typed) = spec.on_type {
+            input = input.on_input_change(move |s: &mut State, _: &mut Tx| typed(s));
+        }
     }
     let (fill, line) = match (spec.plain, spec.locked) {
         (true, false) => (t.surface, t.line),

@@ -31,8 +31,8 @@ pub const IMPORTED_TITLE: &str = "Imported sign-ins";
 pub const SIGN_IN_IMPORT_ROW: &str = "Import sign-ins";
 pub const SIGN_IN_IMPORT_INTRO: &str = "Bring your sign-ins for a few sites from a browser on this computer, so agents can use them in the Browser panel. Only the sites you pick come in, and they stay on this computer.";
 pub const SIGN_IN_IMPORT_BUTTON: &str = "Import from a browser…";
-/// How long a session's button reads "Signed out" before it offers Sign out again.
-pub const SIGNED_OUT_FOR: i64 = 3_000;
+/// How long a session's button reads "Signed out" before it offers Sign out again, in seconds.
+pub const SIGNED_OUT_FOR: f64 = 3.0;
 
 /// `signOutHint`: what signing one session out does; `None` is this Mac's.
 pub fn sign_out_hint(computer: Option<&str>) -> String {
@@ -80,8 +80,8 @@ pub enum SignOut {
     #[default]
     Idle,
     Busy,
-    /// Signed out at this time.
-    Done(i64),
+    /// Signed out at this time on Rune's clock.
+    Done(f64),
     Failed(String),
 }
 
@@ -145,10 +145,22 @@ impl State {
         self.settings.pages.browser.set(computer, SignOut::Busy);
         self.browser_clear_session(computer);
         let state = match self.settings_call(LOCAL, "browser:sign-ins:clear", json!([computer])) {
-            Ok(_) => SignOut::Done(now(self)),
+            Ok(_) => SignOut::Done(self.timers.now()),
             Err(error) => SignOut::Failed(error.to_string()),
         };
+        if matches!(state, SignOut::Done(_)) {
+            self.timers.after(format!("settings/browser/signed-out/{computer}"), SIGNED_OUT_FOR, signed_out_expire);
+        }
         self.settings.pages.browser.set(computer, state);
+    }
+}
+
+fn signed_out_expire(s: &mut State) {
+    let now = s.timers.now();
+    for (_, state) in &mut s.settings.pages.browser.sign_outs {
+        if matches!(state, SignOut::Done(at) if now - *at >= SIGNED_OUT_FOR) {
+            *state = SignOut::Idle;
+        }
     }
 }
 
@@ -165,7 +177,7 @@ fn sign_out_row(look: Look, s: &State, first: bool, computer: &str, name: &str, 
     let state = s.settings.pages.browser.sign_out(computer);
     let label = match state {
         SignOut::Busy => SIGNING_OUT,
-        SignOut::Done(at) if now(s) - at < SIGNED_OUT_FOR => SIGNED_OUT,
+        SignOut::Done(_) => SIGNED_OUT,
         _ => SIGN_OUT,
     };
     let description = match &state {

@@ -14,6 +14,7 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     scene(&mut state);
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -88,6 +89,40 @@ fn plan_usage_lists_accounts_and_sets_a_default() {
     assert!(tree(&rt).contains("18% left"));
     press(&mut rt, "settings/usage/refresh");
     assert_eq!(fixture.settings_host().calls_of("usage:accounts:read").len(), 3);
+}
+
+#[test]
+fn plan_usage_reads_again_every_five_minutes_and_its_times_count_on() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    let reads = || fixture.settings_host().calls_of("usage:accounts:read").len();
+    assert!(tree(&rt).contains("Updated 4m ago"));
+    rt.state.settings.clock = Some(crate::data::fixture::NOW + 3 * 3_600_000);
+    rt.frame(super::NOW_EVERY + 0.1);
+    assert!(tree(&rt).contains("Updated 3h ago"), "resets and Updated count on every 30 seconds");
+    assert_eq!(reads(), 1);
+    rt.frame(super::PLAN_EVERY);
+    assert_eq!(reads(), 2, "plan usage is read again after five minutes");
+    rt.state.usage_set_tab(Tab::Analytics);
+    rt.frame(super::PLAN_EVERY * 2.0);
+    assert_eq!(reads(), 2, "not while Analytics shows");
+}
+
+#[test]
+fn a_report_still_refreshing_is_read_again() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    press(&mut rt, "settings/usage/tab/analytics");
+    let reads = || fixture.settings_host().calls_of("token-usage:read").len();
+    let before = reads();
+    rt.frame(super::REPORT_POLL * 2.0);
+    assert_eq!(reads(), before, "a finished report isn't read again");
+    if let Some(report) = rt.state.settings.pages.usage.report.as_mut() {
+        report.refreshing = true;
+    }
+    rt.state.usage_follow_report();
+    rt.frame(super::REPORT_POLL + 0.1);
+    assert_eq!(reads(), before + 1);
 }
 
 #[test]

@@ -18,6 +18,7 @@ fn runtime(fixture: &FixtureSource, setup: fn(&mut State)) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     setup(&mut state);
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -89,6 +90,8 @@ fn branches_save_valid_drafts_and_reset() {
     rt.state.settings.pages.projects.branches.template.focus = 0;
     press(&mut rt, "settings/project/branch-token/suffix");
     assert_eq!(rt.state.settings.pages.projects.branches.template.text, "{suffix}{username}/{ticket?}-{slug}");
+    assert!(fixture.settings_host().calls_of("project-git:save").is_empty(), "a token waits for typing to pause");
+    rt.frame(super::SAVE_AFTER);
     let saves = fixture.settings_host().calls_of("project-git:save");
     assert_eq!(saves.len(), 1);
     rt.update(|s, _| s.settings.pages.projects.branches.template = rune::TextEdit::new("{username}/{ticket}"));
@@ -104,6 +107,38 @@ fn branches_save_valid_drafts_and_reset() {
     assert!(rt.find("settings/project/branch-reset").is_none(), "nothing left to reset");
     press(&mut rt, &row_key("Dashes only"));
     assert_eq!(fixture.settings_host().calls_of("project-git:save").last().map(|c| c.args[1].clone()), Some(json!({ "dashesOnly": true })));
+}
+
+#[test]
+fn typing_previews_after_a_short_pause_and_saves_after_a_longer_one_without_leaving_the_field() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scene);
+    let calls = |method: &str| fixture.settings_host().calls_of(method).len();
+    type_in(&mut rt, "settings/project/files", "x");
+    assert_eq!((calls("files-to-copy:preview"), calls("files-to-copy:save")), (0, 0));
+    rt.frame(super::PREVIEW_AFTER);
+    assert_eq!((calls("files-to-copy:preview"), calls("files-to-copy:save")), (1, 0), "the preview runs at 300 ms");
+    rt.frame(super::SAVE_AFTER - super::PREVIEW_AFTER + 0.01);
+    assert_eq!(calls("files-to-copy:save"), 1, "the patterns save at 600 ms");
+    let typed = super::files::parse_patterns(&rt.state.settings.pages.projects.files.text.text);
+    assert_eq!(fixture.settings_host().calls_of("files-to-copy:save")[0].args[1], json!(typed));
+    type_in(&mut rt, "settings/project/setup", " -q");
+    type_in(&mut rt, "settings/project/validation/command/0", " -q");
+    rt.frame(super::SAVE_AFTER);
+    assert_eq!(fixture.settings_host().calls_of("worktree-setup:save").last().map(|c| c.args[1].clone()), Some(json!("npm ci -q")));
+    assert_eq!(calls("project-validation:save"), 1);
+}
+
+#[test]
+fn the_sync_line_counts_on_while_the_page_shows() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scene);
+    assert!(tree(&rt).contains("Synced main 3 h ago"));
+    rt.state.settings.clock = Some(NOW + 60 * 60_000);
+    rt.frame(super::NOW_EVERY - 0.1);
+    assert!(tree(&rt).contains("Synced main 3 h ago"));
+    rt.frame(0.2);
+    assert!(tree(&rt).contains("Synced main 4 h ago"));
 }
 
 #[test]

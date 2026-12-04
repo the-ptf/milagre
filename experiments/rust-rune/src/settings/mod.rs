@@ -82,6 +82,8 @@ pub fn dialog_size(w: f32, h: f32) -> (f32, f32) {
 pub const PAGE_WIDTH: f32 = 680.0;
 /// The search field's key.
 pub const SEARCH: &str = "settings/search";
+/// How long a row a search hit jumped to stays lit (`useFoundRow`'s 2600 ms).
+pub const FOUND_FOR: f64 = 2.6;
 
 /// What each page read when it opened, and what it is editing.
 #[derive(Clone, Debug, Default)]
@@ -109,8 +111,10 @@ pub struct Settings {
     pub target: Target,
     pub store: SettingsStore,
     pub query: TextEdit,
-    /// The row a search result jumped to, by title, lit until another page opens.
+    /// The row a search result jumped to, by title, until another page opens.
     pub highlight: Option<String>,
+    /// The jumped-to row is still lit: it fades out after [`FOUND_FOR`] (`settings-found`).
+    pub found: bool,
     /// The select open on the page.
     pub surfaces: Surfaces,
     pub keys: keybindings::Keys,
@@ -204,6 +208,18 @@ impl State {
     pub fn settings_open_angelo(&mut self) {
         self.settings.angelo = true;
         angelo::load(self);
+    }
+
+    /// Whether Settings is open on `section`: a page's ticking timers stop once it isn't.
+    pub fn settings_showing(&self, section: Section) -> bool {
+        self.settings.open && self.settings.section == section
+    }
+
+    /// Now, in ms since the epoch, for the ages a page shows: the settings clock when a test or scene sets one.
+    pub fn settings_now(&self) -> i64 {
+        self.settings
+            .clock
+            .unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))
     }
 
     /// One daemon call a page makes on `computer`, answered at once by a synchronous source (the fixture, the
@@ -307,12 +323,19 @@ impl State {
         }
     }
 
+    /// Lights the row `title` names for [`FOUND_FOR`].
+    pub fn settings_light(&mut self, title: &str) {
+        self.settings.highlight = Some(title.to_owned());
+        self.settings.found = true;
+        self.timers.after("settings/found", FOUND_FOR, |s| s.settings.found = false);
+    }
+
     /// Opens what a search hit names, lights its row and scrolls to it.
     pub fn settings_jump(&mut self, entry: &Entry, tx: &mut Tx) {
         self.settings_go(entry.page, entry.target.clone());
         let row = entry.target == Target::None && entry.title != entry.page.title();
         if row {
-            self.settings.highlight = Some(entry.title.clone());
+            self.settings_light(&entry.title);
             tx.scroll_center(rows::row_key(&entry.title));
         }
         self.settings.query = TextEdit::default();

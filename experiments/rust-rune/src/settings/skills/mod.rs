@@ -23,8 +23,8 @@ pub const INTRO: &str =
 pub const NO_PROJECT: &str = "Open a project to see its skills.";
 pub const EMPTY: &str = "No skills found. Create one in .claude/skills/<name>/SKILL.md.";
 pub const NO_EDITOR: &str = "Install Cursor, VS Code, Zed or another editor";
-/// How long Copy reads "Copied".
-pub const COPIED_FOR: i64 = 1_500;
+/// How long Copy reads "Copied", in seconds (`SkillsSettings`'s 1500 ms).
+pub const COPIED_FOR: f64 = 1.5;
 
 /// `skillProviderLabel`: "milagre" is Milagre, an unknown source keeps its id.
 pub fn provider_label(provider: &str) -> String {
@@ -122,7 +122,7 @@ pub struct Model {
     pub selected: Option<String>,
     /// The open skill's SKILL.md, or why it couldn't be read.
     pub content: Option<Result<String, String>>,
-    pub copied_at: Option<i64>,
+    pub copied: bool,
     /// Why opening or showing the file failed (main's notice).
     pub notice: Option<String>,
 }
@@ -192,7 +192,7 @@ impl State {
     pub fn skills_open(&mut self, path: &str) {
         let model = &mut self.settings.pages.skills;
         model.selected = Some(path.to_string());
-        model.copied_at = None;
+        model.copied = false;
         model.notice = None;
         self.skills_read();
     }
@@ -255,7 +255,8 @@ impl State {
     /// Copies `/name` and reads "Copied" for a moment.
     pub fn skills_copy(&mut self, name: &str, tx: &mut Tx) {
         tx.copy(format!("/{name}"));
-        self.settings.pages.skills.copied_at = Some(super::browser::now(self));
+        self.settings.pages.skills.copied = true;
+        self.timers.after("settings/skills/copied", COPIED_FOR, |s| s.settings.pages.skills.copied = false);
     }
 }
 

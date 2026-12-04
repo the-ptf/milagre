@@ -13,6 +13,7 @@ fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     state.open_settings(Some(Section::Skills));
     state.settings.query.focused = false;
     let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
     rt.frame(0.0);
     rt
 }
@@ -77,6 +78,8 @@ fn a_skill_opens_with_its_file_and_comes_back() {
     assert!(!tree_now.contains("name: release"), "the frontmatter stays out");
     press(&mut rt, "settings/skills/copy");
     assert!(tree(&rt).contains("Copied"));
+    rt.frame(COPIED_FOR + 0.1);
+    assert!(!tree(&rt).contains("Copied"), "Copy reads Copy again after a moment");
     press(&mut rt, "settings/skills/back");
     assert!(rt.find("settings/skills/list").is_some());
 }

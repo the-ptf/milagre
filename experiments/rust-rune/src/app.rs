@@ -79,6 +79,8 @@ pub struct State {
     pub onboarding: crate::onboarding::Onboarding,
     /// Each Chat's Terminals and the drawer's height (`workspace::panel::terminal`).
     pub terminals: crate::workspace::panel::terminal::Terminals,
+    /// What main does with `setTimeout` and `setInterval`: confirmations reverting, autosaves, ticking times.
+    pub timers: crate::ui::timers::Timers<State>,
 }
 
 impl State {
@@ -132,6 +134,7 @@ impl State {
             notices: Default::default(),
             onboarding,
             terminals: crate::workspace::panel::terminal::Terminals::load(),
+            timers: Default::default(),
         }
         .with_composer()
     }
@@ -279,5 +282,6 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar;
-    gallery || markdown || column || live || sidebar || review || browser || terminals
+    let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
+    gallery || markdown || column || live || sidebar || review || browser || terminals || timers
 }

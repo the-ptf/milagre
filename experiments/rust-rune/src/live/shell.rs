@@ -83,7 +83,11 @@ impl State {
     pub fn live(profile: Option<std::path::PathBuf>) -> State {
         let (shell, model) = LiveShell::connect(profile);
         let source: Arc<dyn DataSource> = Arc::new(shell.source.clone());
-        State { live: Some(shell), ..State::with_model(model, source, &[]) }
+        let mut state = State { live: Some(shell), ..State::with_model(model, source, &[]) };
+        state.sidebar.wall = Some(now_ms);
+        state.sidebar.now = now_ms();
+        state.sidebar.refresh();
+        state
     }
 }
 

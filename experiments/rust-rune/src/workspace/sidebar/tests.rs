@@ -368,3 +368,20 @@ fn the_sidebar_names_itself_and_its_rows() {
         assert!(tree.contains(label), "{label} is not in the accessibility tree");
     }
 }
+
+#[test]
+fn ages_and_done_countdowns_count_on_every_thirty_seconds_while_they_show() {
+    let mut run = Run::new();
+    assert!(!run.read(|s| s.timers.pending("sidebar/now")), "no age and no Done list: nothing counts");
+    run.press("sidebar/done");
+    let before = run.read(|s| (s.sidebar.now, s.sidebar.generation));
+    run.wait(super::state::NOW_EVERY - 1.0);
+    assert_eq!(run.read(|s| s.sidebar.now), before.0);
+    run.wait(1.1);
+    let after = run.read(|s| (s.sidebar.now, s.sidebar.generation));
+    assert!(after.0 - before.0 >= 30_000, "the countdowns read a clock 30 seconds on");
+    assert!(after.1 > before.1, "the rows are drawn again");
+    run.press("sidebar/done");
+    run.wait(super::state::NOW_EVERY + 0.1);
+    assert!(!run.read(|s| s.timers.pending("sidebar/now")), "closing the Done list stops the count");
+}

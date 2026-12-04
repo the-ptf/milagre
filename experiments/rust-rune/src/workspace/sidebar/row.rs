@@ -22,7 +22,7 @@ use crate::logic::prs::blockers::{PrIcon, PrTone};
 use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_12, TEXT_13, TEXT_14, resize, weight};
 use crate::theme::{Look, Theme};
-use crate::ui::{dot, spinner_turning};
+use crate::ui::{dot, spinner};
 
 /// A Title first row (`h-[54px]`).
 pub const ROW_HEIGHT: f32 = 54.0;
@@ -99,7 +99,7 @@ fn time_slot(look: Look, r: &Row, style: RowStyle, show: ChatRowShow) -> Option<
     let mark_stroke = if mark_size > 13.0 { 1.8 } else { 2.0 };
     let attention = |icon| slot(r.mark, hug(icon, mark_size, mark_stroke, mark_tone(t, r.mark)));
     let mark = match chat_mark_presentation(r.mark).icon {
-        MarkIcon::Spinner => Some(slot(r.mark, spinner_turning(t, 12.0))),
+        MarkIcon::Spinner => Some(slot(r.mark, spinner(t, 12.0))),
         MarkIcon::Bubble => Some(attention(&icons::BUBBLE_CHAT_QUESTION)),
         MarkIcon::ShieldAlert => Some(attention(&icons::SHIELD_ALERT)),
         MarkIcon::Link => Some(attention(&icons::LINK_04)),

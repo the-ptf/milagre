@@ -314,7 +314,7 @@ pub fn list_row(look: Look, item: &ProviderUpdate, locked: bool) -> El {
                 .on_press(move |s: &mut State, _: &mut Tx| s.provider_update_install(provider))
                 .build(look)
         }
-        Status::Updating => row().gap(6.0).center_y().child(crate::ui::spinner_turning(t, 12.0)).child(
+        Status::Updating => row().gap(6.0).center_y().child(crate::ui::spinner(t, 12.0)).child(
             text(download_percent(item.progress).map_or("Installing".into(), |percent| format!("{percent}%")))
                 .font(look.ui(weight(TEXT_12, REGULAR)))
                 .color(t.ink3),
