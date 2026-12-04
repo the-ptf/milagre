@@ -2,7 +2,8 @@ import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRe
 import { ARTIFACT_ESCAPE, artifactTab, onArtifactTab, type ArtifactPageMessage, type HtmlArtifact, type PagePin } from "@milagre/shared/artifact";
 import type { ArtifactRef } from "../../model";
 import { THEME_EVENT } from "../../lib/theme-sheet";
-import { ArtifactFrame, pageFiles, tellPage, type DesignPin, type PageState, type PinControls } from "./ArtifactCanvas";
+import { ArtifactFrame, pageFiles, tellPage, type PageState } from "./ArtifactFrame";
+import type { DesignPin, PinControls } from "./comment-model";
 import { saveArtifactDownload } from "./artifact-download";
 import { BUBBLE_WIDTH, CommentPin, commentCursor } from "./CommentPin";
 import { CommentRail, RAIL_GAP, RAIL_ROOM, RAIL_WIDTH, SelectionPill, type RailPin } from "./PageComments";

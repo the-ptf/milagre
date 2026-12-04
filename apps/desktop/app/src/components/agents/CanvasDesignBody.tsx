@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from
 import { isInteractiveDesign, type Artifact } from "@milagre/shared/artifact";
 import { designDocumentForMode } from "@milagre/shared/design";
 import { designHtmlForMode, type DesignMode } from "@milagre/shared/design-modes";
-import { ArtifactFrame, type PageFiles } from "./ArtifactCanvas";
+import { ArtifactFrame, type PageFiles } from "./ArtifactFrame";
 import { isVersionKept, useFramedHtml } from "./artifact-read";
 import { designPreviews, designPreviewScale } from "./design-preview-cache";
 
