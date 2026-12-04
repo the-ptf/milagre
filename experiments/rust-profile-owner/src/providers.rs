@@ -8,8 +8,11 @@ use milagre_owner_store::{
     },
     jsjson::RawJson,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashMap};
+
+/// The most adapters one provider keeps; an adapter no Chat uses makes room for a new one.
+pub const ADAPTERS: usize = 8;
 
 /// Makes the adapter for a turn's request, or says why it can't.
 pub type Make = Box<dyn FnMut(&Value) -> Result<(Box<dyn Provider>, Stopped), String> + Send>;
@@ -40,7 +43,7 @@ pub fn codex_key(request: &Value) -> Option<String> {
         Some(Value::Bool(value)) => *value,
         Some(_) => return None,
     };
-    Some(format!("{cwd}\n{model}\n{tldr}"))
+    Some(json!([cwd, model, tldr]).to_string())
 }
 
 /// A provider that hands each Chat's turns to the adapter of its request, making adapters on first use.
@@ -95,15 +98,22 @@ impl Provider for Router {
         let key = (self.key_of)(request).ok_or_else(|| {
             refused("This turn's folder or model isn't supported by the Rust owner yet.")
         })?;
-        if let Some((previous, previous_turn)) = self.chats.get(&chat).cloned() {
-            if previous != key {
-                if let Some(adapter) = self.adapters.get_mut(&previous) {
-                    adapter.close_chat(&chat, previous_turn)?;
-                }
-                self.chats.remove(&chat);
-            }
-        }
         if !self.adapters.contains_key(&key) {
+            if self.adapters.len() >= ADAPTERS {
+                let idle = self
+                    .adapters
+                    .keys()
+                    .find(|key| !self.chats.values().any(|(used, _)| used == *key))
+                    .cloned()
+                    .ok_or_else(|| {
+                        refused(
+                            "Too many folders and models have agent sessions. Close a Chat first.",
+                        )
+                    })?;
+                if let Some(mut adapter) = self.adapters.remove(&idle) {
+                    adapter.shutdown();
+                }
+            }
             let (adapter, stopped) = (self.make)(request).map_err(refused)?;
             self.drains
                 .lock()
@@ -115,7 +125,15 @@ impl Provider for Router {
             .get_mut(&key)
             .expect("made above")
             .start_turn(turn, &RawJson(request.clone()))?;
-        self.chats.insert(chat, (key, turn));
+        if let Some((previous, previous_turn)) =
+            self.chats.insert(chat.clone(), (key.clone(), turn))
+        {
+            if previous != key {
+                if let Some(adapter) = self.adapters.get_mut(&previous) {
+                    let _ = adapter.close_chat(&chat, previous_turn);
+                }
+            }
+        }
         Ok(())
     }
     fn interrupt(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
@@ -260,7 +278,7 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_moving_to_another_codex_model_closes_its_old_session_first() {
+    fn a_chat_moving_to_another_codex_model_closes_its_old_session() {
         let (mut router, made) = router("codex", codex_key);
         router
             .start_turn(TurnId(1), &turn("/a#1", "/a", "small"))
@@ -307,5 +325,53 @@ mod tests {
             .start_turn(TurnId(2), &turn("/a#2", "/a", "m"))
             .is_err());
         assert!(router.interrupt("/a#2", TurnId(2)).is_err());
+    }
+
+    #[test]
+    fn a_chat_whose_new_adapter_refuses_keeps_its_old_session() {
+        let (mut router, made) = router("codex", codex_key);
+        router
+            .start_turn(TurnId(1), &turn("/a#1", "/a", "small"))
+            .unwrap();
+        assert!(router
+            .start_turn(TurnId(2), &turn("/a#1", "/refused", "small"))
+            .is_err());
+        let old = made.mocks.lock().unwrap()[0].1.clone();
+        assert!(old.state.lock().unwrap().closed.is_empty());
+        router.interrupt("/a#1", TurnId(1)).unwrap();
+        assert_eq!(old.state.lock().unwrap().interrupts, ["/a#1"]);
+    }
+
+    #[test]
+    fn keeps_at_most_eight_adapters_and_drops_one_no_chat_uses() {
+        let (mut router, made) = router("claude", claude_key);
+        for index in 0..ADAPTERS {
+            let folder = format!("/f{index}");
+            router
+                .start_turn(
+                    TurnId(index as u64 + 1),
+                    &turn(&format!("{folder}#1"), &folder, "m"),
+                )
+                .unwrap();
+        }
+        let error = router
+            .start_turn(TurnId(20), &turn("/g#1", "/g", "m"))
+            .unwrap_err();
+        assert!(error.message.contains("Too many"), "{error:?}");
+        assert_eq!(made.mocks.lock().unwrap().len(), ADAPTERS);
+        router.close_chat("/f0#1", TurnId(1)).unwrap();
+        router
+            .start_turn(TurnId(21), &turn("/g#1", "/g", "m"))
+            .unwrap();
+        let mocks = made.mocks.lock().unwrap().clone();
+        assert_eq!(mocks.len(), ADAPTERS + 1);
+        assert!(mocks[0].1.state.lock().unwrap().shut_down);
+        assert!(!mocks[1].1.state.lock().unwrap().shut_down);
+    }
+
+    #[test]
+    fn codex_keys_keep_folder_model_and_tldr_apart() {
+        let key = |cwd: &str, model: &str| codex_key(&json!({"cwd": cwd, "model": model})).unwrap();
+        assert_ne!(key("/a\nb", "c"), key("/a", "b\nc"));
     }
 }
