@@ -2,6 +2,7 @@
 //! `lib/toast.tsx`): the update pill that opens into its card, the provider CLI updates with it, the notice over
 //! the composer, the toasts at the window's foot and the cards for saves that failed.
 
+pub mod cli;
 pub mod provider;
 mod save;
 pub mod scenes;
@@ -62,6 +63,12 @@ pub struct Notices {
     pub save_errors: Vec<(String, String)>,
     /// Save retries the host hasn't answered, by scope key.
     pub retries: Vec<(String, crate::workspace::panel::changes::load::Read<crate::data::ActionReply>)>,
+    /// Dismissed CLI releases (`provider:version`), hidden until a newer one.
+    pub dismissed: std::collections::HashSet<String>,
+    /// Update all's CLIs still to install, in order.
+    pub queue: Vec<&'static str>,
+    /// The `agent:cli-progress` pushes followed so far.
+    pub cli_pushes: u64,
 }
 
 impl Notices {
@@ -167,6 +174,8 @@ impl State {
         p.open = false;
         p.app = false;
         p.dismissed = p.dismissed || app;
+        self.notices.dismiss_releases();
+        self.notices.queue.clear();
         self.notices.providers.retain(|item| item.status == Status::Done);
     }
 
@@ -190,32 +199,6 @@ impl State {
         self.notices.notes = open.then(|| self.host.updates.state().version.clone().unwrap_or_default());
     }
 
-    /// Update or Try again on a CLI. The host has no `cli:update` here, so the update fails and says so.
-    pub fn provider_update_install(&mut self, provider: &str) {
-        if self.notices.cli_busy() {
-            return;
-        }
-        self.notices.copied = false;
-        if let Some(item) = self.notices.providers.iter_mut().find(|item| item.provider == provider) {
-            item.status = Status::Failed;
-            item.error = Some("This computer's host doesn't install CLI updates from this window yet.".into());
-        }
-    }
-
-    /// Update all, or Update n more.
-    pub fn provider_update_all(&mut self) {
-        let left: Vec<&'static str> = self
-            .notices
-            .providers
-            .iter()
-            .filter(|item| matches!(item.status, Status::Available | Status::Failed))
-            .map(|item| item.provider)
-            .collect();
-        for provider in left {
-            self.provider_update_install(provider);
-        }
-    }
-
     /// `setNotice`: a line over the composer for 12 seconds.
     pub fn notify(&mut self, words: impl Into<String>, tx: &mut Tx) {
         let due = tx.clock() + NOTICE_SECONDS;
@@ -236,7 +219,7 @@ impl State {
 /// The notices' timers: the notice over the composer, the toasts, and installed CLI updates leaving.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = s.notices.toasts.tick(clock, tx);
-    changed |= s.save_retries_land();
+    changed |= s.save_retries_land() | cli::follow(s);
     if s.notices.notice.as_ref().is_some_and(|(_, due)| *due <= clock) {
         s.notices.notice = None;
         changed = true;

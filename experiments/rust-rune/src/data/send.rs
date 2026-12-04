@@ -184,7 +184,7 @@ pub struct Recorder {
     started: Arc<Mutex<Option<String>>>,
     away: Arc<Mutex<Option<String>>>,
     searches: Arc<Mutex<Option<super::MessageSearch>>>,
-    pushes: Arc<Mutex<HashMap<String, u64>>>,
+    pushes: Arc<Mutex<HashMap<String, (u64, serde_json::Value)>>>,
 }
 
 impl Recorder {
@@ -243,12 +243,24 @@ impl Recorder {
 
     /// The host pushes on `channel`, as the live source counts its pushes.
     pub fn push(&self, channel: &str) {
-        *self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).entry(channel.to_owned()).or_default() += 1;
+        self.push_with(channel, serde_json::Value::Null);
+    }
+
+    /// The host pushes `payload` on `channel`.
+    pub fn push_with(&self, channel: &str, payload: serde_json::Value) {
+        let mut pushes = self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entry = pushes.entry(channel.to_owned()).or_default();
+        *entry = (entry.0 + 1, payload);
     }
 
     /// How many times the host pushed on `channel`.
     pub fn pushes(&self, channel: &str) -> u64 {
-        self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(channel).copied().unwrap_or(0)
+        self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(channel).map_or(0, |(count, _)| *count)
+    }
+
+    /// What the host last pushed on `channel`.
+    pub fn last_push(&self, channel: &str) -> Option<serde_json::Value> {
+        self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(channel).map(|(_, payload)| payload.clone())
     }
 
     /// Keeps `text` as the Chat's draft; an empty one forgets it.

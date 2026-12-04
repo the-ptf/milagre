@@ -25,6 +25,8 @@ pub struct Host {
     antigravity: &'static str,
     added: usize,
     failing: Vec<String>,
+    /// What `agent:provider-updates` answers (`fixture:cli-updates` sets it).
+    cli_updates: Value,
 }
 
 fn account(id: &str, label: &str, email: Option<&str>, plan: Option<&str>, state: &str) -> Value {
@@ -91,7 +93,16 @@ impl Default for Host {
         computers.insert(HARBOR.to_string(), remote_accounts());
         let mut assigned = BTreeMap::new();
         assigned.insert("/fixture/fieldnotes".to_string(), BTreeMap::from([("codex".to_string(), "personal".to_string())]));
-        Host { computers, assigned, auto_switch: false, resume_at_reset: false, antigravity: "outdated", added: 0, failing: Vec::new() }
+        Host {
+            computers,
+            assigned,
+            auto_switch: false,
+            resume_at_reset: false,
+            antigravity: "outdated",
+            added: 0,
+            failing: Vec::new(),
+            cli_updates: json!([]),
+        }
     }
 }
 
@@ -243,6 +254,12 @@ impl Host {
                 self.resume_at_reset = args.get(0) == Some(&Value::Bool(true));
                 Ok(json!({ "resumeAtReset": self.resume_at_reset }))
             }
+            "agent:provider-updates" => Ok(self.cli_updates.clone()),
+            "agent:update-cli" => {
+                let provider = arg(args, 0);
+                self.cli_updates.as_array_mut().into_iter().for_each(|list| list.retain(|item| item["provider"] != provider));
+                Ok(json!({ "ok": true }))
+            }
             "agent:cli-status" => Ok(json!({
                 "claude": { "state": "ready" },
                 "codex": { "state": "ready" },
@@ -258,11 +275,17 @@ impl Host {
 }
 
 fn mine(method: &str) -> bool {
-    method.starts_with("accounts:") || method.starts_with("limits:") || method == "agent:cli-status"
+    method.starts_with("accounts:")
+        || method.starts_with("limits:")
+        || matches!(method, "agent:cli-status" | "agent:provider-updates" | "agent:update-cli")
 }
 
 impl Handler for Host {
     fn call(&mut self, computer: &str, method: &str, args: &Value) -> Option<anyhow::Result<Value>> {
+        if method == "fixture:cli-updates" {
+            self.cli_updates = args.get(0).cloned().unwrap_or_else(|| json!([]));
+            return Some(Ok(Value::Null));
+        }
         if method == "fixture:fail" {
             let failed = args.get(0).and_then(Value::as_str).filter(|m| mine(m))?;
             self.failing.push(failed.into());

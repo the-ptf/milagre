@@ -115,6 +115,12 @@ pub trait DataSource: Send + Sync + 'static {
         0
     }
 
+    /// What the host last pushed on `channel`, for a push whose payload the page reads (`agent:cli-progress`).
+    fn last_push(&self, channel: &str) -> Option<serde_json::Value> {
+        let _ = channel;
+        None
+    }
+
     /// `usage:cached` on `computer` → `UsageSnapshot`: the last plan usage read, without reading again.
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot>;
 

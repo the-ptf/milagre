@@ -43,6 +43,7 @@ pub enum Follow {
 #[derive(Clone, Debug, Default)]
 pub struct Topics {
     versions: BTreeMap<String, u64>,
+    last: BTreeMap<String, Value>,
 }
 
 impl Topics {
@@ -56,8 +57,14 @@ impl Topics {
     }
 
     /// Takes a push the store does not fold: moves its channel and answers what to read again.
+    /// What `channel` last carried.
+    pub fn last(&self, channel: &str) -> Option<Value> {
+        self.last.get(channel).cloned()
+    }
+
     pub fn saw(&mut self, channel: &str, payload: &Value) -> Vec<Follow> {
         self.bump(channel);
+        self.last.insert(channel.to_owned(), payload.clone());
         match channel {
             "usage:changed" => vec![Follow::Usage],
             "computers:changed" => vec![Follow::Computers],

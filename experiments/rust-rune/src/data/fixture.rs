@@ -1230,6 +1230,10 @@ impl DataSource for FixtureSource {
         self.recorder.pushes(channel)
     }
 
+    fn last_push(&self, channel: &str) -> Option<serde_json::Value> {
+        self.recorder.last_push(channel)
+    }
+
     fn search_messages(&self, computer: ComputerId, _: String, _: Option<String>, _: bool) -> DataFuture<super::MessageSearch> {
         ready(self.recorder.searches().ok_or_else(|| anyhow!("{computer}'s host doesn't search messages here yet.")))
     }

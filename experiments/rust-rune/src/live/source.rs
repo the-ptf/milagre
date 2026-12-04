@@ -229,6 +229,10 @@ impl DataSource for LiveSource {
         ready(Ok(held.unwrap_or_default()))
     }
 
+    fn last_push(&self, channel: &str) -> Option<Value> {
+        self.live.store.read(|reducer| reducer.topics.last(channel))
+    }
+
     fn topic(&self, channel: &str) -> u64 {
         let (version, pushes) = self
             .live
