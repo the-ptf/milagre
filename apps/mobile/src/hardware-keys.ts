@@ -286,9 +286,27 @@ const ON_SCREEN_KEYBOARD_MIN = 150;
  * down, so a new line comes from a hardware keyboard's Shift+Return (or a paste): while only the shortcut bar shows, the
  * field keeps adding lines and useReturnKey sends on Return. An iPhone's return key adds a line, as before.
  */
-export function useOnScreenReturn(onReturn?: () => void): Pick<TextInputProps, "returnKeyType" | "submitBehavior" | "onSubmitEditing"> {
+export function useOnScreenReturn(onReturn?: () => void, actionKey?: string): Pick<TextInputProps, "returnKeyType" | "submitBehavior" | "onSubmitEditing"> {
   const onScreen = useKeyboardState((state) => state.isVisible && state.height >= ON_SCREEN_KEYBOARD_MIN);
+  const enabled = IS_IPAD && onScreen && Boolean(onReturn);
+  const actionStart = useRef(Infinity);
+  useLayoutEffect(() => {
+    if (!enabled || actionKey === undefined) return;
+    // Fabric timestamps submit events on the native performance.now() clock before queuing them for JavaScript.
+    actionStart.current = performance.now();
+    return () => {
+      actionStart.current = Infinity;
+    };
+  }, [enabled, actionKey]);
   if (!IS_IPAD || !onReturn) return {};
   // The key reads Send from the start: switching its label while the keyboard is up waits for the next focus.
-  return { returnKeyType: "send", submitBehavior: onScreen ? "submit" : "newline", ...(onScreen ? { onSubmitEditing: () => onReturn() } : {}) };
+  return {
+    returnKeyType: "send",
+    submitBehavior: onScreen ? "submit" : "newline",
+    onSubmitEditing: onScreen
+      ? (event) => {
+          if (actionKey === undefined || event.timeStamp > actionStart.current) onReturn();
+        }
+      : undefined,
+  };
 }

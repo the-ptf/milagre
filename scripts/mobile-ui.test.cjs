@@ -822,6 +822,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
     // The host's Error, so `failure instanceof Error` holds for errors a test's fake client throws.
     Error,
     Date,
+    performance: modules.performance ?? performance,
     URL,
     TextDecoder,
     // React Native provides it globally; downloads cancel through it.
@@ -20653,6 +20654,42 @@ test("an iPad's on-screen return key sends; a hardware keyboard's shortcut bar a
   assert.equal(returnOn(true, { isVisible: false, height: 0 })(send).submitBehavior, "newline");
   assert.equal(Object.keys(returnOn(false, { isVisible: true, height: 300 })(send)).length, 0, "an iPhone keeps return for new lines");
   assert.equal(Object.keys(returnOn(true, { isVisible: true, height: 400 })(undefined)).length, 0, "nothing to send, nothing changes");
+});
+
+test("an iPad on-screen Return only performs the composer action offered at the time of the press", () => {
+  const react = hookHost({ effects: true });
+  let now = 10;
+  const { useOnScreenReturn } = load("hardware-keys.ts", {
+    react,
+    performance: { now: () => now },
+    "react-native": { Platform: { OS: "ios", isPad: true } },
+    "expo-modules-core": { requireOptionalNativeModule: () => null },
+    "react-native-keyboard-controller": { useKeyboardState: () => true },
+    "@milagre/shared/keybindings": require("@milagre/shared/keybindings"),
+  });
+  const actions = [];
+  const render = (action) => {
+    react.begin();
+    return useOnScreenReturn(() => actions.push(action), action).onSubmitEditing;
+  };
+  const pick = render("pick first");
+  pick({ timeStamp: 11 });
+  now = 20;
+  const send = render("send");
+  send({ timeStamp: 19 });
+  send({ timeStamp: 20 });
+  now = 30;
+  render("send")({ timeStamp: 21 });
+  now = 40;
+  const reopened = render("pick first");
+  reopened({ timeStamp: 12 });
+  now = 50;
+  const replacement = render("pick second");
+  replacement({ timeStamp: 41 });
+  replacement({ timeStamp: 51 });
+  react.unmount();
+  replacement({ timeStamp: 52 });
+  assert.deepEqual(actions, ["pick first", "send", "pick second"]);
 });
 
 test("hardware Return retries early native attachment, rebinds on focus and cleans up pending attempts", async () => {

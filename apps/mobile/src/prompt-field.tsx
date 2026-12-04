@@ -456,7 +456,6 @@ export function PromptField({
         (skills ?? []).map((item) => item.name),
       )
     : null;
-  const suggestions = query ? rankSkillMatches(skills ?? [], query.query, (item) => item) : [];
   const fileToken = focused && !query ? fileQueryAt(draft, selection.start) : null;
   const chooseMention = (mention: string, path?: string) => {
     if (!fileToken) return;
@@ -482,7 +481,7 @@ export function PromptField({
   const menu = useComposerSuggestions({
     client,
     skillToken: query,
-    skills: suggestions,
+    skills: query ? rankSkillMatches(skills ?? [], query.query, (item) => item) : [],
     chooseSkill: choose,
     mentionToken: fileToken,
     files: mentionFiles,
@@ -493,8 +492,9 @@ export function PromptField({
     chooseMention,
     onSubmit,
   });
-  const enter = useReturnKey(paste.ref, menu.onReturn, JSON.stringify([client.url, projectPath, skillScope, currentId, menu.key, menu.selectedKey]));
-  const onScreenReturn = useOnScreenReturn(menu.onReturn);
+  const returnAction = JSON.stringify([client.url, projectPath, skillScope, currentId, menu.key, menu.selectedKey]);
+  const enter = useReturnKey(paste.ref, menu.onReturn, returnAction);
+  const onScreenReturn = useOnScreenReturn(menu.onReturn, returnAction);
   useFieldAnnouncements(dictation.download !== null, skill && !query ? skill : null);
 
   const mic = (
@@ -574,7 +574,7 @@ export function PromptField({
               <Text style={[styles.muted, { padding: 12 }]}>Loading skills…</Text>
             ) : error ? (
               <ListRow title="Could not load skills" subtitle="Tap to retry" chevron={false} onPress={refresh} />
-            ) : !suggestions.length ? (
+            ) : !menu.items.length ? (
               <Text style={[styles.muted, { padding: 12 }]}>No matching skills</Text>
             ) : null}
           </SuggestionList>
