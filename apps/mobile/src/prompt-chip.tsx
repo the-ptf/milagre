@@ -88,7 +88,7 @@ function KindIcon({ path, size, badge = true }: { path: string; size: number; ba
   return <Icon icon={icon} color={kind.color} size={Math.round(size * 0.95)} />;
 }
 
-export function FileMentionChip({ path, onOpen }: { path: string; onOpen?: () => void }) {
+function FileMentionChip({ path, onOpen }: { path: string; onOpen?: () => void }) {
   const { colors, textPx } = useTheme();
   const name = path.split("/").findLast(Boolean) ?? path;
   return (
@@ -101,7 +101,7 @@ export function FileMentionChip({ path, onOpen }: { path: string; onOpen?: () =>
   );
 }
 
-export function ImageMentionChip({ index, onOpen }: { index: number; onOpen?: () => void }) {
+function ImageMentionChip({ index, onOpen }: { index: number; onOpen?: () => void }) {
   const { colors, textPx } = useTheme();
   const label = imageLabel(index);
   return (
@@ -114,7 +114,7 @@ export function ImageMentionChip({ index, onOpen }: { index: number; onOpen?: ()
   );
 }
 
-export function ChatMentionChip({ title, onOpen }: { title: string; onOpen?: () => void }) {
+function ChatMentionChip({ title, onOpen }: { title: string; onOpen?: () => void }) {
   const { colors, textPx } = useTheme();
   return (
     <Box px={textPx} color={colors.lineStrong} fill={colors.hover} onPress={onOpen} label={`Open ${title}`}>
