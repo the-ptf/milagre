@@ -6,6 +6,9 @@
 pub mod color;
 pub mod custom;
 pub mod editor;
+
+/// The Custom theme checkbox, apart from the group heading of the same name.
+pub const CUSTOM_CHECK: &str = "settings/row/custom-theme/check";
 pub mod model;
 pub mod palette;
 pub mod themes;
@@ -498,14 +501,17 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             s.change_appearance(|a| a.mode = mode);
         },
     );
-    let mut custom_rows = vec![check(
-        look,
-        s,
-        "Custom theme",
-        Some("Build a theme from a few colors. It shows up as \"Custom\" with the Milagre themes."),
-        a.custom_enabled,
-        |s, on| s.change_appearance(|a| a.set_custom_enabled(on)),
-    )];
+    let mut custom_rows = vec![
+        check(
+            look,
+            s,
+            "Custom theme",
+            Some("Build a theme from a few colors. It shows up as \"Custom\" with the Milagre themes."),
+            a.custom_enabled,
+            |s, on| s.change_appearance(|a| a.set_custom_enabled(on)),
+        )
+        .key(CUSTOM_CHECK),
+    ];
     if a.custom_enabled {
         custom_rows.push(editor::editor(look, s, layer));
     }
