@@ -142,6 +142,7 @@ async fn skills_reads_skip_the_card_in_ask_and_outside_reads_still_ask() {
     let outside = root.join("elsewhere.md").to_str().unwrap().to_owned();
     let script = json!([
         {"expect":{"subtype":"initialize"}}, {"reply":{}},
+        {"expect":{"subtype":"get_context_usage"}}, {"reply":{}},
         {"expect":{"subtype":"set_max_thinking_tokens"}}, {"reply":{}},
         {"expect":{"type":"user"}},
         {"emit":{"type":"system","subtype":"init","session_id":"s"}},

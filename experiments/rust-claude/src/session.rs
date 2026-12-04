@@ -684,6 +684,11 @@ impl ClaudeSession {
         self.inner.queue.closed() || self.inner.state.lock().unwrap().closed
     }
 
+    /// The window usage is measured against besides the model's: Milagre's setting, then Claude Code's own answer.
+    pub fn compact_window(&self) -> Option<u64> {
+        self.inner.state.lock().unwrap().mapper.compact_window
+    }
+
     pub fn turn_active(&self) -> bool {
         self.inner.state.lock().unwrap().turn_active
     }
@@ -1139,6 +1144,7 @@ impl Inner {
                 state.ultracode = request.ultracode;
                 state.fast_mode = request.fast_mode;
                 state.output_style = None;
+                state.mapper.compact_window = request.compact_window;
                 Some(state.generation)
             }
         };
@@ -1148,6 +1154,7 @@ impl Inner {
         };
         tokio::spawn(pump(weak, generation, events, self.queue.clone()));
         client.initialize(&init).await?;
+        self.read_compact_window(&client, generation).await;
         // Switch the off servers off before the first message; the init pass tries once more.
         let off = self.state.lock().unwrap().mcp_off.clone();
         for name in off {
@@ -1156,6 +1163,33 @@ impl Inner {
         // Thinking arrives as readable summaries; null keeps the model's own budget.
         let _ = client.set_max_thinking_tokens(None, Some("summarized")).await;
         Ok(())
+    }
+
+    /// claude-provider.cjs `readCompactWindow`: Claude Code resolves the window it compacts at once, when it starts
+    /// (Milagre's setting, the user's /autocompact, or a default below the model's window). Asked without waiting,
+    /// as Node does: the request goes out before the next control request and its answer lands when it comes.
+    async fn read_compact_window(self: &Arc<Self>, client: &ClaudeClient, generation: u64) {
+        let reader = client.clone();
+        let mut usage = Box::pin(async move { reader.control("get_context_usage", json!({ "detail": "summary" })).await });
+        let owner = Arc::downgrade(self);
+        let apply = move |reply: Result<crate::client::ControlReply, ClientError>| {
+            let tokens = reply.ok().and_then(|reply| reply.payload.get("rawMaxTokens").and_then(Value::as_f64));
+            let (Some(tokens), Some(inner)) = (tokens.filter(|tokens| *tokens > 0.0), owner.upgrade()) else {
+                return;
+            };
+            let mut state = inner.state.lock().unwrap();
+            if state.generation == generation {
+                state.mapper.compact_window = Some(tokens as u64);
+            }
+        };
+        match std::future::poll_fn(|cx| std::task::Poll::Ready(std::future::Future::poll(usage.as_mut(), cx))).await {
+            std::task::Poll::Ready(reply) => apply(reply),
+            std::task::Poll::Pending => {
+                let mut state = self.state.lock().unwrap();
+                state.background.retain(|task| !task.is_finished());
+                state.background.push(tokio::spawn(async move { apply(usage.await) }));
+            }
+        }
     }
 
     async fn steer(self: &Arc<Self>, request: TurnRequest) -> Result<TurnStart, SessionError> {

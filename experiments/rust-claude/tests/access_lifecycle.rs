@@ -96,6 +96,8 @@ fn handshake() -> Vec<Value> {
     vec![
         json!({"expect":{"subtype":"initialize"}}),
         json!({"reply":{}}),
+        json!({"expect":{"subtype":"get_context_usage"}}),
+        json!({"reply":{}}),
         json!({"expect":{"subtype":"set_max_thinking_tokens"}}),
         json!({"reply":{}}),
     ]
