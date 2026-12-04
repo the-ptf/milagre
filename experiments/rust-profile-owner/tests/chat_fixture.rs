@@ -1008,3 +1008,37 @@ fn limit_switch_refuses_an_unsupported_continuation_before_any_write() {
         accounts_before
     );
 }
+
+#[test]
+fn accounts_refuse_a_folder_that_is_not_private() {
+    use std::os::unix::fs::PermissionsExt;
+    let copy = Copy::new();
+    let folder = copy.options.data_dir.join("accounts");
+    fs::create_dir(&folder).unwrap();
+    let saved = br#"{"scopes":{},"accounts":[],"selected":{"claude":"default"}}"#;
+    fs::write(folder.join("accounts.json"), saved).unwrap();
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
+    let owner = milagre_profile_owner::start_with_fixture(
+        &copy.options,
+        vec![Box::new(MockProvider::new("claude"))],
+        std::sync::Arc::new(Ready),
+    )
+    .unwrap();
+    let mut client = Client::new(&owner);
+    client.call("accounts:list", json!([true]));
+    let reply = client.request("accounts:select", json!(["claude", "default"]));
+    assert_eq!(
+        reply["error"]["message"],
+        format!(
+            "Private path must be owned by you with permissions 0700: {}",
+            folder.display()
+        ),
+        "{reply}"
+    );
+    stop(owner, client);
+    assert_eq!(fs::read(folder.join("accounts.json")).unwrap(), saved);
+    assert_eq!(
+        fs::metadata(&folder).unwrap().permissions().mode() & 0o777,
+        0o755
+    );
+}

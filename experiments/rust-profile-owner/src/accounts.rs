@@ -53,6 +53,30 @@ fn current_provider(provider: &Value) -> Value {
     }
 }
 
+/// private-files.cjs preparePrivateDirectory: an existing folder must be a real directory of this user, mode 0700.
+/// A missing one is made 0700 by the write.
+fn private_folder(folder: &std::path::Path) -> Result<(), RpcError> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = match std::fs::symlink_metadata(folder) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(failed(format!("{error}: {}", folder.display()))),
+        Ok(meta) => meta,
+    };
+    if !meta.is_dir() {
+        return Err(failed(format!(
+            "Not a private directory: {}",
+            folder.display()
+        )));
+    }
+    if meta.uid() != unsafe { libc::getuid() } || meta.mode() & 0o777 != 0o700 {
+        return Err(failed(format!(
+            "Private path must be owned by you with permissions 0700: {}",
+            folder.display()
+        )));
+    }
+    Ok(())
+}
+
 fn with_current_providers(record: &Value) -> Value {
     match record {
         Value::Object(map) => Value::Object(
@@ -111,13 +135,29 @@ fn parse(bytes: &[u8]) -> Option<Value> {
             ),
         );
     }
-    if let Some(Value::Object(scopes)) = raw.get("scopes") {
+    let entries: Option<Vec<(String, &Value)>> = match raw.get("scopes") {
+        Some(Value::Object(scopes)) => Some(
+            jsjson::js_entries(scopes)
+                .into_iter()
+                .map(|(key, choices)| (key.to_owned(), choices))
+                .collect(),
+        ),
+        Some(Value::Array(scopes)) => Some(
+            scopes
+                .iter()
+                .enumerate()
+                .map(|(index, choices)| (index.to_string(), choices))
+                .collect(),
+        ),
+        _ => None,
+    };
+    if let Some(entries) = entries {
         parsed.insert(
             "scopes".into(),
             Value::Object(
-                jsjson::js_entries(scopes)
+                entries
                     .into_iter()
-                    .map(|(key, choices)| (key.to_owned(), with_current_providers(choices)))
+                    .map(|(key, choices)| (key, with_current_providers(choices)))
                     .collect(),
             ),
         );
@@ -397,6 +437,7 @@ impl Accounts {
     }
 
     fn persist(&mut self, files: &Files, next: Value) -> Result<(), RpcError> {
+        private_folder(&files.path("accounts"))?;
         files.write(FILE, jsjson::to_string(&next).as_bytes(), true)?;
         self.saved = Some(Ok(next));
         Ok(())
@@ -478,6 +519,8 @@ mod tests {
         assert_eq!(parsed["selected"]["claude"], id);
         assert_eq!(parsed["selected"]["pi"], "default");
         assert_eq!(parsed["scopes"]["/p"], json!({"pi":"default"}));
+        let listed = parse(br#"{"selected":{},"accounts":[],"scopes":[]}"#).unwrap();
+        assert_eq!(listed["scopes"], json!({}));
         assert_eq!(
             parsed["accounts"][0],
             json!({"id":id,"provider":"claude","label":"Work"})
@@ -487,7 +530,7 @@ mod tests {
             json!({"selected":{},"accounts":[{"id":"short","provider":"claude","label":"x"}]}),
             json!({"selected":null,"accounts":[]}),
             json!({"selected":{},"accounts":[],"scopes":{"relative":{}}}),
-            json!({"selected":{},"accounts":[],"scopes":[]}),
+            json!({"selected":{},"accounts":[],"scopes":[{}]}),
             json!({"selected":{},"accounts":[{"id":id.to_uppercase(),"provider":"claude","label":"x"}]}),
         ] {
             assert!(parse(bad.to_string().as_bytes()).is_none(), "{bad}");
