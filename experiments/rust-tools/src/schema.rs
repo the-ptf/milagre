@@ -48,7 +48,9 @@ fn visit(
             "anyOf",
             "oneOf",
             "description",
+            "default",
             "x-object-mode",
+            "x-trim",
         ]
         .contains(&key)
         {
@@ -56,6 +58,15 @@ fn visit(
             return Value::Null;
         }
     }
+    if v.is_none() {
+        if let Some(default) = s.get("default") {
+            return default.clone();
+        }
+    }
+    let trimmed = (s["x-trim"] == true)
+        .then(|| v.and_then(Value::as_str).map(|text| json!(js_trim(text))))
+        .flatten();
+    let v = trimmed.as_ref().or(v);
     if let Some(options) = s
         .get("anyOf")
         .or_else(|| s.get("oneOf"))
@@ -265,7 +276,7 @@ fn visit(
                 let required = s["required"]
                     .as_array()
                     .is_some_and(|a| a.contains(&json!(key)));
-                if object.contains_key(key) || required {
+                if object.contains_key(key) || required || schema.get("default").is_some() {
                     out.insert(
                         key.clone(),
                         visit(schema, object.get(key), &join(path, key), errors, depth + 1),
@@ -319,6 +330,17 @@ fn visit(
         return Value::Object(out);
     }
     v.clone()
+}
+/// `String.prototype.trim`: ECMAScript white space and line terminators.
+pub fn js_trim(text: &str) -> &str {
+    let space = |c: char| {
+        matches!(
+            c,
+            '\u{9}'..='\u{d}' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}'
+                | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}'
+        )
+    };
+    text.trim_matches(space)
 }
 fn join(path: &str, part: &str) -> String {
     if path.is_empty() {
