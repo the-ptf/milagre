@@ -1,0 +1,176 @@
+use rune::{Env, Runtime};
+use serde_json::json;
+
+use super::model::save;
+use super::{commit_delay, look::commit_name};
+use crate::app::{State, WINDOW_SIZE};
+use crate::settings::nav::Section;
+use crate::settings::rows::row_key;
+
+fn runtime(change: impl FnOnce(&mut State)) -> Runtime<State> {
+    let mut state = State::fixture();
+    super::scene(&mut state);
+    change(&mut state);
+    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, key: &str) {
+    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
+    rt.frame(1.0);
+}
+
+fn tree(rt: &Runtime<State>) -> String {
+    format!("{:?}", rt.accessibility_tree())
+}
+
+#[test]
+fn church_says_whether_angelo_is_on_and_opens_its_page() {
+    let mut state = State::fixture();
+    state.open_settings(Some(Section::Experimental));
+    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    assert!(rt.state.settings.pages.angelo.loaded, "Church reads Angelo's settings");
+    assert!(tree(&rt).contains("On"));
+    press(&mut rt, &row_key("Angelo"));
+    assert!(rt.state.settings.angelo);
+    assert!(rt.find("settings/angelo-header").is_some());
+    press(&mut rt, "settings/church-back");
+    assert!(!rt.state.settings.angelo);
+}
+
+#[test]
+fn the_page_shows_every_group_from_the_daemon() {
+    let rt = runtime(|_| {});
+    let shown = tree(&rt);
+    for words in [
+        "Turn on Angelo",
+        "Starting tasks",
+        "Outcome and permission mode apply to new tasks.",
+        "Routing",
+        "Autopilot",
+        "Sidebar and notifications",
+        "Look and shortcut",
+        "Voice calls",
+        "Projects and memory",
+        "Roles and models",
+        "Computers",
+        "milagre-ade",
+        "Studio",
+    ] {
+        assert!(shown.contains(words), "the page shows {words}");
+    }
+}
+
+#[test]
+fn turning_angelo_off_keeps_the_options_but_stops_their_saves() {
+    let mut rt = runtime(|_| {});
+    press(&mut rt, "settings/angelo-enabled");
+    assert!(!rt.state.settings.pages.angelo.enabled());
+    assert!(tree(&rt).contains(super::OFF_NOTE));
+    save(&mut rt.state, json!({ "notify": false }));
+    assert!(rt.state.settings.pages.angelo.flag("notify"), "an option saves nothing while Angelo is off");
+    press(&mut rt, "settings/angelo-enabled");
+    save(&mut rt.state, json!({ "notify": false }));
+    assert!(!rt.state.settings.pages.angelo.flag("notify"));
+    super::load(&mut rt.state);
+    assert!(!rt.state.settings.pages.angelo.flag("notify"), "the daemon kept it");
+}
+
+#[test]
+fn checks_and_selects_save_at_once() {
+    let mut rt = runtime(|_| {});
+    assert!(rt.state.settings.pages.angelo.flag("boardHidden"), "the board starts hidden, as in main");
+    press(&mut rt, &row_key("Show the board"));
+    assert!(!rt.state.settings.pages.angelo.flag("boardHidden"), "Show the board is the inverse of boardHidden");
+    press(&mut rt, "settings/angelo-autopilot-value");
+    press(&mut rt, "settings/angelo-autopilot/2");
+    assert_eq!(rt.state.settings.pages.angelo.str("autopilot"), "off");
+    assert!(rt.find("settings/angelo-veto-value").is_none(), "Time to veto hides when autopilot is off");
+    assert!(rt.find("settings/angelo-veto-warning").is_none());
+}
+
+#[test]
+fn the_start_delay_clamps_and_the_name_folds_its_spaces() {
+    let mut rt = runtime(|_| {});
+    rt.state.settings.pages.angelo.delay = rune::TextEdit::new("9000");
+    commit_delay(&mut rt.state);
+    assert_eq!(rt.state.settings.pages.angelo.number("startDelaySeconds"), 600.0);
+    rt.state.settings.pages.angelo.delay = rune::TextEdit::new("");
+    commit_delay(&mut rt.state);
+    assert_eq!(rt.state.settings.pages.angelo.delay.text, "600", "empty puts the saved value back");
+    rt.state.settings.pages.angelo.name = rune::TextEdit::new("  Big   Pebble ");
+    commit_name(&mut rt.state);
+    assert_eq!(rt.state.settings.pages.angelo.str("name"), "Big Pebble");
+    rt.state.settings.pages.angelo.name = rune::TextEdit::new("   ");
+    commit_name(&mut rt.state);
+    assert_eq!(rt.state.settings.pages.angelo.name.text, "Big Pebble");
+}
+
+#[test]
+fn a_project_routes_and_keeps_its_hints() {
+    let mut rt = runtime(|_| {});
+    press(&mut rt, "settings/angelo-project//work/notes-app/route");
+    let excluded = |rt: &Runtime<State>| {
+        rt.state.settings.pages.angelo.projects.iter().flatten().find(|p| p.path == "/work/notes-app").map(|p| p.included)
+    };
+    assert_eq!(excluded(&rt), Some(false));
+    press(&mut rt, "settings/angelo-project//work/notes-app");
+    assert!(rt.find("settings/angelo-hints-dialog").is_some());
+    rt.update(|s, _| s.settings.pages.angelo.hint.as_mut().expect("the dialog is open").1 = rune::TextEdit::new("Notes on the phone"));
+    rt.frame(2.0);
+    press(&mut rt, "settings/angelo-hints/save");
+    let project = rt.state.settings.pages.angelo.projects.iter().flatten().find(|p| p.path == "/work/notes-app").cloned().expect("listed");
+    assert_eq!((project.included, project.hints.as_deref()), (false, Some("Notes on the phone")));
+    assert!(rt.find("settings/angelo-hints-dialog").is_none());
+}
+
+#[test]
+fn the_project_search_filters_by_name() {
+    let mut rt = runtime(|_| {});
+    rt.update(|s, _| s.settings.pages.angelo.query = rune::TextEdit::new("zzz"));
+    rt.frame(2.0);
+    assert!(tree(&rt).contains("No Projects match"));
+    rt.update(|s, _| s.settings.pages.angelo.query = rune::TextEdit::new("land"));
+    rt.frame(3.0);
+    let shown = tree(&rt);
+    assert!(shown.contains("Route to landing") && !shown.contains("Route to milagre-ade"), "only the matching Project shows");
+}
+
+#[test]
+fn a_role_turns_off_and_picks_a_model_with_main_s_effort_rule() {
+    let mut rt = runtime(|_| {});
+    let role = |rt: &Runtime<State>, id: &str| {
+        rt.state.settings.pages.angelo.roles().into_iter().find(|role| role["id"] == id).expect("the role is listed")
+    };
+    press(&mut rt, "settings/angelo-role/build/off");
+    assert!(role(&rt, "build")["model"].is_null(), "a role with no model is off");
+    press(&mut rt, "settings/angelo-role/build/model");
+    let models = super::roles::models(&rt.state);
+    let pick = models[0];
+    press(&mut rt, &format!("settings/angelo-role/build/model/{}", pick.id));
+    let built = role(&rt, "build");
+    assert_eq!(built["model"], pick.id);
+    assert_eq!(built["effort"].as_str(), super::roles::effort_after_pick(&pick, None));
+}
+
+#[test]
+fn the_memory_page_ticks_deletes_and_forgets_notes() {
+    let mut rt = runtime(|_| {});
+    press(&mut rt, "settings/angelo-memory");
+    assert!(rt.find("settings/angelo-memory-page").is_some());
+    let notes = |rt: &Runtime<State>| rt.state.settings.pages.angelo.memory.notes.len();
+    let before = notes(&rt);
+    assert!(before > 1);
+    press(&mut rt, "settings/angelo-note/n1");
+    assert!(!rt.state.settings.pages.angelo.memory.notes.iter().find(|note| note.id == "n1").expect("kept").enabled);
+    press(&mut rt, "settings/angelo-note/n2/delete");
+    assert_eq!(notes(&rt), before - 1);
+    press(&mut rt, "settings/angelo-forget");
+    press(&mut rt, "settings/angelo-forget/confirm");
+    assert_eq!(notes(&rt), 0);
+    assert!(tree(&rt).contains("Nothing read yet."));
+    press(&mut rt, "settings/church-back");
+    assert!(rt.state.settings.angelo && !rt.state.settings.pages.angelo.memory_page, "Back goes to Angelo, not Church");
+}

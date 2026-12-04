@@ -859,6 +859,8 @@ pub struct FixtureSource {
     review: Arc<Mutex<ReviewFixture>>,
     /// Settings and keybindings saved while the window runs.
     settings: Arc<MemorySettings>,
+    /// The daemon methods Settings pages call, answered from memory.
+    host: Arc<settings_host::MemoryHost>,
     recorder: Recorder,
     /// Every [`HostWrite`] sent, in order.
     writes: Arc<std::sync::Mutex<Vec<HostWrite>>>,
@@ -872,6 +874,7 @@ impl FixtureSource {
             data: Arc::new(FixtureData::new()),
             no_project: false,
             settings: Arc::default(),
+            host: Arc::default(),
             recorder: Recorder::default(),
             writes: Arc::default(),
             actions: Arc::default(),
@@ -885,6 +888,7 @@ impl FixtureSource {
             data: Arc::new(FixtureData::new()),
             no_project: true,
             settings: Arc::default(),
+            host: Arc::default(),
             recorder: Recorder::default(),
             writes: Arc::default(),
             actions: Arc::default(),
@@ -913,6 +917,11 @@ impl FixtureSource {
     /// The composer's writes and drafts so far; clones of this source share them.
     pub fn recorder(&self) -> &Recorder {
         &self.recorder
+    }
+
+    /// What Settings pages called so far, and the state they wrote.
+    pub fn settings_host(&self) -> &settings_host::MemoryHost {
+        &self.host
     }
 
     /// The writes sent so far, in order.
@@ -1043,6 +1052,10 @@ impl DataSource for FixtureSource {
 
     fn read_settings(&self) -> DataFuture<SettingsMap> {
         ready(Ok(self.settings.read()))
+    }
+
+    fn settings_call(&self, computer: ComputerId, method: String, args: serde_json::Value) -> DataFuture<serde_json::Value> {
+        ready(self.reachable(&computer).and_then(|()| self.host.call(&computer, &method, args)))
     }
 
     fn save_settings(&self, patch: SettingsMap) -> DataFuture<SettingsMap> {

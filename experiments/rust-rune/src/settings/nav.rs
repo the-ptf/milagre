@@ -1,6 +1,6 @@
 //! Settings' pages and the sidebar that lists them (`SettingsNav` in `components/Settings.tsx`): the ungrouped
 //! pages, Agents, Code, Computers & devices (Phone & sharing, This Mac, then each paired computer), Projects (a tile
-//! per recent Project), and Church and About under a line. Voice is not in this window.
+//! per recent Project), and Church and About under a line.
 
 use rune::{Color, El, Icon, col, el, row, text};
 
@@ -24,6 +24,7 @@ pub enum Section {
     General,
     Appearance,
     Chat,
+    Voice,
     Notifications,
     Keybindings,
     Models,
@@ -44,10 +45,11 @@ pub enum Section {
 
 impl Section {
     /// The pages with a fixed row, in nav order.
-    pub const FIXED: [Section; 17] = [
+    pub const FIXED: [Section; 18] = [
         Section::General,
         Section::Appearance,
         Section::Chat,
+        Section::Voice,
         Section::Notifications,
         Section::Keybindings,
         Section::Models,
@@ -70,6 +72,7 @@ impl Section {
             Section::General => "general",
             Section::Appearance => "appearance",
             Section::Chat => "chat",
+            Section::Voice => "voice",
             Section::Notifications => "notifications",
             Section::Keybindings => "keybindings",
             Section::Models => "models",
@@ -98,6 +101,7 @@ impl Section {
             Section::General => "General",
             Section::Appearance => "Appearance",
             Section::Chat => "Chat",
+            Section::Voice => "Voice",
             Section::Notifications => "Notifications",
             Section::Keybindings => "Keybindings",
             Section::Models => "Models",
@@ -122,6 +126,7 @@ impl Section {
             Section::General => &icons::SETTINGS_01,
             Section::Appearance => &icons::PAINT_BOARD,
             Section::Chat => &icons::BUBBLE_CHAT,
+            Section::Voice => &icons::MIC_01,
             Section::Notifications => &icons::NOTIFICATION_01,
             Section::Keybindings => &icons::KEYBOARD,
             Section::Models => &icons::AI_BRAIN_01,
@@ -141,7 +146,7 @@ impl Section {
         }
     }
 
-    /// The nav heading a page sits under; `None` for the first five and the last two.
+    /// The nav heading a page sits under; `None` for the first six and the last two.
     pub fn group(self) -> Option<&'static str> {
         match self {
             Section::Models | Section::Accounts | Section::Usage | Section::Skills | Section::Mcp | Section::Secrets | Section::Browser => {
@@ -223,7 +228,7 @@ fn page_row(look: Look, settings: &Settings, section: Section, badge: Option<El>
     let active = settings.section == section;
     let ink = if active { look.t.ink } else { look.t.ink2 };
     nav_row(look, section.nav_key(), section.title(), active, icons::glyph(section.icon(), IconSize::S16, ink), badge)
-        .on_press(move |s: &mut State| s.settings.go(section, Target::None))
+        .on_press(move |s: &mut State| s.settings_go(section, Target::None))
 }
 
 /// This computer's row label: "This Mac" names itself, a named computer says which one this is.
@@ -256,14 +261,14 @@ pub fn list(
     let here = settings.section == Section::ThisMac;
     list = list.child(
         nav_row(look, Section::ThisMac.nav_key(), &this_mac_label(this_mac), here, computer_dot(look, ink(here), true), None)
-            .on_press(|s: &mut State| s.settings.go(Section::ThisMac, Target::None)),
+            .on_press(|s: &mut State| s.settings_go(Section::ThisMac, Target::None)),
     );
     for (id, name, connected) in computers {
         let target = Target::Computer(id.clone());
         let active = settings.section == Section::Computer && settings.target == target;
         list = list.child(
             nav_row(look, format!("settings/nav/computer/{id}"), name, active, computer_dot(look, ink(active), *connected), None)
-                .on_press(move |s: &mut State| s.settings.go(Section::Computer, target.clone())),
+                .on_press(move |s: &mut State| s.settings_go(Section::Computer, target.clone())),
         );
     }
     if !projects.is_empty() {
@@ -281,7 +286,7 @@ pub fn list(
                 project_glyph(look, &project.name, 16.0, RADIUS_INLINE),
                 None,
             )
-            .on_press(move |s: &mut State| s.settings.go(Section::Project, target.clone())),
+            .on_press(move |s: &mut State| s.settings_go(Section::Project, target.clone())),
         );
     }
     list = list.child(el().key("settings/nav/footer").h(1.0).mx(16.0).mt(12.0).mb(4.0).fill(t.line));

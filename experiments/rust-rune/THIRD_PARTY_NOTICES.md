@@ -25,3 +25,11 @@ Neither holds code from MonoCode (hardbeat920/monocode); its MIT notice stays wi
   (`with_data_store_identifier`) and the SOCKS5 proxy for another computer's pages use macOS 14 APIs; below 14 wry
   falls back to the default data store, so every computer's pages share one sign-in. Other platforms get no webview:
   the panel draws its stand-in.
+
+## Simple Icons
+
+- Source: the 24 × 24 service paths in `packages/shared/src/connector-catalog.ts`, which takes them from
+  https://github.com/simple-icons/simple-icons.
+- Here: `assets/logos/connector-*.svg`.
+- Licence: CC0 1.0 (repository copy: `licenses/simple-icons-LICENSE.md`). The marks are their owners' trademarks, used to
+  name each service.

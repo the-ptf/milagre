@@ -1,0 +1,225 @@
+use rune::{Env, Runtime};
+use serde_json::{Value, json};
+
+use super::map::{self, Direction, LineState};
+use super::model::{ComputerView, route_line, short_date};
+use super::resources::{format_disk, format_memory, gauges};
+use crate::app::{State, WINDOW_SIZE};
+use crate::data::LOCAL;
+use crate::data::fixture::{DEER, FixtureSource, NOW, TIANXU};
+use crate::settings::Target;
+use crate::settings::nav::Section;
+use crate::settings::rows::row_key;
+
+fn runtime(fixture: &FixtureSource, change: impl FnOnce(&mut State)) -> Runtime<State> {
+    let mut state = State::on_fixture(fixture.clone());
+    state.settings.clock = Some(NOW);
+    change(&mut state);
+    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn this_mac(fixture: &FixtureSource) -> Runtime<State> {
+    runtime(fixture, |s| s.open_settings(Some(Section::ThisMac)))
+}
+
+fn computer(fixture: &FixtureSource, id: &str) -> Runtime<State> {
+    let id = id.to_owned();
+    runtime(fixture, move |s| {
+        s.open_settings(Some(Section::ThisMac));
+        s.settings_go(Section::Computer, Target::Computer(id));
+    })
+}
+
+fn press(rt: &mut Runtime<State>, key: &str) {
+    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
+    rt.frame(1.0);
+}
+
+fn tree(rt: &Runtime<State>) -> String {
+    format!("{:?}", rt.accessibility_tree())
+}
+
+#[test]
+fn every_search_entry_lands_on_a_row() {
+    let index: Value = serde_json::from_str(include_str!("../index.json")).unwrap_or_default();
+    let titles: Vec<String> = index["index"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["page"] == "this-mac")
+        .filter_map(|e| e["title"].as_str().map(str::to_owned))
+        .collect();
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    rt.state.settings_change(|store| store.other_computers = true);
+    rt.frame(1.0);
+    for title in titles {
+        assert!(rt.find(&row_key(&title)).is_some(), "search's {title:?} lands on the page");
+    }
+}
+
+#[test]
+fn the_map_folds_a_computer_on_both_sides_into_one_two_way_line() {
+    let fixture = FixtureSource::new();
+    let rt = this_mac(&fixture);
+    let machines = super::this_mac::map_machines(&rt.state.settings.pages.computers);
+    let deer = machines.iter().find(|m| m.name == "deer").map(|m| m.direction);
+    assert_eq!(deer, Some(Direction::Both));
+    assert_eq!(machines.iter().filter(|m| m.name == "deer").count(), 1);
+    let tianxu = machines.iter().find(|m| m.name == "tianxu").cloned();
+    assert_eq!(tianxu.as_ref().map(|m| m.state), Some(LineState::Offline));
+    assert_eq!(tianxu.map(|m| m.detail), Some("Offline, seen 2h ago".into()));
+    assert!(rt.find(&format!("settings/computers/map/computer:{DEER}")).is_some());
+    assert!(rt.find("settings/computers/map/device:fixture-iphone").is_some());
+}
+
+#[test]
+fn zoom_steps_from_the_fitted_zoom_and_fit_returns_to_it() {
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    press(&mut rt, "settings/computers/map/zoom-in");
+    let zoomed = rt.state.settings.pages.computers.zoom.unwrap_or_default();
+    let layout = map::layout(&super::this_mac::map_machines(&rt.state.settings.pages.computers));
+    let fitted = map::fit_zoom(&layout, [super::this_mac::map_width(&rt.state), map::HEIGHT]);
+    assert!((zoomed - fitted * 1.25).abs() < 1e-4);
+    press(&mut rt, "settings/computers/map/fit");
+    assert_eq!(rt.state.settings.pages.computers.zoom, None);
+}
+
+#[test]
+fn the_list_view_is_remembered_and_lists_paired_computers_while_driving() {
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    rt.state.computers_set_view(true);
+    rt.frame(1.0);
+    assert_eq!(rt.state.settings.store.computers_view, "list");
+    assert!(rt.find(&format!("settings/computers/resources/{LOCAL}")).is_some());
+    assert!(rt.find(&format!("settings/computers/resources/{DEER}")).is_none(), "only this computer while not driving others");
+    press(&mut rt, &row_key("Drive other computers"));
+    assert_eq!(fixture.settings_host().calls_of("computers:set-enabled")[0].args, json!([true]));
+    assert!(rt.find(&format!("settings/computers/resources/{DEER}")).is_some());
+    assert!(rt.find("settings/computers/add").is_some());
+    assert!(tree(&rt).contains("Seen 2h ago"));
+}
+
+#[test]
+fn a_row_opens_what_milagre_uses() {
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    rt.state.computers_set_view(true);
+    rt.frame(1.0);
+    press(&mut rt, &format!("settings/computers/resources/{LOCAL}"));
+    assert!(rt.find(&format!("settings/computers/breakdown/{LOCAL}")).is_some());
+    assert!(tree(&rt).contains("Claude · 3 agents"));
+    assert!(tree(&rt).contains("Worktrees · 41"));
+    press(&mut rt, &format!("settings/computers/resources/{LOCAL}"));
+    assert!(rt.find(&format!("settings/computers/breakdown/{LOCAL}")).is_none());
+}
+
+#[test]
+fn gauges_read_like_main() {
+    assert_eq!(format_memory(48.0 * 1024.0 * 1024.0 * 1024.0), "48 GB");
+    assert_eq!(format_memory(512.0 * 1024.0 * 1024.0), "512 MB");
+    assert_eq!(format_disk(1.5e12), "1.5 TB");
+    assert_eq!(format_disk(999.96e9), "1 TB");
+    let low = json!({ "memory": { "total": 100.0, "available": 5.0, "milagre": 30.0 }, "disk": { "total": 10.0, "available": 9.0, "milagre": null, "measuring": true } });
+    let (memory, disk) = gauges(&low).unwrap_or_else(|| panic!("readable"));
+    assert!(memory.low);
+    assert!(disk.is_some_and(|d| d.measuring && d.tooltip == "Measuring Milagre's folders"));
+    assert!(gauges(&json!({ "memory": { "total": "x" } })).is_none());
+}
+
+#[test]
+fn delegation_and_its_errors() {
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    press(&mut rt, &row_key("Delegate to other computers"));
+    assert_eq!(fixture.settings_host().calls_of("linked:remote-enabled:save")[0].args, json!([false]));
+    assert!(!rt.state.settings.pages.computers.delegation.enabled);
+    let _ = fixture.settings_host().call(LOCAL, "fixture:fail-computers", json!(["linked:remote-enabled:save"]));
+    press(&mut rt, &row_key("Delegate to other computers"));
+    assert!(tree(&rt).contains("The fixture refused linked:remote-enabled:save."));
+}
+
+#[test]
+fn computer_use_opens_its_page_and_grants() {
+    let fixture = FixtureSource::new();
+    let mut rt = this_mac(&fixture);
+    press(&mut rt, &row_key("Computer use"));
+    assert!(rt.find("settings/computers/computer-use").is_some());
+    assert!(rt.find("settings/computers/grant/screen-recording").is_some());
+    assert!(rt.find("settings/computers/grant/accessibility").is_none(), "Accessibility is granted");
+    press(&mut rt, "settings/computers/grant/screen-recording");
+    assert_eq!(fixture.settings_host().calls_of("computer-use:guide").len(), 1);
+    assert!(rt.find("settings/computers/grant/screen-recording").is_none());
+    press(&mut rt, &row_key("Show the agent's cursor"));
+    assert_eq!(fixture.settings_host().calls_of("computer-use:settings:save")[0].args, json!([{ "cursor": false }]));
+    press(&mut rt, "settings/computers/computer-use/back");
+    assert!(rt.find("settings/computers/computer-use").is_none());
+}
+
+#[test]
+fn an_online_computer_shows_what_lives_there_and_its_update() {
+    let fixture = FixtureSource::new();
+    let mut rt = computer(&fixture, DEER);
+    let words = tree(&rt);
+    assert!(words.contains("Connected · Milagre 0.261.3 · paired"));
+    assert!(words.contains("rd-car, notes. Accounts and simulators stay on deer."), "hidden Projects stay out");
+    assert!(words.contains("Update available: v0.262.0"));
+    press(&mut rt, "settings/computers/update-install");
+    assert_eq!(fixture.settings_host().calls_of("app-update:install")[0].computer, DEER);
+    assert!(tree(&rt).contains("Restarting…"));
+    press(&mut rt, &row_key("Auto update"));
+    assert_eq!(fixture.settings_host().calls_of("app-update:auto:save")[0].args, json!([true]));
+}
+
+#[test]
+fn an_offline_computer_says_when_it_was_seen_and_reads_nothing_there() {
+    let fixture = FixtureSource::new();
+    let rt = computer(&fixture, TIANXU);
+    let words = tree(&rt);
+    assert!(words.contains("tianxu is offline"));
+    assert!(words.contains("Last seen 2h ago."));
+    assert!(words.contains("Offline, seen 2h ago"));
+    assert!(fixture.settings_host().calls().iter().all(|call| call.computer != TIANXU), "nothing is asked of an offline computer");
+    assert!(rt.find("settings/computers/update-check").is_none());
+}
+
+#[test]
+fn rename_keeps_a_new_name_and_puts_back_an_empty_one() {
+    let fixture = FixtureSource::new();
+    let mut rt = computer(&fixture, DEER);
+    rt.state.settings.pages.computers.name = rune::TextEdit::new("   ");
+    rt.state.computer_rename();
+    assert!(fixture.settings_host().calls_of("computers:rename").is_empty());
+    assert_eq!(rt.state.settings.pages.computers.name.text, "deer");
+    rt.state.settings.pages.computers.name = rune::TextEdit::new("deer studio");
+    rt.state.computer_rename();
+    assert_eq!(fixture.settings_host().calls_of("computers:rename")[0].args, json!([DEER, "deer studio"]));
+}
+
+#[test]
+fn remove_asks_first_then_unhides_and_opens_phone_and_sharing() {
+    let fixture = FixtureSource::new();
+    let mut rt = computer(&fixture, DEER);
+    rt.state.sidebar_set_computer_hidden(DEER, true);
+    press(&mut rt, "settings/computers/remove");
+    assert!(fixture.settings_host().calls_of("computers:remove").is_empty());
+    press(&mut rt, "settings/computers/remove-confirm");
+    assert_eq!(fixture.settings_host().calls_of("computers:remove")[0].args, json!([DEER]));
+    assert!(!rt.state.sidebar.prefs.hidden_computers.contains(DEER));
+    assert_eq!(rt.state.settings.section, Section::Devices);
+}
+
+#[test]
+fn words_match_main() {
+    let mut view = ComputerView { state: "offline".into(), last_seen: Some(NOW - 3 * 60_000), ..ComputerView::default() };
+    assert_eq!(route_line(&view, NOW), "Offline, seen 3 min ago");
+    view.state = "refused".into();
+    assert_eq!(route_line(&view, NOW), "Pair again with a new link.");
+    assert_eq!(short_date(NOW), "Nov 11");
+    assert_eq!(map::route_name(Some("lan"), Some("100.101.2.3"), None), "Tailscale");
+    assert_eq!(map::route_name(Some("relay"), None, Some("wss://relay.example.com/path")), "relay.example.com");
+}

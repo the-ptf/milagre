@@ -79,6 +79,24 @@ pub struct SettingsStore {
     /// `appearance.sidebarUsage` is `compact`: meters as one line of icons.
     pub compact_usage: bool,
     pub appearance: AppearanceState,
+    pub default_model_id: String,
+    pub default_permission_mode: String,
+    pub claude_replies: String,
+    pub open_links_in: String,
+    pub tldr_enabled: bool,
+    pub show_context_size: bool,
+    pub compact_button_display: String,
+    pub other_computers: bool,
+    pub dictation_language: String,
+    pub dictation_model: String,
+    pub dictation_action: String,
+    pub dictation_shortcut_mode: String,
+    pub dictation_enabled: bool,
+    pub dictation_symbols: bool,
+    pub dictation_fix_up: bool,
+    pub dictation_fix_model: String,
+    /// This Mac shows its computers as a map or a list.
+    pub computers_view: String,
 }
 
 impl Default for SettingsStore {
@@ -113,6 +131,23 @@ impl Default for SettingsStore {
             usage_in_sidebar: "button".into(),
             compact_usage: false,
             appearance: AppearanceState::default(),
+            default_model_id: "gpt-6.1-sol".into(),
+            default_permission_mode: "ask".into(),
+            claude_replies: "concise".into(),
+            open_links_in: "milagre".into(),
+            tldr_enabled: true,
+            show_context_size: true,
+            compact_button_display: "threshold".into(),
+            other_computers: false,
+            dictation_language: "auto".into(),
+            dictation_model: "large-v3-turbo".into(),
+            dictation_action: "paste".into(),
+            dictation_shortcut_mode: "hold".into(),
+            dictation_enabled: true,
+            dictation_symbols: false,
+            dictation_fix_up: true,
+            dictation_fix_model: "auto".into(),
+            computers_view: "map".into(),
         }
     }
 }
@@ -156,6 +191,31 @@ impl SettingsStore {
             usage_in_sidebar: text("usageInSidebar", &d.usage_in_sidebar),
             compact_usage: look("sidebarUsage") == Some("compact"),
             appearance: AppearanceState::read(settings),
+            default_model_id: Some(text("defaultModelId", &d.default_model_id)).filter(|id| !id.is_empty()).unwrap_or(d.default_model_id),
+            default_permission_mode: text("defaultPermissionMode", &d.default_permission_mode),
+            claude_replies: text("claudeReplies", &d.claude_replies),
+            open_links_in: if text("openLinksIn", "") == "external" { "external".into() } else { d.open_links_in },
+            tldr_enabled: flag("tldrEnabled", d.tldr_enabled),
+            show_context_size: flag("showContextSize", d.show_context_size),
+            compact_button_display: text("compactButtonDisplay", &d.compact_button_display),
+            other_computers: flag("otherComputers", d.other_computers),
+            dictation_language: Some(text("dictationLanguage", &d.dictation_language))
+                .filter(|code| super::voice::LANGUAGES.iter().any(|(known, _)| known == code))
+                .unwrap_or(d.dictation_language),
+            dictation_model: text("dictationModel", &d.dictation_model),
+            dictation_action: if text("dictationAction", "") == "send" { "send".into() } else { d.dictation_action },
+            dictation_shortcut_mode: if text("dictationShortcutMode", "") == "toggle" {
+                "toggle".into()
+            } else {
+                d.dictation_shortcut_mode
+            },
+            dictation_enabled: settings.get("dictationEnabled") != Some(&Value::Bool(false)),
+            dictation_symbols: settings.get("dictationSymbols") == Some(&Value::Bool(true)),
+            dictation_fix_up: flag("dictationFixUp", d.dictation_fix_up),
+            dictation_fix_model: Some(text("dictationFixModel", &d.dictation_fix_model))
+                .filter(|model| super::voice::FIX_MODELS.iter().any(|(value, _)| value == model))
+                .unwrap_or(d.dictation_fix_model),
+            computers_view: if text("computersView", "") == "list" { "list".into() } else { d.computers_view },
         }
     }
 
@@ -189,6 +249,23 @@ impl SettingsStore {
             ("autoUpdate", json!(self.auto_update)),
             ("usageDisplay", json!(self.usage_display)),
             ("usageInSidebar", json!(self.usage_in_sidebar)),
+            ("defaultModelId", json!(self.default_model_id)),
+            ("defaultPermissionMode", json!(self.default_permission_mode)),
+            ("claudeReplies", json!(self.claude_replies)),
+            ("openLinksIn", json!(self.open_links_in)),
+            ("tldrEnabled", json!(self.tldr_enabled)),
+            ("showContextSize", json!(self.show_context_size)),
+            ("compactButtonDisplay", json!(self.compact_button_display)),
+            ("otherComputers", json!(self.other_computers)),
+            ("dictationLanguage", json!(self.dictation_language)),
+            ("dictationModel", json!(self.dictation_model)),
+            ("dictationAction", json!(self.dictation_action)),
+            ("dictationShortcutMode", json!(self.dictation_shortcut_mode)),
+            ("dictationEnabled", json!(self.dictation_enabled)),
+            ("dictationSymbols", json!(self.dictation_symbols)),
+            ("dictationFixUp", json!(self.dictation_fix_up)),
+            ("dictationFixModel", json!(self.dictation_fix_model)),
+            ("computersView", json!(self.computers_view)),
         ] {
             out.insert(key.into(), value);
         }

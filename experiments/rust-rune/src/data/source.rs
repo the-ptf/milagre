@@ -195,6 +195,14 @@ pub trait DataSource: Send + Sync + 'static {
         let _ = (scope, url);
         ready(Ok(0))
     }
+
+    /// One call a Settings page makes: the daemon method main's Settings sends (`accounts:list`, `mcp:list`,
+    /// `secrets:list`, ...) on `computer` with its JSON arguments, answered with the daemon's JSON. A source that
+    /// can't reach a host answers an error the page shows.
+    fn settings_call(&self, computer: ComputerId, method: String, args: serde_json::Value) -> DataFuture<serde_json::Value> {
+        let _ = (computer, args);
+        ready(Err(anyhow::anyhow!("This window can't run {method}.")))
+    }
 }
 
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {

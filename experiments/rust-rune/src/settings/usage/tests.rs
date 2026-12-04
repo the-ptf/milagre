@@ -1,0 +1,144 @@
+//! Settings › Usage: plan usage, the analytics report and the shared token-usage rules.
+
+use rune::{Env, Runtime};
+use serde_json::json;
+
+use super::report::{Day, Metric, calendar_levels, calendar_summary, calendar_weeks, day_label, format_share, format_tokens, format_usd};
+use super::{Tab, scene};
+use crate::app::{State, WINDOW_SIZE};
+use crate::data::fixture::{DEER, TIANXU};
+use crate::data::{FixtureSource, LOCAL};
+use crate::settings::rows::row_key;
+
+fn runtime(fixture: &FixtureSource) -> Runtime<State> {
+    let mut state = State::on_fixture(fixture.clone());
+    scene(&mut state);
+    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, key: &str) {
+    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
+    rt.frame(0.0);
+}
+
+fn redraw(rt: &mut Runtime<State>) {
+    rt.invalidate();
+    rt.frame(0.0);
+}
+
+fn tree(rt: &Runtime<State>) -> String {
+    format!("{:?}", rt.accessibility_tree())
+}
+
+#[test]
+fn the_shared_formats_match_main() {
+    assert_eq!(format_usd(0.0), "$0");
+    assert_eq!(format_usd(0.004), "<$0.01");
+    assert_eq!(format_usd(56.7), "$56.70");
+    assert_eq!(format_usd(345.6), "$346");
+    assert_eq!(format_usd(1234.4), "$1,234");
+    assert_eq!(format_tokens(980.0), "980");
+    assert_eq!(format_tokens(12_400.0), "12.4k");
+    assert_eq!(format_tokens(3_100_000.0), "3.1M");
+    assert_eq!(format_tokens(270_000_000.0), "270M");
+    assert_eq!(format_share(0.5, 100.0), "<1%");
+    assert_eq!(format_share(30.0, 100.0), "30%");
+    assert_eq!(day_label("2026-10-16", true), "Fri, Oct 16");
+    assert_eq!(day_label("2026-10-16", false), "Oct 16");
+}
+
+#[test]
+fn the_calendar_starts_on_monday_and_shades_by_fifths() {
+    let days: Vec<Day> = (1..=10)
+        .map(|d| Day { key: format!("2026-11-{d:02}"), start: d as f64, tokens: 0.0, cost_usd: if d == 3 { 0.0 } else { d as f64 } })
+        .collect();
+    let weeks = calendar_weeks(&days);
+    assert_eq!(weeks[0].days.iter().filter(|day| day.is_none()).count(), 6, "Nov 1 2026 is a Sunday");
+    assert_eq!(weeks[0].month.as_deref(), Some("Nov"));
+    assert_eq!(weeks[1].month, None);
+    let levels = calendar_levels(&days, Metric::Cost);
+    assert_eq!(levels["2026-11-03"], 0);
+    assert_eq!(levels["2026-11-10"], 5);
+    let (total, active, busiest) = calendar_summary(&days, Metric::Cost);
+    assert_eq!((total, active), (52.0, 9));
+    assert_eq!(busiest, Some(("Nov 10".to_string(), 10.0)));
+}
+
+#[test]
+fn plan_usage_lists_accounts_and_sets_a_default() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    assert_eq!(fixture.settings_host().calls_of("usage:accounts:cached").len(), 1);
+    assert_eq!(fixture.settings_host().calls_of("usage:accounts:read").len(), 1);
+    let shown = tree(&rt);
+    assert!(shown.contains("Claude, 2 accounts"), "{shown}");
+    assert!(shown.contains("82% used"));
+    assert!(shown.contains("Claude didn't answer. Showing the last numbers."));
+    assert!(rt.find(&row_key("Computer")).is_some());
+    press(&mut rt, "settings/usage/claude/personal/default");
+    assert_eq!(
+        fixture.settings_host().calls_of("accounts:select").last().map(|call| call.args.clone()),
+        Some(json!(["claude", "personal"]))
+    );
+    press(&mut rt, "settings/usage/display-value");
+    press(&mut rt, "settings/usage/display/1");
+    assert_eq!(rt.state.settings.store.usage_display, "remaining");
+    assert!(tree(&rt).contains("18% left"));
+    press(&mut rt, "settings/usage/refresh");
+    assert_eq!(fixture.settings_host().calls_of("usage:accounts:read").len(), 3);
+}
+
+#[test]
+fn a_failed_refresh_keeps_the_last_numbers() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    fixture.settings_host().call(LOCAL, "fixture:fail", json!(["usage:accounts:read"])).unwrap();
+    press(&mut rt, "settings/usage/refresh");
+    let shown = tree(&rt);
+    assert!(shown.contains("Couldn't refresh account usage. Try again."), "{shown}");
+    assert!(shown.contains("82% used"), "the last numbers stay");
+    rt.state.usage_choose_computer(TIANXU);
+    redraw(&mut rt);
+    assert!(tree(&rt).contains("Couldn't refresh account usage. Try again."));
+}
+
+#[test]
+fn analytics_reads_the_period_and_picks_days() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    press(&mut rt, "settings/usage/tab/analytics");
+    assert_eq!(rt.state.settings.pages.usage.tab, Tab::Analytics);
+    let request = fixture.settings_host().calls_of("token-usage:read").last().map(|call| call.args[0].clone()).unwrap_or_default();
+    assert_eq!(request["range"], "7d");
+    assert!(tree(&rt).contains("Past 7 days"));
+    press(&mut rt, "settings/usage/range/2");
+    assert!(tree(&rt).contains("Past 30 days"));
+    press(&mut rt, "settings/usage/metric/1");
+    assert_eq!(rt.state.settings.pages.usage.metric, Metric::Tokens);
+    let day = rt.state.settings.pages.usage.report.as_ref().and_then(|r| r.calendar.last()).map(|d| d.key.clone()).unwrap_or_default();
+    press(&mut rt, &format!("settings/usage/day/{day}"));
+    let request = fixture.settings_host().calls_of("token-usage:read").last().map(|call| call.args[0].clone()).unwrap_or_default();
+    assert_eq!(request["days"], json!({ "from": day, "to": day }));
+    assert!(rt.find("settings/usage/clear").is_some());
+    press(&mut rt, "settings/usage/clear");
+    assert_eq!(rt.state.settings.pages.usage.days, None);
+    press(&mut rt, "settings/usage/project//fixture/milagre-ade/more");
+    assert!(tree(&rt).contains("2 smaller Chats"));
+    press(&mut rt, "settings/usage/project//fixture/milagre-ade");
+    assert!(!tree(&rt).contains("Port Settings to Rune"));
+}
+
+#[test]
+fn analytics_shows_empty_and_failed_reads() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.state.usage_set_tab(Tab::Analytics);
+    rt.state.usage_choose_computer(DEER);
+    redraw(&mut rt);
+    assert!(tree(&rt).contains("No usage in this period"));
+    rt.state.usage_choose_computer(TIANXU);
+    redraw(&mut rt);
+    assert!(tree(&rt).contains("Couldn't read token usage: Could not reach tianxu-mini."));
+}
