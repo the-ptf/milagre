@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Chromium (CEF) for the Rune port's Browser panel, macOS only.
 #
-#   scripts/cef-macos.sh run [-- APP ARGS]    debug build with --features cef, a dev bundle, then its binary in the
-#                                            foreground (env such as MILAGRE_RUNE_SOURCE passes through)
+#   scripts/cef-macos.sh run [-- APP ARGS]    debug build with --features cef, a dev bundle, then its binary as a
+#                                            child process (env such as MILAGRE_RUNE_SOURCE passes through). Only the
+#                                            parts of the bundle that changed are copied and signed again, and the app
+#                                            is not exec'd, so Rune's launch timing starts at the app, not the build
 #   scripts/cef-macos.sh assemble APP HELPER  copies the framework into APP and makes its five helper apps from the
 #                                            HELPER binary (scripts/bundle-macos.sh calls this)
 #   scripts/cef-macos.sh dir                  prints the CEF distribution the build uses
@@ -60,10 +62,8 @@ helper_plist() {
 PLIST
 }
 
-assemble() {
-  local app="$1" helper="$2" dist frameworks
-  [ -d "$app/Contents/MacOS" ] || { echo "$app is not an app bundle" >&2; exit 1; }
-  [ -x "$helper" ] || { echo "no helper binary at $helper" >&2; exit 1; }
+framework() {
+  local app="$1" dist frameworks
   dist="$(cef_dir)"
   frameworks="$app/Contents/Frameworks"
   mkdir -p "$frameworks" "$app/Contents/Resources"
@@ -71,6 +71,11 @@ assemble() {
   ditto "$dist/$FRAMEWORK" "$frameworks/$FRAMEWORK"
   cp "$dist/CREDITS.html" "$app/Contents/Resources/chromium-credits.html"
   cp "$crate/packaging/cef-LICENSE.txt" "$app/Contents/Resources/cef-LICENSE.txt"
+}
+
+helpers() {
+  local app="$1" helper="$2" frameworks="$1/Contents/Frameworks"
+  mkdir -p "$frameworks"
   local base="$(defaults read "$app/Contents/Info.plist" CFBundleIdentifier 2>/dev/null || echo "$BUNDLE_ID")"
   for kind in "" " (GPU)" " (Renderer)" " (Plugin)" " (Alerts)"; do
     local name="$EXEC_NAME Helper$kind" suffix
@@ -82,6 +87,14 @@ assemble() {
     helper_plist "$name" "$base.helper${suffix:+.$suffix}" > "$dir/Info.plist"
     printf 'APPL????' > "$dir/PkgInfo"
   done
+}
+
+assemble() {
+  local app="$1" helper="$2"
+  [ -d "$app/Contents/MacOS" ] || { echo "$app is not an app bundle" >&2; exit 1; }
+  [ -x "$helper" ] || { echo "no helper binary at $helper" >&2; exit 1; }
+  framework "$app"
+  helpers "$app" "$helper"
 }
 
 case "${1:-}" in
@@ -98,19 +111,51 @@ case "${1:-}" in
     (cd "$crate" && cargo build --features cef --bin "$EXEC_NAME" --bin "$HELPER_BIN")
     out="$CARGO_TARGET_DIR/debug"
     app="$out/cef-dev/$APP_NAME.app"
-    mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-    cp "$out/$EXEC_NAME" "$app/Contents/MacOS/$EXEC_NAME"
-    cp "$crate/packaging/icon.icns" "$app/Contents/Resources/icon.icns"
-    sed -e "s/@VERSION@/0.0.1/" -e "s/@SHA@/dev/" -e "s/@BUNDLE_ID@/$BUNDLE_ID.dev/g" -e "s/@SCHEME@/milagre-rune-dev/" \
-      "$crate/packaging/Info.plist.in" > "$app/Contents/Info.plist"
-    if [ ! -d "$app/Contents/Frameworks/$FRAMEWORK" ] || [ "$out/$HELPER_BIN" -nt "$app/Contents/Frameworks/$EXEC_NAME Helper.app" ]; then
-      assemble "$app" "$out/$HELPER_BIN"
+    contents="$app/Contents"
+    frameworks="$contents/Frameworks"
+    mkdir -p "$contents/MacOS" "$contents/Resources"
+    changed=""
+    if [ "$out/$EXEC_NAME" -nt "$contents/MacOS/$EXEC_NAME" ]; then
+      cp "$out/$EXEC_NAME" "$contents/MacOS/$EXEC_NAME"
+      changed=1
     fi
-    codesign --force --deep -s - "$app" >/dev/null 2>&1
-    exec "$app/Contents/MacOS/$EXEC_NAME" "$@"
+    if [ "$crate/packaging/icon.icns" -nt "$contents/Resources/icon.icns" ]; then
+      cp "$crate/packaging/icon.icns" "$contents/Resources/icon.icns"
+      changed=1
+    fi
+    plist="$(sed -e "s/@VERSION@/0.0.1/" -e "s/@SHA@/dev/" -e "s/@BUNDLE_ID@/$BUNDLE_ID.dev/g" \
+      -e "s/@SCHEME@/milagre-rune-dev/" "$crate/packaging/Info.plist.in")"
+    if [ "$plist" != "$(cat "$contents/Info.plist" 2>/dev/null)" ]; then
+      printf '%s\n' "$plist" > "$contents/Info.plist"
+      changed=1
+    fi
+    if [ ! -d "$frameworks/$FRAMEWORK" ]; then
+      framework "$app"
+      codesign --force -s - "$frameworks/$FRAMEWORK" >/dev/null 2>&1
+      changed=1
+    fi
+    if [ "$out/$HELPER_BIN" -nt "$frameworks/$EXEC_NAME Helper.app" ]; then
+      helpers "$app" "$out/$HELPER_BIN"
+      for helper_app in "$frameworks/$EXEC_NAME Helper"*.app; do
+        codesign --force -s - "$helper_app" >/dev/null 2>&1
+      done
+      changed=1
+    fi
+    if [ -n "$changed" ]; then
+      codesign --force -s - "$app" >/dev/null 2>&1
+    fi
+    echo "cef-macos.sh: built and bundled in ${SECONDS}s" >&2
+    "$contents/MacOS/$EXEC_NAME" "$@" &
+    child=$!
+    trap 'kill "$child" 2>/dev/null' INT TERM HUP
+    status=0
+    while kill -0 "$child" 2>/dev/null; do
+      if wait "$child"; then status=0; else status=$?; fi
+    done
+    exit "$status"
     ;;
   *)
-    sed -n '2,15p' "$0"
+    sed -n '2,17p' "$0"
     exit 2
     ;;
 esac
