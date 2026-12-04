@@ -40,9 +40,12 @@ pub fn configure(app: App<State>) -> App<State> {
         app = app.window_placement(saved.placement());
     }
     let dir = super::state_dir().filter(|_| !rune::is_headless());
+    let waker = handle.clone();
+    super::webview::install(move || waker.wake());
     handle.update(move |s, _| {
         s.host.window_file = file;
         if let Some(dir) = dir {
+            s.browser = crate::workspace::panel::browser::BrowserState::load(Some(dir.join(crate::workspace::panel::browser::FILE_NAME)));
             s.layout = Layout::load(Some(dir.join(crate::workspace::layout::FILE_NAME)));
             s.dock = Dock::new(Some(dir.join(DOCK_FILE)));
         }

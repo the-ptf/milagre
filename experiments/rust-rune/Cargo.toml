@@ -34,6 +34,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rune = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db", features = ["native-file-dialog"] }
+wry = { version = "0.57", default-features = false, features = ["mac-proxy"] }
+objc2 = "0.6"
 
 [patch.crates-io]
 wgpu-hal = { git = "https://github.com/anomalyco/rune", rev = "c56b9816d8d158be506981168018cf5421a5a4db" }
