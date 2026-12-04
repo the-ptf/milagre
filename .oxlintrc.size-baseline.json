@@ -339,18 +339,10 @@
     {
       "files": ["apps/desktop/app/src/components/PromptComposer.tsx"],
       "rules": {
-        "max-lines": [
-          "error",
-          {
-            "max": 804,
-            "skipBlankLines": true,
-            "skipComments": true
-          }
-        ],
         "max-lines-per-function": [
           "error",
           {
-            "max": 692,
+            "max": 685,
             "skipBlankLines": true,
             "skipComments": true
           }
@@ -734,12 +726,12 @@
         "max-lines-per-function": [
           "error",
           {
-            "max": 470,
+            "max": 466,
             "skipBlankLines": true,
             "skipComments": true
           }
         ],
-        "complexity": ["error", 56]
+        "complexity": ["error", 55]
       }
     },
     {

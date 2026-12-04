@@ -281,6 +281,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
           id === "@milagre/shared/prompt-parts" ||
           id === "@milagre/shared/appearance" ||
           id === "@milagre/shared/prompt-mentions" ||
+          id === "@milagre/shared/skill-catalog" ||
           id === "@milagre/shared/themes" ||
           id === "@milagre/shared/file-kinds" ||
           id === "@milagre/shared/streaming-blocks" ||
@@ -622,6 +623,7 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
         return {
           useReturnKey: () => ({ attach() {} }),
           useOnScreenReturn: () => ({}),
+          useMenuKeys() {},
           useHardwareShortcuts() {},
           chatShortcutIndex: () => null,
           SHORTCUTS: [],
@@ -796,9 +798,12 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "model-sheet-route" && !(id in modules))
         return load("model-sheet-route.ts", { "expo-router": modules["expo-router"] ?? { router: {} } }, "", cache);
       if (base === "orchestrator-answer-line" && !(id in modules)) return { OrchestratorAnswerLine: () => null };
-      if (base === "milagre-mention-rows" && !(id in modules)) return { MilagreMentionRows: () => null };
-      // The @ menu has its own module; no test here opens it.
-      if (base === "prompt-mention-menu" && !(id in modules)) return { MentionMenu: () => null };
+      if (base === "milagre-mention-rows" && !(id in modules)) return { useMilagreMentionItems: () => [] };
+      // The @ menu's rows have their own module; a test that opens it passes it in.
+      if (base === "prompt-mention-menu" && !(id in modules)) return { useMentionItems: () => [], MentionStatus: () => null };
+      // The / and @ menus draw by name; a test reads the rows from its items.
+      if (base === "prompt-suggestions" && !(id in modules)) return { SuggestionList: "SuggestionList" };
+      if (base === "composer-suggestions" && !(id in modules)) return load("composer-suggestions.ts", modules, "", cache);
       if (base === "use-orchestrator" && !(id in modules)) return { useTaskEffort: () => null, useOrchestrator: () => ({ snapshot: null }) };
       // An Angelo Routine's Run names its task and opens its Chat (routine-detail.tsx); no test reads a task here.
       if (base === "orchestrator-actions" && !(id in modules)) return { taskChatKey: () => null };
@@ -2357,6 +2362,10 @@ test("mobile inbox position track jumps across long lists and keeps count and ac
   }
 });
 
+/** The rows of the composer's open `/` or `@` menu (SuggestionList in prompt-suggestions.tsx), or none while it is closed. */
+const suggestionRows = (tree) => find(tree, (node) => node.type === "SuggestionList")?.props.items ?? [];
+const suggestionRow = (tree, title) => suggestionRows(tree).find((row) => row.title === title);
+
 test("mobile slash suggestions filter skills and insert at the caret while preserving surrounding text", () => {
   const react = hookHost();
   let draft = "Please /tl afterwards";
@@ -2403,33 +2412,23 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
   field().props.onSelectionChange({
     nativeEvent: { selection: { start: 10, end: 10 } },
   });
-  const suggestion = find(render(), (node) => node.type === "ListRow" && node.props.title === "/tldr");
-  assert.equal(find(render(), (node) => node.type === "ListRow").props.title, "/tldr", "name prefixes come before description matches");
+  const suggestion = suggestionRow(render(), "/tldr");
+  assert.equal(suggestionRows(render())[0].title, "/tldr", "name prefixes come before description matches");
   assert.ok(suggestion, "a partial slash skill must open a suggestion");
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/docs"),
-    undefined,
-  );
-  suggestion.props.onPress();
+  assert.equal(suggestionRow(render(), "/docs"), undefined);
+  suggestion.onPress();
   assert.equal(draft, "Please /tldr afterwards");
   assert.deepEqual({ ...field().props.selection }, { start: 13, end: 13 });
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow"),
-    undefined,
-    "choosing a skill closes suggestions",
-  );
+  assert.deepEqual(suggestionRows(render()), [], "choosing a skill closes suggestions");
   assert.ok(find(field(), (node) => node.type === "Text" && node.props.children === "/tldr" && node.props.style.color === "accentInk"));
   for (const punctuation of [".", ",", ":"]) {
     draft = `Please /tl${punctuation} afterwards`;
     field().props.onSelectionChange({
       nativeEvent: { selection: { start: 10, end: 10 } },
     });
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/tldr").props.onPress();
+    suggestionRow(render(), "/tldr").onPress();
     assert.equal(draft, `Please /tldr${punctuation} afterwards`, "completion preserves sentence punctuation");
-    assert.equal(
-      find(render(), (node) => node.type === "ListRow"),
-      undefined,
-    );
+    assert.deepEqual(suggestionRows(render()), []);
   }
   for (const [partial, name] of [
     ["plugin:", "plugin:review-code"],
@@ -2439,22 +2438,16 @@ test("mobile slash suggestions filter skills and insert at the caret while prese
     field().props.onSelectionChange({
       nativeEvent: { selection: { start: draft.length, end: draft.length } },
     });
-    find(render(), (node) => node.type === "ListRow" && node.props.title === `/${name}`).props.onPress();
+    suggestionRow(render(), `/${name}`).onPress();
     assert.equal(draft, `/${name} `, "qualified prefixes do not leave duplicate punctuation");
   }
   draft = "/";
   field().props.onSelectionChange({
     nativeEvent: { selection: { start: 1, end: 1 } },
   });
-  assert.ok(
-    find(render(), (node) => node.type === "ListRow" && node.props.title === "/docs"),
-    "a bare slash opens the full catalog",
-  );
+  assert.ok(suggestionRow(render(), "/docs"), "a bare slash opens the full catalog");
   field().props.onBlur();
-  assert.equal(
-    find(render(), (node) => node.type === "ListRow"),
-    undefined,
-  );
+  assert.deepEqual(suggestionRows(render()), []);
 });
 
 for (const reactCompiler of [false, true])
@@ -2551,7 +2544,7 @@ test("mobile skill input preserves edits and clears its description when the car
       render(),
       (node) =>
         (node.type === "Text" && node.props.children === "Rewrite for a skimming reader.") ||
-        (node.type === "ListRow" && node.props.subtitle === "Rewrite for a skimming reader."),
+        (node.type === "SuggestionList" && node.props.items.some((row) => row.subtitle === "Rewrite for a skimming reader.")),
     );
   assert.equal("value" in field().props, false, "native attributed children must not be combined with value");
   assert.ok(find(field(), (node) => node.type === "Text" && node.props.children === "/tldr" && node.props.style.color === "accentInk"));
@@ -20864,7 +20857,7 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
       react,
       "react/jsx-runtime": { jsx, jsxs: jsx },
       "react-native": { Text: "Text" },
-      "./ui": { ListRow: "ListRow", PageScroll: "PageScroll", useStyles: () => ({ muted: {} }) },
+      "./ui": { ListRow: "ListRow", useStyles: () => ({ muted: {} }) },
     }),
   });
   const chats = [
@@ -20890,19 +20883,11 @@ test("phone Chat mentions work without a Worktree and never search or attach fil
     let field = find(render(), (node) => node.type === "Field");
     field.props.onFocus();
     field.props.onSelectionChange({ nativeEvent: { selection: { start: draft.length, end: draft.length } } });
-    const menu = () => {
-      const host = find(render(), (node) => node.type?.name === "MentionMenu");
-      const rows = find(host.type(host.props), (node) => node.type?.name === "MentionRows");
-      return rows.type(rows.props);
-    };
-    const row = find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan review");
+    const row = suggestionRow(render(), "Plan review");
     assert.ok(row);
-    assert.equal(row.props.leading.props.kind, "chat", "a Chat row carries the Chat icon instead of a Chats heading");
-    assert.equal(
-      find(menu(), (node) => node.type === "ListRow" && node.props.title === "Plan self"),
-      undefined,
-    );
-    row.props.onPress();
+    assert.equal(row.leading.props.kind, "chat", "a Chat row carries the Chat icon instead of a Chats heading");
+    assert.equal(suggestionRow(render(), "Plan self"), undefined);
+    row.onPress();
     assert.equal(draft, "@chat:12 ");
     field = find(render(), (node) => node.type === "Field");
     assert.equal(textOf(field), "@Plan review ", "the field shows the Chat's title, not its id");
