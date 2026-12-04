@@ -51,8 +51,7 @@ public final class MilagreHardwareKeysModule: Module {
       MilagreSetShortcuts(list.map { item in
         let command = UIKeyCommand(
           title: item.title,
-          // Answered by every responder (MilagreKeysHook.m), whatever holds focus.
-          action: Selector(("milagre_shortcut:")),
+          action: item.id.hasPrefix("menu.") ? Selector(("milagre_menuShortcut:")) : Selector(("milagre_shortcut:")),
           input: item.input,
           modifierFlags: Self.flags(item.modifiers),
           propertyList: item.id

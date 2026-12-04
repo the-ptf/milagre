@@ -708,7 +708,7 @@ function useMentionLookups(client: Client, root: string, draft: string, known: K
 
 /** The Project's files matching an `@` query, or nothing while `query` is null. */
 function useFileSearch(client: Client, root: string, query: string | null) {
-  const [state, setState] = useState({ root: "", items: [] as string[], error: "", loading: true });
+  const [state, setState] = useState<{ client: Client; root: string; query: string; items: string[]; error: string } | null>(null);
   const [revision, setRevision] = useState(0);
   useEffect(() => {
     if (query === null || !root) return;
@@ -716,8 +716,8 @@ function useFileSearch(client: Client, root: string, query: string | null) {
     const timer = setTimeout(() => {
       client
         .call<string[]>("project:files", [root, query])
-        .then((items) => !cancelled && setState({ root, items: items.slice(0, 40), error: "", loading: false }))
-        .catch((error: Error) => !cancelled && setState({ root, items: [], error: error.message || "failed", loading: false }));
+        .then((items) => !cancelled && setState({ client, root, query, items: items.slice(0, 40), error: "" }))
+        .catch((error: Error) => !cancelled && setState({ client, root, query, items: [], error: error.message || "failed" }));
     }, 120);
     return () => {
       cancelled = true;
@@ -725,5 +725,6 @@ function useFileSearch(client: Client, root: string, query: string | null) {
     };
   }, [client, root, query, revision]);
   const retry = () => setRevision((value) => value + 1);
-  return state.root === root ? { items: state.items, error: state.error, loading: state.loading, retry } : { items: [], error: "", loading: true, retry };
+  const matches = state?.client === client && state.root === root && state.query === query;
+  return matches ? { items: state.items, error: state.error, loading: false, retry } : { items: [], error: "", loading: true, retry };
 }

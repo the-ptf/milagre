@@ -20897,6 +20897,39 @@ test("mobile simulator relayed frames stay in two cache files and never enter in
   assert.equal(h.files.size, 0);
 });
 
+test("the mobile file menu offers only results for its current computer, root and query", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const react = hookHost({ effects: true });
+  const { useFileSearch } = load(
+    "prompt-field.tsx",
+    {
+      react,
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Text: "Text", View: "View" },
+      "react-native-reanimated": reanimatedStub,
+      "@milagre/shared/prompt-skills": require("@milagre/shared/prompt-skills"),
+      "./use-rpc": {},
+      "./ui": {},
+    },
+    "\nexport { useFileSearch };",
+  );
+  const render = (client, query, root = "/work") => {
+    react.begin();
+    return useFileSearch(client, root, query);
+  };
+  const client = { call: async () => ["alpha.txt"] };
+  render(client, "a");
+  t.mock.timers.tick(120);
+  await Promise.resolve();
+  assert.deepEqual(Array.from(render(client, "a").items), ["alpha.txt"]);
+  for (const menu of [render(client, "ab"), render(client, "a", "/other"), render({ ...client }, "a")]) {
+    assert.equal(menu.loading, true);
+    assert.equal(menu.items.length, 0);
+  }
+  assert.deepEqual(Array.from(render(client, "a").items), ["alpha.txt"]);
+  react.unmount();
+});
+
 test("phone Chat mentions work without a Worktree and never search or attach files", async () => {
   const react = hookHost();
   react.useEffect = react.effect;
@@ -23596,13 +23629,14 @@ test("a pending iPad Tab applies only to the composer query that registered it",
     return offered().find((shortcut) => shortcut.input === "\t").id;
   };
   const firstTab = render("review");
-  const nextTab = render("lint");
-  press(firstTab);
+  const queuedFirst = capture(firstTab);
+  render("lint");
+  queuedFirst();
   assert.deepEqual(picked, [], "a queued Tab cannot pick a row in the new query");
-  press(nextTab);
-  assert.deepEqual(picked, ["lint"]);
-  const reopenedTab = render("review");
   press(firstTab);
+  assert.deepEqual(picked, ["lint"], "a fresh press of the already installed Tab command picks the new query's row");
+  const reopenedTab = render("review");
+  queuedFirst();
   press(reopenedTab);
   assert.deepEqual(picked, ["lint", "review"], "returning to an earlier query registers a fresh Tab");
   const delayedPick = capture(reopenedTab);

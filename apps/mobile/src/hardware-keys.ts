@@ -88,7 +88,7 @@ export function useHardwareShortcuts(rules: readonly KeybindingRule[], onShortcu
     if (!native) return;
     const subscription = native.addListener("shortcut", ({ id, action }) => {
       if (commentShortcuts.some((shortcut) => shortcut.id === id)) commentSend?.();
-      else if (MENU_KEY.test(id)) pressMenuKey(id, action);
+      else if (id === "menu.pick" || id === "menu.up" || id === "menu.down") pressMenuKey(id, action);
       else if (id === UNDO.id) undoHistory.undo();
       else if (id === REDO.id) undoHistory.redo();
       else if (keybindingCommand(commandOf(id))?.mobile) latest.current(commandOf(id));
@@ -136,21 +136,20 @@ export function useCommentSendKey(active: boolean, onSend: () => void) {
 }
 
 export type MenuKey = "up" | "down" | "pick";
-type MenuOwner = { id: number; pickAction: number; press: (key: MenuKey) => void; shortcuts: Shortcut[] };
-const MENU_KEY = /^menu\.(up|down|pick)\.(\d+)$/;
+type MenuOwner = { arrowAction: number; pickAction: number; press: (key: MenuKey) => void };
 let menuOwner: MenuOwner | null = null;
 let nextKeyAction = 0;
-const menuShortcuts = (owner: number): Shortcut[] => [
-  { id: `menu.up.${owner}`, input: "UIKeyInputUpArrow", modifiers: [], title: "Previous suggestion" },
-  { id: `menu.down.${owner}`, input: "UIKeyInputDownArrow", modifiers: [], title: "Next suggestion" },
-  { id: `menu.pick.${owner}`, input: "\t", modifiers: [], title: "Pick suggestion" },
+const menuShortcuts: Shortcut[] = [
+  { id: "menu.up", input: "UIKeyInputUpArrow", modifiers: [], title: "Previous suggestion" },
+  { id: "menu.down", input: "UIKeyInputDownArrow", modifiers: [], title: "Next suggestion" },
+  { id: "menu.pick", input: "\t", modifiers: [], title: "Pick suggestion" },
 ];
-const menuKeysSnapshot = () => menuOwner?.shortcuts ?? NO_SHORTCUTS;
+const menuKeysSnapshot = () => (menuOwner ? menuShortcuts : NO_SHORTCUTS);
 
 /** A menu key reaches only the menu it was offered for: one already in flight when another menu took over is dropped. */
-function pressMenuKey(id: string, action?: number) {
-  const [, key, owner] = MENU_KEY.exec(id) ?? [];
-  if (menuOwner && Number(owner) === menuOwner.id && (key !== "pick" || action === menuOwner.pickAction)) menuOwner.press(key as MenuKey);
+function pressMenuKey(id: `menu.${MenuKey}`, action?: number) {
+  const key = id === "menu.pick" ? "pick" : id === "menu.up" ? "up" : "down";
+  if (menuOwner && action === (key === "pick" ? menuOwner.pickAction : menuOwner.arrowAction)) menuOwner.press(key);
 }
 
 /**
@@ -161,27 +160,35 @@ function pressMenuKey(id: string, action?: number) {
 export function useMenuKeys(tokenKey: string | null, selectedKey: string | null, onKey: (key: MenuKey) => void) {
   const latest = useRef(onKey);
   const registered = useRef<MenuOwner | null>(null);
+  const open = tokenKey !== null;
   useLayoutEffect(() => {
     latest.current = onKey;
   }, [onKey]);
   useLayoutEffect(() => {
-    if (tokenKey === null) return;
-    const id = ++nextKeyAction;
-    const owner: MenuOwner = { id, pickAction: 0, press: (key) => latest.current(key), shortcuts: menuShortcuts(id) };
+    if (!open) return;
+    const owner: MenuOwner = { arrowAction: 0, pickAction: 0, press: (key) => latest.current(key) };
     registered.current = menuOwner = owner;
     fieldKeyListeners.forEach((listener) => listener());
     return () => {
       registered.current = null;
-      native?.setKeyAction(`menu.pick.${id}`, null);
-      if (menuOwner === owner) menuOwner = null;
+      if (menuOwner !== owner) return;
+      menuOwner = null;
+      for (const shortcut of menuShortcuts) native?.setKeyAction(shortcut.id, null);
       fieldKeyListeners.forEach((listener) => listener());
     };
+  }, [open]);
+  useLayoutEffect(() => {
+    const owner = registered.current;
+    if (!owner || menuOwner !== owner) return;
+    owner.arrowAction = ++nextKeyAction;
+    native?.setKeyAction("menu.up", owner.arrowAction);
+    native?.setKeyAction("menu.down", owner.arrowAction);
   }, [tokenKey]);
   useLayoutEffect(() => {
     const owner = registered.current;
-    if (!owner) return;
+    if (!owner || menuOwner !== owner) return;
     owner.pickAction = ++nextKeyAction;
-    native?.setKeyAction(`menu.pick.${owner.id}`, owner.pickAction);
+    native?.setKeyAction("menu.pick", owner.pickAction);
   }, [tokenKey, selectedKey]);
 }
 
