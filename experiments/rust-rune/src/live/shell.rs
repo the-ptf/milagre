@@ -90,6 +90,7 @@ impl State {
         state.sidebar.wall = Some(now_ms);
         state.sidebar.now = now_ms();
         state.sidebar.refresh();
+        state.provider_updates_watch();
         state
     }
 }

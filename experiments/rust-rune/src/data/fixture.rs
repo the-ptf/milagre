@@ -870,6 +870,8 @@ pub struct FixtureSource {
     routines: Arc<super::routines::store::RoutineStore>,
     /// The canvas, its Links and the named Links' Chats.
     canvas: Arc<super::canvas_fixture::CanvasFixture>,
+    /// The sidebar choices kept for the next window on this source.
+    sidebar_prefs: Arc<Mutex<serde_json::Value>>,
 }
 
 impl FixtureSource {
@@ -897,6 +899,7 @@ impl FixtureSource {
             terminals: Arc::default(),
             routines: Arc::default(),
             canvas,
+            sidebar_prefs: Arc::default(),
         }
     }
 
@@ -962,6 +965,17 @@ impl FixtureSource {
             sent.push(action);
         }
         ready(Ok(reply))
+    }
+
+    /// `answer`, held back while `method` is held on the settings host.
+    fn held_for<T: Send + 'static>(&self, method: &str, answer: anyhow::Result<T>) -> DataFuture<T> {
+        match self.host.held(method) {
+            Some(held) => Box::pin(async move {
+                held.await;
+                answer
+            }),
+            None => ready(answer),
+        }
     }
 
     fn routine_host(&self, computer: &str) -> anyhow::Result<()> {
@@ -1138,11 +1152,12 @@ impl DataSource for FixtureSource {
     }
 
     fn routines(&self, computer: ComputerId) -> DataFuture<Vec<super::routines::Routine>> {
-        ready(self.routine_host(&computer).map(|()| self.routines.list(&self.data, &computer)))
+        self.held_for("routines:list", self.routine_host(&computer).map(|()| self.routines.list(&self.data, &computer)))
     }
 
     fn routine_call(&self, computer: ComputerId, call: super::routines::RoutineCall) -> DataFuture<super::routines::RoutineReply> {
-        ready(self.routine_host(&computer).and_then(|()| self.routines.call(&self.data, &computer, call, NOW)))
+        let method = call.method();
+        self.held_for(method, self.routine_host(&computer).and_then(|()| self.routines.call(&self.data, &computer, call, NOW)))
     }
 
     fn settings_call(&self, computer: ComputerId, method: String, args: serde_json::Value) -> DataFuture<serde_json::Value> {
@@ -1203,14 +1218,48 @@ impl DataSource for FixtureSource {
         ready(Ok(()))
     }
 
-    fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
-        self.recorder.record(Action::Send { scope, chat, message });
-        ready(Ok(()))
+    fn disconnected(&self) -> Option<String> {
+        self.recorder.host_away()
     }
 
-    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()> {
+    fn searches_messages(&self) -> bool {
+        self.recorder.searches().is_some()
+    }
+
+    fn topic(&self, channel: &str) -> u64 {
+        self.recorder.pushes(channel)
+    }
+
+    fn last_push(&self, channel: &str) -> Option<serde_json::Value> {
+        self.recorder.last_push(channel)
+    }
+
+    fn panel_asks(&self, after: u64) -> Vec<(u64, super::panel::PanelAsk)> {
+        self.recorder.panel_asks(after)
+    }
+
+    fn search_messages(&self, computer: ComputerId, _: String, _: Option<String>, _: bool) -> DataFuture<super::MessageSearch> {
+        ready(self.recorder.searches().ok_or_else(|| anyhow!("{computer}'s host doesn't search messages here yet.")))
+    }
+
+    fn sidebar_prefs(&self) -> serde_json::Value {
+        self.sidebar_prefs.lock().map(|prefs| prefs.clone()).unwrap_or_default()
+    }
+
+    fn save_sidebar_prefs(&self, prefs: serde_json::Value) {
+        if let Ok(mut kept) = self.sidebar_prefs.lock() {
+            *kept = prefs;
+        }
+    }
+
+    fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
+        self.recorder.record(Action::Send { scope, chat, message });
+        ready(self.recorder.refusal().map_or(Ok(()), |why| Err(anyhow!(why))))
+    }
+
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<Option<String>> {
         self.recorder.record(Action::StartChat(request));
-        ready(Ok(()))
+        ready(self.recorder.refusal().map_or_else(|| Ok(self.recorder.new_chat_key()), |why| Err(anyhow!(why))))
     }
 
     fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()> {

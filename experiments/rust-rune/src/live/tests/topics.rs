@@ -29,6 +29,16 @@ fn a_push_the_store_does_not_fold_moves_its_topic_without_rebuilding_the_window(
 }
 
 #[test]
+fn a_push_keeps_its_last_payload_for_the_page_that_reads_it() {
+    let mut reducer = reducer();
+    assert_eq!(reducer.topics.last("agent:cli-progress"), None);
+    let download = json!({ "provider": "codex", "phase": "download", "received": 1, "total": 2 });
+    reducer.apply_event(11, "agent:cli-progress", download.clone()).unwrap();
+    assert_eq!(reducer.topics.version("agent:cli-progress"), 1);
+    assert_eq!(reducer.topics.last("agent:cli-progress"), Some(download));
+}
+
+#[test]
 fn usage_computers_and_pull_request_pushes_are_read_again_as_main_follows_them() {
     let mut reducer = reducer();
     assert_eq!(reducer.apply_event(11, "usage:changed", json!({})).unwrap().follow, vec![Follow::Usage]);
@@ -118,4 +128,23 @@ fn undo_points_keep_tasks_that_changed_files_as_undoable_tasks_does() {
     assert_eq!(points.iter().map(|point| point.id.as_ref()).collect::<Vec<&str>>(), ["a", "d"]);
     assert_eq!((points[0].message_id, points[0].at, points[0].changed), (7, 5, 3));
     assert_eq!(points[1].at, 9);
+}
+
+#[test]
+fn the_hosts_browser_panel_asks_are_kept_in_order_with_a_paired_computers_closes_named_here() {
+    use crate::data::panel::PanelAsk;
+    let mut reducer = reducer();
+    reducer.apply_event(11, "browser-panel:open", json!({ "chatId": "/work/app:7", "url": "https://example.com/" })).unwrap();
+    reducer.apply_event(12, "browser-panel:open", json!({ "chatId": "/work/app:7", "url": "javascript:alert(1)" })).unwrap();
+    let close = json!({ "computerId": "box", "channel": "browser-panel:close-chat-pages", "payload": { "chatId": "/srv/api:3" } });
+    reducer.apply_event(13, "computers:event", close).unwrap();
+    let asks = reducer.topics.asks.after(0);
+    assert_eq!(
+        asks,
+        [
+            (1, PanelAsk::Open { chat: "/work/app:7".into(), url: "https://example.com/".into() }),
+            (2, PanelAsk::CloseChat { chat: "box|/srv/api:3".into() }),
+        ]
+    );
+    assert_eq!(reducer.topics.asks.after(1).len(), 1);
 }

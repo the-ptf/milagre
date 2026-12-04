@@ -49,6 +49,15 @@ pub fn load(s: &mut State) {
     });
 }
 
+/// `simlock:settings`: Simlock's settings again, keeping the address being typed.
+pub fn follow(s: &mut State) {
+    s.settings_request("simlock/read", LOCAL, "simlock:settings:read", json!([]), |s, answer| {
+        if let Ok(value) = answer {
+            s.settings.pages.devices.simlock.settings = SimlockSettings::read(&value);
+        }
+    });
+}
+
 /// The slot of a settings save, which holds Save and check (`saving`).
 const SAVE: &str = "simlock/save";
 /// The slot of Save and check's question to the gateway.

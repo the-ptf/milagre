@@ -94,3 +94,18 @@ fn mark_as_read_clears_the_routines_unread_run_chats() {
     state.mark_routine_read(&routine);
     assert!(super::unread_run_chats(&state).iter().all(|(_, id)| *id != routine));
 }
+
+#[test]
+fn a_change_the_host_is_slow_to_answer_leaves_the_window_free_and_lands_later() {
+    let fixture = crate::data::FixtureSource::new();
+    let mut state = State::on_fixture(fixture.clone());
+    scenes::pin(&mut state);
+    fixture.settings_host().hold("routines:update");
+    state.set_routine_enabled(&local(NIGHTLY), false);
+    assert!(state.routines.find(&local(NIGHTLY)).is_some_and(|routine| routine.enabled), "the list waits for the answer");
+    assert!(!crate::settings::calls::land(&mut state));
+    fixture.settings_host().release("routines:update");
+    assert!(crate::settings::calls::land(&mut state));
+    assert!(state.routines.find(&local(NIGHTLY)).is_some_and(|routine| !routine.enabled), "the list is read again");
+    assert!(state.routines.error.is_none());
+}

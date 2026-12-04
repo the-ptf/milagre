@@ -67,6 +67,9 @@ pub struct Links {
     pub open: Option<LinkWorkspace>,
     read: Read<OpenLink>,
     pending: Option<Option<ChatId>>,
+    /// The open Link read again after a `link:state` push.
+    refresh: Read<OpenLink>,
+    pushes: u64,
 }
 
 impl State {
@@ -183,11 +186,37 @@ fn latest(opened: &OpenLink) -> Option<ChatId> {
 }
 
 /// `AppSpec::poll`: `link:open` and the members' lists that answered.
+/// `link:state`: the open Link is read again, its Chat shown as it now stands.
+fn follow(s: &mut State) -> bool {
+    let pushes = s.source.topic("link:state");
+    let mut answered = false;
+    if pushes != s.link.pushes {
+        s.link.pushes = pushes;
+        if let Some(id) = s.link.open.as_ref().map(|link| link.opened.link.id.clone()) {
+            let read = s.source.open_link(id);
+            let wake = s.read_waker();
+            s.link.refresh.start_waking(read, wake);
+            answered = !s.link.refresh.loading();
+        }
+    }
+    if !(s.link.refresh.land() || answered) {
+        return false;
+    }
+    let Some(opened) = s.link.refresh.ok().cloned() else { return false };
+    let Some(link) = s.link.open.as_mut().filter(|link| link.opened.link.id == opened.link.id) else { return false };
+    link.opened = opened;
+    if let Ok(model) = ShellModel::load_link(s.source.as_ref(), &link.opened, link.session) {
+        s.model = std::rc::Rc::new(model);
+    }
+    true
+}
+
 pub fn poll(s: &mut State, _tx: &mut Tx) -> bool {
     let mut changed = s.link.read.land();
     if changed {
         s.link_landed();
     }
+    changed |= follow(s);
     if let Some(link) = &mut s.link.open {
         for lists in link.lists.values_mut() {
             changed |= lists.uncommitted.land();

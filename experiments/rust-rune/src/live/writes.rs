@@ -78,6 +78,21 @@ fn done(future: DataFuture<Value>) -> DataFuture<ActionReply> {
     then(future, |_| Ok(ActionReply::default()))
 }
 
+/// `executeSend`'s words for a message that didn't go.
+pub const NOT_SENT: &str = "Could not send the message";
+/// `executeSend`'s words for a new Worktree the host didn't make.
+pub const NO_WORKTREE: &str = "Could not create the worktree";
+
+/// `what`, then the host's own words (`ipcErrorMessage`).
+pub fn failed(what: &str, error: &anyhow::Error) -> anyhow::Error {
+    anyhow::anyhow!("{what}: {}", crate::logic::activity::send_retry::ipc_error_message(&error.to_string()))
+}
+
+/// `future` with a failure in `executeSend`'s words.
+pub fn worded<T: Send + 'static>(future: DataFuture<T>, what: &'static str) -> DataFuture<T> {
+    Box::pin(async move { future.await.map_err(|error| failed(what, &error)) })
+}
+
 fn bad_key<T: Send + 'static>(key: &str) -> DataFuture<T> {
     ready(Err(anyhow::anyhow!("{key} is not a Chat.")))
 }
@@ -152,20 +167,23 @@ fn chat_send(
     message: &OutgoingMessage,
     extra: Value,
 ) -> DataFuture<Value> {
-    if let Some(link) = crate::logic::identity::scopes::link_id_of(scope.as_str()) {
-        let mut request = merged(send_request(scope.as_str(), Some(chat), 0, message, at.style()), extra);
-        if let Some(fields) = request.as_object_mut() {
+    let link = crate::logic::identity::scopes::link_id_of(scope.as_str()).map(str::to_owned);
+    let worktree = match (&link, at.worktree(scope.as_str(), chat)) {
+        (Some(_), _) => 0,
+        (None, Some(worktree)) => worktree,
+        (None, None) => return ready(Err(anyhow::anyhow!("{NOT_SENT}: {} isn't loaded yet.", scope.chat_key(chat)))),
+    };
+    let (owner, style) = (scope.as_str().to_owned(), at.style());
+    let method = if link.is_some() { "link:send" } else { "chat:send" };
+    super::uploads::send_after_uploads(commands, scope.as_str(), message.clone(), method, move |message| {
+        let mut request = merged(send_request(&owner, Some(chat), worktree, message, style), extra);
+        if let (Some(link), Some(fields)) = (link, request.as_object_mut()) {
             fields.remove("projectPath");
             fields.remove("worktreeId");
             fields.insert("linkId".into(), json!(link));
         }
-        return send(commands, scope.as_str(), "link:send", json!([request]));
-    }
-    let Some(worktree) = at.worktree(scope.as_str(), chat) else {
-        return ready(Err(anyhow::anyhow!("{} isn't loaded yet.", scope.chat_key(chat))));
-    };
-    let request = merged(send_request(scope.as_str(), Some(chat), worktree, message, at.style()), extra);
-    send(commands, scope.as_str(), "chat:send", json!([request]))
+        json!([request])
+    })
 }
 
 /// One composer write.
@@ -230,25 +248,33 @@ pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -
     match request.isolation {
         Isolation::Local => {
             let Some(worktree) = at.checkout(scope.as_str()) else {
-                return ready(Err(anyhow::anyhow!("{} isn't loaded yet.", request.project)));
+                return ready(Err(anyhow::anyhow!("{NOT_SENT}: {} isn't loaded yet.", request.project)));
             };
-            let body = send_request(scope.as_str(), None, worktree, &message, style);
-            then(send(commands, scope.as_str(), "chat:send", json!([body])), move |receipt| {
-                Ok(receipt["sessionId"].as_u64().map(|id| scope.chat_key(id)))
-            })
+            let owner = scope.as_str().to_owned();
+            let sent = super::uploads::send_after_uploads(commands, scope.as_str(), message, "chat:send", move |message| {
+                json!([send_request(&owner, None, worktree, message, style)])
+            });
+            then(sent, move |receipt| Ok(receipt["sessionId"].as_u64().map(|id| scope.chat_key(id))))
         }
         Isolation::Worktree => {
             let commands = commands.clone();
             started(Box::pin(async move {
+                let message = if super::uploads::needed(scope.as_str(), &message) {
+                    super::uploads::prepare(&commands, scope.as_str(), message)
+                        .await
+                        .map_err(|error| failed(super::uploads::NOT_UPLOADED, &error))?
+                } else {
+                    message
+                };
                 let made = worktree_request(scope.as_str(), &message.body);
                 let created = commands
                     .request(WRITES, scope.computer(), "worktree:create", json!([made]))
                     .await
-                    .map_err(|error| anyhow::anyhow!("Could not create the worktree: {error:#}"))?;
+                    .map_err(|error| failed(NO_WORKTREE, &error))?;
                 let (chat, worktree) =
                     session_for_worktree(&created).ok_or_else(|| anyhow::anyhow!("The new worktree has no Chat: nothing was sent."))?;
                 let body = send_request(scope.as_str(), Some(chat), worktree, &message, style);
-                commands.request(WRITES, scope.computer(), "chat:send", json!([body])).await?;
+                commands.request(WRITES, scope.computer(), "chat:send", json!([body])).await.map_err(|error| failed(NOT_SENT, &error))?;
                 Ok(Some(scope.chat_key(chat)))
             }))
         }

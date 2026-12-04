@@ -311,6 +311,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
+    let live = crate::workspace::chat::composer::poll(s) | live;
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);

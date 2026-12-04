@@ -6,7 +6,7 @@
 use std::future::Future;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::task::{Context, Poll, Wake};
+use std::task::{Context, Poll, Wake, Waker};
 
 use crate::data::{DataFuture, Polled, poll_once};
 
@@ -28,6 +28,15 @@ impl<T> Default for Read<T> {
 impl<T: Send + 'static> Read<T> {
     /// Runs `future`: its answer lands at once when it is ready, else from a thread.
     pub fn start(&mut self, future: DataFuture<T>) {
+        self.run(future, None);
+    }
+
+    /// As [`Read::start`], waking the window with `wake` once a late answer is there to land.
+    pub fn start_waking(&mut self, future: DataFuture<T>, wake: Waker) {
+        self.run(future, Some(wake));
+    }
+
+    fn run(&mut self, future: DataFuture<T>, wake: Option<Waker>) {
         match poll_once(future) {
             Polled::Ready(result) => {
                 self.pending = None;
@@ -37,6 +46,9 @@ impl<T: Send + 'static> Read<T> {
                 let (send, receive) = channel();
                 std::thread::spawn(move || {
                     let _ = send.send(block_on(future));
+                    if let Some(wake) = wake {
+                        wake.wake();
+                    }
                 });
                 self.pending = Some(receive);
             }

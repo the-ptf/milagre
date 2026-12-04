@@ -10,6 +10,7 @@
 pub mod build;
 pub mod commands;
 pub mod corpus;
+pub mod fallback;
 pub mod host;
 pub mod scenes;
 pub mod search;
@@ -71,6 +72,7 @@ pub struct Palette {
     pub corpus: Rc<corpus::Corpus>,
     found: RefCell<Option<Found>>,
     host: host::HostSearch,
+    fallback: host::HostSearch,
     /// Commands whose surface this port doesn't draw, by id, oldest first.
     pub waiting: Vec<&'static str>,
 }
@@ -129,6 +131,7 @@ impl State {
         palette.recent = palette.read_recent();
         palette.found.replace(None);
         palette.host = host::HostSearch::default();
+        palette.fallback = host::HostSearch::default();
         self.palette.items = Rc::new(build::build(self));
         self.palette.corpus = Rc::new(corpus::Corpus::read(self));
     }
@@ -168,10 +171,17 @@ impl State {
         let typed = !query.trim().is_empty();
         let mut matches = if typed { Vec::new() } else { recent_items(&palette.items, &palette.recent) };
         matches.extend(filter_items(&palette.items, query));
+        let mut searching = false;
         if typed && !matches.iter().any(|item| !item.search_only) {
-            matches.extend(palette.corpus.fallback(query));
+            if self.source.searches_messages() {
+                let (found, waiting) = self.palette_fallback();
+                matches.extend(found);
+                searching = waiting;
+            } else {
+                matches.extend(palette.corpus.fallback(query));
+            }
         }
-        group_rows(command_rows(query, matches, true, true))
+        group_rows(command_rows(query, matches, !searching, true))
     }
 
     /// Message mode's rows for the query and filters, searched once per change.

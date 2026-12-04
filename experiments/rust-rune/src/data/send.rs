@@ -42,6 +42,8 @@ pub struct OutgoingImage {
     /// The file on the computer; `None` for a pasted picture that was never saved.
     pub path: Option<Arc<str>>,
     pub bytes: usize,
+    /// A pasted picture's PNG, which the host gets as an upload (`attachment:upload`) before the message.
+    pub data: Option<Arc<[u8]>>,
 }
 
 /// `ChatSendRequest`: one message as `chat:send` carries it.
@@ -178,6 +180,12 @@ pub struct PrActionSend {
 pub struct Recorder {
     actions: Arc<Mutex<Vec<Action>>>,
     drafts: Arc<Mutex<HashMap<String, Arc<str>>>>,
+    refusal: Arc<Mutex<Option<String>>>,
+    started: Arc<Mutex<Option<String>>>,
+    away: Arc<Mutex<Option<String>>>,
+    searches: Arc<Mutex<Option<super::MessageSearch>>>,
+    pushes: Arc<Mutex<HashMap<String, (u64, serde_json::Value)>>>,
+    asks: Arc<Mutex<super::panel::PanelAsks>>,
 }
 
 impl Recorder {
@@ -192,6 +200,74 @@ impl Recorder {
 
     pub fn draft(&self, chat_key: &str) -> Option<Arc<str>> {
         self.drafts.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(chat_key).cloned()
+    }
+
+    /// The sends refuse with `why` from now on; `None` takes them again.
+    pub fn refuse_sends(&self, why: Option<String>) {
+        *self.refusal.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = why;
+    }
+
+    /// Why a send is refused now, if it is.
+    pub fn refusal(&self) -> Option<String> {
+        self.refusal.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The Chat key a new Chat's first message answers from now on.
+    pub fn answer_new_chats(&self, key: Option<String>) {
+        *self.started.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = key;
+    }
+
+    /// The Chat key a new Chat's first message answers.
+    pub fn new_chat_key(&self) -> Option<String> {
+        self.started.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The host is away with `why` from now on; `None` brings it back.
+    pub fn lose_host(&self, why: Option<String>) {
+        *self.away.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = why;
+    }
+
+    /// Why the host is away now, if it is.
+    pub fn host_away(&self) -> Option<String> {
+        self.away.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The source searches messages as a host does from now on, answering `found`; `None` searches its own again.
+    pub fn answer_searches(&self, found: Option<super::MessageSearch>) {
+        *self.searches.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = found;
+    }
+
+    /// What a host search answers, when the source searches as a host does.
+    pub fn searches(&self) -> Option<super::MessageSearch> {
+        self.searches.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The host pushes on `channel`, as the live source counts its pushes.
+    pub fn push(&self, channel: &str) {
+        self.push_with(channel, serde_json::Value::Null);
+    }
+
+    /// The host pushes `payload` on `channel`.
+    pub fn push_with(&self, channel: &str, payload: serde_json::Value) {
+        self.asks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).saw(channel, &payload);
+        let mut pushes = self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let entry = pushes.entry(channel.to_owned()).or_default();
+        *entry = (entry.0 + 1, payload);
+    }
+
+    /// What the host asked of the Browser panel after number `after`.
+    pub fn panel_asks(&self, after: u64) -> Vec<(u64, super::panel::PanelAsk)> {
+        self.asks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).after(after)
+    }
+
+    /// How many times the host pushed on `channel`.
+    pub fn pushes(&self, channel: &str) -> u64 {
+        self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(channel).map_or(0, |(count, _)| *count)
+    }
+
+    /// What the host last pushed on `channel`.
+    pub fn last_push(&self, channel: &str) -> Option<serde_json::Value> {
+        self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(channel).map(|(_, payload)| payload.clone())
     }
 
     /// Keeps `text` as the Chat's draft; an empty one forgets it.

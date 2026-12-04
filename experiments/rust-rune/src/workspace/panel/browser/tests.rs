@@ -6,8 +6,11 @@ use crate::platform::webview::Recorder;
 use crate::workspace;
 
 fn runtime(change: impl FnOnce(&mut State)) -> Runtime<State> {
+    runtime_on(State::fixture(), change)
+}
+
+pub(super) fn runtime_on(mut state: State, change: impl FnOnce(&mut State)) -> Runtime<State> {
     webview::set_host(Box::<Recorder>::default());
-    let mut state = State::fixture();
     change(&mut state);
     let mut rt = Runtime::new(state, workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
     rt.poll = spec().poll;
@@ -19,7 +22,7 @@ thread_local! {
     static CLOCK: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) };
 }
 
-fn step(rt: &mut Runtime<State>) {
+pub(super) fn step(rt: &mut Runtime<State>) {
     let clock = CLOCK.with(|c| {
         c.set(c.get() + 2.0);
         c.get()
@@ -250,7 +253,13 @@ fn streamed_pages_open_here_and_leave_the_row() {
     let mut rt = runtime(|s| {
         s.open_browser();
         let key = s.open.clone().unwrap();
-        s.browser.feeds.insert(key, feed::fixture());
+        s.settings_request(
+            "t",
+            crate::data::LOCAL,
+            "fixture:browser-list",
+            serde_json::json!([key, super::listed_tests::streamed()]),
+            |_, _| {},
+        );
     });
     assert!(rt.find("browser/target/chrome-1:page-1").is_some());
     press(&mut rt, "browser/target/chrome-1:page-1/view");

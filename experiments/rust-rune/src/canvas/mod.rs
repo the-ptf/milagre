@@ -112,6 +112,8 @@ pub struct Canvas {
     pub focus: Option<NamedLink>,
     pub snapshot: Read<CanvasSnapshot>,
     pub work: Read<LinkedWork>,
+    /// The `canvas:links-changed` and `linked:changed` pushes the canvas was read after.
+    pushes: (u64, u64),
     pub error: Option<String>,
     pub filter: CanvasFilter,
     /// `None` until the surface first lays out, when it fits everything.
@@ -471,7 +473,30 @@ fn flow_tick(s: &mut State) -> bool {
 }
 
 /// `AppSpec::poll`: the reads and writes that answered.
+/// `canvas:links-changed` reads the Links again (the sidebar shows them too); `linked:changed` the open work across
+/// them, while the canvas shows it.
+fn follow(s: &mut State) -> bool {
+    let pushes = (s.source.topic("canvas:links-changed"), s.source.topic("linked:changed"));
+    let (links, work) = (pushes.0 != s.canvas.pushes.0, pushes.1 != s.canvas.pushes.1 && s.canvas.open);
+    s.canvas.pushes = pushes;
+    if links {
+        let snapshot = s.source.canvas();
+        s.canvas.snapshot.sticky = true;
+        s.canvas.snapshot.start_waking(snapshot, s.read_waker());
+    }
+    if work {
+        let read = s.source.linked_work();
+        s.canvas.work.sticky = true;
+        s.canvas.work.start_waking(read, s.read_waker());
+    }
+    if links || work {
+        s.canvas_landed();
+    }
+    links || work
+}
+
 pub fn poll(s: &mut State, _clock: f64, _tx: &mut Tx) -> bool {
+    let followed = follow(s);
     let snapshot = s.canvas.snapshot.land();
     let work = s.canvas.work.land();
     if snapshot || work {
@@ -480,7 +505,7 @@ pub fn poll(s: &mut State, _clock: f64, _tx: &mut Tx) -> bool {
             s.canvas_fit();
         }
     }
-    s.canvas_settle() || snapshot || work
+    s.canvas_settle() || snapshot || work || followed
 }
 
 /// Escape closes the Chat mode dialog, then drops a Link being drawn, then leaves the canvas.

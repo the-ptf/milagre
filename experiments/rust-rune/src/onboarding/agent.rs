@@ -145,6 +145,7 @@ fn action(s: &State, look: Look, row: &AgentRow) -> Option<El> {
     Some(
         Button::new(key, label)
             .variant(Variant::Secondary)
+            .disabled(s.onboarding.working.is_some())
             .on_press(move |s: &mut State, _: &mut Tx| s.onboarding_act(provider))
             .build(look)
             .min_w(84.0),

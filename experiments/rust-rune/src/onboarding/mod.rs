@@ -1,6 +1,7 @@
 //! First launch (`Onboarding.tsx`, `OnboardingIntro.tsx`): the Dawn intro on a computer that never opened a
 //! Project, then the Agent and Project steps, and the first Chat's starters once a Project opens.
 
+mod act;
 mod agent;
 mod intro;
 mod project;
@@ -66,6 +67,8 @@ pub struct Onboarding {
     pub error: Option<String>,
     /// The agent whose install command was just copied.
     pub copied: Option<&'static str>,
+    /// The agent whose Install, Update or Sign in is waiting on the host.
+    pub working: Option<&'static str>,
     pub rows: Vec<AgentRow>,
     /// Where [`INTRO_SEEN_FILE`] lives; `None` keeps it in memory.
     pub seen_file: Option<PathBuf>,
@@ -224,12 +227,6 @@ impl State {
             }
         }
         true
-    }
-
-    /// Install, Update, Sign in or Cancel on an agent's row.
-    pub fn onboarding_act(&mut self, provider: &'static str) {
-        let name = crate::workspace::chat::composer::catalog::provider_name(provider);
-        self.onboarding.error = Some(format!("{name} can't be installed or signed in from this window yet. Use Settings › Accounts."));
     }
 
     /// Copy command on an agent people install themselves.
