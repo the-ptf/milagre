@@ -1,4 +1,4 @@
-import { designSvg, type DesignDocument } from "@milagre/shared/design";
+import type { DesignDocument } from "@milagre/shared/design";
 import { designPreviewDocument } from "@milagre/shared/design-preview";
 
 const LIVE_AT = 0.25;
@@ -12,8 +12,9 @@ function previewDimensions(document: DesignDocument, pixelRatio: number, preview
   const factor = Math.min(previewScale * pixelRatio, 1024 / Math.max(document.width, document.height));
   return { width: Math.max(1, Math.ceil(document.width * factor)), height: Math.max(1, Math.ceil(document.height * factor)) };
 }
-export function canvasPreviewSource(document: DesignDocument, pixelRatio: number, previewScale: number) {
+export async function canvasPreviewSource(document: DesignDocument, pixelRatio: number, previewScale: number) {
   const { width, height } = previewDimensions(document, pixelRatio, previewScale);
+  const { designSvg } = await import("@milagre/shared/design");
   const svg = designSvg(designPreviewDocument(document), { embedFonts: false }).replace(
     `width="${document.width}" height="${document.height}"`,
     `width="${width}" height="${height}"`,
@@ -21,7 +22,7 @@ export function canvasPreviewSource(document: DesignDocument, pixelRatio: number
   return { svg: svg.replace("<svg ", '<svg preserveAspectRatio="none" '), width, height };
 }
 async function rasterPreview(document: DesignDocument, pixelRatio: number, releaseSlot: () => void, previewScale: number, releasePixels: () => void) {
-  const { svg, width, height } = canvasPreviewSource(document, pixelRatio, previewScale);
+  const { svg, width, height } = await canvasPreviewSource(document, pixelRatio, previewScale);
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   const image = new Image();
   const listeners = new AbortController();
