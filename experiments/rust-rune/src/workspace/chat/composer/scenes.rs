@@ -79,6 +79,24 @@ pub fn context_card(s: &mut State) {
     s.composer.context_card = true;
 }
 
+pub fn pr_pill(s: &mut State) {
+    let c = &mut s.composer;
+    c.running = false;
+    c.context = Some((156_000.0, 200_000.0));
+    c.prs = vec![crate::data::PullRequest {
+        number: Some(1412),
+        title: "Fix onboarding on Linux".into(),
+        url: "https://github.com/the-ptf/milagre-ade/pull/1412".into(),
+        checks: Some(crate::data::Checks::Failed),
+        ..Default::default()
+    }];
+}
+
+pub fn archived(s: &mut State) {
+    s.composer.running = false;
+    s.composer.block = Some(super::Block { note: super::ARCHIVED_CHAT_NOTE, restore: true });
+}
+
 pub fn new_chat(s: &mut State) {
     s.composer_open_new_chat();
 }
