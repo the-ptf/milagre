@@ -44,12 +44,23 @@ impl LinkEnd {
     }
 }
 
-/// `ProjectLink`: a canvas Link between two ends.
+/// `ProjectLink`: a canvas Link between two ends, with the Chat mode `canvas:snapshot` describes on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanvasLink {
     pub id: String,
     pub a: LinkEnd,
     pub b: LinkEnd,
+    /// `sharedChat`: the named Link and the Chat in it both Worktrees share.
+    pub shared_chat: Option<super::SharedChat>,
+    /// `chatModeTransition`: the mode a switch left unfinished.
+    pub transition: Option<super::ChatMode>,
+}
+
+impl CanvasLink {
+    /// A Link with separate Chats and no switch under way.
+    pub fn new(id: impl Into<String>, a: LinkEnd, b: LinkEnd) -> CanvasLink {
+        CanvasLink { id: id.into(), a, b, shared_chat: None, transition: None }
+    }
 }
 
 /// One write. `chat` is the Chat key, `<scope>#<id>`.

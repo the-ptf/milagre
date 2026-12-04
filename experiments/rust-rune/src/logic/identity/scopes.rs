@@ -8,7 +8,7 @@ use std::fmt;
 
 use crate::logic::marks::Tone;
 
-const PREFIX: &str = "milagre-link:";
+pub const PREFIX: &str = "milagre-link:";
 
 /// This Mac, whose keys carry no computer.
 pub const LOCAL_COMPUTER: &str = "local";

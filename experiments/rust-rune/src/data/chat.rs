@@ -253,6 +253,8 @@ pub struct Chat {
     pub limit_turn: Option<u64>,
     /// `limitResume`: a continuation scheduled for when the limit resets.
     pub limit_resume: Option<LimitResume>,
+    /// `readOnlyReason`: why the Chat only keeps its history (a Link's shared conversation after the switch).
+    pub read_only_reason: Option<Arc<str>>,
 }
 
 /// `LimitResume`: when a stopped reply continues, and the send that will do it.
@@ -300,6 +302,7 @@ impl Chat {
             plan: None,
             limit_turn: None,
             limit_resume: None,
+            read_only_reason: None,
         }
     }
 

@@ -248,6 +248,29 @@ impl DataSource for LiveSource {
         self.live.request(SETTINGS, &computer, &method, args)
     }
 
+    fn canvas(&self) -> DataFuture<crate::data::CanvasSnapshot> {
+        then(self.live.request(SETTINGS, LOCAL, "canvas:snapshot", json!([])), |answer| super::canvas::snapshot(&answer))
+    }
+
+    fn linked_work(&self) -> DataFuture<crate::data::LinkedWork> {
+        then(self.live.request(SETTINGS, LOCAL, "linked:snapshot", json!([])), |answer| super::canvas::linked_work(&answer))
+    }
+
+    fn canvas_write(&self, write: crate::data::CanvasWrite) -> DataFuture<Option<Vec<crate::data::CanvasLink>>> {
+        let answers = write.answers_links();
+        then(self.live.request(SETTINGS, LOCAL, write.method(), write.args()), move |answer| {
+            if answers { super::canvas::links(&answer).map(Some) } else { Ok(None) }
+        })
+    }
+
+    fn named_links(&self) -> DataFuture<Vec<crate::data::NamedLink>> {
+        then(self.live.request(SETTINGS, LOCAL, "link:list", json!([])), |answer| super::canvas::named_links(&answer))
+    }
+
+    fn open_link(&self, id: String) -> DataFuture<crate::data::OpenLink> {
+        then(self.live.request(SETTINGS, LOCAL, "link:open", json!([id])), |answer| super::canvas::open_link(&answer))
+    }
+
     fn simulator_call(&self, lane: &str, computer: ComputerId, method: String, args: Value) -> DataFuture<Value> {
         self.live.request(lane, &computer, &method, args)
     }
