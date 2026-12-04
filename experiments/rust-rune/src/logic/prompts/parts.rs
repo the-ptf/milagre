@@ -822,24 +822,24 @@ mod tests {
 
     #[test]
     fn computer_mentions_plain_and_quoted_names_trailing_punctuation_never_code_or_a_file() {
-        let prompt = "Run it on @computer:Santo, and @computer:\"MacBook Air\". `@computer:Code` @computer:";
+        let prompt = "Run it on @computer:Lisbon, and @computer:\"MacBook Air\". `@computer:Code` @computer:";
         let tokens: Vec<(String, String)> =
             computer_mention_tokens(prompt).iter().map(|t| (t.name.clone(), prompt[t.start..t.end].to_string())).collect();
         assert_eq!(
             tokens,
             vec![
-                ("Santo".to_string(), "@computer:Santo".to_string()),
+                ("Lisbon".to_string(), "@computer:Lisbon".to_string()),
                 ("MacBook Air".to_string(), "@computer:\"MacBook Air\"".to_string())
             ]
         );
-        let computers = |name: &str| name == "Santo";
+        let computers = |name: &str| name == "Lisbon";
         let parts = prompt_parts(prompt, &PromptPartsOptions { computers: &computers, ..plain(&[], &|_| true) });
         let others: Vec<&PromptPart> = parts.iter().filter(|part| !matches!(part, PromptPart::Text { .. })).collect();
-        assert_eq!(others, vec![&PromptPart::Computer { text: "@computer:Santo".into(), name: "Santo".into() }]);
+        assert_eq!(others, vec![&PromptPart::Computer { text: "@computer:Lisbon".into(), name: "Lisbon".into() }]);
         assert_eq!(joined(&parts), prompt);
-        assert_eq!(format_computer_mention("Santo"), "@computer:Santo");
+        assert_eq!(format_computer_mention("Lisbon"), "@computer:Lisbon");
         assert_eq!(format_computer_mention("Alex \"Big\" MacBook"), "@computer:\"Alex Big MacBook\"");
-        assert_eq!(format_computer_mention(" Santo\n"), "@computer:Santo");
+        assert_eq!(format_computer_mention(" Lisbon\n"), "@computer:Lisbon");
         assert_eq!(format_file_mention("computer:notes"), "@\"computer:notes\"");
     }
 

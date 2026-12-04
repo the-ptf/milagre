@@ -75,10 +75,10 @@ fn scopes() -> Value {
         { "key": "link:web", "name": "Web stack", "kind": "link",
           "projects": [
             { "id": "p2", "path": "/fixture/site", "name": "site" },
-            { "id": "p3", "path": "/fixture/happiergym", "name": "happiergym" },
+            { "id": "p3", "path": "/fixture/fieldnotes", "name": "fieldnotes" },
           ] },
-        { "key": "/fixture/happiergym", "name": "happiergym", "kind": "project",
-          "projects": [{ "id": "p3", "path": "/fixture/happiergym", "name": "happiergym" }] },
+        { "key": "/fixture/fieldnotes", "name": "fieldnotes", "kind": "project",
+          "projects": [{ "id": "p3", "path": "/fixture/fieldnotes", "name": "fieldnotes" }] },
         { "key": "/fixture/chats", "name": "Chats", "kind": "project", "chatsHome": true,
           "projects": [{ "id": "p4", "path": "/fixture/chats", "name": "Chats" }] },
     ])
@@ -90,7 +90,7 @@ impl Default for Host {
         computers.insert(LOCAL.to_string(), local_accounts());
         computers.insert(HARBOR.to_string(), remote_accounts());
         let mut assigned = BTreeMap::new();
-        assigned.insert("/fixture/happiergym".to_string(), BTreeMap::from([("codex".to_string(), "personal".to_string())]));
+        assigned.insert("/fixture/fieldnotes".to_string(), BTreeMap::from([("codex".to_string(), "personal".to_string())]));
         Host { computers, assigned, auto_switch: false, resume_at_reset: false, antigravity: "outdated", added: 0, failing: Vec::new() }
     }
 }

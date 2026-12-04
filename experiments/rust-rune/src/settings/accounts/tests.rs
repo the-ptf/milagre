@@ -170,7 +170,7 @@ fn the_limit_switches_save_and_put_back_a_failed_save() {
 fn the_project_switch_assigns_and_warns_about_a_missing_account() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    rt.state.accounts_set_scope("/fixture/happiergym");
+    rt.state.accounts_set_scope("/fixture/fieldnotes");
     redraw(&mut rt);
     let tree_text = tree(&rt);
     assert!(tree_text.contains("Codex account: personal@example.com"), "{tree_text}");
@@ -178,7 +178,7 @@ fn the_project_switch_assigns_and_warns_about_a_missing_account() {
 
     press(&mut rt, "settings/project-accounts/codex-value");
     press(&mut rt, "settings/project-accounts/codex/0");
-    assert_eq!(args(&fixture, "accounts:assign"), vec![json!(["/fixture/happiergym", "codex", null])]);
+    assert_eq!(args(&fixture, "accounts:assign"), vec![json!(["/fixture/fieldnotes", "codex", null])]);
     assert!(tree(&rt).contains("Codex account: work@example.com"));
 
     rt.state.accounts_set_scope("link:web");

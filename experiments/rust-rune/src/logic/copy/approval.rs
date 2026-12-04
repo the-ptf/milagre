@@ -75,9 +75,9 @@ mod tests {
     fn always_allow_names_what_it_covers() {
         assert_eq!(always_allow_label(ApprovalKind::Command, None), "Always allow in this Chat");
         assert_eq!(always_allow_label(ApprovalKind::Delegation, None), "Always allow for this Link in this Chat");
-        assert_eq!(always_allow_label(ApprovalKind::Delegation, Some("Santo")), "Always allow for Santo in this Chat");
+        assert_eq!(always_allow_label(ApprovalKind::Delegation, Some("Lisbon")), "Always allow for Lisbon in this Chat");
         assert_eq!(always_allow_label(ApprovalKind::Setup, None), "Trust this version");
-        assert_eq!(always_allow_label(ApprovalKind::Setup, Some("Santo")), "Trust this version");
+        assert_eq!(always_allow_label(ApprovalKind::Setup, Some("Lisbon")), "Trust this version");
         assert_eq!(always_allow_label(ApprovalKind::Delegation, Some("")), "Always allow for this Link in this Chat");
     }
 }

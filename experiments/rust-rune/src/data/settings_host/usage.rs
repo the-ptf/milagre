@@ -188,8 +188,8 @@ fn token_usage(computer: &str, request: &Value) -> anyhow::Result<Value> {
             true,
         ),
         project(
-            "/fixture/happiergym",
-            "happiergym",
+            "/fixture/fieldnotes",
+            "fieldnotes",
             0.27,
             vec![
                 chat("Workout export to Health", "chat", 0.16, "claude", 8 * HOUR),

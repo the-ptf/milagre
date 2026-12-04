@@ -128,7 +128,7 @@ fn the_source_answers_every_call() {
     let recent = now(source.recent_projects(LOCAL.into())).unwrap();
     assert_eq!(
         recent.iter().map(|project| project.name.as_ref()).collect::<Vec<_>>(),
-        ["milagre-ade", "happiergym", "site", "scratch", "Chats"]
+        ["milagre-ade", "fieldnotes", "site", "scratch", "Chats"]
     );
     assert!(recent[3].hidden && recent[4].is_chats_home());
     assert!(now(source.recent_projects("nowhere".into())).is_err());

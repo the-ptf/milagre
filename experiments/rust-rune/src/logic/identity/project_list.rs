@@ -123,7 +123,7 @@ mod tests {
     fn recent() -> Vec<RecentProject> {
         vec![
             project("/code/milagre-ade", "milagre-ade", false),
-            project("/code/happiergym", "happiergym", false),
+            project("/code/fieldnotes", "fieldnotes", false),
             project("/code/orbit-mobile", "orbit-mobile", false),
         ]
     }
@@ -135,7 +135,7 @@ mod tests {
     #[test]
     fn the_initial_is_the_names_first_letter_in_capitals_and_m_for_none() {
         assert_eq!(project_initial("milagre"), "M");
-        assert_eq!(project_initial("  happiergym"), "H");
+        assert_eq!(project_initial("  fieldnotes"), "F");
         assert_eq!(project_initial(""), "M");
         assert_eq!(project_initial("   "), "M");
         assert_eq!(project_initial("élan"), "É");
@@ -155,13 +155,13 @@ mod tests {
             project_rows(&recent(), "/code/milagre-ade", None),
             [
                 row("/code/milagre-ade", "milagre-ade", "M", true),
-                row("/code/happiergym", "happiergym", "H", false),
+                row("/code/fieldnotes", "fieldnotes", "F", false),
                 row("/code/orbit-mobile", "orbit-mobile", "O", false)
             ]
         );
         let checked: Vec<(String, bool)> =
-            project_rows(&recent(), "/code/happiergym", None).into_iter().map(|row| (row.name, row.current)).collect();
-        assert_eq!(checked, [("milagre-ade".to_owned(), false), ("happiergym".to_owned(), true), ("orbit-mobile".to_owned(), false)]);
+            project_rows(&recent(), "/code/fieldnotes", None).into_iter().map(|row| (row.name, row.current)).collect();
+        assert_eq!(checked, [("milagre-ade".to_owned(), false), ("fieldnotes".to_owned(), true), ("orbit-mobile".to_owned(), false)]);
     }
 
     #[test]
@@ -173,7 +173,7 @@ mod tests {
             [
                 ("plain folder".to_owned(), true),
                 ("milagre-ade".to_owned(), false),
-                ("happiergym".to_owned(), false),
+                ("fieldnotes".to_owned(), false),
                 ("orbit-mobile".to_owned(), false)
             ]
         );
@@ -191,13 +191,13 @@ mod tests {
         list.push(project("/code/blank", "  ", false));
         let rows = project_rows(&list, "/code/milagre-ade", None);
         let paths: Vec<&str> = rows.iter().map(|row| row.path.as_str()).collect();
-        assert_eq!(paths, ["/code/milagre-ade", "/code/happiergym", "/code/orbit-mobile", "/code/blank"]);
+        assert_eq!(paths, ["/code/milagre-ade", "/code/fieldnotes", "/code/orbit-mobile", "/code/blank"]);
         assert_eq!(rows[3].initial, "M");
     }
 
     #[test]
     fn a_new_chat_starts_in_the_open_project_when_it_is_this_macs() {
-        assert_eq!(new_chat_project(Some("/code/happiergym"), false, &recent()).as_deref(), Some("/code/happiergym"));
+        assert_eq!(new_chat_project(Some("/code/fieldnotes"), false, &recent()).as_deref(), Some("/code/fieldnotes"));
     }
 
     #[test]
@@ -205,7 +205,7 @@ mod tests {
         let mut mixed = vec![project("harbor|/code/orbit-events", "orbit-events", false), project("/code/hidden", "hidden", true)];
         mixed.extend(recent());
         assert_eq!(new_chat_project(Some("harbor|/code/orbit-events"), false, &mixed).as_deref(), Some("/code/milagre-ade"));
-        assert_eq!(new_chat_project(Some("/code/happiergym"), false, &mixed).as_deref(), Some("/code/happiergym"));
+        assert_eq!(new_chat_project(Some("/code/fieldnotes"), false, &mixed).as_deref(), Some("/code/fieldnotes"));
         assert_eq!(new_chat_project(None, false, &mixed).as_deref(), Some("/code/milagre-ade"));
         assert_eq!(new_chat_project(Some(""), false, &mixed).as_deref(), Some("/code/milagre-ade"));
     }

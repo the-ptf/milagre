@@ -69,7 +69,7 @@ fn seed() -> BTreeMap<String, Project> {
     };
     BTreeMap::from([
         ("/fixture/milagre-ade".to_string(), ade),
-        ("/fixture/happiergym".to_string(), gym),
+        ("/fixture/fieldnotes".to_string(), gym),
         ("/fixture/site".to_string(), site),
         ("/fixture/scratch".to_string(), Project { validation: json!({ "commands": [], "afterTask": true }), ..Project::default() }),
     ])

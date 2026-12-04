@@ -59,11 +59,11 @@ fn idle_worktrees() -> Vec<Value> {
     vec![
         idle("No project", "chats", "Draft release notes", 120, Some(24_000_000), 1, 0, 0),
         idle("milagre-ade", "milagre-ade", "Sidebar search row polish", 95, Some(412_000_000), 2, 0, 0),
-        idle("happiergym", "happiergym", "Cardio summary card", 74, Some(1_240_000_000), 1, 0, 0),
+        idle("fieldnotes", "fieldnotes", "Cardio summary card", 74, Some(1_240_000_000), 1, 0, 0),
         idle("site", "site", "Landing hero copy", 62, Some(186_000_000), 1, 3, 0),
         idle("milagre-ade", "milagre-ade", "Relay reconnect backoff", 41, Some(655_000_000), 3, 0, 0),
         idle("milagre-ade", "milagre-ade", "Try a scroll fade", 33, None, 1, 0, 2),
-        idle("happiergym", "happiergym", "Watch sync retry", 5, Some(98_000_000), 1, 0, 0),
+        idle("fieldnotes", "fieldnotes", "Watch sync retry", 5, Some(98_000_000), 1, 0, 0),
     ]
 }
 
@@ -156,7 +156,7 @@ impl Default for Host {
             detect: true,
             idle: idle_worktrees(),
             sources: import_sources(),
-            overrides: BTreeMap::from([("/fixture/happiergym".to_string(), false)]),
+            overrides: BTreeMap::from([("/fixture/fieldnotes".to_string(), false)]),
         }
     }
 }
@@ -165,7 +165,7 @@ impl Default for Host {
 fn last_sync(path: &str) -> Value {
     match path {
         "/fixture/milagre-ade" => json!({ "at": NOW - 3 * 3_600_000, "outcome": "updated", "branch": "main", "commit": "4f2c9e1" }),
-        "/fixture/happiergym" => {
+        "/fixture/fieldnotes" => {
             json!({ "at": NOW - 2 * DAY, "outcome": "skipped", "branch": "main", "message": "main has commits that aren't pushed" })
         }
         "/fixture/site" => json!({ "at": NOW - 25 * 60_000, "outcome": "up-to-date", "branch": "main" }),

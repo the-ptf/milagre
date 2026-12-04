@@ -34,13 +34,13 @@ const DONE_TABLE: [(usize, &str, i64, i64, i64, Provider); 18] = [
     (MILAGRE, "Reproduce Windows NSIS Daemon crash on first launch", 420, 55, 5_404, Provider::Codex),
     (ADE, "GPUI Settings package (Antigravity)", 240, 77, 3_730, Provider::Antigravity),
     (HOME, "Find 1Password recovery codes", 180, 130, 953, Provider::Claude),
-    (HAPPIERGYM, "HealthKit workout export drops heart rate", 600, 290, 2_412, Provider::Claude),
+    (FIELDNOTES, "HealthKit workout export drops heart rate", 600, 290, 2_412, Provider::Claude),
     (ORBIT, "Fleet report plan options", 700, 380, 618, Provider::Claude),
     (SITE, "Landing Dawn hero polish", 900, 515, 1_847, Provider::Claude),
     (ADE, "Relay Durable Object duration probe", 1_100, 640, 3_011, Provider::Codex),
     (ADE_COPY, "Subchat bookmark escalation", 1_300, 790, 4_929, Provider::Claude),
     (HARBOR_HOME, "Rotate the Cloudflare token", 1_500, 960, 301, Provider::Claude),
-    (HAPPIERGYM, "Expo SDK 58 upgrade check", 1_800, 1_210, 7_225, Provider::Claude),
+    (FIELDNOTES, "Expo SDK 58 upgrade check", 1_800, 1_210, 7_225, Provider::Claude),
     (NOTES, "Weekly planning notes", 2_000, 1_480, 412, Provider::Antigravity),
     (ADE, "Sidebar filters per device", 2_600, 1_890, 2_655, Provider::Claude),
     (MILAGRE, "Windows installer signing", 3_000, 2_300, 1_533, Provider::Kiro),
@@ -107,7 +107,7 @@ const fn home(computer: &'static str, path: &'static str) -> ProjectSpec {
 /// Every scope, each computer's in its recent order with its Chats home last.
 const PROJECTS: [ProjectSpec; 10] = [
     project(LOCAL, "/fixture/milagre-ade", "milagre-ade", None, Some("github.com/the-ptf/milagre-ade")),
-    project(LOCAL, "/fixture/happiergym", "happiergym", Some(hex("#1f9d6b")), Some("github.com/alex/happiergym")),
+    project(LOCAL, "/fixture/fieldnotes", "fieldnotes", Some(hex("#1f9d6b")), Some("github.com/alex/fieldnotes")),
     project(LOCAL, "/fixture/site", "site", None, Some("github.com/the-ptf/site")),
     ProjectSpec { hidden: true, ..project(LOCAL, "/fixture/scratch", "scratch", None, None) },
     home(LOCAL, "/fixture/chats"),
@@ -119,7 +119,7 @@ const PROJECTS: [ProjectSpec; 10] = [
     ProjectSpec { git: false, ..project(HARBOR, "/fixture/harbor/notes", "notes", None, None) },
 ];
 const ADE: usize = 0;
-const HAPPIERGYM: usize = 1;
+const FIELDNOTES: usize = 1;
 const SITE: usize = 2;
 const SCRATCH: usize = 3;
 const HOME: usize = 4;
@@ -129,7 +129,7 @@ const ORBIT: usize = 7;
 const HARBOR_HOME: usize = 8;
 const NOTES: usize = 9;
 /// The scopes filler Chats go to (not the hidden one).
-const FILLER_SCOPES: [usize; 9] = [ADE, HAPPIERGYM, SITE, HOME, MILAGRE, ADE_COPY, ORBIT, HARBOR_HOME, NOTES];
+const FILLER_SCOPES: [usize; 9] = [ADE, FIELDNOTES, SITE, HOME, MILAGRE, ADE_COPY, ORBIT, HARBOR_HOME, NOTES];
 
 /// The Chat the window opens on, whose transcript is [`super::transcript_fixture`]'s.
 const SHOWN: &str = "Fix Linux onboarding intro hang";
@@ -379,13 +379,13 @@ impl FixtureData {
             routine: Some(Some(true)),
             live: Live::Approval("npm outdated --json"),
             outcome: None,
-            ..named(HAPPIERGYM, "Nightly dependency check", 45)
+            ..named(FIELDNOTES, "Nightly dependency check", 45)
         });
         // The Run before it: hidden and idle, so never listed.
-        push(Spec { routine: Some(Some(true)), ..named(HAPPIERGYM, "Nightly dependency check", 1_485) });
+        push(Spec { routine: Some(Some(true)), ..named(FIELDNOTES, "Nightly dependency check", 1_485) });
         // A Run Chat the user kept (pinned once, so the host stopped hiding it).
         push(Spec { routine: Some(Some(false)), prs: vec![1013], ..named(ADE, "Babysit PR #1013", 50) });
-        push(Spec { commands: vec!["npm run dev"], ..named(HAPPIERGYM, "Live Activity for rest timer", 60) });
+        push(Spec { commands: vec!["npm run dev"], ..named(FIELDNOTES, "Live Activity for rest timer", 60) });
         push(Spec { unread: true, provider: Provider::Codex, prs: vec![1010, 1004], ..named(SITE, "Landing page Lighthouse budget", 75) });
         push(Spec { provider: Provider::Kiro, prs: vec![1005], ..named(ADE_COPY, "Chat switch panel flash", 90) });
         push(Spec { provider: Provider::Antigravity, ..named(NOTES, "Meeting notes cleanup", 110) });
