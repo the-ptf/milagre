@@ -2,7 +2,7 @@
 //! pages, Agents, Code, Computers & devices (Phone & sharing, This Mac, then each paired computer), Projects (a tile
 //! per recent Project), and Church and About under a line. Voice is not in this window.
 
-use rune::{El, Icon, col, el, row, text};
+use rune::{Color, El, Icon, col, el, row, text};
 
 use super::{Settings, Target};
 use crate::app::State;
@@ -10,9 +10,9 @@ use crate::data::Project;
 use crate::icons::{self, IconSize};
 use crate::logic::identity::project_list::project_initial;
 use crate::theme::Look;
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_11, TEXT_13, weight};
-use crate::ui::{dot, project_tile};
+use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL, RADIUS_INLINE};
+use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_10, TEXT_11, TEXT_13, weight};
+use crate::ui::dot;
 
 /// The nav column's width.
 pub const NAV_WIDTH: f32 = 248.0;
@@ -129,11 +129,12 @@ impl Section {
             Section::Usage => &icons::CHART_COLUMN,
             Section::Skills => &icons::BOOK_OPEN_01,
             Section::Mcp => &icons::PLUG_01,
-            Section::Secrets => &icons::LOCK,
+            Section::Secrets => &icons::KEY_01,
             Section::Browser => &icons::GLOBE_02,
             Section::Worktrees => &icons::FOLDER_TREE,
             Section::Devices => &icons::SMARTPHONE,
-            Section::ThisMac | Section::Computer => &icons::COMPUTER,
+            Section::ThisMac => &icons::LAPTOP,
+            Section::Computer => &icons::COMPUTER,
             Section::Project => &icons::FOLDER_01,
             Section::Experimental => &icons::CHURCH,
             Section::About => &icons::INFORMATION_CIRCLE,
@@ -160,13 +161,45 @@ impl Section {
 }
 
 fn heading(look: Look, title: &str) -> El {
-    text(title).font(look.ui(weight(TEXT_11, SEMIBOLD))).color(look.t.ink3).mx(16.0).mt(12.0).mb(2.0).role("heading").level(6)
+    row()
+        .h(24.0)
+        .mx(8.0)
+        .mt(12.0)
+        .mb(2.0)
+        .px(8.0)
+        .center_y()
+        .role("heading")
+        .level(6)
+        .label(title)
+        .child(text(title).font(look.ui(weight(TEXT_11, SEMIBOLD))).color(look.t.ink3))
 }
 
-fn nav_row(look: Look, key: String, label: &str, active: bool, lead: El, trail: Option<El>) -> El {
+/// A computer's glyph: the computer with its presence dot on the bottom-right corner, ringed in the nav's colour.
+pub fn computer_dot(look: Look, ink: Color, connected: bool) -> El {
+    let tone = if connected { look.t.green } else { look.t.ink4 };
+    el().w(16.0)
+        .h(16.0)
+        .a11y_hidden()
+        .child(icons::glyph(&icons::COMPUTER, IconSize::S16, ink))
+        .child(el().absolute(8.0, 8.0).w(12.0).h(12.0).radius(6.0).fill(tone).border(2.0, look.t.page))
+}
+
+/// A Project's glyph: its initial on an ink tile.
+pub fn project_glyph(look: Look, name: &str, side: f32, radius: f32) -> El {
+    row()
+        .w(side)
+        .h(side)
+        .radius(radius)
+        .fill(look.t.ink)
+        .center()
+        .a11y_hidden()
+        .child(text(project_initial(name)).font(look.ui(weight(TEXT_10, SEMIBOLD))).color(look.t.surface).nowrap())
+}
+
+fn nav_row(look: Look, key: String, label: &str, active: bool, lead: El, badge: Option<El>) -> El {
     let t = look.t;
     let ink = if active { t.ink } else { t.ink2 };
-    let mut r = row()
+    let r = row()
         .key(key)
         .role("tab")
         .label(label)
@@ -180,65 +213,79 @@ fn nav_row(look: Look, key: String, label: &str, active: bool, lead: El, trail: 
         .center_y()
         .radius(RADIUS_CONTROL)
         .no_window_drag()
-        .child(lead)
-        .child(text(label).font(look.ui(weight(TEXT_13, MEDIUM))).color(ink).grow(1.0).truncate())
-        .children(trail);
-    r = if active { r.fill(t.hover2) } else { r.hover(t.hover).press(t.hover2) };
-    r
+        .child(el().w(16.0).h(16.0).center().child(lead))
+        .child(text(label).font(look.ui(weight(TEXT_13, MEDIUM))).color(ink).grow(1.0).min_w(0.0).truncate())
+        .children(badge);
+    if active { r.fill(t.hover2) } else { r.hover(t.hover).press(t.hover2) }
 }
 
-fn page_row(look: Look, settings: &Settings, section: Section, trail: Option<El>) -> El {
+fn page_row(look: Look, settings: &Settings, section: Section, badge: Option<El>) -> El {
     let active = settings.section == section;
     let ink = if active { look.t.ink } else { look.t.ink2 };
-    nav_row(look, section.nav_key(), section.title(), active, icons::glyph(section.icon(), IconSize::S16, ink), trail)
+    nav_row(look, section.nav_key(), section.title(), active, icons::glyph(section.icon(), IconSize::S16, ink), badge)
         .on_press(move |s: &mut State| s.settings.go(section, Target::None))
 }
 
+/// This computer's row label: "This Mac" names itself, a named computer says which one this is.
+pub fn this_mac_label(name: &str) -> String {
+    let name = name.trim();
+    if name.is_empty() || name.eq_ignore_ascii_case("this mac") { "This Mac".into() } else { format!("{name} (this Mac)") }
+}
+
 /// The nav list under the search field.
-pub fn list(look: Look, settings: &Settings, computers: &[(String, String, bool)], projects: &[Project], update_ready: bool) -> El {
+pub fn list(
+    look: Look,
+    settings: &Settings,
+    this_mac: &str,
+    computers: &[(String, String, bool)],
+    projects: &[Project],
+    update_ready: bool,
+) -> El {
     let t = look.t;
-    let mut list = col().key("settings/nav").role("tablist").label("Settings").focus_group().pb(12.0);
+    let ink = |active: bool| if active { t.ink } else { t.ink2 };
+    let mut list = col().key("settings/nav").role("tablist").label("Settings").focus_group().pb(8.0);
     let mut group = None;
-    for section in Section::FIXED {
-        if section == Section::Experimental {
-            for (id, name, connected) in computers {
-                let target = Target::Computer(id.clone());
-                let active = settings.section == Section::Computer && settings.target == target;
-                let lead = icons::glyph(&icons::COMPUTER, IconSize::S16, if *connected { t.ink2 } else { t.ink4 });
-                list = list.child(
-                    nav_row(look, format!("settings/nav/computer/{id}"), name, active, lead, None)
-                        .on_press(move |s: &mut State| s.settings.go(Section::Computer, target.clone())),
-                );
-            }
-            if !projects.is_empty() {
-                list = list.child(heading(look, "Projects"));
-            }
-            for project in projects {
-                let target = Target::Project(project.path.to_string());
-                let active = settings.section == Section::Project && settings.target == target;
-                let tile = project_tile(
-                    look,
-                    &project_initial(&project.name),
-                    project.tile.and_then(|tile| rune::color::hex(&tile.to_hex())),
-                    16.0,
-                );
-                list = list.child(
-                    nav_row(look, format!("settings/nav/project/{}", project.path), &project.name, active, tile, None)
-                        .on_press(move |s: &mut State| s.settings.go(Section::Project, target.clone())),
-                );
-            }
-            list = list.child(el().h(1.0).mx(16.0).my(8.0).fill(t.line));
-        }
-        if section.group() != group && section.group().is_some() {
+    for section in Section::FIXED.into_iter().take_while(|s| *s != Section::Devices) {
+        if section.group().is_some() && section.group() != group {
             list = list.child(heading(look, section.group().unwrap_or_default()));
         }
         group = section.group();
-        let trail = match section {
-            Section::ThisMac => Some(dot(t.green, 6.0)),
-            Section::About if update_ready => Some(dot(t.accent, 6.0)),
-            _ => None,
-        };
-        list = list.child(page_row(look, settings, section, trail));
+        list = list.child(page_row(look, settings, section, None));
     }
-    list
+    list = list.child(heading(look, "Computers & devices")).child(page_row(look, settings, Section::Devices, None));
+    let here = settings.section == Section::ThisMac;
+    list = list.child(
+        nav_row(look, Section::ThisMac.nav_key(), &this_mac_label(this_mac), here, computer_dot(look, ink(here), true), None)
+            .on_press(|s: &mut State| s.settings.go(Section::ThisMac, Target::None)),
+    );
+    for (id, name, connected) in computers {
+        let target = Target::Computer(id.clone());
+        let active = settings.section == Section::Computer && settings.target == target;
+        list = list.child(
+            nav_row(look, format!("settings/nav/computer/{id}"), name, active, computer_dot(look, ink(active), *connected), None)
+                .on_press(move |s: &mut State| s.settings.go(Section::Computer, target.clone())),
+        );
+    }
+    if !projects.is_empty() {
+        list = list.child(heading(look, "Projects"));
+    }
+    for project in projects {
+        let target = Target::Project(project.path.to_string());
+        let active = settings.section == Section::Project && settings.target == target;
+        list = list.child(
+            nav_row(
+                look,
+                format!("settings/nav/project/{}", project.path),
+                &project.name,
+                active,
+                project_glyph(look, &project.name, 16.0, RADIUS_INLINE),
+                None,
+            )
+            .on_press(move |s: &mut State| s.settings.go(Section::Project, target.clone())),
+        );
+    }
+    list = list.child(el().key("settings/nav/footer").h(1.0).mx(16.0).mt(12.0).mb(4.0).fill(t.line));
+    list = list.child(page_row(look, settings, Section::Experimental, None));
+    let badge = update_ready.then(|| dot(t.accent, 6.0).mr(4.0).role("status").label("Update available"));
+    list.child(page_row(look, settings, Section::About, badge))
 }

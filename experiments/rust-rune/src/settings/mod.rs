@@ -22,7 +22,7 @@ pub mod stubs;
 #[cfg(test)]
 mod tests;
 
-use rune::{Cx, El, KeyEvent, Transition, Tx, col, el, row, text, text_input};
+use rune::{Color, Cx, El, Key, KeyEvent, Transition, Tx, col, el, row, text, text_input};
 
 use crate::app::State;
 use crate::data::{LOCAL, Polled, Project, poll_once};
@@ -30,7 +30,7 @@ use crate::icons::{self, IconSize};
 use crate::platform::keys::Keymap;
 use crate::theme::Look;
 use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
-use crate::theme::metrics::{CONTROL_SM, RADIUS_CONTROL, RADIUS_WINDOW};
+use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
 use crate::ui::motion::{SWAP, spring};
 use crate::ui::overlay::{self, Layer, Surfaces};
@@ -77,6 +77,8 @@ pub struct Settings {
     pub error: Option<String>,
     /// The chime Notifications last played.
     pub played: Option<String>,
+    /// The search text the active hit was picked for, and its index; another text starts back at the first hit.
+    pub pointer: (String, usize),
 }
 
 impl Settings {
@@ -188,6 +190,29 @@ impl State {
         search::search(&search::entries(&self.settings_this_mac(), &computers, &projects), query, search::LIMIT)
     }
 
+    /// The hit the arrow keys and Enter act on.
+    pub fn settings_active(&self, hits: usize) -> Option<usize> {
+        let (query, index) = &self.settings.pointer;
+        let index = if *query == self.settings.query.text { *index } else { 0 };
+        (hits > 0).then(|| index.min(hits - 1))
+    }
+
+    /// Moves the active hit by `step`, wrapping at both ends.
+    pub fn settings_move(&mut self, step: isize) {
+        let hits = self.settings_hits().len();
+        let Some(active) = self.settings_active(hits) else { return };
+        let next = (active as isize + step).rem_euclid(hits as isize) as usize;
+        self.settings.pointer = (self.settings.query.text.clone(), next);
+    }
+
+    /// Opens the active hit.
+    pub fn settings_open_active(&mut self, tx: &mut Tx) {
+        let hits = self.settings_hits();
+        if let Some(index) = self.settings_active(hits.len()) {
+            self.settings_jump(&hits[index].entry, tx);
+        }
+    }
+
     /// Opens what a search hit names, lights its row and scrolls to it.
     pub fn settings_jump(&mut self, entry: &Entry, tx: &mut Tx) {
         self.settings.go(entry.page, entry.target.clone());
@@ -217,6 +242,26 @@ impl State {
     }
 }
 
+fn clear_query(s: &mut State) {
+    let mut query = TextEdit::default();
+    query.focused = true;
+    s.settings.query = query;
+}
+
+fn search_keys(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if ev.mods.cmd || ev.mods.ctrl || ev.mods.alt || ev.mods.logo {
+        return false;
+    }
+    match ev.key {
+        Key::Down => s.settings_move(1),
+        Key::Up => s.settings_move(-1),
+        Key::Enter => s.settings_open_active(tx),
+        Key::Escape if !s.settings.query.text.is_empty() => clear_query(s),
+        _ => return false,
+    }
+    true
+}
+
 fn search_field(look: Look, s: &State) -> El {
     let t = look.t;
     let input = text_input(&s.settings.query, look.ui(weight(TEXT_13, REGULAR)))
@@ -228,30 +273,45 @@ fn search_field(look: Look, s: &State) -> El {
         .single_line()
         .grow(1.0)
         .min_w(0.0)
-        .on_edit(query)
-        .on_submit(|s: &mut State, tx: &mut Tx| {
-            if let Some(hit) = s.settings_hits().into_iter().next() {
-                s.settings_jump(&hit.entry, tx);
-            }
-        });
+        .on_edit(query);
+    let clear = (!s.settings.query.text.is_empty()).then(|| {
+        crate::ui::icon_button(look, "settings/search-clear", &icons::CANCEL_01, "Clear search", CONTROL_XS).on_press_tx(
+            |s: &mut State, tx: &mut Tx| {
+                clear_query(s);
+                tx.focus(SEARCH, true);
+            },
+        )
+    });
     row()
         .key("settings/search-box")
-        .h(CONTROL_SM + 4.0)
+        .h(CONTROL_MD)
         .ml(8.0)
         .mr(18.0)
         .mb(4.0)
         .pl(7.0)
-        .pr(8.0)
-        .gap(4.0)
+        .pr(10.0)
+        .gap(8.0)
         .center_y()
         .radius(RADIUS_CONTROL)
-        .fill(t.field)
-        .border(1.0, t.line)
+        .border(1.0, Color::TRANSPARENT)
+        .on_key_preview(search_keys)
         .child(el().w(18.0).child(icons::glyph(&icons::SEARCH_01, IconSize::S16, t.ink3)))
         .child(input)
+        .children(clear)
 }
 
-fn hit_row(look: Look, index: usize, hit: &Hit) -> El {
+fn hit_glyph(look: Look, entry: &Entry, computers: &[(String, String, bool)]) -> El {
+    let ink = look.t.ink2;
+    match &entry.target {
+        Target::Computer(id) if entry.page == Section::Computer => {
+            nav::computer_dot(look, ink, computers.iter().any(|(c, _, connected)| c == id && *connected))
+        }
+        Target::Project(_) => nav::project_glyph(look, &entry.title, 18.0, RADIUS_CHIP),
+        _ => icons::glyph(entry.page.icon(), IconSize::S16, ink),
+    }
+}
+
+fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(String, String, bool)]) -> El {
     let t = look.t;
     let trail = search::trail(&hit.entry);
     let entry = hit.entry.clone();
@@ -269,22 +329,22 @@ fn hit_row(look: Look, index: usize, hit: &Hit) -> El {
         }
         at = end;
     }
-    row()
+    let row = row()
         .key(format!("settings/hit/{index}"))
         .role("button")
         .label(hit.entry.title.clone())
         .description(trail.clone())
         .focusable(true)
+        .checked(active)
         .mx(8.0)
         .px(8.0)
         .py(6.0)
         .gap(6.0)
         .center_y()
         .radius(RADIUS_CONTROL)
-        .hover(t.hover)
         .press(t.hover2)
         .no_window_drag()
-        .child(icons::glyph(hit.entry.page.icon(), IconSize::S16, t.ink2))
+        .child(el().w(20.0).h(20.0).center().child(hit_glyph(look, &hit.entry, computers)))
         .child(
             col()
                 .grow(1.0)
@@ -292,18 +352,23 @@ fn hit_row(look: Look, index: usize, hit: &Hit) -> El {
                 .child(title.min_w(0.0))
                 .children((trail != hit.entry.title).then(|| text(trail).font(look.ui(TEXT_12)).color(t.ink3).truncate())),
         )
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| s.settings_jump(&entry, tx))
+        .on_hover(move |s: &mut State| s.settings.pointer = (s.settings.query.text.clone(), index))
+        .on_press_tx(move |s: &mut State, tx: &mut Tx| s.settings_jump(&entry, tx));
+    if active { row.fill(t.hover2) } else { row }
 }
 
-fn hits(look: Look, hits: &[Hit]) -> El {
+fn hits(look: Look, s: &State) -> El {
+    let hits = s.settings_hits();
     if hits.is_empty() {
         return col()
             .key("settings/hits")
             .child(text("No settings match.").font(look.ui(TEXT_13)).color(look.t.ink3).mx(16.0).mt(12.0).role("status"));
     }
+    let computers = s.settings_computers();
+    let active = s.settings_active(hits.len());
     let list =
         hits.iter().enumerate().fold(col().key("settings/hits").role("list").label("Settings search results").pb(8.0), |list, (i, hit)| {
-            list.child(hit_row(look, i, hit))
+            list.child(hit_row(look, i, active == Some(i), hit, &computers))
         });
     scroll_area(look, "settings/hits-scroll", list, 0.0).grow(1.0)
 }
@@ -312,10 +377,10 @@ fn sidebar(look: Look, s: &State) -> El {
     let t = look.t;
     let query = !s.settings.query.text.trim().is_empty();
     let body = if query {
-        hits(look, &s.settings_hits())
+        hits(look, s)
     } else {
         let update_ready = s.host.updates.state().ready();
-        let list = nav::list(look, &s.settings, &s.settings_computers(), &s.settings_projects(), update_ready);
+        let list = nav::list(look, &s.settings, &s.settings_this_mac(), &s.settings_computers(), &s.settings_projects(), update_ready);
         scroll_area(look, "settings/nav-scroll", list, 0.0).grow(1.0)
     };
     col()
