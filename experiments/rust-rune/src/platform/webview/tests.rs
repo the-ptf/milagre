@@ -8,7 +8,29 @@ fn spec(id: &str) -> WebSpec {
         rect: [10.0, 20.0, 300.0, 200.0],
         visible: true,
         radius: 14.0,
+        chat: Some("/fixture/app:chat-1".into()),
     }
+}
+
+#[test]
+fn a_failed_load_says_why_as_main_does() {
+    assert_eq!(
+        errors::load_error(-102, "net::ERR_CONNECTION_REFUSED", "http://127.0.0.1:5173/app", false),
+        "Nothing is answering at 127.0.0.1:5173. Is the server running?"
+    );
+    assert_eq!(
+        errors::load_error(-105, "net::ERR_NAME_NOT_RESOLVED", "http://no-such-host.invalid/", false),
+        "no-such-host.invalid could not be found."
+    );
+    assert_eq!(
+        errors::load_error(-120, "net::ERR_SOCKS_CONNECTION_FAILED", "http://localhost:1/", true),
+        "Its computer couldn't reach localhost:1. Is the server running there?"
+    );
+    assert_eq!(
+        errors::load_error(-120, "net::ERR_SOCKS_CONNECTION_FAILED", "http://localhost:1/", false),
+        "The page didn't load (ERR_SOCKS_CONNECTION_FAILED)."
+    );
+    assert_eq!(errors::load_error(-7, "", "https://example.com/", false), "The page didn't load (-7).");
 }
 
 #[test]
@@ -32,31 +54,7 @@ fn a_run_without_a_window_records_and_loads_nothing() {
 fn installing_in_a_headless_run_keeps_the_recorder() {
     set_host(Box::<Recorder>::default());
     if rune::is_headless() {
-        install(|| {});
+        install(|| {}, None);
         assert!(!live());
     }
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn a_failed_load_says_why_as_main_does() {
-    use std::net::TcpListener;
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    let open = listener.local_addr().unwrap().port();
-    let closed = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-    let host = format!("127.0.0.1:{closed}");
-    assert_eq!(
-        native::load_error(&format!("http://{host}/"), &host, false),
-        format!("Nothing is answering at {host}. Is the server running?")
-    );
-    let host = format!("127.0.0.1:{open}");
-    assert_eq!(native::load_error(&format!("http://{host}/"), &host, false), "The page didn't load.");
-    assert_eq!(
-        native::load_error("http://no-such-host.invalid/", "no-such-host.invalid", false),
-        "no-such-host.invalid could not be found."
-    );
-    assert_eq!(
-        native::load_error("http://localhost:1/", "localhost:1", true),
-        "Its computer couldn't reach localhost:1. Is the server running there?"
-    );
 }

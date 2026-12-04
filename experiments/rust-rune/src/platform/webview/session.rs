@@ -1,8 +1,8 @@
 //! Where a page keeps its sign-ins (ADR-0013's sessions). Main keeps one Electron partition per computer:
 //! `persist:milagre-browser` for this Mac, `persist:milagre-browser-computer-<hash>` for each paired one, whose
-//! traffic leaves through that computer's SOCKS5 proxy. Here each is a WebKit data store with a stable
-//! identifier derived from the same name, so every Chat of one computer shares its sign-ins, and Sign out removes
-//! that store.
+//! traffic leaves through that computer's SOCKS5 proxy. Here each is a Chromium request context whose profile folder
+//! is named after the same partition ([`super::profiles`]), so every Chat of one computer shares its sign-ins, and
+//! Sign out moves that computer to a fresh folder.
 
 /// The name of this Mac's partition.
 pub const THIS_COMPUTER: &str = "persist:milagre-browser";
@@ -10,7 +10,7 @@ pub const THIS_COMPUTER: &str = "persist:milagre-browser";
 /// A page's sign-ins and network route.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Session {
-    /// The partition name the store derives from; `None` keeps nothing (artifact pages).
+    /// The partition name its profile folder derives from; `None` keeps nothing (artifact pages).
     pub partition: Option<String>,
     /// The local SOCKS5 port the page's traffic goes through, for another computer's pages.
     pub proxy: Option<u16>,
@@ -37,15 +37,15 @@ impl Session {
         Session { partition: None, proxy: None }
     }
 
-    /// The WebKit data store this session lives in: a version 4 UUID from the partition name.
-    pub fn store(&self) -> Option<[u8; 16]> {
+    /// The profile folder's name: the partition without `persist:`; `None` for a session that keeps nothing.
+    pub fn dir_name(&self) -> Option<&str> {
         let name = self.partition.as_deref()?;
-        let mut id = [0u8; 16];
-        id[..8].copy_from_slice(&fnv(name, 0xcbf2_9ce4_8422_2325).to_be_bytes());
-        id[8..].copy_from_slice(&fnv(name, 0x6c62_272e_07bb_0142).to_be_bytes());
-        id[6] = (id[6] & 0x0f) | 0x40;
-        id[8] = (id[8] & 0x3f) | 0x80;
-        Some(id)
+        Some(name.strip_prefix("persist:").unwrap_or(name))
+    }
+
+    /// Whether two sessions keep the same sign-ins, whatever route their traffic takes.
+    pub fn same_store(&self, other: &Session) -> bool {
+        self.partition.is_some() && self.partition == other.partition
     }
 }
 
@@ -67,14 +67,16 @@ mod tests {
     fn each_computer_has_one_stable_store() {
         let mac = Session::for_computer("local", None);
         assert_eq!(mac, Session::this_computer());
-        assert_eq!(mac.store(), Session::this_computer().store());
+        assert_eq!(mac.dir_name(), Some("milagre-browser"));
         let tianxu = Session::for_computer("tianxu", Some(51000));
-        assert_eq!(tianxu.store(), Session::computer("tianxu", None).store(), "the proxy port doesn't change the sign-ins");
-        assert_ne!(tianxu.store(), mac.store());
-        assert_ne!(tianxu.store(), Session::for_computer("santo", None).store());
-        assert!(Session::isolated().store().is_none());
-        let id = mac.store().unwrap();
-        assert_eq!(id[6] >> 4, 4, "a version 4 UUID");
+        assert_eq!(tianxu.dir_name(), Session::computer("tianxu", None).dir_name(), "the proxy port doesn't change the sign-ins");
+        assert!(tianxu.same_store(&Session::computer("tianxu", None)));
+        assert_ne!(tianxu.dir_name(), mac.dir_name());
+        assert_ne!(tianxu.dir_name(), Session::for_computer("santo", None).dir_name());
+        assert!(Session::isolated().dir_name().is_none());
+        assert!(!Session::isolated().same_store(&Session::isolated()), "pages that keep nothing share nothing");
+        let name = tianxu.dir_name().unwrap();
+        assert!(name.starts_with("milagre-browser-computer-") && name.len() == "milagre-browser-computer-".len() + 24);
         assert!(!Session::computer("tianxu", None).partition.unwrap().contains("tianxu"));
     }
 }

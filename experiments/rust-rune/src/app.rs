@@ -241,6 +241,7 @@ pub fn spec() -> AppSpec<State> {
 /// Opens the window and runs until the app quits. The close button hides the window and the Dock icon brings it
 /// back, as the desktop's does; quitting asks first.
 pub fn run() {
+    crate::platform::webview::run_helper_if_asked();
     let app = App::new(spec())
         .chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true })
         .keep_running()
