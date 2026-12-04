@@ -4,14 +4,13 @@
 //! with the message it came from, for the composer to put above the draft. Sources: `FindBar`, `useChatFind` and
 //! `QuoteSelection` in `apps/desktop/app/src/chat/`.
 
-use rune::{Color, El, Key, KeyEvent, SelectionChange, TextEdit, TextHighlight, Tx, el, row, text};
+use rune::{Color, El, Key, KeyEvent, SelectionChange, TextEdit, TextHighlight, Tx, el, row, text, text_input};
 
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD};
+use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{REGULAR, TEXT_12, weight};
-use crate::ui::field::{FieldLook, FieldSize, field};
 use crate::workspace::model::TranscriptItem;
 
 #[cfg(test)]
@@ -152,6 +151,23 @@ fn keys(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     }
 }
 
+fn query_field(look: Look, query: &TextEdit) -> El {
+    let t = look.t;
+    let input = text_input(query, look.ui(weight(TEXT_12, REGULAR)))
+        .key("find/field")
+        .label("Find in Chat")
+        .placeholder("Find in Chat", t.ink3)
+        .caret(t.ink, t.accent.alpha(0.25))
+        .color(t.ink)
+        .grow(1.0)
+        .min_w(0.0)
+        .single_line()
+        .on_edit(|s: &mut State| &mut s.chat_column.find.query)
+        .on_input_change(|s: &mut State, _: &mut Tx| s.chat_column.find.current = 0)
+        .on_input_key(keys);
+    row().key("find/field-box").grow(1.0).h(CONTROL_SM).px(8.0).center_y().radius(RADIUS_CONTROL).fill(t.field).border(1.0, t.line_strong).child(input)
+}
+
 /// The find bar, over the transcript's top right, while open.
 pub fn bar(s: &State, look: Look) -> Option<El> {
     let find = &s.chat_column.find;
@@ -165,7 +181,6 @@ pub fn bar(s: &State, look: Look) -> Option<El> {
         (0, false) => "No matches".into(),
         (n, false) => format!("{} of {n}", find.current.min(n - 1) + 1),
     };
-    let spec = FieldLook { placeholder: "Find in Chat", ..FieldLook::default() };
     let icon = |key: &str, icon: &'static rune::Icon, label: &str| crate::ui::icon_button(look, key, icon, label, CONTROL_SM);
     Some(
         row()
@@ -181,10 +196,7 @@ pub fn bar(s: &State, look: Look) -> Option<El> {
             .role("search")
             .label("Find in Chat")
             .on_key(keys)
-            .child(el().grow(1.0).child(field(look, "find/field", &find.query, FieldSize::Sm, spec, |s: &mut State| {
-                s.chat_column.find.current = 0;
-                &mut s.chat_column.find.query
-            })))
+            .child(query_field(look, &find.query))
             .child(text(count).key("find/count").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap())
             .child(icon("find/prev", &icons::ARROW_UP_01, "Previous match").on_press_tx(|s: &mut State, tx| step(s, -1, tx)))
             .child(icon("find/next", &icons::ARROW_DOWN_01, "Next match").on_press_tx(|s: &mut State, tx| step(s, 1, tx)))
