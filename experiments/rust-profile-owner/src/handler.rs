@@ -1082,4 +1082,4 @@ mod checkpoint_handler;
 mod lifecycle;
 #[path = "titles.rs"]
 mod titles;
-pub use titles::TitleModel;
+pub use titles::{TitleModel, TitleSignal};

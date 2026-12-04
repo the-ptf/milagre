@@ -32,8 +32,8 @@ mod sessions;
 pub mod settings;
 mod turn_defaults;
 
-pub use handler::TitleModel;
 use handler::{DataLock, Profile};
+pub use handler::{TitleModel, TitleSignal};
 use milagre_owner_store::{
     ownership::{OwnerGuard, RustOwnerLock},
     write::OwnerLock,
