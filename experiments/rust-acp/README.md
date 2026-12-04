@@ -10,8 +10,9 @@ dependency. Vendor behavior comes from the repository-owned Node ACP sources.
 
 - `AcpRpc`: JSON-RPC 2.0 newline framing, bidirectional requests/responses, raw notifications,
   stdout/stderr line events, bounded diagnostics and one terminal exit event. String and numeric
-  request IDs stay distinct. `serde_json` arbitrary precision retains numeric digits without
-  float conversion; exponent spelling may normalize. Outgoing integer IDs stay below the JS
+  request IDs stay distinct. The default `arbitrary-precision` feature (`serde_json/arbitrary_precision`)
+  retains numeric digits without float conversion; exponent spelling may normalize. A consumer
+  whose own `serde_json` must stay without it depends with `default-features = false`. Outgoing integer IDs stay below the JS
   exact-integer limit, are never reused and never wrap. No replay or process restart.
 - `AcpClient`: initialize with ACP v1 and host filesystem/terminal capabilities disabled;
   explicit authenticate/new/resume/load/prompt/cancel/config/mode calls. Initialize and session
@@ -45,10 +46,12 @@ array. Missing properties remain missing. Container and thinking snapshot shapes
 `close_thinking` uses the same explicit clock. `read_config_options`, `stop_reason_event` and
 step/diff/command/path helpers are available independently. No hidden clock or host I/O is used.
 
-The 921 Node traces check exact output event order and state after each call, including pending
+The 993 Node traces check exact output event order and state after each call, including pending
 approval diff caching, borrow/removal by a later execution, shallow rawInput merge, completed
 calls without a start, repeated completions, question-call suppression, paragraph breaks, model
-and effort resets, heartbeat provenance, metadata redaction, output clipping and credit sums.
+and effort resets, heartbeat provenance, metadata redaction, output clipping, credit sums,
+session compaction (`compaction_update`, `unreported_compaction`), native `/compact` detection,
+bundled-skill reads (`acp_step_with` with a skills directory) and Grok's `_meta["x.ai/tool"].kind`.
 One Node quirk is preserved: a suppressed "approved but never executed" failure clears thinking
 and sets textBreak while returning no completion event. This is presentation compatibility,
 not a claim that an approval or tool was cancelled safely.
@@ -179,7 +182,7 @@ to capture state-in, explicit clock reads, return values and state-out. It impor
 presentation dependencies and stubs unused host imports; unexpected imports/calls fail. Its
 fixture includes source hashes and the raw Node fake traces. `--check` verifies deterministic
 regeneration, also run by the Rust mapper tests. The three Unicode divergence cases are separate
-from the 921 exact-parity traces.
+from the 993 exact-parity traces.
 Node is required for those tests; they do not silently skip.
 
 Rust fault-injection tests cover out-of-order answers, timeouts/late replies, mixed and large IDs,

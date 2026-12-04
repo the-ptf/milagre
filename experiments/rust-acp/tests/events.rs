@@ -1,6 +1,8 @@
 use milagre_acp::events::*;
 use serde_json::{json, Value};
 
+const SKILLS: &str = "/fixture/bundled-skills";
+
 #[test]
 fn actual_node_mapper_traces_match_events_state_and_clock() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/node-event-traces.json")).unwrap();
@@ -8,6 +10,7 @@ fn actual_node_mapper_traces_match_events_state_and_clock() {
     assert!(cases.len() > 600);
     for (index, case) in cases.iter().enumerate() {
         let mut state = AcpEventState::from_snapshot(case.get("before").cloned().unwrap_or(json!({}))).unwrap();
+        state.set_skills_directory(Some(SKILLS.into()));
         let args = &case["args"];
         let now = case["now"].as_i64().unwrap_or(0);
         let result = match case["fn"].as_str().unwrap() {
@@ -26,7 +29,8 @@ fn actual_node_mapper_traces_match_events_state_and_clock() {
             "isQuestionCall" => Some(is_question_call(Some(&args[0])).into()),
             "acpDiff" => Some(acp_diff(&args[0]).into()),
             "acpDiffText" => acp_diff_text(args[0].as_array().unwrap()).map(Value::from),
-            "acpStep" => Some(acp_step(&args[0], args.get(1).and_then(Value::as_array).map(Vec::as_slice))),
+            "acpStep" => Some(acp_step_with(&args[0], args.get(1).and_then(Value::as_array).map(Vec::as_slice), Some(SKILLS))),
+            "unreportedCompaction" => Some(json!(unreported_compaction(&state))),
             "acpStepResult" => Some(acp_step_result(&args[0], args.get(1).and_then(Value::as_array).map(Vec::as_slice))),
             name => panic!("unhandled {name}"),
         };

@@ -14,7 +14,7 @@ history remains raw. The opt-in fake session suppresses replay through an ordere
 
 The pure [acp-events.cjs](../../packages/core/src/agents/acp-events.cjs) mapper is now ported in
 `events`: text/thinking, ordered tool-call merging, edits/approval diff reuse, plans, usage,
-model/config updates, Kiro credits, heartbeat references and stop reasons. It has 921 deterministic
+model/config updates, Kiro credits, heartbeat references, compaction, native commands, bundled-skill reads and stop reasons. It has 993 deterministic
 Node parity traces plus three explicit surrogate-boundary deviation fixtures. The recorder calls
 actual Node functions and checks source hashes. See README for schema/Unicode/POSIX boundaries.
 

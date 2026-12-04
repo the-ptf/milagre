@@ -1,12 +1,17 @@
 //! Pure `acp-events.cjs` mapping. No transport, profile, media writes or permission decisions.
 //! State snapshots encode Node Maps as ordered `[key,value]` pairs and Sets as ordered arrays.
 //! The caller supplies the clock explicitly and owns turn resets, filtering and state budgets.
+mod compaction;
+
 use crate::events_js as js;
+use compaction::compaction_events;
+pub use compaction::unreported_compaction;
 use serde_json::{json, Map, Value};
 
 #[derive(Debug, Clone, Default)]
 pub struct AcpEventState {
     fields: Map<String, Value>,
+    skills: Option<String>,
     calls_index: std::collections::HashMap<String, usize>,
     diffs_index: std::collections::HashMap<String, usize>,
 }
@@ -56,7 +61,7 @@ impl AcpEventState {
                 .map(|(i, row)| (row[0].as_str().unwrap().to_owned(), i))
                 .collect()
         };
-        Ok(Self { calls_index: index("calls"), diffs_index: index("editDiffs"), fields })
+        Ok(Self { calls_index: index("calls"), diffs_index: index("editDiffs"), fields, skills: None })
     }
     pub fn snapshot(&self) -> Value {
         Value::Object(self.fields.clone())
@@ -72,19 +77,44 @@ impl AcpEventState {
             index.keys().fold(sum.saturating_add(index.capacity().saturating_mul(128)), |sum, k| sum.saturating_add(k.capacity()))
         })
     }
-    #[cfg(feature = "fake-session")]
-    pub(crate) fn field(&self, key: &str) -> Option<&Value> {
+    /// Milagre's bundled skills directory: a read of `<dir>/<name>/SKILL.md` shows as `skill_read` (bundled-skills.cjs).
+    pub fn set_skills_directory(&mut self, directory: Option<String>) {
+        self.skills = directory;
+    }
+    /// One state property (`model`, `models`, `mode`, `contextUsed`, `turnCredits`, …), as Node's `state[key]`.
+    pub fn field(&self, key: &str) -> Option<&Value> {
         self.get(key)
     }
-    #[cfg(feature = "fake-session")]
-    pub(crate) fn begin_turn(&mut self, id: &str) {
+    /// `state[key] = value`. Not for `calls`, `steps` or `editDiffs`, whose order the mapper indexes.
+    pub fn set_field(&mut self, key: &str, value: Value) {
+        assert!(!["calls", "steps", "editDiffs"].contains(&key), "indexed ACP state is the mapper's");
+        self.put(key, value);
+    }
+    /// `delete state[key]`.
+    pub fn remove_field(&mut self, key: &str) {
+        assert!(!["calls", "steps", "editDiffs"].contains(&key), "indexed ACP state is the mapper's");
+        self.fields.remove(key);
+    }
+    /// AcpSession.beginTurn's reset; `compact_requested` is a prompt of exactly `/compact`.
+    pub fn begin_turn(&mut self, id: &str, compact_requested: bool) {
         self.put("turnId", id.into());
         self.put("hasText", false.into());
         self.put("textBreak", false.into());
         self.fields.remove("turnCredits");
+        self.put("compactRequested", compact_requested.into());
+        self.put("compactionSeen", false.into());
     }
-    #[cfg(feature = "fake-session")]
-    pub(crate) fn clear_turn(&mut self) {
+    /// `state.compactBefore = state.contextUsed`, set as the prompt goes out.
+    pub fn mark_compact_before(&mut self) {
+        match self.fields.get("contextUsed").cloned() {
+            Some(used) => self.put("compactBefore", used),
+            None => {
+                self.fields.remove("compactBefore");
+            }
+        }
+    }
+    /// AcpSession.finishTurn's reset: no open calls, started steps, cached diffs or thinking.
+    pub fn clear_turn(&mut self) {
         for key in ["calls", "steps", "editDiffs"] {
             self.put(key, json!([]));
         }
@@ -92,8 +122,11 @@ impl AcpEventState {
         self.diffs_index.clear();
         self.put("thinking", Value::Null);
     }
-    #[cfg(feature = "fake-session")]
-    pub(crate) fn merged_call(&self, call: &Value) -> Value {
+    /// The open call the mapper holds for `id`.
+    pub fn known_call(&self, id: &str) -> Option<&Value> {
+        self.map_get("calls", id)
+    }
+    pub fn merged_call(&self, call: &Value) -> Value {
         let id = js::string(call.get("toolCallId"));
         let known = self.map_get("calls", &id);
         let mut merged = known.map(js::entries).unwrap_or_default();
@@ -251,11 +284,38 @@ fn tool_name(call: &Value) -> String {
     }
     title.into()
 }
+/// `bundledSkillRead({ file })`: the skill whose SKILL.md `file` names under `skills` (the regex is unanchored).
+pub fn bundled_skill_read(skills: &str, file: &str) -> Option<String> {
+    let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let slash = |c: char| c == '/' || c == '\\';
+    file.match_indices(skills).find_map(|(at, _)| {
+        let rest = &file[at + skills.len()..];
+        let rest = rest.strip_prefix(slash)?;
+        let name: String = rest.chars().take_while(|c| word(*c)).collect();
+        let after = rest[name.len()..].strip_prefix(slash)?;
+        (!name.is_empty() && after.starts_with("SKILL.md")).then_some(name)
+    })
+}
+/// `skillStep(id, name)`: loading a bundled skill shows as milagre's `skill_read`.
+pub fn skill_step(id: &str, name: &str) -> Value {
+    let mut step = json!({"id":id,"kind":"other","title":format!("Used {} from milagre", js::code("skill_read"))});
+    step.as_object_mut().unwrap().extend(js::metadata(&json!("milagre"), &json!("skill_read"), Some(&json!({"name":name}))));
+    step
+}
 pub fn acp_step(call: &Value, diffs: Option<&[Value]>) -> Value {
+    acp_step_with(call, diffs, None)
+}
+/// [`acp_step`] knowing where Milagre's bundled skills live.
+pub fn acp_step_with(call: &Value, diffs: Option<&[Value]>, skills: Option<&str>) -> Value {
     let own = diffs_of(call);
     let diffs = diffs.unwrap_or(&own);
     let file = file_of(call);
     let kind = call["kind"].as_str().unwrap_or("");
+    if kind == "read" {
+        if let Some(name) = skills.zip(file.as_deref().filter(|f| !f.is_empty())).and_then(|(dir, f)| bundled_skill_read(dir, f)) {
+            return skill_step(&js::string(call.get("toolCallId")), &name);
+        }
+    }
     let mut step = json!({"id":js::string(call.get("toolCallId"))});
     let mut detail = None;
     let mut step_file = None;
@@ -551,11 +611,34 @@ pub fn map_acp_update(update: &Value, state: &mut AcpEventState, now_ms: i64) ->
             vec![json!({"type":"tasks-updated","tasks":tasks})]
         }
         Some("usage_update") => {
-            if update["used"].is_number() && js::numeric(update.get("size")) > 0.0 {
+            if !update["used"].is_number() {
+                return vec![];
+            }
+            match state.fields.get_mut("compaction") {
+                Some(compaction) if js::truthy(Some(compaction)) => {
+                    if let Value::Object(compaction) = compaction {
+                        compaction.insert("after".into(), update["used"].clone());
+                    }
+                }
+                _ => state.put("contextUsed", update["used"].clone()),
+            }
+            if js::numeric(update.get("size")) > 0.0 {
                 vec![json!({"type":"context-usage","used":update["used"],"size":update["size"]})]
             } else {
                 vec![]
             }
+        }
+        Some("compaction_update") => compaction_events(update, state),
+        Some("available_commands_update") => {
+            let compact = update["availableCommands"].as_array().into_iter().flatten().any(|command| {
+                let name = command.get("name").filter(|v| !v.is_null()).map(|v| js::string(Some(v))).unwrap_or_default();
+                name.strip_prefix('/').unwrap_or(&name) == "compact"
+            });
+            if state.get("nativeCompact") == Some(&Value::Bool(compact)) {
+                return vec![];
+            }
+            state.put("nativeCompact", compact.into());
+            vec![json!({"type":"native-commands","compact":compact})]
         }
         Some("current_mode_update") => {
             if update["currentModeId"].is_string() {
@@ -606,6 +689,11 @@ fn tool_events(update: &Value, state: &mut AcpEventState, now_ms: i64) -> Vec<Va
         input.extend(js::entries(&update["rawInput"]));
         call.insert("rawInput".into(), Value::Object(input));
     }
+    if !js::truthy(call.get("kind")) {
+        if let Some(kind) = call.get("_meta").and_then(|meta| meta["x.ai/tool"]["kind"].as_str()).map(str::to_owned) {
+            call.insert("kind".into(), kind.into());
+        }
+    }
     let call = Value::Object(call);
     let status = call.get("status").filter(|v| !v.is_null()).cloned().unwrap_or(json!("in_progress"));
     let own = diffs_of(&call);
@@ -651,7 +739,7 @@ fn tool_events(update: &Value, state: &mut AcpEventState, now_ms: i64) -> Vec<Va
         if started {
             state.array("steps").retain(|v| v != &id);
         } else {
-            events.push(json!({"type":"step-started","step":acp_step(&call,Some(&diffs))}));
+            events.push(json!({"type":"step-started","step":acp_step_with(&call,Some(&diffs),state.skills.as_deref())}));
         }
         let mut end = json!({"type":"step-completed"});
         end.as_object_mut().unwrap().extend(acp_step_result(&call, Some(&diffs)).as_object().unwrap().clone());
@@ -659,7 +747,7 @@ fn tool_events(update: &Value, state: &mut AcpEventState, now_ms: i64) -> Vec<Va
     } else {
         if !started {
             state.array("steps").push(id.clone().into());
-            events.push(json!({"type":"step-started","step":acp_step(&call,Some(&diffs))}));
+            events.push(json!({"type":"step-started","step":acp_step_with(&call,Some(&diffs),state.skills.as_deref())}));
         }
         state.map_set("calls", &id, call);
     }

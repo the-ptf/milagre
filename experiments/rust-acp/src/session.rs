@@ -643,7 +643,8 @@ impl Actor {
     }
     fn begin(&mut self, turn: Turn) {
         self.last = Some(turn.id);
-        self.state.begin_turn(&format!("turn-{}", turn.id.0));
+        let compact = matches!(turn.blocks.as_slice(), [block] if block["text"].as_str().map(str::trim) == Some("/compact"));
+        self.state.begin_turn(&format!("turn-{}", turn.id.0), compact);
         self.active = Some(turn);
         self.cancelled = false;
         self.progress = Instant::now();
@@ -666,6 +667,7 @@ impl Actor {
             self.fail("Session consumer stalled.");
             return;
         }
+        self.state.mark_compact_before();
         let params = protocol::prompt(self.native.as_ref().unwrap(), &self.active.as_ref().unwrap().blocks);
         self.start_request("session/prompt", params);
     }

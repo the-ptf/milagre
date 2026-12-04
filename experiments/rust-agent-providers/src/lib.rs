@@ -3,6 +3,7 @@
 //! which owns the event queue, the per-Chat session tasks and their generations; a provider module drives only its
 //! own protocol. Behaviour follows the Node session classes in `packages/core/src/agents`.
 
+pub mod acp;
 pub mod adapter;
 pub mod messages;
 pub mod opencode;

@@ -41,7 +41,11 @@ function load(name) {
     if (id === "../routines/tools.cjs") return { ROUTINE_TOOL_NAMES: [] };
     // Host policy is intentionally outside this fixture. Every request is manually answered.
     if (id === "../babysit-guard.cjs") return { babysitDenial: () => null };
-    if (id === "../bundled-skills.cjs") return { BUNDLED_SKILLS_DIRECTORY: "/fixture/unused" };
+    if (id === "../bundled-skills.cjs") return { BUNDLED_SKILLS_DIRECTORY: "/fixture/unused", bundledSkillRead: () => null };
+    if (id === "@milagre/shared/orchestrator") return { TASK_BLOCKED_TOOL: "task_blocked" };
+    if (id === "@milagre/shared/compaction") return { COMPACT_COMMAND: "/compact" };
+    // The fake starts at once; the slow-start step and its limit are host presentation outside this fixture.
+    if (id === "./start-watch.cjs") return { watchStart: (starting) => starting };
     if (id === "../mcp/extras.cjs") return { readMcpExtras: impossible };
     if (id === "../mcp/definitions.cjs") return { toAcpServer: impossible };
     if (id === "../escalation-guard.cjs")
