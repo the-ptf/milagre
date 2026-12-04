@@ -5,7 +5,7 @@ use super::copy::*;
 use super::*;
 use crate::app::WINDOW_SIZE;
 use crate::data::FixtureSource;
-use crate::data::fixture::{DEER, NOW, TIANXU};
+use crate::data::fixture::{ATLAS, HARBOR, NOW};
 use crate::settings::rows::row_key;
 
 fn runtime(fixture: &FixtureSource) -> Runtime<State> {
@@ -54,10 +54,10 @@ fn the_page_lists_names_flags_and_logins_never_values() {
         "work@example.com",
         "Used 2 h ago",
         "Never used",
-        "Changed on deer",
+        "Changed on harbor",
         "2 Projects",
         SHARING_TITLE,
-        "Removing from tianxu when it's back online",
+        "Removing from atlas when it's back online",
     ] {
         assert!(tree.contains(words), "{words} is on the page");
     }
@@ -171,9 +171,9 @@ fn add_login_checks_the_site_and_names_it() {
 fn sharing_toggles_a_computer() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    press(&mut rt, &format!("settings/secrets/share/{DEER}"));
-    assert_eq!(fixture.settings_host().calls_of("secrets:share")[0].args, json!([{ "computer": DEER, "on": false }]));
-    assert!(rt.state.settings.pages.secrets.sharing.iter().any(|p| p.id == TIANXU));
+    press(&mut rt, &format!("settings/secrets/share/{HARBOR}"));
+    assert_eq!(fixture.settings_host().calls_of("secrets:share")[0].args, json!([{ "computer": HARBOR, "on": false }]));
+    assert!(rt.state.settings.pages.secrets.sharing.iter().any(|p| p.id == ATLAS));
 }
 
 #[test]

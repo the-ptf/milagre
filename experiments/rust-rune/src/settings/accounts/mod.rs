@@ -118,7 +118,7 @@ pub fn scene_signing_in(s: &mut State) {
 /// The page on a paired computer.
 pub fn scene_remote(s: &mut State) {
     scene(s);
-    s.accounts_choose_computer(crate::data::fixture::DEER);
+    s.accounts_choose_computer(crate::data::fixture::HARBOR);
 }
 
 /// The page with the Project account switch on a Link whose choice was removed.

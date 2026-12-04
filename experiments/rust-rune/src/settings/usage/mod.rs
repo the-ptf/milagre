@@ -227,7 +227,7 @@ pub fn scene_day(s: &mut State) {
 /// The paired computer with no token usage yet.
 pub fn scene_empty(s: &mut State) {
     scene_analytics(s);
-    s.usage_choose_computer(crate::data::fixture::DEER);
+    s.usage_choose_computer(crate::data::fixture::HARBOR);
 }
 
 /// Both reads failing.

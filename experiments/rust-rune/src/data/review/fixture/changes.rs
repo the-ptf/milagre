@@ -318,8 +318,8 @@ pub fn worktree() -> WorktreeChanges {
         ),
         commit(
             "4be07d91a2c35f6e8071b2d3c4a5f60718293a4b",
-            "Victor Lucas",
-            "victor@milagre.dev",
+            "Alex Rivera",
+            "alex@example.com",
             "2026-11-09T11:05:00Z",
             "Name Changes rows 28px in DESIGN.md",
             &[by_path(DESIGN)],
@@ -342,8 +342,8 @@ pub fn worktree() -> WorktreeChanges {
         ),
         GitCommit {
             sha: "0123456789abcdef0123456789abcdef01234567".to_string(),
-            author: "Victor Lucas".to_string(),
-            email: "victor@milagre.dev".to_string(),
+            author: "Alex Rivera".to_string(),
+            email: "alex@example.com".to_string(),
             date: "2026-11-02T14:03:00Z".to_string(),
             message: "Port the diff engine to Rust".to_string(),
             stats: CommitStats::Unavailable(crate::logic::diff::git::StatsUnavailable::TooLarge),

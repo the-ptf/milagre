@@ -191,7 +191,7 @@ mod tests {
         for url in [
             "git@github.com:the-ptf/milagre-ade.git",
             "https://github.com/the-ptf/milagre-ade",
-            "https://victor@github.com/The-PTF/milagre-ade.git/",
+            "https://alex@github.com/The-PTF/milagre-ade.git/",
             "ssh://git@github.com/the-ptf/milagre-ade.git",
         ] {
             assert_eq!(origin_id(Some(url)).as_deref(), Some("github.com/the-ptf/milagre-ade"), "{url}");
@@ -201,8 +201,8 @@ mod tests {
     #[test]
     fn origin_id_a_local_path_a_drive_letter_or_nothing_has_no_origin() {
         for url in [
-            Some("/Users/victor/repos/app.git"),
-            Some("file:///Users/victor/repos/app.git"),
+            Some("/Users/you/repos/app.git"),
+            Some("file:///Users/you/repos/app.git"),
             Some("C:\\repos\\app"),
             Some(""),
             None,

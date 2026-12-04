@@ -1,6 +1,6 @@
 //! The fixture's answers to This Mac's and the computer pages' daemon methods, kept in memory: `computers:*`,
 //! `computer:resources:read`, `computer-use:*`, `linked:remote-enabled:*`, and on a paired computer `daemon:status`,
-//! `project:recent` and `app-update:*`. deer answers; tianxu is offline and answers nothing.
+//! `project:recent` and `app-update:*`. harbor answers; atlas is offline and answers nothing.
 //! `fixture:fail-computers [method]` makes the next call of `method` fail, for the error states.
 
 use std::collections::HashSet;
@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::Handler;
 use crate::data::LOCAL;
-use crate::data::fixture::{DEER, NOW, TIANXU};
+use crate::data::fixture::{ATLAS, HARBOR, NOW};
 
 const HOUR: i64 = 3_600_000;
 const GIB: i64 = 1 << 30;
@@ -52,37 +52,37 @@ pub struct Host {
     computer_use: bool,
     cursor: bool,
     screen_recording: bool,
-    deer_update: &'static str,
-    deer_auto: bool,
+    harbor_update: &'static str,
+    harbor_auto: bool,
     fail: HashSet<String>,
 }
 
 impl Default for Host {
     fn default() -> Self {
         Host {
-            computers: vec![Paired { id: TIANXU, name: "tianxu".into() }, Paired { id: DEER, name: "deer".into() }],
+            computers: vec![Paired { id: ATLAS, name: "atlas".into() }, Paired { id: HARBOR, name: "harbor".into() }],
             enabled: true,
             delegation: true,
             computer_use: true,
             cursor: true,
             screen_recording: false,
-            deer_update: "downloaded",
-            deer_auto: false,
+            harbor_update: "downloaded",
+            harbor_auto: false,
             fail: HashSet::new(),
         }
     }
 }
 
 fn view(paired: &Paired) -> Value {
-    if paired.id == DEER {
+    if paired.id == HARBOR {
         return json!({
-            "id": paired.id, "name": paired.name, "hostId": "fixture-host-deer", "relayHost": "relay.example.com",
+            "id": paired.id, "name": paired.name, "hostId": "fixture-host-harbor", "relayHost": "relay.example.com",
             "state": "online", "route": "lan", "address": "192.168.1.31", "lastSeen": NOW, "addedAt": NOW - 40 * 24 * HOUR,
             "message": null, "lan": true, "lanRoutes": ["192.168.1.31:8797"],
         });
     }
     json!({
-        "id": paired.id, "name": paired.name, "hostId": "fixture-host-tianxu", "relayHost": "relay.example.com",
+        "id": paired.id, "name": paired.name, "hostId": "fixture-host-atlas", "relayHost": "relay.example.com",
         "state": "offline", "route": null, "address": null, "lastSeen": NOW - 2 * HOUR, "addedAt": NOW - 90 * 24 * HOUR,
         "message": null, "lan": false, "lanRoutes": [],
     })
@@ -105,7 +105,7 @@ fn resources(computer: &str) -> Option<Value> {
             ] },
         }));
     }
-    (computer == DEER).then(|| {
+    (computer == HARBOR).then(|| {
         json!({
             "platform": "darwin",
             "memory": { "total": 64 * GIB, "available": 5 * GIB, "milagre": 21 * GIB, "parts": [
@@ -131,11 +131,11 @@ impl Host {
     }
 
     fn update(&self) -> Value {
-        let (version, progress) = match self.deer_update {
+        let (version, progress) = match self.harbor_update {
             "up-to-date" | "checking" => (Value::Null, 0),
             _ => (json!("0.262.0"), 100),
         };
-        json!({ "status": self.deer_update, "version": version, "progress": progress, "auto": self.deer_auto, "current": "0.261.3" })
+        json!({ "status": self.harbor_update, "version": version, "progress": progress, "auto": self.harbor_auto, "current": "0.261.3" })
     }
 
     fn local(&mut self, method: &str, args: &Value) -> anyhow::Result<Value> {
@@ -185,23 +185,23 @@ impl Host {
         Ok(match method {
             "daemon:status" => json!({ "version": "0.261.3" }),
             "project:recent" => json!([
-                { "name": "rd-car", "path": "/fixture/deer/rd-car", "hidden": false },
-                { "name": "notes", "path": "/fixture/deer/notes", "hidden": false },
-                { "name": "old-site", "path": "/fixture/deer/old-site", "hidden": true },
+                { "name": "orbit", "path": "/fixture/harbor/orbit", "hidden": false },
+                { "name": "notes", "path": "/fixture/harbor/notes", "hidden": false },
+                { "name": "old-site", "path": "/fixture/harbor/old-site", "hidden": true },
             ]),
             "app-update:state" => self.update(),
             "app-update:check" => {
-                self.deer_update = "up-to-date";
+                self.harbor_update = "up-to-date";
                 self.update()
             }
             "app-update:install" => {
-                self.deer_update = "installing";
+                self.harbor_update = "installing";
                 self.update()
             }
-            "app-update:auto:read" => json!({ "autoUpdate": self.deer_auto }),
+            "app-update:auto:read" => json!({ "autoUpdate": self.harbor_auto }),
             "app-update:auto:save" => {
-                self.deer_auto = args.get(0) == Some(&Value::Bool(true));
-                json!({ "autoUpdate": self.deer_auto })
+                self.harbor_auto = args.get(0) == Some(&Value::Bool(true));
+                json!({ "autoUpdate": self.harbor_auto })
             }
             _ => unreachable!(),
         })
@@ -223,7 +223,7 @@ impl Handler for Host {
         if self.fail.remove(method) {
             return Some(Err(anyhow!("The fixture refused {method}.")));
         }
-        if computer != LOCAL && computer != DEER {
+        if computer != LOCAL && computer != HARBOR {
             return Some(Err(anyhow!("{computer} is offline.")));
         }
         Some(if resources_read {

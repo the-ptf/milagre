@@ -5,7 +5,7 @@ use anyhow::anyhow;
 use serde_json::{Map, Value, json};
 
 use super::Handler;
-use crate::data::fixture::{DEER, NOW, TIANXU};
+use crate::data::fixture::{ATLAS, HARBOR, NOW};
 
 const HOUR: i64 = 3_600_000;
 
@@ -34,7 +34,7 @@ impl Default for Host {
                 summary("NPM_TOKEN", json!({ "hint": "x7Qa", "delivery": "ambient", "lastUsedAt": NOW - 2 * HOUR })),
                 summary(
                     "STRIPE_SECRET_KEY",
-                    json!({ "hint": "m2Lp", "projects": ["github.com/acme/shop"], "askEachUse": true, "note": "Test mode key for checkout work.", "changedOn": "deer" }),
+                    json!({ "hint": "m2Lp", "projects": ["github.com/acme/shop"], "askEachUse": true, "note": "Test mode key for checkout work.", "changedOn": "harbor" }),
                 ),
                 summary("VERCEL_TOKEN", json!({ "hint": "Kd04", "unattended": true, "lastUsedAt": NOW - 26 * HOUR })),
                 summary(
@@ -47,8 +47,8 @@ impl Default for Host {
                 ),
             ],
             sharing: vec![
-                json!({ "id": DEER, "name": "deer", "shared": true, "online": true, "pendingRemoval": false }),
-                json!({ "id": TIANXU, "name": "tianxu", "shared": false, "online": false, "pendingRemoval": true }),
+                json!({ "id": HARBOR, "name": "harbor", "shared": true, "online": true, "pendingRemoval": false }),
+                json!({ "id": ATLAS, "name": "atlas", "shared": false, "online": false, "pendingRemoval": true }),
             ],
         }
     }
@@ -124,8 +124,8 @@ impl Handler for Host {
                 Ok(json!({ "deleted": true }))
             }
             "secrets:log" if text(&request, "name") == "NPM_TOKEN" => Ok(json!([
-                { "at": NOW - 2 * HOUR, "names": ["NPM_TOKEN"], "chatId": "/fixture/milagre-ade#12", "computer": "deer", "command": "npm publish --tag beta", "delivery": "on-demand" },
-                { "at": NOW - 30 * HOUR, "names": ["NPM_TOKEN"], "chatId": "/fixture/milagre-ade#9", "computer": "deer", "command": null, "delivery": "ambient" },
+                { "at": NOW - 2 * HOUR, "names": ["NPM_TOKEN"], "chatId": "/fixture/milagre-ade#12", "computer": "harbor", "command": "npm publish --tag beta", "delivery": "on-demand" },
+                { "at": NOW - 30 * HOUR, "names": ["NPM_TOKEN"], "chatId": "/fixture/milagre-ade#9", "computer": "harbor", "command": null, "delivery": "ambient" },
             ])),
             "secrets:log" => Ok(json!([])),
             "secrets:import" => Ok(json!({

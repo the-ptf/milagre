@@ -6,7 +6,7 @@ use super::model::{ComputerView, route_line, short_date};
 use super::resources::{format_disk, format_memory, gauges};
 use crate::app::{State, WINDOW_SIZE};
 use crate::data::LOCAL;
-use crate::data::fixture::{DEER, FixtureSource, NOW, TIANXU};
+use crate::data::fixture::{ATLAS, FixtureSource, HARBOR, NOW};
 use crate::settings::Target;
 use crate::settings::nav::Section;
 use crate::settings::rows::row_key;
@@ -65,13 +65,13 @@ fn the_map_folds_a_computer_on_both_sides_into_one_two_way_line() {
     let fixture = FixtureSource::new();
     let rt = this_mac(&fixture);
     let machines = super::this_mac::map_machines(&rt.state.settings.pages.computers);
-    let deer = machines.iter().find(|m| m.name == "deer").map(|m| m.direction);
-    assert_eq!(deer, Some(Direction::Both));
-    assert_eq!(machines.iter().filter(|m| m.name == "deer").count(), 1);
-    let tianxu = machines.iter().find(|m| m.name == "tianxu").cloned();
-    assert_eq!(tianxu.as_ref().map(|m| m.state), Some(LineState::Offline));
-    assert_eq!(tianxu.map(|m| m.detail), Some("Offline, seen 2h ago".into()));
-    assert!(rt.find(&format!("settings/computers/map/computer:{DEER}")).is_some());
+    let harbor = machines.iter().find(|m| m.name == "harbor").map(|m| m.direction);
+    assert_eq!(harbor, Some(Direction::Both));
+    assert_eq!(machines.iter().filter(|m| m.name == "harbor").count(), 1);
+    let atlas = machines.iter().find(|m| m.name == "atlas").cloned();
+    assert_eq!(atlas.as_ref().map(|m| m.state), Some(LineState::Offline));
+    assert_eq!(atlas.map(|m| m.detail), Some("Offline, seen 2h ago".into()));
+    assert!(rt.find(&format!("settings/computers/map/computer:{HARBOR}")).is_some());
     assert!(rt.find("settings/computers/map/device:fixture-iphone").is_some());
 }
 
@@ -96,10 +96,10 @@ fn the_list_view_is_remembered_and_lists_paired_computers_while_driving() {
     rt.frame(1.0);
     assert_eq!(rt.state.settings.store.computers_view, "list");
     assert!(rt.find(&format!("settings/computers/resources/{LOCAL}")).is_some());
-    assert!(rt.find(&format!("settings/computers/resources/{DEER}")).is_none(), "only this computer while not driving others");
+    assert!(rt.find(&format!("settings/computers/resources/{HARBOR}")).is_none(), "only this computer while not driving others");
     press(&mut rt, &row_key("Drive other computers"));
     assert_eq!(fixture.settings_host().calls_of("computers:set-enabled")[0].args, json!([true]));
-    assert!(rt.find(&format!("settings/computers/resources/{DEER}")).is_some());
+    assert!(rt.find(&format!("settings/computers/resources/{HARBOR}")).is_some());
     assert!(rt.find("settings/computers/add").is_some());
     assert!(tree(&rt).contains("Seen 2h ago"));
 }
@@ -163,13 +163,13 @@ fn computer_use_opens_its_page_and_grants() {
 #[test]
 fn an_online_computer_shows_what_lives_there_and_its_update() {
     let fixture = FixtureSource::new();
-    let mut rt = computer(&fixture, DEER);
+    let mut rt = computer(&fixture, HARBOR);
     let words = tree(&rt);
     assert!(words.contains("Connected · Milagre 0.261.3 · paired"));
-    assert!(words.contains("rd-car, notes. Accounts and simulators stay on deer."), "hidden Projects stay out");
+    assert!(words.contains("orbit, notes. Accounts and simulators stay on harbor."), "hidden Projects stay out");
     assert!(words.contains("Update available: v0.262.0"));
     press(&mut rt, "settings/computers/update-install");
-    assert_eq!(fixture.settings_host().calls_of("app-update:install")[0].computer, DEER);
+    assert_eq!(fixture.settings_host().calls_of("app-update:install")[0].computer, HARBOR);
     assert!(tree(&rt).contains("Restarting…"));
     press(&mut rt, &row_key("Auto update"));
     assert_eq!(fixture.settings_host().calls_of("app-update:auto:save")[0].args, json!([true]));
@@ -178,38 +178,38 @@ fn an_online_computer_shows_what_lives_there_and_its_update() {
 #[test]
 fn an_offline_computer_says_when_it_was_seen_and_reads_nothing_there() {
     let fixture = FixtureSource::new();
-    let rt = computer(&fixture, TIANXU);
+    let rt = computer(&fixture, ATLAS);
     let words = tree(&rt);
-    assert!(words.contains("tianxu is offline"));
+    assert!(words.contains("atlas is offline"));
     assert!(words.contains("Last seen 2h ago."));
     assert!(words.contains("Offline, seen 2h ago"));
-    assert!(fixture.settings_host().calls().iter().all(|call| call.computer != TIANXU), "nothing is asked of an offline computer");
+    assert!(fixture.settings_host().calls().iter().all(|call| call.computer != ATLAS), "nothing is asked of an offline computer");
     assert!(rt.find("settings/computers/update-check").is_none());
 }
 
 #[test]
 fn rename_keeps_a_new_name_and_puts_back_an_empty_one() {
     let fixture = FixtureSource::new();
-    let mut rt = computer(&fixture, DEER);
+    let mut rt = computer(&fixture, HARBOR);
     rt.state.settings.pages.computers.name = rune::TextEdit::new("   ");
     rt.state.computer_rename();
     assert!(fixture.settings_host().calls_of("computers:rename").is_empty());
-    assert_eq!(rt.state.settings.pages.computers.name.text, "deer");
-    rt.state.settings.pages.computers.name = rune::TextEdit::new("deer studio");
+    assert_eq!(rt.state.settings.pages.computers.name.text, "harbor");
+    rt.state.settings.pages.computers.name = rune::TextEdit::new("harbor studio");
     rt.state.computer_rename();
-    assert_eq!(fixture.settings_host().calls_of("computers:rename")[0].args, json!([DEER, "deer studio"]));
+    assert_eq!(fixture.settings_host().calls_of("computers:rename")[0].args, json!([HARBOR, "harbor studio"]));
 }
 
 #[test]
 fn remove_asks_first_then_unhides_and_opens_phone_and_sharing() {
     let fixture = FixtureSource::new();
-    let mut rt = computer(&fixture, DEER);
-    rt.state.sidebar_set_computer_hidden(DEER, true);
+    let mut rt = computer(&fixture, HARBOR);
+    rt.state.sidebar_set_computer_hidden(HARBOR, true);
     press(&mut rt, "settings/computers/remove");
     assert!(fixture.settings_host().calls_of("computers:remove").is_empty());
     press(&mut rt, "settings/computers/remove-confirm");
-    assert_eq!(fixture.settings_host().calls_of("computers:remove")[0].args, json!([DEER]));
-    assert!(!rt.state.sidebar.prefs.hidden_computers.contains(DEER));
+    assert_eq!(fixture.settings_host().calls_of("computers:remove")[0].args, json!([HARBOR]));
+    assert!(!rt.state.sidebar.prefs.hidden_computers.contains(HARBOR));
     assert_eq!(rt.state.settings.section, Section::Devices);
 }
 

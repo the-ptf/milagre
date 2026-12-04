@@ -94,7 +94,7 @@ impl Default for Host {
                     is_new: false,
                     route: None,
                 },
-                Device { key: "deer", kind: "computer", name: "deer", last_seen: Some(NOW), is_new: false, route: Some("lan") },
+                Device { key: "harbor", kind: "computer", name: "harbor", last_seen: Some(NOW), is_new: false, route: Some("lan") },
             ],
             simlock: simlock.as_object().cloned().unwrap_or_default(),
             fail: HashSet::new(),

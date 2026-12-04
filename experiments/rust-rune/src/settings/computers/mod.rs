@@ -333,12 +333,12 @@ fn go_computer(s: &mut State, id: &str) {
     s.settings_go(Section::Computer, Target::Computer(id.into()));
 }
 
-/// deer's page: online, an update ready.
+/// harbor's page: online, an update ready.
 pub fn scene_computer(s: &mut State) {
-    go_computer(s, crate::data::fixture::DEER);
+    go_computer(s, crate::data::fixture::HARBOR);
 }
 
-/// tianxu's page: offline.
+/// atlas's page: offline.
 pub fn scene_offline(s: &mut State) {
-    go_computer(s, crate::data::fixture::TIANXU);
+    go_computer(s, crate::data::fixture::ATLAS);
 }

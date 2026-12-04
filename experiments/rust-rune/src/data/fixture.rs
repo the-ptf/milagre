@@ -28,24 +28,24 @@ pub const LISTED_ROWS: usize = 500;
 pub const DONE_CHATS: usize = 2 + DONE_TABLE.len();
 
 /// The Done list after the two Chats marked minutes ago: (scope, title, created and marked Done, minutes ago, how long
-/// it ran in seconds, provider), most recently marked first. Across this Mac, the offline tianxu and deer.
+/// it ran in seconds, provider), most recently marked first. Across this Mac, the offline atlas and harbor.
 const DONE_TABLE: [(usize, &str, i64, i64, i64, Provider); 18] = [
     (HOME, "Mac Disk Cleanup", 95, 41, 1_220, Provider::Claude),
     (MILAGRE, "Reproduce Windows NSIS Daemon crash on first launch", 420, 55, 5_404, Provider::Codex),
     (ADE, "GPUI Settings package (Antigravity)", 240, 77, 3_730, Provider::Antigravity),
     (HOME, "Find 1Password recovery codes", 180, 130, 953, Provider::Claude),
     (HAPPIERGYM, "HealthKit workout export drops heart rate", 600, 290, 2_412, Provider::Claude),
-    (RD_CAR, "Fleet report plan options", 700, 380, 618, Provider::Claude),
+    (ORBIT, "Fleet report plan options", 700, 380, 618, Provider::Claude),
     (SITE, "Landing Dawn hero polish", 900, 515, 1_847, Provider::Claude),
     (ADE, "Relay Durable Object duration probe", 1_100, 640, 3_011, Provider::Codex),
     (ADE_COPY, "Subchat bookmark escalation", 1_300, 790, 4_929, Provider::Claude),
-    (DEER_HOME, "Rotate the Cloudflare token", 1_500, 960, 301, Provider::Claude),
+    (HARBOR_HOME, "Rotate the Cloudflare token", 1_500, 960, 301, Provider::Claude),
     (HAPPIERGYM, "Expo SDK 58 upgrade check", 1_800, 1_210, 7_225, Provider::Claude),
     (NOTES, "Weekly planning notes", 2_000, 1_480, 412, Provider::Antigravity),
     (ADE, "Sidebar filters per device", 2_600, 1_890, 2_655, Provider::Claude),
     (MILAGRE, "Windows installer signing", 3_000, 2_300, 1_533, Provider::Kiro),
     (SITE, "Docs pages from the CLI help", 3_500, 2_760, 3_390, Provider::Claude),
-    (RD_CAR, "Tailscale tailnet dial from the phone", 4_200, 3_350, 2_046, Provider::Codex),
+    (ORBIT, "Tailscale tailnet dial from the phone", 4_200, 3_350, 2_046, Provider::Codex),
     (HOME, "Plan the Lisbon trip", 5_000, 4_100, 845, Provider::Claude),
     (ADE, "Archive progress row overlay", 6_000, 5_300, 1_204, Provider::Claude),
 ];
@@ -71,11 +71,11 @@ pub const NOW: Millis = 1_794_391_200_000;
 const MINUTE: Millis = 60_000;
 const EPOCH: &str = "3f0c9a52-6d1e-4b7a-9e2f-1c8d5a7b4e60";
 
-pub const THIS_MAC: &str = "Victor XPro";
+pub const THIS_MAC: &str = "Mac Studio";
 /// A paired computer that is offline: its states come from the last copy (`computers:recall`), its runs are unknown.
-pub const TIANXU: &str = "tianxu-mini";
+pub const ATLAS: &str = "atlas-mini";
 /// A paired computer that is online.
-pub const DEER: &str = "deer-studio";
+pub const HARBOR: &str = "harbor-studio";
 
 /// One Project (or Chats home) of the fixture: its computer, name, tile, origin and whether it is hidden.
 struct ProjectSpec {
@@ -107,16 +107,16 @@ const fn home(computer: &'static str, path: &'static str) -> ProjectSpec {
 /// Every scope, each computer's in its recent order with its Chats home last.
 const PROJECTS: [ProjectSpec; 10] = [
     project(LOCAL, "/fixture/milagre-ade", "milagre-ade", None, Some("github.com/the-ptf/milagre-ade")),
-    project(LOCAL, "/fixture/happiergym", "happiergym", Some(hex("#1f9d6b")), Some("github.com/victor/happiergym")),
+    project(LOCAL, "/fixture/happiergym", "happiergym", Some(hex("#1f9d6b")), Some("github.com/alex/happiergym")),
     project(LOCAL, "/fixture/site", "site", None, Some("github.com/the-ptf/site")),
     ProjectSpec { hidden: true, ..project(LOCAL, "/fixture/scratch", "scratch", None, None) },
     home(LOCAL, "/fixture/chats"),
-    project(TIANXU, "/fixture/tianxu/milagre", "milagre", Some(hex("#2b4fd6")), Some("github.com/the-ptf/milagre")),
-    project(TIANXU, "/fixture/tianxu/milagre-ade", "milagre-ade", None, Some("github.com/the-ptf/milagre-ade")),
-    project(DEER, "/fixture/deer/rd-car", "rd-car", Some(hex("#5b46d6")), Some("github.com/rdcar/rd-car")),
-    home(DEER, "/fixture/deer/chats"),
-    // A plain folder on deer, outside Git.
-    ProjectSpec { git: false, ..project(DEER, "/fixture/deer/notes", "notes", None, None) },
+    project(ATLAS, "/fixture/atlas/milagre", "milagre", Some(hex("#2b4fd6")), Some("github.com/the-ptf/milagre")),
+    project(ATLAS, "/fixture/atlas/milagre-ade", "milagre-ade", None, Some("github.com/the-ptf/milagre-ade")),
+    project(HARBOR, "/fixture/harbor/orbit", "orbit", Some(hex("#5b46d6")), Some("github.com/acme/orbit")),
+    home(HARBOR, "/fixture/harbor/chats"),
+    // A plain folder on harbor, outside Git.
+    ProjectSpec { git: false, ..project(HARBOR, "/fixture/harbor/notes", "notes", None, None) },
 ];
 const ADE: usize = 0;
 const HAPPIERGYM: usize = 1;
@@ -125,11 +125,11 @@ const SCRATCH: usize = 3;
 const HOME: usize = 4;
 const MILAGRE: usize = 5;
 const ADE_COPY: usize = 6;
-const RD_CAR: usize = 7;
-const DEER_HOME: usize = 8;
+const ORBIT: usize = 7;
+const HARBOR_HOME: usize = 8;
 const NOTES: usize = 9;
 /// The scopes filler Chats go to (not the hidden one).
-const FILLER_SCOPES: [usize; 9] = [ADE, HAPPIERGYM, SITE, HOME, MILAGRE, ADE_COPY, RD_CAR, DEER_HOME, NOTES];
+const FILLER_SCOPES: [usize; 9] = [ADE, HAPPIERGYM, SITE, HOME, MILAGRE, ADE_COPY, ORBIT, HARBOR_HOME, NOTES];
 
 /// The Chat the window opens on, whose transcript is [`super::transcript_fixture`]'s.
 const SHOWN: &str = "Fix Linux onboarding intro hang";
@@ -356,10 +356,10 @@ impl FixtureData {
             ..named(ADE, "Codebase analysis and fixes", 15)
         });
         push(Spec { outcome: Some(Outcome::Failed), ..named(ADE, "Rust terminal owner migration", 18) });
-        push(Spec { live: Live::Question("Which plan should the fleet report use?"), outcome: None, ..named(RD_CAR, "RDCar ops", 20) });
+        push(Spec { live: Live::Question("Which plan should the fleet report use?"), outcome: None, ..named(ORBIT, "Orbit ops", 20) });
         // Working on another computer.
-        push(Spec { live: Live::Working, outcome: None, prs: vec![557, 561, 562], ..named(RD_CAR, "Tailscale routes for phone", 22) });
-        push(Spec { unread: true, ..named(DEER_HOME, "Gestor RDCar", 25) });
+        push(Spec { live: Live::Working, outcome: None, prs: vec![557, 561, 562], ..named(ORBIT, "Tailscale routes for phone", 22) });
+        push(Spec { unread: true, ..named(HARBOR_HOME, "Orbit dashboard", 25) });
         // Marked Done minutes ago: at the top of the Done list (one in a Chats home, without a Project).
         push(Spec { done: Some(12), ran: Some(842), prs: vec![1011], ..named(SITE, "Ship the Lighthouse budget", 26) });
         let issues = push(named(ADE, "Identify issues to close", 27));
@@ -371,7 +371,7 @@ impl FixtureData {
             ..named(ADE, "Triage GitHub issues", 25)
         });
         push(Spec { done: Some(18), ran: Some(62), ..named(HOME, "What's a good name for a CLI?", 28) });
-        // On tianxu, offline: the rows are greyscale and dimmed, PRs and failure included.
+        // On atlas, offline: the rows are greyscale and dimmed, PRs and failure included.
         push(Spec { outcome: Some(Outcome::Failed), prs: vec![1001, 1002], ..named(MILAGRE, "Windows daemon autostart", 29) });
         push(Spec { unread: true, prs: vec![998], ..named(ADE_COPY, "Port the terminal owner to Windows", 35) });
         // A Routine's Run: hidden, but listed while it waits on an approval.
@@ -450,16 +450,16 @@ impl FixtureData {
             this_mac: THIS_MAC.into(),
             computers: vec![
                 Computer {
-                    id: TIANXU.into(),
-                    name: "tianxu".into(),
+                    id: ATLAS.into(),
+                    name: "atlas".into(),
                     state: ComputerState::Offline,
                     message: Some("Last seen 2 hours ago".into()),
                 },
-                Computer { id: DEER.into(), name: "deer".into(), state: ComputerState::Online, message: None },
+                Computer { id: HARBOR.into(), name: "harbor".into(), state: ComputerState::Online, message: None },
             ],
         };
         // An offline computer's runs can't be read.
-        runs.remove(TIANXU);
+        runs.remove(ATLAS);
         let key_of = |ix: usize| scopes[specs[ix].scope].scope().chat_key(ids[ix]);
         let open_families = vec![key_of(open)];
         let shown = specs.iter().position(|spec| spec.title == SHOWN).expect("the Chat on screen");
@@ -680,7 +680,7 @@ fn run_for(spec: &Spec) -> AgentRun {
 }
 
 fn pull_request_url(project: &ProjectSpec, number: u32) -> String {
-    let origin = project.origin.map_or_else(|| format!("github.com/victor/{}", project.name), str::to_owned);
+    let origin = project.origin.map_or_else(|| format!("github.com/alex/{}", project.name), str::to_owned);
     format!("https://{origin}/pull/{number}")
 }
 
@@ -814,7 +814,7 @@ fn usage() -> UsageSnapshot {
                 account: Some(AccountRef {
                     id: format!("{}-default", provider.id()),
                     label: "Personal".into(),
-                    email: Some(format!("victor@{}.example", provider.id())),
+                    email: Some(format!("alex@{}.example", provider.id())),
                 }),
                 provider,
                 status,

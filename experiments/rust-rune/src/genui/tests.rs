@@ -6,7 +6,7 @@ use super::lang::{self, Tok};
 const EXAMPLE: &str = r##"root = Stack([title, summary, prs, actions])
 title = Heading("Three PRs are waiting on you")
 summary = KeyValue([["Open", "3"], ["Failing CI", "1"], ["Oldest", "4 days"]])
-prs = Table(["PR", "Author", "CI"], [["#403 Worktree link line", "victor", "green"], ["#390 Sidebar Links", "victor", "red"]])
+prs = Table(["PR", "Author", "CI"], [["#403 Worktree link line", "alex", "green"], ["#390 Sidebar Links", "alex", "red"]])
 actions = Stack([approve, later], "row")
 approve = Button("Merge the green ones", Action([@ToAssistant("Merge the PRs whose CI is green")]))
 later = Button("Later", Action([@ToAssistant("Not now")]), "secondary")"##;

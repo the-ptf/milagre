@@ -12,7 +12,7 @@ pub(super) const PARENT: &str = "/fixture/milagre-ade#74";
 pub(super) const CHILD: &str = "/fixture/milagre-ade#76";
 pub(super) const PLAIN: &str = "/fixture/milagre-ade#73";
 pub(super) const OTHER: &str = "/fixture/milagre-ade#72";
-pub(super) const REMOTE: &str = "tianxu-mini|/fixture/tianxu/milagre#63";
+pub(super) const REMOTE: &str = "atlas-mini|/fixture/atlas/milagre#63";
 
 /// The window with its app spec (keys, `poll`), on a fixture whose writes the test reads.
 pub(super) struct Run {
@@ -195,9 +195,9 @@ fn grouping_by_project_adds_headings_that_fold() {
 fn a_hidden_computer_leaves_the_list() {
     let mut run = Run::new();
     assert!(run.keys().iter().any(|key| key == REMOTE));
-    run.act(|s, _| s.sidebar_set_computer_hidden("tianxu-mini", true));
-    assert!(!run.keys().iter().any(|key| key.starts_with("tianxu-mini|")));
-    assert!(run.writes().contains(&HostWrite::SetComputerHidden { computer: "tianxu-mini".into(), hidden: true }));
+    run.act(|s, _| s.sidebar_set_computer_hidden("atlas-mini", true));
+    assert!(!run.keys().iter().any(|key| key.starts_with("atlas-mini|")));
+    assert!(run.writes().contains(&HostWrite::SetComputerHidden { computer: "atlas-mini".into(), hidden: true }));
 }
 
 #[test]

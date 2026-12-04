@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::Handler;
 use crate::data::LOCAL;
-use crate::data::fixture::DEER;
+use crate::data::fixture::HARBOR;
 
 /// The sign-in link a Claude sign-in offers besides the browser.
 pub const SIGN_IN_URL: &str = "https://example.com/oauth/authorize";
@@ -88,7 +88,7 @@ impl Default for Host {
     fn default() -> Self {
         let mut computers = BTreeMap::new();
         computers.insert(LOCAL.to_string(), local_accounts());
-        computers.insert(DEER.to_string(), remote_accounts());
+        computers.insert(HARBOR.to_string(), remote_accounts());
         let mut assigned = BTreeMap::new();
         assigned.insert("/fixture/happiergym".to_string(), BTreeMap::from([("codex".to_string(), "personal".to_string())]));
         Host { computers, assigned, auto_switch: false, resume_at_reset: false, antigravity: "outdated", added: 0, failing: Vec::new() }

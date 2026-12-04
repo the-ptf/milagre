@@ -208,7 +208,7 @@ fn edits(script: &mut Script) {
 fn images(script: &mut Script) {
     let shot = script.user("Here is what the intro looks like on Fedora.");
     shot.images = vec![image("img-1", "fedora-intro.png"), image("img-2", "fedora-terminal.png")];
-    shot.files = vec!["/home/victor/logs/onboarding.log".into()];
+    shot.files = vec!["/home/you/logs/onboarding.log".into()];
     let mut viewed = Vec::new();
     for (n, name) in ["fedora-intro.png", "fedora-terminal.png"].iter().enumerate() {
         let mut view = step(script.sid(n), StepKind::Image, &format!("Viewed {name}"), StepStatus::Done);

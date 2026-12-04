@@ -19,8 +19,8 @@ pub fn idle(s: &mut State) {
 }
 
 pub fn pills(s: &mut State) {
-    s.composer.computers.push(crate::logic::prompts::mentions::MentionComputer { name: "tianxu".into(), is_self: false, online: false });
-    write(s, "Use /tldr on @apps/desktop/app/src/components/PromptComposer.tsx and @Cargo.toml, then try it on @computer:tianxu");
+    s.composer.computers.push(crate::logic::prompts::mentions::MentionComputer { name: "atlas".into(), is_self: false, online: false });
+    write(s, "Use /tldr on @apps/desktop/app/src/components/PromptComposer.tsx and @Cargo.toml, then try it on @computer:atlas");
 }
 
 pub fn menu_at(s: &mut State) {

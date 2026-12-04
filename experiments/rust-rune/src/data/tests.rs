@@ -1,7 +1,7 @@
 //! The domain types, their edge into `src/logic`, and the fixture source through the `DataSource` trait as a view
 //! would call it.
 
-use super::fixture::{DEER, DONE_CHATS, FixtureData, TIANXU, alternating, chat_page};
+use super::fixture::{ATLAS, DONE_CHATS, FixtureData, HARBOR, alternating, chat_page};
 use super::*;
 use crate::logic::identity::providers::PROVIDERS;
 use crate::logic::lists::pins::{DevicePins, sessions_with_pins};
@@ -31,10 +31,10 @@ fn providers_follow_the_picker_order_and_read_unknown_as_claude() {
 #[test]
 fn scope_keys_qualify_another_computers_projects() {
     assert_eq!(local("/p").as_str(), "/p");
-    let remote = ScopeKey::project(DEER, "/p");
-    assert_eq!(remote.as_str(), "deer-studio|/p");
-    assert_eq!(remote.computer(), DEER);
-    assert_eq!(remote.chat_key(7), "deer-studio|/p#7");
+    let remote = ScopeKey::project(HARBOR, "/p");
+    assert_eq!(remote.as_str(), "harbor-studio|/p");
+    assert_eq!(remote.computer(), HARBOR);
+    assert_eq!(remote.chat_key(7), "harbor-studio|/p#7");
     assert_eq!(ProjectKind::from_wire(Some("chats")), ProjectKind::ChatsHome);
     assert_eq!(ProjectKind::from_wire(None), ProjectKind::Project);
 }
@@ -49,13 +49,13 @@ fn pull_request_numbers_come_from_their_urls() {
 #[test]
 fn the_fixture_spans_three_computers_with_a_hidden_project_and_two_chats_homes() {
     let data = FixtureData::new();
-    assert_eq!(data.computers.ids(), [LOCAL, TIANXU, DEER].map(ComputerId::from));
-    assert!(data.computers.is_offline(TIANXU) && !data.computers.is_offline(DEER) && !data.computers.is_offline(LOCAL));
-    assert_eq!(data.computers.name_of(LOCAL).as_ref(), "Victor XPro");
+    assert_eq!(data.computers.ids(), [LOCAL, ATLAS, HARBOR].map(ComputerId::from));
+    assert!(data.computers.is_offline(ATLAS) && !data.computers.is_offline(HARBOR) && !data.computers.is_offline(LOCAL));
+    assert_eq!(data.computers.name_of(LOCAL).as_ref(), "Mac Studio");
     let on = |computer: &str| data.scopes.iter().filter(|scope| scope.project.computer.as_ref() == computer).count();
-    assert_eq!((on(LOCAL), on(TIANXU), on(DEER)), (5, 2, 3));
+    assert_eq!((on(LOCAL), on(ATLAS), on(HARBOR)), (5, 2, 3));
     let homes: Vec<&str> = data.scopes.iter().filter(|scope| scope.project.is_chats_home()).map(|s| s.project.computer.as_ref()).collect();
-    assert_eq!(homes, [LOCAL, DEER]);
+    assert_eq!(homes, [LOCAL, HARBOR]);
     assert_eq!(data.scopes.iter().filter(|scope| scope.project.hidden).count(), 1);
     assert!(data.scopes.iter().any(|scope| !scope.project.git), "a plain folder");
     // One repository on two computers shares its origin.
@@ -139,8 +139,8 @@ fn the_source_answers_every_call() {
     let state = current.state.expect("with its state");
     assert!(state.messages_in_chats && state.sessions.len() > 20);
 
-    let opened = now(source.open_project(DEER.into(), "/fixture/deer/rd-car".into())).unwrap();
-    assert_eq!(opened.project.scope().as_str(), "deer-studio|/fixture/deer/rd-car");
+    let opened = now(source.open_project(HARBOR.into(), "/fixture/harbor/orbit".into())).unwrap();
+    assert_eq!(opened.project.scope().as_str(), "harbor-studio|/fixture/harbor/orbit");
     assert!(now(source.open_project(LOCAL.into(), "/elsewhere".into())).is_err());
     let bare = now(source.read_project(LOCAL.into(), "/fixture/site".into(), false)).unwrap();
     assert!(bare.state.is_none() && bare.stamp.epoch.is_some(), "project:read with {{ state: false }} keeps the stamp");
@@ -155,10 +155,10 @@ fn the_source_answers_every_call() {
     let run = runs.get(&scope.scope().chat_key(hang.id)).expect("its turn is live");
     assert!(run.waiting() && run.approvals[0].command.as_deref() == Some("npm test -- --only test-onboarding"));
     assert_eq!(run.waiting_run().approvals[0].command.as_deref(), Some("npm test -- --only test-onboarding"));
-    let error = now(source.chat_runs(TIANXU.into())).unwrap_err();
-    assert_eq!(error.to_string(), "tianxu is offline.");
-    let deer = now(source.chat_runs(DEER.into())).unwrap();
-    assert!(deer.runs.keys().all(|key| key.starts_with("deer-studio|")), "another computer's keys are qualified");
+    let error = now(source.chat_runs(ATLAS.into())).unwrap_err();
+    assert_eq!(error.to_string(), "atlas is offline.");
+    let harbor = now(source.chat_runs(HARBOR.into())).unwrap();
+    assert!(harbor.runs.keys().all(|key| key.starts_with("harbor-studio|")), "another computer's keys are qualified");
 
     let page = now(source.chat_messages(scope.scope(), hang.id, PageRequest::OPEN)).unwrap();
     assert_eq!(page.total, hang.summary.as_ref().unwrap().count);
@@ -184,7 +184,7 @@ fn the_source_answers_every_call() {
     assert!(usage.providers[0].message.is_some());
     assert_eq!(usage_tone(usage.providers[1].windows[0].used_percent), UsageTone::Warning);
     assert_eq!(usage_tone(usage.providers[2].windows[1].used_percent), UsageTone::Critical);
-    assert!(now(source.cached_usage(DEER.into())).unwrap().providers.is_empty());
+    assert!(now(source.cached_usage(HARBOR.into())).unwrap().providers.is_empty());
 }
 
 #[test]
