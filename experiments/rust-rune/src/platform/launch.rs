@@ -62,6 +62,7 @@ pub fn configure(app: App<State>) -> App<State> {
             s.palette.file = Some(dir.join(crate::palette::RECENT_FILE));
             s.onboarding.remember_in(dir.join(crate::onboarding::INTRO_SEEN_FILE));
         }
+        s.browser.held = !rune::is_headless();
         if std::env::var(crate::onboarding::FIXTURE_VAR).is_ok_and(|value| value == "first-launch") {
             crate::onboarding::scenes::first_launch_fixture(s);
         }
@@ -77,7 +78,10 @@ pub fn configure(app: App<State>) -> App<State> {
             drop(ready.register_url_scheme(BUNDLE_SCHEME));
             install_clicks(ready.clone());
         }
-        ready.update(|s, _| s.sync_attention(&mut SystemSink));
+        ready.update(|s, _| {
+            s.sync_attention(&mut SystemSink);
+            s.browser.held = false;
+        });
     })
 }
 

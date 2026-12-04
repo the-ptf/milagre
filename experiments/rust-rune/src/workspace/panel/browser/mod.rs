@@ -64,6 +64,8 @@ pub struct BrowserState {
     pub slot: Option<[f32; 4]>,
     /// The tabs shown most recently, most recent first: the pages kept alive.
     pub recent: Vec<String>,
+    /// The window hasn't drawn its first frame yet: Chromium starts, and pages open, only after it has.
+    pub held: bool,
     /// The page ids the host was last told about.
     made: HashSet<String>,
     outbox: Vec<(String, PageCommand)>,
@@ -126,11 +128,22 @@ pub fn remote(key: &str) -> bool {
     !computer.is_empty() && computer != crate::data::LOCAL
 }
 
-/// Whether anything draws over the panel's card: a menu, picker or hover card, Settings, a dialog, a sidebar
-/// popover or the image viewer. A native page can't be drawn under them, so it hides.
+/// Whether anything draws over the panel's card: a menu, picker or hover card, Settings, the command palette, a
+/// dialog, a sidebar or Routines popover, the update card, release notes, onboarding or the image viewer. A native
+/// page can't be drawn under them, so it hides.
 pub fn covered(s: &State) -> bool {
+    let update = s.host.updates.state();
     s.surfaces.any_open()
         || s.settings.open
+        || s.palette.open
+        || s.onboarding.active
+        || s.dialogs.add_project.is_some()
+        || s.terminals.confirm_link.is_some()
+        || s.notices.notes.is_some()
+        || (s.notices.shown(update) && s.notices.open(update))
+        || (s.simulator.opened && !s.simulator.docked())
+        || s.routines.flow.pop.is_some()
+        || s.routines.flow.discarding
         || s.gallery.is_some()
         || s.review.dialog.is_some()
         || s.chat_column.preview.is_some()
@@ -520,7 +533,9 @@ pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     changed |= sync_address(s, tx);
-    flush(s);
+    if !s.browser.held {
+        flush(s);
+    }
     s.browser.tabs.save();
     let loading = s.browser.recent.iter().any(|id| s.browser.tab(id).is_some_and(|(_, tab)| tab.loading));
     if loading && webview::live() {

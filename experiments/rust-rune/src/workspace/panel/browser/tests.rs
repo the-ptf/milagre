@@ -101,15 +101,33 @@ fn an_address_typed_and_entered_loads_in_the_front_tab() {
 }
 
 #[test]
+fn no_page_opens_before_the_first_frame_is_on_screen() {
+    let mut rt = runtime(|s| {
+        s.open_browser();
+        s.browser.held = true;
+    });
+    rt.update(|s, _| s.open_in_browser_panel("http://localhost:3000/"));
+    step(&mut rt);
+    assert!(specs().is_empty(), "Chromium waits for the window");
+    rt.update(|s, _| s.browser.held = false);
+    step(&mut rt);
+    assert!(specs()[0].visible, "and opens the page once it is up");
+}
+
+#[test]
 fn a_page_hides_while_anything_draws_over_it() {
     let mut rt = runtime(State::open_browser);
     load(&mut rt, "http://localhost:3000/");
     assert!(specs()[0].visible);
-    let overlays: [fn(&mut State); 4] = [
+    let overlays: [fn(&mut State); 8] = [
         |s| s.surfaces.open("composer/model-chip"),
         |s| s.settings.open = true,
         crate::workspace::sidebar::scenes::menu,
         |s| s.chat_column.preview = Some("shot.png".into()),
+        |s| s.palette.open = true,
+        |s| s.dialogs.open_add_project(),
+        |s| s.terminals.confirm_link = Some("https://milagre.cloud".into()),
+        |s| s.notices.notes = Some("0.300.0".into()),
     ];
     for open in overlays {
         rt.update(|s, _| open(s));
@@ -120,6 +138,10 @@ fn a_page_hides_while_anything_draws_over_it() {
             s.settings.open = false;
             s.sidebar.menu = None;
             s.chat_column.preview = None;
+            s.palette.open = false;
+            s.dialogs.add_project = None;
+            s.terminals.confirm_link = None;
+            s.notices.notes = None;
         });
         step(&mut rt);
         assert!(specs()[0].visible, "back when it closes");
