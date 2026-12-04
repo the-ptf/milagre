@@ -251,6 +251,7 @@ fn connectors_list(look: Look, s: &State) -> El {
         .center()
         .radius(RADIUS_CARD)
         .border(1.0, t.line_strong)
+        .border_dash(4.0, 3.0)
         .hover(t.hover)
         .on_press(|s: &mut State| s.connectors_add(None))
         .child(icons::glyph(&icons::PLUS_SIGN, IconSize::S14, t.ink2))
