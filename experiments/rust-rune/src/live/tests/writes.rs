@@ -181,6 +181,20 @@ fn a_new_chat_in_a_new_worktree_creates_it_first_then_sends_to_the_chat_it_made(
 }
 
 #[test]
+fn a_failed_send_says_what_failed_in_mains_words() {
+    let fake = Fake::new();
+    fake.refuse("chat:send", "Error invoking remote method 'chat:send': Error: The agent is busy.");
+    let sent = Action::Send { scope: ScopeKey::project("local", "/work/app"), chat: 7, message: message("Hi") };
+    let error = now(writes::composer(&calls(&fake), &AT, sent)).unwrap_err();
+    assert_eq!(error.to_string(), "Could not send the message: The agent is busy.");
+    fake.refuse("worktree:create", "No base branch.");
+    let request =
+        NewChatRequest { computer: "local".into(), project: "/work/app".into(), isolation: Isolation::Worktree, message: message("Go") };
+    let error = block_on(writes::start_chat(&calls(&fake), &AT, request)).unwrap_err();
+    assert_eq!(error.to_string(), "Could not create the worktree: No base branch.");
+}
+
+#[test]
 fn approvals_questions_and_subagents_answer_as_main_does() {
     let fake = Fake::new();
     fake.answer("subagent:stop", json!({ "requiresSessionStop": true }));

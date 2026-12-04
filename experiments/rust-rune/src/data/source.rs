@@ -202,8 +202,9 @@ pub trait DataSource: Send + Sync + 'static {
     /// `chat:send [scope, chatId, request]`: a message to a Chat, sent now, steering its turn, or queued.
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()>;
 
-    /// `chat:send` without a Chat: starts a new Chat in a Project with its first message.
-    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()>;
+    /// `chat:send` without a Chat: starts a new Chat in a Project with its first message; answers the new Chat's key
+    /// when the host names it.
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<Option<String>>;
 
     /// `agent:interrupt [scope, chatId]`: stops the Chat's turn.
     fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()>;

@@ -347,8 +347,8 @@ impl DataSource for LiveSource {
         then(self.composer(Action::Send { scope, chat, message }), |_| Ok(()))
     }
 
-    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()> {
-        then(self.composer(Action::StartChat(request)), |_| Ok(()))
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<Option<String>> {
+        then(self.composer(Action::StartChat(request)), |reply| Ok(reply.chat_key))
     }
 
     fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()> {

@@ -1205,12 +1205,12 @@ impl DataSource for FixtureSource {
 
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
         self.recorder.record(Action::Send { scope, chat, message });
-        ready(Ok(()))
+        ready(self.recorder.refusal().map_or(Ok(()), |why| Err(anyhow!(why))))
     }
 
-    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()> {
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<Option<String>> {
         self.recorder.record(Action::StartChat(request));
-        ready(Ok(()))
+        ready(self.recorder.refusal().map_or_else(|| Ok(self.recorder.new_chat_key()), |why| Err(anyhow!(why))))
     }
 
     fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()> {

@@ -78,6 +78,21 @@ fn done(future: DataFuture<Value>) -> DataFuture<ActionReply> {
     then(future, |_| Ok(ActionReply::default()))
 }
 
+/// `executeSend`'s words for a message that didn't go.
+pub const NOT_SENT: &str = "Could not send the message";
+/// `executeSend`'s words for a new Worktree the host didn't make.
+pub const NO_WORKTREE: &str = "Could not create the worktree";
+
+/// `what`, then the host's own words (`ipcErrorMessage`).
+pub fn failed(what: &str, error: &anyhow::Error) -> anyhow::Error {
+    anyhow::anyhow!("{what}: {}", crate::logic::activity::send_retry::ipc_error_message(&error.to_string()))
+}
+
+/// `future` with a failure in `executeSend`'s words.
+pub fn worded<T: Send + 'static>(future: DataFuture<T>, what: &'static str) -> DataFuture<T> {
+    Box::pin(async move { future.await.map_err(|error| failed(what, &error)) })
+}
+
 fn bad_key<T: Send + 'static>(key: &str) -> DataFuture<T> {
     ready(Err(anyhow::anyhow!("{key} is not a Chat.")))
 }
@@ -171,12 +186,14 @@ fn chat_send(
 /// One composer write.
 pub fn composer(commands: &Calls, at: &dyn Context, action: Action) -> DataFuture<ActionReply> {
     match action {
-        Action::Send { scope, chat, message } => done(chat_send(commands, at, &scope, chat, &message, json!({}))),
-        Action::Compact { scope, chat, message } => done(chat_send(commands, at, &scope, chat, &message, json!({ "compact": true }))),
+        Action::Send { scope, chat, message } => done(worded(chat_send(commands, at, &scope, chat, &message, json!({})), NOT_SENT)),
+        Action::Compact { scope, chat, message } => {
+            done(worded(chat_send(commands, at, &scope, chat, &message, json!({ "compact": true })), NOT_SENT))
+        }
         Action::PrAction { scope, chat, message, pr } => {
             let extra =
                 json!({ "prompt": pr.prompt.as_ref(), "prAction": { "action": pr.action.as_ref(), "pr": pr.pr, "url": pr.url.as_ref() } });
-            done(chat_send(commands, at, &scope, chat, &message, extra))
+            done(worded(chat_send(commands, at, &scope, chat, &message, extra), NOT_SENT))
         }
         Action::StartChat(request) => {
             then(start_chat(commands, at, request), |key| Ok(ActionReply { chat_key: key, ..ActionReply::default() }))
@@ -230,10 +247,10 @@ pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -
     match request.isolation {
         Isolation::Local => {
             let Some(worktree) = at.checkout(scope.as_str()) else {
-                return ready(Err(anyhow::anyhow!("{} isn't loaded yet.", request.project)));
+                return ready(Err(anyhow::anyhow!("{NOT_SENT}: {} isn't loaded yet.", request.project)));
             };
             let body = send_request(scope.as_str(), None, worktree, &message, style);
-            then(send(commands, scope.as_str(), "chat:send", json!([body])), move |receipt| {
+            then(worded(send(commands, scope.as_str(), "chat:send", json!([body])), NOT_SENT), move |receipt| {
                 Ok(receipt["sessionId"].as_u64().map(|id| scope.chat_key(id)))
             })
         }
@@ -244,11 +261,11 @@ pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -
                 let created = commands
                     .request(WRITES, scope.computer(), "worktree:create", json!([made]))
                     .await
-                    .map_err(|error| anyhow::anyhow!("Could not create the worktree: {error:#}"))?;
+                    .map_err(|error| failed(NO_WORKTREE, &error))?;
                 let (chat, worktree) =
                     session_for_worktree(&created).ok_or_else(|| anyhow::anyhow!("The new worktree has no Chat: nothing was sent."))?;
                 let body = send_request(scope.as_str(), Some(chat), worktree, &message, style);
-                commands.request(WRITES, scope.computer(), "chat:send", json!([body])).await?;
+                commands.request(WRITES, scope.computer(), "chat:send", json!([body])).await.map_err(|error| failed(NOT_SENT, &error))?;
                 Ok(Some(scope.chat_key(chat)))
             }))
         }

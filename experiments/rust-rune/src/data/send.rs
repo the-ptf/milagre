@@ -178,6 +178,8 @@ pub struct PrActionSend {
 pub struct Recorder {
     actions: Arc<Mutex<Vec<Action>>>,
     drafts: Arc<Mutex<HashMap<String, Arc<str>>>>,
+    refusal: Arc<Mutex<Option<String>>>,
+    started: Arc<Mutex<Option<String>>>,
 }
 
 impl Recorder {
@@ -192,6 +194,26 @@ impl Recorder {
 
     pub fn draft(&self, chat_key: &str) -> Option<Arc<str>> {
         self.drafts.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(chat_key).cloned()
+    }
+
+    /// The sends refuse with `why` from now on; `None` takes them again.
+    pub fn refuse_sends(&self, why: Option<String>) {
+        *self.refusal.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = why;
+    }
+
+    /// Why a send is refused now, if it is.
+    pub fn refusal(&self) -> Option<String> {
+        self.refusal.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+    }
+
+    /// The Chat key a new Chat's first message answers from now on.
+    pub fn answer_new_chats(&self, key: Option<String>) {
+        *self.started.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = key;
+    }
+
+    /// The Chat key a new Chat's first message answers.
+    pub fn new_chat_key(&self) -> Option<String> {
+        self.started.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     /// Keeps `text` as the Chat's draft; an empty one forgets it.
