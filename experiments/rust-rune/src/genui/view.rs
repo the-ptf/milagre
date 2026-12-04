@@ -159,14 +159,12 @@ fn table(look: Look, key: String, columns: &[String], rows: &[Vec<String>]) -> E
         }
         out.children(cells.iter().enumerate().map(|(at, cell)| {
             let (f, color) = if header { (rune::TextStyle { weight: MEDIUM, ..font }, t.ink2) } else { (font, t.ink) };
-            row()
-                .min_w(COLUMN_MIN)
-                .grow(weights[at])
-                .w(0.0)
-                .shrink()
-                .px(12.0)
-                .py(6.0)
-                .child(words(format!("{key}/r{ix}c{at}"), cell, f, color))
+            row().min_w(COLUMN_MIN).grow(weights[at]).w(0.0).shrink().px(12.0).py(6.0).child(words(
+                format!("{key}/r{ix}c{at}"),
+                cell,
+                f,
+                color,
+            ))
         }))
     };
     let last = rows.len();
@@ -252,15 +250,12 @@ fn chart(look: Look, key: String, kind: Kind, labels: &[String], values: &[f64],
     let stride = label_stride(geometry.slot);
     let slot_frac = geometry.slot / CHART_WIDTH;
     let label_font = look.ui(weight(TEXT_10, REGULAR));
-    let label_row = row()
-        .key(format!("{key}/labels"))
-        .w_full()
-        .pl(0.0)
-        .child(row().w_frac(CHART_PAD_LEFT / CHART_WIDTH))
-        .children(labels.iter().take(values.len()).enumerate().map(|(index, label)| {
+    let label_row = row().key(format!("{key}/labels")).w_full().pl(0.0).child(row().w_frac(CHART_PAD_LEFT / CHART_WIDTH)).children(
+        labels.iter().take(values.len()).enumerate().map(|(index, label)| {
             let shown = if index % stride == 0 { short_label(label) } else { String::new() };
             row().w_frac(slot_frac).justify_center().child(text(shown).font(label_font).color(t.ink3).truncate())
-        }));
+        }),
+    );
     let picture = col()
         .key(format!("{key}/canvas"))
         .w_full()

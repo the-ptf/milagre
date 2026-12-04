@@ -11,18 +11,16 @@
 //! (reads as null), `Each`, `Sort`, `Filter`. `@OpenUrl`, `@Set`, `@Reset` and `@Run` parse and then do nothing,
 //! like the desktop (`genuiActionEvents`).
 
-
 mod expr;
 mod source;
 mod tokens;
 
 use std::collections::{HashMap, HashSet};
 
-pub use expr::{Ast, Op, js_number, parse_expression};
 use expr::is_builtin;
+pub use expr::{Ast, Op, js_number, parse_expression};
 pub use source::{auto_close, preprocess, strip_comments, strip_fences};
 pub use tokens::{RawStatement, Tok, split, tokenize};
-
 
 /// A materialised value: what a prop holds once references are inlined and expressions evaluated.
 #[derive(Clone, Debug, PartialEq)]

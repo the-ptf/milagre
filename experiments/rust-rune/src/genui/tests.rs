@@ -267,5 +267,3 @@ fn chart_geometry_puts_zero_on_the_baseline_and_never_divides_by_zero() {
     let negative = Geometry::of(&[-5.0, 5.0]);
     assert!(negative.y(-5.0) > negative.zero() && negative.y(5.0) < negative.zero());
 }
-
-

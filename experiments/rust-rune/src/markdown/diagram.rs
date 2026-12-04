@@ -121,10 +121,13 @@ fn diagram_header(look: Look, key: &str, source: &str, showing_source: bool, cop
         .child(tab(look, key, "Diagram", !showing_source, false, id))
         .child(tab(look, key, "Source", showing_source, true, id));
     let kind = diagram_label(detect_type(source).as_deref());
-    header(look, key, HEADER_PAD)
-        .child(label(look, key, kind, false).grow(1.0))
-        .child(switch)
-        .child(copy_button(look, key, source, copied, "Copy diagram source"))
+    header(look, key, HEADER_PAD).child(label(look, key, kind, false).grow(1.0)).child(switch).child(copy_button(
+        look,
+        key,
+        source,
+        copied,
+        "Copy diagram source",
+    ))
 }
 
 /// A diagram that drew: the header over the kit's picture, padded as `px-3 py-3`.

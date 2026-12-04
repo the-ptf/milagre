@@ -90,9 +90,9 @@ mod tests {
     fn mentions_become_chips_named_as_prompt_text_names_them() {
         let (shown, chips) = layout("/review-pr look at @src/app/main.rs please", 0);
         assert_eq!(shown, "Review Pr look at main.rs please");
-        assert_eq!(chips.iter().map(|(range, chip)| (&shown[range.clone()], *chip)).collect::<Vec<_>>(), [
-            ("Review Pr", Chip::Skill),
-            ("main.rs", Chip::File)
-        ]);
+        assert_eq!(
+            chips.iter().map(|(range, chip)| (&shown[range.clone()], *chip)).collect::<Vec<_>>(),
+            [("Review Pr", Chip::Skill), ("main.rs", Chip::File)]
+        );
     }
 }

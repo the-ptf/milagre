@@ -218,7 +218,9 @@ pub fn label(look: Look, key: &str, text_: &str, mono: bool) -> El {
 /// `CodeBlock`'s frame: the fence's name in mono and `header_end` over `body` (the kit's card, or whatever stands
 /// in for it).
 pub fn frame(look: Look, key: &str, name: &str, header_end: El, body: El) -> El {
-    shell(look, key).child(header(look, key, HEADER_PAD).justify_between().child(label(look, key, name, true)).child(header_end)).child(body)
+    shell(look, key)
+        .child(header(look, key, HEADER_PAD).justify_between().child(label(look, key, name, true)).child(header_end))
+        .child(body)
 }
 
 /// A code block with its Copy: `label` over `card`.

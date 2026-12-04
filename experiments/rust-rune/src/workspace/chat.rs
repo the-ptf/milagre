@@ -26,12 +26,7 @@ fn item(s: &State, look: Look, i: usize, item: &TranscriptItem) -> El {
     let t = look.t;
     match item {
         TranscriptItem::User(body) => row().w_full().justify_end().child(
-            el().max_w(460.0)
-                .px(14.0)
-                .py(8.0)
-                .radius(BUBBLE_RADIUS)
-                .fill(t.field)
-                .child(crate::markdown::prompt::prompt(look, &key, body)),
+            el().max_w(460.0).px(14.0).py(8.0).radius(BUBBLE_RADIUS).fill(t.field).child(crate::markdown::prompt::prompt(look, &key, body)),
         ),
         TranscriptItem::Assistant(body) => crate::markdown::reply(s, look, i, body),
         TranscriptItem::Activity { summary, running } => row()

@@ -66,10 +66,10 @@ mod tests {
         let mut live = Live::new(3, "a", 0.0);
         assert_eq!(live.step("ab", 0.01), (false, Some(STREAM_RENDER)));
         assert_eq!(live.shown, "a", "too soon after the last change");
-        assert_eq!(live.step("abc", 0.05).0, true);
+        assert!(live.step("abc", 0.05).0);
         assert_eq!(live.shown, "abc", "the latest text, not the one that was waiting");
         assert_eq!(live.step("abcd", 0.07), (false, Some(0.1)));
-        assert_eq!(live.step("abcd", 0.1).0, true);
+        assert!(live.step("abcd", 0.1).0);
         assert_eq!(live.shown, "abcd");
     }
 

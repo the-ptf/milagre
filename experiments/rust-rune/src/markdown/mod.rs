@@ -44,7 +44,9 @@ use crate::workspace::model::TranscriptItem;
 use fences::{FenceKind, code_label};
 use files::{FileLinkTarget, file_link_target};
 use live::Live;
-use prepare::{CHIP_SCHEME, MERMAID_ERROR, MERMAID_LIVE, MERMAID_SOURCE, Reading, diagram_error, diagram_id, prepare, unescape_destination};
+use prepare::{
+    CHIP_SCHEME, MERMAID_ERROR, MERMAID_LIVE, MERMAID_SOURCE, Reading, diagram_error, diagram_id, prepare, unescape_destination,
+};
 use stream::{close_open_markdown, split_streaming_blocks};
 
 /// How long a Copy button shows its tick (`useCopied`'s 1500 ms).
@@ -183,7 +185,8 @@ struct Ctx {
 impl Ctx {
     fn new(s: &State, look: Look, key: &str, html: bool) -> Rc<Ctx> {
         let prefix = format!("{key}#");
-        let sources = s.markdown.sources.iter().filter_map(|id| id.strip_prefix(&prefix)).filter_map(|id| u64::from_str_radix(id, 16).ok()).collect();
+        let sources =
+            s.markdown.sources.iter().filter_map(|id| id.strip_prefix(&prefix)).filter_map(|id| u64::from_str_radix(id, 16).ok()).collect();
         Rc::new(Ctx {
             look,
             key: key.to_string(),
@@ -298,7 +301,11 @@ pub fn reply(s: &State, look: Look, ix: usize, body: &str) -> El {
     let gap = look.ap.chat().size * 0.5;
     column.gap(gap).children(blocks.iter().enumerate().map(|(at, text)| {
         let name = format!("b{at}");
-        if at == last { markdown(&ctx, &close_open_markdown(text), &name, true, Some(settled.clone())) } else { markdown(&ctx, text, &name, false, None) }
+        if at == last {
+            markdown(&ctx, &close_open_markdown(text), &name, true, Some(settled.clone()))
+        } else {
+            markdown(&ctx, text, &name, false, None)
+        }
     }))
 }
 

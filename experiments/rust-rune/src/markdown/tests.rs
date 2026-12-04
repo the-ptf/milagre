@@ -6,8 +6,8 @@ use super::corpus;
 use super::live::Live;
 use super::*;
 use crate::app::{State, WINDOW_SIZE, spec};
-use crate::workspace::{self, ShellModel};
 use crate::workspace::model::TranscriptItem;
+use crate::workspace::{self, ShellModel};
 
 fn with_items(state: &mut State, items: Vec<TranscriptItem>, running: bool) {
     let mut model: ShellModel = (*state.model).clone();

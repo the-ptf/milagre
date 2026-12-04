@@ -222,7 +222,13 @@ pub fn prepare(text: &str, reading: &Reading<'_>) -> String {
             match event {
                 Event::End(TagEnd::Image) => {
                     let (whole, alt, src) = image.take().unwrap_or_default();
-                    let label = if !alt.is_empty() { alt } else if !src.is_empty() { src.clone() } else { "image".into() };
+                    let label = if !alt.is_empty() {
+                        alt
+                    } else if !src.is_empty() {
+                        src.clone()
+                    } else {
+                        "image".into()
+                    };
                     edits.push((whole, format!("[{}](<{}>)", escape_label(&label), escape_destination(&src))));
                 }
                 Event::Text(t) | Event::Code(t) => alt.push_str(&t),

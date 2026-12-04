@@ -319,4 +319,3 @@ pub fn js_number(value: f64) -> String {
         format!("{value}")
     }
 }
-

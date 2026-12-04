@@ -224,7 +224,12 @@ pub fn transcript(kind: &str) -> Vec<TranscriptItem> {
             reply("Short notes read as callouts, and a block with no root shows as code:", &[SMALL, ROOTLESS]),
         ],
         "prompts" => vec![ask(PROMPT), TranscriptItem::Assistant("On it.".into()), ask("/simplify @README.md")],
-        "streaming" => vec![ask("Fix the intro on Linux."), TranscriptItem::Assistant(RICH.into()), ask("Now the fallback."), TranscriptItem::Assistant(STREAMING.0.into())],
+        "streaming" => vec![
+            ask("Fix the intro on Linux."),
+            TranscriptItem::Assistant(RICH.into()),
+            ask("Now the fallback."),
+            TranscriptItem::Assistant(STREAMING.0.into()),
+        ],
         _ => vec![ask("Why does the intro hang on Linux?"), TranscriptItem::Assistant(RICH.into())],
     }
 }
