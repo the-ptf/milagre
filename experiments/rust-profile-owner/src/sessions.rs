@@ -191,7 +191,8 @@ impl Handle {
         }
     }
 
-    /// A turn starts now, or once its Chat's start capture finished.
+    /// A turn starts now, or once its Chat's start capture finished; a message steering a turn that still waits
+    /// starts after it.
     fn accept(
         &self,
         gates: &Gates,
@@ -200,7 +201,15 @@ impl Handle {
         images: &[ImageInput],
     ) -> Result<(), ProviderError> {
         let chat = chat_of(request).to_owned();
-        let gate = locked(gates).remove(&chat).filter(|gate| !gate.is_open());
+        let gate = locked(gates)
+            .remove(&chat)
+            .filter(|gate| !gate.is_open())
+            .or_else(|| {
+                locked(&self.waiting)
+                    .iter()
+                    .rfind(|waiting| waiting.chat == chat)
+                    .map(|waiting| waiting.gate.clone())
+            });
         if let Some(gate) = gate {
             locked(&self.waiting).push(Waiting {
                 chat,
@@ -386,5 +395,31 @@ mod tests {
 
         provider.start_turn(TurnId(3), &request("/p#3")).unwrap();
         assert_eq!(mock.state.lock().unwrap().turns.len(), 2);
+    }
+
+    #[test]
+    fn a_steer_waits_behind_the_turn_waiting_for_its_capture() {
+        let mock = MockProvider::new("claude");
+        let mut sessions = Sessions::default();
+        let mut provider = sessions.wrap(Box::new(mock.clone()));
+        let gates = sessions.gates();
+        let request = |prompt: &str| RawJson(json!({ "chatId": "/p#1", "prompt": prompt }));
+
+        let gate = Arc::new(Gate::default());
+        Sessions::wait_for(&gates, "/p#1", gate.clone());
+        provider.start_turn(TurnId(1), &request("task")).unwrap();
+        provider.start_turn(TurnId(2), &request("steer")).unwrap();
+        assert!(mock.state.lock().unwrap().turns.is_empty());
+        gate.open();
+        sessions.start_ready();
+        let prompts: Vec<Value> = mock
+            .state
+            .lock()
+            .unwrap()
+            .turns
+            .iter()
+            .map(|turn| turn["prompt"].clone())
+            .collect();
+        assert_eq!(prompts, [json!("task"), json!("steer")]);
     }
 }

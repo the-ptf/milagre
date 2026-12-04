@@ -14,10 +14,12 @@ struct Entry {
     idle: Option<tokio::task::JoinHandle<()>>,
 }
 
-/// `leaseOpenCodeServer`'s map of running servers, one per program and profile.
+/// `leaseOpenCodeServer`'s map of running servers, one per program and profile, and the ones an idle close is
+/// still stopping, which [`Servers::stop_all`] waits for too.
 #[derive(Clone)]
 pub struct Servers {
     entries: Arc<Mutex<HashMap<String, Entry>>>,
+    stopping: Arc<Mutex<Vec<Arc<Server>>>>,
     idle: Duration,
 }
 
@@ -76,6 +78,7 @@ impl Lease {
                 match entries.get(&key) {
                     Some(entry) if Arc::ptr_eq(&entry.server, &server) && entry.users == 0 => {
                         entries.remove(&key);
+                        lock(&servers.stopping).push(server.clone());
                         true
                     }
                     _ => false,
@@ -83,6 +86,7 @@ impl Lease {
             };
             if stop {
                 server.stop().await;
+                lock(&servers.stopping).retain(|stopping| !Arc::ptr_eq(stopping, &server));
             }
         }));
     }
@@ -99,6 +103,7 @@ impl Servers {
     pub fn new(idle: Duration) -> Self {
         Servers {
             entries: Arc::default(),
+            stopping: Arc::default(),
             idle,
         }
     }
@@ -175,23 +180,78 @@ impl Servers {
         Ok(lease)
     }
 
-    /// `stopOpenCodeServers`: stops every server, for an owner shutting down.
+    /// `stopOpenCodeServers`: stops every server, for an owner shutting down, and waits for those an idle close is
+    /// already stopping.
     pub async fn stop_all(&self) {
-        let servers: Vec<Arc<Server>> = lock(&self.entries)
-            .drain()
-            .map(|(_, entry)| {
-                if let Some(idle) = entry.idle {
-                    idle.abort();
-                }
-                entry.server
-            })
-            .collect();
-        for server in servers {
+        let mut servers: Vec<Arc<Server>> = {
+            let mut entries = lock(&self.entries);
+            let mut servers: Vec<Arc<Server>> = entries
+                .drain()
+                .map(|(_, entry)| {
+                    if let Some(idle) = entry.idle {
+                        idle.abort();
+                    }
+                    entry.server
+                })
+                .collect();
+            servers.extend(lock(&self.stopping).iter().cloned());
+            servers
+        };
+        for server in servers.drain(..) {
             server.stop().await;
         }
     }
 
     pub fn running(&self) -> usize {
         lock(&self.entries).len()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn alive(pid: u32) -> bool {
+        // SAFETY: kill(2) with signal 0 only checks that the process this test started still exists.
+        unsafe { libc::kill(pid as i32, 0) == 0 }
+    }
+
+    #[test]
+    fn stop_waits_for_a_server_an_idle_close_is_still_stopping() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/opencode/fake-opencode.cjs");
+        let path = std::env::var("PATH").unwrap_or_default();
+        let launch = Launch {
+            program: fake,
+            env: vec![
+                ("PATH".into(), path),
+                ("HOME".into(), dir.path().to_string_lossy().into_owned()),
+                (
+                    "FAKE_OPENCODE_LOG".into(),
+                    dir.path()
+                        .join("calls.jsonl")
+                        .to_string_lossy()
+                        .into_owned(),
+                ),
+                ("FAKE_OPENCODE_STUBBORN".into(), "1".into()),
+            ],
+            cwd: dir.path().to_path_buf(),
+        };
+        crate::adapter::runtime().block_on(async {
+            let servers = Servers::new(Duration::from_millis(50));
+            let lease = servers.lease(&launch).await.unwrap();
+            let pid = lease.server.pid().unwrap();
+            lease.release();
+            while servers.running() > 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert!(
+                alive(pid),
+                "the stubborn server outlives its SIGTERM for a while"
+            );
+            servers.stop_all().await;
+            assert!(!alive(pid), "stop_all returned before the server stopped");
+        });
     }
 }

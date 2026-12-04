@@ -288,4 +288,5 @@ server.listen(0, "127.0.0.1", () => {
 });
 
 process.stdin.resume();
-process.stdin.on("end", () => process.exit(0));
+if (process.env.FAKE_OPENCODE_STUBBORN) process.on("SIGTERM", () => {});
+else process.stdin.on("end", () => process.exit(0));
