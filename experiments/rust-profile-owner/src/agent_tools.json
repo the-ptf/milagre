@@ -1,0 +1,759 @@
+{
+  "tools": [
+    {
+      "name": "linked_overview",
+      "description": "Summary of every Worktree linked to this Chat: Project, branch, diff, each Chat's status and last reply, and open Delegations and Negotiations.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "tasks_set",
+      "description": "Write this Chat's task list, shown in its Tasks pill on desktop and phone. Send the whole tree, at most 3 levels deep. Keep a task's id to keep its status; new tasks get ids from Milagre. Returns the list with ids.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "tasks": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "description": "Keep an existing task's id to keep its status; omit for a new task.",
+                  "type": "string",
+                  "maxLength": 20
+                },
+                "title": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "activeForm": {
+                  "description": "Shown while in progress, e.g. 'Saving wishlist changes'.",
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "in_progress",
+                    "completed"
+                  ]
+                },
+                "children": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "description": "Keep an existing task's id to keep its status; omit for a new task.",
+                        "type": "string",
+                        "maxLength": 20
+                      },
+                      "title": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      },
+                      "activeForm": {
+                        "description": "Shown while in progress, e.g. 'Saving wishlist changes'.",
+                        "type": "string",
+                        "maxLength": 200
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": [
+                          "pending",
+                          "in_progress",
+                          "completed"
+                        ]
+                      },
+                      "children": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "description": "Keep an existing task's id to keep its status; omit for a new task.",
+                              "type": "string",
+                              "maxLength": 20
+                            },
+                            "title": {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 200
+                            },
+                            "activeForm": {
+                              "description": "Shown while in progress, e.g. 'Saving wishlist changes'.",
+                              "type": "string",
+                              "maxLength": 200
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "in_progress",
+                                "completed"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "title"
+                          ],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "title"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "title"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "tasks"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "task_update",
+      "description": "Change one task in this Chat's task list: mark a subtask in_progress when you start it and completed when it is done, or rename it. A parent's status follows its subtasks.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "activeForm": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "tasks_read",
+      "description": "Read this Chat's task list with ids, and its current phase.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "phase_set",
+      "description": "Move this Chat to a work phase, shown on its phase graph: start, plan, build, test, review, merge, release, done. Call it when the work moves on, not for every step.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "phase": {
+            "type": "string",
+            "enum": [
+              "start",
+              "plan",
+              "build",
+              "test",
+              "review",
+              "merge",
+              "release",
+              "done"
+            ]
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "project_list",
+      "description": "List Projects in Milagre (with inScope for this Chat, or only the Projects granted to an outside connection).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "worktree_list",
+      "description": "List registered Worktrees in a Project. From a Chat, targeting another Project asks the user on a card first: wait for its result, don't end the turn or move on.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "projectPath"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "chat_list",
+      "description": "List Chats and current progress in an allowed Project.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "worktreeId": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "projectPath"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "chat_read",
+      "description": "Read a Chat's recent messages, current progress, the approvals and questions it waits on (answer them with chat_respond), and the messages queued behind its running turn.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "chatId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "limit": {
+            "default": 30,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          }
+        },
+        "required": [
+          "projectPath",
+          "chatId",
+          "limit"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "chat_search",
+      "description": "Search the messages of a Project's Chats, best match first. Archived Chats are left out unless archived is true; each result says whether its Chat is archived.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "query": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "limit": {
+            "default": 20,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100
+          },
+          "archived": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "projectPath",
+          "query",
+          "limit",
+          "archived"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    {
+      "name": "chat_stop",
+      "description": "Stop a Chat's running turn, as its Stop button does.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "chatId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          }
+        },
+        "required": [
+          "projectPath",
+          "chatId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    },
+    {
+      "name": "chat_update",
+      "description": "Rename a Chat or archive it (archived: false brings it back). Stop a running Chat before archiving it.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "projectPath": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "chatId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 8192
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "archived": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "projectPath",
+          "chatId"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false
+      }
+    }
+  ],
+  "parsing": {
+    "linked_overview": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "tasks_set": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "tasks": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "Keep an existing task's id to keep its status; omit for a new task.",
+                "type": "string",
+                "maxLength": 20
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "activeForm": {
+                "description": "Shown while in progress, e.g. 'Saving wishlist changes'.",
+                "type": "string",
+                "maxLength": 200
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "in_progress",
+                  "completed"
+                ]
+              },
+              "children": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "description": "Keep an existing task's id to keep its status; omit for a new task.",
+                      "type": "string",
+                      "maxLength": 20
+                    },
+                    "title": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 200
+                    },
+                    "activeForm": {
+                      "description": "Shown while in progress, e.g. 'Saving wishlist changes'.",
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed"
+                      ]
+                    },
+                    "children": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "description": "Keep an existing task's id to keep its status; omit for a new task.",
+                            "type": "string",
+                            "maxLength": 20
+                          },
+                          "title": {
+                            "type": "string",
+                            "minLength": 1,
+                            "maxLength": 200
+                          },
+                          "activeForm": {
+                            "description": "Shown while in progress, e.g. 'Saving wishlist changes'.",
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "in_progress",
+                              "completed"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "title"
+                        ],
+                        "additionalProperties": false,
+                        "x-object-mode": "strict"
+                      }
+                    }
+                  },
+                  "required": [
+                    "title"
+                  ],
+                  "x-object-mode": "strip"
+                }
+              }
+            },
+            "required": [
+              "title"
+            ],
+            "x-object-mode": "strip"
+          }
+        }
+      },
+      "required": [
+        "tasks"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "task_update": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "activeForm": {
+          "type": "string",
+          "maxLength": 200
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "tasks_read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "phase_set": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "enum": [
+            "start",
+            "plan",
+            "build",
+            "test",
+            "review",
+            "merge",
+            "release",
+            "done"
+          ]
+        }
+      },
+      "required": [
+        "phase"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "project_list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {},
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "worktree_list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "projectPath"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_list": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "worktreeId": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
+        }
+      },
+      "required": [
+        "projectPath"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_read": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "limit": {
+          "default": 30,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        }
+      },
+      "required": [
+        "projectPath",
+        "chatId"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_search": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "x-trim": true
+        },
+        "limit": {
+          "default": 20,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "archived": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "projectPath",
+        "query"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_stop": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        }
+      },
+      "required": [
+        "projectPath",
+        "chatId"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "chat_update": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": {
+        "projectPath": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "chatId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "archived": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "projectPath",
+        "chatId"
+      ],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    }
+  }
+}

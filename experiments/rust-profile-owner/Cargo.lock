@@ -850,6 +850,7 @@ dependencies = [
  "milagre-owner-wire",
  "milagre-registry",
  "milagre-rust-runtime",
+ "milagre-tools",
  "serde_json",
  "sha2",
  "tempfile",

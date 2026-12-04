@@ -92,7 +92,7 @@ impl Files {
                 leaf.into(),
             ));
         }
-        assert!(matches!(parent, "linear" | "accounts"));
+        assert!(matches!(parent, "linear" | "accounts" | "local-mcp"));
         let name = c(parent);
         if create {
             let rc = unsafe { libc::mkdirat(self.dir.as_raw_fd(), name.as_ptr(), 0o700) };

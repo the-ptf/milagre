@@ -43,7 +43,7 @@ fn positive(value: Option<&Value>) -> Option<i64> {
     safe_integer(value).filter(|id| *id >= 1)
 }
 
-fn chat_parts(key: &Value) -> Option<(String, i64)> {
+pub(super) fn chat_parts(key: &Value) -> Option<(String, i64)> {
     let key = key.as_str()?;
     let id = session_of_key(key).filter(|id| *id >= 1 && (*id as f64) <= MAX_SAFE)?;
     let project = project_of_key(key);
@@ -58,7 +58,7 @@ fn invalid(message: impl Into<String>) -> StoreError {
     StoreError::Invalid(message.into())
 }
 
-fn background_work(session: &Value) -> usize {
+pub(super) fn background_work(session: &Value) -> usize {
     if !matches!(session.get("provider"), None | Some(Value::Null))
         && session.get("provider") != Some(&json!("claude"))
     {
@@ -388,7 +388,7 @@ impl Profile {
     }
 
     /// runtime existingChat: an open Project holding the Chat, then owned by the shared host for changes.
-    fn existing_chat(
+    pub(super) fn existing_chat(
         &self,
         core: &mut Core,
         chat: &str,
@@ -408,7 +408,7 @@ impl Profile {
         Ok(path)
     }
 
-    fn session(&self, core: &mut Core, path: &Path, id: i64) -> Result<Value, RpcError> {
+    pub(super) fn session(&self, core: &mut Core, path: &Path, id: i64) -> Result<Value, RpcError> {
         let state = core.host.states.get(path).map_err(store)?;
         Ok(state
             .sessions()
@@ -440,7 +440,7 @@ impl Profile {
     }
 
     /// updateProject (then editProject's flush when `flush`): a changed state is sent to every client.
-    fn edit(
+    pub(super) fn edit(
         &self,
         core: &mut Core,
         path: &Path,
@@ -464,7 +464,7 @@ impl Profile {
     }
 
     /// ChatHost.cancelLimitResume: drops a pending continuation and stops automatic resume of the limited turn.
-    fn cancel_limit_resume(
+    pub(super) fn cancel_limit_resume(
         &self,
         core: &mut Core,
         path: &Path,
@@ -1036,7 +1036,7 @@ impl Profile {
 /// What Node's stopChat and retireChat change outside the Project state and this owner doesn't yet: a running
 /// Negotiation the Chat is in (ended by delegations.cjs stop), and for a deleted Chat its Heartbeats (completed),
 /// Designs (`artifacts/<hash>/`) and page comments (`page-comments/<hash>.json`). Refused before any write.
-fn retire_gate(core: &Core, chat: &str, deleting: bool) -> Result<(), RpcError> {
+pub(super) fn retire_gate(core: &Core, chat: &str, deleting: bool) -> Result<(), RpcError> {
     let files = &core.settings.files;
     let negotiations = files.value("delegations.json");
     if negotiations["negotiations"]

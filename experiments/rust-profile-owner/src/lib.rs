@@ -13,6 +13,7 @@
 //!
 //! See README.md for what is served and every known difference from Node.
 pub mod accounts;
+mod chat_plan;
 mod chats;
 pub mod checkpoints;
 pub mod handler;
