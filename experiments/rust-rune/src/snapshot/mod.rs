@@ -2,9 +2,10 @@
 //! `--list-scenes` prints them. Each modifies the fixture's first state. Add one per state a package wants to show
 //! or compare; `snapshot::tests` renders every scene once.
 
-use crate::app::{PanelTab, State};
+use crate::app::State;
 use crate::theme::ColorMode;
 use crate::ui::gallery;
+use crate::workspace::dock::PanelKind;
 
 fn shell(_: &mut State) {}
 
@@ -20,23 +21,56 @@ fn sidebar_collapsed(s: &mut State) {
     s.sidebar_open = false;
 }
 
+fn close_panels(s: &mut State) {
+    s.layout.details_open = false;
+    s.terminal_open = false;
+    for kind in s.dock.open_panels() {
+        s.dock.close(kind);
+    }
+}
+
 fn panel_closed(s: &mut State) {
-    s.panel_open = false;
+    close_panels(s);
 }
 
 fn focus(s: &mut State) {
     s.sidebar_open = false;
-    s.panel_open = false;
+    close_panels(s);
+}
+
+fn details(s: &mut State) {
+    s.layout.details_open = true;
+}
+
+fn details_folded(s: &mut State) {
+    s.layout.details_open = true;
+    s.details_folds.insert("Background tasks");
+}
+
+fn panel_changes(s: &mut State) {
+    s.toggle_dock(PanelKind::Changes);
+}
+
+fn panel_browser(s: &mut State) {
+    s.toggle_dock(PanelKind::Browser);
+}
+
+fn panel_artifact(s: &mut State) {
+    s.toggle_dock(PanelKind::Artifacts);
+}
+
+fn terminal(s: &mut State) {
+    s.terminal_open = true;
+}
+
+fn search(s: &mut State) {
+    s.search = rune::TextEdit::new("fix");
 }
 
 fn appearance_large(s: &mut State) {
     s.ap.chat_size = 16.0;
     s.ap.sidebar_delta = 2.0;
     s.ap.chat_width = Some(904.0);
-}
-
-fn panel_designs(s: &mut State) {
-    s.panel_tab = PanelTab::Designs;
 }
 
 /// A scene: its name and what it changes in the first state.
@@ -50,7 +84,13 @@ pub const SCENES: &[Scene] = &[
     ("panel-closed", panel_closed),
     ("focus", focus),
     ("appearance-large", appearance_large),
-    ("panel-designs", panel_designs),
+    ("details", details),
+    ("details-folded", details_folded),
+    ("panel-changes", panel_changes),
+    ("panel-browser", panel_browser),
+    ("panel-artifact", panel_artifact),
+    ("terminal", terminal),
+    ("search", search),
     ("gallery", gallery::scene_gallery),
     ("gallery-menu", gallery::scene_menu),
     ("gallery-select", gallery::scene_select),

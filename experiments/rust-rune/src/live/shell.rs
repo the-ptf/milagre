@@ -3,7 +3,6 @@
 //! [`poll`] rebuilds the [`ShellModel`] off the UI thread (`rune::Latest`) whenever the store's version moves. A Chat
 //! the user opens is rebuilt at once, from what the store holds.
 
-use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -12,9 +11,8 @@ use rune::{Latest, Tx, Waker};
 
 use super::driver::Live;
 use super::source::LiveSource;
-use crate::app::{PanelTab, State};
+use crate::app::State;
 use crate::data::{DataSource, Millis};
-use crate::theme::Appearance;
 use crate::workspace::ShellModel;
 
 /// The live parts of the window's [`State`].
@@ -85,20 +83,7 @@ impl State {
     pub fn live(profile: Option<std::path::PathBuf>) -> State {
         let (shell, model) = LiveShell::connect(profile);
         let source: Arc<dyn DataSource> = Arc::new(shell.source.clone());
-        State {
-            ap: Appearance::default(),
-            sidebar_open: true,
-            panel_open: true,
-            panel_tab: PanelTab::Details,
-            open: Some(model.chat.key.clone()).filter(|key| !key.is_empty()),
-            model: Rc::new(model),
-            source,
-            drawn_dark: Cell::new(true),
-            host: crate::platform::Host::default(),
-            live: Some(shell),
-            gallery: None,
-            markdown: crate::markdown::MarkdownState::default(),
-        }
+        State { live: Some(shell), ..State::with_model(model, source) }
     }
 }
 

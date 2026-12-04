@@ -1,19 +1,18 @@
-//! The sidebar: the Chat list (virtual rows), the Done row, plan usage and the footer; and the rail it collapses to.
+//! The sidebar's Chat list (virtual rows, filtered by the Search field) and its Done row. The card around them, the
+//! Search row, the footer and the rail are `sidebar_card`'s.
 
 use std::borrow::Cow;
 
-use rune::{Color, El, GrowthSpec, ScrollSpec, col, el, row, text};
+use rune::{Color, El, GrowthSpec, ScrollSpec, col, row, text};
 
-use super::RAIL_WIDTH;
-use super::model::{ChatRow, UsageRow};
+use super::model::ChatRow;
 use crate::app::State;
-use crate::data::Provider;
 use crate::icons::{self, IconSize};
 use crate::logic::marks::{ChatMark, MarkIcon, chat_mark_presentation};
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
+use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{REGULAR, TEXT_12, TEXT_13, TEXT_14, weight};
 use crate::theme::{Look, Theme};
-use crate::ui::{TOP_BUTTON, dot, icon_button, project_tile, spinner, tone_color};
+use crate::ui::{dot, project_tile, spinner, tone_color};
 
 pub const ROW_INSET: f32 = 8.0;
 pub const ROW_HEIGHT: f32 = 54.0;
@@ -21,12 +20,8 @@ pub const ROW_GAP: f32 = 2.0;
 pub const ROW_PAD_X: f32 = 14.0;
 pub const ROW_PAD_TOP: f32 = 8.0;
 pub const DONE_ROW: f32 = 36.0;
-pub const USAGE_ROW: f32 = 32.0;
-pub const FOOTER: f32 = 44.0;
-pub const METER: f32 = 48.0;
 /// The fade over the list's last rows, above the Done row.
 pub const LIST_FADE: f32 = 24.0;
-pub const METER_GAP: f32 = 8.0;
 
 fn mark_icon(t: &Theme, mark: ChatMark) -> El {
     let p = chat_mark_presentation(mark);
@@ -100,22 +95,39 @@ pub fn chat_row(look: Look, r: &ChatRow, selected: bool) -> El {
         .child(meta(look, r))
 }
 
-fn list(s: &State, look: Look) -> El {
-    let count = s.model.rows.len();
+/// The rows the Search field leaves, by index: a case-insensitive match on the title or the Project.
+pub fn visible_rows(s: &State) -> Vec<usize> {
+    let needle = s.search.text.trim().to_lowercase();
+    let rows = s.model.rows.iter().enumerate();
+    if needle.is_empty() {
+        return rows.map(|(i, _)| i).collect();
+    }
+    rows.filter(|(_, r)| r.title.to_lowercase().contains(&needle) || r.project.to_lowercase().contains(&needle)).map(|(i, _)| i).collect()
+}
+
+/// The Chat list, filling the space it gets.
+pub fn list(s: &State, look: Look) -> El {
+    let visible = visible_rows(s);
+    if visible.is_empty() && !s.search.text.trim().is_empty() {
+        let empty = text("No Chats match your search.").font(look.sidebar(weight(TEXT_13, REGULAR))).color(look.t.ink3);
+        return col().key("sidebar/scroll").grow(1.0).w_full().child(row().mx(ROW_INSET).h(32.0).pl(8.0).items_center().child(empty));
+    }
+    let count = visible.len();
     col().key("sidebar/scroll").grow(1.0).w_full().clip_fade(0.0, 0.0, 0.0, LIST_FADE).scroll(ScrollSpec::default()).child(
         col().key("sidebar/rows").w_full().gap(ROW_GAP).growth(GrowthSpec::default()).virtual_rows(
             count,
             row_height(look) + ROW_GAP,
-            |s: &State, i| Cow::Borrowed(s.model.rows[i].key.as_str()),
+            |s: &State, i| Cow::Borrowed(s.model.rows[visible_rows(s)[i]].key.as_str()),
             move |s: &State, i| {
-                let r = &s.model.rows[i];
+                let r = &s.model.rows[visible_rows(s)[i]];
                 chat_row(look, r, s.open.as_deref() == Some(r.key.as_str()))
             },
         ),
     )
 }
 
-fn done_row(s: &State, look: Look) -> El {
+/// The Done row under the list.
+pub fn done_row(s: &State, look: Look) -> El {
     let t = look.t;
     row()
         .key("sidebar/done")
@@ -130,100 +142,4 @@ fn done_row(s: &State, look: Look) -> El {
         .child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S12, t.ink3))
         .child(text("Done").font(look.sidebar(TEXT_14)).color(t.ink2))
         .child(text(s.model.done.to_string()).font(look.sidebar(weight(TEXT_14, REGULAR))).color(t.ink4))
-}
-
-fn provider_logo(provider: Provider) -> &'static rune::Icon {
-    match provider {
-        Provider::Claude => &icons::LOGO_CLAUDE,
-        Provider::Codex => &icons::LOGO_CODEX,
-        Provider::Antigravity => &icons::LOGO_ANTIGRAVITY,
-        Provider::Kiro => &icons::LOGO_KIRO,
-    }
-}
-
-fn meter(look: Look, label: &str, used: f32, width: f32) -> El {
-    let t = look.t;
-    let fill = if used >= 95.0 {
-        t.red
-    } else if used >= 80.0 {
-        t.orange
-    } else {
-        t.ink3
-    };
-    let small = look.sidebar(TEXT_12);
-    col()
-        .w(width)
-        .gap(3.0)
-        .items_end()
-        .child(
-            row()
-                .gap(4.0)
-                .child(text(format!("{}%", used.round())).font(small).color(t.ink2))
-                .child(text(label.to_owned()).font(look.sidebar(weight(TEXT_12, REGULAR))).color(t.ink4)),
-        )
-        .child(
-            el().w_full()
-                .h(2.0)
-                .radius(1.0)
-                .fill(t.line)
-                .child(el().w(width * used.clamp(0.0, 100.0) / 100.0).h(2.0).radius(1.0).fill(fill)),
-        )
-}
-
-fn usage_row(look: Look, u: &UsageRow) -> El {
-    let t = look.t;
-    let meters = match u.windows.as_slice() {
-        [one] => vec![meter(look, &one.0, one.1, 2.0 * METER + METER_GAP)],
-        many => many.iter().take(2).map(|(label, used)| meter(look, label, *used, METER)).collect(),
-    };
-    row()
-        .h(USAGE_ROW)
-        .px(12.0)
-        .items_center()
-        .child(rune::icon(provider_logo(u.provider), 16.0))
-        .child(text(u.provider.name()).font(look.sidebar(TEXT_13)).color(t.ink2).ml(4.0).grow(1.0))
-        .child(row().gap(METER_GAP).children(meters))
-}
-
-fn footer(look: Look) -> El {
-    let filter = el()
-        .child(icon_button(look, "sidebar/filters", &icons::FILTER, "Filters", CONTROL_MD))
-        .child(dot(look.t.orange, 6.0).absolute(21.0, 6.0));
-    row()
-        .h(FOOTER)
-        .px(12.0)
-        .gap(4.0)
-        .items_center()
-        .child(icon_button(look, "sidebar/add-project", &icons::FOLDER_ADD, "Add Project", CONTROL_MD))
-        .child(filter)
-        .child(el().grow(1.0))
-        .child(icon_button(look, "sidebar/settings", &icons::SETTINGS_01, "Settings", CONTROL_MD))
-}
-
-/// The open sidebar.
-pub fn view(s: &State, look: Look) -> El {
-    col()
-        .key("sidebar")
-        .w(super::SIDEBAR_WIDTH)
-        .h_full()
-        .child(list(s, look))
-        .child(done_row(s, look).mt(4.0))
-        .child(
-            col().key("sidebar/usage").pt(8.0).children(s.model.usage.iter().filter(|u| !u.windows.is_empty()).map(|u| usage_row(look, u))),
-        )
-        .child(footer(look))
-}
-
-/// The collapsed sidebar: New Chat and Settings.
-pub fn rail(look: Look) -> El {
-    col()
-        .key("rail")
-        .w(RAIL_WIDTH)
-        .h_full()
-        .items_center()
-        .pt(8.0)
-        .pb(6.0)
-        .child(icon_button(look, "rail/new-chat", &icons::PENCIL_EDIT_02, "New Chat", TOP_BUTTON))
-        .child(el().grow(1.0))
-        .child(icon_button(look, "rail/settings", &icons::SETTINGS_01, "Settings", CONTROL_MD))
 }

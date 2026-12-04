@@ -1,11 +1,10 @@
-//! The Chat card: `page` under the top row with a hairline and rounded top corners, the open Chat's transcript in
-//! the Appearance column, and the composer at its foot. The transcript and composer here are the shell's stand-ins;
-//! the Chat packages replace them with Markdown, tool rows, approvals and the rich composer.
+//! The Chat area: the open Chat's transcript in the Appearance column over the page, and the composer at its foot.
+//! The transcript and composer here are the shell's stand-ins; the Chat packages replace them with Markdown, tool
+//! rows, approvals and the rich composer.
 
 use rune::{El, ScrollSpec, col, el, row, text};
 
 use super::model::TranscriptItem;
-use super::{CARD_BORDER, CARD_RADIUS};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
@@ -16,8 +15,8 @@ use crate::ui::spinner;
 /// The space under the last message and around the composer.
 pub const COMPOSER_GAP: f32 = 16.0;
 pub const COMPOSER_HEIGHT: f32 = 126.0;
-/// The composer's distance from the window's bottom.
-pub const COMPOSER_BOTTOM: f32 = 24.0;
+/// The composer's distance from the Chat area's bottom; the frame's `COMPOSER_FOOT` and gutter sit under that.
+pub const COMPOSER_BOTTOM: f32 = 0.0;
 pub const BUBBLE_RADIUS: f32 = 18.0;
 pub const SEND_BUTTON: f32 = 28.0;
 
@@ -71,7 +70,7 @@ fn composer(s: &State, look: Look, column: f32) -> El {
         .mb(COMPOSER_BOTTOM)
         .padding(14.0)
         .radius(RADIUS_CARD)
-        .border(CARD_BORDER, t.line_strong)
+        .border(1.0, t.line_strong)
         .fill(t.surface)
         .justify_between()
         .child(text("Steer the agent…").font(look.ap.chat()).color(t.ink4).px(2.0).pt(2.0))
@@ -87,19 +86,18 @@ fn composer(s: &State, look: Look, column: f32) -> El {
         )
 }
 
-/// The card, filling the space between the left column and the panel.
+/// The Chat area: transparent over the page, the transcript's column centred in it and the composer at its foot.
 pub fn card(s: &State, look: Look) -> El {
-    let t = look.t;
+    let area = super::chat_right(s) - super::main_left(s);
     let column = look.ap.column_width(f32::INFINITY);
     col()
         .key("card")
         .grow(1.0)
-        .h_full()
+        .min_h(0.0)
+        .w_full()
+        .pl(look.ap.column_inset(area))
+        .pr(crate::theme::appearance::COLUMN_PAD)
         .items_center()
-        .fill(t.page)
-        .corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
-        .border_sides([CARD_BORDER, CARD_BORDER, 0.0, CARD_BORDER], t.line)
-        .clip_corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
         .child(transcript(s, look, column))
         .child(composer(s, look, column))
 }

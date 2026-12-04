@@ -5,35 +5,41 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, Tx};
+use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, MessageButton, MessageDialog, MessageResult, QuitReason, QuitResponse, Tx};
 
 use crate::data::{DataSource, FixtureSource};
 use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
 use crate::theme::{Appearance, ColorMode, Look};
 use crate::ui::gallery::{self, Gallery};
+use crate::workspace::dock::{Dock, PanelKind};
+use crate::workspace::layout::Layout;
 use crate::workspace::{self, ShellModel};
 
 /// Where the traffic lights' close button sits, from the window's top-left: centred on the top row.
 pub const TRAFFIC_LIGHTS: (f32, f32) = (16.0, 16.0);
-pub const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
-pub const MIN_WINDOW: (f32, f32) = (960.0, 600.0);
-
-/// The panel tabs in the top row.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PanelTab {
-    #[default]
-    Details,
-    PullRequest,
-    Designs,
-    Artifact,
-}
+/// The window's first size and its smallest (`window-state.cjs`).
+pub const WINDOW_SIZE: (f32, f32) = (1240.0, 820.0);
+pub const MIN_WINDOW: (f32, f32) = (980.0, 680.0);
 
 /// Everything the window draws from. Views read it; handlers change it.
 pub struct State {
     pub ap: Appearance,
     pub sidebar_open: bool,
-    pub panel_open: bool,
-    pub panel_tab: PanelTab,
+    /// The window's size in points, from the root's last layout: what the backdrop's vignette and the auto-collapse
+    /// read.
+    pub window: [f32; 2],
+    /// The open sidebar's width, the Details overlay's switch and where they persist.
+    pub layout: Layout,
+    /// Changes, Browser, Simulator and Artifact: the floating panel cards on the right.
+    pub dock: Dock,
+    /// The Terminals drawer under the Chat.
+    pub terminal_open: bool,
+    /// The sidebar's Search field.
+    pub search: rune::TextEdit,
+    /// The Details sections folded this session, by title.
+    pub details_folds: std::collections::HashSet<&'static str>,
+    /// Whether the sidebar collapsed itself because the window got narrow, so widening it opens it again.
+    pub auto_collapsed: bool,
     /// The Chat the card shows, by row key.
     pub open: Option<String>,
     pub model: Rc<ShellModel>,
@@ -52,17 +58,27 @@ pub struct State {
 }
 
 impl State {
-    /// The window on the fixture: the fixture's open Chat, the sidebar and Details open.
+    /// The window on the fixture: the fixture's open Chat, the sidebar open.
     pub fn fixture() -> State {
         let fixture = FixtureSource::new();
         let open = fixture.data().open_chat.clone();
         let source: Arc<dyn DataSource> = Arc::new(fixture);
         let model = ShellModel::load(source.as_ref(), Some(&open)).unwrap_or_default();
+        State::with_model(model, source)
+    }
+
+    /// A window showing `model`, read from `source`, with nothing persisted.
+    pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>) -> State {
         State {
             ap: Appearance::default(),
             sidebar_open: true,
-            panel_open: true,
-            panel_tab: PanelTab::Details,
+            window: [WINDOW_SIZE.0, WINDOW_SIZE.1],
+            layout: Layout::default(),
+            dock: Dock::default(),
+            terminal_open: false,
+            search: rune::TextEdit::new(""),
+            details_folds: Default::default(),
+            auto_collapsed: false,
             open: Some(model.chat.key.clone()).filter(|key| !key.is_empty()),
             model: Rc::new(model),
             source,
@@ -102,10 +118,38 @@ impl State {
 
     pub fn toggle_sidebar(&mut self) {
         self.sidebar_open = !self.sidebar_open;
+        self.auto_collapsed = false;
     }
 
-    pub fn toggle_panel(&mut self) {
-        self.panel_open = !self.panel_open;
+    /// The root's layout: remembers the window's size and collapses the sidebar at 1024 points or less, opening it
+    /// again when the window widens, unless it was toggled since (`useSidebarCollapse`).
+    pub fn window_resized(&mut self, size: [f32; 2]) {
+        let narrow = size[0] <= workspace::AUTO_COLLAPSE_WIDTH;
+        let was_narrow = self.window[0] <= workspace::AUTO_COLLAPSE_WIDTH;
+        self.window = size;
+        if narrow && !was_narrow && self.sidebar_open {
+            self.sidebar_open = false;
+            self.auto_collapsed = true;
+        } else if !narrow && self.auto_collapsed {
+            self.sidebar_open = true;
+            self.auto_collapsed = false;
+        }
+        self.dock.make_room(workspace::close_room(self));
+    }
+
+    /// The Details overlay's corner toggle.
+    pub fn toggle_details(&mut self) {
+        self.layout.set_details_open(!self.layout.details_open);
+    }
+
+    /// A dock panel's corner toggle or shortcut.
+    pub fn toggle_dock(&mut self, kind: PanelKind) {
+        let room = workspace::close_room(self);
+        self.dock.toggle(kind, room);
+    }
+
+    pub fn toggle_terminal(&mut self) {
+        self.terminal_open = !self.terminal_open;
     }
 
     /// ⌘⇧T: the other scheme from the one drawn.
@@ -136,10 +180,32 @@ pub fn spec() -> AppSpec<State> {
     }
 }
 
-/// Opens the window and runs until it closes.
+/// Opens the window and runs until the app quits. The close button hides the window and the Dock icon brings it
+/// back, as the desktop's does; quitting asks first.
 pub fn run() {
-    let app = App::new(spec()).chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true });
+    let app = App::new(spec())
+        .chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true })
+        .keep_running()
+        .on_quit_request_with_reason(quit_request);
     crate::platform::launch::configure(app).run();
+}
+
+/// The question `confirmQuit` asks before a quit (`quit-flow.cjs`).
+pub fn quit_dialog() -> MessageDialog {
+    MessageDialog::new("Quit Milagre?")
+        .detail("Agents keep running in the background.")
+        .buttons([MessageButton::default_action("Quit"), MessageButton::cancel("Cancel")])
+}
+
+/// macOS Quit (⌘Q, the menu, the Dock): asks first; a logout or shutdown, or a run with no dialog, quits.
+fn quit_request(_: &mut State, reason: QuitReason, _: &mut Tx) -> QuitResponse {
+    if reason.is_session_end() {
+        return QuitResponse::Quit;
+    }
+    match quit_dialog().try_show() {
+        MessageResult::Clicked(0) | MessageResult::Unsupported => QuitResponse::Quit,
+        _ => QuitResponse::Defer,
+    }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
