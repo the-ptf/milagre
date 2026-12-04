@@ -111,7 +111,15 @@ async function browserChecks() {
     assert.equal(await evaluate(`document.querySelectorAll('[aria-label="${skillMenu}"] [aria-selected="true"]').length`), 1);
     const highlightOnSelected = `(() => { const mark = document.querySelector('[data-prompt-menu-highlight]'); const row = document.querySelector('[aria-label="${skillMenu}"] [aria-selected="true"]'); return mark.style.opacity === '1' && parseFloat(mark.style.top) === row.offsetTop && parseFloat(mark.style.height) === row.offsetHeight; })()`;
     await waitFor(highlightOnSelected, "the highlight sits on the first row before any key or pointer");
+    const accessibleSelection = `(() => {
+      const input = ${editor};
+      const list = document.getElementById(input.getAttribute('aria-controls'));
+      const option = document.getElementById(input.getAttribute('aria-activedescendant'));
+      return document.activeElement === input && list?.getAttribute('role') === 'listbox' && list.contains(option) && option?.ariaSelected === 'true';
+    })()`;
+    await waitFor(accessibleSelection);
     await press("ArrowDown");
+    await waitFor(accessibleSelection);
     assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "ArrowDown moves to the next row");
     await press("ArrowUp");
     await press("ArrowUp");
@@ -127,6 +135,7 @@ async function browserChecks() {
     assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "leaving the menu keeps the selection");
     await press("Enter");
     await waitFor(`${editor}.value === '/milagre-advisor '`, "Enter picks the selected row");
+    await waitFor(`!${editor}.hasAttribute('aria-controls') && !${editor}.hasAttribute('aria-activedescendant')`);
     await type("/milagre");
     await waitFor(`document.querySelectorAll('[aria-label="${skillMenu}"] [role="option"]').length === 4`);
     assert.equal(await selectedIn(skillMenu), "/milagre", "a menu opened again starts on its first row");

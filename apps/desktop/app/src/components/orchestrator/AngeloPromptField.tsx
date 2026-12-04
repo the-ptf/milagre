@@ -188,9 +188,9 @@ export function AngeloPromptField({
         <PromptMenu
           label={menu === "slash" ? "Commands and skills" : "Projects, computers and files"}
           rows={rows}
-          active={selection.selected}
+          editor={editor}
           mentions={menu === "at"}
-          onActive={selection.select}
+          selection={selection}
           onPick={pick}
           inside={
             rows.length === 0 && (

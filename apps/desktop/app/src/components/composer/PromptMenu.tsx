@@ -1,5 +1,6 @@
-import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import type { PromptEditorHandle } from "../PromptEditor";
 import { MentionRowIcon } from "../PromptChip";
 import { ScrollArea } from "../primitives/ScrollArea";
 
@@ -40,18 +41,18 @@ export type PromptMenuRow = {
 export function PromptMenu({
   label,
   rows,
-  active,
+  editor,
+  selection,
   mentions,
-  onActive,
   onPick,
   inside,
   footer,
 }: {
   label: string;
   rows: readonly PromptMenuRow[];
-  active: number;
+  editor: RefObject<PromptEditorHandle | null>;
+  selection: { selected: number; select: (index: number) => void };
   mentions: boolean;
-  onActive: (index: number) => void;
   onPick: (row: PromptMenuRow) => void;
   inside?: ReactNode;
   footer?: ReactNode;
@@ -61,7 +62,19 @@ export function PromptMenu({
   const listRef = useRef<HTMLElement>(null);
   const rowRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const [rowBox, setRowBox] = useState<{ top: number; height: number } | null>(null);
-  const selected = rows.length ? active : -1;
+  const selected = rows.length ? selection.selected : -1;
+  useEffect(() => {
+    const input = editor.current?.root;
+    if (!input || !listRef.current) return;
+    input.setAttribute("aria-controls", listId);
+    input.setAttribute("aria-autocomplete", "list");
+    if (selected >= 0) input.setAttribute("aria-activedescendant", `${listId}-${selected}`);
+    return () => {
+      input.removeAttribute("aria-controls");
+      input.removeAttribute("aria-autocomplete");
+      input.removeAttribute("aria-activedescendant");
+    };
+  }, [editor, listId, selected, slot]);
   useLayoutEffect(() => {
     const target = rowRefs.current[selected];
     const list = listRef.current;
@@ -115,7 +128,7 @@ export function PromptMenu({
               }}
               onMouseDown={(event) => event.preventDefault()}
               onPointerMove={() => {
-                if (!current) onActive(index);
+                if (!current) selection.select(index);
               }}
               onClick={() => onPick(row)}
               title={row.path ?? row.desc}

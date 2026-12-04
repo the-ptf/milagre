@@ -564,9 +564,9 @@ export function PromptComposer({
           <PromptMenu
             label={menu === "slash" ? "Commands and skills" : "Project files and Chats"}
             rows={rows}
-            active={selection.selected}
+            editor={inputRef}
             mentions={menu === "at"}
-            onActive={selection.select}
+            selection={selection}
             onPick={pick}
             inside={
               <>
