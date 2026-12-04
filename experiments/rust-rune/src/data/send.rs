@@ -185,6 +185,7 @@ pub struct Recorder {
     away: Arc<Mutex<Option<String>>>,
     searches: Arc<Mutex<Option<super::MessageSearch>>>,
     pushes: Arc<Mutex<HashMap<String, (u64, serde_json::Value)>>>,
+    asks: Arc<Mutex<super::panel::PanelAsks>>,
 }
 
 impl Recorder {
@@ -248,9 +249,15 @@ impl Recorder {
 
     /// The host pushes `payload` on `channel`.
     pub fn push_with(&self, channel: &str, payload: serde_json::Value) {
+        self.asks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).saw(channel, &payload);
         let mut pushes = self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         let entry = pushes.entry(channel.to_owned()).or_default();
         *entry = (entry.0 + 1, payload);
+    }
+
+    /// What the host asked of the Browser panel after number `after`.
+    pub fn panel_asks(&self, after: u64) -> Vec<(u64, super::panel::PanelAsk)> {
+        self.asks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).after(after)
     }
 
     /// How many times the host pushed on `channel`.

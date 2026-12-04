@@ -129,3 +129,22 @@ fn undo_points_keep_tasks_that_changed_files_as_undoable_tasks_does() {
     assert_eq!((points[0].message_id, points[0].at, points[0].changed), (7, 5, 3));
     assert_eq!(points[1].at, 9);
 }
+
+#[test]
+fn the_hosts_browser_panel_asks_are_kept_in_order_with_a_paired_computers_closes_named_here() {
+    use crate::data::panel::PanelAsk;
+    let mut reducer = reducer();
+    reducer.apply_event(11, "browser-panel:open", json!({ "chatId": "/work/app:7", "url": "https://example.com/" })).unwrap();
+    reducer.apply_event(12, "browser-panel:open", json!({ "chatId": "/work/app:7", "url": "javascript:alert(1)" })).unwrap();
+    let close = json!({ "computerId": "box", "channel": "browser-panel:close-chat-pages", "payload": { "chatId": "/srv/api:3" } });
+    reducer.apply_event(13, "computers:event", close).unwrap();
+    let asks = reducer.topics.asks.after(0);
+    assert_eq!(
+        asks,
+        [
+            (1, PanelAsk::Open { chat: "/work/app:7".into(), url: "https://example.com/".into() }),
+            (2, PanelAsk::CloseChat { chat: "box|/srv/api:3".into() }),
+        ]
+    );
+    assert_eq!(reducer.topics.asks.after(1).len(), 1);
+}

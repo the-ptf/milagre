@@ -1,0 +1,116 @@
+use serde_json::{Value, json};
+
+use super::feed::ChatPort;
+use super::tests::{runtime_on, step};
+use crate::app::State;
+use crate::data::{FixtureSource, LOCAL};
+use crate::platform::webview;
+use crate::workspace::dock::PanelKind;
+
+/// `feed::fixture()`'s pages as the host lists them, with this window's own panel page the list leaves out.
+pub fn streamed() -> Value {
+    json!({
+        "supported": true,
+        "targets": [
+            { "id": "chrome-1:page-1", "title": "Checkout · Storybook", "url": "http://localhost:6006/?path=/story/checkout", "browser": "Chrome", "source": "agent" },
+            { "id": "brave-2:page-4", "title": "Pull requests", "url": "https://github.com/pulls", "browser": "Brave", "source": "attached" },
+            { "id": "panel-0123456789abcdef01234567:AB", "title": "Own", "url": "http://localhost:5173/", "browser": "Milagre", "source": "panel" },
+        ],
+        "others": [{ "id": "arc-3", "browser": "Arc", "pages": 3, "title": "Design review" }],
+    })
+}
+
+fn opened(fixture: &FixtureSource, list: Option<Value>) -> rune::Runtime<State> {
+    runtime_on(State::on_fixture(fixture.clone()), |s| {
+        s.open_browser();
+        if let Some(list) = list {
+            let key = s.open.clone().unwrap();
+            s.settings_request("t", LOCAL, "fixture:browser-list", json!([key, list]), |_, _| {});
+        }
+    })
+}
+
+#[test]
+fn the_open_chats_streamed_pages_come_from_the_host_and_attach_opens_the_new_one() {
+    let fixture = FixtureSource::new();
+    let mut rt = opened(&fixture, Some(streamed()));
+    let key = rt.state.open.clone().unwrap();
+    let asked = fixture.settings_host().calls_of("browser:list");
+    assert_eq!(asked.last().unwrap().args, json!([{ "chatId": key }]));
+    let feed = rt.state.browser.feed(&key).clone();
+    assert_eq!(feed.targets.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["chrome-1:page-1", "brave-2:page-4"], "not its own panel");
+    assert!(rt.find("browser/target/chrome-1:page-1").is_some());
+    rt.update(|s, _| s.browser_attach("arc-3"));
+    step(&mut rt);
+    assert_eq!(fixture.settings_host().calls_of("browser:attach")[0].args, json!([{ "chatId": key, "browserId": "arc-3" }]));
+    let feed = rt.state.browser.feed(&key);
+    assert!(feed.attaching.is_none() && feed.others.is_empty());
+    assert_eq!(rt.state.browser_tab().unwrap().url, "http://localhost:4173/", "the attached browser's page opens here");
+    rt.update(|s, _| s.browser_detach("arc-3"));
+    step(&mut rt);
+    assert_eq!(rt.state.browser.feed(&key).others[0].id, "arc-3");
+}
+
+#[test]
+fn an_open_panel_reads_its_list_again_every_fifteen_seconds() {
+    let fixture = FixtureSource::new();
+    let mut rt = opened(&fixture, None);
+    let reads = || fixture.settings_host().calls_of("browser:list").len();
+    let mut at = |clock: f64| {
+        rt.update(|s, tx| {
+            super::listed::poll(s, clock, tx);
+        });
+        reads()
+    };
+    let first = at(1000.0);
+    assert_eq!(at(1014.0), first, "not before fifteen seconds");
+    assert_eq!(at(1015.0), first + 1);
+}
+
+#[test]
+fn the_chats_servers_follow_the_hosts_ports_pushes() {
+    let fixture = FixtureSource::new();
+    let mut rt = opened(&fixture, None);
+    let key = rt.state.open.clone().unwrap();
+    assert_eq!(fixture.settings_host().calls_of("agent:ports").len(), 1, "read once when the window starts");
+    let vite = json!({ "port": 5173, "pid": 41, "command": "vite --port 5173", "address": "127.0.0.1" });
+    fixture.recorder().push_with("agent:ports", json!({ key.clone(): [vite] }));
+    step(&mut rt);
+    assert_eq!(rt.state.browser.feed(&key).ports, [ChatPort { port: 5173, command: "vite --port 5173".into() }]);
+    assert!(rt.find("browser/start").is_some());
+    fixture.recorder().push_with("agent:ports", json!({}));
+    step(&mut rt);
+    assert!(rt.state.browser.feed(&key).ports.is_empty(), "a server that stopped leaves");
+}
+
+#[test]
+fn an_agent_opens_and_closes_pages_in_a_chats_panel() {
+    let fixture = FixtureSource::new();
+    let mut rt = opened(&fixture, None);
+    rt.update(|s, _| s.close_browser());
+    step(&mut rt);
+    let key = rt.state.open.clone().unwrap();
+    fixture.recorder().push_with("browser-panel:open", json!({ "chatId": key, "url": "file:///etc/hosts" }));
+    fixture.recorder().push_with("browser-panel:open", json!({ "chatId": key, "url": "http://localhost:3000/" }));
+    step(&mut rt);
+    assert!(rt.state.dock.is_open(PanelKind::Browser), "the agent's page shows in the open Chat");
+    let tab = rt.state.browser_tab().unwrap().clone();
+    assert_eq!(tab.url, "http://localhost:3000/");
+    assert!(rt.state.browser.tabs.opened_by_agent(&tab.id));
+    assert_eq!(rt.state.browser.tabs.chat(&key).tabs.iter().filter(|t| t.url.starts_with("file:")).count(), 0);
+    let offered = "0123456789ABCDEF0123456789ABCDEF";
+    webview::recorded(|r| r.offered.push((offered.to_owned(), tab.id.clone())));
+    let page = format!("panel-0123456789abcdef01234567:{offered}");
+    fixture.recorder().push_with("browser-panel:close-page", json!({ "chatId": "/elsewhere:chat-1", "pageId": page }));
+    step(&mut rt);
+    assert_eq!(rt.state.browser_tab().unwrap().id, tab.id, "a close for another Chat's page leaves it");
+    fixture.recorder().push_with("browser-panel:close-page", json!({ "chatId": key, "pageId": page }));
+    step(&mut rt);
+    assert!(rt.state.browser.tabs.chat(&key).tabs.iter().all(|t| t.id != tab.id));
+    fixture.recorder().push_with("browser-panel:open", json!({ "chatId": key, "url": "https://example.com/" }));
+    step(&mut rt);
+    fixture.recorder().push_with("browser-panel:close-chat-pages", json!({ "chatId": key }));
+    step(&mut rt);
+    assert!(rt.state.browser.tabs.chat(&key).tabs.is_empty());
+    assert!(!rt.state.dock.is_open(PanelKind::Browser));
+}

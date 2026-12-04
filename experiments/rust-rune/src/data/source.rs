@@ -115,6 +115,12 @@ pub trait DataSource: Send + Sync + 'static {
         0
     }
 
+    /// The host's asks of the Browser panel after number `after` ([`super::panel`]), oldest first.
+    fn panel_asks(&self, after: u64) -> Vec<(u64, super::panel::PanelAsk)> {
+        let _ = after;
+        Vec::new()
+    }
+
     /// What the host last pushed on `channel`, for a push whose payload the page reads (`agent:cli-progress`).
     fn last_push(&self, channel: &str) -> Option<serde_json::Value> {
         let _ = channel;

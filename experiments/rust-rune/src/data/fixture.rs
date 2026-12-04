@@ -1234,6 +1234,10 @@ impl DataSource for FixtureSource {
         self.recorder.last_push(channel)
     }
 
+    fn panel_asks(&self, after: u64) -> Vec<(u64, super::panel::PanelAsk)> {
+        self.recorder.panel_asks(after)
+    }
+
     fn search_messages(&self, computer: ComputerId, _: String, _: Option<String>, _: bool) -> DataFuture<super::MessageSearch> {
         ready(self.recorder.searches().ok_or_else(|| anyhow!("{computer}'s host doesn't search messages here yet.")))
     }

@@ -229,6 +229,10 @@ impl DataSource for LiveSource {
         ready(Ok(held.unwrap_or_default()))
     }
 
+    fn panel_asks(&self, after: u64) -> Vec<(u64, crate::data::panel::PanelAsk)> {
+        self.live.store.read(|reducer| reducer.topics.asks.after(after))
+    }
+
     fn last_push(&self, channel: &str) -> Option<Value> {
         self.live.store.read(|reducer| reducer.topics.last(channel))
     }
