@@ -6,6 +6,7 @@ use crate::app::{PanelTab, State};
 use crate::settings::scenes as settings;
 use crate::theme::ColorMode;
 use crate::ui::gallery;
+use crate::workspace::chat::composer::scenes as composer;
 
 fn shell(_: &mut State) {}
 
@@ -52,6 +53,18 @@ pub const SCENES: &[Scene] = &[
     ("focus", focus),
     ("appearance-large", appearance_large),
     ("panel-designs", panel_designs),
+    ("composer-idle", composer::idle),
+    ("composer-pills", composer::pills),
+    ("composer-menu-at", composer::menu_at),
+    ("composer-menu-slash", composer::menu_slash),
+    ("composer-attachments", composer::attachments),
+    ("composer-running-queue", composer::running_queue),
+    ("composer-picker", composer::picker),
+    ("composer-picker-pi", composer::picker_pi),
+    ("composer-context-card", composer::context_card),
+    ("composer-new-chat", composer::new_chat),
+    ("composer-pr-pill", composer::pr_pill),
+    ("composer-archived", composer::archived),
     ("gallery", gallery::scene_gallery),
     ("gallery-menu", gallery::scene_menu),
     ("gallery-select", gallery::scene_select),

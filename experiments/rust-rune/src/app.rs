@@ -11,6 +11,8 @@ use crate::data::{DataSource, FixtureSource};
 use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
 use crate::theme::{Appearance, ColorMode, Look};
 use crate::ui::gallery::{self, Gallery};
+use crate::ui::overlay::Surfaces;
+use crate::workspace::chat::composer::Composer;
 use crate::workspace::{self, ShellModel};
 
 /// Where the traffic lights' close button sits, from the window's top-left: centred on the top row.
@@ -51,12 +53,20 @@ pub struct State {
     pub markdown: crate::markdown::MarkdownState,
     /// Settings: open or not, its page, and every value it edits.
     pub settings: crate::settings::Settings,
+    /// The open Chat's composer, or the new-Chat tray's.
+    pub composer: Composer,
+    /// Which menu, picker or hover card is open.
+    pub surfaces: Surfaces,
 }
 
 impl State {
     /// The window on the fixture: the fixture's open Chat, the sidebar and Details open.
     pub fn fixture() -> State {
-        let fixture = FixtureSource::new();
+        State::on_fixture(FixtureSource::new())
+    }
+
+    /// The window on `fixture`, which tests keep a handle on to read what the window recorded.
+    pub fn on_fixture(fixture: FixtureSource) -> State {
         let open = fixture.data().open_chat.clone();
         let source: Arc<dyn DataSource> = Arc::new(fixture);
         let model = ShellModel::load(source.as_ref(), Some(&open)).unwrap_or_default();
@@ -75,7 +85,16 @@ impl State {
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
             settings: crate::settings::Settings::default(),
+            composer: Composer::default(),
+            surfaces: Surfaces::default(),
         }
+        .with_composer()
+    }
+
+    /// Reads the open Chat's composer.
+    pub fn with_composer(mut self) -> State {
+        self.reload_composer();
+        self
     }
 
     /// The window's first state: the fixture, or Milagre's daemon when the `live` feature is on and
@@ -100,6 +119,7 @@ impl State {
         if let Ok(model) = ShellModel::load(self.source.as_ref(), Some(key)) {
             self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
             self.model = Rc::new(model);
+            self.reload_composer();
         }
     }
 

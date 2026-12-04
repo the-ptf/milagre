@@ -99,7 +99,10 @@ impl State {
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
             settings: crate::settings::Settings::default(),
+            composer: Default::default(),
+            surfaces: Default::default(),
         }
+        .with_composer()
     }
 }
 

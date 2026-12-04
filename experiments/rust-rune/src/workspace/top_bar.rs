@@ -36,15 +36,11 @@ fn bar_buttons(s: &State, look: Look) -> El {
 
 fn lead(s: &State, look: Look) -> El {
     let width = if s.sidebar_open { SIDEBAR_WIDTH } else { BAR_END };
-    row()
-        .w(width)
-        .h_full()
-        .items_center()
-        .pl(BAR_LEFT)
-        .pr(NEW_CHAT_INSET)
-        .justify_between()
-        .child(bar_buttons(s, look))
-        .children(s.sidebar_open.then(|| icon_button(look, "bar/new-chat", &icons::PENCIL_EDIT_02, "New Chat", TOP_BUTTON)))
+    row().w(width).h_full().items_center().pl(BAR_LEFT).pr(NEW_CHAT_INSET).justify_between().child(bar_buttons(s, look)).children(
+        s.sidebar_open.then(|| {
+            icon_button(look, "bar/new-chat", &icons::PENCIL_EDIT_02, "New Chat", TOP_BUTTON).on_press_tx(State::composer_new_chat)
+        }),
+    )
 }
 
 fn title(s: &State, look: Look) -> El {

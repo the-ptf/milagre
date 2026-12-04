@@ -1,0 +1,122 @@
+//! The composer's actions beyond sending a prompt: `/compact` from the context capsule (`compactContext`), the PR
+//! pill (`executeSend` with a `prAction` context), Restore Chat under an archived Chat, and the commands
+//! `use-side-questions.tsx` runs instead of sending (`/btw`).
+
+use super::{Composer, ready_now};
+use crate::app::State;
+use crate::data::{Action, Delivery, OutgoingMessage, PrActionSend};
+use crate::logic::prs::action::{pull_request_action_body, pull_request_action_prompt};
+use crate::logic::prs::blockers::update_blocker_dismissals;
+
+/// `COMPACT_COMMAND`.
+pub const COMPACT_COMMAND: &str = "/compact";
+
+fn message(c: &Composer, body: &str, delivery: Delivery) -> OutgoingMessage {
+    OutgoingMessage {
+        body: body.into(),
+        files: Vec::new(),
+        images: Vec::new(),
+        provider: c.provider.into(),
+        model: c.model.into(),
+        effort: c.effort.map(Into::into),
+        fast_mode: c.fast && c.model_option().fast_mode,
+        ultracode: c.ultracode && c.model_option().ultracode,
+        permission: c.permission,
+        delivery,
+    }
+}
+
+/// `/btw <question>`: the question with the command taken off, or `None` for any other prompt.
+pub fn side_question(prompt: &str) -> Option<&str> {
+    let trimmed = crate::logic::copy::js::trim(prompt);
+    let head = trimmed.get(..4)?;
+    if !head.eq_ignore_ascii_case("/btw") {
+        return None;
+    }
+    let rest = &trimmed[4..];
+    if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some(crate::logic::copy::js::trim(rest))
+}
+
+impl State {
+    /// Compact (or Compact now): `/compact` now, or after the running turn.
+    pub fn composer_compact(&mut self) {
+        let c = &self.composer;
+        let Some(chat) = c.chat.clone() else { return };
+        if !c.can_compact() || c.compacting || c.block.is_some() {
+            return;
+        }
+        let delivery = if c.running { Delivery::Queue } else { Delivery::Now };
+        let message = message(c, COMPACT_COMMAND, delivery);
+        let _ = ready_now(self.source.write(Action::Compact { scope: chat.scope, chat: chat.id, message }));
+        let c = &mut self.composer;
+        if delivery == Delivery::Queue {
+            c.compact_id = Some(c.queued_id());
+            c.compact_queued = true;
+        } else {
+            c.compacting = true;
+            c.running = true;
+        }
+    }
+
+    /// Cancel queued compaction: the `/compact` waiting for the turn leaves the queue.
+    pub fn composer_cancel_compact(&mut self) {
+        let c = &mut self.composer;
+        let (Some(chat), Some(id)) = (c.chat.clone(), c.compact_id.take()) else { return };
+        c.compact_queued = false;
+        let _ = ready_now(self.source.remove_queued(chat.scope, chat.id, id));
+    }
+
+    /// The PR pill: the blocker is used up for this PR, and the Chat is asked to act on it.
+    pub fn composer_run_pr_action(&mut self) {
+        let c = &self.composer;
+        let (Some(chat), Some(pill)) = (c.chat.clone(), c.pr_pill()) else { return };
+        if c.running || c.block.is_some() {
+            return;
+        }
+        let body = pull_request_action_body(&pill.context);
+        let pr = PrActionSend {
+            action: pill.blocker.key().into(),
+            pr: pill.context.pr,
+            url: pill.context.url.as_str().into(),
+            prompt: pull_request_action_prompt(&pill.context).into(),
+        };
+        let message = message(c, &body, Delivery::Now);
+        let _ = ready_now(self.source.write(Action::PrAction { scope: chat.scope, chat: chat.id, message, pr }));
+        let c = &mut self.composer;
+        c.pr_dismissed = update_blocker_dismissals(&c.pr_dismissed, Some(&pill.pr), Some(pill.blocker));
+        c.running = true;
+    }
+
+    /// Restore Chat: the archived Chat comes back, and its composer takes messages again.
+    pub fn composer_restore(&mut self) {
+        let Some(chat) = self.composer.chat.clone() else { return };
+        let _ = ready_now(self.source.write(Action::Restore { scope: chat.scope, chat: chat.id }));
+        self.composer.block = None;
+    }
+
+    /// `/btw`: asks the side question and clears the prompt; `true` when the prompt was one. Without an open Chat,
+    /// or while it takes no messages, the prompt stays.
+    pub fn composer_side_question(&mut self) -> bool {
+        let c = &self.composer;
+        let prompt = c.prompt();
+        let Some(question) = side_question(&prompt) else { return false };
+        if let (Some(chat), None, None) = (c.chat.clone(), &c.block, &c.new_chat) {
+            let action = Action::SideQuestion {
+                scope: chat.scope.clone(),
+                chat: chat.id,
+                prompt: question.into(),
+                provider: c.provider.into(),
+                model: c.model.into(),
+            };
+            let _ = ready_now(self.source.write(action));
+            let _ = ready_now(self.source.save_draft(chat.key.as_str().into(), "".into()));
+            let c = &mut self.composer;
+            c.edit.clear();
+            c.menu = Default::default();
+        }
+        true
+    }
+}

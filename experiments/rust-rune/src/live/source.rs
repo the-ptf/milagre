@@ -2,7 +2,9 @@
 //! read from the [`super::store::LiveStore`] the driver keeps current; what is not held yet (a Chat's window) is asked
 //! of the driver and answered as missing until it lands and the window draws again.
 //!
-//! Read-only: `project:open` is refused, pull requests are not read (an empty snapshot).
+//! Read-only: `project:open` is refused, pull requests are not read (an empty snapshot). The composer's writes are
+//! kept in a [`Recorder`] and never reach the daemon; files and skills come back empty, and models are this computer's
+//! `agent:models`, read with the recent Projects.
 
 use std::sync::Arc;
 
@@ -11,6 +13,7 @@ use anyhow::anyhow;
 use serde_json::{Value, json};
 
 use super::driver::Live;
+use crate::data::{Action, AgentModels, NewChatRequest, OutgoingMessage, Recorder, Skill};
 use crate::data::{
     ChatId, ChatRuns, ComputerId, ComputersSnapshot, DataFuture, DataSource, LOCAL, MemorySettings, MessagePage, OpenProject, PageRequest,
     Project, PullRequestSnapshot, ScopeKey, SettingsMap, StateRead, StateStamp, UsageSnapshot, ready,
@@ -26,15 +29,21 @@ pub const THIS_COMPUTER: &str = "This computer";
 pub struct LiveSource {
     live: Arc<Live>,
     settings: Arc<MemorySettings>,
+    recorder: Recorder,
 }
 
 impl LiveSource {
     pub fn new(live: Arc<Live>) -> LiveSource {
-        LiveSource { live, settings: Arc::default() }
+        LiveSource { live, settings: Arc::default(), recorder: Recorder::default() }
     }
 
     pub fn live(&self) -> &Arc<Live> {
         &self.live
+    }
+
+    /// The composer's writes this window kept instead of sending them.
+    pub fn recorder(&self) -> &Recorder {
+        &self.recorder
     }
 
     fn projects(&self, computer: &str) -> Vec<Project> {
@@ -113,6 +122,58 @@ impl DataSource for LiveSource {
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot> {
         let usage = if &*computer == LOCAL { self.live.store.read(|reducer| reducer.usage.clone()) } else { UsageSnapshot::default() };
         ready(Ok(usage))
+    }
+
+    fn project_files(&self, _scope: ScopeKey) -> DataFuture<Vec<Arc<str>>> {
+        ready(Ok(Vec::new()))
+    }
+
+    fn skills(&self, _scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+        ready(Ok(Vec::new()))
+    }
+
+    fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>> {
+        ready(Ok(self.recorder.draft(&chat_key)))
+    }
+
+    fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()> {
+        self.recorder.save_draft(&chat_key, text);
+        ready(Ok(()))
+    }
+
+    fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
+        self.recorder.record(Action::Send { scope, chat, message });
+        ready(Ok(()))
+    }
+
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()> {
+        self.recorder.record(Action::StartChat(request));
+        ready(Ok(()))
+    }
+
+    fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()> {
+        self.recorder.record(Action::Interrupt { scope, chat });
+        ready(Ok(()))
+    }
+
+    fn send_queued_now(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
+        self.recorder.record(Action::SendQueuedNow { scope, chat, id });
+        ready(Ok(()))
+    }
+
+    fn remove_queued(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
+        self.recorder.record(Action::RemoveQueued { scope, chat, id });
+        ready(Ok(()))
+    }
+
+    fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels> {
+        let models = if scope.computer() == LOCAL { self.live.store.read(|reducer| reducer.models.clone()) } else { AgentModels::new() };
+        ready(Ok(models))
+    }
+
+    fn write(&self, action: Action) -> DataFuture<()> {
+        self.recorder.record(action);
+        ready(Ok(()))
     }
 
     fn read_settings(&self) -> DataFuture<SettingsMap> {

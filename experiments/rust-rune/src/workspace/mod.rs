@@ -26,6 +26,7 @@ use rune::{Cx, El, col, row};
 
 use crate::app::State;
 use crate::theme::Look;
+use crate::ui::overlay::{self, Layer};
 
 /// The top row's height; its buttons centre on [`TOP_ROW_CENTRE`], as the traffic lights do.
 pub const TOP_ROW: f32 = 46.0;
@@ -47,12 +48,15 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let look: Look = s.look(cx.system_dark());
     let t = look.t;
+    overlay::install(cx, look);
+    let mut layer = Layer::new();
     let body = row()
         .grow(1.0)
         .w_full()
         .child(if s.sidebar_open { sidebar::view(s, look) } else { sidebar::rail(look) })
-        .child(chat::card(s, look).mr(if s.panel_open { CARD_GAP / 2.0 } else { CARD_GAP }))
+        .child(chat::card(s, look, &mut layer).mr(if s.panel_open { CARD_GAP / 2.0 } else { CARD_GAP }))
         .children(s.panel_open.then(|| panel::view(s, look)));
-    let window = col().key("window").w_full().h_full().fill(t.canvas).child(top_bar::view(s, look)).child(body);
+    let base = col().key("window").w_full().h_full().fill(t.canvas).child(top_bar::view(s, look)).child(body);
+    let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
     crate::settings::mount(s, look, window, cx)
 }

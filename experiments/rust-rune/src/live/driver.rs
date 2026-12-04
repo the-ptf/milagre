@@ -72,6 +72,7 @@ enum Command {
 struct Refreshed {
     recent: Option<Vec<crate::data::Project>>,
     usage: Option<crate::data::UsageSnapshot>,
+    models: Option<crate::data::AgentModels>,
     computers: Option<crate::data::ComputersSnapshot>,
     remote: Vec<(String, Remote)>,
 }
@@ -386,6 +387,9 @@ impl Driver {
             if let Some(recent) = refreshed.recent {
                 reducer.recent = recent;
             }
+            if let Some(models) = refreshed.models {
+                reducer.models = models;
+            }
             if let Some(usage) = refreshed.usage {
                 reducer.usage = usage;
             }
@@ -427,6 +431,7 @@ fn refresh(daemon: &Daemon) -> Refreshed {
     let mut refreshed = Refreshed {
         recent: block_on(daemon.call("project:recent", json!([]))).ok().map(|body| map::recent_projects(&body, LOCAL)),
         usage: block_on(daemon.call("usage:cached", json!([]))).ok().map(|body| map::usage(&body)),
+        models: block_on(daemon.call("agent:models", json!([]))).ok().map(|body| map::agent_models(&body)),
         ..Refreshed::default()
     };
     let list = match block_on(daemon.vault_unlocked()) {
