@@ -1,0 +1,40 @@
+{
+  "catalogs": [
+    [],
+    [
+      { "providerID": "opencode-go", "id": "glm-5.3", "name": "GLM 5.3", "limit": { "context": 200000 }, "variants": [{ "id": "low" }, { "id": "high" }, { "id": "max" }] },
+      { "providerID": "opencode-go", "id": "kimi-k3-flash", "name": "Kimi K3 Flash", "limit": { "context": "128000" }, "variants": [{ "id": "minimal" }, { "id": "none" }] },
+      { "providerID": "opencode", "id": "big-pickle", "name": "Big Pickle", "limit": { "context": 100000 }, "variants": [] },
+      { "providerID": "opencode", "id": "old", "name": "Old", "status": "deprecated" },
+      { "providerID": "opencode", "id": "no-tools", "capabilities": { "tools": false } },
+      { "providerID": "opencode", "id": "off", "enabled": false },
+      { "providerID": "anthropic", "id": "claude-x", "name": "Claude X" },
+      { "providerID": "opencode", "id": 7 }
+    ],
+    [
+      { "providerID": "opencode", "id": "big-pickle", "variants": [{ "id": "high" }, null, { "id": 3 }] },
+      { "providerID": "opencode", "id": "deepseek-v4.1-flash-free", "name": "DeepSeek", "limit": { "context": 0 }, "variants": [{ "id": "low" }] }
+    ],
+    [{ "providerID": "openai", "id": "gpt" }]
+  ],
+  "options": [
+    [],
+    [{ "value": "opencode/big-pickle", "name": "  ", "efforts": ["high", "low", "xhigh"], "description": " Free " }],
+    [
+      { "value": "opencode/a", "name": "A", "efforts": [] },
+      { "value": "opencode-go/b", "name": "B", "efforts": ["max"], "contextWindow": 64000 },
+      { "value": "opencode-go/glm-5.3", "name": "GLM", "efforts": [] },
+      { "value": "elsewhere/c", "name": "C", "efforts": [] }
+    ],
+    [{ "value": "opencode", "name": "No slash", "efforts": [] }]
+  ],
+  "helpers": [
+    [],
+    ["opencode/big-pickle", "opencode-go/glm-5.3"],
+    ["opencode-go/glm-5.3", "opencode-go/Kimi-FLASH"],
+    ["opencode/x", "opencode/y"],
+    ["anthropic/claude"]
+  ],
+  "efforts": [[], ["max", "low", "none", "high"], ["default"]],
+  "resolved": ["opencode:opencode-go/glm-5.3", "opencode/big-pickle", "", null]
+}
