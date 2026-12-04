@@ -132,6 +132,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-accounts", crate::settings::accounts::scene),
     ("settings-usage", crate::settings::usage::scene),
     ("settings-skills", crate::settings::skills::scene),
+    ("settings-skills-detail", crate::settings::skills::scene_detail),
     ("settings-connectors", crate::settings::connectors::scene),
     ("settings-secrets", crate::settings::secrets::scene),
     ("settings-browser", crate::settings::browser::scene),

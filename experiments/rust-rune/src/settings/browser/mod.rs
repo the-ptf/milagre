@@ -1,6 +1,7 @@
 //! Settings › Browser (`settings/BrowserSettings.tsx`, `settings/ImportedSignIns.tsx`): where links open, signing
 //! the Browser panel's sessions out, and the sign-ins imported from another browser.
 
+pub mod parts;
 #[cfg(test)]
 mod tests;
 
