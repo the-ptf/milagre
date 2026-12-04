@@ -196,6 +196,8 @@ pub struct Reducer {
     pub computers: ComputersSnapshot,
     pub remote: BTreeMap<String, Remote>,
     pub usage: UsageSnapshot,
+    /// `agent:models` on this computer.
+    pub models: crate::data::AgentModels,
     /// What the window says instead of data (no daemon, no Projects), if anything.
     pub notice: Option<String>,
     /// Channels counted but not folded, by name (at most 32 names, then `"(other)"`).
@@ -221,6 +223,7 @@ impl Default for Reducer {
             computers: ComputersSnapshot::default(),
             remote: BTreeMap::new(),
             usage: UsageSnapshot::default(),
+            models: Vec::new(),
             notice: None,
             unknown_channels: BTreeMap::new(),
         }

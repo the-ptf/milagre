@@ -97,7 +97,7 @@ fn reviewers(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) -
         faces
     };
     let action = (pr.state == PullState::Open).then(|| {
-        let spot = Spot::of(&s.review.surfaces, REVIEWERS_KEY, "Request reviewers");
+        let spot = Spot::of(&s.surfaces, REVIEWERS_KEY, "Request reviewers");
         let trigger = add_button(look, "pr/reviewers-add-button", &icons::USER_ADD_01, "Request reviewers", spot.open);
         let query = pane.query.text.clone();
         let mut logins: Vec<String> = pr.reviewers.iter().map(|r| r.login.clone()).collect();
@@ -184,7 +184,7 @@ fn labels(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) -> E
             .children(pr.labels.iter().map(|label| label_chip(look, format!("pr/label:{}", label.name), &label.name, &label.color)))
     };
     let action = (pr.state == PullState::Open).then(|| {
-        let spot = Spot::of(&s.review.surfaces, LABELS_KEY, "Edit labels");
+        let spot = Spot::of(&s.surfaces, LABELS_KEY, "Edit labels");
         let trigger = add_button(look, "pr/labels-add-button", &icons::PLUS_SIGN, "Edit labels", spot.open);
         let query = pane.query.text.clone();
         let all: Vec<RepoLabel> = pane.labels.ok().cloned().unwrap_or_else(|| {

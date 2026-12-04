@@ -49,6 +49,23 @@ const DONE_TABLE: [(usize, &str, i64, i64, i64, Provider); 18] = [
     (HOME, "Plan the Lisbon trip", 5_000, 4_100, 845, Provider::Claude),
     (ADE, "Archive progress row overlay", 6_000, 5_300, 1_204, Provider::Claude),
 ];
+/// The files `@` offers in every fixture Project.
+pub const FILES: [&str; 14] = [
+    "src/app.rs",
+    "src/workspace/chat/composer/mod.rs",
+    "src/workspace/chat/transcript.rs",
+    "apps/desktop/app/src/components/PromptComposer.tsx",
+    "apps/desktop/app/src/components/PromptEditor.tsx",
+    "apps/desktop/app/src/lib/editor-model.ts",
+    "packages/shared/src/prompt-parts.mjs",
+    "packages/shared/src/prompt-mentions.mjs",
+    "assets/hugeicons/magic-wand-01.svg",
+    "docs/agents/ui.md",
+    "DESIGN.md",
+    "README.md",
+    "Cargo.toml",
+    "scripts/release.sh",
+];
 /// The fixture's clock: 2026-11-11T10:00:00Z.
 pub const NOW: Millis = 1_794_391_200_000;
 const MINUTE: Millis = 60_000;
@@ -113,6 +130,9 @@ const DEER_HOME: usize = 8;
 const NOTES: usize = 9;
 /// The scopes filler Chats go to (not the hidden one).
 const FILLER_SCOPES: [usize; 9] = [ADE, HAPPIERGYM, SITE, HOME, MILAGRE, ADE_COPY, RD_CAR, DEER_HOME, NOTES];
+
+/// The Chat the window opens on, whose transcript is [`super::transcript_fixture`]'s.
+const SHOWN: &str = "Fix Linux onboarding intro hang";
 
 /// What a Chat's live turn waits on, if it has one.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -322,8 +342,9 @@ impl FixtureData {
         });
         push(Spec { parent: Some(port), unread: true, ..named(ADE, "Sidebar snapshot check", 3) });
         push(Spec {
-            live: Live::Approval("npm test -- --only test-onboarding"),
+            live: Live::Approval(super::transcript_fixture::LIVE_COMMAND),
             outcome: None,
+            count: super::transcript_fixture::len(),
             prs: vec![1020, 1019],
             ..named(ADE, "Fix Linux onboarding intro hang", 8)
         });
@@ -406,14 +427,20 @@ impl FixtureData {
             let parent = spec.parent.map(|parent| ids[parent]);
             let scope = &mut scopes[spec.scope];
             let worktree = worktree_for(&scope.project, id, &spec.title);
-            let chat = chat_for(spec, id, parent, &worktree);
+            let mut chat = chat_for(spec, id, parent, &worktree);
+            let shown = spec.title == SHOWN;
+            if shown {
+                super::transcript_fixture::decorate(&mut chat, NOW);
+            }
             for number in &spec.prs {
                 let pr = pull_request(&scope.project, *number);
                 scope.pull_requests.chats.entry(worktree.path.clone()).or_default().insert(pr.url.clone().into(), Some(pr));
             }
             if spec.live != Live::Idle && !spec.archived && spec.done.is_none() {
                 let entry = runs.entry(scope.project.computer.clone()).or_insert_with(|| ChatRuns { seq: 1, ..ChatRuns::default() });
-                entry.runs.insert(scope.scope().chat_key(id), run_for(spec));
+                let run = run_for(spec);
+                let run = if shown { super::transcript_fixture::live_run(run, NOW) } else { run };
+                entry.runs.insert(scope.scope().chat_key(id), run);
                 entry.seq += 1;
             }
             scope.state.worktrees.insert(worktree.id, worktree);
@@ -435,7 +462,7 @@ impl FixtureData {
         runs.remove(TIANXU);
         let key_of = |ix: usize| scopes[specs[ix].scope].scope().chat_key(ids[ix]);
         let open_families = vec![key_of(open)];
-        let shown = specs.iter().position(|spec| spec.title == "Fix Linux onboarding intro hang").expect("the Chat on screen");
+        let shown = specs.iter().position(|spec| spec.title == SHOWN).expect("the Chat on screen");
         let open_chat = key_of(shown);
         Self { computers, scopes, runs, usage: usage(), open_families, open_chat, current: ADE }
     }
@@ -463,6 +490,9 @@ impl FixtureData {
     pub fn messages(&self, scope: &ScopeKey, chat: ChatId) -> Option<Vec<ChatMessage>> {
         let session = self.scope_at(scope)?.state.chat(chat)?;
         let summary = session.summary.as_ref()?;
+        if scope.chat_key(chat) == self.open_chat {
+            return Some(super::transcript_fixture::messages(chat, summary.first_at.unwrap_or(NOW)));
+        }
         let mut messages = alternating(chat, summary.count);
         if let (Some(routine), Some(first)) = (&session.routine, messages.first_mut()) {
             first.context = Some(ChatContext::RoutineRun {
@@ -671,6 +701,10 @@ fn pull_request(project: &Project, number: u32) -> PullRequest {
         1020 => pr.checks = Some(Checks::Running),
         1022 => pr.ready_to_merge = true,
         1005 => pr.has_conflicts = true,
+        1019 => {
+            pr.is_draft = true;
+            pr.has_conflicts = true;
+        }
         _ => match number % 4 {
             0 => pr.ready_to_merge = true,
             1 => pr.state = PrState::Merged,
@@ -823,16 +857,44 @@ pub struct FixtureSource {
     no_project: bool,
     /// The review panels' fixture: which PR, changes and folder state it plays, and the Git dialog's progress.
     review: Arc<Mutex<ReviewFixture>>,
+    /// Settings and keybindings saved while the window runs.
+    settings: Arc<MemorySettings>,
+    recorder: Recorder,
+    /// Every [`HostWrite`] sent, in order.
+    writes: Arc<std::sync::Mutex<Vec<HostWrite>>>,
+    /// Every [`ChatAction`] sent, oldest first (tests read it through [`FixtureSource::actions`]).
+    actions: Arc<std::sync::Mutex<Vec<ChatAction>>>,
 }
 
 impl FixtureSource {
     pub fn new() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: false, review: Arc::default() }
+        Self {
+            data: Arc::new(FixtureData::new()),
+            no_project: false,
+            settings: Arc::default(),
+            recorder: Recorder::default(),
+            writes: Arc::default(),
+            actions: Arc::default(),
+            review: Arc::default(),
+        }
     }
 
     /// The fixture of a first launch: the same data, but no current Project, so the window opens on onboarding.
     pub fn without_project() -> Self {
-        Self { data: Arc::new(FixtureData::new()), no_project: true, review: Arc::default() }
+        Self {
+            data: Arc::new(FixtureData::new()),
+            no_project: true,
+            settings: Arc::default(),
+            recorder: Recorder::default(),
+            writes: Arc::default(),
+            actions: Arc::default(),
+            review: Arc::default(),
+        }
+    }
+
+    /// The actions sent so far, oldest first.
+    pub fn actions(&self) -> Vec<ChatAction> {
+        self.actions.lock().map(|sent| sent.clone()).unwrap_or_default()
     }
 
     /// The same fixture with the review panels playing `review`.
@@ -846,6 +908,16 @@ impl FixtureSource {
 
     pub fn data(&self) -> &FixtureData {
         &self.data
+    }
+
+    /// The composer's writes and drafts so far; clones of this source share them.
+    pub fn recorder(&self) -> &Recorder {
+        &self.recorder
+    }
+
+    /// The writes sent so far, in order.
+    pub fn writes(&self) -> Vec<HostWrite> {
+        self.writes.lock().map(|writes| writes.clone()).unwrap_or_default()
     }
 
     fn reachable(&self, computer: &str) -> anyhow::Result<()> {
@@ -968,4 +1040,160 @@ impl DataSource for FixtureSource {
     fn repo_open_pr(&self, _cwd: Arc<str>, title: String, body: String) -> DataFuture<OpenPrResult> {
         ready(Ok(self.review(|review| review.open_pr(&title, &body))))
     }
+    fn read_settings(&self) -> DataFuture<SettingsMap> {
+        ready(Ok(self.settings.read()))
+    }
+
+    fn save_settings(&self, patch: SettingsMap) -> DataFuture<SettingsMap> {
+        ready(Ok(self.settings.save(patch)))
+    }
+
+    fn read_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.keybindings(&computer)))
+    }
+
+    fn set_keybinding_command(
+        &self,
+        computer: ComputerId,
+        command: String,
+        rules: Vec<crate::logic::keybindings::rules::RuleDraft>,
+    ) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.set_command(&computer, &command, &rules)))
+    }
+
+    fn reset_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState> {
+        ready(self.reachable(&computer).map(|()| self.settings.reset(&computer)))
+    }
+    fn project_files(&self, scope: ScopeKey) -> DataFuture<Vec<Arc<str>>> {
+        ready(Ok(if self.data.scope_at(&scope).is_some() { FILES.iter().map(|path| Arc::from(*path)).collect() } else { Vec::new() }))
+    }
+
+    fn skills(&self, _scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+        let skill = |name: &str, description: &str, scope: SkillScope, provider: &str| Skill {
+            name: name.into(),
+            description: description.into(),
+            scope,
+            provider: provider.into(),
+        };
+        ready(Ok(vec![
+            skill("tldr", "Shorten a long thread to what matters", SkillScope::Bundled, "milagre"),
+            skill("frontend-design", "Distinctive, production-grade interfaces", SkillScope::Workspace, "claude"),
+            skill("review-pr", "Review a pull request for correctness", SkillScope::User, "codex"),
+        ]))
+    }
+
+    fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>> {
+        ready(Ok(self.recorder.draft(&chat_key)))
+    }
+
+    fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()> {
+        self.recorder.save_draft(&chat_key, text);
+        ready(Ok(()))
+    }
+
+    fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()> {
+        self.recorder.record(Action::Send { scope, chat, message });
+        ready(Ok(()))
+    }
+
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()> {
+        self.recorder.record(Action::StartChat(request));
+        ready(Ok(()))
+    }
+
+    fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()> {
+        self.recorder.record(Action::Interrupt { scope, chat });
+        ready(Ok(()))
+    }
+
+    fn send_queued_now(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
+        self.recorder.record(Action::SendQueuedNow { scope, chat, id });
+        ready(Ok(()))
+    }
+
+    fn remove_queued(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()> {
+        self.recorder.record(Action::RemoveQueued { scope, chat, id });
+        ready(Ok(()))
+    }
+
+    fn models(&self, _scope: ScopeKey) -> DataFuture<AgentModels> {
+        ready(Ok(fixture_models()))
+    }
+
+    fn host_write(&self, write: HostWrite) -> DataFuture<()> {
+        if let Ok(mut writes) = self.writes.lock() {
+            writes.push(write);
+        }
+        ready(Ok(()))
+    }
+
+    fn act(&self, action: ChatAction) -> DataFuture<ActionReply> {
+        let reply = match &action {
+            ChatAction::StopSubagent { id, session: false, .. } if id.as_ref() == "agent-logs" => {
+                ActionReply { requires_session_stop: true, ..ActionReply::default() }
+            }
+            ChatAction::CreateSubchat { parent, .. } => {
+                ActionReply { chat_key: Some(format!("{parent}-subchat")), ..ActionReply::default() }
+            }
+            _ => ActionReply::default(),
+        };
+        if let Ok(mut sent) = self.actions.lock() {
+            sent.push(action);
+        }
+        ready(Ok(reply))
+    }
+
+    fn checkpoints(&self, chat_key: String) -> DataFuture<Vec<Checkpoint>> {
+        let found = self.data.scopes.iter().find_map(|fixture| {
+            let chat = fixture.state.sessions.values().find(|chat| fixture.scope().chat_key(chat.id) == chat_key)?;
+            Some((chat.id, chat.summary.as_ref().and_then(|summary| summary.first_at).unwrap_or(NOW)))
+        });
+        let points = match found {
+            Some((id, first_at)) if chat_key == self.data.open_chat => super::transcript_fixture::checkpoints(id, first_at),
+            _ => Vec::new(),
+        };
+        ready(Ok(points))
+    }
+
+    fn review_threads(&self, _scope: ScopeKey, url: Arc<str>) -> DataFuture<u32> {
+        ready(Ok(if url.ends_with("/1020") { 3 } else { 0 }))
+    }
+
+    fn write(&self, action: Action) -> DataFuture<()> {
+        self.recorder.record(action);
+        ready(Ok(()))
+    }
+}
+
+/// What this computer's Claude reports: the picker shows these instead of the catalog's Claude rows; the providers
+/// that report nothing keep the catalog's.
+fn fixture_models() -> AgentModels {
+    let modern: Vec<Arc<str>> = ["low", "medium", "high", "xhigh", "max"].into_iter().map(Arc::from).collect();
+    let model = |id: &str, name: &str, description: &str, recommended: bool, fast_mode: bool| ReportedModel {
+        id: id.into(),
+        name: name.into(),
+        description: description.into(),
+        recommended,
+        efforts: modern.clone(),
+        default_effort: Some("high".into()),
+        ultracode: true,
+        fast_mode,
+        context_window: Some(1_000_000.0),
+        ..ReportedModel::default()
+    };
+    vec![(
+        "claude".into(),
+        vec![
+            model("claude-sonnet-5-5", "Sonnet 5.5", "Most efficient for simpler tasks", false, false),
+            model("claude-opus-5-5", "Opus 5.5", "For complex work and everyday tasks", true, true),
+            model("claude-fable-5-1", "Fable 5.1", "For your toughest challenges", false, false),
+            ReportedModel {
+                id: "claude-haiku-4-5".into(),
+                name: "Haiku 4.5".into(),
+                description: "Fastest for quick answers".into(),
+                context_window: Some(200_000.0),
+                ..ReportedModel::default()
+            },
+        ],
+    )]
 }

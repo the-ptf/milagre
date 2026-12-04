@@ -50,6 +50,33 @@ fn the_changes_tab_lists_the_uncommitted_and_branch_files() {
 }
 
 #[test]
+fn the_changes_card_draws_the_tabs_as_its_header_and_closes_with_the_dock() {
+    let mut rt = runtime(scenes::changes);
+    assert!(rt.presented("dock/changes").is_some());
+    assert!(rt.presented("changes/tabs-row").is_some());
+    assert!(rt.presented("dock/changes/tab").is_none(), "the tabs row replaces the generic header");
+    rt.update(|s, _| s.toggle_dock(crate::workspace::dock::PanelKind::Changes));
+    step(&mut rt, 2.0);
+    assert!(!super::shown(&rt.state));
+    assert!(rt.presented("changes").is_none());
+}
+
+#[test]
+fn the_pr_pills_open_the_changes_card_on_the_pr() {
+    let mut rt = runtime(|s| {
+        scenes::pr_ready(s);
+        s.toggle_dock(crate::workspace::dock::PanelKind::Changes);
+        let source = s.source.clone();
+        s.review.choose_tab(source.as_ref(), None);
+    });
+    assert!(!super::pr_shown(&rt.state));
+    rt.update(|s, _| super::show_pr(s));
+    step(&mut rt, 0.1);
+    assert!(super::pr_shown(&rt.state));
+    assert!(tree(&rt).contains("Pull request"));
+}
+
+#[test]
 fn a_folder_folds_and_unfolds_its_files() {
     let mut rt = runtime(scenes::changes);
     let key = key_with(&rt, "/folder:").expect("a folder row");

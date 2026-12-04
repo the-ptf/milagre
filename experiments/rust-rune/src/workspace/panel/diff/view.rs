@@ -16,7 +16,6 @@ use crate::ui::button::{Button, DISABLED_OPACITY};
 use crate::ui::overlay::Layer;
 use crate::workspace::panel::changes::Mode;
 use crate::workspace::panel::changes::kit::{ic, mono, spinner_ring, ui};
-use crate::workspace::{CARD_BORDER, CARD_RADIUS};
 
 fn tool(look: Look, key: &str, glyph: &'static rune::Icon, label: &str, active: bool, disabled: bool) -> El {
     let t = look.t;
@@ -124,7 +123,7 @@ fn list_ready(s: &State) -> bool {
     }
 }
 
-/// The diff, in a card where the Chat's card goes, while it shows for the open Chat with the Changes panel open.
+/// The diff, in the Chat area where the Chat goes, while it shows for the open Chat with the Changes panel open.
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
     let _ = layer;
     let review = &s.review;
@@ -227,18 +226,5 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
     let body = col().grow(1.0).w_full().min_h(0.0).child(bar(s, look)).child(scroll.mt(8.0));
     let floating =
         review_bar.map(|surface| row().absolute(0.0, 0.0).w_full().h_full().justify_center().items_end().pb(16.0).child(surface));
-    Some(
-        col()
-            .key("diff-card")
-            .grow(1.0)
-            .w(0.0)
-            .min_w(0.0)
-            .h_full()
-            .fill(t.page)
-            .corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
-            .border_sides([CARD_BORDER, CARD_BORDER, 0.0, CARD_BORDER], t.line)
-            .clip_corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])
-            .child(body)
-            .children(floating),
-    )
+    Some(col().key("diff-card").grow(1.0).w_full().min_h(0.0).child(body).children(floating))
 }

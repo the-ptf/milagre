@@ -17,6 +17,18 @@ fn a_file_opens_the_diff_over_the_chat_and_back_closes_it() {
 }
 
 #[test]
+fn the_diff_fills_the_chat_area_beside_the_changes_card() {
+    let rt = runtime(scenes::diff);
+    let rect = |key: &str| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key) && !e.exiting).map(|e| e.rect);
+    let diff = rect("diff/scroll").expect("the diff scrolls");
+    let chat = rect("main/chat").expect("the Chat area");
+    let changes = rect("dock/changes").expect("the Changes card");
+    assert!(diff[2] > chat[2] * 0.9, "{diff:?} in {chat:?}");
+    assert!(diff[3] > chat[3] * 0.5, "{diff:?} in {chat:?}");
+    assert!(diff[0] + diff[2] <= changes[0], "{diff:?} beside {changes:?}");
+}
+
+#[test]
 fn the_layout_and_wrap_tools_keep_their_choice() {
     let mut rt = runtime(scenes::diff);
     assert!(!rt.state.review.prefs.split());

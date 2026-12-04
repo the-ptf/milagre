@@ -1,6 +1,6 @@
-//! The Changes panel (main's `ChangesPanel.tsx`): the PR tab of the side panel, a row of tabs (Changes and each of
-//! the open Chat's PRs) over either the Worktree's changes (Files and Commits) or a PR ([`super::pr`]). Choosing a
-//! file opens its diff over the Chat ([`super::diff`]).
+//! The Changes panel (main's `ChangesPanel.tsx`): the Changes dock card, a row of tabs (Changes and each of the open
+//! Chat's PRs) as its header ([`header`]) over either the Worktree's changes (Files and Commits) or a PR
+//! ([`super::pr`]) as its content ([`panel`]). Choosing a file opens its diff in the Chat's place ([`super::diff`]).
 //!
 //! [`Review`] holds the panels' shared state: the Chat they read ([`Target`]), the mode (`ChangesMode`), every read
 //! in flight, the open overlay, the diff, the Git actions dialog and the saved choices. Reads go through the
@@ -34,6 +34,7 @@ use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_SM, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12};
 use crate::ui::overlay::{Layer, Surfaces};
+use crate::workspace::dock::PanelKind;
 use crate::workspace::panel::diff::DiffPane;
 use crate::workspace::panel::pr::PrPane;
 use crate::workspace::panel::pr::commit::CommitDialog;
@@ -142,7 +143,6 @@ pub struct Comparison {
 
 /// The panels' state.
 pub struct Review {
-    pub surfaces: Surfaces,
     pub target: Target,
     pub mode: Mode,
     /// The PR the PR tab shows, among the Chat's.
@@ -169,7 +169,6 @@ pub struct Review {
 impl Review {
     pub fn new() -> Review {
         Review {
-            surfaces: Surfaces::default(),
             target: Target::default(),
             mode: Mode::Uncommitted,
             pr_number: None,
@@ -287,7 +286,6 @@ impl Review {
             }
             None => self.mode = self.first_section(),
         }
-        self.surfaces.close();
         self.refresh(source);
     }
 
@@ -340,18 +338,39 @@ impl Default for Review {
 
 /// How the window reaches the panels' overlays.
 pub fn surfaces(s: &mut State) -> &mut Surfaces {
-    &mut s.review.surfaces
+    &mut s.surfaces
 }
 
 /// Whether the window shows the Changes and PR content: the one place the panels ask the shell.
 pub fn shown(s: &State) -> bool {
-    s.panel_open && s.panel_tab == crate::app::PanelTab::PullRequest
+    s.dock.is_open(PanelKind::Changes)
 }
 
 /// Shows the Changes and PR content: the one place the panels tell the shell.
 pub fn show(s: &mut State) {
-    s.panel_open = true;
-    s.panel_tab = crate::app::PanelTab::PullRequest;
+    s.open_dock(PanelKind::Changes);
+}
+
+/// Chooses a tab of the Changes card (`number` for a PR, `None` for Changes), closing any open overlay.
+pub fn choose_tab(s: &mut State, number: Option<u32>) {
+    let source = s.source.clone();
+    s.surfaces.close();
+    s.review.choose_tab(source.as_ref(), number);
+}
+
+/// Whether the Changes card shows the Chat's PR (`prShown`).
+pub fn pr_shown(s: &State) -> bool {
+    shown(s) && s.review.shown_mode() == Mode::Pr
+}
+
+/// `showPullRequest`: opens the Changes card on the Chat's PR, as the merge and review pills do.
+pub fn show_pr(s: &mut State) {
+    show(s);
+    let number = s.review.pull_request().or_else(|| s.review.target.prs.iter().find_map(|pr| pr.number));
+    match number {
+        Some(number) => choose_tab(s, Some(number)),
+        None => s.review.mode = Mode::Pr,
+    }
 }
 
 /// Lands the reads that came in, follows the open Chat and expires the merge confirmation; whether anything changed.
@@ -403,10 +422,16 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-/// The Changes and PR content, filling the card it sits in: the tabs row over Changes or the PR.
-pub fn panel(s: &State, look: Look, layer: &mut Layer) -> El {
+/// The Changes card's header: the tabs row (Changes and each of the Chat's PRs) with Refresh.
+pub fn header(s: &State, look: Look) -> El {
     let review = &s.review;
     let prs = review.target.prs.iter().filter_map(|pr| pr.number.map(|number| (number, pr))).collect::<Vec<_>>();
+    tabs(s, look, &prs, review.shown_mode() == Mode::Pr)
+}
+
+/// The Changes card's content under [`header`]: the Worktree's changes or the chosen PR.
+pub fn panel(s: &State, look: Look, layer: &mut Layer) -> El {
+    let review = &s.review;
     let pr_shown = review.shown_mode() == Mode::Pr;
     let body = if pr_shown {
         crate::workspace::panel::pr::body(s, look, layer)
@@ -419,14 +444,7 @@ pub fn panel(s: &State, look: Look, layer: &mut Layer) -> El {
             }),
         )
     };
-    col()
-        .key("changes")
-        .role("region")
-        .label(if pr_shown { "Pull request" } else { "Changes" })
-        .w_full()
-        .h_full()
-        .child(tabs(s, look, &prs, pr_shown))
-        .child(body)
+    col().key("changes").role("region").label(if pr_shown { "Pull request" } else { "Changes" }).w_full().h_full().child(body)
 }
 
 fn tab_glyph(look: Look, pr: Option<&PullRequest>) -> El {
@@ -482,8 +500,7 @@ fn tabs(s: &State, look: Look, prs: &[(u32, &PullRequest)], pr_shown: bool) -> E
     let changes = panel_tab(look, "changes/tab/changes".into(), changes_on, "Changes".into(), None)
         .on_press(move |s: &mut State| {
             if s.review.shown_mode() == Mode::Pr {
-                let source = s.source.clone();
-                s.review.choose_tab(source.as_ref(), None);
+                choose_tab(s, None);
             }
         })
         .child(ic(&icons::FILE_DIFF, 13.0, if changes_on { t.ink } else { t.ink2 }))
@@ -514,8 +531,7 @@ fn tabs(s: &State, look: Look, prs: &[(u32, &PullRequest)], pr_shown: bool) -> E
             panel_tab(look, format!("changes/tab/pr:{number}"), on, format!("#{number}"), Some(title).filter(|title| !title.is_empty()))
                 .on_press(move |s: &mut State| {
                     if s.review.shown_mode() != Mode::Pr || s.review.pull_request() != Some(number) {
-                        let source = s.source.clone();
-                        s.review.choose_tab(source.as_ref(), Some(number));
+                        choose_tab(s, Some(number));
                     }
                 })
                 .child(tab_glyph(look, Some(pr)))

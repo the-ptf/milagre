@@ -114,7 +114,7 @@ fn more_menu(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) -
         };
         rows = rows.child(row.build(look, false, move |s: &mut State, tx: &mut Tx| {
             if s.review.pr.confirming == Some(Confirm::Admin) {
-                s.review.surfaces.close();
+                s.surfaces.close();
             }
             merge(s, true, tx);
         }));
@@ -122,7 +122,7 @@ fn more_menu(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) -
     if open && pr.auto_merge.is_some() {
         let row = PickRow { disabled: busy, ..PickRow::new("pr/more/auto-off", "Turn off auto-merge") };
         rows = rows.child(row.build(look, false, |s: &mut State, _: &mut Tx| {
-            s.review.surfaces.close();
+            s.surfaces.close();
             auto(s, false);
         }));
     }
@@ -139,19 +139,19 @@ fn more_menu(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) -
         rows = rows.child(separator(look));
         let row = PickRow { disabled: busy, ..PickRow::new("pr/more/draft", "Convert to draft") };
         rows = rows.child(row.build(look, false, |s: &mut State, _: &mut Tx| {
-            s.review.surfaces.close();
+            s.surfaces.close();
             send(s, "ready", PrWrite::Ready { draft: true }, false);
         }));
         rows = rows.child(separator(look));
     }
     let url = pr.url.clone();
     rows = rows.child(PickRow::new("pr/more/open", "Open on GitHub").build(look, false, move |s: &mut State, tx: &mut Tx| {
-        s.review.surfaces.close();
+        s.surfaces.close();
         let _ = tx.open_url(&url);
     }));
     let url = pr.url.clone();
     rows = rows.child(PickRow::new("pr/more/copy", "Copy link").build(look, false, move |s: &mut State, tx: &mut Tx| {
-        s.review.surfaces.close();
+        s.surfaces.close();
         tx.copy(url.clone());
     }));
     let trigger = row()
@@ -167,7 +167,7 @@ fn more_menu(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) -
         .child(ic(&icons::MORE_HORIZONTAL, 16.0, t.ink2));
     picker_popover(
         look,
-        Spot::of(&s.review.surfaces, MORE_KEY, "More actions"),
+        Spot::of(&s.surfaces, MORE_KEY, "More actions"),
         trigger,
         rows,
         220.0,
@@ -316,10 +316,7 @@ pub fn view(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) ->
             .hover(t.hover)
             .no_window_drag()
             .focusable(true)
-            .on_press(|s: &mut State| {
-                let source = s.source.clone();
-                s.review.choose_tab(source.as_ref(), None);
-            })
+            .on_press(|s: &mut State| crate::workspace::panel::changes::choose_tab(s, None))
             .child(ic(&icons::CLOUD_UPLOAD, 13.0, t.ink3))
             .child(text(words).font(ui(look, TEXT_12, REGULAR)).color(t.ink2).truncate().min_w(0.0))
             .child(ic(&icons::ARROW_RIGHT_01, 12.0, t.ink3))

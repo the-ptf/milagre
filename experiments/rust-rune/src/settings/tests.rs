@@ -1,0 +1,328 @@
+//! Settings: search, the store, navigation, toggles, Appearance and the keybinding recorder.
+
+use rune::{Env, Key, KeyEvent, KeyPlatform, Mods, Runtime, Shortcut, TextEdit};
+
+use super::appearance::custom::{parse_custom_theme, seeds_from, serialize_custom_theme};
+use super::appearance::editor::{BAD_PASTE, NO_CLIPBOARD, is_hex6};
+use super::appearance::model::AppearanceState;
+use super::appearance::tile_detail;
+use super::keybindings::logic::{Recording, own};
+use super::keybindings::{ALL, Keys};
+use super::nav::{Section, this_mac_label};
+use super::rows::row_key;
+use super::snooze::{self, Clock, Line, Preset};
+use super::store::SettingsStore;
+use super::{SEARCH, editors};
+use crate::app::{State, WINDOW_SIZE};
+use crate::data::LOCAL;
+use crate::logic::usage::time::{FixedZone, epoch_ms};
+use crate::platform::commands::Command;
+use crate::theme::Scheme;
+
+fn runtime(change: impl FnOnce(&mut State)) -> Runtime<State> {
+    let mut state = State::fixture();
+    state.open_settings(None);
+    change(&mut state);
+    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.frame(0.0);
+    rt
+}
+
+fn press(rt: &mut Runtime<State>, key: &str) {
+    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
+    rt.frame(1.0);
+}
+
+fn key(rt: &mut Runtime<State>, key: Key) {
+    rt.key(KeyEvent { key, mods: Mods::default() });
+    rt.frame(1.0);
+}
+
+fn tree(rt: &Runtime<State>) -> String {
+    format!("{:?}", rt.accessibility_tree())
+}
+
+#[test]
+fn the_nav_opens_each_page() {
+    let mut rt = runtime(|_| {});
+    for section in [Section::Appearance, Section::Chat, Section::Notifications, Section::Keybindings, Section::General] {
+        press(&mut rt, &section.nav_key());
+        assert_eq!(rt.state.settings.section, section);
+        assert!(rt.find(&format!("settings/page/{}", section.id())).is_some(), "{section:?} draws its page");
+    }
+}
+
+#[test]
+fn search_finds_rows_moves_and_opens_the_active_hit() {
+    let mut rt = runtime(|s| s.settings.query = focused("theme"));
+    let hits = rt.state.settings_hits();
+    assert!(!hits.is_empty());
+    assert!(hits.iter().take(3).any(|hit| hit.entry.title.to_lowercase().contains("theme")), "titles outrank the rest");
+    assert_eq!(rt.state.settings_active(hits.len()), Some(0));
+    rt.state.settings_move(-1);
+    assert_eq!(rt.state.settings_active(hits.len()), Some(hits.len() - 1), "Up from the first wraps to the last");
+    rt.state.settings_move(1);
+    rt.frame(1.0);
+    let first = hits[0].entry.clone();
+    key(&mut rt, Key::Enter);
+    assert_eq!(rt.state.settings.section, first.page);
+    assert!(rt.state.settings.query.text.is_empty(), "opening a hit clears the search");
+}
+
+#[test]
+fn escape_clears_the_search_before_it_closes_settings() {
+    let mut rt = runtime(|s| s.settings.query = focused("dots"));
+    key(&mut rt, Key::Escape);
+    assert!(rt.state.settings.open);
+    assert!(rt.state.settings.query.text.is_empty());
+    rt.state.close_settings();
+    assert!(!rt.state.settings.open);
+}
+
+#[test]
+fn the_close_button_and_open_settings_command() {
+    let mut rt = runtime(|_| {});
+    press(&mut rt, "settings/close");
+    assert!(!rt.state.settings.open);
+    rt.state.open_settings(Some(Section::Keybindings));
+    rt.frame(3.0);
+    assert!(rt.state.settings.open);
+    assert_eq!(rt.state.settings.section, Section::Keybindings);
+    assert!(rt.state.settings.query.focused, "Settings opens on its search");
+    assert_eq!(Command::from_id("settings.open"), Some(Command::OpenSettings));
+}
+
+fn focused(text: &str) -> TextEdit {
+    let mut edit = TextEdit::new(text);
+    edit.focused = true;
+    edit
+}
+
+#[test]
+fn the_store_round_trips_every_key() {
+    let mut store = SettingsStore {
+        snooze_presets: vec![Preset::After(30), Preset::At { day: "friday".into(), time: "17:30".into() }],
+        snooze_minutes: 120,
+        ..SettingsStore::default()
+    };
+    store.appearance.color_theme = "gray".into();
+    store.appearance.chat_width = "custom".into();
+    store.appearance.chat_width_px = 1200;
+    store.appearance.custom = Some(seeds_from("nord"));
+    store.appearance.custom_enabled = true;
+    let read = SettingsStore::read(&store.write());
+    assert_eq!(read, store);
+}
+
+#[test]
+fn the_store_falls_back_to_main_defaults() {
+    let read = SettingsStore::read(&serde_json::Map::new());
+    assert_eq!(read.snooze_presets, snooze::defaults());
+    assert_eq!(read.snooze_minutes, 60);
+    assert_eq!(read.appearance, AppearanceState::default());
+    let mut odd = serde_json::Map::new();
+    odd.insert("snoozeMinutes".into(), 7.into());
+    assert_eq!(SettingsStore::read(&odd).snooze_minutes, 60, "a duration main doesn't offer reads as the default");
+}
+
+#[test]
+fn snooze_options_say_what_the_menu_offers() {
+    let zone = FixedZone(0);
+    let morning = Clock { now: epoch_ms(2026, 12, 3, 10, 0, 0), zone: &zone };
+    assert_eq!(
+        snooze::footer(&snooze::defaults(), &morning),
+        "Menu now: In 1 hour · In 3 hours · This evening · Tomorrow · Next week. Weekdays mean the next one after today."
+    );
+    let night = Clock { now: epoch_ms(2026, 12, 3, 19, 0, 0), zone: &zone };
+    let lines = snooze::lines(&snooze::defaults(), &night);
+    assert_eq!(lines[2], Line::Note("Passed for today"));
+    assert_eq!(lines[3], Line::Shows { label: "Tomorrow".into(), when: "Fri 9:00".into() });
+    let same = [Preset::After(60), Preset::At { day: "today".into(), time: "20:00".into() }];
+    assert_eq!(snooze::lines(&same, &night)[1], Line::Note("Same time as an option above"));
+    assert_eq!(snooze::footer(&[], &night), "The Snooze menu is empty. The Snooze button still works.");
+    assert_eq!(snooze::next_preset(&snooze::defaults()), Preset::After(30));
+}
+
+#[test]
+fn a_theme_tile_repaints_the_window() {
+    let mut rt = runtime(|s| s.settings.go(Section::Appearance, super::Target::None));
+    let before = rt.state.ap.themes.map(|pair| pair as *const _);
+    press(&mut rt, "settings/theme/gray");
+    assert_eq!(rt.state.settings.store.appearance.color_theme, "gray");
+    assert_ne!(rt.state.ap.themes.map(|pair| pair as *const _), before);
+    assert!(tree(&rt).contains("Catppuccin Mocha"), "tiles outside Milagre say their group");
+    assert_eq!(tile_detail("milagre-blue", ""), "Default");
+    assert_eq!(tile_detail("nord", "Snow Storm"), "Light: Snow Storm");
+}
+
+#[test]
+fn a_size_select_changes_the_text_at_once() {
+    let mut rt = runtime(|s| s.settings.go(Section::Appearance, super::Target::None));
+    press(&mut rt, "settings/chat-size-value");
+    press(&mut rt, "settings/chat-size/3");
+    assert_eq!(rt.state.settings.store.appearance.chat_size, "large");
+    assert_eq!(rt.state.ap.chat_size, 16.0);
+    assert!(tree(&rt).contains("Chat size: 16 px"));
+}
+
+#[test]
+fn the_custom_theme_saves_typed_pasted_and_reset_colors() {
+    let mut rt = runtime(|s| s.settings.go(Section::Appearance, super::Target::None));
+    press(&mut rt, super::appearance::CUSTOM_CHECK);
+    let a = &rt.state.settings.store.appearance;
+    assert!(a.custom_enabled);
+    assert_eq!(a.color_theme, "custom");
+    assert!(rt.find("settings/custom-editor").is_some());
+
+    let state = &mut rt.state;
+    let saved = state.settings.store.appearance.custom.clone().expect("seeds").light.background;
+    state.settings.custom.sources[0] = saved;
+    state.settings.custom.seeds[0] = TextEdit::new("#11223");
+    state.edit_seed(Scheme::Light, 0);
+    assert_ne!(state.settings.store.appearance.custom.as_ref().map(|c| c.light.background.as_str()), Some("#11223"));
+    state.settings.custom.seeds[0] = TextEdit::new("#AABBCC");
+    state.edit_seed(Scheme::Light, 0);
+    assert_eq!(state.settings.store.appearance.custom.as_ref().map(|c| c.light.background.as_str()), Some("#aabbcc"));
+
+    state.paste_custom_theme(None);
+    assert_eq!(state.settings.custom.paste_error.as_deref(), Some(NO_CLIPBOARD));
+    state.paste_custom_theme(Some("{\"light\":{}}"));
+    assert_eq!(state.settings.custom.paste_error.as_deref(), Some(BAD_PASTE));
+    let nord = serialize_custom_theme(&seeds_from("nord"));
+    state.paste_custom_theme(Some(&nord));
+    assert_eq!(state.settings.custom.paste_error, None);
+    assert_eq!(state.settings.store.appearance.custom, parse_custom_theme(&nord));
+    state.reset_custom_theme();
+    assert_eq!(state.settings.store.appearance.custom, Some(seeds_from("milagre-blue")));
+
+    press(&mut rt, super::appearance::CUSTOM_CHECK);
+    assert_eq!(rt.state.settings.store.appearance.color_theme, "milagre-blue", "off goes back to the default theme");
+    assert!(is_hex6("#a1b2c3") && !is_hex6("#abc") && !is_hex6("a1b2c3f"));
+}
+
+#[test]
+fn the_custom_chat_width_clamps_and_restores() {
+    let mut state = State::fixture();
+    state.settings_change(|s| s.appearance.chat_width = "custom".into());
+    state.settings.custom.width = TextEdit::new("99999");
+    state.commit_chat_width();
+    assert_eq!(state.settings.store.appearance.chat_width_px, 2400);
+    state.settings.custom.width = TextEdit::new("");
+    state.commit_chat_width();
+    assert_eq!(state.settings.custom.width.text, "2400", "an empty field puts the saved width back");
+    assert_eq!(state.ap.chat_width, Some(2400.0));
+}
+
+#[test]
+fn checkboxes_toggle_and_save() {
+    let mut rt = runtime(|s| s.settings.go(Section::Appearance, super::Target::None));
+    assert!(rt.state.settings.store.appearance.grain);
+    press(&mut rt, &row_key("Film grain"));
+    assert!(!rt.state.settings.store.appearance.grain);
+    assert!(tree(&rt).contains("Film grain"));
+}
+
+fn chord(text: &str) -> Shortcut {
+    Shortcut::parse_on(text, KeyPlatform::current()).expect("a chord")
+}
+
+fn recorded(state: &mut State, command: &str, index: Option<usize>, text: &str) {
+    state.settings.keys.recording = Some(Recording { command: command.into(), index });
+    state.recorded(Some(&chord(text)));
+}
+
+#[test]
+fn the_recorder_saves_asks_replaces_unbinds_and_resets() {
+    let mut state = State::fixture();
+    state.read_keybindings(LOCAL);
+    let before = own(&state.settings.keys.state.rules, "chat.find").len();
+
+    recorded(&mut state, "chat.find", None, "mod+shift+l");
+    let keys = own(&state.settings.keys.state.rules, "chat.find");
+    assert_eq!(keys.len(), before + 1);
+    assert!(state.host.keymap.menu_chord(Command::FindInChat).is_some());
+
+    let palette = own(&state.settings.keys.state.rules, "commandPalette.toggle")[0].key.clone();
+    recorded(&mut state, "chat.find", None, &palette);
+    let pending = state.settings.keys.pending.clone().expect("a conflict waits");
+    assert_eq!(pending.conflicts, vec!["commandPalette.toggle".to_string()]);
+    assert!(pending.error.is_none());
+    state.replace_pending();
+    assert!(own(&state.settings.keys.state.rules, "commandPalette.toggle").iter().all(|rule| rule.key != palette));
+
+    recorded(&mut state, "chat.find", None, "l");
+    let error = state.settings.keys.pending.clone().and_then(|p| p.error).expect("a bare key waits");
+    assert!(error.ends_with("or an F key alone."), "{error}");
+    state.settings.keys.pending = None;
+
+    let count = own(&state.settings.keys.state.rules, "chat.find").len();
+    state.remove_key("chat.find", count - 1);
+    assert_eq!(own(&state.settings.keys.state.rules, "chat.find").len(), count - 1);
+    state.reset_command("chat.find");
+    state.reset_command("commandPalette.toggle");
+    assert_eq!(own(&state.settings.keys.state.rules, "chat.find").len(), before);
+    assert!(own(&state.settings.keys.state.rules, "commandPalette.toggle").iter().any(|rule| rule.key == palette));
+}
+
+#[test]
+fn conditions_save_valid_text_only() {
+    let mut state = State::fixture();
+    state.read_keybindings(LOCAL);
+    let saved = String::new();
+    state.settings.keys.whens.insert(("chat.find".into(), 0), (saved.clone(), TextEdit::new("terminalFocus &&")));
+    state.commit_when("chat.find", 0, &saved);
+    assert_eq!(own(&state.settings.keys.state.rules, "chat.find")[0].when, None);
+    state.settings.keys.whens.insert(("chat.find".into(), 0), (saved.clone(), TextEdit::new("!terminalFocus")));
+    state.commit_when("chat.find", 0, &saved);
+    assert_eq!(own(&state.settings.keys.state.rules, "chat.find")[0].when.as_deref(), Some("!terminalFocus"));
+}
+
+#[test]
+fn keybindings_apply_to_every_computer_by_default() {
+    let mut rt = runtime(|s| {
+        s.read_keybindings(ALL);
+        s.settings.go(Section::Keybindings, super::Target::None);
+    });
+    assert_eq!(Keys::default().computer, ALL);
+    assert_eq!(rt.state.settings.keys.shown(), LOCAL);
+    assert!(!rt.state.keys_targets().is_empty());
+    let page = tree(&rt);
+    assert!(page.contains("Computers: All computers"), "{page}");
+    assert!(page.contains("Search keybindings"));
+    assert!(page.contains("Add a key for Find in Chat"));
+    press(&mut rt, "settings/kb/chat.find/add");
+    assert!(rt.find("settings/kb/recording").is_some(), "the recording chip shows");
+    assert!(tree(&rt).contains("Press keys"));
+}
+
+#[test]
+fn rows_and_controls_have_names() {
+    let rt = runtime(|s| s.settings.go(Section::Appearance, super::Target::None));
+    let page = tree(&rt);
+    for name in ["Search settings", "Close Settings", "Mode", "Theme", "Interface font: System (SF Pro)", "Diff colors: Red & green"] {
+        assert!(page.contains(name), "{name} is named");
+    }
+    assert!(rt.find(SEARCH).is_some());
+}
+
+#[test]
+fn small_helpers_follow_main() {
+    assert_eq!(this_mac_label(""), "This Mac");
+    assert_eq!(this_mac_label("Studio"), "Studio (this Mac)");
+    let found =
+        vec![editors::Editor { id: "zed".into(), name: "Zed".into() }, editors::Editor { id: "cursor".into(), name: "Cursor".into() }];
+    assert_eq!(editors::pick(&found, "cursor").map(|e| e.name.as_str()), Some("Cursor"));
+    assert_eq!(editors::pick(&found, "vim").map(|e| e.name.as_str()), Some("Zed"));
+    assert_eq!(editors::pick(&[], "vim"), None);
+}
+
+#[test]
+fn the_dialog_keeps_clear_of_the_window_strip() {
+    let mut rt = runtime(|_| {});
+    rt.frame(1.0);
+    let dialog = rt.presented("settings").expect("Settings is drawn").0;
+    let (w, h) = WINDOW_SIZE;
+    let strip = crate::workspace::CHROME_HEIGHT;
+    assert_eq!([dialog[1], dialog[1] + dialog[3]], [strip, h - strip], "44 above and below, as main's SettingsModal");
+    assert_eq!([dialog[0], dialog[2]], [(w - super::DIALOG_WIDTH) / 2.0, super::DIALOG_WIDTH]);
+}

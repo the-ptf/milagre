@@ -178,7 +178,7 @@ fn comparison_picker(s: &State, look: Look, layer: &mut Layer, data: Option<&Git
     let glyph = |remote: bool| if remote { &icons::CLOUD } else { &icons::GIT_BRANCH };
     let current = options.iter().find(|option| option.value == selected);
     let trigger_icon = current.map(|option| if option.value == selected { remote_selected } else { option.remote }).unwrap_or(false);
-    let spot = Spot::of(&s.review.surfaces, COMPARISON_KEY, "Comparison branch");
+    let spot = Spot::of(&s.surfaces, COMPARISON_KEY, "Comparison branch");
     let open = spot.open;
     let trigger = row()
         .key("changes/comparison-chip")
@@ -225,7 +225,7 @@ fn comparison_picker(s: &State, look: Look, layer: &mut Layer, data: Option<&Git
             ..super::kit::PickRow::new(format!("changes/comparison:{}", option.value), &option.label)
         };
         content = content.child(row.build(look, true, move |s: &mut State, _: &mut Tx| {
-            s.review.surfaces.close();
+            s.surfaces.close();
             select(s, &value);
         }));
     }

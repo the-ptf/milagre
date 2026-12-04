@@ -23,7 +23,7 @@ pub mod slider;
 #[cfg(test)]
 mod tests;
 
-/// A square icon-only button: no fill at rest, `hover` under the pointer, `hover-2` pressed. `side` is a control
+/// A square icon-only button: no fill at rest, `hover` with an `ink` glyph under the pointer, `hover-2` pressed. `side` is a control
 /// height (28 in the top row, 32 in the footer).
 pub fn icon_button(look: Look, key: &str, icon: &'static Icon, label: &str, side: f32) -> El {
     let t = look.t;
@@ -35,10 +35,11 @@ pub fn icon_button(look: Look, key: &str, icon: &'static Icon, label: &str, side
         .hover(t.hover)
         .press(t.hover2)
         .no_window_drag()
+        .hover_group_pointer()
         .role("button")
         .label(label)
         .help(label)
-        .child(icons::glyph(icon, IconSize::S16, t.ink3))
+        .child(icons::glyph(icon, IconSize::S16, t.ink3).group_color(t.ink))
 }
 
 /// The top row's button size.
@@ -76,9 +77,16 @@ pub fn dot(color: Color, size: f32) -> El {
     el().size(size, size).radius(size / 2.0).fill(color)
 }
 
-/// The desktop's `SpinnerRing`, standing still: the track and the arc. Turning it is the Chat row package's.
+/// The desktop's `SpinnerRing`, standing still: the track and the arc.
 pub fn spinner(t: &Theme, size: f32) -> El {
     el().size(size, size)
         .child(rune::icon(&icons::UI_SPINNER_TRACK, size).color(t.line_strong).absolute(0.0, 0.0))
         .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(t.ink3).absolute(0.0, 0.0))
+}
+
+/// The desktop's `SpinnerRing`, turning: the arc goes round once every 0.9 seconds over the track.
+pub fn spinner_turning(t: &Theme, size: f32) -> El {
+    el().size(size, size)
+        .child(rune::icon(&icons::UI_SPINNER_TRACK, size).color(t.line_strong).absolute(0.0, 0.0))
+        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(t.ink3).absolute(0.0, 0.0).looping(rune::LoopSpec::rotation(0.9)))
 }

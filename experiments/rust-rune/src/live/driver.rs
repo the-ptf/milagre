@@ -72,6 +72,7 @@ enum Command {
 struct Refreshed {
     recent: Option<Vec<crate::data::Project>>,
     usage: Option<crate::data::UsageSnapshot>,
+    models: Option<crate::data::AgentModels>,
     computers: Option<crate::data::ComputersSnapshot>,
     remote: Vec<(String, Remote)>,
 }
@@ -152,6 +153,12 @@ impl Live {
         if let Ok(window) = read_window(&self.daemon, key, PageRequest::OPEN) {
             self.store.update(|reducer| reducer.set_window(key, window));
         }
+    }
+
+    /// A renderer command on `computer` (this one, or a paired one through `computers:invoke`), waited for on this
+    /// thread: Settings' reads and writes.
+    pub fn command(&self, computer: &str, method: &str, args: Value) -> anyhow::Result<Value> {
+        if computer == LOCAL { block_on(self.daemon.call(method, args)) } else { block_on(self.daemon.invoke(computer, method, args)) }
     }
 
     /// Closes this window's connections and stops the service. The daemon keeps running.
@@ -380,6 +387,9 @@ impl Driver {
             if let Some(recent) = refreshed.recent {
                 reducer.recent = recent;
             }
+            if let Some(models) = refreshed.models {
+                reducer.models = models;
+            }
             if let Some(usage) = refreshed.usage {
                 reducer.usage = usage;
             }
@@ -421,6 +431,7 @@ fn refresh(daemon: &Daemon) -> Refreshed {
     let mut refreshed = Refreshed {
         recent: block_on(daemon.call("project:recent", json!([]))).ok().map(|body| map::recent_projects(&body, LOCAL)),
         usage: block_on(daemon.call("usage:cached", json!([]))).ok().map(|body| map::usage(&body)),
+        models: block_on(daemon.call("agent:models", json!([]))).ok().map(|body| map::agent_models(&body)),
         ..Refreshed::default()
     };
     let list = match block_on(daemon.vault_unlocked()) {

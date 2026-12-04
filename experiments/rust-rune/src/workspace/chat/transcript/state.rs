@@ -1,0 +1,163 @@
+//! What the Chat column remembers between frames: folds and tool rows opened, answers sent, the image shown large,
+//! the page loaded before the first, and the pills' and find bar's own state. It belongs to one Chat and starts
+//! over when another opens.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
+
+use rune::{TextEdit, Tx};
+use rune_kit::image_zoom::ImageZoom;
+
+use crate::app::State;
+use crate::data::{ActionReply, ChatAction, DataFuture, Millis, PageRequest, Polled, SentAnswer, poll_once};
+
+/// What to do with an action's reply once it comes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Then {
+    Nothing,
+    /// A subagent that can only stop with its parent's turn asks first.
+    ConfirmSessionStop(String),
+    /// Open the new Subchat.
+    OpenChat,
+}
+
+pub struct Pending {
+    pub future: DataFuture<ActionReply>,
+    pub then: Then,
+}
+
+/// The Chat column's state.
+#[derive(Default)]
+pub struct ColumnState {
+    /// The Chat this belongs to.
+    pub chat: String,
+    pub open_folds: BTreeSet<String>,
+    pub open_steps: BTreeSet<String>,
+    /// The loader's running calls, opened by the reader.
+    pub live_calls_open: bool,
+    /// Steps that waited for an approval this turn: their group stays in the transcript beside its card.
+    pub waited: BTreeSet<String>,
+    /// Approvals and questions answered here, by request id, until the run drops them.
+    pub sent: BTreeMap<String, SentAnswer>,
+    /// The options picked on each question, by `request id/question id`.
+    pub picks: BTreeMap<String, BTreeSet<String>>,
+    /// The answer typed for each question, by `request id/question id`.
+    pub typed: BTreeMap<String, TextEdit>,
+    /// The question shown when several are asked together.
+    pub question_tab: usize,
+    /// The message whose Copy and Fork show, picked by a click, and the transcript state it was picked in.
+    pub selected: Option<(String, String)>,
+    /// The image shown large, by name.
+    pub preview: Option<String>,
+    pub zoom: ImageZoom,
+    /// Stands far enough above the bottom to offer Go to bottom.
+    pub far: bool,
+    /// The clock when this Chat opened, and the last clock seen (seconds), for the running timer.
+    pub opened: Option<f64>,
+    pub clock: f64,
+    /// The last action that failed, shown under the transcript.
+    pub error: Option<String>,
+    pub pending: Vec<Pending>,
+    /// Actions sent, oldest first, for a source that answers later and for tests.
+    pub sent_actions: Vec<ChatAction>,
+    pub pills: crate::workspace::chat::pills::PillsState,
+    pub find: crate::workspace::chat::find::FindState,
+}
+
+impl ColumnState {
+    /// Milliseconds since the Chat opened, on the frame clock.
+    pub fn elapsed_ms(&self) -> Millis {
+        self.opened.map_or(0, |opened| ((self.clock - opened).max(0.0) * 1000.0) as Millis)
+    }
+}
+
+/// Sends `action` through the source; a reply ready at once is handled here, a later one in [`poll`].
+pub fn act(s: &mut State, action: ChatAction, then: Then) {
+    s.chat_column.sent_actions.push(action.clone());
+    match poll_once(s.source.act(action)) {
+        Polled::Ready(result) => settle(s, result, then),
+        Polled::Pending(future) => s.chat_column.pending.push(Pending { future, then }),
+    }
+}
+
+fn settle(s: &mut State, result: anyhow::Result<ActionReply>, then: Then) {
+    match result {
+        Err(error) => s.chat_column.error = Some(error.to_string()),
+        Ok(reply) => match then {
+            Then::ConfirmSessionStop(title) if reply.requires_session_stop => s.chat_column.pills.confirm_stop = Some(title),
+            Then::OpenChat => {
+                if let Some(key) = reply.chat_key.filter(|key| s.model.rows.iter().any(|row| row.key == *key)) {
+                    s.open_chat(&key);
+                }
+            }
+            _ => {}
+        },
+    }
+}
+
+/// Loads the page before the first message held and puts its rows on top; the rows under the reader keep their
+/// keys, so they stay where they were.
+pub fn load_earlier(s: &mut State) {
+    let thread = &s.model.chat.thread;
+    let (Some(scope), Some(first)) = (thread.scope.clone(), thread.messages.first().map(|m| m.id)) else { return };
+    let future = s.source.chat_messages(scope, thread.chat_id, PageRequest::before(first));
+    let page = match poll_once(future) {
+        Polled::Ready(Ok(page)) => page,
+        Polled::Ready(Err(error)) => {
+            s.chat_column.error = Some(error.to_string());
+            return;
+        }
+        Polled::Pending(_) => return,
+    };
+    let model = Rc::make_mut(&mut s.model);
+    let thread = &mut model.chat.thread;
+    let mut messages = page.messages;
+    messages.append(&mut thread.messages);
+    thread.messages = messages;
+    thread.has_more = page.has_more;
+    let (items, keys) = super::build::rows(&thread.messages);
+    thread.keys = keys;
+    model.chat.items = items;
+}
+
+/// Starts over for a newly opened Chat, settles replies that came, and keeps the running timer ticking.
+pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let mut changed = false;
+    let column = &mut s.chat_column;
+    if column.chat != s.model.chat.key {
+        let quotes = std::mem::take(&mut column.find.quotes);
+        *column = ColumnState { chat: s.model.chat.key.clone(), ..ColumnState::default() };
+        column.find.quotes = quotes;
+        changed = true;
+    }
+    if column.opened.is_none() {
+        column.opened = Some(clock);
+    }
+    let mut done = Vec::new();
+    for pending in std::mem::take(&mut column.pending) {
+        match poll_once(pending.future) {
+            Polled::Ready(result) => done.push((result, pending.then)),
+            Polled::Pending(future) => column.pending.push(Pending { future, then: pending.then }),
+        }
+    }
+    for (result, then) in done {
+        settle(s, result, then);
+        changed = true;
+    }
+    let column = &mut s.chat_column;
+    if column.zoom.poll(clock, tx) {
+        changed = true;
+    }
+    if let Some(run) = s.model.chat.thread.run.as_ref() {
+        column.waited.extend(run.approvals.iter().filter_map(|request| request.step_id.as_ref().map(|id| id.to_string())));
+        let second = column.clock.floor();
+        column.clock = clock;
+        if clock.floor() > second {
+            changed = true;
+        }
+        tx.wake_at(clock.floor() + 1.0);
+    } else {
+        column.clock = clock;
+    }
+    changed
+}

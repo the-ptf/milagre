@@ -24,8 +24,7 @@ fn open(s: &mut State, review: ReviewFixture) {
 fn pr_tab(s: &mut State, variant: Option<pr::Variant>) {
     open(s, ReviewFixture { pr: variant, ..ReviewFixture::default() });
     let number = s.review.target.prs.first().and_then(|pr| pr.number);
-    let source = s.source.clone();
-    s.review.choose_tab(source.as_ref(), number);
+    super::choose_tab(s, number);
 }
 
 pub fn changes(s: &mut State) {
@@ -64,7 +63,7 @@ pub fn commits(s: &mut State) {
 
 pub fn comparison(s: &mut State) {
     open(s, ReviewFixture::default());
-    s.review.surfaces.open(history::COMPARISON_KEY);
+    s.surfaces.open(history::COMPARISON_KEY);
 }
 
 pub fn pr_ready(s: &mut State) {
@@ -98,7 +97,7 @@ pub fn pr_files(s: &mut State) {
 
 pub fn pr_menu(s: &mut State) {
     pr_tab(s, Some(pr::Variant::Ready));
-    s.review.surfaces.open(crate::workspace::panel::pr::header::MORE_KEY);
+    s.surfaces.open(crate::workspace::panel::pr::header::MORE_KEY);
 }
 
 fn first_file(s: &State, mode: Mode) -> Option<String> {

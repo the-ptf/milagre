@@ -28,8 +28,10 @@ use std::sync::Arc;
 use super::review::pr::{PrWrite, PullRequestDetail, RepoLabel};
 use super::review::repo::{CommitResult, GeneratedText, GitChanges, OpenPrResult, PushResult};
 use super::review::{DiffQuery, PrFileRef};
+use super::{Action, AgentModels};
+use super::{ActionReply, ChatAction, Checkpoint};
 use super::{ChatId, ChatRuns, ComputerId, ComputersSnapshot, MessagePage, OpenProject, PageRequest, Project, PullRequestSnapshot};
-use super::{ScopeKey, StateRead, UsageSnapshot};
+use super::{HostWrite, NewChatRequest, OutgoingMessage, ScopeKey, Skill, StateRead, UsageSnapshot};
 use crate::logic::diff::git::{DiffFileResult, DiffFilesResult, GitHistory};
 
 /// A boxed `Send` future of a daemon call's result.
@@ -143,6 +145,85 @@ pub trait DataSource: Send + Sync + 'static {
     fn repo_open_pr(&self, cwd: Arc<str>, title: String, body: String) -> DataFuture<OpenPrResult> {
         let _ = (title, body);
         not_read("git:open-pr", &cwd, "")
+    }
+
+    /// The desktop's settings object (`AppSettings`, which Electron's renderer keeps in localStorage, with the
+    /// daemon-owned parts `context:settings`, `done:settings` and `app-update:auto` folded in): only the keys that
+    /// were saved; Settings fills in its defaults.
+    fn read_settings(&self) -> DataFuture<super::SettingsMap>;
+
+    /// Merges `patch` (whole top-level keys) into the settings and answers them all.
+    fn save_settings(&self, patch: super::SettingsMap) -> DataFuture<super::SettingsMap>;
+
+    /// `keybindings:read` on `computer` → `KeybindingsState`.
+    fn read_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState>;
+
+    /// `keybindings:set-command [command, rules]` on `computer` → the file after the write.
+    fn set_keybinding_command(
+        &self,
+        computer: ComputerId,
+        command: String,
+        rules: Vec<crate::logic::keybindings::rules::RuleDraft>,
+    ) -> DataFuture<crate::logic::keybindings::KeybindingsState>;
+
+    /// `keybindings:reset` on `computer` → the defaults.
+    fn reset_keybindings(&self, computer: ComputerId) -> DataFuture<crate::logic::keybindings::KeybindingsState>;
+    /// `project:files [projectPath]` → `string[]`: the Project's files by path, which `@` offers.
+    fn project_files(&self, scope: ScopeKey) -> DataFuture<Vec<Arc<str>>>;
+
+    /// `skills:list [projectPath]` → `SkillOption[]`: the skills `/` offers in that Project.
+    fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>>;
+
+    /// The draft a Chat's composer kept (`chat-drafts.ts`), by Chat key.
+    fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>>;
+
+    /// Keeps a Chat's draft; an empty one forgets it.
+    fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()>;
+
+    /// `chat:send [scope, chatId, request]`: a message to a Chat, sent now, steering its turn, or queued.
+    fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()>;
+
+    /// `chat:send` without a Chat: starts a new Chat in a Project with its first message.
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()>;
+
+    /// `agent:interrupt [scope, chatId]`: stops the Chat's turn.
+    fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()>;
+
+    /// `chat:queue-send [scope, chatId, id]`: sends a queued message now, steering the turn.
+    fn send_queued_now(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()>;
+
+    /// `chat:queue-remove [scope, chatId, id]`: drops a queued message.
+    fn remove_queued(&self, scope: ScopeKey, chat: ChatId, id: Arc<str>) -> DataFuture<()>;
+
+    /// `agent:models [scope]` → `AgentModels`: each provider's reported models on the scope's computer.
+    fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels>;
+
+    /// The composer's other writes ([`Action::Compact`], [`Action::PrAction`], [`Action::SideQuestion`],
+    /// [`Action::Restore`]): `chat:send` with `compact` or a `prAction` context, `btw:ask`, `chat:update`.
+    fn write(&self, action: Action) -> DataFuture<()>;
+
+    /// One write to the host ([`HostWrite`] names each daemon method). A source that can't write answers an error.
+    fn host_write(&self, write: HostWrite) -> DataFuture<()> {
+        ready(Err(anyhow::anyhow!("This source can't write: {write:?}")))
+    }
+
+    /// Sends one Chat column request ([`ChatAction::method`] names the daemon method). A source that can't act
+    /// answers with an error the column shows.
+    fn act(&self, action: ChatAction) -> DataFuture<ActionReply> {
+        ready(Err(anyhow::anyhow!("This computer can't {} yet.", action.method())))
+    }
+
+    /// `checkpoint:list [chatKey]` → `Checkpoint[]`: the turns of a Chat that changed files, newest first.
+    fn checkpoints(&self, chat_key: String) -> DataFuture<Vec<Checkpoint>> {
+        let _ = chat_key;
+        ready(Ok(Vec::new()))
+    }
+
+    /// `pull-requests:review [projectPath, url]` → the number of open review threads on a PR (the review
+    /// comments pill).
+    fn review_threads(&self, scope: ScopeKey, url: Arc<str>) -> DataFuture<u32> {
+        let _ = (scope, url);
+        ready(Ok(0))
     }
 }
 

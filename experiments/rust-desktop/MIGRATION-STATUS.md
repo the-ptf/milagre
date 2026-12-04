@@ -249,6 +249,87 @@ Delegations, Negotiations, Heartbeat/Designs cleanup on delete, the Chats home, 
 full Node differential of send semantics. No installed daemon, live profile, real provider, credentials, UI
 or mobile change; nothing pushed.
 
+### CP4c: real Claude and Codex Chats on the profile owner (2026-12-03)
+
+Commits `abd3ac559`..`fc8a20e0f` (12, on `68eab9911`). Approved by Victor on 2026-12-03 for a throwaway data
+folder and scratch Git repository, existing CLI logins used read-only and a few short turns. Accepted as
+real-provider qualification behind an opt-in, not a production cutover: only a `real-providers` build started
+with `serve ... --provider-launch FILE` advertises Chat commands; every other build and start is unchanged
+(a test checks it).
+
+**Scope:** the CP4a/CP4b Chat commands with turns run by the rust-runtime Claude and Codex adapters. The launch
+file names each CLI's absolute path, `HOME`, account folder (`CLAUDE_CONFIG_DIR`/`CODEX_HOME`), `PATH` and user;
+requests can't change them and the owner reads no credential. A router per provider makes one adapter per
+folder (Codex: folder, model, tldr), keeps at most eight, and moves a Chat only after its new session started.
+Stop waits 10 s for every CLI the owner started and fails with `AGENTS_RUNNING`; a process still alive keeps
+`runtime.lock` held. The Codex bridge now matches Node's `codex-provider.cjs` at turn start: one
+`message-sent`, and a Stop before the native turn starts ends the turn `cancelled` and keeps the session.
+
+**Evidence:**
+
+- Same script on both owners through the unchanged `InstalledOwner` client (`tests/real_qualification.rs` +
+  `real-qualification.cjs`), each on a copy of one new Node-format profile: "reply with the word ok", a queued
+  turn that reads `NOTE.txt` in the scratch repository, and a third turn stopped once it streams.
+- Claude (`claude` 2.1.336, `claude-haiku-5-5`, effort low): both owners `ok` / `pineapple-42` (Read step) /
+  `cancelled`. Core agent event order identical (13 events); messages and session identical after masking ids,
+  times, text, token counts and thinking steps, except the known differences below.
+- Codex (`codex` from Homebrew, `gpt-6-luna`, effort low): both owners `ok` / `pineapple-42` (Read step) /
+  `cancelled`. Core event order identical (12 events); same known differences. Node's queued turn had one more
+  thinking step ("Thought for 5s"), which is model variance; the comparison masks thinking steps and drops
+  `step-*`/`context-usage` events from the asserted order.
+- Rollback: after the Rust run, Node's daemon reopened the Rust copy with no agent CLI and read every Chat's
+  messages, provider, permission mode and native id back unchanged, for both providers.
+- Processes: Node ran 15 agent-side processes for Claude (CLI, login shells, `tmutil`), the owner 2; the Codex CLI
+  started its own helpers on both sides. Every one alive at stop exited within 10 s; no runtime lock was left.
+- The final asserted comparison (`f6ae4fff3`) replays the saved recordings offline
+  (`saved_real_recordings_match_node`) and passes for both providers; no product code changed after the
+  recorded runs.
+- Stand-in suites with the feature: 34 unit, 4 `real_providers`, 1 stand-in qualification and the CP1-CP4b
+  suites pass; rust-runtime `codex_bridge` 17 pass. Strict Clippy (`-D warnings`, all targets: profile-owner
+  default, `chat-fixture`, `real-providers`, all; rust-runtime `profile-providers`, `chat-runtime`) and
+  `cargo fmt --check` are clean. Unrelated and untouched: rust-runtime's
+  `configured_chat_patch::tests::metadata_results_and_done_callbacks_match_actual_node_handlers` fails on this
+  base ("Node patch source boundary changed").
+
+**Usage spent:** 15 real turns against a budget of about 12 (Claude 9, Codex 6), 3-4 of them short stopped turns.
+Over budget by 3 because of two harness faults found live: Node's first Claude third turn never streamed with
+a counting prompt that invited a tool (3 turns spent; prompt made tool-free, interrupt waits for activity),
+and the second run's Codex sends reused the Claude Chat through `clientMessageId` dedupe (no Codex turn ran;
+ids made per provider). Logins were checked with `claude auth status` and `codex login status` only; the CLIs
+wrote their own session files under `~/.claude/projects` and `~/.codex/sessions`, as they do for Node.
+
+**Known differences from Node:** user messages carry no `native: {provider, turn}` and new Chats keep
+`titlePending: true` (both in the shared ChatHost, `rust-owner`, outside this checkpoint's files); Claude runs
+without Milagre's MCP tools (about 50k context tokens against Node's 115k); the owner writes none of Node's
+`checkpoints/`, `advisors/`, `local-mcp/endpoint.json`, `relay-identity.json`, `secrets-bin/`,
+`turn-defaults.json` or the scratch repository's `.milagre/.gitignore`; no account identities; the CLIs get a
+minimal environment; images are refused.
+
+**Independent review:** a cold opus review of the diff found 2 P1 and 2 P2, fixed with failing-first
+stand-in tests (each failed on the pre-fix code):
+
+- P1: after a Stop before the Codex native turn started, the Chat could never send again (the worker stayed
+  active).
+- P1: a Codex session that ended left a dead slot that refused every later turn of that Chat.
+- P2: the owner released `runtime.lock` while a CLI it started was still running, so Node could open the
+  profile under it.
+- P2: adapters grew without bound, and a Chat moving to a new adapter lost its old session even when the new
+  start failed.
+
+Open P3s, in the profile-owner README: `start_turn` reads the folder under the host lock; the Claude adapter
+checks the folder once, with no data-lock check against a later symlink swap; `idle()` decides on timing; a failed
+or overflowed adapter stays until its Chats close or it is dropped as idle.
+
+**Coverage** (`owner-coverage.mjs`, 138 GPUI calls): with `real-providers` and a launch file **49/138 (36%)** of 63
+methods, the same calls as `chat-fixture` but run by real CLIs; default **34/138 (25%)**; dedicated runtime
+**40/138 (29%)**.
+
+**Left for CP5:** native turn records and Chat titles in the shared ChatHost, Milagre's MCP tools for agents,
+checkpoints, advisors and turn defaults, account identities, images, the other providers (Antigravity, Kiro,
+Grok, OpenCode, Pi), limit-resume scheduling, Links, Delegations, Negotiations, and a live re-run of the
+qualification once those land. No installed Milagre, live profile, registered Project or credential touched;
+nothing pushed.
+
 Local branch `poc/rust-tauri-local`, parent Chat `/Users/victor/Code/personal/milagre-ade#10904`. Nothing pushed. The migration is **not complete**: the ordinary installed Rust shell still needs the production Node owner; the separate Rust Preview owns its dedicated Rust backend. Keep the existing React UI and retained features. Only browser embedding, voice, floating inbox and decorative effects may be omitted.
 
 Never restart/replace the production host, take over live locks, launch a second live writer or change the native mobile fingerprint without explicit approval. Experimental ownership checks use separate dedicated roots or isolated copies. Real-provider evidence is stated explicitly below; other provider checks remain fake-process evidence. A passing library test is not a production cutover.

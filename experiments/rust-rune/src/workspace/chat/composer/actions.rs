@@ -1,0 +1,402 @@
+//! What input does to the composer, as methods on [`State`]: the editor's keys (`PromptComposer.tsx` `onKeyDown`),
+//! pastes and drops, the menu's picks, sending, stopping and the queue, the picker's choices and the new-Chat tray.
+//! Writes go through [`crate::data::DataSource`].
+
+use std::path::PathBuf;
+
+use rune::{ClipboardContent, Key, KeyEvent, Tx};
+
+use super::attachments::{ERROR_PASTE, ERROR_SIZE, MAX_IMAGE_BYTES};
+use super::{Attachment, ChatRef, Composer, NewChat, SendAction, catalog, picker, prompt, ready_now};
+use crate::app::State;
+use crate::data::{Delivery, NewChatRequest, OutgoingImage, OutgoingMessage, Provider, QueuedMessage};
+use crate::logic::identity::providers::provider_from_id;
+use crate::logic::prompts::mentions::shift_image_mentions;
+
+fn wall_clock() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as i64)
+}
+
+impl State {
+    /// Reads the open Chat's composer again (a Chat opened), keeping the history of sent prompts.
+    pub fn reload_composer(&mut self) {
+        let history = std::mem::take(&mut self.composer.history);
+        let dismissed = std::mem::take(&mut self.composer.pr_dismissed);
+        let follow_ups = self.composer.follow_ups;
+        let focused = self.composer.edit.focused;
+        let key = self.model.chat.key.clone();
+        self.composer = Composer::load(self.source.as_ref(), &key, self.model.chat.running, history);
+        self.composer.follow_ups = follow_ups;
+        self.composer.pr_dismissed = dismissed;
+        self.composer.edit.focused = focused;
+    }
+
+    /// The prompt changed: typed names become chips (and edited chips text), the menu follows the caret's token, a
+    /// history walk ends, the draft is kept.
+    pub fn composer_changed(&mut self) {
+        let c = &mut self.composer;
+        let (edit, known) = c.edit_known();
+        prompt::rechip(edit, known);
+        let token = prompt::prompt_token(&c.edit);
+        c.menu.follow(token.as_ref());
+        if !c.history.shows(&c.prompt()) {
+            c.history.reset();
+        }
+        if c.new_chat.is_none()
+            && let Some(chat) = &c.chat
+        {
+            let _ = ready_now(self.source.save_draft(chat.key.as_str().into(), c.prompt().into()));
+        }
+    }
+
+    /// A key in the editor before the editor sees it; `true` when the composer took it.
+    pub fn composer_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
+        let mods = key.mods;
+        let plain = !mods.shift && !mods.alt && !mods.cmd && !mods.ctrl;
+        if let Some((token, rows)) = self.composer.open_menu() {
+            match &key.key {
+                Key::Up | Key::Down if plain && !rows.is_empty() => {
+                    self.composer.menu.follow(Some(&token));
+                    self.composer.menu.step(key.key == Key::Down, rows.len());
+                    return true;
+                }
+                Key::Enter | Key::Tab if plain && !rows.is_empty() => {
+                    self.composer.menu.follow(Some(&token));
+                    let active = self.composer.menu.active.min(rows.len() - 1);
+                    self.composer_pick(active);
+                    return true;
+                }
+                Key::Escape => {
+                    self.composer.menu.dismiss(&token);
+                    return true;
+                }
+                _ => {}
+            }
+        }
+        let c = &mut self.composer;
+        match &key.key {
+            Key::Tab if plain && c.edit.text.is_empty() && c.suggestion.is_some() => {
+                let suggestion = c.suggestion.clone().unwrap_or_default();
+                let (edit, known) = c.edit_known();
+                prompt::replace_all(edit, &suggestion, known);
+                true
+            }
+            Key::Up if plain && prompt::on_edge_line(&c.edit, true) && (c.edit.text.is_empty() || c.history.walking()) => {
+                self.composer_recall(true)
+            }
+            Key::Down if plain && c.history.walking() && prompt::on_edge_line(&c.edit, false) => self.composer_recall(false),
+            Key::Enter if plain => {
+                self.composer_submit(tx);
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn composer_recall(&mut self, back: bool) -> bool {
+        let c = &mut self.composer;
+        let current = c.prompt();
+        let Some(recalled) = c.history.step(back, &current) else { return false };
+        let (edit, known) = c.edit_known();
+        prompt::replace_all(edit, &recalled, known);
+        true
+    }
+
+    /// A paste into the editor; `true` when the composer handled it (an image, files, or text naming chips).
+    pub fn composer_paste(&mut self, content: &ClipboardContent) -> bool {
+        if let Some(image) = content.image() {
+            let c = &mut self.composer;
+            if image.png().is_empty() {
+                c.error = Some(ERROR_PASTE.into());
+            } else if image.png().len() > MAX_IMAGE_BYTES {
+                c.error = Some(ERROR_SIZE.into());
+            } else {
+                let index = c.known().images as u64 + 1;
+                c.attachments.push(Attachment::pasted(index, image.size(), image.png()));
+                c.error = None;
+                let (edit, known) = c.edit_known();
+                prompt::insert_images(edit, &[index], known);
+            }
+            return true;
+        }
+        if !content.files().is_empty() {
+            self.composer_attach(content.files().to_vec());
+            return true;
+        }
+        let c = &mut self.composer;
+        let text = content.text();
+        let chips = prompt::edit_from(text, c.known()).pills().count();
+        if chips == 0 {
+            return false;
+        }
+        let (a, b) = c.edit.range();
+        let (edit, known) = c.edit_known();
+        prompt::insert_source(edit, a..b, text, known);
+        true
+    }
+
+    /// Files picked, dropped or pasted: each attaches, and each image is named at the caret.
+    pub fn composer_attach(&mut self, paths: Vec<PathBuf>) {
+        let c = &mut self.composer;
+        let mut indices = Vec::new();
+        for path in paths {
+            let attachment = Attachment::file(&path);
+            if attachment.is_image() {
+                if attachment.bytes > MAX_IMAGE_BYTES {
+                    c.error = Some(ERROR_SIZE.into());
+                    continue;
+                }
+                indices.push(c.known().images as u64 + 1);
+            }
+            c.attachments.push(attachment);
+            c.error = None;
+        }
+        let (edit, known) = c.edit_known();
+        prompt::insert_images(edit, &indices, known);
+    }
+
+    /// Removes attachment `i`; an image's chip goes and the later images renumber.
+    pub fn composer_remove_attachment(&mut self, i: usize) {
+        let c = &mut self.composer;
+        let Some(attachment) = c.attachments.get(i) else { return };
+        let index = attachment.is_image().then(|| c.attachments[..=i].iter().filter(|a| a.is_image()).count() as u64);
+        c.attachments.remove(i);
+        c.error = None;
+        if let Some(index) = index {
+            let source = shift_image_mentions(&c.prompt(), index);
+            let (edit, known) = c.edit_known();
+            prompt::rebuild(edit, &source, known);
+        }
+    }
+
+    /// Inserts the open menu's row `i`.
+    pub fn composer_pick(&mut self, i: usize) {
+        let c = &mut self.composer;
+        let Some((token, rows)) = c.open_menu() else { return };
+        let Some(row) = rows.get(i) else { return };
+        let (edit, known) = c.edit_known();
+        prompt::insert_mention(edit, &token, &row.pick.mention(), known);
+        c.menu.active = 0;
+        let after = prompt::prompt_token(&c.edit);
+        c.menu.follow(after.as_ref());
+    }
+
+    /// Enter: sends, steers or queues, as [`super::SendState::enter`] says; nothing to send does nothing.
+    pub fn composer_submit(&mut self, _tx: &mut Tx) {
+        let action = self.composer.send_state().enter();
+        if action != SendAction::Nothing {
+            self.composer_send(action);
+        }
+    }
+
+    /// The send button: Stop while a turn runs with nothing to send, else Enter's action.
+    pub fn composer_send_button(&mut self, tx: &mut Tx) {
+        match self.composer.send_state().button() {
+            SendAction::Stop => self.composer_stop(),
+            _ => self.composer_submit(tx),
+        }
+    }
+
+    /// Stops the open Chat's turn.
+    pub fn composer_stop(&mut self) {
+        if let Some(chat) = self.composer.chat.clone() {
+            let _ = ready_now(self.source.interrupt(chat.scope, chat.id));
+            self.composer.running = false;
+        }
+    }
+
+    fn outgoing(&self, delivery: Delivery) -> OutgoingMessage {
+        let c = &self.composer;
+        let mut images = Vec::new();
+        let mut files = Vec::new();
+        for attachment in &c.attachments {
+            if attachment.is_image() {
+                images.push(OutgoingImage {
+                    index: images.len() as u64 + 1,
+                    name: attachment.name.clone(),
+                    path: attachment.path.clone(),
+                    bytes: attachment.bytes,
+                });
+            } else if let Some(path) = &attachment.path {
+                files.push(path.clone());
+            }
+        }
+        OutgoingMessage {
+            body: c.prompt().into(),
+            files,
+            images,
+            provider: c.provider.into(),
+            model: c.model.into(),
+            effort: c.effort.map(Into::into),
+            fast_mode: c.fast,
+            ultracode: c.ultracode,
+            permission: c.permission,
+            delivery,
+        }
+    }
+
+    fn composer_send(&mut self, action: SendAction) {
+        if self.composer_side_question() {
+            return;
+        }
+        let delivery = if action == SendAction::Queue { Delivery::Queue } else { Delivery::Now };
+        let message = self.outgoing(delivery);
+        let body = message.body.to_string();
+        if let Some(tray) = self.composer.new_chat.take() {
+            let Some(project) = tray.chosen() else {
+                self.composer.new_chat = Some(tray);
+                return;
+            };
+            let request =
+                NewChatRequest { computer: project.computer.clone(), project: project.path.clone(), isolation: tray.isolation, message };
+            let _ = ready_now(self.source.start_chat(request));
+        } else if let Some(chat) = self.composer.chat.clone() {
+            let queued = (action == SendAction::Queue).then(|| QueuedMessage {
+                id: self.composer.queued_id(),
+                body: message.body.clone(),
+                files: message.files.clone(),
+                model: message.model.clone(),
+                provider: provider_from_id(self.composer.provider).unwrap_or(Provider::Claude),
+                queued_at: wall_clock(),
+                client_message_id: None,
+            });
+            let _ = ready_now(self.source.send_message(chat.scope.clone(), chat.id, message));
+            let c = &mut self.composer;
+            c.queued.extend(queued);
+            if action == SendAction::Send {
+                c.running = true;
+            }
+            let _ = ready_now(self.source.save_draft(chat.key.as_str().into(), "".into()));
+        } else {
+            return;
+        }
+        let c = &mut self.composer;
+        c.history.push(&body);
+        c.edit.clear();
+        c.attachments.clear();
+        c.error = None;
+        c.menu = Default::default();
+    }
+
+    /// Send now on queued message `i`: off the queue and into the running turn, stopping it first when the provider
+    /// cannot steer.
+    pub fn composer_send_queued(&mut self, i: usize) {
+        let Some(chat) = self.composer.chat.clone() else { return };
+        if i >= self.composer.queued.len() {
+            return;
+        }
+        let entry = self.composer.queued.remove(i);
+        if !catalog::can_steer(self.composer.provider) {
+            let _ = ready_now(self.source.interrupt(chat.scope.clone(), chat.id));
+        }
+        let _ = ready_now(self.source.send_queued_now(chat.scope, chat.id, entry.id));
+    }
+
+    /// Removes queued message `i`.
+    pub fn composer_remove_queued(&mut self, i: usize) {
+        let Some(chat) = self.composer.chat.clone() else { return };
+        if i >= self.composer.queued.len() {
+            return;
+        }
+        let entry = self.composer.queued.remove(i);
+        let _ = ready_now(self.source.remove_queued(chat.scope, chat.id, entry.id));
+    }
+
+    /// The model chip: opens the picker on the Chat's provider with an empty search, or closes it.
+    pub fn composer_toggle_picker(&mut self, tx: &mut Tx) {
+        let open = self.surfaces.is_open(super::bar::MODEL_CHIP);
+        self.surfaces.toggle(super::bar::MODEL_CHIP);
+        if !open {
+            self.composer.picker = Default::default();
+            tx.focus(picker::SEARCH, true);
+        }
+    }
+
+    /// Takes model `id` of `provider`; the effort stays when the model takes it. Closes the picker.
+    pub fn composer_choose_model(&mut self, provider: &str, id: &str) {
+        let models = self.composer.models.clone();
+        let Some(model) = models.iter().find(|model| model.provider == provider && model.id == id) else { return };
+        let c = &mut self.composer;
+        c.provider = model.provider;
+        c.model = model.id;
+        c.effort = catalog::effort_for(model, c.effort);
+        c.fast &= model.fast_mode;
+        c.ultracode &= model.ultracode;
+        self.surfaces.close();
+    }
+
+    /// A key in the picker's search: Up and Down move through the rows, Enter takes the row they reached, else the
+    /// first.
+    pub fn composer_picker_key(&mut self, key: &KeyEvent, _tx: &mut Tx) -> bool {
+        let models = picker::shown_models(&self.composer);
+        let picker = &mut self.composer.picker;
+        let n = models.len();
+        match key.key {
+            Key::Down | Key::Up if n > 0 => {
+                let down = key.key == Key::Down;
+                picker.active = Some(match picker.active {
+                    None if down => 0,
+                    None => n - 1,
+                    Some(at) if down => (at.min(n - 1) + 1) % n,
+                    Some(at) => (at.min(n - 1) + n - 1) % n,
+                });
+                true
+            }
+            Key::Enter => {
+                if let Some(model) = models.get(picker.active.unwrap_or(0).min(n.saturating_sub(1))) {
+                    self.composer_choose_model(model.provider, model.id);
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// New Chat (⌘N, the top bar's button): the tray, on the open Chat's Project, with the prompt focused.
+    pub fn composer_new_chat(&mut self, tx: &mut Tx) {
+        self.composer_open_new_chat();
+        tx.focus(super::editor::INPUT, true);
+    }
+
+    /// The tray in place of the open Chat's composer, its prompt empty and focused.
+    pub fn composer_open_new_chat(&mut self) {
+        let current = self.composer.chat.as_ref().map(|chat: &ChatRef| (chat.scope.computer().to_owned(), project_path(chat)));
+        let tray = NewChat::load(self.source.as_ref(), current.as_ref().map(|(computer, path)| (computer.as_str(), path.as_str())));
+        let history = std::mem::take(&mut self.composer.history);
+        let dismissed = std::mem::take(&mut self.composer.pr_dismissed);
+        let mut composer = Composer { history, pr_dismissed: dismissed, ..Composer::default() };
+        composer.computers = self.composer.computers.clone();
+        if let Some(scope) = self.composer.chat.as_ref().map(|chat| chat.scope.clone()) {
+            composer.read_models(self.source.as_ref(), &scope);
+        }
+        composer.new_chat = Some(tray);
+        composer.edit.focused = true;
+        self.composer = composer;
+        self.surfaces.close();
+    }
+
+    /// Closes the tray, back to the open Chat.
+    pub fn composer_close_new_chat(&mut self) {
+        self.reload_composer();
+    }
+
+    pub fn composer_new_chat_project(&mut self, i: usize) {
+        if let Some(tray) = &mut self.composer.new_chat
+            && i < tray.projects.len()
+        {
+            tray.project = i;
+        }
+    }
+
+    pub fn composer_new_chat_computer(&mut self, computer: &str) {
+        if let Some(tray) = &mut self.composer.new_chat {
+            tray.choose_computer(computer);
+        }
+    }
+}
+
+/// The Project path inside a Chat's scope key, without its computer.
+fn project_path(chat: &ChatRef) -> String {
+    let key = chat.scope.as_str();
+    key.split_once('|').map_or(key, |(_, path)| path).to_owned()
+}

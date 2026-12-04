@@ -5,35 +5,41 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, Tx};
+use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, MessageButton, MessageDialog, MessageResult, QuitReason, QuitResponse, Tx};
 
 use crate::data::{DataSource, FixtureSource};
 use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
 use crate::theme::{Appearance, ColorMode, Look};
 use crate::ui::gallery::{self, Gallery};
+use crate::ui::overlay::Surfaces;
+use crate::workspace::chat::composer::Composer;
+use crate::workspace::dock::{Dock, PanelKind};
+use crate::workspace::layout::Layout;
 use crate::workspace::{self, ShellModel};
 
 /// Where the traffic lights' close button sits, from the window's top-left: centred on the top row.
 pub const TRAFFIC_LIGHTS: (f32, f32) = (16.0, 16.0);
-pub const WINDOW_SIZE: (f32, f32) = (1440.0, 900.0);
-pub const MIN_WINDOW: (f32, f32) = (960.0, 600.0);
-
-/// The panel tabs in the top row.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PanelTab {
-    #[default]
-    Details,
-    PullRequest,
-    Designs,
-    Artifact,
-}
+/// The window's first size and its smallest (`window-state.cjs`).
+pub const WINDOW_SIZE: (f32, f32) = (1240.0, 820.0);
+pub const MIN_WINDOW: (f32, f32) = (980.0, 680.0);
 
 /// Everything the window draws from. Views read it; handlers change it.
 pub struct State {
     pub ap: Appearance,
     pub sidebar_open: bool,
-    pub panel_open: bool,
-    pub panel_tab: PanelTab,
+    /// The window's size in points, from the root's last layout: what the backdrop's vignette and the auto-collapse
+    /// read.
+    pub window: [f32; 2],
+    /// The open sidebar's width, the Details overlay's switch and where they persist.
+    pub layout: Layout,
+    /// Changes, Browser, Simulator and Artifact: the floating panel cards on the right.
+    pub dock: Dock,
+    /// The Terminals drawer under the Chat.
+    pub terminal_open: bool,
+    /// The Details sections folded this session, by title.
+    pub details_folds: std::collections::HashSet<&'static str>,
+    /// Whether the sidebar collapsed itself because the window got narrow, so widening it opens it again.
+    pub auto_collapsed: bool,
     /// The Chat the card shows, by row key.
     pub open: Option<String>,
     pub model: Rc<ShellModel>,
@@ -51,21 +57,47 @@ pub struct State {
     pub markdown: crate::markdown::MarkdownState,
     /// The Changes, PR and diff panels.
     pub review: crate::workspace::panel::changes::Review,
+    /// Settings: open or not, its page, and every value it edits.
+    pub settings: crate::settings::Settings,
+    /// The open Chat's composer, or the new-Chat tray's.
+    pub composer: Composer,
+    /// Which menu, picker or hover card is open.
+    pub surfaces: Surfaces,
+    /// The sidebar's data, choices and what it has open (`workspace::sidebar`).
+    pub sidebar: workspace::sidebar::SidebarState,
+    /// The Chat column: folds, answers, pills, find and quotes.
+    pub chat_column: crate::workspace::chat::transcript::ColumnState,
 }
 
 impl State {
-    /// The window on the fixture: the fixture's open Chat, the sidebar and Details open.
+    /// The window on the fixture: the fixture's open Chat, the sidebar open.
     pub fn fixture() -> State {
-        let fixture = FixtureSource::new();
+        State::on_fixture(FixtureSource::new())
+    }
+
+    /// The window on `fixture`, which tests keep a handle on to read what the window recorded.
+    pub fn on_fixture(fixture: FixtureSource) -> State {
         let open = fixture.data().open_chat.clone();
+        let families = fixture.data().open_families.clone();
         let source: Arc<dyn DataSource> = Arc::new(fixture);
         let model = ShellModel::load(source.as_ref(), Some(&open)).unwrap_or_default();
+        State::with_model(model, source, &families)
+    }
+
+    /// A window showing `model`, read from `source`, with `open_families` unfolded in the sidebar and nothing
+    /// persisted.
+    pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>, open_families: &[String]) -> State {
+        let sidebar = workspace::sidebar::SidebarState::load(Arc::clone(&source), open_families);
         let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.chat.project);
         State {
             ap: Appearance::default(),
             sidebar_open: true,
-            panel_open: true,
-            panel_tab: PanelTab::Details,
+            window: [WINDOW_SIZE.0, WINDOW_SIZE.1],
+            layout: Layout::default(),
+            dock: Dock::default(),
+            terminal_open: false,
+            details_folds: Default::default(),
+            auto_collapsed: false,
             open: Some(model.chat.key.clone()).filter(|key| !key.is_empty()),
             model: Rc::new(model),
             source,
@@ -76,17 +108,29 @@ impl State {
             gallery: None,
             markdown: crate::markdown::MarkdownState::default(),
             review,
+            settings: crate::settings::Settings::default(),
+            composer: Composer::default(),
+            surfaces: Surfaces::default(),
+            sidebar,
+            chat_column: Default::default(),
         }
+        .with_composer()
+    }
+
+    /// Reads the open Chat's composer.
+    pub fn with_composer(mut self) -> State {
+        self.reload_composer();
+        self
     }
 
     /// The window's first state: the fixture, or Milagre's daemon when the `live` feature is on and
     /// `MILAGRE_RUNE_SOURCE` is not `fixture`.
     pub fn start() -> State {
-        #[cfg(feature = "live")]
+        #[cfg(all(feature = "live", not(test)))]
         if let crate::live::Choice::Daemon(profile) = crate::live::Choice::from_env() {
-            return State::live(profile);
+            return State::live(profile).with_saved_settings();
         }
-        State::fixture()
+        State::fixture().with_saved_settings()
     }
 
     /// What this frame draws with; remembers the scheme for [`State::toggle_theme`].
@@ -101,15 +145,50 @@ impl State {
         if let Ok(model) = ShellModel::load(self.source.as_ref(), Some(key)) {
             self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
             self.model = Rc::new(model);
+            self.reload_composer();
         }
     }
 
     pub fn toggle_sidebar(&mut self) {
         self.sidebar_open = !self.sidebar_open;
+        self.auto_collapsed = false;
     }
 
-    pub fn toggle_panel(&mut self) {
-        self.panel_open = !self.panel_open;
+    /// The root's layout: remembers the window's size and collapses the sidebar at 1024 points or less, opening it
+    /// again when the window widens, unless it was toggled since (`useSidebarCollapse`).
+    pub fn window_resized(&mut self, size: [f32; 2]) {
+        let narrow = size[0] <= workspace::AUTO_COLLAPSE_WIDTH;
+        let was_narrow = self.window[0] <= workspace::AUTO_COLLAPSE_WIDTH;
+        self.window = size;
+        if narrow && !was_narrow && self.sidebar_open {
+            self.sidebar_open = false;
+            self.auto_collapsed = true;
+        } else if !narrow && self.auto_collapsed {
+            self.sidebar_open = true;
+            self.auto_collapsed = false;
+        }
+        self.dock.make_room(workspace::close_room(self));
+    }
+
+    /// The Details overlay's corner toggle.
+    pub fn toggle_details(&mut self) {
+        self.layout.set_details_open(!self.layout.details_open);
+    }
+
+    /// Opens a dock panel, closing others that no longer fit; an open one stays as it is.
+    pub fn open_dock(&mut self, kind: PanelKind) {
+        let room = workspace::close_room(self);
+        self.dock.open(kind, room);
+    }
+
+    /// A dock panel's corner toggle or shortcut.
+    pub fn toggle_dock(&mut self, kind: PanelKind) {
+        let room = workspace::close_room(self);
+        self.dock.toggle(kind, room);
+    }
+
+    pub fn toggle_terminal(&mut self) {
+        self.terminal_open = !self.terminal_open;
     }
 
     /// ⌘⇧T: the other scheme from the one drawn.
@@ -123,7 +202,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    crate::platform::keys::route(s, key, tx)
+    workspace::sidebar::undo_key(s, key, tx) || crate::platform::keys::route(s, key, tx)
 }
 
 /// The window's spec, shared by the app and the headless runs (`--snap`, tests).
@@ -140,19 +219,43 @@ pub fn spec() -> AppSpec<State> {
     }
 }
 
-/// Opens the window and runs until it closes.
+/// Opens the window and runs until the app quits. The close button hides the window and the Dock icon brings it
+/// back, as the desktop's does; quitting asks first.
 pub fn run() {
-    let app = App::new(spec()).chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true });
+    let app = App::new(spec())
+        .chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true })
+        .keep_running()
+        .on_quit_request_with_reason(quit_request);
     crate::platform::launch::configure(app).run();
+}
+
+/// The question `confirmQuit` asks before a quit (`quit-flow.cjs`).
+pub fn quit_dialog() -> MessageDialog {
+    MessageDialog::new("Quit Milagre?")
+        .detail("Agents keep running in the background.")
+        .buttons([MessageButton::default_action("Quit"), MessageButton::cancel("Cancel")])
+}
+
+/// macOS Quit (⌘Q, the menu, the Dock): asks first; a logout or shutdown, or a run with no dialog, quits.
+fn quit_request(_: &mut State, reason: QuitReason, _: &mut Tx) -> QuitResponse {
+    if reason.is_session_end() {
+        return QuitResponse::Quit;
+    }
+    match quit_dialog().try_show() {
+        MessageResult::Clicked(0) | MessageResult::Unsupported => QuitResponse::Quit,
+        _ => QuitResponse::Defer,
+    }
 }
 
 fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let gallery = gallery::poll(s, clock, tx);
     let markdown = crate::markdown::poll(s, clock, tx);
     let review = crate::workspace::panel::changes::poll(s, clock, tx) | crate::workspace::panel::diff::poll(s, tx);
+    let column = crate::workspace::chat::transcript::state::poll(s, clock, tx) | crate::workspace::chat::pills::poll(s);
     #[cfg(feature = "live")]
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
-    gallery || markdown || live || review
+    let sidebar = s.sidebar_poll(clock, tx);
+    gallery || markdown || column || live || sidebar || review
 }
