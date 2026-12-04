@@ -8,6 +8,9 @@ build = "build.rs"
 
 [workspace]
 
+[profile.dev.package."*"]
+opt-level = 1
+
 [[bin]]
 name = "milagre-rune"
 path = "src/main.rs"
