@@ -57,6 +57,7 @@ pub const SCENES: &[Scene] = &[
     ("sidebar-toast", sidebar::toast),
     ("sidebar-group-project", sidebar::group_project),
     ("sidebar-scope-menu", sidebar::scope_menu),
+    ("sidebar-pin-zone", sidebar::pin_zone),
     ("sidebar-remove-project", sidebar::remove_project),
     ("sidebar-title-first", sidebar::title_first),
     ("sidebar-search", sidebar::search),

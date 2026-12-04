@@ -108,3 +108,10 @@ pub fn filters_projects(s: &mut State) {
 pub fn filters_computers(s: &mut State) {
     s.sidebar.filters = Some(Some("computers"));
 }
+
+pub fn pin_zone(s: &mut State) {
+    for key in ["/fixture/milagre-ade#62", "/fixture/milagre-ade#55"] {
+        s.sidebar_pin_at(key, None);
+    }
+    s.sidebar_begin_drag(OTHER, false);
+}

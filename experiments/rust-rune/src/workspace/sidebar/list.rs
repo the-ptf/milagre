@@ -194,6 +194,10 @@ pub struct Family {
 pub enum Entry {
     /// A Project heading, foldable.
     Group(Box<GroupHead>),
+    /// "Pinned" over the pinned rows a grouped list lifts out of its Projects (`PinnedArea`).
+    PinnedLabel,
+    /// The room under the pinned rows of a grouped list (`mb-2`).
+    PinnedGap,
     Chat {
         row: Box<Row>,
         depth: usize,
@@ -207,20 +211,22 @@ impl Entry {
         match self {
             Entry::Group(group) => format!("sidebar/group/{}", group.id),
             Entry::Chat { row, .. } => row.key.clone(),
+            Entry::PinnedLabel => PINNED_LABEL.to_owned(),
+            Entry::PinnedGap => PINNED_GAP.to_owned(),
         }
     }
 
     pub fn row(&self) -> Option<&Row> {
         match self {
             Entry::Chat { row, .. } => Some(row.as_ref()),
-            Entry::Group(_) => None,
+            _ => None,
         }
     }
 
     pub fn group(&self) -> Option<&GroupHead> {
         match self {
             Entry::Group(group) => Some(group.as_ref()),
-            Entry::Chat { .. } => None,
+            _ => None,
         }
     }
 }
@@ -429,6 +435,10 @@ fn search(scopes: &[Vec<Row>], prefs: &ListPrefs) -> Vec<Entry> {
         .collect()
 }
 
+/// The keys of a grouped list's "Pinned" label and the room under its pinned rows.
+pub const PINNED_LABEL: &str = "sidebar/pinned-label";
+pub const PINNED_GAP: &str = "sidebar/pinned-gap";
+
 /// The one Chats heading over every computer's Chats home (`CHATS_GROUP_KEY`).
 pub const CHATS_GROUP_ID: &str = "chats";
 
@@ -485,11 +495,19 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
         let rows: Vec<Vec<Row>> = live.into_iter().map(|(_, rows)| rows).collect();
         return Lists { entries: nested(&rows, prefs, &parents), done, no_match: false };
     }
+    let all_rows: Vec<Vec<Row>> = live.iter().map(|(_, rows)| rows.clone()).collect();
+    let pinned = merge(&all_rows, prefs.order, true);
+    let mut entries = Vec::new();
+    if !pinned.is_empty() {
+        entries.push(Entry::PinnedLabel);
+        entries.extend(pinned.into_iter().map(|row| Entry::Chat { row: Box::new(row), depth: 0, family: None }));
+        entries.push(Entry::PinnedGap);
+    }
     let mut groups: Vec<(GroupHead, Vec<Vec<Row>>)> = Vec::new();
     for (ix, rows) in live {
-        push_group(&mut groups, group_head(data, ix, &rows), rows);
+        let head = group_head(data, ix, &rows);
+        push_group(&mut groups, head, rows.into_iter().filter(|row| !row.pinned).collect());
     }
-    let mut entries = Vec::new();
     for (mut head, scopes) in groups {
         let inner = nested(&scopes, prefs, &parents);
         head.count = inner.len();

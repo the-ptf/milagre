@@ -50,14 +50,19 @@ use crate::app::State;
 use crate::data::Provider;
 use crate::icons;
 use crate::theme::Look;
-use crate::theme::metrics::CONTROL_MD;
-use crate::theme::typography::{REGULAR, TEXT_12, TEXT_13, weight};
+use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::{TOP_BUTTON, icon_button};
 
 /// The Chat list's scroll view.
 pub const LIST_SCROLL: &str = "sidebar/scroll";
 pub const ROW_INSET: f32 = 8.0;
 pub const ROW_GAP: f32 = 1.0;
+/// A heading's height (`h-8`), and the room under the "Pinned" label and the pin zone (`mb-1`) and under a grouped
+/// list's pinned rows (`mb-2`, less the row gap).
+pub const GROUP_ROW: f32 = 32.0;
+pub const PINNED_LABEL_GAP: f32 = 4.0;
+pub const PINNED_GAP: f32 = 7.0;
 pub const USAGE_ROW: f32 = 32.0;
 pub const FOOTER: f32 = 44.0;
 pub const METER: f32 = 48.0;
@@ -65,16 +70,56 @@ pub const METER: f32 = 48.0;
 pub const LIST_FADE: f32 = 24.0;
 pub const METER_GAP: f32 = 8.0;
 
+/// "Pinned" (`mx-2 mb-1 h-8 pl-2`, 12 px medium ink-3).
+fn pinned_label(look: Look) -> El {
+    row()
+        .h(GROUP_ROW)
+        .mx(ROW_INSET)
+        .mb(PINNED_LABEL_GAP)
+        .pl(8.0)
+        .items_center()
+        .child(text("Pinned").font(look.sidebar(weight(TEXT_12, MEDIUM))).color(look.t.ink3))
+}
+
+/// While a drag is on and nothing is pinned: "Pinned" over a dashed "Drop here to pin" zone that pins what lands on
+/// it, accent while the drag is over it.
+fn pin_zone(s: &State, look: Look) -> Option<El> {
+    let drag = s.sidebar.drag.as_ref().filter(|drag| !drag.keyboard)?;
+    if s.sidebar.lists.entries.iter().any(|entry| entry.row().is_some_and(|row| row.pinned)) {
+        return None;
+    }
+    let t = look.t;
+    let over = drag.target.as_ref().is_some_and(|target| target.key == drag::PIN_ZONE);
+    let zone = row()
+        .key(drag::PIN_ZONE)
+        .h(GROUP_ROW)
+        .mx(ROW_INSET)
+        .mb(PINNED_LABEL_GAP)
+        .justify_center()
+        .items_center()
+        .radius(RADIUS_CONTROL)
+        .border(1.0, if over { t.accent } else { t.line_strong })
+        .border_dash(4.0, 3.0)
+        .fill(if over { t.accent_tint } else { rune::Color::TRANSPARENT })
+        .accepts_payload(|_: &State, payload: &rune::DragPayload| payload.downcast_ref::<drag::ChatDrag>().is_some())
+        .on_payload_hover(|s: &mut State, hover: &rune::PayloadHover, _| s.sidebar_drag_over_zone(hover))
+        .on_payload_drop_as::<State, drag::ChatDrag>(|s: &mut State, _: &drag::ChatDrag, _, _| s.sidebar_drop_on_zone())
+        .child(text("Drop here to pin").font(look.sidebar(weight(TEXT_12, REGULAR))).color(if over { t.accent_ink } else { t.ink3 }));
+    Some(col().key("sidebar/pin-area").w_full().child(pinned_label(look)).child(zone))
+}
+
 fn item_key(entry: &Entry) -> String {
     match entry {
-        Entry::Group(_) => entry.key(),
         Entry::Chat { row, .. } => format!("sidebar/item/{}", row.key),
+        _ => entry.key(),
     }
 }
 
 fn entry(s: &State, look: Look, entry: &Entry) -> El {
     match entry {
         Entry::Group(group) => scope::head(s, look, group),
+        Entry::PinnedLabel => pinned_label(look).key(list::PINNED_LABEL),
+        Entry::PinnedGap => el().key(list::PINNED_GAP).h(PINNED_GAP),
         Entry::Chat { row, depth, family } => chat_row(s, look, row, *depth, *family),
     }
 }
@@ -202,6 +247,7 @@ pub fn view(s: &State, look: Look) -> El {
         .h_full()
         .child(announcement(s))
         .child(search::view(s, look, &kit))
+        .children(pin_zone(s, look))
         .child(list(s, look))
         .children(done::section(s, look))
         .child(usage(s, look))

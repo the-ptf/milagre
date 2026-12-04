@@ -178,8 +178,7 @@ fn grouping_by_project_adds_headings_that_fold() {
     let mut run = Run::new();
     run.act(|s, _| s.sidebar_set_grouping(Grouping::Project));
     let keys = run.keys();
-    assert!(keys[0].starts_with("sidebar/group/project:"), "{}", keys[0]);
-    let heading = keys[0].clone();
+    let heading = keys.iter().find(|key| key.starts_with("sidebar/group/project:")).expect("a heading").clone();
     let before = keys.len();
     assert!(run.shown(&heading));
     run.press(&heading);

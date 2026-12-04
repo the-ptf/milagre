@@ -201,3 +201,33 @@ fn space_on_an_unpinned_row_is_not_a_drag() {
     run.key(space());
     assert!(run.read(|s| s.sidebar.drag.is_none()));
 }
+
+#[test]
+fn with_nothing_pinned_a_drag_shows_the_pin_zone_and_a_drop_there_pins() {
+    let mut run = Run::new();
+    run.act(|s, _| {
+        s.sidebar_pin_at(PINNED, None);
+        s.sidebar_pin_at(super::tests::SECOND_PIN, None);
+    });
+    assert!(!run.shown(super::drag::PIN_ZONE));
+    let first = PINNED.to_owned();
+    let (x, y) = run.at(&first);
+    run.rt.pointer_move(x, y);
+    run.rt.pointer_down(x, y);
+    run.frame();
+    run.rt.pointer_move(x, y + 12.0);
+    run.frame();
+    run.settle();
+    assert!(run.shown(super::drag::PIN_ZONE), "the zone shows while dragging");
+    let zone = rect(&run, super::drag::PIN_ZONE);
+    let (tx, ty) = (zone[0] + zone[2] / 2.0, zone[1] + zone[3] / 2.0);
+    for step in 1..=8 {
+        let f = step as f32 / 8.0;
+        run.rt.pointer_move(x + (tx - x) * f, y + 12.0 + (ty - y - 12.0) * f);
+        run.frame();
+    }
+    run.rt.pointer_up(tx, ty);
+    run.settle();
+    assert!(matches!(run.writes().last(), Some(HostWrite::Pin { chat, order: Some(_) }) if *chat == first));
+    assert!(!run.shown(super::drag::PIN_ZONE));
+}

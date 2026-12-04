@@ -28,6 +28,16 @@ fn heading_of(run: &mut Run, chat: &str) -> String {
 }
 
 #[test]
+fn a_grouped_list_lifts_its_pins_under_a_pinned_label() {
+    let (mut run, _) = grouped();
+    let keys = run.keys();
+    assert_eq!(&keys[..3], [super::list::PINNED_LABEL, super::tests::PINNED, super::tests::SECOND_PIN]);
+    assert_eq!(keys[3], super::list::PINNED_GAP);
+    assert_eq!(keys.iter().filter(|key| *key == super::tests::PINNED).count(), 1, "a pin shows once");
+    assert!(run.shown(super::list::PINNED_LABEL));
+}
+
+#[test]
 fn new_chat_on_a_heading_starts_one_in_that_project() {
     let (mut run, id) = grouped();
     run.act(|s, _| s.open = None);

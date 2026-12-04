@@ -19,6 +19,9 @@ pub struct ChatDrag {
     pub key: String,
 }
 
+/// The target key of the "Drop here to pin" zone a drag shows while nothing is pinned.
+pub const PIN_ZONE: &str = "sidebar/pin-zone";
+
 /// Where a drag is over: a row and the zone on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DropTarget {
@@ -68,6 +71,10 @@ impl State {
     pub fn sidebar_drop_intent(&self) -> DropIntent {
         let Some(drag) = &self.sidebar.drag else { return DropIntent::None };
         let Some(target) = &drag.target else { return DropIntent::None };
+        if target.key == PIN_ZONE {
+            let source = DropChat { pinned: self.sidebar_drop_chat(&drag.key), worktree: None };
+            return drop_intent(source, None, DropZone::Before, false);
+        }
         if target.key == drag.key {
             return DropIntent::None;
         }
@@ -141,6 +148,25 @@ impl State {
         let fraction = if point.h > 0.0 { point.y / point.h } else { 0.5 };
         drag.top = point.window_y - point.y;
         drag.target = Some(DropTarget { key: key.to_owned(), zone: zone_at(fraction, linkable) });
+    }
+
+    /// The pointer moved over the pin zone during a drag.
+    pub fn sidebar_drag_over_zone(&mut self, hover: &PayloadHover) {
+        let Some(drag) = self.sidebar.drag.as_mut() else { return };
+        if hover.phase() == PayloadHoverPhase::Leave {
+            if drag.target.as_ref().is_some_and(|target| target.key == PIN_ZONE) {
+                drag.target = None;
+            }
+            return;
+        }
+        drag.target = Some(DropTarget { key: PIN_ZONE.to_owned(), zone: DropZone::Before });
+    }
+
+    /// The drag was released on the pin zone: it pins the Chat.
+    pub fn sidebar_drop_on_zone(&mut self) {
+        let Some(drag) = self.sidebar.drag.as_mut() else { return };
+        drag.target = Some(DropTarget { key: PIN_ZONE.to_owned(), zone: DropZone::Before });
+        self.sidebar_end_drag();
     }
 
     /// The drag was released over a row: the target is where it landed, since the runtime ends the hover first.
