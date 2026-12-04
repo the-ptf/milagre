@@ -231,6 +231,8 @@ pub fn card(s: &State, look: Look, layer: &mut Layer) -> Option<El> {
         col()
             .key("diff-card")
             .grow(1.0)
+            .w(0.0)
+            .min_w(0.0)
             .h_full()
             .fill(t.page)
             .corners([CARD_RADIUS, CARD_RADIUS, 0.0, 0.0])

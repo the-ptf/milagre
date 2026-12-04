@@ -5,6 +5,7 @@
 use crate::app::{PanelTab, State};
 use crate::theme::ColorMode;
 use crate::ui::gallery;
+use crate::workspace::panel::changes::scenes as review;
 
 fn shell(_: &mut State) {}
 
@@ -65,6 +66,22 @@ pub const SCENES: &[Scene] = &[
     ("md-genui", crate::markdown::corpus::genui),
     ("md-prompts", crate::markdown::corpus::prompts),
     ("md-streaming", crate::markdown::corpus::streaming),
+    ("panel-changes", review::changes),
+    ("panel-changes-small", review::changes_small),
+    ("panel-changes-clean", review::changes_clean),
+    ("panel-commits", review::commits),
+    ("panel-comparison", review::comparison),
+    ("panel-pr-ready", review::pr_ready),
+    ("panel-pr-pending", review::pr_pending),
+    ("panel-pr-draft", review::pr_draft),
+    ("panel-pr-blocked", review::pr_blocked),
+    ("panel-pr-merged", review::pr_merged),
+    ("panel-pr-closed", review::pr_closed),
+    ("panel-pr-files", review::pr_files),
+    ("panel-pr-menu", review::pr_menu),
+    ("panel-diff", review::diff),
+    ("panel-diff-split", review::diff_split),
+    ("panel-diff-pr", review::diff_pr),
 ];
 
 #[cfg(test)]

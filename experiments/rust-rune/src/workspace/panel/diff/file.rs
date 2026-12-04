@@ -455,11 +455,26 @@ fn unified(
 ) -> El {
     let spot = editor_at(view);
     let mut body = col().w_full();
+    let mut run: Vec<El> = Vec::new();
+    let mut runs = 0;
+    let mut flush = |body: El, run: &mut Vec<El>| -> El {
+        if run.is_empty() {
+            return body;
+        }
+        let rows = std::mem::take(run);
+        runs += 1;
+        if view.wrap {
+            body.children(rows)
+        } else {
+            body.child(row().key(format!("{}/lines:{runs}", view.key)).w_full().scroll_x().child(col().grow(1.0).children(rows)))
+        }
+    };
     for (h, hunk) in view.hunks.iter().enumerate() {
+        body = flush(body, &mut run);
         body = body.child(hunk_header(look, format!("{}/hunk:{h}", view.key), hunk));
         for (i, line) in hunk.lines.iter().enumerate() {
             let key = format!("{}/row:{h}:{i}", view.key);
-            body = body.child(line_row(
+            run.push(line_row(
                 look,
                 view,
                 key,
@@ -469,13 +484,17 @@ fn unified(
                 view.wrap,
                 (h, i, None),
             ));
-            body = body.children(threads_under(s, look, view, line));
+            let mut below: Vec<El> = threads_under(s, look, view, line).into_iter().collect();
             if !view.read_only {
-                body = body.children(under_line(look, view, s, placed, spot, h, i));
+                below.extend(under_line(look, view, s, placed, spot, h, i));
+            }
+            if !below.is_empty() {
+                body = flush(body, &mut run);
+                body = body.children(below);
             }
         }
     }
-    body
+    flush(body, &mut run)
 }
 
 fn split(

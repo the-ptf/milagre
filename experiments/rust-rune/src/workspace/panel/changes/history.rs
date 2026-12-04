@@ -119,7 +119,8 @@ fn read_commit_files(s: &mut State, sha: &str) {
     read.start(source.diff_files(cwd, DiffQuery::commit(sha)));
 }
 
-fn toggle_files(s: &mut State, sha: &str) {
+/// "Show files in this commit" and "Hide files in this commit".
+pub fn toggle_files(s: &mut State, sha: &str) {
     let showing = &mut s.review.comparison.showing;
     if showing.remove(sha) {
         return;
@@ -137,7 +138,8 @@ fn commit_repo<'a>(s: &'a State, sha: &str) -> Option<&'a crate::logic::diff::gi
     }
 }
 
-fn read_patch(s: &mut State, sha: &str, path: &str) {
+/// A file of a commit chosen: reads its patch, unless it is binary or large and not shown anyway.
+pub fn pick(s: &mut State, sha: &str, path: &str) {
     let Some(cwd) = s.review.target.cwd.clone() else { return };
     let Some(entry) = commit_repo(s, sha).and_then(|repo| repo.files.iter().find(|file| file.path == path)).cloned() else { return };
     let forced = s.review.comparison.forced.contains(&format!("{sha}:{path}"));
@@ -152,7 +154,7 @@ fn read_patch(s: &mut State, sha: &str, path: &str) {
 /// "Show diff" on a large file of a commit.
 pub fn show_large(s: &mut State, sha: &str, path: &str) {
     s.review.comparison.forced.insert(format!("{sha}:{path}"));
-    read_patch(s, sha, path);
+    pick(s, sha, path);
 }
 
 /// `BranchLabel`: a branch in mono 11, cut in the middle when it doesn't fit.
@@ -194,7 +196,7 @@ fn comparison_picker(s: &State, look: Look, layer: &mut Layer, data: Option<&Git
         .fill(if open { t.hover2 } else { t.field })
         .no_window_drag()
         .child(ic(glyph(trigger_icon), 14.0, t.ink3))
-        .child(branch_label(look, &shown, if open { t.ink } else { t.ink2 }))
+        .child(text(shown.clone()).font(mono(look, 11.0)).color(if open { t.ink } else { t.ink2 }).truncate_middle().min_w(0.0).shrink())
         .child(ic(&icons::ARROW_DOWN_01, 12.0, t.ink3));
     let words = comparison.query.text.to_lowercase();
     let words = words.trim();
@@ -396,7 +398,7 @@ fn commit_files(s: &State, look: Look, sha: &str) -> El {
                     list: &format!("commit:{sha}"),
                     active,
                     comments: None,
-                    press: move |s: &mut State, path: &str| read_patch(s, &owner, path),
+                    press: move |s: &mut State, path: &str| pick(s, &owner, path),
                 }
                 .tree(s, look, &repo.files);
                 let file = active.and_then(|path| repo.files.iter().find(|file| file.path == path));
@@ -434,7 +436,7 @@ fn commit_files(s: &State, look: Look, sha: &str) -> El {
                             .mb(8.0)
                             .focusable(true)
                             .no_window_drag()
-                            .on_press(move |s: &mut State| read_patch(s, &owner, &path))
+                            .on_press(move |s: &mut State| pick(s, &owner, &path))
                     });
                     col()
                         .key(format!("changes/commit-diff:{sha}"))
@@ -565,6 +567,7 @@ fn commit_row(s: &State, look: Look, commit: &GitCommit) -> El {
             .child(
                 row()
                     .key(format!("changes/commit-sha:{}", commit.sha))
+                    .self_start()
                     .role("button")
                     .label(copy)
                     .help(commit.sha.clone())
@@ -586,6 +589,7 @@ fn commit_row(s: &State, look: Look, commit: &GitCommit) -> El {
             .child(
                 row()
                     .key(format!("changes/commit-show:{}", commit.sha))
+                    .self_start()
                     .role("button")
                     .label(if showing { "Hide files in this commit" } else { "Show files in this commit" })
                     .expanded(showing)

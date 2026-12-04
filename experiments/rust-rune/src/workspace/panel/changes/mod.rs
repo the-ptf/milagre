@@ -11,6 +11,7 @@ pub mod history;
 pub mod kit;
 pub mod load;
 pub mod prefs;
+pub mod scenes;
 
 #[cfg(test)]
 mod tests;
@@ -229,6 +230,9 @@ impl Review {
         self.uncommitted.start(source.diff_files(cwd.clone(), DiffQuery { base: self.target.base.clone(), ..DiffQuery::uncommitted() }));
         self.committed.start(source.diff_files(cwd, DiffQuery::committed(self.comparison_base())));
         self.diff.drop_patches();
+        if self.diff.open {
+            self.load_diff(source);
+        }
     }
 
     pub fn refresh_comparison(&mut self, source: &dyn DataSource) {
