@@ -14,7 +14,7 @@ pub mod catalog;
 mod commands;
 mod context;
 mod editor;
-mod footer;
+pub mod footer;
 mod menu;
 mod new_chat;
 mod picker;
@@ -396,7 +396,6 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .w_full()
         .max_w(column)
         .mb(COMPOSER_BOTTOM)
-        .children(footer::pills(s, look))
         .children((!c.queued.is_empty()).then(|| queue::view(s, look)))
         .child(editor::card(s, look, layer))
         .children(footer::note(s, look))

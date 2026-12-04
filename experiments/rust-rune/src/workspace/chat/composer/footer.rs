@@ -1,8 +1,8 @@
-//! What sits around the composer card in `ChatComposer.tsx`: the PR pill in the row above it (a `StatusPill` in the
-//! `pr-action` slot, `mr-auto`, 12 above the card) and the composer's note under it (`ComposerFooter`, `composerBlock`)
-//! with Restore Chat for an archived Chat.
+//! What sits around the composer card in `ChatComposer.tsx`: the PR pill (a `StatusPill` in the `pr-action` slot,
+//! which the [`crate::workspace::chat::pills`] row leads with) and the composer's note under the card
+//! (`ComposerFooter`, `composerBlock`) with Restore Chat for an archived Chat.
 
-use rune::{Color, El, Shadow, Tx, el, row, text};
+use rune::{Color, El, Shadow, Tx, row, text};
 
 use crate::app::State;
 use crate::icons::{self, IconSize};
@@ -15,15 +15,13 @@ use crate::ui::motion::PRESS_SCALE;
 
 /// `StatusPill`: `h-7 gap-1.5 rounded-full px-2.5 text-12`.
 const PILL_HEIGHT: f32 = 28.0;
-/// The pill row's `mb-3` less the wrap's `-mt-1.5`, plus its `p-1.5`: 12 from the row to the card.
-const PILLS_GAP: f32 = 12.0;
 
 fn ring(color: Color) -> Shadow {
     Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: false }
 }
 
-/// The PR pill row, when the Chat's PRs have a blocker left to act on.
-pub fn pills(s: &State, look: Look) -> Option<El> {
+/// The PR pill, when the Chat's PRs have a blocker left to act on: asks the Chat to fix it.
+pub fn pr_pill(s: &State, look: Look) -> Option<El> {
     let t = look.t;
     let c = &s.composer;
     let pill = c.pr_pill()?;
@@ -51,12 +49,11 @@ pub fn pills(s: &State, look: Look) -> Option<El> {
     let button =
         with_shadows(button, [ring(tint.alpha(0.25)), Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: highlight, inset: true }])
             .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: drop, inset: false });
-    let button = if disabled {
+    Some(if disabled {
         button.opacity(DISABLED_OPACITY).disabled(true)
     } else {
         button.hover(t.hover).press_scale(PRESS_SCALE).on_press(|s: &mut State| s.composer_run_pr_action())
-    };
-    Some(row().key("composer/pills").w_full().mb(PILLS_GAP).child(button).child(el().grow(1.0)))
+    })
 }
 
 /// The note under a Chat that takes no messages, and Restore Chat when it is archived.
