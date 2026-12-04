@@ -1,6 +1,8 @@
-//! The fixture's answers to Worktrees's daemon methods (`babysit:settings:*`, `main-sync:default:*`,
-//! `folder-repos:detect:*`, `storage:worktrees`, `storage:remove-worktree`, `import:scan`, `import:run`), kept in
+//! The fixture's answers to Worktrees's daemon methods (`babysit:settings:*`, `main-sync:default:*`, a Project's
+//! `main-sync:read` and `main-sync:save`, `folder-repos:detect:*`, `storage:worktrees`, `storage:remove-worktree`, `import:scan`, `import:run`), kept in
 //! memory in the daemon's shapes, so a write shows on the next read.
+
+use std::collections::BTreeMap;
 
 use anyhow::anyhow;
 use serde_json::{Map, Value, json};
@@ -142,11 +144,32 @@ pub struct Host {
     detect: bool,
     idle: Vec<Value>,
     sources: Value,
+    /// Each Project's override of `sync_main`, by path; absent follows the default.
+    overrides: BTreeMap<String, bool>,
 }
 
 impl Default for Host {
     fn default() -> Host {
-        Host { babysit: babysit_defaults(), sync_main: true, detect: true, idle: idle_worktrees(), sources: import_sources() }
+        Host {
+            babysit: babysit_defaults(),
+            sync_main: true,
+            detect: true,
+            idle: idle_worktrees(),
+            sources: import_sources(),
+            overrides: BTreeMap::from([("/fixture/happiergym".to_string(), false)]),
+        }
+    }
+}
+
+/// The last sync each fixture Project ran (`MainSyncResult`).
+fn last_sync(path: &str) -> Value {
+    match path {
+        "/fixture/milagre-ade" => json!({ "at": NOW - 3 * 3_600_000, "outcome": "updated", "branch": "main", "commit": "4f2c9e1" }),
+        "/fixture/happiergym" => {
+            json!({ "at": NOW - 2 * DAY, "outcome": "skipped", "branch": "main", "message": "main has commits that aren't pushed" })
+        }
+        "/fixture/site" => json!({ "at": NOW - 25 * 60_000, "outcome": "up-to-date", "branch": "main" }),
+        _ => Value::Null,
     }
 }
 
@@ -220,6 +243,28 @@ impl Host {
         }
         Ok(json!({ "projects": projects, "chats": chats, "skipped": skipped }))
     }
+
+    /// `MainSyncSettings` for a Project.
+    fn main_sync(&self, path: &str) -> Value {
+        let override_ = self.overrides.get(path).copied();
+        json!({
+            "branch": "main",
+            "override": override_,
+            "defaultValue": self.sync_main,
+            "enabled": override_.unwrap_or(self.sync_main),
+            "last": last_sync(path),
+        })
+    }
+
+    fn save_main_sync(&mut self, args: &Value) -> anyhow::Result<Value> {
+        let path = first(args).as_str().unwrap_or_default().to_string();
+        match args.get(1) {
+            Some(Value::Bool(on)) => self.overrides.insert(path.clone(), *on),
+            Some(Value::Null) => self.overrides.remove(&path),
+            _ => return Err(anyhow!("The override must be true, false or null.")),
+        };
+        Ok(self.main_sync(&path))
+    }
 }
 
 impl Handler for Host {
@@ -232,6 +277,8 @@ impl Handler for Host {
                 self.sync_main = first(args).as_bool().unwrap_or(self.sync_main);
                 Ok(json!({ "syncMain": self.sync_main }))
             }
+            "main-sync:read" => Ok(self.main_sync(first(args).as_str().unwrap_or_default())),
+            "main-sync:save" => self.save_main_sync(args),
             "folder-repos:detect:read" => Ok(json!({ "detectRepositories": self.detect })),
             "folder-repos:detect:save" => {
                 self.detect = first(args).as_bool().unwrap_or(self.detect);

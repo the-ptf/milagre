@@ -126,6 +126,8 @@ pub const SCENES: &[Scene] = &[
     ("settings-about", settings::about),
     ("settings-this-mac", settings::this_mac),
     ("settings-project", settings::project),
+    ("settings-project-repository", crate::settings::projects::scene_repository),
+    ("settings-project-remove", crate::settings::projects::scene_remove),
     ("settings-search", settings::search),
     ("settings-voice", crate::settings::voice::scene),
     ("settings-models", crate::settings::models::scene),

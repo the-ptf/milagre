@@ -1,27 +1,111 @@
-//! Settings › the Project pages (`settings/ProjectSettings.tsx`).
+//! Settings › a Project's page (`settings/ProjectSettings.tsx`, `ProjectGitSettings.tsx`, `MainSyncSetting`,
+//! `settings/ProjectValidationSettings.tsx`, `RemoveProjectDialog.tsx`): Appearance, Sidebar, Worktrees, Branches,
+//! New worktrees, Validation and Remove Project, for the Project the nav chose on this computer.
 
-use rune::El;
+pub mod branch_policy;
+pub mod branches;
+pub mod files;
+pub mod general;
+pub mod validation;
 
-use super::nav::Section;
+#[cfg(test)]
+mod tests;
+
+use rune::{El, col};
+use serde_json::json;
+
+use super::Target;
+use super::rows::page_title;
 use crate::app::State;
+use crate::data::LOCAL;
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
 
 /// What the page shows, read when it opens.
 #[derive(Clone, Debug, Default)]
-pub struct Model {}
+pub struct Model {
+    pub path: String,
+    pub name: String,
+    pub icon_error: Option<String>,
+    /// `project:recent`'s `hidden`; `None` until read.
+    pub hidden: Option<bool>,
+    pub hidden_error: Option<String>,
+    /// `MainSyncSettings`.
+    pub sync: Option<serde_json::Value>,
+    pub sync_error: Option<String>,
+    pub branches: branches::Branches,
+    pub files: files::Files,
+    pub setup: files::Setup,
+    pub validation: validation::Validation,
+    pub removing: Option<general::Removing>,
+}
 
-/// Reads the page's data into the window's settings.
+/// Reads the page's data for the Project the window's settings target.
 pub fn load(s: &mut State) {
-    s.settings.pages.projects = Model::default();
+    let Target::Project(path) = s.settings.target.clone() else {
+        s.settings.pages.projects = Model::default();
+        return;
+    };
+    let name = s
+        .settings_projects()
+        .into_iter()
+        .find(|p| *p.path == *path)
+        .map(|p| p.name.to_string())
+        .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(&path).to_string());
+    let arg = json!([path]);
+    let hidden = s.settings_call(LOCAL, "project:recent", json!([])).map(|list| general::hidden_in(&list, &path)).unwrap_or(false);
+    let (sync, sync_error) = match s.settings_call(LOCAL, "main-sync:read", arg.clone()) {
+        Ok(sync) => (Some(sync), None),
+        Err(error) => (None, Some(error.to_string())),
+    };
+    let model = Model {
+        name,
+        hidden: Some(hidden),
+        sync,
+        sync_error,
+        branches: branches::Branches::read(s.settings_call(LOCAL, "project-git:read", arg.clone())),
+        files: files::Files::read(s.settings_call(LOCAL, "files-to-copy:read", arg.clone())),
+        setup: files::Setup::read(s.settings_call(LOCAL, "worktree-setup:read", arg.clone())),
+        validation: validation::Validation::read(s.settings_call(LOCAL, "project-validation:read", arg)),
+        path,
+        ..Model::default()
+    };
+    s.settings.pages.projects = model;
 }
 
 pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
-    let _ = layer;
-    super::stubs::page(s, look, Section::Project)
+    let model = &s.settings.pages.projects;
+    general::remove_dialog(look, s, layer);
+    col()
+        .w_full()
+        .child(page_title(look, if model.name.is_empty() { "Project" } else { &model.name }))
+        .children(general::top(look, s, layer))
+        .child(branches::view(look, s))
+        .child(files::view(look, s))
+        .child(validation::view(look, s))
+        .child(general::remove(look, s))
+}
+
+fn open(s: &mut State) {
+    super::scenes::project(s);
+    s.settings.query.focused = false;
+    s.settings.clock = Some(crate::data::fixture::NOW);
 }
 
 /// The first recent Project's page.
 pub fn scene(s: &mut State) {
-    super::scenes::project(s);
+    open(s);
+}
+
+/// The site Project, whose repository sets its branches, files and setup.
+pub fn scene_repository(s: &mut State) {
+    open(s);
+    s.settings_go(super::nav::Section::Project, Target::Project("/fixture/site".into()));
+    s.settings.query.focused = false;
+}
+
+/// Remove Project asking first.
+pub fn scene_remove(s: &mut State) {
+    open(s);
+    s.project_remove_open(true);
 }
