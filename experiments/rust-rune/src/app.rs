@@ -234,6 +234,7 @@ impl State {
 
     /// The Details overlay's corner toggle.
     pub fn toggle_details(&mut self) {
+        workspace::chat::pills::close(self);
         self.layout.set_details_open(!self.layout.details_open);
     }
 
@@ -266,6 +267,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     workspace::sidebar::undo_key(s, key, tx)
         || workspace::panel::simulator::escape(s, key)
+        || workspace::chat::pills::escape(s, key)
         || crate::canvas::escape_key(s, key, tx)
         || crate::platform::keys::route(s, key, tx)
 }

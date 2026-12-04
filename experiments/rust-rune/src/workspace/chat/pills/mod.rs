@@ -66,7 +66,12 @@ pub struct PillsState {
     pub review_read: Read<u32>,
     /// Parent tasks folded in the Tasks panel, by id.
     pub folded: std::collections::BTreeSet<String>,
+    /// The panel a press outside it just closed, and when: the press's release on its own pill leaves it closed.
+    pub dismissed: Option<(Panel, f64)>,
 }
+
+/// How long after a press outside closed a panel its own pill's release still counts as that press.
+const DISMISS_WINDOW: f64 = 1.0;
 
 fn tone_colors(look: Look, tone: PillTone) -> (rune::Color, rune::Color, rune::Color) {
     let t = look.t;
@@ -131,18 +136,64 @@ fn status_pill(look: Look, key: &str, tone: PillTone, parts: Parts, label: &str)
     glass(look, if parts.shrinks { base.min_w(SHRUNK_PILL).shrink() } else { base }, tone)
 }
 
-fn toggle(panel: Panel) -> impl Fn(&mut State) + 'static {
-    move |s: &mut State| {
-        let pills = &mut s.chat_column.pills;
-        pills.open = if pills.open == Some(panel) { None } else { Some(panel) };
-        pills.start_menu = false;
-        pills.start = None;
+fn flip(s: &mut State, panel: Panel) {
+    let pills = &mut s.chat_column.pills;
+    pills.open = if pills.open == Some(panel) { None } else { Some(panel) };
+    pills.start_menu = false;
+    pills.start = None;
+    pills.dismissed = None;
+}
+
+fn toggle(panel: Panel) -> impl Fn(&mut State, &mut Tx) + 'static {
+    move |s: &mut State, tx: &mut Tx| {
+        if let Some((closed, at)) = s.chat_column.pills.dismissed.take()
+            && closed == panel
+            && tx.clock() - at < DISMISS_WINDOW
+        {
+            return;
+        }
+        flip(s, panel);
     }
 }
 
 /// The Undo panel, from the composer (Esc Esc): opens it, or closes it when open.
 pub fn toggle_undo(s: &mut State) {
-    toggle(Panel::Undo)(s);
+    flip(s, Panel::Undo);
+}
+
+/// Closes the open panel (`PillMorph`'s dismiss).
+pub fn close(s: &mut State) -> bool {
+    let pills = &mut s.chat_column.pills;
+    pills.start_menu = false;
+    pills.start = None;
+    pills.open.take().is_some()
+}
+
+/// Escape closes the stop confirm, else the open panel, unless a menu, Settings or the palette hears it first.
+pub fn escape(s: &mut State, key: &rune::KeyEvent) -> bool {
+    if key.key != rune::Key::Escape || s.surfaces.any_open() || s.settings.open || s.palette.open {
+        return false;
+    }
+    let pills = &mut s.chat_column.pills;
+    if pills.confirm_stop.take().is_some() {
+        return true;
+    }
+    if pills.start_menu {
+        pills.start_menu = false;
+        return true;
+    }
+    close(s)
+}
+
+/// A press outside the open panel closes it, and still reaches what it pressed.
+pub fn press_outside(s: &mut State, p: rune::PointerEvent, tx: &mut Tx) {
+    if p.x >= 0.0 && p.y >= 0.0 && p.x <= p.w && p.y <= p.h {
+        return;
+    }
+    if let Some(panel) = s.chat_column.pills.open {
+        close(s);
+        s.chat_column.pills.dismissed = Some((panel, tx.clock()));
+    }
 }
 
 fn pr_panel_shown(s: &State) -> bool {
@@ -208,7 +259,7 @@ fn tasks_pill(s: &State, look: Look) -> Option<El> {
             .label(spoken)
             .help("Tasks")
             .expanded(open)
-            .on_press(toggle(Panel::Tasks)),
+            .on_press_tx(toggle(Panel::Tasks)),
     )
 }
 
@@ -228,7 +279,7 @@ fn agents_pill(s: &State, look: Look) -> Option<El> {
     let open = s.chat_column.pills.open == Some(Panel::Agents);
     let parts = Parts { leading: faces::pill_faces(s, look, &entries), shrinks: true, ..Parts::default() };
     let pill = status_pill(look, "pills/agents", tone, parts, if label.is_empty() { "Agents" } else { &label });
-    Some(pill.gap(8.0).label(spoken).help("Subchats and subagents").expanded(open).on_press(toggle(Panel::Agents)))
+    Some(pill.gap(8.0).label(spoken).help("Subchats and subagents").expanded(open).on_press_tx(toggle(Panel::Agents)))
 }
 
 /// The Simulators pill (`SimulatorTrack`), while the Chat has a simulator attached.
