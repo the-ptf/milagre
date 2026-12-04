@@ -2191,7 +2191,9 @@ version = "0.0.1"
 dependencies = [
  "alacritty_terminal",
  "anyhow",
+ "base64 0.22.1",
  "cef",
+ "image",
  "libc",
  "milagre-daemon-client",
  "objc2 0.6.5",

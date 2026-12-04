@@ -61,6 +61,7 @@ pub const ENTRIES: &[Entry] = &[
     item(VIEW, "Designs", Command::ToggleDesigns),
     item(VIEW, "Browser", Command::ToggleBrowser),
     item(VIEW, "Simulator", Command::ToggleSimulator),
+    item(VIEW, "Fill the Window with the Simulator", Command::FocusSimulator),
     Entry::Separator(VIEW),
     item(VIEW, "Token Usage", Command::OpenUsage),
     item(VIEW, "Switch Light and Dark", Command::ToggleTheme),

@@ -52,6 +52,11 @@ cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size
 | `panel-browser-expanded` | The Browser card maximized over the Chat                     |
 | `terminal`          | The Terminals drawer under the Chat                            |
 | `sidebar-search`    | The sidebar's Search filtering the rows                        |
+| `sim-list`, `sim-attaching` | The Simulators pill's popover: this Chat's devices, then Attach simulator with a cabled iPhone and Simlock's pool |
+| `sim-docked`        | A fake iPhone docked beside the Chat, live (also `sim-view-only`, `sim-landscape` on an Android emulator) |
+| `sim-typing`        | More's extras and Type and paste open                          |
+| `sim-connecting`, `sim-error` | A device that sends no frame, and one whose video won't start |
+| `sim-focus`         | The viewer filling the window                                  |
 
 ## Bundle
 

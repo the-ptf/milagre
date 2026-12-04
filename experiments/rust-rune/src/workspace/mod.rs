@@ -130,6 +130,7 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
             |kind| match kind {
                 PanelKind::Changes => (Some(panel::changes::header(s, look)), panel::changes::panel(s, look, layer)),
                 PanelKind::Browser => panel::browser::content(s, look, !s.browser.expanded),
+                PanelKind::Simulator => panel::simulator::content(s, look),
                 kind => (None, panel_body(look, kind)),
             },
             |s: &mut State| &mut s.dock,
@@ -162,9 +163,11 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .child(main(s, look, &mut layer))
         .children(sidebar_card::view(s, look))
         .children(details::view(s, look))
+        .children(panel::simulator::focus_card(s, look))
         .child(top_bar::view(s, look));
     layer.extend(sidebar::overlays(s, look));
     layer.extend(chat::overlays(s, look, cx));
+    panel::simulator::overlays(s, look, &mut layer);
     crate::notices::overlay(s, look, &mut layer);
     panel::pr::commit::dialog(s, look, &mut layer);
     crate::dialogs::overlay(s, look, &mut layer);

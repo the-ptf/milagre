@@ -27,6 +27,7 @@ pub enum Command {
     ToggleDesigns,
     ToggleBrowser,
     ToggleSimulator,
+    FocusSimulator,
     CheckForUpdates,
     Minimize,
     Zoom,
@@ -63,6 +64,7 @@ impl Command {
             "designs.toggle" => Command::ToggleDesigns,
             "browser.toggle" => Command::ToggleBrowser,
             "simulator.toggle" => Command::ToggleSimulator,
+            "simulator.focus" => Command::FocusSimulator,
             _ => return None,
         })
     }
@@ -88,6 +90,7 @@ impl Command {
             Command::ToggleDesigns => "designs.toggle",
             Command::ToggleBrowser => "browser.toggle",
             Command::ToggleSimulator => "simulator.toggle",
+            Command::FocusSimulator => "simulator.focus",
             _ => return None,
         };
         Some(id.to_string())

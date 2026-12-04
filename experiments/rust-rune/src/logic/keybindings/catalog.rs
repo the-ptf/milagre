@@ -76,4 +76,5 @@ pub const KEYBINDING_COMMANDS: &[KeybindingCommand] = &[
     command("designs.toggle", "Show or hide designs", Panels, &["mod+shift+e"], false, true),
     command("browser.toggle", "Show or hide the browser", Panels, &["mod+shift+b"], false, true),
     command("simulator.toggle", "Show or hide the simulator", Panels, &["mod+shift+s"], false, true),
+    command("simulator.focus", "Fill the window with the simulator", Panels, &["mod+shift+f"], false, true),
 ];

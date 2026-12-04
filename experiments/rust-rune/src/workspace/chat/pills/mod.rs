@@ -1,5 +1,5 @@
 //! The pill row over the composer (WP-27), left to right: a PR's action ("Resolve conflicts", or "Merge #N"), its
-//! review comments, Tasks with the plan, the Agents pill with the Chat's Subchats, subagents and advisors (stop one,
+//! review comments, Tasks with the plan, Simulators with the Chat's attached devices, the Agents pill with the Chat's Subchats, subagents and advisors (stop one,
 //! Stop all, start a Subchat or ask an advisor), and Go to bottom. Each pill opens its panel above the row; the Undo
 //! panel opens from the composer. Sources: `ChatComposer.tsx`, `primitives/StatusPill.tsx`, `agents/TaskTrack.tsx`,
 //! `agents/SubagentTrack.tsx`, `composer/JumpToBottomPill.tsx` in `apps/desktop/app/src/components/`, and
@@ -218,6 +218,13 @@ fn agents_pill(s: &State, look: Look) -> Option<El> {
     Some(pill.gap(8.0).label(spoken).help("Subchats and subagents").expanded(open).on_press(toggle(Panel::Agents)))
 }
 
+/// The Simulators pill (`SimulatorTrack`), while the Chat has a simulator attached.
+fn simulators_pill(s: &State, look: Look) -> Option<El> {
+    use crate::workspace::panel::simulator;
+    let parts = Parts { icon: Some(&icons::SMARTPHONE), ..Parts::default() };
+    simulator::pill(s, status_pill(look, simulator::PILL, PillTone::Ink, parts, &simulator::pill_label(s)))
+}
+
 fn bottom_pill(look: Look) -> El {
     let t = look.t;
     let base = row()
@@ -238,7 +245,7 @@ fn bottom_pill(look: Look) -> El {
 /// card's edges: `.chat-gutter`'s padding wins over the row's `px-3` and the composer wrap's `p-1.5`.
 pub fn row_view(s: &State, look: Look, column: f32) -> El {
     let left: Vec<El> = [pr_action_pill(s, look), review_pill(s, look)].into_iter().flatten().collect();
-    let mut right: Vec<El> = [tasks_pill(s, look), agents_pill(s, look)].into_iter().flatten().collect();
+    let mut right: Vec<El> = [tasks_pill(s, look), simulators_pill(s, look), agents_pill(s, look)].into_iter().flatten().collect();
     if s.chat_column.far {
         right.push(bottom_pill(look));
     }

@@ -24,7 +24,9 @@ impl State {
             Command::ToggleArtifacts | Command::ToggleDesigns => self.toggle_dock(PanelKind::Artifacts),
             Command::ToggleChanges => self.toggle_dock(PanelKind::Changes),
             Command::ToggleBrowser => self.toggle_dock(PanelKind::Browser),
-            Command::ToggleSimulator => self.toggle_dock(PanelKind::Simulator),
+            Command::ToggleSimulator if self.simulator.offered() => crate::workspace::panel::simulator::toggle(self),
+            Command::ToggleSimulator => {}
+            Command::FocusSimulator => crate::workspace::panel::simulator::toggle_focus(self),
             Command::ToggleTerminal => self.toggle_terminal(),
             Command::NewTerminal => crate::workspace::panel::terminal::open_new(self, None, None),
             Command::JumpToChat(index) => {

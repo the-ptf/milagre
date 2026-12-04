@@ -1,14 +1,15 @@
 //! The dock as the desktop draws it: each open panel a floating card right of the Chat, 12 points apart, under the
 //! strip and 12 points above the window's bottom: `surface`, the window radius, the card shadow and the panel
-//! grain, a 44-point header with a hairline under it. The card's left edge resizes it; a double press resets it.
+//! grain, a 44-point header with a hairline under it. The Simulator's card is `rounded-card` with `shadow-raised`
+//! and no grain, as `SimulatorTrack` draws it. The card's left edge resizes it; a double press resets it.
 
 use rune::{Cursor, El, Phase, Tx, col, el, row, text};
 
 use super::{Dock, PanelKind};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::elevation::{lifted, shadow_card};
-use crate::theme::metrics::{HEADER_HEIGHT, RADIUS_CONTROL, RADIUS_WINDOW};
+use crate::theme::elevation::{lifted, shadow_card, shadow_raised};
+use crate::theme::metrics::{HEADER_HEIGHT, RADIUS_CARD, RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, TEXT_13, weight};
 
 /// The space between the Chat and a card, and between cards.
@@ -69,11 +70,13 @@ pub fn card<S: 'static>(look: Look, kind: PanelKind, width: f32, body: El, acces
 pub fn card_with<S: 'static>(look: Look, kind: PanelKind, width: f32, (head, body): (Option<El>, El), access: super::DockAccess<S>) -> El {
     let t = look.t;
     let frame = el().key(format!("dock/{}", kind.name())).role("region").label(kind.label()).w(width).h_full().fill(t.surface);
+    let simulator = kind == PanelKind::Simulator;
     let inner = col()
-        .children(crate::workspace::backdrop::panel_grain(look))
+        .children(crate::workspace::backdrop::panel_grain(look).filter(|_| !simulator))
         .child(head.unwrap_or_else(|| header(look, kind)))
         .child(col().w_full().grow(1.0).min_h(0.0).child(body));
-    lifted(frame, RADIUS_WINDOW, shadow_card(t), inner).child(edge(kind, width, access))
+    let (radius, shadows) = if simulator { (RADIUS_CARD, shadow_raised(t)) } else { (RADIUS_WINDOW, shadow_card(t)) };
+    lifted(frame, radius, shadows, inner).child(edge(kind, width, access))
 }
 
 /// The open panels' cards, left to right, each with the gap before it, for a dock area `room` wide (the Chat and

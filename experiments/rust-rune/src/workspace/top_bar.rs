@@ -81,8 +81,7 @@ fn toggle(key: &str, icon: &'static rune::Icon, label: &str, title: &str, open: 
 }
 
 /// The corner buttons, left to right: Details, Terminals, Changes, Artifact and Browser, Simulators, then Canvas.
-/// Artifact and Simulators show while their panel is open: the desktop offers them only with an Artifact or an
-/// attached simulator.
+/// Artifact shows while its panel is open, Simulators while the Chat has a simulator attached.
 pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
     let mut buttons = Vec::new();
     if s.open.is_some() {
@@ -135,15 +134,19 @@ pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
             "Browser panel",
             Command::ToggleBrowser,
         ));
-        if s.dock.is_open(PanelKind::Simulator) {
-            buttons.push(dock(
-                PanelKind::Simulator,
-                "corner/simulator",
-                &icons::SMARTPHONE,
-                "Toggle simulator panel",
-                "Simulators",
-                Command::ToggleSimulator,
-            ));
+        if s.simulator.offered() {
+            buttons.push(
+                toggle(
+                    "corner/simulator",
+                    &icons::SMARTPHONE,
+                    "Toggle simulator panel",
+                    "Simulators",
+                    s.simulator.opened,
+                    shortcut(s, Command::ToggleSimulator),
+                )
+                .on_press(|s: &mut State, tx| s.run_command(Command::ToggleSimulator, tx))
+                .build(look),
+            );
         }
     }
     buttons.push(IconButton::new("corner/canvas", &icons::FLOW_CONNECTION, "Canvas").size(IconSide::S32).build(look));

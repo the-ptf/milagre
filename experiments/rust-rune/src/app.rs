@@ -69,6 +69,8 @@ pub struct State {
     pub chat_column: crate::workspace::chat::transcript::ColumnState,
     /// The Browser panel: each Chat's tabs and the native pages over its card.
     pub browser: crate::workspace::panel::browser::BrowserState,
+    /// The Chat's simulators: the Simulators pill, its popover and the docked viewer.
+    pub simulator: crate::workspace::panel::simulator::SimulatorState,
     /// The command palette (⌘K) and message search (⌘⇧K).
     pub palette: crate::palette::Palette,
     /// Add Project and the other small dialogs.
@@ -133,6 +135,7 @@ impl State {
             sidebar,
             chat_column: Default::default(),
             browser: Default::default(),
+            simulator: Default::default(),
             palette: Default::default(),
             dialogs: Default::default(),
             notices: Default::default(),
@@ -230,7 +233,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 }
 
 fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    workspace::sidebar::undo_key(s, key, tx) || crate::platform::keys::route(s, key, tx)
+    workspace::sidebar::undo_key(s, key, tx) || workspace::panel::simulator::escape(s, key) || crate::platform::keys::route(s, key, tx)
 }
 
 /// The window's spec, shared by the app and the headless runs (`--snap`, tests).
@@ -254,6 +257,7 @@ pub fn run() {
     let app = App::new(spec())
         .chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true })
         .keep_running()
+        .on_key_capture(workspace::panel::simulator::capture)
         .on_quit_request_with_reason(quit_request);
     crate::platform::launch::configure(app).run();
 }
@@ -288,7 +292,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
-    let terminals = crate::routines::poll(s, clock, tx) | terminals;
+    let terminals = crate::routines::poll(s, clock, tx) | terminals | crate::workspace::panel::simulator::poll(s, clock, tx);
     let sidebar = crate::notices::poll(s, clock, tx) | sidebar | crate::settings::calls::poll(s, clock, tx);
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx);
     gallery || markdown || column || live || sidebar || review || browser || terminals || timers

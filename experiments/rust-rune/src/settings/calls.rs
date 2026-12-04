@@ -92,7 +92,8 @@ impl Wake for Wakes {
     }
 }
 
-fn waker(source: &Arc<dyn DataSource>) -> Waker {
+/// A waker that wakes the window through `source`, for a future polled in place.
+pub fn waker(source: &Arc<dyn DataSource>) -> Waker {
     Arc::new(Wakes(source.clone())).into()
 }
 

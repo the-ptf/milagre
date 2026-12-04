@@ -204,6 +204,14 @@ pub trait DataSource: Send + Sync + 'static {
         ready(Err(anyhow::anyhow!("This window can't run {method}.")))
     }
 
+    /// One call the Simulator panel makes (`simulator:list`, `simulator:frame`, `simlock:lease`, ...) on `computer`, on
+    /// `lane`: the live source gives each lane its own connection, so a frame pull never waits behind input. Other
+    /// sources answer it as a Settings call.
+    fn simulator_call(&self, lane: &str, computer: ComputerId, method: String, args: serde_json::Value) -> DataFuture<serde_json::Value> {
+        let _ = lane;
+        self.settings_call(computer, method, args)
+    }
+
     /// `routines:enabled:read` + `routines:list` on `computer` → its Routines that haven't ended, newest first, each with
     /// its latest Runs first (`Routine & { runs: RoutineRun[] }`).
     fn routines(&self, computer: ComputerId) -> DataFuture<Vec<super::routines::Routine>> {
