@@ -471,7 +471,6 @@ fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(Stri
         .label(hit.entry.title.clone())
         .description(trail.clone())
         .focusable(true)
-        .checked(active)
         .mx(8.0)
         .px(8.0)
         .py(6.0)
@@ -490,7 +489,7 @@ fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(Stri
         )
         .on_hover(move |s: &mut State| s.settings.pointer = (s.settings.query.text.clone(), index))
         .on_press_tx(move |s: &mut State, tx: &mut Tx| s.settings_jump(&entry, tx));
-    if active { row.fill(t.hover2) } else { row }
+    if active { row.fill(t.hover2).current(rune::Current::True) } else { row }
 }
 
 fn hits(look: Look, s: &State) -> El {
@@ -588,7 +587,8 @@ fn on_key(s: &mut State, ev: &KeyEvent, tx: &mut Tx) -> bool {
     false
 }
 
-/// The dialog over `base` while Settings is open; `base` alone otherwise.
+/// The dialog over `base` while Settings is open, with the command palette over it as main's ⌘K; `base` alone
+/// otherwise.
 pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
     if !s.settings.open {
         return base;
@@ -629,5 +629,6 @@ pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
         .token_motion(spring(SWAP, look.ap.motion));
     let mut all = vec![scrim, el().absolute(0.0, 0.0).w_full().h_full().center().child(surface)];
     all.append(&mut layer);
+    crate::palette::overlay(s, look, &mut all);
     overlay::mount(base, all, surfaces)
 }

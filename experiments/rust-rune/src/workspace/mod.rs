@@ -168,7 +168,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     crate::notices::overlay(s, look, &mut layer);
     panel::pr::commit::dialog(s, look, &mut layer);
     crate::dialogs::overlay(s, look, &mut layer);
-    crate::palette::overlay(s, look, &mut layer);
+    if !s.settings.open {
+        crate::palette::overlay(s, look, &mut layer);
+    }
     let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
     crate::settings::mount(s, look, window, cx)
 }
