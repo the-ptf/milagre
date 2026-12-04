@@ -5,4 +5,5 @@
 
 pub mod adapter;
 pub mod messages;
+pub mod opencode;
 pub mod pending;
