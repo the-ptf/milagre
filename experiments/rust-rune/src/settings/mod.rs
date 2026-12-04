@@ -195,7 +195,7 @@ impl State {
             Section::ThisMac | Section::Computer => computers::load(self),
             Section::Project => projects::load(self),
             Section::Voice => voice::load(self),
-            Section::Experimental if self.settings.angelo => angelo::load(self),
+            Section::Experimental => angelo::load(self),
             _ => {}
         }
     }

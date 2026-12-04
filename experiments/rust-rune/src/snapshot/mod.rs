@@ -139,6 +139,7 @@ pub const SCENES: &[Scene] = &[
     ("settings-devices", crate::settings::devices::scene),
     ("settings-computer", crate::settings::computers::scene_computer),
     ("settings-angelo", crate::settings::angelo::scene),
+    ("settings-angelo-memory", crate::settings::angelo::scene_memory),
     ("sidebar-menu", sidebar::menu),
     ("sidebar-menu-open-in", sidebar::menu_open_in),
     ("sidebar-rename", sidebar::rename),

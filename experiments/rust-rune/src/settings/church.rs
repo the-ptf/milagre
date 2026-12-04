@@ -22,7 +22,10 @@ pub const REVIEW_AGENT_HINT: &str =
 pub fn page(s: &State, look: Look) -> El {
     let t = look.t;
     let store = &s.settings.store;
-    let open = row().gap(4.0).center_y().child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink3));
+    let angelo = &s.settings.pages.angelo;
+    let state =
+        angelo.loaded.then(|| text(if angelo.enabled() { "On" } else { "Off" }).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3));
+    let open = row().gap(4.0).center_y().children(state).child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink3));
     let mut rows = vec![
         setting(look, s, "Angelo", Some(ANGELO_HINT), open)
             .role("button")
