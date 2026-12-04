@@ -12,7 +12,13 @@ fn every_scene_draws_the_shell() {
             scene(&mut state);
             let mut rt = Runtime::new(state, workspace::view, WINDOW_SIZE, Env::new(dark, 2.0));
             rt.frame(0.0);
-            let keys: &[&str] = if name.starts_with("panel-diff") { &["top-row", "diff-card"] } else { &["top-row", "card", "composer"] };
+            let keys: &[&str] = if name.starts_with("panel-diff") {
+                &["top-row", "diff-card"]
+            } else if name.starts_with("onboarding") {
+                &["onboarding"]
+            } else {
+                &["top-row", "card", "composer"]
+            };
             for key in keys {
                 assert!(rt.presented(key).is_some(), "scene {name} (dark {dark}) draws no {key}");
             }

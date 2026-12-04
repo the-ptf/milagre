@@ -177,6 +177,9 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let look: Look = s.look(cx.system_dark());
     overlay::install(cx, look);
+    if s.onboarding.active {
+        return crate::onboarding::view(s, look, cx);
+    }
     let mut layer = Layer::new();
     let base = el()
         .key("window")

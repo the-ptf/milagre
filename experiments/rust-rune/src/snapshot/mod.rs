@@ -181,6 +181,11 @@ pub const SCENES: &[Scene] = &[
     ("palette-messages-short", crate::palette::scenes::messages_short),
     ("add-project", crate::palette::scenes::add_project),
     ("add-project-clone", crate::palette::scenes::add_project_clone),
+    ("onboarding-intro", crate::onboarding::scenes::intro),
+    ("onboarding-agent", crate::onboarding::scenes::agent),
+    ("onboarding-project", crate::onboarding::scenes::project),
+    ("onboarding-project-create", crate::onboarding::scenes::project_create),
+    ("first-chat", crate::onboarding::scenes::first_chat),
 ];
 
 #[cfg(test)]

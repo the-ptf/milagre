@@ -113,6 +113,9 @@ impl State {
 
     /// Opens the palette in `mode`, reading its rows and messages for this opening.
     pub fn palette_show(&mut self, mode: Mode) {
+        if self.onboarding.active {
+            return;
+        }
         self.surfaces.close();
         let palette = &mut self.palette;
         palette.open = true;

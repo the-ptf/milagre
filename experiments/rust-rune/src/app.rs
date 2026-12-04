@@ -71,6 +71,8 @@ pub struct State {
     pub palette: crate::palette::Palette,
     /// Add Project and the other small dialogs.
     pub dialogs: crate::dialogs::Dialogs,
+    /// First launch: the Dawn intro, the Agent and Project steps, the first Chat's starters.
+    pub onboarding: crate::onboarding::Onboarding,
 }
 
 impl State {
@@ -93,6 +95,7 @@ impl State {
     pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>, open_families: &[String]) -> State {
         let sidebar = workspace::sidebar::SidebarState::load(Arc::clone(&source), open_families);
         let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.chat.project);
+        let onboarding = crate::onboarding::Onboarding::read(source.as_ref());
         State {
             ap: Appearance::default(),
             sidebar_open: true,
@@ -119,6 +122,7 @@ impl State {
             chat_column: Default::default(),
             palette: Default::default(),
             dialogs: Default::default(),
+            onboarding,
         }
         .with_composer()
     }

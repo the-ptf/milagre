@@ -105,7 +105,10 @@ pub fn context(s: &State, text_focused: bool) -> WhenContext {
 
 /// `AppSpec::on_key`: runs the command the key is bound to, if any.
 pub fn route(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
-    if crate::workspace::chat::find::window_key(s, key, tx) || crate::palette::window_key(s, key, tx) {
+    if crate::onboarding::intro_key(s, key, tx)
+        || crate::workspace::chat::find::window_key(s, key, tx)
+        || crate::palette::window_key(s, key, tx)
+    {
         return true;
     }
     let context = context(s, tx.text_focused());
