@@ -102,6 +102,7 @@ impl State {
             }
             ScopeAction::CopyPath => crate::platform::clipboard::copy_rich_text(tx, &group.path, None),
             ScopeAction::CopyName => crate::platform::clipboard::copy_rich_text(tx, &group.label, None),
+            ScopeAction::Designs => self.designs_page_for_scope(&group.scope),
             ScopeAction::Remove => self.sidebar.removing = Some(Removing { scope: group.scope, name: group.label }),
         }
     }
@@ -122,6 +123,7 @@ enum ScopeAction {
     Reveal,
     CopyPath,
     CopyName,
+    Designs,
     Remove,
 }
 
@@ -276,6 +278,7 @@ pub fn overlay(s: &State, kit: &Kit, layer: &mut Vec<El>) {
         menu = menu
             .item(item("Copy path", "copy-path", &icons::COPY_01, ScopeAction::CopyPath))
             .item(item("Copy name", "copy-name", &icons::COPY_01, ScopeAction::CopyName))
+            .item(item("Designs", "designs", &icons::LIBRARY, ScopeAction::Designs))
             .separator()
             .item(item("Remove Project", "remove", &icons::CANCEL_01, ScopeAction::Remove).danger(true));
         let _ = menu.build(kit, layer);

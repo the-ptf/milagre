@@ -61,7 +61,7 @@ fn panel_browser(s: &mut State) {
 }
 
 fn panel_artifact(s: &mut State) {
-    s.toggle_dock(PanelKind::Artifacts);
+    crate::workspace::panel::designs::scenes::open(s);
 }
 
 fn terminal(s: &mut State) {
@@ -94,6 +94,22 @@ pub const SCENES: &[Scene] = &[
     ("panel-browser-error", crate::workspace::panel::browser::scenes::error),
     ("panel-browser-expanded", crate::workspace::panel::browser::scenes::expanded),
     ("panel-artifact", panel_artifact),
+    ("designs-canvas", crate::workspace::panel::designs::scenes::canvas),
+    ("designs-hover", crate::workspace::panel::designs::scenes::hover),
+    ("designs-comment", crate::workspace::panel::designs::scenes::comment),
+    ("designs-draft", crate::workspace::panel::designs::scenes::draft),
+    ("designs-delete", crate::workspace::panel::designs::scenes::delete),
+    ("designs-chosen", crate::workspace::panel::designs::scenes::chosen),
+    ("designs-replay", crate::workspace::panel::designs::scenes::replay),
+    ("designs-empty", crate::workspace::panel::designs::scenes::empty),
+    ("designs-zoomed", crate::workspace::panel::designs::scenes::zoomed),
+    ("designs-expanded", crate::workspace::panel::designs::scenes::expanded),
+    ("designs-library", crate::workspace::panel::designs::scenes::library),
+    ("designs-page-menu", crate::workspace::panel::designs::scenes::page_menu),
+    ("designs-page-system", crate::workspace::panel::designs::scenes::page_system),
+    ("designs-page-decisions", crate::workspace::panel::designs::scenes::page_decisions),
+    ("designs-page-library", crate::workspace::panel::designs::scenes::page_library),
+    ("designs-page-chats", crate::workspace::panel::designs::scenes::page_chats),
     ("terminal", terminal),
     ("terminal-commands", terminal_scenes::commands),
     ("terminal-light", terminal_scenes::light),

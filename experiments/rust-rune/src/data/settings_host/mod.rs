@@ -7,6 +7,7 @@ pub mod angelo;
 pub mod browser;
 pub mod computers;
 pub mod connectors;
+pub mod designs;
 pub mod devices;
 pub mod models;
 pub mod projects;
@@ -53,6 +54,7 @@ struct Hosts {
     projects: projects::Host,
     angelo: angelo::Host,
     voice: voice::Host,
+    designs: designs::Host,
 }
 
 #[derive(Debug, Default)]
@@ -117,7 +119,7 @@ impl MemoryHost {
         });
         let mut hosts = self.hosts.lock().unwrap_or_else(|p| p.into_inner());
         let hosts = &mut *hosts;
-        let handlers: [&mut dyn Handler; 13] = [
+        let handlers: [&mut dyn Handler; 14] = [
             &mut hosts.usage,
             &mut hosts.models,
             &mut hosts.accounts,
@@ -131,6 +133,7 @@ impl MemoryHost {
             &mut hosts.projects,
             &mut hosts.angelo,
             &mut hosts.voice,
+            &mut hosts.designs,
         ];
         for handler in handlers {
             if let Some(answer) = handler.call(computer, method, &args) {

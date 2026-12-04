@@ -264,6 +264,7 @@ fn artifact(look: Look, key: &str, id: &str, title: &str, format: &str, version:
     let t = look.t;
     let html = format == "html";
     let sub = if html { "Artifact".to_owned() } else { format!("Design · Version {version}") };
+    let design = (!html).then(|| id.to_owned());
     col()
         .key(key.to_owned())
         .w_full()
@@ -300,8 +301,9 @@ fn artifact(look: Look, key: &str, id: &str, title: &str, format: &str, version:
                     Button::new(format!("{key}/open"), "Open")
                         .variant(Variant::Secondary)
                         .size(Size::Sm)
-                        .on_press(move |s: &mut State, _| {
-                            s.open_dock(PanelKind::Artifacts);
+                        .on_press(move |s: &mut State, _| match &design {
+                            Some(id) => s.designs_focus(id),
+                            None => s.open_dock(PanelKind::Artifacts),
                         })
                         .build(look),
                 ),

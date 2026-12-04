@@ -112,10 +112,15 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         .h_full()
         .w(dock::cards::chat_width(&s.dock, room))
         .pb(if s.terminal_open { GUTTER } else { 0.0 })
-        .child(
-            panel::diff::card(s, look, layer)
-                .unwrap_or_else(|| if s.routines.open { crate::routines::view(s, look, layer) } else { chat::card(s, look, layer) }),
-        )
+        .child(panel::diff::card(s, look, layer).unwrap_or_else(|| {
+            if s.designs_page_open() {
+                panel::designs::page::view(s, look, layer)
+            } else if s.routines.open {
+                crate::routines::view(s, look, layer)
+            } else {
+                chat::card(s, look, layer)
+            }
+        }))
         .children(s.terminal_open.then(|| panel::terminal::drawer(s, look, layer)));
     row()
         .key("main")
@@ -130,11 +135,13 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
             |kind| match kind {
                 PanelKind::Changes => (Some(panel::changes::header(s, look)), panel::changes::panel(s, look, layer)),
                 PanelKind::Browser => panel::browser::content(s, look, !s.browser.expanded),
+                PanelKind::Artifacts => panel::designs::content(s, look, layer, !s.designs.expanded),
                 kind => (None, panel_body(look, kind)),
             },
             |s: &mut State| &mut s.dock,
         )))
         .children(panel::browser::expanded_card(s, look))
+        .children(panel::designs::expanded_card(s, look, layer))
 }
 
 /// The whole window.
