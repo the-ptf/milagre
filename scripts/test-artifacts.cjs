@@ -1627,13 +1627,11 @@ async function browserChecks() {
     await screenshot("share-follows-saves");
     await evaluate(`${shareDialog}.querySelector("[aria-label='Close']").click()`);
     await waitFor(`!${shareDialog}`);
-    // A card's preview mounts only once it nears the view, and the first reply's card sits above the fold: scroll to it
-    // once the new reply has landed, or the transcript follows that reply down again.
     await waitFor('!!document.querySelector("[data-artifact=current-artifact]")');
-    // Scroll on every check: on a slow runner the transcript can follow the new reply down again before the preview mounts.
-    await waitFor(
-      '(document.querySelector("[data-artifact=legacy]").scrollIntoView(), document.querySelector("[data-artifact=legacy] iframe")?.srcdoc.includes("How this works 2"))',
-    );
+    const firstReply = 'document.querySelector(\'[data-slot="preview-rail-item"][aria-label^="Go to assistant message 2 of "]\')';
+    await waitFor(firstReply);
+    await evaluate(`${firstReply}.click()`);
+    await waitFor('document.querySelector("[data-artifact=legacy] iframe")?.srcdoc.includes("How this works 2")');
     await waitFor(
       '[...document.querySelectorAll("[data-slot=design-feedback-comment]")].filter(node => /Keep the original wording|Explain the next step/.test(node.textContent)).every(node => node.querySelector("iframe")?.srcdoc.includes("How this works 2"))',
     );
