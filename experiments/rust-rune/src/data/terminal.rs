@@ -318,6 +318,13 @@ impl FakeShell {
             "sleep" | "npm" | "node" | "vim" | "top" => {
                 self.info.busy = true;
                 self.info.title = if command == "npm" { "node".into() } else { command.into() };
+                if command == "npm" {
+                    let label = self.info.label.clone();
+                    let script = args.strip_prefix("run ").unwrap_or(args);
+                    self.output.push_str(&format!(
+                        "\r\n> {label}@0.1.0 {script}\r\n> vite\r\n\r\n  \x1b[1;32mVITE\x1b[0m \x1b[32mv7.1.4\x1b[0m  ready in \x1b[1m312\x1b[0m ms\r\n\r\n  \x1b[32m➜\x1b[0m  \x1b[1mLocal\x1b[0m:   \x1b[36mhttp://localhost:\x1b[1m5173\x1b[0m\x1b[36m/\x1b[0m\r\n"
+                    ));
+                }
                 return;
             }
             _ => self.output.push_str(&format!("zsh: command not found: {command}\r\n")),

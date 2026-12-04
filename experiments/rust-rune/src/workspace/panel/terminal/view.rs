@@ -27,8 +27,8 @@ use crate::workspace::shortcut;
 pub const HEADER: f32 = 36.0;
 /// The screen's padding (`px-2 pt-1.5 pb-1`): left and right, top, bottom.
 pub const PAD: [f32; 3] = [8.0, 6.0, 4.0];
-const MENU: &str = "terminal/menu";
-const SHELL: &str = "terminal/shell";
+pub const MENU: &str = "terminal/menu";
+pub const SHELL: &str = "terminal/shell";
 /// The context menu's width (`MENU_WIDTH` in `TerminalMenu.tsx`).
 const MENU_WIDTH: f32 = 200.0;
 /// The shell picker's popover width.
@@ -334,7 +334,6 @@ fn context_menu(s: &State, look: Look, target: El, can_copy: bool, layer: &mut L
 }
 
 fn confirm(look: Look, link: &str, layer: &mut Layer) {
-    let title = format!("Do you want to navigate to {link}?");
     let cancel = Button::new("terminal/link/cancel", "Cancel")
         .variant(Variant::Secondary)
         .on_press(|s: &mut State, _: &mut Tx| s.terminals.confirm_link = None)
@@ -342,10 +341,11 @@ fn confirm(look: Look, link: &str, layer: &mut Layer) {
     let ok = Button::new("terminal/link/open", "OK").variant(Variant::Primary).on_press(input::open_link).build(look);
     let spec = DialogSpec {
         key: "terminal/link",
-        title: &title,
+        title: "Do you want to navigate to this link?",
         description: Some("WARNING: This link could potentially be dangerous"),
         width: 420.0,
         bar: false,
     };
-    dialog(look, spec, el(), vec![cancel, ok], |s: &mut State, _: &mut Tx| s.terminals.confirm_link = None, layer);
+    let address = text(link).font(look.ap.code()).color(look.t.ink).w_full().wrap();
+    dialog(look, spec, address, vec![cancel, ok], |s: &mut State, _: &mut Tx| s.terminals.confirm_link = None, layer);
 }
