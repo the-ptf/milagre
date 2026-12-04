@@ -177,6 +177,78 @@ Ordinary profile-owner coverage stays 30/112 GPUI commands (27%); fixture-only m
 production composition count. No installed daemon, live profile, credentials, UI or native mobile changes;
 nothing pushed.
 
+### CP4b: Chat lifecycle and accounts on the profile owner, fake providers (2026-12-03)
+
+Commits `79931f8e3`..`4a959b989` (8, on `e4717aea5`). Accepted as fake-provider lifecycle evidence behind the
+opt-in `chat-fixture` constructor (`start_with_fixture(options, providers, identities)`), not a production
+provider cutover. Ordinary `start` and the CLI still neither advertise nor execute any of these; a test
+checks both.
+
+**Accepted:** 12 more commands with Node's results, error shapes, `project:state`/`accounts:changed` events
+and saved files: `chat:delete`, `chat:reload`, `chat:fork`, `chat:detach` (refusal only), `subagent:stop`
+(including `stopSession`), `chat:limit-switch`, `chat:limit-resume` (refusal only),
+`chat:limit-resume:cancel`, `accounts:list`, `accounts:scope`, `accounts:select`, `accounts:assign`. With
+CP4a's eight that covers send to any registered Project with the request's provider/model, queue,
+interrupt, account select/assign, delete/reload/detach and limit switch, plus main's `chat:fork`,
+`chat:delete` and `subagent:stop` (MAIN-DRIFT-2026-12). A command that must stop a running turn interrupts
+it, waits outside the profile lock and runs again. Agent sessions are tracked per provider so reload,
+delete and a session stop close them. `markDisconnectedSubagents` is ported and runs on every
+`project:read`, as Node's `readProject` does.
+
+**Refused before any write or cancel** ("… isn't supported by the Rust owner yet."): `chat:detach`
+(Delegations aren't served); `accounts:scope`/`assign` on a registry not marked `scanned`;
+`chat:limit-resume` scheduling; limit-switch continuations without an agent session or saved with
+routing, guards or another provider; stopping a Chat in a running Negotiation; deleting a Chat with a
+Heartbeat, Designs or page comments.
+
+**Evidence:**
+
+- Node differential (`tests/chat_differential.rs` + `chat-differential.cjs`): this worktree's Node daemon
+  and the Rust owner each serve a copy of one throwaway Node-format profile with fake providers, through
+  the same Node client. **78 cases (73 calls, 5 state captures), 17 events, 0 differences** after
+  normalizing timestamps, turn ids, epochs and versions. The scenario runs fork, subagent stop with and
+  without session, reload, limit switch, limit-resume cancel, delete, detach, all four account commands,
+  a live subagent with background tasks and two `project:read`s.
+- Rollback: after Rust stops, Node's store reopens the Rust copy with identical `accounts.json`, sessions
+  and messages (Node's reopen marking applied to the expected state).
+- Adoption: unchanged `InstalledOwner` client adopts the fixture owner and runs all 12 commands.
+- Gate tests compare profile bytes before and after each refusal; another checks the accounts folder
+  (0700, owned by the user, with Node's messages).
+- Suites with the feature: 24 unit, 13 `chat_fixture`, 1 `chat_differential`, 8 `refusals` and the CP1/CP3
+  Node suites (`node_differential`, `settings_differential`, `image_node`, `origin_node`,
+  `main_branch_node`) all pass. Strict Clippy (`-D warnings`, default and `chat-fixture`, all targets)
+  and `cargo fmt --check` are clean.
+
+**Independent review:** cold opus reviews of the diff. An earlier pass found that `accounts:scope`/`assign`
+cancelled limit-switch continuations before validating the scope (`67a9fbd97`). The final review after the
+adoption test found 1 P1, 4 P2 and several P3s, fixed with failing-first tests (each reproduced against the
+pre-fix code first):
+
+- P1: `chat:limit-switch` saved the account assignment and the cancelled continuation, then refused the
+  continuation (no agent session, or a turn with routing or guards). The continuation is now decided first.
+- P2: `chat:delete` left Heartbeats, Designs and page comments that Node's `retireChat` removes; now
+  refused before any write, along with stopping a Chat in a running Negotiation.
+- P2: a saved `scopes: []` was rejected where Node accepts it.
+- P2: the accounts folder wasn't checked as Node's `preparePrivateDirectory` does.
+- P2: disconnected subagents were marked only before a Project was admitted, not on every read.
+- P3s fixed: session keys used the inbound Chat id; a null provider wasn't read as Claude when counting
+  background work.
+
+Open P3s, documented in the profile-owner README: no `limitedUntil` in `accounts:scope`/`assign` results;
+`chat:reload` of a Chat that keeps starting turns returns "The Chat kept starting new turns." where Node keeps
+waiting; `chat:fork` lacks the Link and Chat-mode-change refusals (neither is served); an unreadable
+`accounts.json` fails per command where Node fails at start; Rust sessions stay live until an explicit
+close, where Node also closes idle ones.
+
+**Coverage** (`node experiments/rust-desktop/owner-coverage.mjs`, 138 GPUI calls): profile owner default
+**34/138 (25%)** of its 43 methods; with `chat-fixture` **49/138 (36%)** of 63; dedicated runtime
+**40/138 (29%)**. Fixture-only methods don't count as production composition.
+
+**Still open in CP4:** real provider composition and qualification, limit-resume scheduling, Links,
+Delegations, Negotiations, Heartbeat/Designs cleanup on delete, the Chats home, Node's registry scan, and a
+full Node differential of send semantics. No installed daemon, live profile, real provider, credentials, UI
+or mobile change; nothing pushed.
+
 Local branch `poc/rust-tauri-local`, parent Chat `/Users/victor/Code/personal/milagre-ade#10904`. Nothing pushed. The migration is **not complete**: the ordinary installed Rust shell still needs the production Node owner; the separate Rust Preview owns its dedicated Rust backend. Keep the existing React UI and retained features. Only browser embedding, voice, floating inbox and decorative effects may be omitted.
 
 Never restart/replace the production host, take over live locks, launch a second live writer or change the native mobile fingerprint without explicit approval. Experimental ownership checks use separate dedicated roots or isolated copies. Real-provider evidence is stated explicitly below; other provider checks remain fake-process evidence. A passing library test is not a production cutover.
