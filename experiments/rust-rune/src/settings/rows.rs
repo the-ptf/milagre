@@ -5,16 +5,18 @@
 use std::rc::Rc;
 
 use rune::{El, Tx, col, el, row, text};
+use rune_kit::{Menu, MenuItem};
 
 use super::search::fold;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
-use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, ROW_TWO_LINE};
+use crate::theme::elevation::{shadow_btn, with_shadows};
+use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, ROW_TWO_LINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::Spot;
-use crate::ui::overlay::menu::{Choice, select as menu_select};
+use crate::ui::overlay::menu::menu;
 
 /// The row or group a title names, for search to scroll to.
 pub fn row_key(title: &str) -> String {
@@ -39,20 +41,18 @@ pub fn note(look: Look, words: &str) -> El {
 
 fn label(look: Look, s: &State, title: &str) -> El {
     let t = look.t;
-    let e = text(title)
-        .key(row_key(title))
-        .font(look.ui(weight(TEXT_13, MEDIUM)))
-        .color(t.ink2)
-        .px(4.0)
-        .py(1.0)
-        .radius(RADIUS_CHIP)
-        .role("heading")
-        .level(2);
+    let e =
+        text(title).key(row_key(title)).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink3).radius(RADIUS_CHIP).role("heading").level(2);
     if lit(s, title) { e.fill(t.hover2) } else { e }
 }
 
-/// A titled group: its label, an optional description, then `rows` in one bordered card divided by lines.
-pub fn group(look: Look, s: &State, title: Option<&str>, description: Option<&str>, rows: Vec<El>) -> El {
+/// A titled group: its label, then `rows` in one bordered card divided by lines, then an optional footer.
+pub fn group(look: Look, s: &State, title: Option<&str>, footer: Option<&str>, rows: Vec<El>) -> El {
+    group_with(look, s, title, None, footer, rows)
+}
+
+/// [`group`] with a control at the label's right edge (`Group`'s `action`).
+pub fn group_with(look: Look, s: &State, title: Option<&str>, action: Option<El>, footer: Option<&str>, rows: Vec<El>) -> El {
     let t = look.t;
     let mut card = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
     for (i, r) in rows.into_iter().enumerate() {
@@ -61,18 +61,15 @@ pub fn group(look: Look, s: &State, title: Option<&str>, description: Option<&st
         }
         card = card.child(r);
     }
-    col()
-        .mt(24.0)
-        .w_full()
-        .children(title.map(|title| {
-            col().mb(8.0).px(1.0).child(row().child(label(look, s, title))).children(description.map(|d| note(look, d).px(4.0).mt(2.0)))
-        }))
-        .child(card)
+    let head = (title.is_some() || action.is_some()).then(|| {
+        row().mb(8.0).px(4.0).gap(16.0).center_y().justify_between().children(title.map(|title| label(look, s, title))).children(action)
+    });
+    col().mt(24.0).w_full().children(head).child(card).children(footer.map(|f| note(look, f).px(4.0).mt(8.0)))
 }
 
 /// A group of choice cards under a label.
 pub fn choice_group(look: Look, s: &State, title: &str, cards: El) -> El {
-    col().mt(24.0).w_full().child(row().mb(8.0).child(label(look, s, title))).child(cards)
+    col().mt(24.0).w_full().child(row().mb(8.0).px(4.0).child(label(look, s, title))).child(cards)
 }
 
 /// A row: its label and description on the left, `control` on the right.
@@ -131,6 +128,7 @@ pub struct Card<'a> {
 }
 
 type Pick = Rc<dyn Fn(&mut State, &str)>;
+type Chosen = Rc<dyn Fn(&mut State, usize, &mut Tx)>;
 
 /// Choice cards in two columns (`ChoiceCards`): one picked out of a few, each a radio with its description.
 pub fn cards(
@@ -195,7 +193,7 @@ fn surfaces(s: &mut State) -> &mut crate::ui::overlay::Surfaces {
     &mut s.settings.surfaces
 }
 
-/// A select of `options`, `selected` ticked, opening in the settings layer.
+/// A select of `options`, `selected` ticked, opening in the settings layer with a 240-wide panel.
 #[allow(clippy::too_many_arguments)]
 pub fn select(
     look: Look,
@@ -207,13 +205,59 @@ pub fn select(
     layer: &mut Layer,
     on_select: impl Fn(&mut State, usize, &mut Tx) + 'static,
 ) -> El {
-    let choices: Vec<Choice> = options.iter().map(|label| Choice { group: None, label }).collect();
+    select_w(look, s, key, label, options, selected, SELECT_WIDTH, layer, on_select)
+}
+
+/// The select panel's default width (`Select`'s `width`).
+pub const SELECT_WIDTH: f32 = 240.0;
+
+/// [`select`] with a `width`-wide panel; the trigger (`Select`'s field variant) fits its label.
+#[allow(clippy::too_many_arguments)]
+pub fn select_w(
+    look: Look,
+    s: &State,
+    key: &str,
+    label: &str,
+    options: &[&str],
+    selected: usize,
+    width: f32,
+    layer: &mut Layer,
+    on_select: impl Fn(&mut State, usize, &mut Tx) + 'static,
+) -> El {
+    let t = look.t;
     let spot = Spot::of(&s.settings.surfaces, key, label);
-    let on_select = move |s: &mut State, i: usize, tx: &mut Tx| {
-        s.settings.surfaces.close();
-        on_select(s, i, tx);
+    let value = options.get(selected).copied().unwrap_or_default();
+    let trigger = row()
+        .key(format!("{key}-value"))
+        .role("button")
+        .label(format!("{label}: {value}"))
+        .focusable(true)
+        .h(CONTROL_MD)
+        .pl(12.0)
+        .pr(8.0)
+        .gap(8.0)
+        .center_y()
+        .radius(RADIUS_CONTROL)
+        .no_window_drag()
+        .child(text(value).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).min_w(0.0).truncate())
+        .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
+    let trigger = if spot.open { trigger.fill(t.hover2) } else { trigger.fill(t.surface).hover(t.hover) };
+    let trigger = with_shadows(trigger, shadow_btn(t));
+    let on_select: Chosen = Rc::new(on_select);
+    let rows = |mut m: Menu| {
+        m = m.min_width(width);
+        for (i, option) in options.iter().enumerate() {
+            let pick = on_select.clone();
+            m = m.item(MenuItem::new(*option).key(format!("{key}/{i}")).checked(i == selected).on_select_tx(
+                move |s: &mut State, tx: &mut Tx| {
+                    s.settings.surfaces.close();
+                    pick(s, i, tx);
+                },
+            ));
+        }
+        m
     };
-    menu_select(look, spot, &choices, selected, surfaces, on_select, layer)
+    menu(look, spot, trigger, rows, surfaces, layer)
 }
 
 /// A secondary text in a row's control spot.

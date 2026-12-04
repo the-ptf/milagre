@@ -10,12 +10,15 @@ pub mod about;
 pub mod appearance;
 pub mod chat;
 pub mod church;
+pub mod editors;
 pub mod general;
 pub mod keybindings;
 pub mod nav;
 pub mod notifications;
 pub mod rows;
+pub mod scenes;
 pub mod search;
+pub mod snooze;
 pub mod store;
 pub mod stubs;
 
@@ -79,6 +82,11 @@ pub struct Settings {
     pub played: Option<String>,
     /// The search text the active hit was picked for, and its index; another text starts back at the first hit.
     pub pointer: (String, usize),
+    /// The time Snooze options read, in ms since the epoch, and the zone's offset in minutes; the system's when unset.
+    pub clock: Option<i64>,
+    /// The editors installed on this computer, found when the window starts.
+    pub editors: Vec<editors::Editor>,
+    pub zone: Option<i32>,
 }
 
 impl Settings {
@@ -107,6 +115,7 @@ impl State {
             self.settings.store = SettingsStore::read(&saved);
         }
         self.settings.custom = appearance::CustomEdit::of(&self.settings.store.appearance);
+        self.settings.editors = editors::installed();
         self.apply_settings();
         self.read_keybindings(LOCAL);
         self

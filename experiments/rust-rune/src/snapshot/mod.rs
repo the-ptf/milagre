@@ -3,6 +3,7 @@
 //! or compare; `snapshot::tests` renders every scene once.
 
 use crate::app::{PanelTab, State};
+use crate::settings::scenes as settings;
 use crate::theme::ColorMode;
 use crate::ui::gallery;
 
@@ -59,6 +60,17 @@ pub const SCENES: &[Scene] = &[
     ("gallery-dialog", gallery::scene_dialog),
     ("gallery-sheet", gallery::scene_sheet),
     ("gallery-dock", gallery::scene_dock),
+    ("settings-general", settings::general),
+    ("settings-appearance", settings::appearance),
+    ("settings-custom-theme", settings::custom_theme),
+    ("settings-chat", settings::chat),
+    ("settings-notifications", settings::notifications),
+    ("settings-keybindings", settings::keybindings),
+    ("settings-church", settings::church),
+    ("settings-about", settings::about),
+    ("settings-this-mac", settings::this_mac),
+    ("settings-project", settings::project),
+    ("settings-search", settings::search),
 ];
 
 #[cfg(test)]
