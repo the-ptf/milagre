@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   BubbleChatIcon,
@@ -12,7 +13,7 @@ import {
   ReactIcon,
 } from "@hugeicons/core-free-icons";
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
-import { imageLabel, projectMentionLabel, skillLabel } from "@milagre/shared/prompt-parts";
+import { imageLabel, projectMentionLabel, skillLabel, type PromptPart } from "@milagre/shared/prompt-parts";
 import { withAlpha } from "@milagre/shared/themes";
 import { Icon, type IconData } from "./icons";
 import { lineHeight, radius, type } from "./design-tokens";
@@ -147,6 +148,31 @@ export function ProjectMentionChip({ name }: { name: string }) {
       </Text>
     </Box>
   );
+}
+
+export type PromptPartActions = {
+  chatTitle: (id: number) => string;
+  openChat?: (id: number) => (() => void) | undefined;
+  openFile?: (path: string) => void;
+  openImage?: (index: number) => void;
+};
+
+/** One part of a sent prompt inside its Text: a chip for a mention, the plain text otherwise. */
+export function promptPartNode(part: PromptPart, index: number, actions: PromptPartActions): ReactNode {
+  if (part.kind === "skill") return <SkillChip key={index} name={part.name} />;
+  if (part.kind === "file") {
+    const { openFile } = actions;
+    return <FileMentionChip key={index} path={part.path} onOpen={openFile ? () => openFile(part.path) : undefined} />;
+  }
+  if (part.kind === "computer") return <ComputerMentionChip key={index} name={part.name} />;
+  if (part.kind === "project") return <ProjectMentionChip key={index} name={part.name} />;
+  if (part.kind === "chat")
+    return <ChatMentionChip key={`chat:${part.id}:${part.start}`} title={actions.chatTitle(part.id)} onOpen={actions.openChat?.(part.id)} />;
+  if (part.kind === "image") {
+    const { openImage } = actions;
+    return <ImageMentionChip key={index} index={part.index} onOpen={openImage ? () => openImage(part.index) : undefined} />;
+  }
+  return part.text;
 }
 
 const MENTION_ICONS: Record<"chat" | "computer" | "project" | "orchestrator" | "paradise" | "browser", IconData> = {

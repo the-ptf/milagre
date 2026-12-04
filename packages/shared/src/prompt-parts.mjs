@@ -352,6 +352,14 @@ function quoteTokens(prompt, quotes) {
 }
 
 /** Split a prompt into text, skill, chat, computer, Project, file, image and quote parts. The parts' text joins back into the prompt. */
+/**
+ * A sent prompt read for display: a user message or the typed answer to a question. Every computer and Project mention
+ * shows as a chip, known here or not, because the composer only inserts them from its @ menu.
+ */
+export function sentPromptParts(prompt, opts) {
+  return promptParts(prompt, { ...opts, computers: () => true, projects: () => true });
+}
+
 export function promptParts(prompt, { skills, files, images = 0, quotes = 0, chats = () => false, computers = () => false, projects = () => false }) {
   const marks = [];
   let offset = 0;
