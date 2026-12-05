@@ -78,6 +78,8 @@ pub struct Onboarding {
     pub still: bool,
     /// The Project the host is opening (from the folder in `Some`), cloning or making.
     pub making: Option<(Option<PathBuf>, Read<OpenProject>)>,
+    /// The last `accounts:list` (or sign-in answer): which account signs in and whether it is signing in now.
+    pub accounts: Option<serde_json::Value>,
 }
 
 impl Onboarding {
@@ -254,7 +256,12 @@ impl State {
             Polled::Ready(Ok(usage)) => Some(usage),
             _ => None,
         };
-        self.onboarding.rows = agent_rows(usage.as_ref());
+        let mut rows = agent_rows(usage.as_ref());
+        if let Some(accounts) = &self.onboarding.accounts {
+            agent::apply_accounts(&mut rows, accounts);
+        }
+        self.onboarding.rows = rows;
+        self.onboarding_follow_sign_in();
     }
 }
 

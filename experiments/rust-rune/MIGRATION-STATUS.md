@@ -89,7 +89,7 @@ arguments each sends.
 ## Still missing
 
 - The splash leaves without main's logo shrink (`splash-logo-leave`) and the workspace lands without `app-enter`'s slide: a Rune exit transition fades the splash as one layer. The window draws the splash at once and the workspace once the snapshot and this computer's recent Projects are in (about 130 ms against a throwaway daemon, from about 310 ms of blocking before the window opened); usage, models and paired computers land after.
-- Onboarding has no signing-in state with Cancel while `accounts:login` waits; a CLI update doesn't refresh the model lists (`PROVIDERS_UPDATED`); dismissed CLI releases are forgotten on relaunch (main keeps them).
+- Onboarding's signing-in rows read `accounts:list` every 1.5 s but not again on window focus. A CLI update doesn't refresh the model lists (`PROVIDERS_UPDATED`); dismissed CLI releases are forgotten on relaunch (main keeps them).
 - The Browser panel doesn't read its list again on window focus or after a step completes (main reads at most every 15 s on steps); paired computers' servers (`agent:ports` from `computers:event`) aren't listed, as main's start page doesn't list them either.
 - Opening the panel on a Chat with no tabs gives a blank tab; main opens the first streamed page instead.
 - Login capture, saved logins and session import in the Browser panel (`browser-panel:save-login`, `import-*`): Electron main process only.

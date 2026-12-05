@@ -238,3 +238,56 @@ fn onboarding_waits_for_the_snapshot_and_decides_from_it() {
     with_project.boot_done();
     assert!(!with_project.onboarding.active);
 }
+
+#[test]
+fn sign_in_waits_in_the_browser_with_cancel_until_the_account_answers() {
+    let fixture = FixtureSource::new();
+    let mut s = State::on_fixture(fixture.clone());
+    s.onboarding.active = true;
+    s.onboarding.rows = agent_rows(None);
+    s.onboarding.rows.iter_mut().filter(|row| row.provider == "claude").for_each(|row| row.state = AgentState::SignedOut);
+    s.onboarding_act("claude");
+    let claude = s.onboarding.rows.iter().find(|row| row.provider == "claude").unwrap().clone();
+    assert_eq!(claude.state, AgentState::SigningIn);
+    assert_eq!(claude.detail, super::agent::SIGNING_IN);
+    assert_eq!(claude.account.as_deref(), Some("default"));
+    assert!(s.onboarding.working.is_none(), "Cancel stays pressable while the browser is open");
+    assert!(s.timers.pending(super::act::SIGN_IN_POLL), "the accounts are read again while it signs in");
+
+    s.onboarding_act("claude");
+    let cancels = fixture.settings_host().calls_of("accounts:cancel");
+    assert_eq!(cancels.iter().map(|call| call.args.clone()).collect::<Vec<_>>(), [serde_json::json!(["claude", "default"])]);
+    let claude = s.onboarding.rows.iter().find(|row| row.provider == "claude").unwrap();
+    assert_eq!(claude.state, AgentState::SignedOut);
+    assert_eq!(claude.detail, "Installed · not signed in");
+    assert!(!s.timers.pending(super::act::SIGN_IN_POLL));
+}
+
+#[test]
+fn a_signing_in_row_offers_cancel() {
+    let mut rt = runtime();
+    rt.update(|s, _| super::scenes::signing_in(s));
+    rt.frame(0.1);
+    rt.frame(0.2);
+    let tree = format!("{:?}", rt.accessibility_tree());
+    assert!(tree.contains("Cancel"), "{tree}");
+    assert!(tree.contains(super::agent::SIGNING_IN), "{tree}");
+}
+
+#[test]
+fn accounts_decide_a_row_after_the_plan_reads() {
+    let mut rows = agent_rows(None);
+    rows.iter_mut().for_each(|row| row.state = AgentState::SignedOut);
+    let accounts = serde_json::json!({ "providers": [
+        { "provider": "claude", "selectedId": "work", "accounts": [
+            { "id": "default", "state": "ready" },
+            { "id": "work", "state": "ready", "plan": "Max" } ] },
+        { "provider": "codex", "accounts": [ { "id": "default", "state": "error", "message": "Your plan ended" } ] },
+    ] });
+    super::agent::apply_accounts(&mut rows, &accounts);
+    let row = |provider: &str| rows.iter().find(|row| row.provider == provider).unwrap().clone();
+    assert_eq!((row("claude").state, row("claude").detail), (AgentState::Ready, "Signed in · Max plan".to_string()));
+    assert_eq!(row("claude").account.as_deref(), Some("work"));
+    assert_eq!((row("codex").state, row("codex").detail), (AgentState::SignedOut, "Your plan ended".to_string()));
+    assert_eq!(row("kiro").account, None);
+}

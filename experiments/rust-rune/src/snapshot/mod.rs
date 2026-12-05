@@ -333,6 +333,7 @@ pub const SCENES: &[Scene] = &[
     ("toasts", crate::notices::scenes::toasts),
     ("save-failure", crate::notices::scenes::save_failure),
     ("splash", crate::onboarding::scenes::splash),
+    ("onboarding-signing-in", crate::onboarding::scenes::signing_in),
 ];
 
 #[cfg(test)]
