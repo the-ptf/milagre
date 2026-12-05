@@ -252,7 +252,7 @@ fn tabs_open_close_and_reopen_as_main_s_do() {
 fn streamed_pages_open_here_and_leave_the_row() {
     let mut rt = runtime(|s| {
         s.open_browser();
-        let key = s.open.clone().unwrap();
+        let key = (*s.open).clone().unwrap();
         s.settings_request(
             "t",
             crate::data::LOCAL,
@@ -273,7 +273,7 @@ fn streamed_pages_open_here_and_leave_the_row() {
 #[test]
 fn each_chat_keeps_its_own_panel() {
     let mut rt = runtime(State::open_browser);
-    let first = rt.state.open.clone().unwrap();
+    let first = (*rt.state.open).clone().unwrap();
     load(&mut rt, "http://localhost:3000/");
     let other = rt.state.model.rows.iter().map(|row| row.key.clone()).find(|key| *key != first && !remote(key)).unwrap();
     rt.update(|s, _| s.open_chat(&other));
@@ -336,11 +336,11 @@ fn signing_out_clears_one_computer_s_session() {
 fn tabs_survive_a_relaunch() {
     let path = std::env::temp_dir().join(format!("milagre-rune-browser-{}.json", std::process::id()));
     let _ = std::fs::remove_file(&path);
-    let mut rt = runtime(|s| s.browser = BrowserState::load(Some(path.clone())));
+    let mut rt = runtime(|s| *s.browser = BrowserState::load(Some(path.clone())));
     rt.update(|s, _| s.open_browser());
     step(&mut rt);
     let id = load(&mut rt, "http://localhost:3000/");
-    let key = rt.state.open.clone().unwrap();
+    let key = (*rt.state.open).clone().unwrap();
     let again = BrowserState::load(Some(path.clone()));
     let chat = again.tabs.chat(&key);
     assert!(chat.open);

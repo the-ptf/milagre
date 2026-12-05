@@ -242,6 +242,12 @@ pub fn view(s: &State, look: Look, footer: El) -> El {
         .child(footer)
 }
 
+/// Whether the new-Chat tray holds the Chat card, which leaves no row selected. Read without tracking the composer, so
+/// typing doesn't build the sidebar again; the sidebar card's zone takes it as an input instead.
+pub fn new_chat_open(s: &State) -> bool {
+    rune::Tracked::untracked(&s.composer).new_chat.is_some()
+}
+
 /// The sidebar's overlays (a row's menu, Filters, the + menu, the Link popovers), for the window's overlay layer; the
 /// rail has only Filters and the + menu.
 pub fn overlays(s: &State, look: Look) -> Vec<El> {
@@ -249,7 +255,7 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     let kit = crate::theme::kit(look);
     filters::overlay(s, &kit, &mut layer);
     new_menu::overlay(s, look, &mut layer);
-    if !s.sidebar_open {
+    if !*s.sidebar_open {
         return layer;
     }
     let running = s.sidebar.book.history.toast().is_some_and(|toast| s.sidebar.toast_until.is_some_and(|(id, _)| id == toast.id));

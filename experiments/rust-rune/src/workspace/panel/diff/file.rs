@@ -275,7 +275,7 @@ pub fn comment_card(look: Look, comment: &DiffComment, outdated: bool, editable:
     actions = actions.child(
         icon_button(look, format!("diff/comment:{}/delete", comment.id), &icons::DELETE_02, "Delete comment", true).on_press(
             move |s: &mut State| {
-                let review = &mut s.review;
+                let review = &mut *s.review;
                 review.diff.remove(&mut review.prefs, std::slice::from_ref(&id));
                 review.diff.draft = None;
             },
@@ -383,7 +383,7 @@ pub fn save(s: &mut State, path: &str) {
         return;
     }
     let mode = s.review.shown_mode();
-    let review = &mut s.review;
+    let review = &mut *s.review;
     if let Some(id) = &draft.editing {
         review.diff.update(&mut review.prefs, id, body);
         return;

@@ -149,7 +149,7 @@ fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
 #[test]
 fn title_first_folds_every_family_and_its_root_stands_in_for_an_open_subchat() {
     let mut run = Run::new();
-    run.act(|s, _| s.open = Some(CHILD.into()));
+    run.act(|s, _| *s.open = Some(CHILD.into()));
     run.act(|s, _| s.sidebar_set_style(super::RowStyle::TitleFirst));
     assert!(!run.keys().contains(&CHILD.to_string()));
     assert_eq!(run.read(|s| s.sidebar_stand_in()).as_deref(), Some(PARENT));

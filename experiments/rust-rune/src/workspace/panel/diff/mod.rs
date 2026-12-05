@@ -302,6 +302,6 @@ pub fn send_comments(s: &mut State) {
         return;
     }
     let ids: Vec<String> = sent.into_iter().map(|comment| comment.id).collect();
-    let review = &mut s.review;
+    let review = &mut *s.review;
     review.diff.remove(&mut review.prefs, &ids);
 }

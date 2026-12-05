@@ -104,12 +104,12 @@ pub fn setup(s: &mut State, waker: Waker) {
 
 /// `AppSpec::poll`: takes a rebuilt model.
 pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
-    let open = s.open.clone();
+    let open = (*s.open).clone();
     let Some(model) = s.live.as_mut().and_then(|shell| shell.poll(open.as_deref())) else { return false };
-    s.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
+    *s.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
     if let Some(shell) = s.live.as_mut() {
         shell.open.clone_from(&s.open);
     }
-    s.model = Rc::new(model);
+    *s.model = Rc::new(model);
     true
 }

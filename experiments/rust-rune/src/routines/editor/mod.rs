@@ -361,9 +361,10 @@ pub fn with(s: &mut State, f: impl FnOnce(&mut Editor)) {
 
 /// A text field of the open editor, for its `on_edit`.
 pub fn text_of(s: &mut State, pick: fn(&mut Texts) -> &mut TextEdit) -> &mut TextEdit {
-    match s.routines.editor.as_mut() {
+    let routines = &mut *s.routines;
+    match routines.editor.as_mut() {
         Some(editor) => pick(&mut editor.texts),
-        None => &mut s.routines.scratch,
+        None => &mut routines.scratch,
     }
 }
 

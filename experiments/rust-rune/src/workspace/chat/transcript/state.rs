@@ -2,6 +2,7 @@
 //! the page loaded before the first, and the pills' and find bar's own state. It belongs to one Chat and starts
 //! over when another opens.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -54,9 +55,12 @@ pub struct ColumnState {
     pub zoom: ImageZoom,
     /// Stands far enough above the bottom to offer Go to bottom.
     pub far: bool,
-    /// The clock when this Chat opened, and the last clock seen (seconds), for the running timer.
-    pub opened: Option<f64>,
-    pub clock: f64,
+    /// The clock when this Chat opened, and the last clock seen (seconds), for the running timer. Cells, so the frame
+    /// clock moves without counting as a change to the column: the view shows it only through [`Ticks`].
+    ///
+    /// [`Ticks`]: super::tick::Ticks
+    pub opened: Cell<Option<f64>>,
+    pub clock: Cell<f64>,
     /// The last action that failed, shown under the transcript.
     pub error: Option<String>,
     pub pending: Vec<Pending>,
@@ -71,7 +75,7 @@ pub struct ColumnState {
 impl ColumnState {
     /// Milliseconds since the Chat opened, on the frame clock.
     pub fn elapsed_ms(&self) -> Millis {
-        self.opened.map_or(0, |opened| ((self.clock - opened).max(0.0) * 1000.0) as Millis)
+        self.opened.get().map_or(0, |opened| ((self.clock.get() - opened).max(0.0) * 1000.0) as Millis)
     }
 }
 
@@ -160,48 +164,59 @@ pub fn append_notes(s: &mut State, notes: Vec<String>) {
     model.chat.items = items;
 }
 
-/// Starts over for a newly opened Chat, settles replies that came, and keeps the running timer ticking.
+/// Starts over for a newly opened Chat, settles replies that came, and keeps the running timer ticking. It borrows the
+/// column to change it only when something did, so a frame that changes nothing leaves the transcript's region as it
+/// was.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
-    let column = &mut s.chat_column;
-    if column.chat != s.model.chat.key {
-        *column = ColumnState { chat: s.model.chat.key.clone(), ..ColumnState::default() };
+    if s.chat_column.chat != s.model.chat.key {
+        *s.chat_column = ColumnState { chat: s.model.chat.key.clone(), ..ColumnState::default() };
         changed = true;
         if tx.focused().is_some_and(|key| key.starts_with("composer/") && key != crate::workspace::chat::composer::INPUT) {
             tx.blur();
         }
     }
-    if column.opened.is_none() {
-        column.opened = Some(clock);
+    if s.chat_column.opened.get().is_none() {
+        s.chat_column.opened.set(Some(clock));
     }
-    let mut done = Vec::new();
-    for pending in std::mem::take(&mut column.pending) {
-        match poll_once(pending.future) {
-            Polled::Ready(result) => done.push((result, pending.then)),
-            Polled::Pending(future) => column.pending.push(Pending { future, then: pending.then }),
+    if !s.chat_column.pending.is_empty() {
+        let column = &mut s.chat_column;
+        let mut done = Vec::new();
+        for pending in std::mem::take(&mut column.pending) {
+            match poll_once(pending.future) {
+                Polled::Ready(result) => done.push((result, pending.then)),
+                Polled::Pending(future) => column.pending.push(Pending { future, then: pending.then }),
+            }
+        }
+        for (result, then) in done {
+            settle(s, result, then);
+            changed = true;
         }
     }
-    for (result, then) in done {
-        settle(s, result, then);
-        changed = true;
-    }
     let visible = shown(s);
-    let column = &mut s.chat_column;
-    if column.zoom.poll(clock, tx) {
+    if s.chat_column.zoom.gliding() && s.chat_column.zoom.poll(clock, tx) {
         changed = true;
     }
+    let column = &s.chat_column;
+    let second = column.clock.get().floor();
+    column.clock.set(clock);
     if let Some(run) = s.model.chat.thread.run.as_ref() {
-        column.waited.extend(run.approvals.iter().filter_map(|request| request.step_id.as_ref().map(|id| id.to_string())));
-        let second = column.clock.floor();
-        column.clock = clock;
+        let waited: Vec<String> = run
+            .approvals
+            .iter()
+            .filter_map(|request| request.step_id.as_ref().map(|id| id.to_string()))
+            .filter(|id| !column.waited.contains(id))
+            .collect();
         if visible && !column.ticks.is_empty() {
             if clock.floor() > second && column.ticks.advance(s.model.chat.thread.at + column.elapsed_ms()) {
                 changed = true;
             }
             tx.wake_at(clock.floor() + 1.0);
         }
+        if !waited.is_empty() {
+            s.chat_column.waited.extend(waited);
+        }
     } else {
-        column.clock = clock;
         column.ticks.clear();
     }
     changed

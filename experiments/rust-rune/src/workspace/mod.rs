@@ -58,7 +58,7 @@ pub const TERMINAL_HEIGHT: f32 = 280.0;
 
 /// The sidebar card's width: its saved width open, the rail collapsed.
 pub fn sidebar_width(s: &State) -> f32 {
-    if s.sidebar_open { s.layout.sidebar_width } else { RAIL_WIDTH }
+    if *s.sidebar_open { s.layout.sidebar_width } else { RAIL_WIDTH }
 }
 
 /// The sidebar card's right edge.
@@ -113,7 +113,7 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(page);
     }
     let page = page_shown(s);
-    let terminal = s.terminal_open && !page;
+    let terminal = *s.terminal_open && !page;
     let chat = col()
         .key("main/chat")
         .h_full()

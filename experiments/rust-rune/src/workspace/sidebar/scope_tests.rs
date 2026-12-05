@@ -40,7 +40,7 @@ fn a_grouped_list_lifts_its_pins_under_a_pinned_label() {
 #[test]
 fn new_chat_on_a_heading_starts_one_in_that_project() {
     let (mut run, id) = grouped();
-    run.act(|s, _| s.open = None);
+    run.act(|s, _| *s.open = None);
     let scope = run.read(|s| s.sidebar_group(&id).map(|group| group.scope.clone())).expect("heading");
     run.hover(&format!("sidebar/group/{id}"));
     run.press(&format!("sidebar/scope-new/{id}"));
@@ -50,7 +50,7 @@ fn new_chat_on_a_heading_starts_one_in_that_project() {
 #[test]
 fn the_open_chats_heading_is_current_and_its_new_chat_stays_there() {
     let (mut run, _) = grouped();
-    run.act(|s, _| s.open = Some(PLAIN.to_owned()));
+    run.act(|s, _| *s.open = Some(PLAIN.to_owned()));
     let id = heading_of(&mut run, PLAIN);
     assert!(run.read(|s| s.sidebar_group(&id).is_some_and(|group| s.sidebar_group_current(group))));
     run.act(|s, _| s.sidebar_scope_new_chat(&id));

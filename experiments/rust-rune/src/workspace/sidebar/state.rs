@@ -90,7 +90,7 @@ pub const NOW_EVERY: f64 = 30.0;
 const NOW_TICK: &str = "sidebar/now";
 
 fn ages_shown(s: &State) -> bool {
-    s.sidebar_open && (s.sidebar.show.last_activity || s.sidebar.done_open)
+    *s.sidebar_open && (s.sidebar.show.last_activity || s.sidebar.done_open)
 }
 
 fn tick_now(s: &mut State) -> bool {
@@ -216,6 +216,21 @@ impl SidebarState {
     }
 }
 
+/// Whether a poll has nothing to do: no list or write in flight, no scroll to rewind, and the undo toast where it was.
+fn sidebar_quiet(sidebar: &super::SidebarState, clock: f64, tx: &mut Tx) -> bool {
+    if sidebar.rewind || sidebar.loading.is_some() || !sidebar.pending.is_empty() {
+        return false;
+    }
+    match (sidebar.book.history.toast().map(|toast| toast.id), sidebar.toast_until) {
+        (None, None) => true,
+        (Some(id), Some((until_id, until))) if id == until_id && clock < until => {
+            tx.wake_at(until);
+            true
+        }
+        _ => false,
+    }
+}
+
 impl State {
     /// Sends a write; one that does not answer at once is polled until it does.
     pub fn sidebar_send(&mut self, write: HostWrite) {
@@ -231,8 +246,11 @@ impl State {
         if ages_shown(self) && !self.timers.pending(NOW_TICK) {
             self.timers.every(NOW_TICK, NOW_EVERY, tick_now);
         }
+        self.sidebar.book.tick(clock);
+        if sidebar_quiet(&self.sidebar, clock, tx) {
+            return false;
+        }
         let sidebar = &mut self.sidebar;
-        sidebar.book.tick(clock);
         if std::mem::take(&mut sidebar.rewind) {
             tx.scroll_to_instant(super::LIST_SCROLL, 0.0, 0.0);
         }

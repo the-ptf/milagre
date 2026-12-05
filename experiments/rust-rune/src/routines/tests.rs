@@ -51,7 +51,7 @@ fn routines_take_the_whole_width_over_the_panels() {
     let mut rt = runtime(|s| {
         s.open_dock(crate::workspace::dock::PanelKind::Changes);
         s.open_dock(crate::workspace::dock::PanelKind::Browser);
-        s.terminal_open = true;
+        *s.terminal_open = true;
         s.layout.set_details_open(true);
         scenes::list(s);
     });

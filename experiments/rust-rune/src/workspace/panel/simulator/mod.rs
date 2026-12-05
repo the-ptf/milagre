@@ -370,12 +370,12 @@ pub fn sync(s: &mut State) {
 /// Follows the open Chat, reads the list on its schedule, and runs the viewer's clock.
 pub fn poll(s: &mut State, clock: f64, tx: &mut rune::Tx) -> bool {
     let mut changed = false;
-    if s.simulator.chat != s.open {
+    if s.simulator.chat != *s.open {
         viewer::dispose(s);
         if s.dock.is_open(PanelKind::Simulator) {
             s.dock.close(PanelKind::Simulator);
         }
-        s.simulator = SimulatorState { chat: s.open.clone(), loading: true, ..SimulatorState::default() };
+        *s.simulator = SimulatorState { chat: (*s.open).clone(), loading: true, ..SimulatorState::default() };
         s.simulator.next_list = Some(clock);
         changed = true;
     }

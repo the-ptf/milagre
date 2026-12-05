@@ -210,11 +210,15 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
         line = line.child(el().w(12.0));
     }
     let ticking = step.started_at.filter(|_| running);
-    line = line.children(duration.clone().map(|d| match ticking {
-        Some(start) => row().min_w(40.0).justify_end().child(
-            s.chat_column.ticks.named_text(&format!("{key}/duration"), Clock::Step(start), now(s), look.ui(TEXT_11)).color(t.ink3).nowrap(),
-        ),
-        None => text(d).font(look.ui(TEXT_11)).color(t.ink3).nowrap().min_w(40.0).align(rune::Align::End),
+    let clock = format!("{key}/duration");
+    line = line.children(duration.clone().map(|d| {
+        match ticking {
+            Some(start) => row()
+                .min_w(40.0)
+                .justify_end()
+                .child(s.chat_column.ticks.text(&clock, Clock::Step(start), now(s), look.ui(TEXT_11)).color(t.ink3).nowrap()),
+            None => text(d).font(look.ui(TEXT_11)).color(t.ink3).nowrap().min_w(40.0).align(rune::Align::End),
+        }
     }));
     let state = if waiting {
         ", Waiting for approval"
@@ -229,9 +233,12 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
         line = line
             .hover(t.hover)
             .role("button")
-            .label(step_name(step, running && !waiting, waiting, state, duration.as_deref()))
+            .label(step_name(step, running && !waiting, waiting, state, duration.as_deref().filter(|_| ticking.is_none())))
             .expanded(open)
             .on_press(toggle_step(key.to_owned()));
+        if ticking.is_some() {
+            line = line.described_by(clock);
+        }
     }
     let line = match approval {
         Some(request) => super::approval::inline(s, look, request, &step_display_title(step, false, true), line),
@@ -256,7 +263,9 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
         .children((open && openable).then(|| details(s, look, key, step, inset)))
 }
 
-/// A step row's accessible name: what it shows, from the title to the time.
+/// A step row's accessible name: what it shows, from the title to the time. A running call's time is its
+/// description instead, read from the clock as it paints, so the name holds still and the view needn't build each
+/// second.
 fn step_name(step: &ChatStep, running: bool, waiting: bool, state: &str, duration: Option<&str>) -> String {
     let note = (!running).then(|| step.summary.as_ref().or(step.note.as_ref())).flatten().map(ToString::to_string);
     let mut name = step_display_title(step, running, waiting).replace('`', "");
@@ -309,6 +318,8 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
     let waiting = current.is_some_and(is_waiting);
     let running_count = fold.steps.iter().filter(|step| step.status == StepStatus::Running).count();
     let duration = activity_duration(&fold.steps, live, now(s));
+    let ticking = fold.steps.iter().filter_map(|step| step.started_at).min().filter(|_| live && duration.is_some());
+    let clock = format!("{key}/duration");
     let label_style = look.ui(weight(TEXT_12, REGULAR));
     let name = match current {
         Some(_) if running_count > 1 && !waiting => format!("Running {running_count} calls"),
@@ -320,7 +331,7 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
         waiting.then(|| "Waiting for approval".to_owned()),
         (fold.failed > 0).then(|| format!("{} failed", fold.failed)),
         (live && !waiting).then(|| format!("{} calls", fold.steps.len())),
-        duration.clone(),
+        duration.clone().filter(|_| ticking.is_none()),
     ];
     let name = std::iter::once(name).chain(state.into_iter().flatten()).collect::<Vec<_>>().join(", ");
     let label: El = match current {
@@ -353,14 +364,17 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
         .children((fold.failed > 0).then(|| failed_mark(look, Some(format!("{} failed", fold.failed)))))
         .children((live && !waiting).then(|| text(format!("{} calls", fold.steps.len())).font(look.ui(TEXT_11)).color(t.ink3).nowrap()))
         .children(duration.map(|d| {
-            match fold.steps.iter().filter_map(|step| step.started_at).min().filter(|_| live) {
-                Some(start) => s.chat_column.ticks.named_text(&format!("{key}/duration"), Clock::Step(start), now(s), look.ui(TEXT_11)),
-                None => text(d).key(format!("{key}/duration")).font(look.ui(TEXT_11)),
+            match ticking {
+                Some(start) => s.chat_column.ticks.text(&clock, Clock::Step(start), now(s), look.ui(TEXT_11)),
+                None => text(d).key(clock.clone()).font(look.ui(TEXT_11)),
             }
             .color(t.ink3)
             .nowrap()
         }))
         .child(chevron(look, open));
+    if ticking.is_some() {
+        header = header.described_by(clock);
+    }
     if waiting && let Some(request) = current.and_then(|step| approval_for(s, step)) {
         header = super::approval::inline(s, look, request, &step_display_title(current.unwrap_or(&fold.steps[0]), false, true), header);
     }

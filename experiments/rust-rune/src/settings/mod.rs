@@ -382,7 +382,7 @@ impl State {
         self.settings.highlight = Some(title.to_owned());
         self.settings.found = true;
         self.timers
-            .after("settings/glow", GLOW_AFTER, |s| s.settings.glow.pulse(crate::theme::Look::new(s.ap, s.drawn_dark.get()).t.accent));
+            .after("settings/glow", GLOW_AFTER, |s| s.settings.glow.pulse(crate::theme::Look::new(*s.ap, s.drawn_dark.get()).t.accent));
         self.timers.after("settings/found", FOUND_FOR, |s| s.settings.found = false);
     }
 

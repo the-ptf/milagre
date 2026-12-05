@@ -173,7 +173,7 @@ impl State {
 
     /// The open Chat's key, when a Chat is open.
     fn browser_key(&self) -> Option<String> {
-        self.open.clone().filter(|key| !key.is_empty())
+        (*self.open).clone().filter(|key| !key.is_empty())
     }
 
     /// The open Chat's front tab.
@@ -551,7 +551,8 @@ fn read_proxies(s: &mut State) -> bool {
         }
     }
     let mut changed = false;
-    s.browser.proxy_reads.retain(|computer, read| {
+    let browser = &mut *s.browser;
+    browser.proxy_reads.retain(|computer, read| {
         read.land();
         if read.loading() {
             return true;
@@ -560,7 +561,7 @@ fn read_proxies(s: &mut State) -> bool {
             (Some(port), _) => Ok(*port),
             (None, error) => Err(error.unwrap_or("no route to it is open").to_owned()),
         };
-        s.browser.proxies.insert(computer.clone(), route);
+        browser.proxies.insert(computer.clone(), route);
         changed = true;
         false
     });

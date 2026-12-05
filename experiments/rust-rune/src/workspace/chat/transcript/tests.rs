@@ -293,6 +293,64 @@ fn the_run_timer_keeps_counting_when_the_chat_opens_again() {
     assert!(after >= before, "the timer went back from {before}s to {after}s");
 }
 
+/// What a reader hears for the element keyed `key`: its name, then its description.
+fn spoken(rt: &Runtime<State>, key: &str) -> Option<(String, Option<String>)> {
+    fn find(node: &serde_json::Value, key: &str) -> Option<(String, Option<String>)> {
+        if node["key"].as_str() == Some(key) {
+            return Some((node["name"].as_str()?.to_owned(), node["description"].as_str().map(str::to_owned)));
+        }
+        node["children"].as_array()?.iter().find_map(|child| find(child, key))
+    }
+    find(&rt.accessibility_json(), key)
+}
+
+#[test]
+fn an_idle_running_turn_builds_nothing_while_its_clocks_tick() {
+    let (mut rt, _) = runtime_with(|_| {});
+    press(&mut rt, "chat/fold/live.f/header");
+    rt.frame(1.0);
+    let (header, call) = ("chat/fold/live.f/header", "chat/fold/live.g/step/live-3/duration");
+    let (name, said) = spoken(&rt, header).expect("the fold header's name");
+    let (time, _) = spoken(&rt, call).expect("the running call's time");
+    let width = |label: Option<String>| label.map(|label| label.chars().count());
+    let widths = |rt: &Runtime<State>| {
+        (width(rt.state.chat_column.ticks.label("chat/fold/live.f/duration")), width(rt.state.chat_column.ticks.label(call)))
+    };
+    let (rebuilds, before) = (rt.stats.rebuilds, widths(&rt));
+    for _ in 0..6 {
+        rt.frame(1.0);
+    }
+    assert_eq!(widths(&rt), before, "the clocks kept their widths, which a build reserves");
+    assert_eq!(rt.stats.rebuilds, rebuilds, "six seconds of a running turn built the view {} times", rt.stats.rebuilds - rebuilds);
+    let ticks = &rt.state.chat_column.ticks;
+    let (after, now) = spoken(&rt, header).expect("a name");
+    assert_eq!(after, name, "the fold header's name holds still");
+    assert_ne!(now, said, "its description follows its clock");
+    assert_eq!(now, ticks.label("chat/fold/live.f/duration"), "it says the time its clock shows");
+    let (later, _) = spoken(&rt, call).expect("the running call's time");
+    assert_ne!(later, time, "a reader hears the call's time move");
+    assert_eq!(Some(later), ticks.label(call));
+}
+
+#[test]
+fn a_clock_that_takes_another_shape_builds_the_transcript_for_its_wider_box() {
+    let (mut rt, _) = runtime_with(|_| {});
+    rt.frame(1.0);
+    let key = "chat/fold/live.f/duration";
+    let shape = |label: &str| label.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>();
+    let label = |rt: &Runtime<State>| rt.state.chat_column.ticks.label(key).expect("the fold's clock");
+    let (start, width) = (label(&rt), rt.presented(key).expect("the fold's clock").0[2]);
+    let builds = crate::ui::zone::builds("chat/scroll");
+    while shape(&label(&rt)) == shape(&start) {
+        assert_eq!(crate::ui::zone::builds("chat/scroll"), builds, "{} kept the shape of {start}", label(&rt));
+        rt.frame(1.0);
+    }
+    rt.frame(0.016);
+    assert!(crate::ui::zone::builds("chat/scroll") > builds, "{start} became {}", label(&rt));
+    assert_eq!(element_text(&rt, key), Some(label(&rt)), "built with the label that changed shape");
+    assert!(rt.presented(key).expect("the fold's clock").0[2] > width, "{start} became {}, in a wider box", label(&rt));
+}
+
 #[test]
 fn a_fold_header_is_named_by_what_it_shows() {
     let (mut rt, _) = runtime_with(|_| {});
@@ -300,7 +358,8 @@ fn a_fold_header_is_named_by_what_it_shows() {
     let elements = rt.elements();
     for key in ["chat/fold/live.f/header", "chat/fold/live.f/step/live-2"] {
         let at = elements.iter().position(|e| e.key.as_deref() == Some(key)).unwrap_or_else(|| panic!("{key} is not drawn"));
-        let name = elements[at].label.clone().expect("a name");
+        let (name, description) = spoken(&rt, key).unwrap_or_else(|| panic!("{key} has no name"));
+        let heard = format!("{name}, {}", description.unwrap_or_default());
         let inside = |mut index: usize| loop {
             match elements[index].parent {
                 Some(parent) if parent == at => return true,
@@ -316,7 +375,7 @@ fn a_fold_header_is_named_by_what_it_shows() {
             .collect();
         assert!(!shown.is_empty(), "{key} shows no text");
         for text in shown {
-            assert!(name.contains(&text), "{key} is named {name:?} but shows {text:?}");
+            assert!(heard.contains(&text), "{key} reads {heard:?} but shows {text:?}");
         }
     }
 }

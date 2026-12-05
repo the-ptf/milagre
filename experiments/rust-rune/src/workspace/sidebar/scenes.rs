@@ -55,7 +55,7 @@ pub fn new_menu(s: &mut State) {
 }
 
 pub fn rail_filters(s: &mut State) {
-    s.sidebar_open = false;
+    *s.sidebar_open = false;
     s.sidebar.filters = Some(None);
 }
 

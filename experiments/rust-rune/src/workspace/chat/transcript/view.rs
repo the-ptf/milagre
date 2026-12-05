@@ -18,9 +18,9 @@ use super::state::{Then, act};
 use crate::app::State;
 use crate::data::{ChatAction, Role};
 use crate::icons::{self, IconSize};
+use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD};
 use crate::theme::typography::{REGULAR, TEXT_12, weight};
-use crate::theme::{Appearance, Look};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::spinner;
 use crate::workspace::chat::COMPOSER_GAP;
@@ -79,7 +79,7 @@ impl Plan {
         let thread_rows = consistent(&chat.thread, &chat.items);
         let turn = if thread_rows { live_turn(s) } else { None };
         let live = live_rows(s, turn.as_ref());
-        let look = Look::new(s.ap, s.drawn_dark.get());
+        let look = Look::new(*s.ap, s.drawn_dark.get());
         Plan {
             earlier: thread_rows && chat.thread.has_more,
             items: chat.items.len(),
@@ -88,7 +88,7 @@ impl Plan {
             live,
             notice: s.chat_column.error.is_some(),
             active: active_message(s),
-            look: hash_of(&(std::ptr::from_ref(look.t) as usize, format!("{:?}", Appearance { themes: None, ..look.ap }))),
+            look: look.stamp(),
         }
     }
 
@@ -493,7 +493,7 @@ fn build_row(s: &State, plan: &Plan, i: usize) -> El {
             _ => wrapper,
         }
     };
-    let look = || Look::new(s.ap, s.drawn_dark.get());
+    let look = || Look::new(*s.ap, s.drawn_dark.get());
     if let Row::Item(ix) = row
         && let Some(version) = saved_version(s, plan, ix, (top, gap))
     {
@@ -506,9 +506,14 @@ fn build_row(s: &State, plan: &Plan, i: usize) -> El {
     wrap(row_el(s, look(), plan, row))
 }
 
-/// The scrolling transcript, `column` wide.
+/// The scrolling transcript, `column` wide: a zone, reused while nothing it reads changes.
 pub fn transcript(s: &State, column: f32) -> El {
-    s.chat_column.ticks.clear();
+    let inputs = (column.to_bits(), crate::markdown::run_error(s), crate::markdown::runs_here(s));
+    crate::ui::zone::zone("chat/scroll", inputs, || scroll(s, column))
+}
+
+fn scroll(s: &State, column: f32) -> El {
+    s.chat_column.ticks.begin();
     let plan = Rc::new(Plan::of(s));
     let count = plan.len();
     let version = plan.keys_version(s);

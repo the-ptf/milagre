@@ -180,7 +180,7 @@ fn angelo_from_a_link_keeps_the_project_loaded_behind_it() {
 fn angelo_from_a_link_with_nothing_behind_it_opens_the_newest_project() {
     let mut s = State::fixture();
     s.angelo.snapshot.enabled = true;
-    s.open = None;
+    *s.open = None;
     s.open_link_workspace(PAIRING, Some(1));
     run_angelo(&mut s);
     assert!(s.angelo.open && s.link.open.is_none());
@@ -192,7 +192,7 @@ fn angelo_from_a_link_with_nothing_behind_it_opens_the_newest_project() {
 fn angelo_from_a_link_with_no_project_to_land_on_stays_in_the_link() {
     let mut s = State::fixture();
     s.angelo.snapshot.enabled = true;
-    s.open = None;
+    *s.open = None;
     for scope in &mut s.sidebar.data.scopes {
         scope.project.hidden = true;
     }

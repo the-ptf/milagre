@@ -7,14 +7,14 @@ use crate::app::State;
 use crate::theme::ColorMode;
 
 fn typed(s: &mut State, data: &str) {
-    let chat = s.open.clone();
+    let chat = (*s.open).clone();
     if let Some(session) = s.terminals.active_mut(chat.as_deref()) {
         session.send(data);
     }
 }
 
 fn started(s: &mut State) {
-    s.terminal_open = true;
+    *s.terminal_open = true;
     open_new(s, None, None);
 }
 

@@ -6,7 +6,7 @@ use super::model::TabPatch;
 use crate::app::State;
 
 fn key(s: &State) -> String {
-    s.open.clone().unwrap_or_default()
+    (*s.open).clone().unwrap_or_default()
 }
 
 /// A loaded page in front, a page still loading beside it, and two pages streamed in from other browsers.

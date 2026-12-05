@@ -179,7 +179,7 @@ fn open_chat_leaves_the_page_for_that_chat() {
     });
     run.click(&format!("designs/home/chat/{chat_id}/open"));
     assert!(!run.read(|s| s.designs_page_open()));
-    assert_eq!(run.read(|s| s.open.clone()), Some(target));
+    assert_eq!(run.read(|s| (*s.open).clone()), Some(target));
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn the_sidebar_projects_designs_opens_the_page_and_routines_take_its_place() {
     let scope = run.read(|s| s.open.as_deref().and_then(|k| k.rsplit_once('#')).map(|(scope, _)| scope.to_owned())).expect("open Chat");
     run.act(|s| s.designs_page_for_scope(&scope));
     assert!(run.drawn("designs/home"));
-    assert!(run.read(|s| s.designs.chat == s.open), "read through the open Chat of that Project");
+    assert!(run.read(|s| s.designs.chat == *s.open), "read through the open Chat of that Project");
     run.act(|s| s.open_routines());
     assert!(!run.drawn("designs/home"));
     assert!(!run.read(|s| s.designs_page_open()));

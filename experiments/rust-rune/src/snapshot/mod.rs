@@ -24,12 +24,12 @@ fn dark(s: &mut State) {
 }
 
 fn sidebar_collapsed(s: &mut State) {
-    s.sidebar_open = false;
+    *s.sidebar_open = false;
 }
 
 fn close_panels(s: &mut State) {
     s.layout.details_open = false;
-    s.terminal_open = false;
+    *s.terminal_open = false;
     for kind in s.dock.open_panels() {
         s.dock.close(kind);
     }
@@ -40,7 +40,7 @@ fn panel_closed(s: &mut State) {
 }
 
 fn focus(s: &mut State) {
-    s.sidebar_open = false;
+    *s.sidebar_open = false;
     close_panels(s);
 }
 
@@ -71,7 +71,7 @@ fn panel_artifact(s: &mut State) {
 }
 
 fn terminal(s: &mut State) {
-    s.terminal_open = true;
+    *s.terminal_open = true;
 }
 
 fn appearance_large(s: &mut State) {

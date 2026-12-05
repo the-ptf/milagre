@@ -147,20 +147,27 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     let chat = &s.model.chat;
+    if s.markdown.live.is_none() && streaming_item(&chat.items, chat.running).is_none() {
+        return changed;
+    }
     let writing = streaming_item(&chat.items, chat.running).and_then(|ix| match &chat.items[ix] {
-        TranscriptItem::Assistant(body) => Some((ix, body.clone())),
+        TranscriptItem::Assistant(body) => Some((ix, body.as_str())),
         _ => None,
     });
-    match (writing, s.markdown.live.as_mut()) {
-        (Some((ix, body)), Some(live)) if live.item == ix => {
-            let (moved, due) = live.step(&body, now);
-            changed |= moved;
-            if let Some(due) = due {
-                tx.wake_at(due);
+    match (writing, s.markdown.live.as_ref()) {
+        (Some((ix, body)), Some(live)) if live.item == ix => match live.due(body) {
+            Some(due) if now >= due => {
+                let (moved, due) = s.markdown.live.as_mut().map_or((false, None), |live| live.step(body, now));
+                changed |= moved;
+                if let Some(due) = due {
+                    tx.wake_at(due);
+                }
             }
-        }
+            Some(due) => tx.wake_at(due),
+            None => {}
+        },
         (Some((ix, body)), _) => {
-            s.markdown.live = Some(Live::new(ix, &body, now));
+            s.markdown.live = Some(Live::new(ix, body, now));
             changed = true;
         }
         (None, Some(_)) => {
@@ -172,13 +179,22 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn runs_here(s: &State) -> bool {
-    s.open.as_deref().is_some_and(|chat| !s.sidebar.data.computers.is_read_only(crate::logic::identity::scopes::computer_of_key(chat)))
+/// Whether code blocks can run here: the open Chat's computer isn't read-only. Read without tracking the sidebar, so a
+/// sidebar change doesn't build the transcript again; the transcript's zone takes it as an input instead.
+pub fn runs_here(s: &State) -> bool {
+    let computers = &rune::Tracked::untracked(&s.sidebar).data.computers;
+    s.open.as_deref().is_some_and(|chat| !computers.is_read_only(crate::logic::identity::scopes::computer_of_key(chat)))
 }
 
 /// Everything a saved reply reads of the state besides its text, for a row kept until one of them changes.
 pub fn reply_reads(s: &State) -> impl Hash + '_ {
-    (s.markdown.copied.as_ref().map(|(key, _)| key.as_str()), &s.markdown.sources, runs_here(s), &s.terminals.run_error)
+    (s.markdown.copied.as_ref().map(|(key, _)| key.as_str()), &s.markdown.sources, runs_here(s), run_error(s))
+}
+
+/// The code block whose Run failed, and why. Read without tracking the terminals, which their poll moves every frame:
+/// the transcript's zone takes it as an input instead.
+pub fn run_error(s: &State) -> &Option<(String, String)> {
+    &rune::Tracked::untracked(&s.terminals).run_error
 }
 
 /// What every block of one message draws with.
@@ -210,7 +226,7 @@ impl Ctx {
             sources,
             html,
             runs,
-            run_error: s.terminals.run_error.clone().filter(|(block, _)| runs && block.starts_with(&format!("{key}/"))),
+            run_error: run_error(s).clone().filter(|(block, _)| runs && block.starts_with(&format!("{key}/"))),
         })
     }
 
@@ -279,9 +295,16 @@ fn fence(ctx: &Rc<Ctx>, block: &str, streaming: bool, card: El, f: &rune_kit::ma
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static BLOCK_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// One kit `Markdown` of a message: `block` names it within the message, `streaming` marks the block being
 /// written, highlighted as `settled` last held still.
 fn markdown(ctx: &Rc<Ctx>, text: &str, block: &str, streaming: bool, settled: Option<Rc<str>>) -> El {
+    #[cfg(test)]
+    BLOCK_BUILDS.set(BLOCK_BUILDS.get() + 1);
     let look = ctx.look;
     let shows_source = |source: &str| ctx.sources.contains(&diagram_id(source));
     let prepared = prepare(text, &Reading { html: ctx.html, streaming, shows_source: &shows_source, style: &ctx.style });
@@ -315,10 +338,12 @@ fn markdown(ctx: &Rc<Ctx>, text: &str, block: &str, streaming: bool, settled: Op
 
 /// An answer in the transcript, item `ix`. The reply being written splits into blocks: the finished ones draw as
 /// written, the last closes its open markers and highlights as it last held still.
+/// A finished block is kept until its text or what it reads changes, so each token builds only the block being
+/// written however long the reply grows.
 pub fn reply(s: &State, look: Look, ix: usize, body: &str) -> El {
     let key = format!("chat/item/{ix}");
     let ctx = Ctx::new(s, look, &key, false, true);
-    let column = col().key(key).w_full();
+    let column = col().key(key.clone()).w_full();
     if streaming_item(&s.model.chat.items, s.model.chat.running) != Some(ix) {
         return column.child(markdown(&ctx, body, "b0", false, None));
     }
@@ -330,12 +355,13 @@ pub fn reply(s: &State, look: Look, ix: usize, body: &str) -> El {
     let settled: Rc<str> = split_streaming_blocks(settled).pop().unwrap_or_default().into();
     let last = blocks.len().saturating_sub(1);
     let gap = look.ap.chat().size * 0.5;
+    let reads = rune::memo::digest(&(look.stamp(), reply_reads(s)));
     column.gap(gap).children(blocks.iter().enumerate().map(|(at, text)| {
         let name = format!("b{at}");
         if at == last {
             markdown(&ctx, &close_open_markdown(text), &name, true, Some(settled.clone()))
         } else {
-            markdown(&ctx, text, &name, false, None)
+            rune::memo(format!("{key}/{name}"), (text, reads), || markdown(&ctx, text, &name, false, None))
         }
     }))
 }

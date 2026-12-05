@@ -71,7 +71,7 @@ fn the_prompt_openings_follow_main() {
 fn run_validation_asks_the_chats_computer() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    let key = rt.state.open.clone().expect("an open Chat");
+    let key = (*rt.state.open).clone().expect("an open Chat");
     run(&mut rt, "validation");
     let calls = fixture.settings_host().calls_of("validation:run");
     assert_eq!(calls.len(), 1);
@@ -114,7 +114,7 @@ fn unlink_shows_for_a_linked_chat_and_link_otherwise() {
     let ids: Vec<String> = build(&rt.state).into_iter().map(|item| item.id).collect();
     assert!(ids.iter().any(|id| id == "link-issue" || id == "unlink-issue"), "{ids:?}");
     rt.update(|s, _| {
-        let key = s.open.clone().unwrap_or_default();
+        let key = (*s.open).clone().unwrap_or_default();
         if let Some(summary) = s.sidebar.data.chat_mut(&key).and_then(|chat| chat.summary.as_mut()) {
             summary.linear_issue = Some("FLD-42".into());
         }

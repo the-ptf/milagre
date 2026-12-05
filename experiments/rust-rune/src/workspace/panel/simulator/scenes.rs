@@ -12,7 +12,7 @@ use crate::data::settings_host::simulators::{EMBER, HARBOR, LANTERN, ORBIT, SLAT
 
 /// Attaches `ids` to the open Chat, as Attach simulator does, and leaves the list showing.
 pub fn attach(s: &mut State, ids: &[&str]) {
-    s.simulator.chat = s.open.clone();
+    s.simulator.chat = (*s.open).clone();
     for id in ids {
         if let Some(device) = Device::parse(&json!({ "id": id, "name": id, "platform": "ios" })) {
             super::mutate(s, true, device);
