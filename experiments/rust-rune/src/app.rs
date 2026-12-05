@@ -86,6 +86,8 @@ pub struct State {
     pub terminals: crate::workspace::panel::terminal::Terminals,
     /// What main does with `setTimeout` and `setInterval`: confirmations reverting, autosaves, ticking times.
     pub timers: crate::ui::timers::Timers<State>,
+    /// When the app next gives back the caches of what isn't on screen (`memory`).
+    pub sweep: crate::memory::Sweep,
     /// The daemon calls Settings pages are waiting on (`settings::calls`).
     pub settings_calls: crate::settings::calls::Calls,
     /// Routines and flows: open or not, the page, each computer's Routines (`routines`).
@@ -157,6 +159,7 @@ impl State {
             onboarding,
             terminals: crate::workspace::panel::terminal::Terminals::load(),
             timers: Default::default(),
+            sweep: Default::default(),
             settings_calls: Default::default(),
             routines: Default::default(),
             designs: Default::default(),
@@ -312,9 +315,11 @@ pub fn spec() -> AppSpec<State> {
 /// back, as the desktop's does; quitting asks first.
 pub fn run() {
     crate::platform::webview::run_helper_if_asked();
+    rune::prewarm_gpu();
     let app = App::new(spec())
         .chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true })
         .keep_running()
+        .on_rest(crate::memory::rest)
         .on_key_capture(dictation::shortcut::capture)
         .on_modifiers(dictation::shortcut::modifiers)
         .on_focus(dictation::shortcut::focus)
@@ -361,5 +366,6 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx) | s.dialogs_land() | s.onboarding_land();
     let timers = s.palette_search_poll() | crate::dialogs::issues::poll(s) | timers;
     let timers = crate::pull_requests::poll(s, clock, tx) | crate::angelo::poll(s) | timers;
+    crate::memory::poll(s, clock);
     gallery || markdown || column || live || sidebar || review || browser || terminals || canvas || timers
 }
