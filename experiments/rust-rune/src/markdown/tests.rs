@@ -159,3 +159,34 @@ fn a_pull_requests_html_is_formatting() {
     let look = state.look(true);
     let _ = pull_request_text(&state, look, "pr/body", corpus::PR_HTML);
 }
+
+#[test]
+fn each_token_of_a_long_reply_builds_only_the_block_being_written() {
+    fn builds_per_token(paragraphs: usize) -> Vec<usize> {
+        let mut items = corpus::transcript("streaming");
+        let mut body: String = (0..paragraphs).map(|p| format!("Paragraph {p} says a few **plain** words.\n\n")).collect();
+        body.push_str("The last one");
+        *items.last_mut().expect("a reply") = TranscriptItem::Assistant(body);
+        let mut state = State::fixture();
+        with_items(&mut state, items, true);
+        let mut rt = Runtime::new(state, workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+        rt.poll = spec().poll;
+        rt.frame(0.0);
+        rt.frame(0.1);
+        (0..10)
+            .map(|_| {
+                let mut model = (**rt.state.model).clone();
+                if let Some(TranscriptItem::Assistant(body)) = model.chat.items.last_mut() {
+                    body.push_str(" word");
+                }
+                *rt.state.model = Rc::new(model);
+                let before = BLOCK_BUILDS.get();
+                rt.frame(0.06);
+                BLOCK_BUILDS.get() - before
+            })
+            .collect()
+    }
+    let tall = builds_per_token(40);
+    assert_eq!(tall, [1; 10], "the block being written, not the forty before it");
+    assert_eq!(builds_per_token(400), tall, "a reply ten times longer builds as much per token");
+}

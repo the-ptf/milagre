@@ -28,6 +28,18 @@ impl Live {
         Live { item, shown: shown.to_string(), settled: settled.to_string(), shown_at: f64::INFINITY, changed_at: f64::INFINITY }
     }
 
+    /// When [`Self::step`] next changes what is drawn for `text`: it does at any `now` from then on. `None`: nothing is
+    /// waiting.
+    pub fn due(&self, text: &str) -> Option<f64> {
+        let shown = (text != self.shown).then_some(self.shown_at + STREAM_RENDER);
+        let settled = (self.settled != self.shown).then_some(self.changed_at + STREAM_SETTLE);
+        let due = match (shown, settled) {
+            (Some(shown), Some(settled)) => Some(shown.min(settled)),
+            (shown, settled) => shown.or(settled),
+        };
+        due.filter(|due| due.is_finite())
+    }
+
     /// Moves to `text` as of `now`. Returns whether what is drawn changed, and when to look again (`None`: nothing
     /// is waiting).
     pub fn step(&mut self, text: &str, now: f64) -> (bool, Option<f64>) {
