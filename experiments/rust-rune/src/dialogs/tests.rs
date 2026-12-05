@@ -1,17 +1,12 @@
 use std::path::PathBuf;
 
-use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods};
 
 use super::AddMode;
-use crate::app::{State, WINDOW_SIZE, spec};
+use crate::app::State;
 use crate::data::{Polled, poll_once};
 use crate::platform::commands::Command;
-
-fn runtime() -> Runtime<State> {
-    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
-}
+use crate::test_support::app_window as runtime;
 
 fn fixture_folder(s: &State) -> PathBuf {
     match poll_once(s.source.current_project()) {

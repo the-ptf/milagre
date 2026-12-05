@@ -2,7 +2,7 @@
 //! (`BrowserToolbar`) and the page slot (`BrowserPage`), which shows the start page on a blank tab, why a page didn't
 //! load, or nothing while the native page lies over it.
 
-use rune::{El, KeyEvent, Tx, col, el, row, text, text_input};
+use rune::{El, KeyEvent, Tx, col, el, row, text};
 
 use super::address::{BLANK, address_text, host_label, same_page};
 use super::feed::{BrowserCandidate, BrowserTarget, ChatPort, TargetSource};
@@ -16,6 +16,7 @@ use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Toggle, Variant};
+use crate::ui::field::entry;
 use crate::workspace::dock::{PanelKind, cards};
 use crate::workspace::{GUTTER, dock_room, shortcut};
 
@@ -259,12 +260,9 @@ fn toolbar(s: &State, look: Look, tab: &BrowserTab) -> El {
     let blank = tab.blank();
     let loading = tab.loading && tab.error.is_none();
     let focused = s.browser.address.focused;
-    let input = text_input(&s.browser.address, look.ui(weight(TEXT_12, REGULAR)))
+    let input = entry(look, &s.browser.address, look.ui(weight(TEXT_12, REGULAR)), "Address or search")
         .key(ADDRESS_KEY)
         .label("Address")
-        .placeholder("Address or search", t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .single_line()
         .grow(1.0)
         .min_w(0.0)

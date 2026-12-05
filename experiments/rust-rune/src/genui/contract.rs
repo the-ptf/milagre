@@ -56,10 +56,6 @@ pub fn params(name: &str) -> Option<&'static [Param]> {
     })
 }
 
-/// The names, in the contract's order (the skill lists them the same way).
-pub const COMPONENTS: [&str; 10] =
-    ["Stack", "Heading", "Text", "KeyValue", "Table", "Callout", "Progress", "BarChart", "LineChart", "Button"];
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Direction {
     #[default]

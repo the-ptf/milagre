@@ -19,7 +19,7 @@ use crate::icons;
 use crate::theme::colors::SyntaxColors;
 use crate::theme::metrics::{CONTROL_SM, CONTROL_XS, RADIUS_CONTROL};
 use crate::theme::typography::{REGULAR, TEXT_11};
-use crate::theme::{Look, Theme, kit};
+use crate::theme::{Look, Theme};
 use crate::ui::icon_button;
 
 /// `MAX_HIGHLIGHT_CHARS` in `highlighter.ts`, in UTF-16 units as JavaScript counts a string.
@@ -246,17 +246,6 @@ pub fn shell_block(look: Look, key: &str, label: &str, source: &str, copied: boo
     let buttons =
         row().items_center().child(run_button(look, key, run.0, run.1)).child(copy_button(look, key, source, copied, "Copy code"));
     frame(look, key, label, buttons, card)
-}
-
-/// A kit code card for `source` with no fence of its own (generative UI's fallback when it is not a fence).
-pub fn plain_card(look: Look, source: &str) -> El {
-    let fence = "`".repeat(source.split('\n').map(|line| line.chars().take_while(|c| *c == '`').count()).max().unwrap_or(0).max(2) + 1);
-    rune_kit::Markdown::new(format!("{fence}text\n{source}\n{fence}"))
-        .selectable(true)
-        .scroll_wide(true)
-        .style(super::style::markdown_style(look))
-        .build(&kit(look))
-        .selection_group(false)
 }
 
 #[cfg(test)]

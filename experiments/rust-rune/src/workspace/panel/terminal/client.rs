@@ -8,17 +8,15 @@
 //! wakes the window through [`DataSource::terminal_wake`] when it lands.
 
 use std::cell::RefCell;
-use std::future::Future;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::task::{Context, Poll, Wake};
 
 use rune::GridRow;
 
 use super::emulator::{Emulator, Size};
 use crate::data::terminal::{TerminalInfo, TerminalRead};
-use crate::data::{DataFuture, DataSource, Polled, poll_once};
+use crate::data::{DataFuture, DataSource, Polled, block_on, poll_once};
 
 /// `PTY_RESIZE_MS` in `terminal-registry.ts`.
 pub const RESIZE_DELAY: f64 = 0.1;
@@ -54,24 +52,6 @@ pub fn landed<T>(pending: &mut Option<Receiver<Answer<T>>>) -> Option<Answer<T>>
     };
     *pending = None;
     Some(answer)
-}
-
-fn block_on<F: Future>(future: F) -> F::Output {
-    struct Unpark(std::thread::Thread);
-    impl Wake for Unpark {
-        fn wake(self: Arc<Self>) {
-            self.0.unpark();
-        }
-    }
-    let waker = Arc::new(Unpark(std::thread::current())).into();
-    let mut cx = Context::from_waker(&waker);
-    let mut future = std::pin::pin!(future);
-    loop {
-        if let Poll::Ready(value) = future.as_mut().poll(&mut cx) {
-            return value;
-        }
-        std::thread::park();
-    }
 }
 
 /// A Terminal the window follows.

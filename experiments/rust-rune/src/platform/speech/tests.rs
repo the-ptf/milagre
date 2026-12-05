@@ -10,6 +10,7 @@ use sha2::{Digest, Sha256};
 use super::catalog::{self, Engine, Model, ModelFile};
 use super::download::{Fetch, FetchError};
 use super::{ModelState, Recognizer, SpeechHost};
+use crate::data::block_on;
 use crate::platform::tests::TempDir;
 
 const BODY: &[u8] = b"a speech model's bytes, in three chunks of nine";
@@ -96,24 +97,6 @@ fn speech(dir: &Path, models: Vec<Model>, fetch: FakeFetch) -> (Arc<SpeechHost>,
         }),
     );
     (host, loads, fetch)
-}
-
-struct Unpark(std::thread::Thread);
-
-impl std::task::Wake for Unpark {
-    fn wake(self: Arc<Self>) {
-        self.0.unpark();
-    }
-}
-
-fn block_on<T>(mut future: crate::data::DataFuture<T>) -> anyhow::Result<T> {
-    let waker = std::task::Waker::from(Arc::new(Unpark(std::thread::current())));
-    loop {
-        if let std::task::Poll::Ready(value) = future.as_mut().poll(&mut std::task::Context::from_waker(&waker)) {
-            return value;
-        }
-        std::thread::park();
-    }
 }
 
 fn leftovers(dir: &Path) -> Vec<String> {

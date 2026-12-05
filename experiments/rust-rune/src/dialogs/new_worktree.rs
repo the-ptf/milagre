@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use rune::{El, Key, TextEdit, Tx, col, el, row, text, text_input};
+use rune::{El, Key, TextEdit, Tx, col, el, row, text};
 
 use crate::app::State;
 use crate::data::{Delivery, Isolation, NewChatRequest, ScopeKey};
@@ -14,6 +14,7 @@ use crate::theme::Look;
 use crate::theme::elevation::{BLUR_OVERLAY, shadow_raised, with_shadows};
 use crate::theme::metrics::RADIUS_WINDOW;
 use crate::theme::typography::{REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::ui::field::entry;
 use crate::ui::overlay::Layer;
 use crate::workspace::chat::composer::NewChat;
 
@@ -148,15 +149,12 @@ fn send_button(look: Look, ready: bool) -> El {
 }
 
 fn field(s: &State, look: Look, dialog: &NewWorktree) -> El {
-    let t = look.t;
+    let _t = look.t;
     let placeholder =
         dialog.offline.as_ref().map_or("What should the agent do?".to_string(), |name| format!("Queue a message for {name}…"));
-    text_input(&dialog.text, look.ui(weight(TEXT_13, REGULAR)))
+    entry(look, &dialog.text, look.ui(weight(TEXT_13, REGULAR)), placeholder)
         .key(INPUT)
         .label(format!("First message for a new worktree in {}", dialog.name))
-        .placeholder(placeholder, t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .w_full()
         .min_h(20.0)
         .on_edit(|s: &mut State| &mut s.dialogs.new_worktree.get_or_insert_with(NewWorktree::default).text)

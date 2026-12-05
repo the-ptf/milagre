@@ -1,7 +1,7 @@
 //! The palette's dialog: 640 wide at most, `min(14vh, 100px)` from the window's top, a 15-point field under a line,
 //! the rows by group, and the key hints at its foot.
 
-use rune::{El, Icon, Transition, Tx, col, el, row, text, text_input};
+use rune::{El, Icon, Transition, Tx, col, el, row, text};
 
 use super::commands::Item;
 use super::corpus::copy;
@@ -14,6 +14,7 @@ use crate::theme::metrics::{RADIUS_INLINE, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
 use crate::ui::chip::{Chip, ChipKind};
 use crate::ui::choice::{Check, Checkbox};
+use crate::ui::field::entry;
 use crate::ui::motion::{SWAP, spring};
 use crate::ui::overlay::Layer;
 use crate::ui::scroll::scroll_area;
@@ -180,13 +181,10 @@ fn header(s: &State, look: Look) -> El {
     } else {
         (&icons::SEARCH_01, "Search commands, Chats and Projects…", "Search commands, Chats, Projects and messages")
     };
-    let input = text_input(&s.palette.query, look.ui(weight(TEXT_15, REGULAR)))
+    let input = entry(look, &s.palette.query, look.ui(weight(TEXT_15, REGULAR)), placeholder)
         .key(INPUT)
         .role("combobox")
         .label(label)
-        .placeholder(placeholder, t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .single_line()
         .grow(1.0)
         .min_w(0.0)

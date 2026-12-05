@@ -36,9 +36,4 @@ impl Raw {
             _ => None,
         }
     }
-
-    /// `typeof value === "object"` and not null, not an array.
-    pub fn is_plain_object(&self) -> bool {
-        matches!(self, Raw::Object(_))
-    }
 }

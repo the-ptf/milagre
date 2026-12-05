@@ -1,17 +1,10 @@
-use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime};
 
-use crate::app::{State, WINDOW_SIZE, spec};
+use crate::app::State;
 use crate::logic::keybindings::{KEYBINDING_COMMANDS, KeybindingRule, WhenContext};
 use crate::platform::commands::Command;
 use crate::platform::keys::Keymap;
-
-fn cmd(c: char) -> KeyEvent {
-    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ..Mods::default() } }
-}
-
-fn shift_cmd(c: char) -> KeyEvent {
-    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, shift: true, ..Mods::default() } }
-}
+use crate::test_support::{app_window as runtime, cmd, shift_cmd};
 
 #[cfg(target_os = "macos")]
 fn ctrl(c: char) -> KeyEvent {
@@ -27,12 +20,6 @@ fn context(editable: bool) -> WhenContext {
     context.set("isMac", cfg!(target_os = "macos"));
     context.set("editableFocus", editable);
     context
-}
-
-fn runtime() -> Runtime<State> {
-    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
 }
 
 fn press(rt: &mut Runtime<State>, key: KeyEvent) {

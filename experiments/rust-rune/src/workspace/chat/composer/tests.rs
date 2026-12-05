@@ -1,21 +1,21 @@
 use std::path::PathBuf;
 
-use rune::{ClipboardContent, ClipboardImage, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{ClipboardContent, ClipboardImage, Key, KeyEvent, Mods, Runtime};
 
 use super::bar::MODEL_CHIP;
 use super::editor::INPUT;
 use super::picker::SEARCH;
 use super::*;
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::{Action, FixtureSource, Isolation, Recorder};
+use crate::test_support::window;
 
 fn runtime(change: impl FnOnce(&mut State)) -> (Runtime<State>, Recorder) {
     let fixture = FixtureSource::new();
     let recorder = fixture.recorder().clone();
     let mut state = State::on_fixture(fixture);
     change(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
+    let mut rt = window(state);
     focus(&mut rt, INPUT);
     (rt, recorder)
 }

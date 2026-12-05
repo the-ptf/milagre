@@ -27,6 +27,8 @@ pub mod pull_requests;
 pub mod routines;
 pub mod settings;
 pub mod snapshot;
+#[cfg(test)]
+pub mod test_support;
 pub mod theme;
 pub mod ui;
 pub mod workspace;

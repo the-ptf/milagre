@@ -11,6 +11,8 @@ use super::components::{by_id, instance_root, str_field};
 use super::schema::Node;
 use super::{num, op_delete, op_insert, op_update};
 
+pub use crate::logic::copy::js::round as js_round;
+
 /// A layer's box on the design's screen.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rect {
@@ -196,16 +198,6 @@ pub fn drag_step(
     dx += sx.delta;
     dy += sy.delta;
     DragResult { dx, dy, guides: (sx.line, sy.line) }
-}
-
-/// `Math.round`: halves toward positive infinity.
-pub fn js_round(value: f64) -> f64 {
-    (value + 0.5).floor()
-}
-
-/// Whether a drag has gone far enough to count (`|dx| + |dy| > 2`).
-pub fn drag_moved(dx: f64, dy: f64) -> bool {
-    dx.abs() + dy.abs() > 2.0
 }
 
 /// The controller's `finish`: a move updates each target's x and y; a resize its fixed width and height.

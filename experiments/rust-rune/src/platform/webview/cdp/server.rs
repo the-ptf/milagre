@@ -75,11 +75,6 @@ impl Endpoint {
     pub fn prefix(&self) -> String {
         self.shared.prefix.clone()
     }
-
-    /// `http://127.0.0.1:<port>/<token>`, what a client puts before `/json/version`.
-    pub fn base_url(&self) -> String {
-        format!("http://127.0.0.1:{}{}", self.shared.port, self.shared.prefix)
-    }
 }
 
 impl Drop for Endpoint {

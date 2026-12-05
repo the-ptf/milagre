@@ -14,6 +14,7 @@ use crate::theme::elevation::{shadow_raised, with_shadows};
 use crate::theme::metrics::{RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_13};
 use crate::ui::button::{Button, Size, Variant};
+use crate::ui::field::entry;
 use crate::workspace::panel::changes::kit::ui;
 use crate::workspace::panel::pr::rules::{ThreadState, age, thread_fix_message, thread_state};
 use crate::workspace::panel::pr::send;
@@ -142,12 +143,9 @@ pub fn thread_card(s: &State, look: Look, thread: &Thread) -> El {
     }
     let replying = pane.replying.as_deref() == Some(thread.id.as_str());
     if replying {
-        let input = rune::text_input(&pane.reply, ui(look, TEXT_13, REGULAR))
+        let input = entry(look, &pane.reply, ui(look, TEXT_13, REGULAR), "Reply")
             .key("diff/reply-input")
             .label("Reply")
-            .placeholder("Reply", t.ink3)
-            .caret(t.ink, t.accent.alpha(0.25))
-            .color(t.ink)
             .on_edit(|s: &mut State| &mut s.review.diff.reply)
             .on_escape(|s: &mut State, _: &mut Tx| s.review.diff.replying = None)
             .w_full();
@@ -225,12 +223,9 @@ pub fn review_bar(s: &State, look: Look) -> Option<El> {
     let event = pane.review_event.unwrap_or(ReviewEvent::Comment);
     let verdicts: &[ReviewEvent] = if pr.viewer_is_author { &ReviewEvent::ALL[..1] } else { &ReviewEvent::ALL };
     let form = pane.review_open.then(|| {
-        let input = rune::text_input(&pane.review_body, ui(look, TEXT_13, REGULAR))
+        let input = entry(look, &pane.review_body, ui(look, TEXT_13, REGULAR), "Leave a summary (optional)")
             .key("diff/review-body")
             .label("Review summary")
-            .placeholder("Leave a summary (optional)", t.ink3)
-            .caret(t.ink, t.accent.alpha(0.25))
-            .color(t.ink)
             .on_edit(|s: &mut State| &mut s.review.diff.review_body)
             .on_escape(|s: &mut State, _: &mut Tx| s.review.diff.review_open = false)
             .w_full();

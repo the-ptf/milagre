@@ -1,14 +1,14 @@
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::editor::INPUT;
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::{FixtureSource, Recorder};
+use crate::test_support::window;
 
 fn runtime() -> (Runtime<State>, Recorder) {
     let fixture = FixtureSource::new();
     let recorder = fixture.recorder().clone();
-    let mut rt = Runtime::new(State::on_fixture(fixture), crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
+    let mut rt = window(State::on_fixture(fixture));
     focus(&mut rt);
     (rt, recorder)
 }

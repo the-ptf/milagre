@@ -49,14 +49,6 @@ pub enum Mode {
 }
 
 impl Mode {
-    pub fn diff_mode(self) -> Option<DiffMode> {
-        match self {
-            Mode::Uncommitted => Some(DiffMode::Uncommitted),
-            Mode::Committed => Some(DiffMode::Committed),
-            Mode::Pr => None,
-        }
-    }
-
     pub fn key(self) -> &'static str {
         match self {
             Mode::Uncommitted => "uncommitted",

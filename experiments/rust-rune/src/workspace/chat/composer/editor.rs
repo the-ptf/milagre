@@ -5,7 +5,7 @@
 //! [`State::composer_paste`], and files dropped anywhere on the card attach. While the agent waits on a question its
 //! banner heads the card and its typed answer takes the prompt's place (`QuestionPromptComposer`).
 
-use rune::{Color, El, Shadow, auto_grow, col, text, text_input};
+use rune::{Color, El, Shadow, auto_grow, col, text};
 
 use super::{COMPOSER_PAD, COMPOSER_RADIUS, attachments, bar, prompt};
 use crate::app::State;
@@ -13,6 +13,7 @@ use crate::logic::prompts::mentions::PROMPT_PLACEHOLDER;
 use crate::theme::elevation::{GLASS_ALPHA, with_shadows};
 use crate::theme::typography::{REGULAR, TEXT_12, resize, weight};
 use crate::theme::{Look, Theme};
+use crate::ui::field::entry;
 use crate::ui::overlay::Layer;
 use crate::workspace::chat::transcript::question;
 
@@ -52,19 +53,16 @@ pub fn prompt_key(s: &State) -> String {
 
 /// The prompt editor: `text-[chat-size + 1px] leading-5`, 68 high at rest and 100 at most before it scrolls.
 pub fn input(s: &State, look: Look) -> El {
-    let t = look.t;
+    let _t = look.t;
     let c = &s.composer;
     let placeholder = c.placeholder().unwrap_or(PROMPT_PLACEHOLDER);
     let font = weight(resize(look.ap.chat(), 1.0), REGULAR).lh(EDITOR_LINE);
     if let Some(answer) = question::answer_input(s, look, font) {
         return sized(answer);
     }
-    let field = text_input(&c.edit, font)
+    let field = entry(look, &c.edit, font, placeholder)
         .key(INPUT)
         .label("Prompt")
-        .color(t.ink)
-        .placeholder(placeholder, t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
         .pill_style(prompt::pill_style(look))
         .pill_copy_text(prompt::pill_copy)
         .spans(super::dictation::view::provisional_spans(s, look))

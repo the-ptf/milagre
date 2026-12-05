@@ -1,21 +1,7 @@
-use rune::{Env, Runtime};
-
 use super::scenes::{self, local};
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::routines::fixture::NIGHTLY;
-
-fn runtime(scene: fn(&mut State)) -> Runtime<State> {
-    let mut state = State::fixture();
-    scene(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
+use crate::test_support::{click as press, scene_window as runtime};
 
 #[test]
 fn the_top_bar_button_opens_the_list_with_both_groups() {

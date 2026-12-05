@@ -17,6 +17,7 @@ use crate::theme::elevation::{shadow_card, shadow_raised, with_shadows};
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
+use crate::ui::zoom::{divider, percent, pill};
 use crate::workspace::sidebar_right;
 
 pub const SURFACE_KEY: &str = "canvas";
@@ -228,27 +229,6 @@ fn world(s: &State, look: Look, model: &Model, view: View) -> El {
     layer.children(nodes::handles(s, look, model, origin)).children(labels(look, model, origin))
 }
 
-fn divider(look: Look) -> El {
-    el().mx(2.0).w(1.0).h(16.0).fill(look.t.line).a11y_hidden()
-}
-
-fn pill(look: Look, key: &str, label: &str, icon: &'static rune::Icon, enabled: bool) -> El {
-    let t = look.t;
-    row()
-        .key(key.to_owned())
-        .role("button")
-        .label(label.to_owned())
-        .help(label.to_owned())
-        .size(28.0, 28.0)
-        .radius(14.0)
-        .center()
-        .hover(t.hover)
-        .no_window_drag()
-        .disabled(!enabled)
-        .child(icons::glyph(icon, IconSize::S16, if enabled { t.ink3 } else { t.ink4 }).group_color(t.ink))
-        .hover_group()
-}
-
 /// `ZoomControls`: Zoom out, the zoom as a percentage (to 100%), Zoom in, then Fit everything.
 fn zoom_bar(look: Look, view: View, height: f32) -> El {
     let t = look.t;
@@ -266,19 +246,7 @@ fn zoom_bar(look: Look, view: View, height: f32) -> El {
                 .on_press(|s: &mut State| s.canvas_zoom_by(1.0 / ZOOM_STEP)),
         )
         .child(
-            row()
-                .key("canvas/zoom")
-                .role("button")
-                .label("Zoom to 100%")
-                .help("Zoom to 100%")
-                .h(28.0)
-                .w(48.0)
-                .radius(14.0)
-                .center()
-                .hover(t.hover)
-                .no_window_drag()
-                .on_press(|s: &mut State| s.canvas_zoom_reset())
-                .child(text(format!("{}%", (view.zoom * 100.0).round())).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink).nowrap()),
+            percent(look, "canvas/zoom", (view.zoom * 100.0).round()).help("Zoom to 100%").on_press(|s: &mut State| s.canvas_zoom_reset()),
         )
         .child(
             pill(look, "canvas/zoom-in", "Zoom in", &icons::PLUS_SIGN, view.zoom < ZOOM_MAX - f32::EPSILON)

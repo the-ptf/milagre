@@ -5,6 +5,7 @@ use super::scenes::{self, LIVE_ACTIVITY, PLAN_PICKER};
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::fixture::FixtureSource;
 use crate::logic::prs::list::{Group, ListState, group};
+use crate::test_support::click as press;
 
 fn runtime(fixture: &FixtureSource, scene: fn(&mut State)) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
@@ -13,11 +14,6 @@ fn runtime(fixture: &FixtureSource, scene: fn(&mut State)) -> Runtime<State> {
     rt.poll = spec().poll;
     rt.frame(0.0);
     rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
 }
 
 fn key(rt: &mut Runtime<State>, key: KeyEvent) {

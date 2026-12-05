@@ -2,6 +2,7 @@
 
 use super::parse::{DiffHunk, DiffLine, LineKind};
 use super::{is_js_space, utf16_len};
+use crate::logic::copy::js::is_word;
 
 /// One row of the split view: old on the left, new on the right. A context line is on both sides; a missing side is
 /// an empty cell.
@@ -49,11 +50,6 @@ pub fn split_rows(hunk: &DiffHunk) -> Vec<SplitRow<'_>> {
 
 const MAX_WORD_DIFF_CHARS: usize = 500;
 const MIN_SIMILARITY: f64 = 0.4;
-
-/// JavaScript's `\w`: ASCII letters, digits and underscore (the `u` flag does not widen it).
-fn is_word(c: char) -> bool {
-    c.is_ascii_alphanumeric() || c == '_'
-}
 
 /// `text.match(/\w+|\s+|[^\w\s]/gu)`: runs of word characters, runs of whitespace, single other code points.
 fn tokenize(text: &str) -> Vec<&str> {

@@ -59,6 +59,7 @@ fn relieve_heap() {}
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::window;
     use rune::{Env, Runtime};
 
     use super::*;
@@ -76,8 +77,7 @@ mod tests {
         poll(&mut s, 35.0);
         assert!(!images::kept().contains(&"not in this Chat".to_owned()), "an image no Chat shows went");
         assert_eq!(s.sweep, Sweep::Due(35.0 + SWEEP_EVERY));
-        let mut rt = Runtime::new(s, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-        rt.frame(0.0);
+        let mut rt = window(s);
         let stale = rt.update_if(rest);
         assert!(!stale, "nothing on screen changes");
         assert_eq!(rt.state.sweep, Sweep::Rested);

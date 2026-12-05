@@ -1,11 +1,7 @@
 use rune::{Env, Runtime, row};
 
 use super::*;
-use crate::theme::{Appearance, ColorMode};
-
-fn look() -> Look {
-    Look::new(Appearance { mode: ColorMode::Dark, ..Appearance::default() }, true)
-}
+use crate::test_support::dark_look as look;
 
 #[test]
 fn tones_name_theme_colours() {

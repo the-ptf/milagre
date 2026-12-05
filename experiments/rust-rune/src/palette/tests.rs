@@ -1,11 +1,12 @@
-use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
 use super::commands::{
     Action, ENTER_MESSAGES, Glyph, Item, START_CHAT, command_rows, filter_items, group_rows, recent_items, remember, remembered_id,
 };
 use super::search::{Searchable, edit_distance, search_messages};
 use super::{Mode, view};
-use crate::app::{State, WINDOW_SIZE, spec};
+use crate::app::{State, WINDOW_SIZE};
+use crate::test_support::{app_window as runtime, cmd, shift_cmd};
 
 fn item(id: &str, label: &str, group: &str) -> Item {
     Item::new(id, label, group, Glyph::Settings, Action::Unported("test"))
@@ -150,22 +151,8 @@ fn typing_a_chat_title_finds_the_chat() {
     assert!(rows.iter().any(|row| row.label == title && row.group == "Chats"), "{rows:?}");
 }
 
-fn cmd(c: char) -> KeyEvent {
-    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ..Mods::default() } }
-}
-
-fn shift_cmd(c: char) -> KeyEvent {
-    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, shift: true, ..Mods::default() } }
-}
-
 fn named(key: Key) -> KeyEvent {
     KeyEvent { key, mods: Mods::default() }
-}
-
-fn runtime() -> Runtime<State> {
-    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
 }
 
 fn press(rt: &mut Runtime<State>, key: KeyEvent) {

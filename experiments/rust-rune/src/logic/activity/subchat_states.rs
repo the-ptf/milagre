@@ -4,6 +4,7 @@
 
 use crate::data::Outcome;
 use crate::logic::copy::js;
+use crate::logic::marks::display_clock::format_elapsed;
 
 /// In the order the pill counts them: what needs the user first, then live work, then what ended.
 pub const SUBCHAT_KINDS: [SubchatKind; 7] = [
@@ -150,19 +151,6 @@ pub struct SubchatState {
     pub via: Option<String>,
 }
 
-/// `formatElapsed` (`display-clock.ts`): whole seconds for live elapsed labels: "42s", "3m 05s", "1h 02m 03s".
-pub fn format_elapsed(ms: i64) -> String {
-    let seconds = ms.max(0) / 1000;
-    if seconds < 60 {
-        return format!("{seconds}s");
-    }
-    let minutes = seconds / 60;
-    if minutes < 60 {
-        return format!("{minutes}m {:02}s", seconds % 60);
-    }
-    format!("{}h {:02}m {:02}s", minutes / 60, minutes % 60, seconds % 60)
-}
-
 /// `[label](target)` becomes `label`: `\[([^\]]*)\]\([^)]*\)`.
 fn strip_links(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
@@ -280,7 +268,7 @@ pub fn subchat_state(input: &SubchatInput, now: i64) -> SubchatState {
         via: None,
     };
     let run = input.run.as_ref();
-    let elapsed = run.and_then(|run| run.started_at).map(|started| format_elapsed(now - started));
+    let elapsed = run.and_then(|run| run.started_at).map(|started| format_elapsed((now - started) as f64));
     if let Some(request) = waiting_request(run) {
         let detail = match &request {
             SubchatRequest::Approval { request } => format!("Asks to run: {}", request.title),
@@ -678,9 +666,9 @@ mod tests {
 
     #[test]
     fn elapsed_reads_in_the_two_or_three_largest_units() {
-        assert_eq!(format_elapsed(-5), "0s");
-        assert_eq!(format_elapsed(42_900), "42s");
-        assert_eq!(format_elapsed(185_000), "3m 05s");
-        assert_eq!(format_elapsed(3_723_000), "1h 02m 03s");
+        assert_eq!(format_elapsed(-5.0), "0s");
+        assert_eq!(format_elapsed(42_900.0), "42s");
+        assert_eq!(format_elapsed(185_000.0), "3m 05s");
+        assert_eq!(format_elapsed(3_723_000.0), "1h 02m 03s");
     }
 }

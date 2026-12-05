@@ -1,25 +1,13 @@
 //! The flow page driven headless on the fixture.
 
-use rune::{Env, Runtime, TextEdit};
+use rune::{Runtime, TextEdit};
 
 use super::{Pop, Tab, revision, shown_run};
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::routines::{FlowStatus, StepKind};
 use crate::logic::routines::ops::{find_step, flatten};
 use crate::routines::scenes;
-
-fn runtime(scene: fn(&mut State)) -> Runtime<State> {
-    let mut state = State::fixture();
-    scene(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
+use crate::test_support::{click as press, scene_window as runtime};
 
 fn refresh(rt: &mut Runtime<State>) {
     rt.invalidate();

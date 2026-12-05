@@ -7,11 +7,10 @@ use crate::platform::commands::{Command, HELP_URL};
 use crate::platform::deep_link::{ChatLink, chat_link};
 use crate::platform::notify::MemorySink;
 use crate::platform::window_state::WindowStateFile;
+use crate::test_support::window;
 
 fn runtime() -> Runtime<State> {
-    let mut rt = Runtime::new(State::fixture(), crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
+    window(State::fixture())
 }
 
 fn link_for(key: &str) -> String {

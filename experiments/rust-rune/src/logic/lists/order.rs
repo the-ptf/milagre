@@ -2,6 +2,7 @@
 //! (`orderChats`, `dropIntent`, `formatLineCount` and `folderName` in `apps/desktop/app/src/lib/chat-list.ts`).
 
 use super::chats::{PinOrder, compare_pins};
+use crate::logic::copy::js::round as js_round;
 
 /// How the sidebar orders Chats: by when they started, or by their latest message. Newest first either way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,11 +96,6 @@ fn to_fixed_1(value: f64) -> String {
         return format!("{:.1}", ((value * 10.0) + 0.5).floor() / 10.0);
     }
     format!("{value:.1}")
-}
-
-/// `Math.round`: halves go up.
-fn js_round(value: f64) -> f64 {
-    (value + 0.5).floor()
 }
 
 fn trim_decimal(value: f64) -> String {

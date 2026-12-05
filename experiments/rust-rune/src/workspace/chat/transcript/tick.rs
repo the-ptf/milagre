@@ -14,8 +14,9 @@ use std::collections::HashMap;
 
 use rune::{El, LiveText, TextStyle, Tracked, text};
 
-use super::summary::{format_elapsed, format_step_duration};
+use super::summary::format_step_duration;
 use crate::data::Millis;
+use crate::logic::marks::display_clock::format_elapsed;
 use crate::theme::typography::UI_TABULAR;
 
 /// What a clock counts from, and how it reads.
@@ -30,7 +31,7 @@ pub enum Clock {
 impl Clock {
     pub fn label(self, now: Millis) -> String {
         match self {
-            Clock::Elapsed(start) => format_elapsed(now - start),
+            Clock::Elapsed(start) => format_elapsed((now - start) as f64),
             Clock::Step(start) => format_step_duration((now - start).max(0) as f64),
         }
     }

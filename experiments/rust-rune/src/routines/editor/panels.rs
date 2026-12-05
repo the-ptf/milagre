@@ -1,7 +1,7 @@
 //! The Schedule and Where popovers (`PopoverChip`, `SchedulePanel`, `WherePanel`) and the rows under the chips for a
 //! Linear or webhook trigger (`LinearRows`, `WebhookRows`, `HookUrl`).
 
-use rune::{El, HasPopup, Icon, TextEdit, Tx, col, row, text, text_input};
+use rune::{El, HasPopup, Icon, TextEdit, Tx, col, row, text};
 use rune_kit::{Placement, popover, scrim_tx};
 
 use super::pick::{Opt, Trigger, chip, searchable, select};
@@ -16,7 +16,7 @@ use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{CODE_TEXT, MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::choice::{Check, Checkbox, SegmentSize, segmented};
-use crate::ui::field::{FieldLook, FieldSize, field};
+use crate::ui::field::{FieldLook, FieldSize, entry, field};
 use crate::ui::overlay::{Layer, overlay_kit, raised};
 
 const DAYS: [&str; 7] = ["S", "M", "T", "W", "T", "F", "S"];
@@ -66,12 +66,9 @@ pub fn special_field(
 ) -> El {
     let t = look.t;
     let style = if mono { rune::TextStyle { size: 13.0, ..CODE_TEXT } } else { look.ui(weight(TEXT_13, REGULAR)) };
-    let mut input = text_input(value, style)
+    let mut input = entry(look, value, style, spec.placeholder)
         .key(key)
         .label(spec.label)
-        .placeholder(spec.placeholder, t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .grow(1.0)
         .min_w(0.0)
         .single_line()

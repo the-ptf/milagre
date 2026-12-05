@@ -9,6 +9,7 @@ use super::model::{self, Comment, Summary};
 use super::{Shown, Tool};
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::ui::field::entry;
 
 use crate::logic::lists::chat_row::activity_ago;
 use crate::theme::Look;
@@ -165,12 +166,9 @@ fn reply_row(s: &State, look: Look, sent: bool, label: &str) -> El {
     let d = &s.designs;
     let (edit, key) = if sent { (&d.reply, REPLY_KEY) } else { (&d.draft_text, DRAFT_KEY) };
     let ready = !d.sending && !edit.text.trim().is_empty();
-    let input = text_input(edit, look.ui(weight(TEXT_13, REGULAR)))
+    let input = entry(look, edit, look.ui(weight(TEXT_13, REGULAR)), if sent { "Reply" } else { "Add a comment" })
         .key(key)
         .label(if sent { format!("Reply to {label}") } else { label.to_owned() })
-        .placeholder(if sent { "Reply" } else { "Add a comment" }, t.ink3)
-        .caret(t.ink, t.accent.alpha(0.25))
-        .color(t.ink)
         .max_h(160.0)
         .grow(1.0)
         .min_w(0.0);

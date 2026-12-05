@@ -1,16 +1,11 @@
-use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Key, KeyEvent, Mods, Runtime};
 
 use super::provider::{Channel, Pill, Progress, ProviderUpdate, Status, download_percent, installed_line, progress_line, update_pill};
 use super::scenes::{self, VERSION};
 use super::{Mode, NOTICE_SECONDS, update};
-use crate::app::{State, WINDOW_SIZE, spec};
+use crate::app::State;
 use crate::platform::updates::UpdateStatus;
-
-fn runtime() -> Runtime<State> {
-    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
-}
+use crate::test_support::app_window as runtime;
 
 fn read<T>(rt: &mut Runtime<State>, f: impl FnOnce(&State) -> T) -> T {
     let mut out = None;

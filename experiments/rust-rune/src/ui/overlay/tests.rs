@@ -6,12 +6,8 @@ use super::picker::{Entry, searchable};
 use super::popover::{hover_card, popover};
 use super::toast::{ToastSpec, Toasts, region};
 use super::*;
-use crate::theme::{Appearance, ColorMode};
+use crate::test_support::dark_look as look;
 use crate::ui::button::{Button, IconButton, Variant};
-
-fn look() -> Look {
-    Look::new(Appearance { mode: ColorMode::Dark, ..Appearance::default() }, true)
-}
 
 #[derive(Default)]
 struct App {
