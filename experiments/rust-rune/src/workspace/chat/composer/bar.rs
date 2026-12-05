@@ -13,7 +13,6 @@ use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, TEXT_12, weight};
 use crate::ui::button::DISABLED_OPACITY;
-use crate::ui::motion::PRESS_SCALE;
 use crate::ui::overlay::Layer;
 use crate::workspace::chat::transcript::question;
 
@@ -120,10 +119,7 @@ pub fn send_button(s: &State, look: Look) -> El {
     if action == SendAction::Nothing {
         return button.opacity(DISABLED_OPACITY).disabled(true);
     }
-    button
-        .press_scale(PRESS_SCALE)
-        .hover_fill(fill.alpha(fill.a * 0.9))
-        .on_press_tx(|s: &mut State, tx: &mut Tx| s.composer_send_button(tx))
+    button.hover_fill(fill.alpha(fill.a * 0.9)).on_press_tx(|s: &mut State, tx: &mut Tx| s.composer_send_button(tx))
 }
 
 /// The paperclip: `size-7 rounded-full text-ink-3`, `hover:bg-hover hover:text-ink`, tooltip "Attach files".

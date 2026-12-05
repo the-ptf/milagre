@@ -19,13 +19,12 @@ pub fn first_launch_fixture(s: &mut State) {
 fn steps(s: &mut State, step: Step) {
     first_launch_fixture(s);
     s.onboarding.intro = false;
-    s.onboarding.intro_shown = false;
     s.onboarding.step = step;
 }
 
 pub fn intro(s: &mut State) {
     first_launch_fixture(s);
-    *s.onboarding = Onboarding { still: true, ..Onboarding::first_launch(s.onboarding.rows.clone()) };
+    *s.onboarding = Onboarding::first_launch(s.onboarding.rows.clone());
 }
 
 pub fn agent(s: &mut State) {
@@ -44,7 +43,6 @@ pub fn project_create(s: &mut State) {
 pub fn first_chat(s: &mut State) {
     s.composer_open_new_chat();
     s.onboarding.first_chat = Some("milagre-ade".into());
-    s.onboarding.still = true;
 }
 
 /// The startup splash at rest, as the live window draws it while its first snapshot is on its way.

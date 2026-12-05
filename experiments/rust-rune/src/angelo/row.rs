@@ -3,11 +3,8 @@
 //! which turns the row into a field saved with `orchestrator:settings:save`. Resting on it while tasks wait opens the
 //! panel beside the sidebar (`WaitingPanel`), each waiting task answered with the box's own question card; the
 //! collapsed sidebar shows the mascot alone as a rail tile.
-//!
-//! While tasks wait the mascot gives a little shake and the bubble a hop every 2.6 s (`orchestrator-asking`,
-//! `orchestrator-bubble`), drawn by the renderer's clock; Animations › Off holds them still.
 
-use rune::{Beat, Easing, El, LoopSpec, Sequence, TextEdit, Transition, Tx, col, el, row, text};
+use rune::{El, TextEdit, Tx, col, el, row, text};
 use rune_kit::{Kit, MenuItem, context_menu};
 use serde_json::json;
 
@@ -19,12 +16,11 @@ use crate::platform::commands::Command;
 use crate::settings::angelo::look::mascot;
 use crate::settings::keybindings::view::keycap;
 use crate::theme::Look;
-use crate::theme::appearance::MotionSpeed;
 use crate::theme::elevation::{shadow_overlay, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{IconButton, IconSide};
-use crate::ui::motion::{SWAP, spring};
+use crate::ui::motion::Press;
 use crate::ui::spinner;
 use crate::workspace::shortcut;
 
@@ -42,23 +38,6 @@ const MENU_WIDTH: f32 = 160.0;
 const OPEN_TIMER: &str = "angelo/waiting/open";
 const CLOSE_TIMER: &str = "angelo/waiting/close";
 const CAUGHT_UP_TIMER: &str = "angelo/waiting/caught-up";
-
-const ASKING: &[Beat] = &[
-    Beat::new(0.0),
-    Beat::new(1.872),
-    Beat::new(2.08).rotate(-0.157_079_63),
-    Beat::new(2.288).rotate(0.052_359_88),
-    Beat::new(2.444),
-    Beat::new(2.6),
-];
-const HOP: Easing = Easing::cubic(0.45, 0.0, 0.55, 1.0);
-const BUBBLE: &[Beat] = &[
-    Beat::new(0.0).easing(HOP),
-    Beat::new(1.872).easing(HOP),
-    Beat::new(2.08).translate(0.0, -2.0).scale(1.1).easing(HOP),
-    Beat::new(2.288).easing(HOP),
-    Beat::new(2.6).easing(HOP),
-];
 
 impl State {
     /// The row's press (`requestTaskOpen(null)` and `onShow`): the page, with no task's Chat beside it.
@@ -144,27 +123,12 @@ pub fn poll(s: &mut State) {
     }
 }
 
-/// The mascot, hidden while it flies, with the bubble over it while tasks wait.
+/// The mascot, with the bubble over it while tasks wait and their panel is closed.
 fn holder(s: &State, look: Look, waiting: usize) -> El {
     let t = look.t;
-    let color = &s.angelo.snapshot.color;
-    let still = look.ap.motion == MotionSpeed::Off;
-    let asking = waiting > 0 && !s.angelo.waiting && !still;
-    let mut face = el().size(MASCOT, MASCOT).child(mascot(look, MASCOT, color));
-    if asking {
-        face = face.looping(LoopSpec::sequence(Sequence::new(ASKING).repeating()));
-    }
-    let mut holder = el()
-        .key(format!("{KEY}/mascot"))
-        .size(MASCOT, MASCOT)
-        .opacity(if s.angelo.flight.is_some() { 0.0 } else { 1.0 })
-        .on_layout_tx(|s: &mut State, rect: [f32; 4], tx: &mut Tx| {
-            s.angelo.mascot_rect = Some(rect);
-            tx.live_only();
-        })
-        .child(face);
-    if waiting > 0 {
-        let mut bubble = row()
+    let holder = el().key(format!("{KEY}/mascot")).size(MASCOT, MASCOT).child(mascot(look, MASCOT, &s.angelo.snapshot.color));
+    if waiting > 0 && !s.angelo.waiting {
+        let bubble = row()
             .h(14.0)
             .min_w(14.0)
             .px(3.0)
@@ -179,17 +143,7 @@ fn holder(s: &State, look: Look, waiting: usize) -> El {
                     .color(t.on_orange)
                     .nowrap(),
             );
-        if asking {
-            bubble = bubble.looping(LoopSpec::sequence(Sequence::new(BUBBLE).repeating()));
-        }
-        holder = holder.child(
-            el().key(format!("{KEY}/bubble"))
-                .absolute(12.0, -10.0)
-                .a11y_hidden()
-                .opacity(if s.angelo.waiting { 0.0 } else { 1.0 })
-                .scale(if s.angelo.waiting { 0.5 } else { 1.0 })
-                .child(bubble),
-        );
+        return holder.child(el().key(format!("{KEY}/bubble")).absolute(12.0, -10.0).a11y_hidden().child(bubble));
     }
     holder
 }
@@ -298,7 +252,7 @@ pub fn view(s: &State, look: Look) -> Option<El> {
         .radius(RADIUS_CONTROL)
         .fill(if s.angelo.open { t.hover2 } else { rune::Color::TRANSPARENT })
         .hover(if s.angelo.open { t.hover2 } else { t.hover })
-        .press(t.hover2)
+        .press_now(t.hover2)
         .child(holder(s, look, waiting))
         .child(
             text(s.angelo.snapshot.name.clone())
@@ -480,9 +434,7 @@ fn waiting(s: &State, look: Look) -> Option<El> {
                 }
             })
             .child(with_shadows(surface, shadow_overlay(t)))
-            .children(card.map(|_| hints(look, shown.cards.len() > 1)))
-            .transition(Transition::scale(0.95).combined(Transition::opacity()))
-            .token_motion(spring(SWAP, look.ap.motion)),
+            .children(card.map(|_| hints(look, shown.cards.len() > 1))),
     )
 }
 
@@ -497,7 +449,7 @@ fn menu(s: &State, kit: &Kit, layer: &mut Vec<El>) {
     layer.push(anchor);
 }
 
-/// The row's overlays for the window's layer: its menu, the waiting panel and a flight to it.
+/// The row's overlays for the window's layer: its menu and the waiting panel.
 pub fn overlays(s: &State, look: Look) -> Vec<El> {
     let mut layer = Vec::new();
     if !s.angelo_enabled() {

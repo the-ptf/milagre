@@ -1,7 +1,7 @@
 //! `PersistenceNotices`: a card under the window's top for each Project whose changes haven't reached disk, with
 //! Retry saving.
 
-use rune::{El, Transition, Tx, col, row, text};
+use rune::{El, Tx, col, row, text};
 
 use crate::app::State;
 use crate::data::{HostWrite, LOCAL, PersistenceFailure, Write};
@@ -12,7 +12,6 @@ use crate::theme::elevation::{shadow_overlay, with_shadows};
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
-use crate::ui::motion::{SWAP, spring};
 use crate::ui::overlay::Layer;
 use crate::workspace::panel::changes::load::Read;
 
@@ -130,9 +129,7 @@ fn card(s: &State, look: Look, item: &Unsaved) -> El {
         .radius(RADIUS_CARD)
         .fill(t.surface)
         .clip_rounded(RADIUS_CARD)
-        .child(inner)
-        .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
-        .token_motion(spring(SWAP, look.ap.motion));
+        .child(inner);
     with_shadows(surface, shadow_overlay(t))
 }
 
@@ -159,9 +156,7 @@ fn reconnecting(look: Look) -> El {
         .radius(RADIUS_CARD)
         .fill(t.surface)
         .clip_rounded(RADIUS_CARD)
-        .child(lines)
-        .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
-        .token_motion(spring(SWAP, look.ap.motion));
+        .child(lines);
     with_shadows(surface, shadow_overlay(t))
 }
 

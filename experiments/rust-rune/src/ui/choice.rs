@@ -11,6 +11,7 @@ use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_SM, CONTROL_XS, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Bind, enable, press};
+use crate::ui::motion::Press;
 
 type Select<S> = Rc<dyn Fn(&mut S, usize, &mut Tx)>;
 
@@ -62,7 +63,7 @@ pub fn tabs<S: 'static>(
             .no_window_drag()
             .children(item.icon.map(|icon| icons::glyph(icon, IconSize::S14, ink)))
             .child(text(item.label).font(look.ui(weight(TEXT_12, MEDIUM))).color(ink).nowrap());
-        tab = if active { tab.fill(t.hover2) } else { tab.hover(t.hover).press(t.hover2) };
+        tab = if active { tab.fill(t.hover2) } else { tab.hover(t.hover).press_now(t.hover2) };
         list = list.child(chooser(tab, &on_select, i, active));
     }
     list

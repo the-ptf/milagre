@@ -4,10 +4,9 @@
 //! A task sent flies from the box to Angelo's row, carried by that mascot; an answer that started no task opens the
 //! page.
 
-use rune::{El, TextEdit, Transition, Tx, col, el, row, text};
+use rune::{El, TextEdit, Tx, col, el, row, text};
 use serde_json::{Value, json};
 
-use super::flight::Rect;
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::icons::{self, IconSize};
@@ -18,7 +17,6 @@ use crate::theme::elevation::{BLUR_OVERLAY, shadow_raised, with_shadows};
 use crate::theme::metrics::RADIUS_WINDOW;
 use crate::theme::typography::{REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::field::entry;
-use crate::ui::motion::{SWAP, spring};
 
 pub const KEY: &str = "angelo/quick";
 pub const INPUT: &str = "angelo/quick/input";
@@ -33,8 +31,6 @@ pub struct Quick {
     pub edit: TextEdit,
     pub sending: bool,
     pub error: Option<String>,
-    pub field: Option<Rect>,
-    pub pebble: Option<Rect>,
 }
 
 impl State {
@@ -70,15 +66,10 @@ impl State {
     }
 
     fn angelo_quick_sent(&mut self, task: &Value) {
-        let quick = self.angelo.quick.take().unwrap_or_default();
+        self.angelo.quick = None;
         self.angelo_read();
-        let Some(id) = task["id"].as_str() else {
+        if task["id"].as_str().is_none() {
             self.show_angelo();
-            return;
-        };
-        let words = task["prompt"].as_str().unwrap_or(&quick.edit.text).to_string();
-        if let (Some(from), Some(pebble)) = (quick.field, quick.pebble) {
-            self.angelo_fly(id, &words, from, Some(pebble));
         }
     }
 }
@@ -124,16 +115,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut crate::ui::overlay::Layer) {
     let t = look.t;
     let [w, h] = s.window();
     let ready = !quick.edit.text.trim().is_empty() && !quick.sending;
-    let pebble = el()
-        .key(format!("{KEY}/pebble"))
-        .size(PEBBLE, PEBBLE)
-        .on_layout_tx(|s: &mut State, rect: Rect, tx: &mut Tx| {
-            if let Some(quick) = s.angelo.quick.as_mut() {
-                quick.pebble = Some(rect);
-            }
-            tx.live_only();
-        })
-        .child(mascot(look, PEBBLE, &s.angelo.snapshot.color));
+    let pebble = el().key(format!("{KEY}/pebble")).size(PEBBLE, PEBBLE).child(mascot(look, PEBBLE, &s.angelo.snapshot.color));
     let input = entry(look, &quick.edit, look.ui(weight(TEXT_13, REGULAR)), "What do you need?")
         .key(INPUT)
         .label("What should Angelo do?")
@@ -153,12 +135,6 @@ pub fn overlay(s: &State, look: Look, layer: &mut crate::ui::overlay::Layer) {
                 return true;
             }
             false
-        })
-        .on_layout_tx(|s: &mut State, rect: Rect, tx: &mut Tx| {
-            if let Some(quick) = s.angelo.quick.as_mut() {
-                quick.field = Some(rect);
-            }
-            tx.live_only();
         });
     let send = el()
         .key(SEND)
@@ -191,19 +167,9 @@ pub fn overlay(s: &State, look: Look, layer: &mut crate::ui::overlay::Layer) {
             text(error).key(format!("{KEY}/error")).font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).wrap().px(4.0).role("alert")
         }))
         .child(hints(look))
-        .transition(Transition::scale(0.95).combined(Transition::opacity()))
-        .token_motion(spring(SWAP, look.ap.motion))
         .modal_tx(true, |s: &mut State, _: &mut Tx| s.angelo_quick_close());
     layer.push(
-        el().key(format!("{KEY}/scrim"))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.scrim)
-            .backdrop_blur(BLUR_OVERLAY)
-            .a11y_hidden()
-            .transition(Transition::opacity())
-            .token_motion(spring(SWAP, look.ap.motion)),
+        el().key(format!("{KEY}/scrim")).absolute(0.0, 0.0).w_full().h_full().fill(t.scrim).backdrop_blur(BLUR_OVERLAY).a11y_hidden(),
     );
     layer.push(col().absolute(0.0, 0.0).w_full().h_full().items_center().pt((h * 0.14).min(100.0)).child(dialog));
 }

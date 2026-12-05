@@ -1,6 +1,5 @@
 use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 
-use super::flight::{BOT, Flight, frame};
 use super::row::{KEY, RAIL, WAITING};
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::fixture::{FixtureSource, NOW};
@@ -25,20 +24,6 @@ fn key(rt: &mut Runtime<State>, key: Key, at: f64) {
 
 fn centre(r: [f32; 4]) -> (f32, f32) {
     (r[0] + r[2] / 2.0, r[1] + r[3] / 2.0)
-}
-
-fn flight(scale: f64) -> Flight {
-    Flight {
-        id: "t9".into(),
-        text: "#88 Plan picker".into(),
-        from: [400.0, 300.0, 320.0, 40.0],
-        bot: [20.0, 60.0, 20.0, 20.0],
-        rest: Some([20.0, 60.0, 20.0, 20.0]),
-        to: [14.0, 54.0, 220.0, 32.0],
-        started: 0.0,
-        now: 0.0,
-        scale,
-    }
 }
 
 #[test]
@@ -137,7 +122,7 @@ fn the_collapsed_sidebar_shows_the_mascot_as_a_rail_tile() {
 }
 
 #[test]
-fn the_shortcut_opens_the_quick_box_and_a_task_sent_flies_to_the_row() {
+fn the_shortcut_opens_the_quick_box_and_closes_it_once_angelo_has_the_task() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
     rt.update(|s, tx| assert!(super::quick::shortcut(s, tx)));
@@ -155,15 +140,7 @@ fn the_shortcut_opens_the_quick_box_and_a_task_sent_flies_to_the_row() {
     assert_eq!(sent.last().and_then(|call| call.args[0].as_str()), Some("Bump the parser"));
     rt.frame(0.05);
     assert!(rt.state.angelo.quick.is_none(), "the box closes once Angelo has it");
-    let flying = rt.state.angelo.flight.clone().expect("the task flies");
-    assert_eq!(flying.text, "Bump the parser");
-    assert_eq!(flying.bot[2], 32.0, "the mascot leaves from the quick box");
-    assert!(rt.find(super::flight::KEY).is_some());
-    rt.frame(1.0);
-    assert!(rt.state.angelo.flight.is_some());
-    rt.frame(1.3);
-    assert!(rt.state.angelo.flight.is_none(), "it lands and settles in 2.27 s");
-    assert!(rt.find(super::flight::KEY).is_none());
+    assert!(rt.find(super::quick::KEY).is_none());
 }
 
 #[test]
@@ -176,46 +153,4 @@ fn the_shortcut_focuses_the_box_on_angelo_page() {
     rt.frame(0.7);
     assert!(rt.state.angelo.quick.is_none());
     assert!(rt.state.angelo.draft.focused);
-}
-
-#[test]
-fn review_for_me_flies_the_pr_to_angelo() {
-    let fixture = FixtureSource::new();
-    let mut rt = runtime(&fixture);
-    rt.update(|s, _| crate::pull_requests::scenes::pin(s));
-    rt.frame(0.6);
-    let url = crate::pull_requests::scenes::PLAN_PICKER;
-    let row = rect(&rt, &format!("pr-row/{url}"));
-    click(&mut rt, &format!("pr-row/{url}/review-for-me"));
-    let flying = rt.state.angelo.flight.clone().expect("the review flies");
-    assert!(flying.text.starts_with("#88 "), "{}", flying.text);
-    assert_eq!(flying.from, [row[0], row[1] + (row[3] - 40.0) / 2.0, row[2].min(320.0), 40.0]);
-    let to = rect(&rt, KEY);
-    assert_eq!(flying.to, to, "it lands on the sidebar's row");
-}
-
-#[test]
-fn the_flight_follows_main_keyframes() {
-    let f = flight(1.0);
-    let start = frame(&f, 0.0);
-    assert_eq!((start.bot.x, start.bot.y, start.bot.scale), (20.0, 60.0, 20.0 / BOT));
-    assert_eq!(start.note, Some((f.from, 1.0)));
-    let pick_up = frame(&f, 0.36 * 1.5);
-    let x = 400.0 + 160.0 - BOT / 2.0;
-    assert!((pick_up.bot.x - x).abs() < 0.01 && (pick_up.bot.y - (300.0 - BOT + 12.0)).abs() < 0.01, "{pick_up:?}");
-    let landed = frame(&f, 1.5);
-    assert!((landed.bot.y - (54.0 - BOT + 12.0)).abs() < 0.01);
-    let note = landed.note.expect("the note lands");
-    assert_eq!(note.0, f.to);
-    assert!(note.1 > 0.99);
-    assert!(frame(&f, 1.5 + 0.18).note.is_none(), "it fades in 180 ms");
-    let hop = frame(&f, 1.5 + 0.12);
-    assert!((hop.bot.y - (54.0 - BOT + 12.0)).abs() < 0.01, "the mascot waits 120 ms before hopping off");
-    let home = frame(&f, 1.5 + 0.12 + 0.65);
-    assert!(home.done);
-    assert_eq!((home.bot.x, home.bot.y), (20.0, 60.0));
-    assert!(!frame(&f, 2.2).done);
-    let fast = flight(0.6);
-    assert!(frame(&fast, (1.5 + 0.12 + 0.65) * 0.6 + 1e-6).done, "Fast runs it at 0.6 times the length");
-    assert!(!frame(&fast, 1.0).done);
 }
