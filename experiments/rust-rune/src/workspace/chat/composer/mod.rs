@@ -8,7 +8,7 @@
 //! skills and the draft when a Chat opens, the send, stop and queue moves when the user acts.
 
 mod actions;
-mod attachments;
+pub mod attachments;
 mod bar;
 pub mod catalog;
 mod commands;

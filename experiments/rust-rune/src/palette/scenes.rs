@@ -55,6 +55,20 @@ pub fn new_worktree_started(s: &mut State) {
     }
 }
 
+pub fn new_worktree_images(s: &mut State) {
+    s.dialogs_show_new_worktree();
+    let shades: [[u8; 4]; 2] = [[217, 119, 87, 255], [122, 157, 255, 255]];
+    for shade in shades {
+        let pixels: Vec<u8> = shade.iter().copied().cycle().take(64 * 48 * 4).collect();
+        if let Some(image) = rune::ClipboardImage::from_rgba(64, 48, &pixels) {
+            s.dialogs_new_worktree_paste(&rune::ClipboardContent::new("").with_image(image));
+        }
+    }
+    if let Some(dialog) = s.dialogs.new_worktree.as_mut() {
+        dialog.text = rune::TextEdit::new("Match the journal header to these screenshots");
+    }
+}
+
 pub fn github_issues(s: &mut State) {
     s.dialogs_show_github_issues();
     s.dialogs_issues_read(false);

@@ -1,8 +1,10 @@
-use rune::{Env, Key, KeyEvent, Mods, Runtime};
+use std::path::PathBuf;
+
+use rune::{ClipboardContent, ClipboardImage, Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
 use super::issues::{DEBOUNCE, SEARCH, WORKSPACES, github_first_message};
-use super::new_worktree::INPUT;
+use super::new_worktree::{INPUT, MAX_IMAGES};
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::{Action, FixtureSource, Isolation};
 use crate::platform::commands::Command;
@@ -67,6 +69,41 @@ fn new_worktree_starts_in_its_own_worktree_and_stays_on_the_send_stay_chord() {
     key(&mut rt, Key::Enter, Mods::default());
     assert_eq!(started(&fixture).len(), 2);
     assert!(rt.state.dialogs.new_worktree.is_none(), "Enter starts and closes");
+}
+
+#[test]
+fn new_worktree_takes_up_to_ten_pictures_and_starts_with_them() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.update(|s, tx| s.run_command(Command::NewWorktree, tx));
+    rt.frame(1.0 / 60.0);
+    let shots: Vec<PathBuf> = (1..=11).map(|i| PathBuf::from(format!("/tmp/fieldnotes/shot-{i}.png"))).collect();
+    let (x, y) = rt.find(INPUT).expect("the box");
+    rt.drop_files(shots, Some((x, y)));
+    rt.frame(1.0 / 60.0);
+    let dialog = rt.state.dialogs.new_worktree.as_ref().expect("the box");
+    assert_eq!(dialog.images.len(), MAX_IMAGES);
+    assert_eq!(dialog.image_error.as_deref(), Some("Attach at most 10 images."));
+    assert!(rt.find("new-worktree/attachment/9").is_some());
+    assert!(rt.find("new-worktree/error").is_some());
+    let (x, y) = rt.find("new-worktree/attachment/9/remove").expect("its remove button");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    rt.paste_content(ClipboardContent::new("").with_files([PathBuf::from("/tmp/fieldnotes/notes.txt")]));
+    rt.frame(1.0 / 60.0);
+    let dialog = rt.state.dialogs.new_worktree.as_ref().expect("the box");
+    assert_eq!((dialog.images.len(), dialog.image_error.as_deref()), (9, Some("Use PNG, JPEG, WebP, or GIF images.")));
+    rt.paste_content(ClipboardContent::new("").with_image(ClipboardImage::from_rgba(2, 2, &[200; 16]).expect("an image")));
+    rt.frame(1.0 / 60.0);
+    assert_eq!(rt.state.dialogs.new_worktree.as_ref().map(|d| d.images.len()), Some(10), "a pasted picture attaches");
+    key(&mut rt, Key::Enter, Mods { cmd: true, ..Mods::default() });
+    let request = started(&fixture).pop().expect("pictures alone start it");
+    assert_eq!(request.message.images.len(), 10);
+    assert_eq!(request.message.images[0].path.as_deref(), Some("/tmp/fieldnotes/shot-1.png"));
+    assert!(request.message.images[9].data.is_some(), "the pasted picture goes as an upload");
+    let dialog = rt.state.dialogs.new_worktree.as_ref().expect("the box stays");
+    assert!(dialog.images.is_empty() && dialog.image_error.is_none());
 }
 
 #[test]

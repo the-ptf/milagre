@@ -1,10 +1,12 @@
 //! New worktree (`NewWorktreeBox.tsx` in `QuickBoxDialog`): a prompt box that starts a Chat in its own Worktree of
 //! the current Project. Enter starts it and opens it; the send-and-stay chord starts it and keeps the box for the
-//! next one, counting them; Escape or a press outside closes it. It doesn't open while a Link is open.
+//! next one, counting them; Escape or a press outside closes it. It takes up to ten pictures, pasted or dropped on it
+//! (`useQuickImages`). It doesn't open while a Link is open.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use rune::{El, Key, TextEdit, Tx, col, el, row, text};
+use rune::{ClipboardContent, El, Key, TextEdit, Tx, col, el, row, text};
 
 use crate::app::State;
 use crate::data::{Delivery, Isolation, NewChatRequest, ScopeKey};
@@ -17,11 +19,14 @@ use crate::theme::typography::{REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::field::entry;
 use crate::ui::overlay::Layer;
 use crate::workspace::chat::composer::NewChat;
+use crate::workspace::chat::composer::attachments::{self, Attachment, ERROR_PASTE, ERROR_SIZE, ERROR_TYPE, MAX_IMAGE_BYTES};
 
 pub const NEW_WORKTREE: &str = "new-worktree";
 pub const INPUT: &str = "new-worktree/input";
 const WIDTH: f32 = 640.0;
 const SEND_STAY: &str = "chat.sendStay";
+/// `MAX_IMAGES`: the most pictures one message takes.
+pub const MAX_IMAGES: usize = 10;
 
 /// The box while it is open.
 #[derive(Debug, Default)]
@@ -32,9 +37,42 @@ pub struct NewWorktree {
     /// The computer's name, while it is offline.
     pub offline: Option<String>,
     pub text: TextEdit,
+    pub images: Vec<Attachment>,
+    /// Why a picture didn't attach.
+    pub image_error: Option<String>,
     pub started: u32,
     pub sending: bool,
     pub error: Option<String>,
+}
+
+impl NewWorktree {
+    fn empty(&self) -> bool {
+        self.text.text.trim().is_empty() && self.images.is_empty()
+    }
+
+    /// `add`: the pictures that fit, and why any didn't.
+    fn add(&mut self, found: Vec<Result<Attachment, &'static str>>) {
+        if found.is_empty() {
+            return;
+        }
+        let problem = found.iter().find_map(|found| found.as_ref().err().copied());
+        let usable: Vec<Attachment> = found.into_iter().filter_map(Result::ok).collect();
+        let room = MAX_IMAGES.saturating_sub(self.images.len());
+        let over = usable.len() > room;
+        self.image_error = problem.map(str::to_owned).or_else(|| over.then(|| format!("Attach at most {MAX_IMAGES} images.")));
+        self.images.extend(usable.into_iter().take(room));
+    }
+}
+
+fn picture(path: &std::path::Path) -> Result<Attachment, &'static str> {
+    let attachment = Attachment::file(path);
+    if !attachment.is_image() {
+        Err(ERROR_TYPE)
+    } else if attachment.bytes > MAX_IMAGE_BYTES {
+        Err(ERROR_SIZE)
+    } else {
+        Ok(attachment)
+    }
 }
 
 fn current_project(s: &State) -> Option<(String, String)> {
@@ -77,20 +115,61 @@ impl State {
         true
     }
 
-    /// Starts the typed message in a new Worktree; `open` opens its Chat and closes the box, else the box stays.
+    /// Pictures dropped on the box, or pasted as files.
+    pub fn dialogs_new_worktree_attach(&mut self, paths: &[PathBuf]) {
+        let Some(dialog) = self.dialogs.new_worktree.as_mut() else { return };
+        if !dialog.sending {
+            dialog.add(paths.iter().map(|path| picture(path)).collect());
+        }
+    }
+
+    /// A paste into the box: a picture or picture files attach; `true` when it took the paste.
+    pub fn dialogs_new_worktree_paste(&mut self, content: &ClipboardContent) -> bool {
+        if let Some(image) = content.image() {
+            let Some(dialog) = self.dialogs.new_worktree.as_mut() else { return false };
+            let png = image.png();
+            let found = if png.is_empty() {
+                Err(ERROR_PASTE)
+            } else if png.len() > MAX_IMAGE_BYTES {
+                Err(ERROR_SIZE)
+            } else {
+                Ok(Attachment::pasted(dialog.images.len() as u64 + 1, image.size(), png))
+            };
+            dialog.add(vec![found]);
+            return true;
+        }
+        if content.files().is_empty() {
+            return false;
+        }
+        self.dialogs_new_worktree_attach(content.files());
+        true
+    }
+
+    /// Removes picture `i`, unless the message is on its way.
+    pub fn dialogs_new_worktree_remove_image(&mut self, i: usize) {
+        let Some(dialog) = self.dialogs.new_worktree.as_mut() else { return };
+        if !dialog.sending && i < dialog.images.len() {
+            dialog.images.remove(i);
+            dialog.image_error = None;
+        }
+    }
+
+    /// Starts the typed message and its pictures in a new Worktree; `open` opens its Chat and closes the box, else
+    /// the box stays.
     pub fn dialogs_new_worktree_start(&mut self, open: bool) {
         let Some(dialog) = self.dialogs.new_worktree.as_mut() else { return };
-        let body = dialog.text.text.trim().to_owned();
-        if body.is_empty() || dialog.sending {
+        if dialog.empty() || dialog.sending {
             return;
         }
+        let body = dialog.text.text.trim().to_owned();
+        let images = attachments::outgoing_images(&dialog.images);
         dialog.sending = true;
         dialog.error = None;
         let (computer, project) = (dialog.computer.clone(), dialog.project.clone());
         let mut message = self.outgoing(Delivery::Now);
         message.body = body.into();
         message.files.clear();
-        message.images.clear();
+        message.images = images;
         let request = NewChatRequest { computer: computer.into(), project, isolation: Isolation::Worktree, message, github_issue: None };
         let answer = self.source.start_chat(request);
         self.settings_await("dialogs/new-worktree", answer, move |s, answer| s.dialogs_new_worktree_started(open, answer));
@@ -111,6 +190,8 @@ impl State {
                 dialog.started += 1;
                 dialog.text = TextEdit::default();
                 dialog.text.focused = true;
+                dialog.images.clear();
+                dialog.image_error = None;
             }
         }
     }
@@ -158,6 +239,7 @@ fn field(s: &State, look: Look, dialog: &NewWorktree) -> El {
         .w_full()
         .min_h(20.0)
         .on_edit(|s: &mut State| &mut s.dialogs.new_worktree.get_or_insert_with(NewWorktree::default).text)
+        .on_input_paste(|s: &mut State, content, _| s.dialogs_new_worktree_paste(content))
         .on_key_preview(move |s: &mut State, ev, tx| {
             let context = crate::platform::keys::context(s, true);
             if s.host.keymap.command_id(&context, |chord| chord.matches_tx(ev, tx)) == Some(SEND_STAY) {
@@ -196,7 +278,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
                 .font(look.ui(weight(TEXT_11, REGULAR)))
                 .color(t.ink3)
         }));
-    let ready = !dialog.text.text.trim().is_empty() && !dialog.sending;
+    let ready = !dialog.empty() && !dialog.sending;
     let card = col()
         .w_full()
         .padding(12.0)
@@ -204,10 +286,15 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
         .radius(RADIUS_WINDOW)
         .fill(t.surface)
         .border(1.0, t.line)
+        .on_drop_files(|s: &mut State, paths, _| s.dialogs_new_worktree_attach(paths))
         .child(header)
         .child(field(s, look, dialog))
+        .children(
+            attachments::strip(&dialog.images, look, NEW_WORKTREE, |s, i| s.dialogs_new_worktree_remove_image(i))
+                .map(|strip| strip.mb(-8.0)),
+        )
         .child(row().w_full().h(28.0).justify_end().center_y().child(send_button(look, ready)));
-    let error = dialog.error.clone().map(|error| {
+    let error = dialog.error.clone().or_else(|| dialog.image_error.clone()).map(|error| {
         row()
             .key("new-worktree/error")
             .role("alert")

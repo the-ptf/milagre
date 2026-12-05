@@ -10,7 +10,7 @@ use super::attachments::{ERROR_PASTE, ERROR_SIZE, MAX_IMAGE_BYTES};
 use super::sent::Unsent;
 use super::{Attachment, ChatRef, Composer, NewChat, SendAction, catalog, picker, prompt, ready_now};
 use crate::app::State;
-use crate::data::{Delivery, NewChatRequest, OutgoingImage, OutgoingMessage, Provider, QueuedMessage, then};
+use crate::data::{Delivery, NewChatRequest, OutgoingMessage, Provider, QueuedMessage, then};
 use crate::logic::identity::providers::provider_from_id;
 use crate::logic::prompts::mentions::shift_image_mentions;
 use crate::logic::prompts::parts::ComposerQuote;
@@ -269,21 +269,9 @@ impl State {
 
     pub(crate) fn outgoing(&self, delivery: Delivery) -> OutgoingMessage {
         let c = &self.composer;
-        let mut images = Vec::new();
-        let mut files = Vec::new();
-        for attachment in &c.attachments {
-            if attachment.is_image() {
-                images.push(OutgoingImage {
-                    index: images.len() as u64 + 1,
-                    name: attachment.name.clone(),
-                    path: attachment.path.clone(),
-                    bytes: attachment.bytes,
-                    data: attachment.data.clone(),
-                });
-            } else if let Some(path) = &attachment.path {
-                files.push(path.clone());
-            }
-        }
+        let images = super::attachments::outgoing_images(&c.attachments);
+        let files =
+            c.attachments.iter().filter(|attachment| !attachment.is_image()).filter_map(|attachment| attachment.path.clone()).collect();
         let quotes: Vec<&str> = c.quotes.iter().map(|quote| quote.text.as_str()).collect();
         OutgoingMessage {
             body: quoted_message(&quotes, &c.prompt()).into(),

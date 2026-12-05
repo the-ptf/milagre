@@ -310,6 +310,7 @@ pub const SCENES: &[Scene] = &[
     ("add-project-clone", crate::palette::scenes::add_project_clone),
     ("new-worktree", crate::palette::scenes::new_worktree),
     ("new-worktree-started", crate::palette::scenes::new_worktree_started),
+    ("new-worktree-images", crate::palette::scenes::new_worktree_images),
     ("github-issues", crate::palette::scenes::github_issues),
     ("link-issue", crate::palette::scenes::link_issue),
     ("pull-requests", crate::pull_requests::scenes::list),
