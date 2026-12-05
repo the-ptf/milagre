@@ -67,4 +67,5 @@ pub fn hover_card<S: 'static>(
         .surface_fill(look.t.surface)
         .on_hover(move |s: &mut S, on: bool| hover(s, on))
         .build(&overlay_kit(look), layer)
+        .w_fit()
 }

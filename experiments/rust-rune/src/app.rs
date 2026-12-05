@@ -95,6 +95,10 @@ pub struct State {
     pub canvas: crate::canvas::Canvas,
     /// The Link workspace (`link`).
     pub link: crate::link::Links,
+    /// The Pull requests page (`pull_requests`).
+    pub pull_requests: crate::pull_requests::PullRequests,
+    /// Angelo: what the window knows of it, and its page (`angelo`).
+    pub angelo: crate::angelo::Angelo,
 }
 
 impl State {
@@ -156,6 +160,8 @@ impl State {
             designs: Default::default(),
             canvas: Default::default(),
             link: Default::default(),
+            pull_requests: Default::default(),
+            angelo: Default::default(),
         }
         .with_composer()
     }
@@ -183,13 +189,29 @@ impl State {
         look
     }
 
-    /// Shows the Chat `key` in the card.
+    /// Shows the Chat `key` in the card, leaving the canvas, Routines, the Designs page and Settings, as main goes back to its Chat view.
     pub fn open_chat(&mut self, key: &str) {
         if self.canvas.open {
             self.close_canvas();
         }
+        if self.routines.open {
+            self.leave_routines();
+        }
+        if self.designs_page_open() {
+            self.designs_page_close();
+        }
+        if self.settings.open {
+            self.close_settings();
+        }
+        self.show_chat(key);
+    }
+
+    /// Shows the Chat `key` in the card and leaves a Link, keeping the page it shows beside (a Routine Run's Chat).
+    pub fn show_chat(&mut self, key: &str) {
         self.leave_link();
-        let at = self.sidebar.wall.map_or(crate::data::fixture::NOW, |wall| wall());
+        self.leave_pull_requests();
+        self.leave_angelo();
+        let at = self.sidebar_clock();
         if let Ok(model) = ShellModel::load_at(self.source.as_ref(), Some(key), at) {
             self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
             self.model = Rc::new(model);
@@ -220,6 +242,7 @@ impl State {
 
     /// The Details overlay's corner toggle.
     pub fn toggle_details(&mut self) {
+        workspace::chat::pills::close(self);
         self.layout.set_details_open(!self.layout.details_open);
     }
 
@@ -252,6 +275,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
 fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
     workspace::sidebar::undo_key(s, key, tx)
         || workspace::panel::simulator::escape(s, key)
+        || workspace::chat::pills::escape(s, key)
         || crate::canvas::escape_key(s, key, tx)
         || crate::platform::keys::route(s, key, tx)
 }
@@ -311,6 +335,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let live = crate::live::shell::poll(s, clock, tx);
     #[cfg(not(feature = "live"))]
     let live = false;
+    let live = crate::workspace::chat::composer::poll(s) | live;
     let sidebar = s.sidebar_poll(clock, tx);
     let browser = crate::workspace::panel::browser::poll(s, clock, tx);
     let terminals = crate::workspace::panel::terminal::poll(s, clock, tx);
@@ -320,6 +345,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let terminals = dictation::poll(s, clock, tx) | terminals;
     let canvas = crate::canvas::poll(s, clock, tx) | crate::link::poll(s, tx);
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx) | s.dialogs_land() | s.onboarding_land();
-    let timers = s.palette_search_poll() | timers;
+    let timers = s.palette_search_poll() | crate::dialogs::issues::poll(s) | timers;
+    let timers = crate::pull_requests::poll(s, clock, tx) | crate::angelo::poll(s) | timers;
     gallery || markdown || column || live || sidebar || review || browser || terminals || canvas || timers
 }

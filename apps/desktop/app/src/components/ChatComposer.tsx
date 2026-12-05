@@ -32,6 +32,7 @@ import { Button } from "./primitives/Button";
 import { ResumeBar } from "./composer/ResumeBar";
 import { Icon } from "./primitives/Icon";
 import { InlineError } from "./primitives/InlineError";
+import { PromptMenuFrame } from "./composer/PromptMenu";
 import { DraftPromptComposer } from "./DraftPromptComposer";
 import { QueuedMessages } from "./QueuedMessages";
 import { NextCheck } from "./routines/NextCheck";
@@ -64,6 +65,11 @@ import { useRunSteps } from "../lib/agent-runs-store";
 import { sideQuestionsBlocked, useSideQuestions } from "./composer/use-side-questions";
 
 const EMPTY_SUBAGENTS: Subagent[] = [];
+
+function composerFrameClass(project: boolean, offline: boolean) {
+  if (!project && !offline) return "";
+  return `rounded-window border bg-inset p-1.5 pt-1 ${project ? "border-line" : "border-line-strong"}`;
+}
 
 function useLiveSteps(given: ChatComposerProps["streamingSteps"], streamingKey: string | undefined, statusLabel: string | undefined) {
   const live = useRunSteps(given ? undefined : streamingKey);
@@ -276,6 +282,7 @@ export function ChatComposer({
     onSend(delivery, background);
   });
 
+  const trayPlacement = isNewChat ? "centered" : review.view === "preview" ? "hidden" : "docked";
   function handleFileDrop(event: DragEvent<HTMLDivElement>) {
     const files = Array.from(event.dataTransfer.files);
     if (!files.length) return;
@@ -539,12 +546,11 @@ export function ChatComposer({
               {isNewChat && starters && starters.length > 0 && <FirstChatStarters starters={starters} />}
               {saveNotice}
               {notice && <Notice onDismiss={onDismissNotice}>{notice}</Notice>}
-              <div
+              <PromptMenuFrame
+                placement={trayPlacement}
                 data-composer-tray={projectNewChat || undefined}
                 data-offline-composer={(!projectNewChat && offlineTray) || undefined}
-                className={
-                  projectNewChat || offlineTray ? `rounded-window border bg-inset p-1.5 pt-1 ${projectNewChat ? "border-line" : "border-line-strong"}` : ""
-                }
+                className={composerFrameClass(projectNewChat, Boolean(offlineTray))}
               >
                 {projectNewChat && (
                   <NewChatHeader
@@ -589,7 +595,7 @@ export function ChatComposer({
                   />
                 )}
                 {!isNewChat && editFlow.card}
-                <div className={`${review.view === "preview" && !isNewChat ? "hidden" : ""}`}>
+                <div className={trayPlacement === "hidden" ? "hidden" : undefined}>
                   <DraftPromptComposer
                     store={store}
                     question={question}
@@ -630,7 +636,7 @@ export function ChatComposer({
                     placeholder={chatsDraft && isNewChat ? newChatLook("chats").placeholder : undefined}
                   />
                 </div>
-              </div>
+              </PromptMenuFrame>
               <InlineError size={12} className="mt-2 px-1">
                 {newChatError}
               </InlineError>

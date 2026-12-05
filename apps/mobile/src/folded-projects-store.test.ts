@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { boundedFolded, createFoldedProjectsStore } from "./folded-projects-store.ts";
-
-function storage() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItemAsync: async (key: string) => values.get(key) ?? null,
-    setItemAsync: async (key: string, value: string) => {
-      values.set(key, value);
-    },
-  };
-}
+import { memoryStorage as storage } from "./test-storage.ts";
 
 test("nothing is folded until a group is folded by hand", async () => {
   const store = createFoldedProjectsStore(storage());

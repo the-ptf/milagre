@@ -10,11 +10,15 @@
 pub mod build;
 pub mod commands;
 pub mod corpus;
+pub mod fallback;
 pub mod host;
+pub mod run;
 pub mod scenes;
 pub mod search;
 mod view;
 
+#[cfg(test)]
+mod run_tests;
 #[cfg(test)]
 mod tests;
 
@@ -71,6 +75,7 @@ pub struct Palette {
     pub corpus: Rc<corpus::Corpus>,
     found: RefCell<Option<Found>>,
     host: host::HostSearch,
+    fallback: host::HostSearch,
     /// Commands whose surface this port doesn't draw, by id, oldest first.
     pub waiting: Vec<&'static str>,
 }
@@ -129,6 +134,7 @@ impl State {
         palette.recent = palette.read_recent();
         palette.found.replace(None);
         palette.host = host::HostSearch::default();
+        palette.fallback = host::HostSearch::default();
         self.palette.items = Rc::new(build::build(self));
         self.palette.corpus = Rc::new(corpus::Corpus::read(self));
     }
@@ -168,10 +174,17 @@ impl State {
         let typed = !query.trim().is_empty();
         let mut matches = if typed { Vec::new() } else { recent_items(&palette.items, &palette.recent) };
         matches.extend(filter_items(&palette.items, query));
+        let mut searching = false;
         if typed && !matches.iter().any(|item| !item.search_only) {
-            matches.extend(palette.corpus.fallback(query));
+            if self.source.searches_messages() {
+                let (found, waiting) = self.palette_fallback();
+                matches.extend(found);
+                searching = waiting;
+            } else {
+                matches.extend(palette.corpus.fallback(query));
+            }
         }
-        group_rows(command_rows(query, matches, true, true))
+        group_rows(command_rows(query, matches, !searching, true))
     }
 
     /// Message mode's rows for the query and filters, searched once per change.
@@ -241,6 +254,9 @@ impl State {
     }
 
     fn palette_act(&mut self, action: Action, tx: &mut Tx) {
+        if self.palette_surface(&action, tx) {
+            return;
+        }
         match action {
             Action::Command(command) => self.run_command(command, tx),
             Action::AddProject => self.dialogs.open_add_project(),
@@ -287,11 +303,15 @@ impl State {
                 edit.focused = true;
                 self.composer.edit = edit;
             }
-            Action::BackToChat => self.close_settings(),
+            Action::BackToChat => {
+                self.close_settings();
+                self.leave_routines();
+                self.leave_pull_requests();
+                self.leave_angelo();
+            }
             Action::LinkPick(session) => self.link_pick(session),
-            Action::Unported("routines.open") => self.open_routines(),
-            Action::Unported("design-library") => self.designs_page_toggle(),
             Action::Unported(id) => self.palette.waiting.push(id),
+            _ => {}
         }
     }
 

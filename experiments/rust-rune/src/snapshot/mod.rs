@@ -61,6 +61,11 @@ fn panel_browser(s: &mut State) {
     s.toggle_dock(PanelKind::Browser);
 }
 
+fn chat_narrow(s: &mut State) {
+    s.open_dock(PanelKind::Changes);
+    s.open_dock(PanelKind::Browser);
+}
+
 fn panel_artifact(s: &mut State) {
     crate::workspace::panel::designs::scenes::open(s);
 }
@@ -90,6 +95,7 @@ pub const SCENES: &[Scene] = &[
     ("details-folded", details_folded),
     ("panel-changes", panel_changes),
     ("panel-browser", panel_browser),
+    ("chat-narrow", chat_narrow),
     ("panel-browser-tabs", crate::workspace::panel::browser::scenes::tabs),
     ("panel-browser-servers", crate::workspace::panel::browser::scenes::servers),
     ("panel-browser-error", crate::workspace::panel::browser::scenes::error),
@@ -301,6 +307,17 @@ pub const SCENES: &[Scene] = &[
     ("palette-messages-short", crate::palette::scenes::messages_short),
     ("add-project", crate::palette::scenes::add_project),
     ("add-project-clone", crate::palette::scenes::add_project_clone),
+    ("new-worktree", crate::palette::scenes::new_worktree),
+    ("new-worktree-started", crate::palette::scenes::new_worktree_started),
+    ("github-issues", crate::palette::scenes::github_issues),
+    ("link-issue", crate::palette::scenes::link_issue),
+    ("pull-requests", crate::pull_requests::scenes::list),
+    ("pull-requests-pane", crate::pull_requests::scenes::pane),
+    ("pull-requests-filters", crate::pull_requests::scenes::filters),
+    ("pull-requests-search", crate::pull_requests::scenes::search),
+    ("pull-requests-empty", crate::pull_requests::scenes::empty),
+    ("angelo", crate::angelo::scenes::empty),
+    ("angelo-thread", crate::angelo::scenes::thread),
     ("onboarding-intro", crate::onboarding::scenes::intro),
     ("onboarding-agent", crate::onboarding::scenes::agent),
     ("onboarding-project", crate::onboarding::scenes::project),

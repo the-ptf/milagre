@@ -1,15 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import {
-  Alert02Icon,
-  ArrowRight01Icon,
-  Cancel01Icon,
-  FileAddIcon,
-  FileEditIcon,
-  FileRemoveIcon,
-  Redo02Icon,
-  Undo02Icon,
-  UnfoldMoreIcon,
-} from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowRight01Icon, Cancel01Icon, FileAddIcon, FileEditIcon, FileRemoveIcon, Redo02Icon, Undo02Icon, UnfoldMoreIcon } from "./icon-data";
 import { checkpointEffect, checkpointMeta, checkpointTask, checkpointTime, splitCheckpointPath, type CheckpointFile } from "@milagre/shared/checkpoints";
 import type { useCheckpoints } from "@milagre/shared/use-checkpoints";
 import { Icon } from "./icons";

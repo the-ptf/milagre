@@ -1,9 +1,8 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { fixtureCheck, runCheck, tempProfile } = require("./electron-check.cjs");
 
 const { designHtml } = require("@milagre/shared/design");
 
@@ -228,7 +227,7 @@ const replies = {
   listRecentProjects: [{path:project.path,name:project.name}], listBranches: ['main'],
   getWorktreeRoots: [], getCachedUsage: {providers:[]}, readUsage: {providers:[]}, getAgentPorts: {},
   getProjectImage: null, getUpdateState: null, listSkills: {skills:[],warnings:[]}, listAgentPorts: [],
-  readDiffStats: {}, getDiffStats: {}, readDesignsEnabled: {enabled: true},
+  readDiffStats: {}, getDiffStats: {},
 };
 window.milagre = new Proxy({}, {get(_, name) {
   if (name === 'git') return {
@@ -252,8 +251,6 @@ window.milagre = new Proxy({}, {get(_, name) {
     get: async ({ id, version }) => ({ id, version: 1, versions: 1, latest: 1, ...designs[id] }),
   };
   if (name.startsWith('on')) return () => () => {};
-  if (name === 'readPullRequest') return async () => null;
-  if (name === 'readPullRequests') return async (_, paths) => paths.map(() => null);
   return async () => name in replies ? replies[name] : null;
 }});
 localStorage.setItem('milagre-settings', JSON.stringify({theme:'dark',defaultPermissionMode:'auto',notifyWhenWaiting:false,notifyOnCompletion:false,showDockBadge:false,showUsageInSidebar:false}));
@@ -325,7 +322,7 @@ const THEMES = [
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-theming-gallery-")));
+  tempProfile(app, "milagre-theming-gallery-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1360, height: 900, useContentSize: true, show: false, webPreferences: { backgroundThrottling: false } });
   const evaluate = (source) =>
@@ -512,49 +509,14 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const server = await createServer({
-    configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
-    cacheDir: path.resolve(__dirname, "../node_modules/.vite-theming-gallery"),
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "theming-gallery-fixture",
-        resolveId: (id) => (id === "/__gallery-app.tsx" ? id : undefined),
-        load: (id) => (id === "/__gallery-app.tsx" ? fixture : undefined),
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__gallery/app") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root"></div><script type="module" src="/__gallery-app.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "theming-gallery-fixture",
+    module: "/__gallery-app.tsx",
+    route: "/__gallery/app",
+    fixture,
+    url: "__gallery/",
+    vite: { configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"), cacheDir: path.resolve(__dirname, "../node_modules/.vite-theming-gallery") },
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = require("node:child_process").spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__gallery/`], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

@@ -1,8 +1,9 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, waitForIn } = require("./electron-check.cjs");
 const { openRenderer } = require("./renderer-ready.cjs");
+const { NEW_CHAT } = require("./sidebar-new-menu.cjs");
 const fixture = `
 import React from "react";
 import { createRoot } from "react-dom/client";
@@ -60,14 +61,8 @@ async function browserChecks() {
   window.webContents.on("console-message", (event) => {
     if (event.level === "error") console.error(event.message);
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let n = 0; n < 200; n++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw Error(`Timed out: ${source}`);
-  }
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
   const prompt = `document.querySelector('[data-prompt-editor]')`;
   const type = (text) =>
     evaluate(`(() => {
@@ -101,7 +96,7 @@ async function browserChecks() {
     await waitFor(`document.querySelector('[aria-label="Conversation"]')?.textContent.includes(${JSON.stringify(title)})`);
   }
   const newChat = async () => {
-    await evaluate(`document.querySelector('[aria-label="New chat"]').click()`);
+    await evaluate(NEW_CHAT);
     await waitFor(`!!document.querySelector('[data-new-chat-pickers]')`);
   };
   async function screenshot(name) {
@@ -112,7 +107,7 @@ async function browserChecks() {
     fs.writeFileSync(path.join(dir, `${name}.png`), (await window.webContents.capturePage()).toPNG());
   }
   try {
-    await openRenderer(window, process.argv[2], `!!document.querySelector('[aria-label="New chat"]')`);
+    await openRenderer(window, process.argv[2], `!!document.querySelector('[data-sidebar-new]')`);
     await openChat("Alpha chat");
     await type("Draft for alpha");
     await promptIs("Draft for alpha");
@@ -263,48 +258,13 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "chat-drafts-fixture",
-        resolveId(id) {
-          if (id === "/__chat_drafts_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__chat_drafts_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__chat_drafts__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__chat_drafts_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "chat-drafts-fixture",
+    module: "/__chat_drafts_fixture.tsx",
+    route: "/__chat_drafts__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__chat_drafts__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

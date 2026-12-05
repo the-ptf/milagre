@@ -76,6 +76,12 @@ pub fn tone_color(t: &Theme, tone: Tone) -> Color {
 /// `SpinnerRing`'s turn: `spin 1.2s steps(30) infinite`.
 pub const SPIN_PERIOD: f64 = 1.2;
 
+/// `SpinnerRing`'s `steps(30)` over [`SPIN_PERIOD`]: the arc moves 25 times a second, so it asks for a frame only that often.
+pub const SPIN_FPS: f32 = 25.0;
+
+/// `SpinnerRing`'s turn at its step rate.
+pub const SPIN: rune::LoopSpec = rune::LoopSpec::rotation(SPIN_PERIOD).fps(SPIN_FPS);
+
 /// A dot `size` points wide.
 pub fn dot(color: Color, size: f32) -> El {
     el().size(size, size).radius(size / 2.0).fill(color)
@@ -85,5 +91,5 @@ pub fn dot(color: Color, size: f32) -> El {
 pub fn spinner(t: &Theme, size: f32) -> El {
     el().size(size, size)
         .child(rune::icon(&icons::UI_SPINNER_TRACK, size).color(t.line_strong).absolute(0.0, 0.0))
-        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(t.ink3).absolute(0.0, 0.0).looping(rune::LoopSpec::rotation(SPIN_PERIOD)))
+        .child(rune::icon(&icons::UI_SPINNER_ARC, size).color(t.ink3).absolute(0.0, 0.0).looping(SPIN))
 }

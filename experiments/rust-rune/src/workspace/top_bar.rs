@@ -56,6 +56,7 @@ pub fn title_left(s: &State) -> f32 {
 fn title(s: &State, look: Look, corner_width: f32) -> El {
     let t = look.t;
     let chat = &s.model.chat;
+    let shown = s.composer.new_chat.is_none();
     let left = title_left(s);
     let width = (chat_right(s) - TITLE_INSET - left).min(s.window[0] - GUTTER - corner_width - BAR_GAP - left).max(0.0);
     row()
@@ -65,10 +66,38 @@ fn title(s: &State, look: Look, corner_width: f32) -> El {
         .h(CONTROL_MD)
         .items_center()
         .gap(8.0)
-        .children((!chat.title.is_empty()).then(|| text(chat.title.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate().shrink()))
         .children(
-            (!chat.project.is_empty()).then(|| text(chat.project.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).truncate()),
+            (shown && !chat.title.is_empty()).then(|| text(chat.title.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate().shrink()),
         )
+        .children(
+            (shown && !chat.project.is_empty())
+                .then(|| text(chat.project.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).truncate()),
+        )
+}
+
+/// The title where a Chat's goes: "Pull requests" or Angelo's name over their pages, else the open Chat's.
+fn page_title(s: &State, look: Look, corner_width: f32) -> Option<El> {
+    if s.canvas.open {
+        return None;
+    }
+    let page = if s.pull_requests.open {
+        Some("Pull requests".to_string())
+    } else if s.angelo.open {
+        Some(s.angelo.snapshot.name.clone())
+    } else {
+        None
+    };
+    match page {
+        Some(words) => Some(
+            row()
+                .key("bar/title")
+                .absolute(title_left(s), CHROME_TOP)
+                .h(CONTROL_MD)
+                .items_center()
+                .child(text(words).font(look.ui(TEXT_13)).color(look.t.ink).truncate()),
+        ),
+        None => s.open.is_some().then(|| title(s, look, corner_width)),
+    }
 }
 
 /// One corner toggle: `label` for assistive technology, "Show …" or "Hide …" as its tooltip.
@@ -152,6 +181,9 @@ fn side_toggles(s: &State, look: Look, buttons: &mut Vec<El>) {
 /// (`LinkCornerButtons`).
 pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
     let mut buttons = Vec::new();
+    if s.pull_requests.open || s.angelo.open {
+        return buttons;
+    }
     if s.canvas.open {
         buttons.push(canvas_button(s, look));
         return buttons;
@@ -207,6 +239,6 @@ pub fn view(s: &State, look: Look) -> El {
         .window_drag()
         .child(bar(s, look))
         .children(s.canvas.open.then(|| crate::canvas::chrome::bar(s, look, s.canvas_model().as_ref())))
-        .children((s.open.is_some() && !s.canvas.open).then(|| title(s, look, corner_width)))
+        .children(page_title(s, look, corner_width))
         .child(corner)
 }

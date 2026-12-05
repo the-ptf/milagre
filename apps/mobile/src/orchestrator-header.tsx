@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Alert, Platform, Pressable, Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { MoreHorizontalIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "@hugeicons/core-free-icons";
+import { MoreHorizontalIcon, PanelRightCloseIcon, PanelRightOpenIcon } from "./icon-data";
 import { mix } from "@milagre/shared/themes";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Mascot } from "./mascot";

@@ -2,17 +2,7 @@ import { stepDisplayTitle, stepDuration, stepSource } from "@milagre/shared/tool
 import { useDisplayValue } from "./display-clock";
 import { ActivityIcon } from "./activity-source";
 import { StepOutput } from "./step-output";
-import {
-  AiBrainIcon,
-  CommandLineIcon,
-  File01Icon,
-  FileEditIcon,
-  Image01Icon,
-  Search01Icon,
-  Wrench01Icon,
-  PaintBoardIcon,
-  Pulse01Icon,
-} from "@hugeicons/core-free-icons";
+import { AiBrainIcon, CommandLineIcon, File01Icon, FileEditIcon, Image01Icon, Search01Icon, Wrench01Icon, PaintBoardIcon, Pulse01Icon } from "./icon-data";
 import type { ChatStep, StepKind } from "@milagre/shared/model";
 import type { IconData } from "./icons";
 import { ActivityItem } from "./activity-item";

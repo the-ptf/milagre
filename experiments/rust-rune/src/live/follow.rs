@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 
 use super::daemon::Daemon;
 use super::driver::block_on;
+use super::map;
 use super::store::Reducer;
 use super::topics::Follow;
-use super::{host, map};
 use crate::data::{ChatRuns, LOCAL, PullRequestSnapshot, StateRead, UsageSnapshot};
 use crate::logic::identity::scopes::{computer_of_key, qualify_key, unqualify_key};
 
@@ -29,7 +29,7 @@ fn call(daemon: &Daemon, computer: &str, method: &str, args: Value) -> anyhow::R
 pub fn read(daemon: &Daemon, follow: &Follow) -> anyhow::Result<Option<Landed>> {
     Ok(Some(match follow {
         Follow::Computers => return Ok(None),
-        Follow::Usage => Landed::Usage(host::usage(&call(daemon, LOCAL, "usage:cached", json!([]))?)),
+        Follow::Usage => Landed::Usage(crate::data::UsageSnapshot::read(&call(daemon, LOCAL, "usage:cached", json!([]))?)),
         Follow::RemoteState { computer, scope } => {
             let body = call(daemon, computer, "state:read", json!([unqualify_key(scope)]))?;
             Landed::RemoteState { computer: computer.clone(), scope: scope.clone(), read: map::state_read(&body)? }

@@ -272,7 +272,7 @@ fn the_host_is_asked_once_a_query_settles_and_only_its_answer_to_the_query_on_sc
     assert_eq!(host.poll(Some(&wanted("re", false))).1, Timer::Keep);
     assert_eq!(host.poll(Some(&wanted("relay", false))).1, Timer::Arm, "typing moves the wait");
     assert!(host.status(Some(&wanted("relay", false))).searching);
-    host.ask(wanted("relay", false), crate::data::ready(Ok(found(&["Couldn't search gone: Open the Project first."]))));
+    host.ask(wanted("relay", false), crate::data::ready(Ok(found(&["Couldn't search gone: Open the Project first."]))), None);
     assert_eq!(host.poll(Some(&wanted("relay", false))).1, Timer::Keep);
     assert_eq!(host.answer(Some(&wanted("relay", false))).map(|found| found.hits.len()), Some(1));
     let status = host.status(Some(&wanted("relay", false)));
@@ -281,7 +281,7 @@ fn the_host_is_asked_once_a_query_settles_and_only_its_answer_to_the_query_on_sc
     assert!(host.answer(Some(&wanted("relay", true))).is_none(), "another filter waits for its own answer");
     assert!(host.status(Some(&wanted("relays", false))).searching);
     assert_eq!(host.poll(None).1, Timer::Cancel);
-    host.ask(wanted("gone", false), crate::data::ready(Err(anyhow::anyhow!("the host stopped"))));
+    host.ask(wanted("gone", false), crate::data::ready(Err(anyhow::anyhow!("the host stopped"))), None);
     assert_eq!(host.status(Some(&wanted("gone", false))).error.as_deref(), Some("the host stopped"));
 }
 
@@ -297,6 +297,29 @@ fn host_hits_name_their_chat_project_and_age_and_mark_an_archived_chat() {
     assert!(matches!(&everywhere[0].action, Action::Message(chat, term) if chat == "/work/app#3" && term == "relay"));
     let here = super::host::hit_items(&found(&[]), true, now);
     assert_eq!(here[0].detail.as_deref(), Some("Relay deploys · 5m"));
+}
+
+#[test]
+fn with_no_command_matching_the_host_searches_this_projects_messages() {
+    let fixture = crate::data::FixtureSource::new();
+    fixture.recorder().answer_searches(Some(found(&[])));
+    let mut rt = Runtime::new(State::on_fixture(fixture), crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.update(|s, _| {
+        s.palette_show(Mode::Commands);
+        s.palette_type("zzqx relay");
+        s.palette_search_poll();
+    });
+    let ids = |state: &State| state.palette_results().0.into_iter().map(|item| item.id).collect::<Vec<_>>();
+    assert_eq!(ids(&rt.state), [ENTER_MESSAGES], "no new Chat row while the host searches");
+    rt.update(|s, tx| {
+        crate::ui::timers::poll(s, |s| &mut s.timers, 1.0, tx);
+    });
+    assert_eq!(ids(&rt.state), ["message:9", ENTER_MESSAGES]);
+    let rows = rt.state.palette_results().0;
+    assert_eq!(rows[0].detail.as_deref(), Some("Relay deploys"));
+    assert!(matches!(&rows[0].action, Action::Message(chat, term) if chat == "/work/app#3" && term == "relay"));
+    rt.update(|s, _| s.palette_type("zzqx"));
+    assert_eq!(ids(&rt.state), [ENTER_MESSAGES], "a new query waits for its own answer");
 }
 
 #[test]

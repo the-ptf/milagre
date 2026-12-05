@@ -1,7 +1,7 @@
 import { lineHeight, radius, type } from "./design-tokens";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { CloudOffIcon, ComputerIcon, LaptopIcon } from "@hugeicons/core-free-icons";
+import { CloudOffIcon, ComputerIcon, LaptopIcon } from "./icon-data";
 import { GlassSurface } from "./primitives/glass-surface";
 import { Icon, type IconData } from "./icons";
 import { tap } from "./primitives/tap";

@@ -107,15 +107,21 @@ impl State {
         let state = c.send_state();
         let queue = state.running && state.queues_follow_up();
         let message = message(c, text, if queue { Delivery::Queue } else { Delivery::Now });
+        let was_running = c.running;
         let queued = queue.then(|| self.composer.queued(&message));
+        let unsent = super::sent::Unsent {
+            chat: Some(chat.key.clone()),
+            queued: queued.as_ref().map(|entry| entry.id.clone()),
+            was_running,
+            ..Default::default()
+        };
+        let sent = crate::data::then(self.source.send_message(chat.scope, chat.id, message), |()| Ok(None));
         let c = &mut self.composer;
-        if let Some(Err(error)) = ready_now(self.source.send_message(chat.scope, chat.id, message)) {
-            c.error = Some(format!("Could not send the message: {error}"));
-            return false;
-        }
+        c.error = None;
         c.queued.extend(queued);
         c.running = true;
-        true
+        self.composer_await(unsent, sent);
+        self.composer.error.is_none()
     }
 
     /// Restore Chat: the archived Chat comes back, and its composer takes messages again.

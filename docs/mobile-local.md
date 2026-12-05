@@ -8,7 +8,7 @@ This preview connects an Expo mobile app to the Node daemon on your Mac. It grou
 2. In the installed phone app, add a computer and scan the pairing code.
 3. Open a Project from the sidebar to follow its Chats, or create a new Chat.
 
-Your Mac runs the agents and must stay awake and online. Desktop and phone share the same daemon, Chats and Worktrees. Automatic pairing tries the addresses in the link in order: LAN, then Tailscale, then the public encrypted relay at `relay.milagre.cloud`. No Cloudflare account or tunnel is needed. A configured named Cloudflare tunnel remains supported.
+Your Mac runs the agents and must stay awake and online. Desktop and phone share the same daemon, Chats and Worktrees. Automatic pairing probes the LAN and Tailscale addresses in the link at once and takes the first in link order that answers, waiting at most 75 ms for an earlier one, then falls back to the public encrypted relay at `relay.milagre.cloud`. A reconnect tries the last address that worked first while the computer still advertises it, and the phone's first call gives the LAN 175 ms before it dials the relay. No Cloudflare account or tunnel is needed. A configured named Cloudflare tunnel remains supported.
 
 For private access, join both devices to the same LAN or Tailscale tailnet and leave **Allow on local network** on. In desktop Settings > Phone & sharing > Pair a device, choose **LAN or Tailscale only**, then scan the QR code or copy the link to another Mac. The receiving desktop and phone also offer **LAN or Tailscale only** when adding a computer. Private pairing uses the pinned encryption key and the same ten-minute pairing window; a new desktop still needs the owner's Allow. Its saved link has no public relay fallback.
 

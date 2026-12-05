@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { Add01Icon, Cancel01Icon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, Cancel01Icon, PencilEdit02Icon } from "./icon-data";
 import {
   emptyRoutineForm,
   formFromRoutine,

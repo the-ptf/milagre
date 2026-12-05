@@ -169,12 +169,6 @@ impl Live {
         }
     }
 
-    /// A renderer command on `computer` (this one, or a paired one through `computers:invoke`), waited for on this
-    /// thread: Settings' reads and writes.
-    pub fn command(&self, computer: &str, method: &str, args: Value) -> anyhow::Result<Value> {
-        if computer == LOCAL { block_on(self.daemon.call(method, args)) } else { block_on(self.daemon.invoke(computer, method, args)) }
-    }
-
     /// A renderer command on `computer` on `lane`'s connection, as a future that runs when polled and never blocks
     /// the thread polling it. The window wakes when it answers.
     pub fn request(&self, lane: &str, computer: &str, method: &str, args: Value) -> crate::data::DataFuture<Value> {
@@ -510,7 +504,7 @@ fn split_key(key: &str) -> Option<(String, ChatId)> {
 fn refresh_local(daemon: &Daemon) -> Refreshed {
     Refreshed {
         recent: block_on(daemon.call("project:recent", json!([]))).ok().map(|body| map::recent_projects(&body, LOCAL)),
-        usage: block_on(daemon.call("usage:cached", json!([]))).ok().map(|body| map::usage(&body)),
+        usage: block_on(daemon.call("usage:cached", json!([]))).ok().map(|body| crate::data::UsageSnapshot::read(&body)),
         models: block_on(daemon.call("agent:models", json!([]))).ok().map(|body| map::agent_models(&body)),
         ..Refreshed::default()
     }

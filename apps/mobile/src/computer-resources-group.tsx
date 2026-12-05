@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { ArrowRight01Icon, HardDriveIcon, RamMemoryIcon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, HardDriveIcon, RamMemoryIcon } from "./icon-data";
 import {
   RESOURCES_REFRESH_MS,
   UNREADABLE,

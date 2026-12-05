@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, evaluateIn, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { useState } from 'react';
@@ -21,7 +22,7 @@ window.sent = [];
 window.deliveries = [];
 window.stops = 0;
 window.contextSettings = { buttonThreshold: 70, autoThreshold: 85, autoCompact: false, followUps: 'now' };
-window.milagre = { readContextSettings: async () => window.contextSettings, onContextSettings: (listener) => { window.emitContextSettings = (value) => { window.contextSettings = value; listener(value); }; return noop; }, searchProjectFiles: async () => ['review.md'], listSkills: async root => ({ skills: root === '/other' ? [] : [
+window.milagre = { readContextSettings: async () => window.contextSettings, onContextSettings: (listener) => { window.emitContextSettings = (value) => { window.contextSettings = value; listener(value); }; return noop; }, searchProjectFiles: async () => { await window.filesGate; return ['review.md']; }, listSkills: async root => ({ skills: root === '/other' ? [] : [
   { name: 'reorder', description: 'Gently put things in order', scope: 'bundled', provider: 'milagre', path: '/skills/reorder/SKILL.md' },
   { name: 'settle', description: 'Close out loose ends', scope: 'workspace', provider: 'claude', path: '/skills/settle/SKILL.md' },
   { name: 'tldr', description: 'Rewrite for a skimming reader', scope: 'bundled', provider: 'milagre', path: '/skills/tldr/SKILL.md' },
@@ -40,7 +41,7 @@ function Fixture() {
   window.setDraft = setDraft;
   window.setProject = setRoot;
   const model = suggestOptions.provider ? MODEL_CATALOG.find(item => item.provider === suggestOptions.provider) : MODEL_CATALOG[0];
-  const chats = root === '/other' ? [] : [{id: 12, title: 'Plan review', branch: 'feature', at: 12, available: true}, {id: 13, title: 'Current review', branch: 'main', at: 13, available: true}, {id: 14, title: 'Chat', branch: 'old', at: 14, available: false}];
+  const chats = root === '/other' ? [] : [{id: 12, title: 'Plan review', branch: 'feature', at: 12, available: true}, {id: 13, title: 'Current review', branch: 'main', at: 13, available: true}, {id: 14, title: 'Chat', branch: 'old', at: 14, available: false}, ...(suggestOptions.extraChats ?? [])];
   return <ChatMentionsContext value={{chats, project: '/fixture', currentId: 13, onOpen: key => window.opened = key}}><div style={{ width: '100%', maxWidth: 720, margin: '260px auto' }}>
     <PromptComposer projectPath={root} skillScope={skillScope} draft={draft} onDraftChange={setDraft}
       imageDraft={{ images: [], files: [], loading: false, error: '', onPaste: noop, remove: noop, removeFile: noop }}
@@ -57,21 +58,15 @@ createRoot(document.getElementById('root')).render(<Fixture />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-prompt-skills-")));
+  tempProfile(app, "milagre-prompt-skills-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1000, height: 700, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const errors = [];
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
   });
-  const waitFor = async (source) => {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw Error("Timed out: " + source);
-  };
+  const waitFor = waitForIn(evaluate);
   const editor = `document.querySelector('[data-prompt-editor]')`;
   // Sets the whole draft the way restored or pasted text arrives; the caret goes to the end.
   const type = async (text) => {
@@ -108,6 +103,42 @@ async function browserChecks() {
       ["/milagre", "/milagre-advisor", "/milagre-committee", "/milagre-help"],
     );
     await screenshot("milagre-skills-menu");
+    // The first row is selected the moment the menu opens: one highlight on it, Enter or Tab would pick it.
+    const selectedIn = (label) => evaluate(`document.querySelector('[aria-label="${label}"] [aria-selected="true"] [data-row-name]')?.textContent ?? null`);
+    const press = (name) => evaluate(`${editor}.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', bubbles: true, cancelable: true }))`);
+    const skillMenu = "Commands and skills";
+    assert.equal(await selectedIn(skillMenu), "/milagre", "the first row is selected as soon as the menu opens");
+    assert.equal(await evaluate(`document.querySelectorAll('[aria-label="${skillMenu}"] [aria-selected="true"]').length`), 1);
+    const highlightOnSelected = `(() => { const mark = document.querySelector('[data-prompt-menu-highlight]'); const row = document.querySelector('[aria-label="${skillMenu}"] [aria-selected="true"]'); return mark.style.opacity === '1' && parseFloat(mark.style.top) === row.offsetTop && parseFloat(mark.style.height) === row.offsetHeight; })()`;
+    await waitFor(highlightOnSelected, "the highlight sits on the first row before any key or pointer");
+    const accessibleSelection = `(() => {
+      const input = ${editor};
+      const list = document.getElementById(input.getAttribute('aria-controls'));
+      const option = document.getElementById(input.getAttribute('aria-activedescendant'));
+      return document.activeElement === input && list?.getAttribute('role') === 'listbox' && list.contains(option) && option?.ariaSelected === 'true';
+    })()`;
+    await waitFor(accessibleSelection);
+    await press("ArrowDown");
+    await waitFor(accessibleSelection);
+    assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "ArrowDown moves to the next row");
+    await press("ArrowUp");
+    await press("ArrowUp");
+    assert.equal(await selectedIn(skillMenu), "/milagre-help", "ArrowUp from the first row wraps to the last");
+    await waitFor(highlightOnSelected, "the highlight follows the keyboard");
+    await evaluate(
+      `document.querySelectorAll('[aria-label="${skillMenu}"] [role="option"]')[1].dispatchEvent(new PointerEvent('pointermove', { bubbles: true }))`,
+    );
+    assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "the pointer moves the selection");
+    await evaluate(
+      `document.querySelectorAll('[aria-label="${skillMenu}"] [role="option"]')[1].dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }))`,
+    );
+    assert.equal(await selectedIn(skillMenu), "/milagre-advisor", "leaving the menu keeps the selection");
+    await press("Enter");
+    await waitFor(`${editor}.value === '/milagre-advisor '`, "Enter picks the selected row");
+    await waitFor(`!${editor}.hasAttribute('aria-controls') && !${editor}.hasAttribute('aria-activedescendant')`);
+    await type("/milagre");
+    await waitFor(`document.querySelectorAll('[aria-label="${skillMenu}"] [role="option"]').length === 4`);
+    assert.equal(await selectedIn(skillMenu), "/milagre", "a menu opened again starts on its first row");
     await type("run /tldr");
     await waitFor(`${editor}.querySelector('[data-chip="skill"]')?.textContent === 'Tldr'`);
     await escape();
@@ -212,10 +243,23 @@ async function browserChecks() {
     await waitFor(`!!${editor}.querySelector('[data-chip="skill"]')`);
     await evaluate(`window.setSkillScope(undefined)`);
     await evaluate(`window.setProject('/fixture')`);
+    await evaluate(`window.filesGate = new Promise((resolve) => { window.releaseFiles = resolve; }); true`);
+    await evaluate(`window.setSuggestOptions({ extraChats: [{ id: 15, title: 'Draft review', branch: 'draft', at: 15, available: true }] })`);
     await type("@review");
-    await waitFor(`document.querySelector('[aria-label="Project files and Chats"]')?.textContent.includes('Plan review')`);
+    const mentionMenu = "Project files and Chats";
+    const selectedMention = `document.querySelector('[aria-label="${mentionMenu}"] [aria-selected="true"] [data-row-name]')?.textContent`;
+    await waitFor(`${selectedMention} === 'Draft review'`);
+    await evaluate(`window.setSuggestOptions({})`);
+    await waitFor(`${selectedMention} === 'Plan review'`);
+    await evaluate(`window.releaseFiles(); window.filesGate = undefined`);
     assert.ok(!(await evaluate(`document.querySelector('[aria-label="Project files and Chats"]').textContent`)).includes("Current review"));
-    await evaluate(`[...document.querySelectorAll('[aria-label="Project files and Chats"] button')].find(b => b.textContent.includes('Plan review')).click()`);
+    await waitFor(`document.querySelector('[aria-label="${mentionMenu}"] [role="option"]')?.textContent.includes('review.md')`);
+    assert.equal(await selectedIn(mentionMenu), "Plan review", "the replacement for a removed Chat stays selected when a file arrives above it");
+    await press("ArrowUp");
+    assert.equal(await selectedIn(mentionMenu), "review.md", "the arrows move from the kept row");
+    await press("ArrowDown");
+    assert.equal(await selectedIn(mentionMenu), "Plan review");
+    await press("Tab");
     await waitFor(`${editor}.querySelector('[data-chip="chat"]')?.textContent === 'Plan review'`);
     assert.equal(await evaluate(`${editor}.value`), "@chat:12 ");
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#sent-mentions [data-chip="chat"]')].map(el => [el.tagName, el.textContent])`), [
@@ -464,22 +508,9 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = require("node:child_process").spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__prompt-skills`], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__prompt-skills`);
   } finally {
     await server.close();
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

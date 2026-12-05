@@ -121,7 +121,6 @@ export const MessageTranscript = memo(function MessageTranscript({
   | "onOpenLinkedChat"
   | "onOpenAccounts"
   | "offlineName"
-  | "reconnectingName"
   | "findOpen"
   | "models"
 >) {

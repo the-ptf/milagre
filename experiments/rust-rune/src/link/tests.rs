@@ -119,3 +119,20 @@ fn opening_a_projects_chat_leaves_the_link() {
     assert!(s.link.open.is_none());
     assert!(!s.link_shown());
 }
+
+#[test]
+fn a_link_state_push_reads_the_open_link_again() {
+    let fixture = crate::data::FixtureSource::new();
+    let mut s = State::on_fixture(fixture.clone());
+    s.open_link_workspace(PAIRING, Some(1));
+    if let Some(link) = s.link.open.as_mut() {
+        link.opened.link.name = "stale".into();
+    }
+    fixture.recorder().push("link:state");
+    let mut rt = Runtime::new(s, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.update(|s, tx| {
+        assert!(super::poll(s, tx));
+    });
+    assert_eq!(rt.state.link.open.as_ref().map(|link| link.opened.link.name.as_str()), Some("Pairing"));
+    assert_eq!(rt.state.model.chat.title, "Pair on the checkout form");
+}

@@ -112,6 +112,36 @@ fn a_folder_folds_and_unfolds_its_files() {
 }
 
 #[test]
+fn a_late_answer_wakes_the_window_once_it_is_there_to_land() {
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Sender, channel};
+    use std::task::{Poll, Wake};
+
+    struct Ping(Mutex<Sender<()>>);
+    impl Wake for Ping {
+        fn wake(self: Arc<Self>) {
+            let _ = self.0.lock().unwrap().send(());
+        }
+    }
+    let mut first = true;
+    let late: crate::data::DataFuture<u32> = Box::pin(std::future::poll_fn(move |cx| {
+        if std::mem::take(&mut first) {
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        } else {
+            Poll::Ready(Ok(7))
+        }
+    }));
+    let (send, woken) = channel();
+    let mut read = super::load::Read::default();
+    read.start_waking(late, Arc::new(Ping(Mutex::new(send))).into());
+    assert!(read.loading());
+    woken.recv_timeout(std::time::Duration::from_secs(10)).expect("the window is woken");
+    assert!(read.land(), "the answer is there when the window wakes");
+    assert_eq!(read.ok(), Some(&7));
+}
+
+#[test]
 fn the_clean_folder_says_so() {
     let rt = runtime(scenes::changes_clean);
     assert!(tree(&rt).contains("No changes yet."));

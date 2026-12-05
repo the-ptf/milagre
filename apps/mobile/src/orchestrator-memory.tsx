@@ -1,5 +1,5 @@
 import { View } from "react-native";
-import { Delete02Icon } from "@hugeicons/core-free-icons";
+import { Delete02Icon } from "./icon-data";
 import { MEMORY_GROUPS, type MemoryGroup, type OrchestratorMemoryNote } from "@milagre/shared/orchestrator";
 import { space } from "./design-tokens";
 import { CheckRow, Group, IconButton } from "./ui";

@@ -2020,7 +2020,7 @@ test("a phone may read a webhook Routine's URL and rotate it", () => {
 
 test("completed usage reads notify Project and Project-less phone views", async (t) => {
   const unavailable = (provider) => async () => ({ provider, status: "unavailable", windows: [] });
-  const { project, bridge, rpc, token } = await fixture(t, {
+  const { project, bridge, rpc, token, dataDir } = await fixture(t, {
     runtimeOptions: { usageReaders: { claude: unavailable("claude"), codex: unavailable("codex"), antigravity: unavailable("antigravity") } },
   });
   await rpc("project:open", [project]);
@@ -2029,7 +2029,9 @@ test("completed usage reads notify Project and Project-less phone views", async 
   const settingsPhone = await openLive(bridge, "", auth);
   assert.equal((await rpc("usage:read", [project])).status, 200);
   await until(() => projectPhone.messages.includes("usage") && settingsPhone.messages.includes("usage"));
-  assert.equal((await rpc("usage:cached", [project])).status, 200);
+  const desktop = await connect({ dataDir });
+  t.after(() => desktop.close());
+  await desktop.call("usage:cached", [project]);
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(projectPhone.messages.filter((type) => type === "usage").length, 1);
 });

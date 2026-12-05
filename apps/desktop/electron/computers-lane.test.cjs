@@ -9,6 +9,7 @@ const { connect } = require("@milagre/daemon/client");
 const { socketPath, prepareSocketDirectory } = require("@milagre/daemon/paths");
 const { VERSION, MAX_PENDING, wire } = require("@milagre/daemon/protocol");
 const { createComputersLane } = require("./computers-lane.cjs");
+const { pollUntil } = require("@milagre/core/agents/test-helpers");
 
 const CAPABILITIES = ["computer-management-v1", "chat-pages-v1", "subagent-tails-v1", "archived-subagent-summaries-v1"];
 
@@ -64,13 +65,7 @@ async function fakeDaemon(t, { capabilities = CAPABILITIES } = {}) {
   return { dataDir, daemon };
 }
 
-async function until(check, label) {
-  for (let i = 0; i < 400; i++) {
-    if (check()) return;
-    await delay(5);
-  }
-  throw new Error(`Timed out waiting for ${label}`);
-}
+const until = (check, label) => pollUntil(check, { tries: 400, delayMs: 5, message: `Timed out waiting for ${label}` });
 
 test("remote calls take a connection of their own, so this Mac's calls never wait behind them", async (t) => {
   const { dataDir, daemon } = await fakeDaemon(t);

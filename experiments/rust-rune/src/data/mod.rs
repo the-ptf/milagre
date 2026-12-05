@@ -41,6 +41,7 @@ mod edge;
 pub mod fixture;
 mod image;
 mod message;
+pub mod panel;
 mod pr;
 mod project;
 mod provider;

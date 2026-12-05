@@ -4,17 +4,20 @@ use crate::data::ChatMessage;
 
 mod browser;
 mod choice;
+mod device;
 mod fake;
 mod held;
 mod map;
 mod patch;
 mod review;
+mod routines;
 mod runs;
 mod search;
 mod settings_file;
 mod store;
 mod terminals;
 mod topics;
+mod uploads;
 mod windows;
 mod writes;
 

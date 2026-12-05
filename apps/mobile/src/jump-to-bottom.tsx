@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon } from "./icon-data";
 import { GlassIconButton } from "./ui";
 
 /** The Chat's composer dock and, while the transcript is scrolled up, the Go to bottom button above it. The transcript keeps scrolling behind both. */

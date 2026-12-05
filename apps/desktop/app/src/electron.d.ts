@@ -426,9 +426,6 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   saveMainSyncDefault: (value: boolean) => Promise<{ syncMain: boolean }>;
   /** A main branch sync finished, before a new Worktree. */
   onMainSyncStatus: (callback: (status: MainSyncStatus) => void) => () => void;
-  /** Whether the host has Designs. Always on now; a paired computer on an older Milagre may still report it off. */
-  readDesignsEnabled: () => Promise<{ enabled: boolean }>;
-  onDesignsEnabledChanged: (callback: (value: { enabled: boolean }) => void) => () => void;
   readLinearStatus: () => Promise<LinearStatus>;
   /** Opens Linear in the browser and resolves once the Mac is connected. A second call replaces a waiting one. */
   /** `window`: sign in from a window of its own with an empty session (Add workspace), not the browser. */

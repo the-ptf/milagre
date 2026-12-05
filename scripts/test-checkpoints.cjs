@@ -5,6 +5,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
+const { runCheck } = require("./electron-check.cjs");
 const fixture = `
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -430,12 +431,21 @@ async function browserChecks() {
     await wait('document.querySelector("#message-11 .outline-accent") !== null');
     assert.deepEqual(await ringed(), ["message-11"]);
     await key("ArrowUp");
+    await evaluate(`(() => { const editor = document.querySelector('[data-prompt-editor]'); editor.focus(); editor.value = '/'; })()`);
+    await wait('document.querySelector("[data-prompt-menu]")?.checkVisibility()');
+    await evaluate('document.querySelector("[data-undo-panel]").focus()');
     await key("Enter");
 
     // The preview: one row per file with what undoing does; the conflict blocks the button until it has an answer.
     await wait('document.querySelectorAll("[data-checkpoint-file]").length === 3');
     assert.equal(await evaluate('document.querySelector("[data-undo-panel]").dataset.undoPanel'), "preview");
     assert.equal(await evaluate('document.querySelector("[data-promptbar]").closest(".hidden") !== null'), true, "the preview takes the prompt's place");
+    assert.equal(
+      await evaluate('!!document.querySelector("[data-prompt-menu]")?.checkVisibility()'),
+      false,
+      "Checkpoint preview hides the editor's suggestion tray",
+    );
+    await evaluate('document.querySelector("[data-prompt-editor]").value = ""');
     assert.deepEqual(await evaluate('[...document.querySelectorAll("[data-checkpoint-file]")].map((row) => row.textContent)'), [
       "login.tssrc/authEdited after this taskKeep currentUndo",
       "redirect.tssrc/authDelete",
@@ -637,7 +647,4 @@ async function main() {
     await server.close();
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

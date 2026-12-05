@@ -7,9 +7,10 @@ use std::path::PathBuf;
 use rune::{ClipboardContent, Key, KeyEvent, Tx};
 
 use super::attachments::{ERROR_PASTE, ERROR_SIZE, MAX_IMAGE_BYTES};
+use super::sent::Unsent;
 use super::{Attachment, ChatRef, Composer, NewChat, SendAction, catalog, picker, prompt, ready_now};
 use crate::app::State;
-use crate::data::{Delivery, NewChatRequest, OutgoingImage, OutgoingMessage, Provider, QueuedMessage};
+use crate::data::{Delivery, NewChatRequest, OutgoingImage, OutgoingMessage, Provider, QueuedMessage, then};
 use crate::logic::identity::providers::provider_from_id;
 use crate::logic::prompts::mentions::shift_image_mentions;
 use crate::logic::prompts::parts::ComposerQuote;
@@ -256,7 +257,7 @@ impl State {
         }
     }
 
-    fn outgoing(&self, delivery: Delivery) -> OutgoingMessage {
+    pub(crate) fn outgoing(&self, delivery: Delivery) -> OutgoingMessage {
         let c = &self.composer;
         let mut images = Vec::new();
         let mut files = Vec::new();
@@ -267,6 +268,7 @@ impl State {
                     name: attachment.name.clone(),
                     path: attachment.path.clone(),
                     bytes: attachment.bytes,
+                    data: attachment.data.clone(),
                 });
             } else if let Some(path) = &attachment.path {
                 files.push(path.clone());
@@ -294,26 +296,38 @@ impl State {
         let delivery = if action == SendAction::Queue { Delivery::Queue } else { Delivery::Now };
         let message = self.outgoing(delivery);
         let body = message.body.to_string();
-        if let Some(tray) = self.composer.new_chat.take() {
+        let c = &self.composer;
+        let mut unsent = Unsent {
+            chat: c.chat.as_ref().map(|chat| chat.key.clone()),
+            prompt: c.prompt(),
+            attachments: c.attachments.clone(),
+            quotes: c.quotes.clone(),
+            was_running: c.running,
+            ..Unsent::default()
+        };
+        let answer = if let Some(tray) = self.composer.new_chat.take() {
             let Some(project) = tray.chosen() else {
                 self.composer.new_chat = Some(tray);
                 return;
             };
             let request =
                 NewChatRequest { computer: project.computer.clone(), project: project.path.clone(), isolation: tray.isolation, message };
-            let _ = ready_now(self.source.start_chat(request));
+            unsent.tray = Some(tray);
+            self.source.start_chat(request)
         } else if let Some(chat) = self.composer.chat.clone() {
             let queued = (action == SendAction::Queue).then(|| self.composer.queued(&message));
-            let _ = ready_now(self.source.send_message(chat.scope.clone(), chat.id, message));
+            unsent.queued = queued.as_ref().map(|entry| entry.id.clone());
+            let sent = then(self.source.send_message(chat.scope.clone(), chat.id, message), |()| Ok(None));
             let c = &mut self.composer;
             c.queued.extend(queued);
             if action == SendAction::Send {
                 c.running = true;
             }
             let _ = ready_now(self.source.save_draft(chat.key.as_str().into(), "".into()));
+            sent
         } else {
             return;
-        }
+        };
         let c = &mut self.composer;
         c.history.push(&body);
         c.edit.clear();
@@ -321,6 +335,7 @@ impl State {
         c.quotes.clear();
         c.error = None;
         c.menu = Default::default();
+        self.composer_await(unsent, answer);
     }
 
     /// Send now on queued message `i`: off the queue and into the running turn, stopping it first when the provider
@@ -418,6 +433,7 @@ impl State {
         composer.edit.focused = true;
         self.composer = composer;
         self.surfaces.close();
+        self.dock.close(crate::workspace::dock::PanelKind::Changes);
     }
 
     /// Closes the tray, back to the open Chat.

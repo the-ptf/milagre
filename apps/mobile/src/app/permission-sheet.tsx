@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "../icon-data";
 import { PERMISSION_MODES } from "@milagre/shared/model-copy";
 import type { PermissionMode } from "@milagre/shared/model";
 import { PermissionIcon, useChatPermissionMode } from "../agent-controls";

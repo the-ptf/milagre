@@ -43,16 +43,6 @@ import { AdvisorControls, elapsed, HOVER_ONLY, NativeStop, QaTag, SubagentDetail
 import { RowStop, useAgentStops } from "./useAgentStops";
 import { AgentStart, AgentStartButton, useAgentStartMode } from "./AgentStart";
 
-const labels: Record<Subagent["status"], string> = {
-  initializing: "Starting",
-  running: "Running",
-  waiting: "Waiting",
-  completed: "Completed",
-  failed: "Failed",
-  cancelled: "Stopped",
-  unknown: "Status unavailable",
-};
-
 const LEAD_INK: Partial<Record<AgentKind, string>> = { "needs-you": "text-orange-ink", failed: "text-red-ink" };
 
 function SummaryText({ summary }: { summary: AgentsSummary }) {
@@ -515,7 +505,7 @@ export function SubagentTrack({
         data-subagent-open
         data-subagent-id={agent.id}
         onClick={() => setSelected(agent.id)}
-        title={`${agent.title} (${labels[agent.status]})`}
+        title={`${agent.title} (${subagentActivityLabel(agent)})`}
         className="flex min-w-0 flex-1 py-2 pl-1 text-left text-13"
         style={item?.depth ? { paddingLeft: 4 + item.depth * INDENT } : undefined}
       >

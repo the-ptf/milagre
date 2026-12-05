@@ -1,4 +1,4 @@
-import { RefreshIcon } from "@hugeicons/core-free-icons";
+import { RefreshIcon } from "./icon-data";
 import { RELOAD_TEXT } from "@milagre/shared/chat-reload";
 import { TranscriptDivider } from "./ui";
 

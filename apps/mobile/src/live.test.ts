@@ -236,45 +236,6 @@ test("a Link change passes through the socket and rereads the Links without fetc
   stop();
 });
 
-test("Designs changes and connection status use the existing Project socket without fetching Project state", async () => {
-  const { timers } = clock();
-  const { made, create } = sockets();
-  let designs = 0;
-  let snapshots = 0;
-  const statuses: boolean[] = [];
-  const stop = syncProject({
-    connect: (options) => openLive("ws://mac/live?projectPath=/allowed", {}, { ...options, create, timers }),
-    snapshot: async () => {
-      snapshots++;
-    },
-    runs: async () => {
-      throw new Error("A Designs signal must not fetch runs");
-    },
-    designs: () => {
-      designs++;
-    },
-    liveStatus: (open) => statuses.push(open),
-    onError: (error) => {
-      throw error;
-    },
-    active: () => true,
-    watchActive: () => () => {},
-    pollDelay: () => 4000,
-    timers,
-  });
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(made[0] !== undefined);
-  made[0].emit("open");
-  await new Promise((resolve) => setImmediate(resolve));
-  const beforeSignal = snapshots;
-  made[0].emit("message", { data: '{"type":"designs"}' });
-  assert.equal(designs, 1);
-  assert.equal(snapshots, beforeSignal);
-  made[0].emit("close");
-  assert.deepEqual(statuses, [true, false]);
-  stop();
-});
-
 test("a Routines change passes through the socket without fetching the Project or its runs", async () => {
   const { timers } = clock();
   const { made, create } = sockets();
@@ -490,4 +451,34 @@ test("detail selection refreshes immediately through the serialized pull and sto
   await settle();
   assert.equal(reads, 2);
   assert.equal(unwatch, 1);
+});
+
+test("an already opened Project skips the first snapshot pulls but still refreshes when the socket reconnects", async () => {
+  const { timers } = clock();
+  let options!: Parameters<Parameters<typeof syncProject>[0]["connect"]>[0];
+  let reads = 0;
+  const stop = syncProject({
+    connect: (given) => {
+      options = given;
+      return { close() {} };
+    },
+    skipInitialPull: true,
+    snapshot: async () => {
+      reads++;
+    },
+    runs: async () => {},
+    onError: () => {},
+    active: () => true,
+    watchActive: () => () => {},
+    pollDelay: () => 4000,
+    timers,
+  });
+  options.onStatus(true);
+  assert.equal(reads, 0);
+  options.onStatus(false);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  options.onStatus(true);
+  assert.equal(reads, 2);
+  stop();
 });

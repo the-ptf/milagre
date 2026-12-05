@@ -1,10 +1,10 @@
 // Real Electron checks for Linear issue links: the command palette's picker links a Worktree, the hover card hints the PR line, and the row menu has no Linear item.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, evaluateIn, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React from 'react';
@@ -52,17 +52,11 @@ createRoot(document.getElementById('root')).render(<Fixture />);
 
 async function checks(url) {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-linear-link-")));
+  tempProfile(app, "milagre-linear-link-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 900, height: 700, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let n = 0; n < 200; n++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error("Timed out: " + source);
-  }
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
   const rowEl = (id) => `document.querySelector('[data-row="${id}"]')`;
   async function hover(id) {
     await evaluate(`${rowEl(id)}.firstElementChild.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, pointerType: 'mouse' }))`);
@@ -130,7 +124,6 @@ async function checks(url) {
 
 async function main() {
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
     cacheDir: path.resolve(__dirname, "../node_modules/.vite-linear-link"),
@@ -162,13 +155,7 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, server.resolvedUrls.local[0] + "__linear-link"], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__linear-link`);
   } finally {
     await server.close();
   }

@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Animated, { Easing, FadeInDown, FadeInUp, FadeOutDown, FadeOutUp, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { Tick02Icon } from "@hugeicons/core-free-icons";
+import { Tick02Icon } from "../icon-data";
 import { withAlpha } from "@milagre/shared/themes";
 import { toastMs, type ToastTone } from "@milagre/shared/undo-history";
 import { Icon, type IconData } from "../icons";

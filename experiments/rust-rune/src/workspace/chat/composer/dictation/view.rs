@@ -126,7 +126,7 @@ fn spinner(look: Look) -> El {
     el().size(CAPSULE_BUTTON, CAPSULE_BUTTON).center().a11y_hidden().child(
         el().size(16.0, 16.0)
             .child(rune::icon(&SPIN_TRACK, 16.0).absolute(0.0, 0.0).color(t.line))
-            .child(rune::icon(&SPIN_ARC, 16.0).absolute(0.0, 0.0).color(t.ink2).looping(LoopSpec::rotation(1.0))),
+            .child(rune::icon(&SPIN_ARC, 16.0).absolute(0.0, 0.0).color(t.ink2).looping(LoopSpec::rotation(1.0).fps(crate::ui::SPIN_FPS))),
     )
 }
 

@@ -504,6 +504,9 @@ fn panel_tab(look: Look, key: String, selected: bool, label: String, title: Opti
     if selected { e.fill(t.hover) } else { e.hover(t.hover) }
 }
 
+/// How far the tab strip fades at an edge with tabs scrolled under it.
+const TABS_FADE: f32 = 20.0;
+
 /// `ChangesTabs`: Changes with its file count, a tab per PR, and Refresh.
 fn tabs(s: &State, look: Look, prs: &[(u32, &PullRequest)], pr_shown: bool) -> El {
     let t = look.t;
@@ -531,9 +534,11 @@ fn tabs(s: &State, look: Look, prs: &[(u32, &PullRequest)], pr_shown: bool) -> E
         .label("Changes and pull requests")
         .focus_group()
         .grow(1.0)
-        .min_w(0.0)
+        .shrink()
         .gap(2.0)
         .center_y()
+        .scroll_x()
+        .scroll_edge_fade(TABS_FADE)
         .child(changes);
     for (number, pr) in prs {
         let number = *number;

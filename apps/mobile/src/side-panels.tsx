@@ -15,7 +15,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "./icon-data";
 import { useSession } from "./session";
 import { ProjectNavigation } from "./project-navigation";
 import { ClosesLeftContext, hideRevealed } from "./chat-swipe-row";
@@ -114,13 +114,6 @@ export function SidePanelsProvider({ children }: { children: React.ReactNode }) 
   const [pick, setPick] = useState<string | null>(null);
   const [covered, setCovered] = useState<object | null>(null);
   const [mounted, setMounted] = useState<Record<Side, boolean>>({ left: false, right: false });
-  // The navigation's first mount is its heaviest render (about 1.3 s on an Android emulator, release build), and the
-  const premount = !!screen && !mounted.left && widthClass(width) === "compact";
-  useEffect(() => {
-    if (!premount) return;
-    const idle = requestIdleCallback(() => setMounted((previous) => (previous.left ? previous : { ...previous, left: true })), { timeout: 5000 });
-    return () => cancelIdleCallback(idle);
-  }, [premount]);
   const current = useRef<Screen | null>(null);
   const openSide = useRef<Side | null>(null);
   // regardless, and the screen that took the panels, until it paints or its native transition ends.

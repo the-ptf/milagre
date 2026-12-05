@@ -2,7 +2,7 @@
 //! and the start form (`SubagentTrack`, `AgentStart`), the undo points (`UndoPanel`), and the confirm a provider
 //! asks for when its subagents only stop with the Chat's turn (`useAgentStops`).
 
-use rune::{Align, El, col, el, row, text};
+use rune::{Align, El, Tx, col, el, row, text};
 
 use super::agents::{AgentEntry, AgentKind, agents, agents_summary, archive, start, start_copy, stop, stop_all, stop_session};
 use super::faces::row_face;
@@ -510,14 +510,13 @@ pub fn overlay(s: &State, look: Look, column: f32, bottom: f32) -> Option<El> {
         Panel::Undo => (undo_panel(s, look), column),
     };
     Some(
-        col()
-            .key("pills/overlay")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .items_center()
-            .justify_end()
-            .pb(bottom)
-            .child(row().w_full().max_w(column).px(12.0).justify_end().child(el().w(width.min(column)).child(panel))),
+        col().key("pills/overlay").absolute(0.0, 0.0).w_full().h_full().items_center().justify_end().pb(bottom).child(
+            row().w_full().max_w(column).px(12.0).justify_end().child(
+                el().key("pills/panel")
+                    .w(width.min(column))
+                    .on_any_press(|s: &mut State, _, p, tx: &mut Tx| super::press_outside(s, p, tx))
+                    .child(panel),
+            ),
+        ),
     )
 }

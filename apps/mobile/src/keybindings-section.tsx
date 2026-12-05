@@ -1,5 +1,5 @@
 import { Alert, Text, View } from "react-native";
-import { KeyboardIcon } from "@hugeicons/core-free-icons";
+import { KeyboardIcon } from "./icon-data";
 import {
   KEYBINDING_COMMANDS,
   canonicalKey,

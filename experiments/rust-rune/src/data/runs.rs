@@ -121,9 +121,25 @@ pub struct AgentRun {
 }
 
 impl AgentRun {
-    /// `runStatus`: waiting while an approval or question is open, else working.
+    /// `runStatus`: waiting while an approval or question is open, else working. One already answered waits on the
+    /// agent, not on the person.
     pub fn waiting(&self) -> bool {
-        !self.approvals.is_empty() || !self.questions.is_empty()
+        self.open_approval().is_some() || self.open_question().is_some()
+    }
+
+    /// The first approval nobody answered yet.
+    pub fn open_approval(&self) -> Option<&PermissionRequest> {
+        self.approvals.iter().find(|request| !self.answered.contains_key(&request.request_id))
+    }
+
+    /// The first question nobody answered yet.
+    pub fn open_question(&self) -> Option<&QuestionRequest> {
+        self.questions.iter().find(|request| !self.answered.contains_key(&request.request_id))
+    }
+
+    /// Only a question is open, no approval.
+    pub fn asking(&self) -> bool {
+        self.open_approval().is_none() && self.open_question().is_some()
     }
 }
 
@@ -139,6 +155,13 @@ pub struct ChatRuns {
 impl ChatRuns {
     pub fn get(&self, chat_key: &str) -> Option<&AgentRun> {
         self.runs.get(chat_key)
+    }
+
+    /// Records what was sent for a Chat's request, until the agent takes it.
+    pub fn answer(&mut self, chat_key: &str, request_id: &Arc<str>, answer: SentAnswer) {
+        if let Some(run) = self.runs.get_mut(chat_key) {
+            run.answered.insert(request_id.clone(), answer);
+        }
     }
 
     /// The runs of several computers as one map; the highest `seq` is kept only as a hint (each computer numbers

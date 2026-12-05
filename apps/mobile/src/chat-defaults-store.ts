@@ -2,7 +2,7 @@ import { currentModelId, currentProvider } from "@milagre/shared/providers";
 import type { ModelProvider } from "@milagre/shared/model";
 import type { TurnPreferences } from "./turn-options";
 
-type Storage = { getItem: (key: string) => string | null; setItemAsync: (key: string, value: string) => Promise<void> };
+type Storage = { getItemAsync: (key: string) => Promise<string | null>; setItemAsync: (key: string, value: string) => Promise<void> };
 export type ChatTargetDefaults = { isolation: "local" | "worktree"; baseBranch?: string };
 type ModelDefaults = Pick<TurnPreferences, "provider" | "model" | "effort" | "fastMode" | "ultracode">;
 const isolationKey = "milagre.chat-isolation.v1";
@@ -18,18 +18,40 @@ function targetKey(scope: string) {
 }
 
 export function createChatDefaultsStore(storage: Storage) {
-  const cache = new Map<string, string>();
+  const cache = new Map<string, string | null>();
+  const loading = new Map<string, Promise<void>>();
+  const listeners = new Set<() => void>();
+  let version = 0;
   let pending = Promise.resolve();
+  function update(key: string, value: string | null) {
+    cache.set(key, value);
+    version++;
+    listeners.forEach((listener) => listener());
+  }
+  function load(key: string) {
+    if (cache.has(key)) return Promise.resolve();
+    const existing = loading.get(key);
+    if (existing) return existing;
+    const next = storage
+      .getItemAsync(key)
+      .then((raw) => {
+        if (!cache.has(key)) update(key, raw);
+      })
+      .catch(() => {})
+      .finally(() => loading.delete(key));
+    loading.set(key, next);
+    return next;
+  }
   function read(key: string) {
     try {
-      return JSON.parse(cache.get(key) ?? storage.getItem(key) ?? "null");
+      return JSON.parse(cache.get(key) ?? "null");
     } catch {
       return null;
     }
   }
   function write(key: string, value: object) {
     const raw = JSON.stringify(value);
-    cache.set(key, raw);
+    update(key, raw);
     pending = pending.then(() => storage.setItemAsync(key, raw)).catch(() => {});
     return pending;
   }
@@ -49,11 +71,27 @@ export function createChatDefaultsStore(storage: Storage) {
     return { provider: value.provider, model: value.model, effort: value.effort, fastMode: !!value.fastMode, ultracode: !!value.ultracode };
   }
   return {
+    version: () => version,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    loadModel: () => load(modelKey),
+    loadLastProject: () => load(lastProjectKey),
+    async loadLastComputer() {
+      await load(lastComputerKey);
+      if (typeof read(lastComputerKey)?.hostId !== "string") await load(lastProjectKey);
+    },
+    loadOriginComputers: () => load(originComputersKey),
+    loadTarget: (hostId: string, projectPath: string) => Promise.all([load(isolationKey), load(targetKey(JSON.stringify([hostId, projectPath])))]),
     readTarget,
-    saveTarget(hostId: string, projectPath: string, patch: Partial<ChatTargetDefaults>) {
+    async saveTarget(hostId: string, projectPath: string, patch: Partial<ChatTargetDefaults>) {
       const scope = JSON.stringify([hostId, projectPath]);
-      const previous = readTarget(hostId, projectPath);
       if (patch.isolation) void write(isolationKey, { isolation: patch.isolation });
+      if (patch.baseBranch === undefined) await load(targetKey(scope));
+      const previous = readTarget(hostId, projectPath);
       return write(targetKey(scope), {
         scope,
         baseBranch: patch.baseBranch ?? previous.baseBranch,
@@ -89,7 +127,8 @@ export function createChatDefaultsStore(storage: Storage) {
       const saved = read(originComputersKey);
       return typeof saved?.[origin] === "string" ? saved[origin] : null;
     },
-    saveOriginComputer(origin: string, hostId: string) {
+    async saveOriginComputer(origin: string, hostId: string) {
+      await load(originComputersKey);
       const saved = read(originComputersKey);
       if (saved?.[origin] === hostId) return pending;
       return write(originComputersKey, { ...(saved && typeof saved === "object" ? saved : {}), [origin]: hostId });

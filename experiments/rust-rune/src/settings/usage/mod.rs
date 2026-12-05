@@ -106,6 +106,13 @@ pub fn now() -> i64 {
 }
 
 /// Reads the page's data into the window's settings.
+/// `token-usage:changed`: Analytics reads its report again.
+pub fn follow_tokens(s: &mut State) {
+    if s.settings.pages.usage.tab == Tab::Analytics {
+        s.usage_read_report();
+    }
+}
+
 pub fn load(s: &mut State) {
     let previous = std::mem::take(&mut s.settings.pages.usage);
     let prefs_file = previous.prefs_file.or_else(prefs::file);

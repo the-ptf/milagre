@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import Swipeable, { type SwipeableMethods } from "react-native-gesture-handler/ReanimatedSwipeable";
 import { ReduceMotion } from "react-native-reanimated";
-import { CancelCircleIcon, Delete02Icon, MinusSignCircleIcon } from "@hugeicons/core-free-icons";
+import { CancelCircleIcon, Delete02Icon, MinusSignCircleIcon } from "./icon-data";
 import { confirm, confirmSheet } from "./confirm-store";
 import { type } from "./design-tokens";
 import { Icon, type IconData } from "./icons";

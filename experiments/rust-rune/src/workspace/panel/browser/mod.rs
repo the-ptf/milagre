@@ -2,7 +2,8 @@
 //! streamed in from other browsers, the toolbar with the address bar, and the page under them.
 //!
 //! - [`model`]: each Chat's tabs, saved as `milagre.browserPanel`; [`address`]: what the address bar loads.
-//! - [`feed`]: streamed pages, other browsers and the Chat's servers.
+//! - [`feed`]: streamed pages, other browsers and the Chat's servers; [`listed`] reads them from the host and takes
+//!   what the host asks of the panel.
 //! - The page itself is a native web view from [`crate::platform::webview`], laid over the slot the card leaves for
 //!   it. [`flush`] turns the state into the host's specs each time the state or the slot moves: the eight pages shown
 //!   last stay alive (`LIVE_PAGES`), only the open Chat's front tab is visible, and none is while a menu, dialog,
@@ -12,10 +13,13 @@
 
 pub mod address;
 pub mod feed;
+pub mod listed;
 pub mod model;
 pub mod scenes;
 mod view;
 
+#[cfg(test)]
+mod listed_tests;
 #[cfg(test)]
 mod tests;
 
@@ -32,7 +36,7 @@ use crate::theme::metrics::RADIUS_WINDOW;
 use crate::workspace::dock::PanelKind;
 use crate::workspace::panel::changes::load::Read;
 use address::{BLANK, address_text, address_to_url, is_page_url, same_page};
-use feed::{Feed, FeedRequest};
+use feed::Feed;
 use model::{BrowserTab, Browsers, TabPatch};
 
 /// Pages kept alive at once (`LIVE_PAGES`).
@@ -56,8 +60,8 @@ pub struct BrowserState {
     pub proxies: HashMap<String, Result<u16, String>>,
     /// `computers:browser-proxy` reads in flight, by computer id.
     proxy_reads: HashMap<String, Read<u16>>,
-    /// Asks for the data source to send.
-    pub requests: Vec<FeedRequest>,
+    /// The host reads behind [`Self::feeds`] and the asks taken.
+    listing: listed::Listing,
     /// Maximize browser.
     pub expanded: bool,
     pub address: TextEdit,
@@ -140,7 +144,7 @@ pub fn covered(s: &State) -> bool {
         || s.settings.open
         || s.palette.open
         || s.onboarding.active
-        || s.dialogs.add_project.is_some()
+        || s.dialogs.any_open()
         || s.terminals.confirm_link.is_some()
         || s.notices.notes.is_some()
         || (s.notices.shown(update) && s.notices.open(update))
@@ -159,7 +163,7 @@ pub fn covered(s: &State) -> bool {
 
 /// Whether the open Chat's panel shows its page now.
 fn showing(s: &State) -> bool {
-    s.dock.is_open(PanelKind::Browser) && s.slot_ready() && !covered(s)
+    s.dock.is_open(PanelKind::Browser) && s.slot_ready() && !covered(s) && !s.canvas.open && !crate::workspace::page_shown(s)
 }
 
 impl State {
@@ -260,17 +264,13 @@ impl State {
         }
     }
 
-    /// Attach: asks the daemon to stream another browser's pages into this Chat.
+    /// Attach: asks the host to stream another browser's pages into this Chat.
     pub fn browser_attach(&mut self, browser: &str) {
-        let Some(key) = self.browser_key() else { return };
-        self.browser.feeds.entry(key.clone()).or_default().attaching = Some(browser.to_owned());
-        self.browser.requests.push(FeedRequest::Attach { chat: key, browser: browser.to_owned() });
+        self.browser_change(browser, true);
     }
 
     pub fn browser_detach(&mut self, browser: &str) {
-        let Some(key) = self.browser_key() else { return };
-        self.browser.feeds.entry(key.clone()).or_default().attaching = Some(browser.to_owned());
-        self.browser.requests.push(FeedRequest::Detach { chat: key, browser: browser.to_owned() });
+        self.browser_change(browser, false);
     }
 
     /// The address bar's Enter: loads what was typed and hands the keyboard to the page.
@@ -569,8 +569,9 @@ fn read_proxies(s: &mut State) -> bool {
 
 /// Each frame: the dock and the Chat's panel together, the routes to other computers, the pages' news into their
 /// tabs, the address bar, the native pages, and the tabs saved.
-pub fn poll(s: &mut State, _clock: f64, tx: &mut Tx) -> bool {
-    let mut changed = sync_dock(s);
+pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let mut changed = listed::poll(s, clock, tx);
+    changed |= sync_dock(s);
     changed |= read_proxies(s);
     for event in webview::drain() {
         apply(s, event, tx);

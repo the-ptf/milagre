@@ -1,4 +1,4 @@
-import { Pulse01Icon } from "@hugeicons/core-free-icons";
+import { Pulse01Icon } from "./icon-data";
 import { babysitStoppedText } from "@milagre/shared/babysit";
 import type { BabysitStoppedContext } from "@milagre/shared/model";
 import { TranscriptDivider } from "./ui";

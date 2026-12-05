@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { fileLinkFolder, isMarkdownFile } from "@milagre/shared/file-link";
 import { File, FileMode } from "expo-file-system";
 import { Platform, Text, View } from "react-native";
-import { Download04Icon, SourceCodeIcon, TextIcon } from "@hugeicons/core-free-icons";
+import { Download04Icon, SourceCodeIcon, TextIcon } from "../icon-data";
 import { Stack } from "expo-router";
 import { useInPanel, usePageParams } from "../panel-page";
 import { useSession } from "../session";

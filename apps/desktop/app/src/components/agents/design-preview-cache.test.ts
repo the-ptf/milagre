@@ -247,18 +247,18 @@ test("cache capacity counts versions and retains both Fit and zoom variants for 
   assert.equal(cache.get("0\n1\n0.25"), undefined);
 });
 
-test("preview buckets round up and the raster source preserves the full viewBox at both display densities", () => {
+test("preview buckets round up and the raster source preserves the full viewBox at both display densities", async () => {
   assert.deepEqual([0.05, 0.0625, 0.063, 0.125, 0.126, 0.235, 1].map(designPreviewScale), [0.0625, 0.0625, 0.125, 0.125, 0.25, 0.25, 0.25]);
   const source = { ...doc, width: 1440, height: 900 };
-  const fit = canvasPreviewSource(source, 1, 0.0625);
+  const fit = await canvasPreviewSource(source, 1, 0.0625);
   assert.equal(fit.width, 90);
   assert.equal(fit.height, 57);
   assert.match(fit.svg, /<svg[^>]*width="90" height="57" viewBox="0 0 1440 900"/);
-  const zoom = canvasPreviewSource(source, 2, 0.25);
+  const zoom = await canvasPreviewSource(source, 2, 0.25);
   assert.equal(zoom.width, 720);
   assert.equal(zoom.height, 450);
   assert.match(zoom.svg, /<rect[^>]*width="1440" height="900"/);
-  const tall = canvasPreviewSource({ ...source, height: 3840 }, 2, 0.25);
+  const tall = await canvasPreviewSource({ ...source, height: 3840 }, 2, 0.25);
   assert.equal(tall.height, 1024);
   assert.equal(tall.width, 384);
 });

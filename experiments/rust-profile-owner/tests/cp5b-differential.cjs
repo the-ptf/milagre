@@ -306,12 +306,14 @@ function scenario({ root, alpha, beta }) {
 
 const TIME = /^20\d\d-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CARD = /^mcp-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 function normalize(value, key) {
   if (Array.isArray(value)) return value.map((item) => normalize(item));
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, normalize(item, name)]));
   if (typeof value === "number" && value > 1.7e12 && value < 4.2e12 && value !== DATE + 9e9) return "<ms>";
   if (typeof value === "string" && TIME.test(value) && !value.startsWith("2099")) return "<time>";
   if (typeof value === "string" && UUID.test(value)) return "<uuid>";
+  if (typeof value === "string" && CARD.test(value)) return "mcp-<uuid>";
   if (key === "turnId" && value != null) return "<turn>";
   if (["epoch", "version", "revision", "dev", "ino"].includes(key)) return "<n>";
   return value;
@@ -327,7 +329,7 @@ function parsedResult(result) {
   }
 }
 
-async function run(layout, client, emit, { steps = scenario(layout), served = SERVED } = {}) {
+async function run(layout, client, emit, { steps = scenario(layout), served = SERVED, observe } = {}) {
   const events = [];
   // A project:state repeating the state clients already have (Node's diff refresh, at times of its own) isn't news.
   const announced = new Map();
@@ -337,6 +339,7 @@ async function run(layout, client, emit, { steps = scenario(layout), served = SE
     return JSON.stringify(copy);
   };
   client.on("event", (event) => {
+    observe?.(event);
     if (event.channel === "agent:event" && event.payload?.state) announced.set(event.payload.chatId.replace(/#[^#]*$/, ""), known(event.payload.state));
     if (event.channel === "project:state" && event.payload?.state) {
       const text = known(event.payload.state);
@@ -354,11 +357,67 @@ async function run(layout, client, emit, { steps = scenario(layout), served = SE
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
+  const pending = new Map();
+  const answered = new Set();
+  const channelsOf = (window) => {
+    const carried = new Set(window.filter((event) => event.channel === "agent:event" && event.payload.state).map((event) => known(event.payload.state)));
+    return [
+      ...new Set(
+        window
+          .filter((event) => !(event.channel === "project:state" && carried.has(known(event.payload.state))))
+          .map((event) => (event.channel === "agent:event" ? `agent:event:${event.payload.event.type}${event.payload.state ? "+state" : ""}` : event.channel))
+          .filter((channel) => channel === "project:state" || channel.startsWith("agent:event:")),
+      ),
+    ].sort();
+  };
+  const settle = async (promise) => {
+    try {
+      return { result: await promise };
+    } catch (error) {
+      return { error: { code: error.code, message: error.message } };
+    }
+  };
   for (const step of steps) {
+    if (step.start) {
+      const [method, args] = step.start;
+      pending.set(step.as, { method, args, post: step.post, from: events.length, outcome: settle(client.call(method, args)) });
+      continue;
+    }
+    if (step.finish) {
+      const { method, args, post, from, outcome } = pending.get(step.finish);
+      pending.delete(step.finish);
+      const settled = await outcome;
+      if (settled.result !== undefined && method === "command:run") settled.result = parsedResult(post ? post(settled.result) : settled.result);
+      if (settled.result === undefined && !settled.error) settled.result = null;
+      const channels = channelsOf(events.slice(from)).filter((channel) => !(step.saves && channel === "project:state"));
+      cases.push({ method, args: normalize(args), ...normalize(settled), channels });
+      continue;
+    }
+    if (step.card) {
+      const { chatId, decision } = step.card;
+      let card;
+      await until(async () => {
+        await client.call("chat:runs", []);
+        card = events.find(
+          (event) =>
+            event.channel === "agent:event" &&
+            event.payload.chatId === chatId &&
+            event.payload.event.type === "permission-request" &&
+            event.payload.event.tool === "Milagre" &&
+            !answered.has(event.payload.event.requestId),
+        );
+        return Boolean(card);
+      }, "no approval card appeared");
+      if (!step.card.keep) answered.add(card.payload.event.requestId);
+      const { type: _type, ...shown } = card.payload.event;
+      const outcome = decision === undefined ? { result: "unanswered" } : await settle(client.call("agent:respond-permission", [{ chatId, requestId: card.payload.event.requestId, decision }]));
+      cases.push({ card: normalize(shown), ...normalize(outcome) });
+      continue;
+    }
     if (step.emit) {
-      const chatId = `${layout.alpha}#${step.emit[0]}`;
+      const chatId = typeof step.emit[0] === "string" ? step.emit[0] : `${layout.alpha}#${step.emit[0]}`;
       const from = events.length;
-      await emit(chatId, step.emit[1], "claude");
+      await emit(chatId, step.emit[1], step.provider ?? "claude");
       await until(async () => {
         await client.call("chat:runs", []);
         return events
@@ -406,16 +465,7 @@ async function run(layout, client, emit, { steps = scenario(layout), served = SE
     }
     // Which channels (and agent event types) a command announced on, not how often. The Rust owner admits a Project
     // to its Chat host at the first Chat write, which also announces the state that write's agent event carries.
-    const window = events.slice(from);
-    const carried = new Set(window.filter((event) => event.channel === "agent:event" && event.payload.state).map((event) => known(event.payload.state)));
-    const channels = [
-      ...new Set(
-        window
-          .filter((event) => !(event.channel === "project:state" && carried.has(known(event.payload.state))))
-          .map((event) => (event.channel === "agent:event" ? `agent:event:${event.payload.event.type}${event.payload.state ? "+state" : ""}` : event.channel))
-          .filter((channel) => channel === "project:state" || channel.startsWith("agent:event:")),
-      ),
-    ].sort();
+    const channels = channelsOf(events.slice(from));
     cases.push({ method, args: normalize(args), ...normalize(outcome), ...(step.quiet ? {} : { channels }) });
   }
   return cases;
@@ -446,6 +496,7 @@ async function nodeRun(layout, out, plan = {}) {
         session.closed = true;
       },
     };
+    plan.decorate?.(session, options);
     sessions.push(session);
     return session;
   };
@@ -453,7 +504,7 @@ async function nodeRun(layout, out, plan = {}) {
     dataDir: layout.dataDir,
     version: "cp5b-differential",
     homeDir: layout.home,
-    runtimeOptions: { cwd: "/", chatsHome: layout.chatsHome, worktreeRoot: layout.worktreeRoot, registryRoots: [], createSession },
+    runtimeOptions: { cwd: "/", chatsHome: layout.chatsHome, worktreeRoot: layout.worktreeRoot, registryRoots: [], createSession, ...plan.runtimeOptions },
   });
   const client = await connect({ dataDir: layout.dataDir });
   try {

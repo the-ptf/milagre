@@ -1,15 +1,15 @@
 // Run with npm test -- --only test-sidebar-hidden-workspace. The real App against a stand-in for main, with a Link and a
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, runCheck, screenshotOf, tempProfile } = require("./electron-check.cjs");
 
 const fixture = `
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { updateSettings } from "/src/lib/settings";
+import { ORCHESTRATOR_DEFAULTS, normalizeOrchestratorMemory } from "@milagre/shared/orchestrator";
 import "/src/styles.css";
 const local = { next_id: 3, projects: { 1: { id: 1, name: "milagre-ade" } }, worktrees: { 1: { id: 1, name: "main", path: "/work/milagre-ade", project_id: 1 } }, sessions: { 2: { id: 2, worktree_id: 1, agent_name: "Claude", provider: "claude", status: "Idle", title: "Local chat" } }, connections: {}, events: [], messages: [{ id: 2, session_id: 2, role: "user", body: "Local" }], approvals: [], tasks: {}, artifacts: {}, outputs: [], conflicts: [] };
 window.computerList = [
@@ -62,6 +62,7 @@ window.milagre = new Proxy({
   getAppVersion: async () => "0.0.0",
   getLinkedWork: async () => ({ delegations: [], negotiations: [], receiveOnly: [] }),
   getRuns: async () => ({ runs: {}, seq: 0 }),
+  readOrchestrator: async () => ({ settings: { ...ORCHESTRATOR_DEFAULTS, enabled: true }, tasks: [], memory: normalizeOrchestratorMemory(null), messages: [], assistant: null }),
   on: (id) => remoteBridge,
   getPhoneStatus: async () => ({ enabled: false, state: "off", remote: "none" }),
   listDevices: async () => [],
@@ -82,10 +83,10 @@ createRoot(document.getElementById("root")).render(<App />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-sidebar-hidden-workspace-")));
+  tempProfile(app, "milagre-sidebar-hidden-workspace-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1280, height: 760, show: true, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const errors = [];
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
@@ -98,13 +99,7 @@ async function browserChecks() {
     }
     throw new Error(`Timed out: ${source}`);
   };
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    window.webContents.invalidate();
-    await delay(250);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const screenshot = screenshotOf(window, { invalidate: true });
   const KEY = "c-atlas|/Users/a/atlas-web";
   const LINK = "milagre-link:c-atlas|11111111-2222-4333-8444-555555555555";
   const rows = (scope) =>
@@ -127,6 +122,7 @@ async function browserChecks() {
     await waitFor(`!!document.querySelector('[data-sidebar-scope="${KEY}"] [data-chat-id]') && !document.querySelector('.startup-splash-screen')`, 20000);
     await evaluate("window.scopeDelay = 400");
     assert.deepEqual(await open(LINK, "3"), ["4"], "a new Link sidebar keeps the remote list while its own reads are pending");
+    assert.equal(await evaluate(`document.querySelectorAll('aside [data-orchestrator-row]').length`), 1, "a Link's sidebar shows Angelo's row");
     assert.deepEqual(await open(KEY, "4"), ["4"]);
     await open(LINK, "3");
     await evaluate(`window.pushRemote([4, 5])`);
@@ -162,9 +158,25 @@ async function browserChecks() {
       "every frame keeps the sidebar's scroll offset: " + JSON.stringify([...new Set(frames.map((frame) => frame.top))]),
     );
     await screenshot("one-list-after-link-switch");
+    const slot = () => evaluate(`document.querySelector('[data-workspace-slot]').dataset.workspaceSlot`);
+    const angeloShown = `document.querySelector('[data-workspace-slot]').dataset.workspaceSlot === 'project' && document.querySelector('aside [data-orchestrator-row]')?.getAttribute('aria-current') === 'page'`;
+    assert.equal(await slot(), "link");
+    await evaluate(`document.querySelector('button[aria-label="Command palette"]').click()`);
+    await waitFor(`[...document.querySelectorAll('dialog[aria-label="Command palette"] [role=option]')].some((option) => option.textContent === 'Angelo')`);
+    await evaluate(
+      `[...document.querySelectorAll('dialog[aria-label="Command palette"] [role=option]')].find((option) => option.textContent === 'Angelo').click()`,
+    );
+    await waitFor(angeloShown);
+    await evaluate(`document.querySelector('aside [data-chat-id="3"] [data-row]').click()`);
+    await waitFor(`document.querySelector('[data-workspace-slot]').dataset.workspaceSlot === 'link'`);
+    await evaluate(`document.querySelector('aside [data-orchestrator-row]').click()`);
+    await waitFor(angeloShown);
+    await screenshot("angelo-from-link");
     assert.equal(await evaluate("window.notes ?? null"), null, "every open found its Chat in the Project's copy: nothing for daemon.log");
     assert.deepEqual(errors, []);
-    console.log("PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars");
+    console.log(
+      "PASS: switching between a Link and another computer's Project lists the remote Chats that came meanwhile, in both sidebars, and both show Angelo",
+    );
     app.exit(0);
   } catch (error) {
     console.error(error);
@@ -226,8 +238,4 @@ async function main() {
     await server.close();
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

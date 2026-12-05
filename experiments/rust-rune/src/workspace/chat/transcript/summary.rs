@@ -393,10 +393,10 @@ pub fn step_sections(step: &ChatStep) -> Sections {
         if let Some(input) = step.input.as_deref()
             && let Some(output) = after.strip_prefix(input).and_then(|rest| rest.strip_prefix('\n'))
         {
-            return Sections { input_label: "Command", input: input.to_owned(), output_label: "Output", output: output.to_owned() };
+            return Sections { input_label: "Command", input: input.to_owned(), output_label: "Output", output: console_output(output) };
         }
         let (input, output) = after.split_once('\n').unwrap_or((after, ""));
-        return Sections { input_label: "Command", input: input.to_owned(), output_label: "Output", output: output.to_owned() };
+        return Sections { input_label: "Command", input: input.to_owned(), output_label: "Output", output: console_output(output) };
     }
     Sections {
         input_label: if console { "Command" } else { "Input" },
@@ -404,6 +404,11 @@ pub fn step_sections(step: &ChatStep) -> Sections {
         output_label: if step.kind == Some(StepKind::Edit) { "Changes" } else { "Output" },
         output: text.to_owned(),
     }
+}
+
+/// A command's output without the blank lines between the command and what it printed.
+fn console_output(output: &str) -> String {
+    output.trim_start_matches(['\n', '\r']).to_owned()
 }
 
 /// The lines a unified diff adds and removes.

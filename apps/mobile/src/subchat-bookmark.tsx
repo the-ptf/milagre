@@ -1,5 +1,5 @@
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
-import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon } from "./icon-data";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { pressStyle } from "./ui";

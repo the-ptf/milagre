@@ -1,6 +1,6 @@
 import { Pressable, Text, View } from "react-native";
 import Animated, { FadeIn, FadeOut, ReduceMotion } from "react-native-reanimated";
-import { AlertCircleIcon, MicOff01Icon, PauseCircleIcon } from "@hugeicons/core-free-icons";
+import { AlertCircleIcon, MicOff01Icon, PauseCircleIcon } from "./icon-data";
 import { withAlpha } from "@milagre/shared/themes";
 import type { DictationError, DictationErrorKind } from "@milagre/shared/voice-dictation";
 import { duration, lineHeight, radius, type } from "./design-tokens";

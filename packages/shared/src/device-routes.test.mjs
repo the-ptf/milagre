@@ -44,6 +44,34 @@ test("a rejected pinned identity never retries another route", async () => {
   assert.deepEqual(dialed, ["lan"]);
 });
 
+test("a responsive route gets a chance while a preferred probe is still pending", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const selected = connectDeviceRoutes({
+    primary: "remote",
+    direct: ["lan", "tailscale"],
+    probe: (endpoint) => (endpoint === "lan" ? new Promise(() => {}) : Promise.resolve(true)),
+    connect: async (endpoint) => endpoint,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.runAll();
+  assert.equal((await selected).endpoint, "tailscale");
+});
+
+test("the preferred probe can answer within the grace period", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let answer;
+  const preferred = new Promise((resolve) => (answer = resolve));
+  const selected = connectDeviceRoutes({
+    primary: "remote",
+    direct: ["lan", "tailscale"],
+    probe: (endpoint) => (endpoint === "lan" ? preferred : Promise.resolve(true)),
+    connect: async (endpoint) => endpoint,
+  });
+  await new Promise((resolve) => setImmediate(resolve));
+  answer(true);
+  assert.equal((await selected).endpoint, "lan");
+});
+
 test("closing during probes never opens a socket, and private pairing never adds a public route", async () => {
   let cancel = false;
   const dialed = [];

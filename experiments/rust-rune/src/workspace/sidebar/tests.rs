@@ -385,3 +385,39 @@ fn ages_and_done_countdowns_count_on_every_thirty_seconds_while_they_show() {
     run.wait(super::state::NOW_EVERY + 0.1);
     assert!(!run.read(|s| s.timers.pending("sidebar/now")), "closing the Done list stops the count");
 }
+
+#[test]
+fn filters_submenus_and_row_menus_answer_assistive_actions() {
+    use rune::accesskit::Action;
+    let mut run = Run::new();
+    assert!(run.rt.accessibility_action(PINNED, Action::ShowContextMenu, None), "a row offers its menu");
+    run.settle();
+    assert!(run.read(|s| s.sidebar.menu.is_some()), "the row's menu opens");
+    run.key(plain(Key::Escape));
+    run.press("sidebar/filters");
+    for (id, action) in [("projects", Action::Click), ("show", Action::Expand), ("projects", Action::Expand)] {
+        let key = format!("filters/{id}");
+        assert!(run.rt.accessibility_action(&key, action, None), "{key} takes {action:?}");
+        run.settle();
+        assert_eq!(run.read(|s| s.sidebar.filters), Some(Some(id)), "{action:?} on {key} opens it");
+        assert!(run.shown(&format!("{key}-sub-menu")) || run.shown(&format!("{key}-sub")), "{key}'s submenu is drawn");
+    }
+}
+
+#[test]
+fn an_idle_window_wakes_only_for_its_spinners_steps_and_its_clocks() {
+    let mut run = Run::new();
+    run.settle();
+    let start = 31.0 / 60.0;
+    let mut clock = start;
+    let mut wakes = 0;
+    while clock - start < 5.0 {
+        let Some(due) = run.rt.wake_deadline() else { break };
+        let next = due.max(clock + 1.0 / 120.0);
+        run.rt.frame(next - clock);
+        clock = next;
+        wakes += 1;
+    }
+    let most = 5.0 * (f64::from(crate::ui::SPIN_FPS) + 1.0) + 4.0;
+    assert!(f64::from(wakes) <= most, "{wakes} wakes in 5 s of idle, more than a spinner's steps and a clock's ticks ({most})");
+}

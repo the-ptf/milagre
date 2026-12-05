@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
-import { Add01Icon, ArrowRight01Icon, Copy01Icon, File01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowRight01Icon, Copy01Icon, File01Icon } from "./icon-data";
 import { FLOW_LIMITS, FLOW_STEP_TYPES, flowProblems, insertStep, newStep, stepSubtitle, stepTitle } from "@milagre/shared/routine-flows";
 import { triggerChipText } from "@milagre/shared/routines";
 import type { FlowAgentStep, FlowIfStep, FlowStep, FlowStepKind, ModelProvider, PermissionMode } from "@milagre/shared/model";

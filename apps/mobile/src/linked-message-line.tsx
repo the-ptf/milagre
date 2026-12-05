@@ -1,5 +1,5 @@
 import { Text } from "react-native";
-import { ArrowRight01Icon, Link04Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, Link04Icon } from "./icon-data";
 import type { linkedLine } from "@milagre/shared/linked-message";
 import { lineHeight, type } from "./design-tokens";
 import { Icon } from "./icons";

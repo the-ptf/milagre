@@ -42,3 +42,26 @@ pub fn add_project_clone(s: &mut State) {
         dialog.mode = AddMode::Clone;
     }
 }
+
+pub fn new_worktree(s: &mut State) {
+    s.dialogs_show_new_worktree();
+}
+
+pub fn new_worktree_started(s: &mut State) {
+    s.dialogs_show_new_worktree();
+    if let Some(dialog) = s.dialogs.new_worktree.as_mut() {
+        dialog.started = 2;
+        dialog.text = rune::TextEdit::new("Add a share sheet to the journal");
+    }
+}
+
+pub fn github_issues(s: &mut State) {
+    s.dialogs_show_github_issues();
+    s.dialogs_issues_read(false);
+}
+
+pub fn link_issue(s: &mut State) {
+    let Some(key) = s.open.clone() else { return };
+    s.dialogs_show_link_issue(&key);
+    s.dialogs_issues_read(false);
+}

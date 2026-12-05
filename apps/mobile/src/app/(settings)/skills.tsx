@@ -4,7 +4,7 @@ import { Stack, router } from "expo-router";
 import type { SkillOption } from "@milagre/shared/model";
 import { SKILL_PROVIDERS, SKILL_SCOPES, filterSkills, groupSkills, shadowedBy, shortenHome, skillProviderLabel } from "@milagre/shared/skill-catalog";
 import type { SkillScope } from "@milagre/shared/skill-catalog";
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon } from "../../icon-data";
 import { overrides, useSkillCatalog } from "../../use-skills";
 import { EmptyState, ErrorNotice, Field, Group, PullDown, SectionLabel, Tag, pressStyle, useStyles } from "../../ui";
 import { SettingsScroll } from "../../settings-find";

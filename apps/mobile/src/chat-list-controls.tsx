@@ -13,7 +13,7 @@ import {
 } from "react-native";
 import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
 import { GlassSurface } from "./primitives/glass-surface";
-import { FilterIcon, PencilEdit02Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { FilterIcon, PencilEdit02Icon, Search01Icon } from "./icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 import { EdgeFade } from "./bottom-fade";

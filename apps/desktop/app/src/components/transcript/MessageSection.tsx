@@ -558,7 +558,7 @@ function MessageBody({
   if (feedback) return <DesignFeedbackCard feedback={feedback} messageId={message.id} images={message.images} />;
   if (pageFeedback) return <PageCommentsCard comments={pageFeedback} images={message.images} />;
   if (reply) return <CommentReplyCard reply={reply} />;
-  if (answered) return <AnswerCard answered={answered} />;
+  if (answered) return <AnswerCard answered={answered} skills={mentions.described} files={mentions.isFile} />;
   if (isUser)
     return message.body.trim() && !onlyImageMentions(message.body, message.images?.length ?? 0) ? (
       <UserBody

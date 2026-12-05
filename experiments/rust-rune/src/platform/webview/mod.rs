@@ -133,6 +133,11 @@ pub trait Host {
     fn clear_session(&mut self, session: &Session);
     /// Whether pages really draw; false while a page is only a reserved rect.
     fn live(&self) -> bool;
+    /// The page offered over [`cdp`] as `offered` (its 32-character id), by its spec id.
+    fn page_of(&self, offered: &str) -> Option<String> {
+        let _ = offered;
+        None
+    }
     /// The recorder behind this host, when it is one.
     fn recorder(&mut self) -> Option<&mut Recorder> {
         None
@@ -148,6 +153,8 @@ pub struct Recorder {
     pub commands: Vec<(String, PageCommand)>,
     pub cleared: Vec<Session>,
     pub events: Vec<PageEvent>,
+    /// The pages offered over [`cdp`]: their offered id, then their spec id.
+    pub offered: Vec<(String, String)>,
 }
 
 impl Host for Recorder {
@@ -169,6 +176,10 @@ impl Host for Recorder {
 
     fn live(&self) -> bool {
         false
+    }
+
+    fn page_of(&self, offered: &str) -> Option<String> {
+        self.offered.iter().find(|(id, _)| id == offered).map(|(_, page)| page.clone())
     }
 
     fn recorder(&mut self) -> Option<&mut Recorder> {
@@ -208,6 +219,20 @@ pub fn clear_session(session: &Session) {
 /// Closes the pages and stops the engine, from the app's quit hook.
 pub fn shutdown() {
     with_host(|host| host.shutdown());
+}
+
+/// The page the host offered as `target` (`panel-<browser>:<page id>`, main's `closePage` match), by its spec id.
+pub fn page_of(target: &str) -> Option<String> {
+    let (browser, offered) = target.split_once(':')?;
+    let browser = browser.strip_prefix("panel-")?;
+    let hex = |text: &str, len: usize, upper: bool| {
+        text.len() == len
+            && text.bytes().all(|b| b.is_ascii_digit() || if upper { (b'A'..=b'F').contains(&b) } else { (b'a'..=b'f').contains(&b) })
+    };
+    if !hex(browser, 24, false) || !hex(offered, 32, true) {
+        return None;
+    }
+    with_host(|host| host.page_of(offered)).flatten()
 }
 
 /// Whether this run draws real pages.

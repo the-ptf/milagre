@@ -1,8 +1,6 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
-const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { fixtureCheck, runCheck, screenshotOf, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React from "react";
@@ -73,7 +71,7 @@ const checked = `document.querySelector('[role="radiogroup"][aria-label="Chat li
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-one-list-")));
+  tempProfile(app, "milagre-one-list-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1280, height: 640, show: false, webPreferences: { backgroundThrottling: false } });
   const evaluate = async (source) => {
@@ -87,20 +85,8 @@ async function browserChecks() {
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
   });
-  const waitFor = async (source) => {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  };
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    window.webContents.invalidate();
-    await delay(300);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const waitFor = waitForIn(evaluate);
+  const screenshot = screenshotOf(window, { delayMs: 300, invalidate: true });
   const rows = (container) =>
     evaluate(
       `[...document.querySelectorAll(${JSON.stringify(container + " [data-chat-id]")})].map((node) => [node.querySelector("[data-chat-title]").textContent.trim(), node.querySelector("[data-chat-project]")?.textContent.trim() ?? null])`,
@@ -131,12 +117,11 @@ async function browserChecks() {
     await waitFor(`document.querySelectorAll("[data-all-pinned] [data-chat-id]").length === 1`);
     assert.equal(await evaluate(`document.querySelector("[data-all-pinned] p")`), null, "One list pins have no Pinned heading");
     assert.equal(
-      await evaluate(
-        `!!(document.querySelector("[data-sidebar-search]").compareDocumentPosition(document.querySelector("[data-all-pinned] [data-chat-id]")) & Node.DOCUMENT_POSITION_FOLLOWING)`,
-      ),
+      await evaluate(`document.querySelector("aside [data-chat-id]") === document.querySelector("[data-all-pinned] [data-chat-id]")`),
       true,
-      "Pinned Chats lead the list, right under Search",
+      "Pinned Chats lead the list",
     );
+    assert.equal(await evaluate(`document.querySelector('aside input[type="search"]')`), null, "The sidebar has no search field");
     assert.deepEqual(
       (await rows("[data-all-pinned]")).map(([title, project]) => [title.includes("Pinned shop chat"), project]),
       [[true, "shop"]],
@@ -338,45 +323,33 @@ async function browserChecks() {
     await waitFor(`!document.querySelector("[data-chat-menu]")`);
     assert.equal(await evaluate(`document.querySelector("[data-one-list-header]")`), null, "No All Chats header");
     assert.deepEqual(
-      await evaluate(`[...document.querySelectorAll("[data-sidebar-search] button")].map((button) => button.getAttribute("aria-label"))`),
-      ["Filters", "Add Project", "New chat"],
-      "Filters, Add Project and New chat sit beside Search",
+      await evaluate(
+        `[...document.querySelector("[data-sidebar-new]").parentElement.querySelectorAll("button")].map((button) => button.getAttribute("aria-label"))`,
+      ),
+      ["New Chat or Project", "Filters"],
+      "The + and Filters lead the sidebar's footer",
     );
-    await screenshot("one-list");
-
-    const search = (text) =>
-      evaluate(
-        `(() => { const input = document.querySelector('[data-sidebar-search] input'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(text)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`,
-      );
-    await search("shop");
-    await waitFor(`document.querySelectorAll("[data-chat-list-flat] [data-chat-id]").length === 3`);
+    await evaluate(`document.querySelector("[data-sidebar-new]").click()`);
+    await waitFor(`!!document.querySelector("[data-sidebar-new-menu]")`);
     assert.deepEqual(
-      (await rows("[data-chat-list-flat]")).map(([title]) => title.includes("Pinned shop chat")),
-      [true, false, false],
-      "A Project name matches all its Chats, pinned first",
+      await evaluate(`[...document.querySelectorAll("[data-sidebar-new-menu] [data-menu-row]")].map((row) => row.querySelector(".truncate").textContent)`),
+      ["New Chat", "Add Project…"],
+      "The + offers a new Chat and a new Project",
     );
-    assert.equal(await evaluate(`document.querySelector("[data-all-pinned]")`), null, "Search shows one list of matches");
-    await search("LOGIN");
-    await waitFor(`document.querySelectorAll("[data-chat-list-flat] [data-chat-id]").length === 1`);
-    assert.ok((await rows("[data-chat-list-flat]"))[0][0].includes("Fix the login flow"), "Titles match without case");
-    await search("fix-log");
-    await waitFor(`document.querySelectorAll("[data-chat-list-flat] [data-chat-id]").length === 1`);
-    await search("nothing like this");
-    await waitFor(`document.querySelector("[data-sidebar-search-empty]")?.textContent === "No Chats match your search."`);
-    await evaluate(`document.querySelector('[data-sidebar-search] input').dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
-    await waitFor(
-      `document.querySelector('[data-sidebar-search] input').value === "" && document.querySelectorAll("[data-chat-list-flat] [data-chat-id]").length === 4`,
+    assert.equal(
+      await evaluate(
+        `document.querySelector("[data-sidebar-new-menu]").getBoundingClientRect().bottom <= document.querySelector("[data-sidebar-new]").getBoundingClientRect().top`,
+      ),
+      true,
+      "The + menu opens upward",
     );
+    await evaluate(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
+    await waitFor(`!document.querySelector("[data-sidebar-new-menu]")`);
+    await screenshot("one-list");
 
     await choose("By Project");
     await waitFor(`document.querySelectorAll("[data-sidebar-scope]").length === 3`);
     assert.equal(await evaluate(`document.querySelector("[data-all-pinned] p")?.textContent`), "Pinned", "Project groups keep the Pinned heading");
-    await search("api");
-    await waitFor(
-      `document.querySelectorAll("[data-sidebar-scope]").length === 0 && document.querySelectorAll("[data-chat-list-flat] [data-chat-id]").length === 1`,
-    );
-    await search("");
-    await waitFor(`document.querySelectorAll("[data-sidebar-scope]").length === 3`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll("[data-sidebar-scope]")].map((node) => node.dataset.sidebarScope)`), [
       "/work/atlas",
       "/work/shop",
@@ -405,7 +378,7 @@ async function browserChecks() {
 
     assert.deepEqual(errors, []);
     console.log(
-      "PASS: the One list sidebar leads with pinned Chats (no Pinned heading) under a Search row with Filters, Add Project and New chat, searches Chats by title, branch and Project in both views, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back",
+      "PASS: the One list sidebar leads with pinned Chats (no Pinned heading) with the + (New Chat, Add Project) and Filters in the footer and no search field, and lists every other Chat in one latest-first list of inbox rows (Project icon, title with time, spinner or unread dot, Project leading the second line, no branch or ⋯ button, menu on right-click and Shift-F10, opening the Chat's Project Designs page), and Settings › General switches to Project groups and back",
     );
     app.exit(0);
   } catch (error) {
@@ -417,53 +390,16 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const server = await createServer({
-    configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
-    cacheDir: path.resolve(__dirname, "../node_modules/.vite-sidebar-one-list"),
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "sidebar-one-list-fixture",
-        resolveId(id) {
-          if (id === "/__sidebar-one-list.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__sidebar-one-list.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__sidebar-one-list") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root"></div><script type="module" src="/__sidebar-one-list.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "sidebar-one-list-fixture",
+    module: "/__sidebar-one-list.tsx",
+    route: "/__sidebar-one-list",
+    fixture,
+    vite: {
+      configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
+      cacheDir: path.resolve(__dirname, "../node_modules/.vite-sidebar-one-list"),
+    },
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = require("node:child_process").spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__sidebar-one-list`], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

@@ -1,6 +1,5 @@
 import { useState } from "react";
-import type { DesignPageShare, PageShareScope } from "@milagre/shared/artifact";
-import { shareNotice, shareStatusLine, shareTitle, shareTone } from "../../lib/page-share-status";
+import { sharePublicNotice, shareSheetTitle, shareStatusLine, shareTone, type DesignPageShare, type PageShareScope } from "@milagre/shared/artifact";
 import { Button } from "../primitives/Button";
 import { Dialog } from "../primitives/Dialog";
 import { InlineError } from "../primitives/InlineError";
@@ -36,7 +35,7 @@ function ChatShare({ chatId, scope, revision, onClose }: { chatId: string; scope
   const canPublish = !checking && !!availability?.available && !loading && !loadFailed && !busy;
   return (
     <Dialog
-      title={shareTitle(scope)}
+      title={shareSheetTitle(scope.kind)}
       onClose={() => !state.working.current && onClose()}
       width={420}
       data-slot="design-page-share"
@@ -45,7 +44,7 @@ function ChatShare({ chatId, scope, revision, onClose }: { chatId: string; scope
       <div className="mt-3">
         {share && <SharedLink share={share} now={state.now} onError={state.setError} />}
         <p id="design-page-share-warning" className={`text-12 text-ink-3 ${share ? "mt-3" : ""}`}>
-          {shareNotice(scope, !!share && !share.live)}
+          {sharePublicNotice(scope.kind, !!share && !share.live, scope.designIds?.length ?? 0)}
         </p>
         {checking ? (
           <p role="status" className="mt-3 text-12 text-ink-3">

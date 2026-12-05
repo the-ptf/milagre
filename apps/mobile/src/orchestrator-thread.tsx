@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
-import { PlayIcon } from "@hugeicons/core-free-icons";
+import { PlayIcon } from "./icon-data";
 import type { OrchestratorMessage, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { leadingSkill } from "@milagre/shared/orchestrator-thread";
 import { promptParts } from "@milagre/shared/prompt-parts";

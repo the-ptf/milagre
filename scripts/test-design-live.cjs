@@ -11,6 +11,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, runCheck, tempProfile } = require("./electron-check.cjs");
 
 const text = (id, y, value, extra = {}) => ({
   id,
@@ -118,8 +119,6 @@ window.homeShown = false;
 window.listeners = [];
 window.milagre = {
   listEditors: async () => [],
-  readDesignsEnabled: async () => ({ enabled: true }),
-  onDesignsEnabledChanged: () => () => {},
   onAgentEvent: (listener) => { window.listeners.push(listener); return () => {}; },
   artifacts: {
     sharingStatus: async () => ({ available: false }),
@@ -211,7 +210,7 @@ createRoot(document.getElementById("root")).render(<Fixture />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-design-live-")));
+  tempProfile(app, "milagre-design-live-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 1440, height: 900, useContentSize: true, show: false, webPreferences: { backgroundThrottling: false } });
   // The page runs under the packaged renderer's policy: a script it blocks (the live frame's receiver) fails the check.
@@ -509,7 +508,6 @@ async function browserChecks() {
 
 async function main() {
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
     plugins: [
@@ -542,19 +540,10 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__design_live__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__design_live__`);
   } finally {
     await server.close();
   }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

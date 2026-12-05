@@ -4,7 +4,7 @@
 use rune::{El, Transition, Tx, col, row, text};
 
 use crate::app::State;
-use crate::data::{HostWrite, PersistenceFailure, Write};
+use crate::data::{HostWrite, LOCAL, PersistenceFailure, Write};
 use crate::icons::{self, IconSize};
 use crate::logic::copy::model_copy::{self, persistence_failure_detail};
 use crate::theme::Look;
@@ -28,6 +28,7 @@ pub struct Unsaved {
 /// `unsavedScopesOf`: every scope the sidebar reads whose state carries a failed save.
 pub fn unsaved(s: &State) -> Vec<Unsaved> {
     let data = &s.sidebar.data;
+    let host_away = s.source.disconnected().is_some();
     data.scopes
         .iter()
         .filter_map(|scope| {
@@ -36,7 +37,11 @@ pub fn unsaved(s: &State) -> Vec<Unsaved> {
                 scope: scope.project.scope().0.to_string(),
                 name: scope.project.name.to_string(),
                 failure,
-                offline: data.computers.is_offline(&scope.project.computer),
+                offline: if scope.project.computer.as_ref() == LOCAL {
+                    host_away
+                } else {
+                    data.computers.is_offline(&scope.project.computer)
+                },
             })
         })
         .collect()

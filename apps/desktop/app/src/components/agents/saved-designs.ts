@@ -30,7 +30,7 @@ const htmlAliasOf = new Map<string, boolean>();
  * with the ids of steps that named its HTML page and the designs deleted here since. Shows the last list read while
  * the next one loads.
  */
-export function useSavedDesigns(chatId: string | null, fromSteps: Map<string, ArtifactRef>, revisionKey: string, enabled: boolean): SavedDesigns {
+export function useSavedDesigns(chatId: string | null, fromSteps: Map<string, ArtifactRef>, revisionKey: string): SavedDesigns {
   const [savedDesigns, setSavedDesigns] = useState<SavedDesigns>(() => (chatId ? lastSavedDesigns.get(chatId) : undefined) ?? NO_SAVED_DESIGNS);
   const kitRevision = useDesignKitRevision(chatId);
   useEffect(() => {
@@ -72,7 +72,7 @@ export function useSavedDesigns(chatId: string | null, fromSteps: Map<string, Ar
     return () => {
       live = false;
     };
-  }, [chatId, revisionKey, enabled, kitRevision]);
+  }, [chatId, revisionKey, kitRevision]);
   useEffect(() => {
     const deleted = (event: Event) => {
       const detail = (event as CustomEvent<DesignDeleted>).detail;
@@ -87,7 +87,7 @@ export function useSavedDesigns(chatId: string | null, fromSteps: Map<string, Ar
     return () => {
       window.removeEventListener(DESIGN_DELETED, deleted);
     };
-  }, [chatId, enabled]);
+  }, [chatId]);
   const shownDesigns = savedDesigns.chatId === chatId ? savedDesigns : ((chatId ? lastSavedDesigns.get(chatId) : undefined) ?? NO_SAVED_DESIGNS);
   return shownDesigns;
 }

@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import { CommandLineIcon, Globe02Icon, Mail01Icon } from "@hugeicons/core-free-icons";
+import { CommandLineIcon, Globe02Icon, Mail01Icon } from "./icon-data";
 import { CONNECTOR_PRESETS, connectorPreset, type ConnectorPreset, type ConnectorSummary } from "@milagre/shared/connectors";
 import { radius, type } from "./design-tokens";
 import { Icon } from "./icons";

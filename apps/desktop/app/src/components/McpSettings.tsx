@@ -10,9 +10,9 @@ import { InlineError } from "./primitives/InlineError";
 import { SectionLabel } from "./primitives/SectionLabel";
 import { SpinnerRing } from "./primitives/SpinnerRing";
 import { thisComputer } from "../lib/shortcut-hints";
+import { SETTINGS_CARD } from "./settings/SettingsGroup";
 
 const keyOf = (account: Pick<McpAccount, "provider" | "accountId">) => `${account.provider}:${account.accountId}`;
-const card = "divide-y divide-line overflow-hidden rounded-card border border-line bg-surface";
 type Entry = { account: McpAccount; check: McpAccountCheck | null; checking: boolean };
 const whereOf = (source: string) => (source === "Project" ? ".mcp.json" : source.startsWith("Plugin") ? "Claude Code plugin" : null);
 
@@ -173,7 +173,7 @@ export function McpSettings({ bridge = window.milagre, remote = false, title }: 
         {ownAttention.length > 0 && (
           <section className="space-y-2">
             <SectionLabel className="px-1">Needs sign-in · {ownAttention.length}</SectionLabel>
-            <div className={card}>
+            <div className={SETTINGS_CARD}>
               {ownAttention.map((row) => (
                 <McpSignInRow
                   key={row.name}
@@ -190,7 +190,7 @@ export function McpSettings({ bridge = window.milagre, remote = false, title }: 
         {user.length > 0 && (
           <section className="space-y-2">
             <SectionLabel className="px-1">Your servers · {user.length}</SectionLabel>
-            <div className={card}>
+            <div className={SETTINGS_CARD}>
               {user.map((row) => (
                 <McpServerRow
                   key={row.name}
@@ -226,7 +226,7 @@ export function McpSettings({ bridge = window.milagre, remote = false, title }: 
                         whereOf(group.source) && <span className="text-12 text-ink-3">{whereOf(group.source)}</span>
                       )}
                     </div>
-                    <div className={card}>
+                    <div className={SETTINGS_CARD}>
                       {group.attention.map((row) => (
                         <McpSignInRow
                           key={row.name}

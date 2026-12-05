@@ -116,6 +116,19 @@ type Conn = {
   over: boolean;
 };
 
+async function probeEndpoint(endpoint: string, hostId: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT);
+  try {
+    const response = await fetch(`${endpoint.replace(/^ws:/, "http:")}/v1/hello`, { signal: controller.signal, redirect: "error" });
+    if (!response.ok) return false;
+    const hello = await response.json();
+    return hello.v === 1 && hello.hostId === hostId;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export function createRelayTransport(options: RelayTransportOptions): RelayTransport {
   const { relay, hostId, token, identity, create = nativeSocket, random = platformRandom, timers = defaultTimers, jitter = Math.random } = options;
   const lives = new Set<LiveState>();
@@ -125,32 +138,20 @@ export function createRelayTransport(options: RelayTransportOptions): RelayTrans
   let refused: RelayTransportError | null = null;
   let closing = false;
   let generation = 0;
-
-  async function probe(endpoint: string): Promise<boolean> {
-    if (options.probe) return options.probe(endpoint, hostId);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), PROBE_TIMEOUT);
-    try {
-      const response = await fetch(`${endpoint.replace(/^ws:/, "http:")}/v1/hello`, { signal: controller.signal, redirect: "error" });
-      if (!response.ok) return false;
-      const hello = await response.json();
-      return hello.v === 1 && hello.hostId === hostId;
-    } finally {
-      clearTimeout(timer);
-    }
-  }
+  let lastDirect: string | undefined;
 
   async function open(): Promise<Conn> {
     if (!options.direct?.length) return openAt(relay);
     const mine = generation;
     const result = await connectDeviceRoutes({
       primary: relay,
-      direct: options.direct,
-      probe,
+      direct: lastDirect && options.direct.includes(lastDirect) ? [lastDirect, ...options.direct] : options.direct,
+      probe: (endpoint) => (options.probe ?? probeEndpoint)(endpoint, hostId),
       connect: openAt,
       stopped: () => mine !== generation,
       final: () => refused !== null,
     });
+    if (mine === generation) lastDirect = options.direct.includes(result.endpoint) ? result.endpoint : undefined;
     return result.connection;
   }
 

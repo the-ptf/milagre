@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
-import { Clock01Icon, LockKeyIcon, ViewIcon, ViewOffIcon } from "@hugeicons/core-free-icons";
+import { Clock01Icon, LockKeyIcon, ViewIcon, ViewOffIcon } from "./icon-data";
 import type { QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { formatCountdown } from "@milagre/shared/display-clock";
 import { SECRETS_COPY } from "@milagre/shared/secrets";

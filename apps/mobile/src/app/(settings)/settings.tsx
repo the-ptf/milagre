@@ -27,7 +27,7 @@ import {
   KeyboardIcon,
   Key01Icon,
   SwatchIcon,
-} from "@hugeicons/core-free-icons";
+} from "../../icon-data";
 import { chatListLabel } from "@milagre/shared/chat-display";
 import { PRIVACY_URL, SUPPORT_URL } from "@milagre/shared/site-links";
 import { usePush } from "../../push";

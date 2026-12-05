@@ -50,7 +50,6 @@ interface PromptEditorProps {
   provisional?: { start: number; end: number } | null;
   label?: string;
   className?: string;
-  placeholderClassName?: string;
   ref?: Ref<PromptEditorHandle>;
 }
 
@@ -139,7 +138,6 @@ export function PromptEditor({
   provisional = null,
   label = "Prompt",
   className = "",
-  placeholderClassName = "",
   ref,
 }: PromptEditorProps) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -529,7 +527,7 @@ export function PromptEditor({
         <div
           data-prompt-suggestion={suggestion ? "" : undefined}
           aria-hidden
-          className={`${className} ${placeholderClassName} pointer-events-none absolute inset-0 overflow-hidden text-ink-3`}
+          className={`${className} pointer-events-none absolute inset-0 overflow-hidden text-ink-3`}
         >
           {suggestion ? (
             <>

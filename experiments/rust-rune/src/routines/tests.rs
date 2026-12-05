@@ -32,6 +32,39 @@ fn the_top_bar_button_opens_the_list_with_both_groups() {
 }
 
 #[test]
+fn the_top_bar_button_and_a_sidebar_chat_leave_routines() {
+    let mut rt = runtime(scenes::list);
+    press(&mut rt, "bar/routines");
+    assert!(!rt.state.routines.open);
+    assert!(rt.find("routines/page").is_none());
+    press(&mut rt, "bar/routines");
+    assert!(rt.state.routines.open);
+    let other = rt.state.model.rows.iter().map(|row| row.key.clone()).find(|key| Some(key) != rt.state.open.as_ref()).expect("another row");
+    rt.state.open_chat(&other);
+    rt.frame(2.0);
+    assert!(!rt.state.routines.open);
+    assert_eq!(rt.state.open.as_deref(), Some(other.as_str()));
+}
+
+#[test]
+fn routines_take_the_whole_width_over_the_panels() {
+    let mut rt = runtime(|s| {
+        s.open_dock(crate::workspace::dock::PanelKind::Changes);
+        s.open_dock(crate::workspace::dock::PanelKind::Browser);
+        s.terminal_open = true;
+        s.layout.set_details_open(true);
+        scenes::list(s);
+    });
+    rt.frame(1.0);
+    let main = rt.presented("main").expect("main").0;
+    let chat = rt.presented("main/chat").expect("chat area").0;
+    assert_eq!(chat[2], main[2]);
+    assert!(rt.presented("main/dock").is_none());
+    assert!(rt.presented("terminal").is_none());
+    assert!(rt.presented("details").is_none());
+}
+
+#[test]
 fn a_row_opens_its_page_and_back_returns_to_the_list() {
     let mut rt = runtime(scenes::list);
     press(&mut rt, &format!("routines/row/{NIGHTLY}/open"));
@@ -93,4 +126,19 @@ fn mark_as_read_clears_the_routines_unread_run_chats() {
     let Some((_, routine)) = unread.first().cloned() else { return };
     state.mark_routine_read(&routine);
     assert!(super::unread_run_chats(&state).iter().all(|(_, id)| *id != routine));
+}
+
+#[test]
+fn a_change_the_host_is_slow_to_answer_leaves_the_window_free_and_lands_later() {
+    let fixture = crate::data::FixtureSource::new();
+    let mut state = State::on_fixture(fixture.clone());
+    scenes::pin(&mut state);
+    fixture.settings_host().hold("routines:update");
+    state.set_routine_enabled(&local(NIGHTLY), false);
+    assert!(state.routines.find(&local(NIGHTLY)).is_some_and(|routine| routine.enabled), "the list waits for the answer");
+    assert!(!crate::settings::calls::land(&mut state));
+    fixture.settings_host().release("routines:update");
+    assert!(crate::settings::calls::land(&mut state));
+    assert!(state.routines.find(&local(NIGHTLY)).is_some_and(|routine| !routine.enabled), "the list is read again");
+    assert!(state.routines.error.is_none());
 }

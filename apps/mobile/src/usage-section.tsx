@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, Text, View } from "react-native";
 import { Stack } from "expo-router";
-import { AlertCircleIcon, ArrowDown01Icon, ComputerIcon, MoreHorizontalIcon, RefreshIcon } from "@hugeicons/core-free-icons";
+import { AlertCircleIcon, ArrowDown01Icon, ComputerIcon, MoreHorizontalIcon, RefreshIcon } from "./icon-data";
 import type { ModelProvider, ProviderUsage, UsageSnapshot, UsageWindow } from "@milagre/shared/model";
 import { providerName } from "@milagre/shared/providers";
 import {

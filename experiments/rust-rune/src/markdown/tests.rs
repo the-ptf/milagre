@@ -103,7 +103,7 @@ fn a_diagram_switches_to_its_source_and_back() {
     assert_eq!(rt.state.markdown.sources.len(), 1);
     assert!(rt.find(&format!("{block}/header")).is_none(), "the picture gives way to the source");
     let source = rt.state.markdown.sources.iter().next().cloned().unwrap_or_default();
-    rt.state.markdown.show_source(&source, false);
+    rt.update(move |s, _| s.markdown.show_source(&source, false));
     rt.frame(0.2);
     assert!(rt.find(&format!("{block}/header")).is_some());
 }

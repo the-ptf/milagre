@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { onPanelResizeEnd, panelResizing } from "../../lib/panel-resizing.ts";
+import { MIN_CHAT_WIDTH } from "./panel-width.ts";
 
 /**
  * Where the panels docked beside the chat go: the workspace between the sidebar and the git changes panel, which an
@@ -59,8 +60,6 @@ export function useCloseWhenArtifactExpands(close: () => void) {
     return () => window.removeEventListener(ARTIFACT_EXPANDED, close);
   }, [close]);
 }
-
-const MIN_CHAT_WIDTH = 420;
 
 export function panelsToClose(open: { name: string; width: number; openedAt: number }[], room: number): string[] {
   const left = [...open].sort((a, b) => a.openedAt - b.openedAt);

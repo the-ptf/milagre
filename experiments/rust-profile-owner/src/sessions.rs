@@ -2,6 +2,7 @@
 //! (Node's `agents.closeChat`): reload, delete and stopping a subagent's whole session, and add the notes Milagre
 //! tells the agent to the next turn it starts (runtime.cjs `agentNotes`). A turn whose task checkpoint is still being
 //! captured starts once that capture finished, as runtime.cjs awaits `beforeTask` before it starts the turn.
+use crate::asks::{self, Asked};
 use crate::checkpoint_queue::Gate;
 use milagre_owner_store::{
     chat_host::{
@@ -44,8 +45,12 @@ struct Handle {
     latest: Latest,
     notes: Notes,
     waiting: Arc<Mutex<Vec<Waiting>>>,
-    /// Failed starts of waiting turns, handed to the host with the provider's next events.
+    /// Failed starts of waiting turns and the approval cards' events, handed to the host with the provider's next
+    /// events.
     left: Arc<Mutex<Vec<ProviderEvent>>>,
+    asks: asks::Shared,
+    /// A turn that names no permission mode keeps the session's (every provider but Claude and Codex).
+    keeps_mode: bool,
 }
 
 /// Every registered provider's session handle, by provider name.
@@ -66,6 +71,8 @@ impl Sessions {
             notes: self.notes.clone(),
             waiting: Arc::default(),
             left: Arc::default(),
+            asks: Arc::default(),
+            keeps_mode: !matches!(name.as_str(), "claude" | "codex"),
         };
         self.providers.push(handle.clone());
         Box::new(Closable {
@@ -108,6 +115,51 @@ impl Sessions {
             .any(|handle| locked(&handle.latest).contains_key(&chat))
     }
 
+    /// The live session holding the Chat and the turn it ran last.
+    fn holding(&self, chat: &str) -> Option<(&Handle, TurnId)> {
+        self.providers
+            .iter()
+            .filter_map(|handle| {
+                let turn = *locked(&handle.latest).get(chat)?;
+                Some((handle, turn))
+            })
+            .max_by_key(|(_, turn)| *turn)
+    }
+
+    /// session-manager.cjs permissionMode(chat, null): the live session's permission mode.
+    pub fn mode(&self, chat: &str) -> Option<String> {
+        let chat = outbound(chat);
+        let (handle, _) = self.holding(&chat)?;
+        asks::locked(&handle.asks).mode(&chat)
+    }
+
+    /// session-manager.cjs askApproval: the card waits in the Chat's live session; with none it closes at once.
+    pub fn ask(&self, chat: &str, request: Value) -> Asked {
+        let chat = outbound(chat);
+        let Some((handle, turn)) = self.holding(&chat) else {
+            return Asked::Decided("cancelled".into());
+        };
+        let (asked, event) = asks::locked(&handle.asks).ask(&chat, turn, request);
+        handle.tell(event);
+        asked
+    }
+
+    /// The user's answer to one of Milagre's own cards: `None` when the Chat's session holds no card with this id.
+    pub fn resolve(&self, chat: &str, id: &str, decision: &str) -> Option<bool> {
+        let chat = outbound(chat);
+        let (handle, turn) = self.holding(&chat)?;
+        let event = asks::locked(&handle.asks).resolve(&chat, turn, id, decision)?;
+        handle.tell(Some(event));
+        Some(true)
+    }
+
+    /// What a closed card came to, once.
+    pub fn decided(&self, id: &str) -> Option<String> {
+        self.providers
+            .iter()
+            .find_map(|handle| asks::locked(&handle.asks).take(id))
+    }
+
     /// Ends the Chat's session in every provider that ran a turn for it. Returns whether any was ended.
     pub fn close(&self, chat: &str) -> Result<bool, String> {
         let chat = outbound(chat);
@@ -116,6 +168,7 @@ impl Sessions {
             let Some(turn) = locked(&handle.latest).remove(&chat) else {
                 continue;
             };
+            handle.forget(&chat, turn);
             handle.drop_waiting(&chat, turn);
             locked(&handle.inner)
                 .close_chat(&chat, turn)
@@ -188,7 +241,52 @@ impl Handle {
     fn started(&self, turn: TurnId, request: &RawJson) {
         if let Some(chat) = request.0.get("chatId").and_then(Value::as_str) {
             locked(&self.latest).insert(chat.to_owned(), turn);
+            let mode = request.0.get("permissionMode").and_then(Value::as_str);
+            if mode.is_none() && self.keeps_mode {
+                return;
+            }
+            let events = asks::locked(&self.asks).set_mode(chat, turn, mode);
+            locked(&self.left).extend(events);
         }
+    }
+
+    fn tell(&self, event: Option<ProviderEvent>) {
+        locked(&self.left).extend(event);
+    }
+
+    fn forget(&self, chat: &str, turn: TurnId) {
+        let events = asks::locked(&self.asks).forget(chat, turn);
+        locked(&self.left).extend(events);
+    }
+
+    /// PendingPermissions.cancelAll before a turn's end reaches the host, as the providers cancel at a turn's end.
+    fn closing_cards(&self, events: Vec<ProviderEvent>) -> Vec<ProviderEvent> {
+        let mut out = Vec::with_capacity(events.len());
+        for event in events {
+            let ended = match &event {
+                ProviderEvent::Agent { chat, turn, event } => event
+                    .0
+                    .get("type")
+                    .and_then(Value::as_str)
+                    .is_some_and(|kind| {
+                        matches!(kind, "turn-completed" | "turn-failed" | "turn-cancelled")
+                    })
+                    .then(|| (chat.clone(), *turn)),
+                ProviderEvent::StartFailed { chat, turn, .. }
+                | ProviderEvent::Exited { chat, turn, .. } => Some((chat.clone(), *turn)),
+                _ => None,
+            };
+            let current = |(chat, turn): &(String, TurnId)| {
+                locked(&self.latest)
+                    .get(chat)
+                    .is_none_or(|known| known == turn)
+            };
+            if let Some((chat, turn)) = ended.filter(current) {
+                out.extend(asks::locked(&self.asks).close(&chat, turn, "cancelled"));
+            }
+            out.push(event);
+        }
+        out
     }
 
     /// A turn starts now, or once its Chat's start capture finished; a message steering a turn that still waits
@@ -292,6 +390,8 @@ impl Provider for Closable {
         self.handle.accept(&self.gates, turn, request, &[])
     }
     fn interrupt(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
+        let events = asks::locked(&self.handle.asks).close(chat, turn, "cancelled");
+        locked(&self.handle.left).extend(events);
         if let Some(waiting) = locked(&self.handle.waiting)
             .iter_mut()
             .find(|waiting| waiting.chat == chat && waiting.turn == turn)
@@ -328,14 +428,20 @@ impl Provider for Closable {
         change: ModeChangeId,
         mode: &str,
     ) -> Result<(), ProviderError> {
+        let events = asks::locked(&self.handle.asks).set_mode(chat, turn, Some(mode));
+        locked(&self.handle.left).extend(events);
         locked(&self.handle.inner).set_mode(chat, turn, change, mode)
     }
     fn close_chat(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
         let mut latest = locked(&self.handle.latest);
+        let current = latest.get(chat).is_none_or(|known| *known == turn);
         if latest.get(chat) == Some(&turn) {
             latest.remove(chat);
         }
         drop(latest);
+        if current {
+            self.handle.forget(chat, turn);
+        }
         self.handle.drop_waiting(chat, turn);
         locked(&self.handle.inner).close_chat(chat, turn)
     }
@@ -347,7 +453,8 @@ impl Provider for Closable {
     fn take_events(&mut self) -> Vec<ProviderEvent> {
         self.handle.start_ready();
         let mut events = std::mem::take(&mut *locked(&self.handle.left));
-        events.extend(locked(&self.handle.inner).take_events());
+        let inner = locked(&self.handle.inner).take_events();
+        events.extend(self.handle.closing_cards(inner));
         events
     }
 }

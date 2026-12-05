@@ -1,8 +1,7 @@
 const assert = require("node:assert/strict");
-const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, screenshotOf, tempProfile } = require("./electron-check.cjs");
 
 const fixture = `
 import React from 'react';
@@ -44,7 +43,7 @@ createRoot(document.getElementById('root')).render(<App />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-composer-chips-")));
+  tempProfile(app, "milagre-composer-chips-");
   await app.whenReady();
   const window = new BrowserWindow({
     width: 1000,
@@ -56,7 +55,7 @@ async function browserChecks() {
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") errors.push(details.message);
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const waitFor = async (source, what = source, timeout = 5000) => {
     const deadline = Date.now() + timeout;
     while (Date.now() < deadline) {
@@ -128,16 +127,7 @@ async function browserChecks() {
     for (const kind of ["skill", "file"])
       assert.ok(Math.abs(boxes[kind].centre - boxes.text.centre) <= 1, `${label}: the ${kind} chip is centred on the text line ${JSON.stringify(boxes)}`);
   };
-  const screenshot = async (name) => {
-    const dir = process.env.MILAGRE_SCREENSHOT_DIR;
-    if (!dir) return;
-    fs.mkdirSync(dir, { recursive: true });
-    window.webContents.invalidate();
-    await delay(250);
-    await window.webContents.capturePage();
-    await delay(100);
-    fs.writeFileSync(path.join(dir, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const screenshot = screenshotOf(window, { invalidate: true, warm: true });
   try {
     await window.loadURL(process.argv[2]);
     window.webContents.focus();
@@ -535,53 +525,13 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const server = await createServer({
-    configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
-    cacheDir: path.resolve(__dirname, "../node_modules/.vite-composer-chips"),
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "composer-chips-fixture",
-        resolveId(id) {
-          if (id === "/__composer-chips.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__composer-chips.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__composer-chips") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root"></div><script type="module" src="/__composer-chips.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "composer-chips-fixture",
+    module: "/__composer-chips.tsx",
+    route: "/__composer-chips",
+    fixture,
+    vite: { configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"), cacheDir: path.resolve(__dirname, "../node_modules/.vite-composer-chips") },
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = require("node:child_process").spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__composer-chips`], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

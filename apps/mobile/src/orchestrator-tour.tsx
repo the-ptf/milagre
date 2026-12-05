@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeInDown, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { ArrowUp01Icon, CheckmarkCircle02Icon, ComputerTerminal01Icon, GitMergeIcon, MinusSignIcon } from "@hugeicons/core-free-icons";
+import { ArrowUp01Icon, CheckmarkCircle02Icon, ComputerTerminal01Icon, GitMergeIcon, MinusSignIcon } from "./icon-data";
 import { activeRoles, isMemoryImporting, type OrchestratorMemoryNote, type OrchestratorSnapshot, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon, SpinnerRing } from "./icons";

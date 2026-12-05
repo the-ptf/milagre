@@ -1,7 +1,7 @@
 import { effortCopy, PERMISSION_MODE_LABEL, PERMISSION_MODES, permissionPresentation } from "@milagre/shared/model-copy";
 import { effortFor } from "@milagre/shared/model-options";
 import { Pressable, Text } from "react-native";
-import { ArrowDown01Icon, FlashIcon, Shield01Icon, ShieldAlertIcon, SecurityCheckIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, FlashIcon, Shield01Icon, ShieldAlertIcon, SecurityCheckIcon } from "./icon-data";
 import type { PermissionMode } from "@milagre/shared/model";
 import type { MobileModel } from "./turn-options";
 import { Icon, ProviderLogo } from "./icons";

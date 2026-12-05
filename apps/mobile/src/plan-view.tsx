@@ -13,7 +13,7 @@ import {
   TestTube01Icon,
   Tick02Icon,
   Wrench01Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { PHASES } from "@milagre/shared/chat-plan";
 import { phaseGraph, phaseGraphLayout } from "@milagre/shared/phase-graph";
 import type { ChatPlan, ChatTask } from "@milagre/shared/model";

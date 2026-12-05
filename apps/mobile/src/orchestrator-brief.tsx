@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { File01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { File01Icon, Tick02Icon } from "./icon-data";
 import type { AgentModels } from "@milagre/shared/model";
 import type { OrchestratorBrief, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { startLabel } from "@milagre/shared/orchestrator-thread";

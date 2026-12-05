@@ -113,6 +113,22 @@ pub enum Action {
     StartChat(String),
     /// One of the open Link's Chats, or a new one (`pick`).
     LinkPick(Option<crate::data::ChatId>),
+    /// Start from a GitHub issue: the new Chat tray with the issue picker over it.
+    GithubIssue,
+    Routines,
+    PullRequests,
+    /// Triage an issue: the new Chat tray on this computer with the host's triage prompt typed.
+    Triage,
+    DesignLibrary,
+    /// The Chat's Agents pill on its New Subchat or Ask an advisor form.
+    AgentStart(String, crate::workspace::chat::pills::StartMode),
+    /// `/btw` typed in the Chat's prompt.
+    SideQuestion(String),
+    Validation(String),
+    LinkIssue(String),
+    UnlinkIssue(String),
+    /// "Report a Milagre bug: " in front of the Chat's prompt.
+    ReportBug(String),
     /// A surface this port doesn't draw yet: the command waits like an unknown menu command.
     Unported(&'static str),
 }

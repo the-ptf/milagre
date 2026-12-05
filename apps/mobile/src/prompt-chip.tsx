@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 import {
   BubbleChatIcon,
@@ -10,9 +11,9 @@ import {
   MagicWand01Icon,
   PaintBoardIcon,
   ReactIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { fileKind, IMAGE_COLOR } from "@milagre/shared/file-kinds";
-import { imageLabel, projectMentionLabel, skillLabel } from "@milagre/shared/prompt-parts";
+import { imageLabel, projectMentionLabel, skillLabel, type PromptPart } from "@milagre/shared/prompt-parts";
 import { withAlpha } from "@milagre/shared/themes";
 import { Icon, type IconData } from "./icons";
 import { lineHeight, radius, type } from "./design-tokens";
@@ -87,7 +88,7 @@ function KindIcon({ path, size, badge = true }: { path: string; size: number; ba
   return <Icon icon={icon} color={kind.color} size={Math.round(size * 0.95)} />;
 }
 
-export function FileMentionChip({ path, onOpen }: { path: string; onOpen?: () => void }) {
+function FileMentionChip({ path, onOpen }: { path: string; onOpen?: () => void }) {
   const { colors, textPx } = useTheme();
   const name = path.split("/").findLast(Boolean) ?? path;
   return (
@@ -100,7 +101,7 @@ export function FileMentionChip({ path, onOpen }: { path: string; onOpen?: () =>
   );
 }
 
-export function ImageMentionChip({ index, onOpen }: { index: number; onOpen?: () => void }) {
+function ImageMentionChip({ index, onOpen }: { index: number; onOpen?: () => void }) {
   const { colors, textPx } = useTheme();
   const label = imageLabel(index);
   return (
@@ -113,7 +114,7 @@ export function ImageMentionChip({ index, onOpen }: { index: number; onOpen?: ()
   );
 }
 
-export function ChatMentionChip({ title, onOpen }: { title: string; onOpen?: () => void }) {
+function ChatMentionChip({ title, onOpen }: { title: string; onOpen?: () => void }) {
   const { colors, textPx } = useTheme();
   return (
     <Box px={textPx} color={colors.lineStrong} fill={colors.hover} onPress={onOpen} label={`Open ${title}`}>
@@ -147,6 +148,31 @@ export function ProjectMentionChip({ name }: { name: string }) {
       </Text>
     </Box>
   );
+}
+
+export type PromptPartActions = {
+  chatTitle: (id: number) => string;
+  openChat?: (id: number) => (() => void) | undefined;
+  openFile?: (path: string) => void;
+  openImage?: (index: number) => void;
+};
+
+/** One part of a sent prompt inside its Text: a chip for a mention, the plain text otherwise. */
+export function promptPartNode(part: PromptPart, index: number, actions: PromptPartActions): ReactNode {
+  if (part.kind === "skill") return <SkillChip key={index} name={part.name} />;
+  if (part.kind === "file") {
+    const { openFile } = actions;
+    return <FileMentionChip key={index} path={part.path} onOpen={openFile ? () => openFile(part.path) : undefined} />;
+  }
+  if (part.kind === "computer") return <ComputerMentionChip key={index} name={part.name} />;
+  if (part.kind === "project") return <ProjectMentionChip key={index} name={part.name} />;
+  if (part.kind === "chat")
+    return <ChatMentionChip key={`chat:${part.id}:${part.start}`} title={actions.chatTitle(part.id)} onOpen={actions.openChat?.(part.id)} />;
+  if (part.kind === "image") {
+    const { openImage } = actions;
+    return <ImageMentionChip key={index} index={part.index} onOpen={openImage ? () => openImage(part.index) : undefined} />;
+  }
+  return part.text;
 }
 
 const MENTION_ICONS: Record<"chat" | "computer" | "project" | "orchestrator" | "paradise" | "browser", IconData> = {

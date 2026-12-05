@@ -1,9 +1,6 @@
 const path = require("node:path");
 const { capText } = require("./permissions.cjs");
-const { claudeStep, claudeStepResult, code, thinkingEnd, thinkingStep } = require("./steps.cjs");
-
-const now = (state) => (state.now ?? Date.now)();
-const str = (value) => (typeof value === "string" ? value : "");
+const { claudeStep, claudeStepResult, closeThinking, code, now, str, textDelta, thinkingStep } = require("./steps.cjs");
 
 // OpenCode's own tools. Any other name is an MCP tool, `<server>_<tool>`.
 const BUILT_IN = new Set([
@@ -113,22 +110,6 @@ function openCodeStepResult(id, call, data, failed, cwd, servers) {
   }
   const tool = asClaudeTool(call.name, call.input, cwd, servers);
   return claudeStepResult({ id, name: tool.name, input: tool.input }, { is_error: failed, content: [{ type: "text", text: resultText(data) }] }, null);
-}
-
-function closeThinking(state) {
-  const thinking = state.thinking;
-  if (!thinking) return [];
-  state.thinking = null;
-  return [{ type: "step-completed", ...thinkingEnd(thinking.id, now(state) - thinking.startedAt, thinking.text) }];
-}
-
-function textDelta(state, value) {
-  const events = [];
-  if (state.hasText && state.textBreak) events.push({ type: "text-delta", messageId: state.turnId, text: "\n\n", startsMessage: true });
-  state.textBreak = false;
-  state.hasText = true;
-  events.push({ type: "text-delta", messageId: state.turnId, text: value });
-  return events;
 }
 
 function toolCalled(data, state) {

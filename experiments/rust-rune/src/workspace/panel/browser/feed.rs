@@ -95,13 +95,6 @@ impl Feed {
     }
 }
 
-/// What the panel asks of the daemon, for the data source to send (`browser:attach`, `browser:detach`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum FeedRequest {
-    Attach { chat: String, browser: String },
-    Detach { chat: String, browser: String },
-}
-
 /// A fixture Chat's list: an agent's page and an attached browser streamed in, a browser to attach and two servers.
 pub fn fixture() -> Feed {
     Feed {

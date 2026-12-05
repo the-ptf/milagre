@@ -46,6 +46,10 @@ impl State {
             Command::AddProject => self.dialogs.open_add_project(),
             Command::OpenUsage => self.open_settings(Some(crate::settings::nav::Section::Usage)),
             Command::OpenSettings => self.open_settings(None),
+            Command::OpenPullRequests => self.toggle_pull_requests(),
+            Command::OpenOrchestrator if self.angelo_enabled() => self.open_angelo(tx),
+            Command::OpenOrchestrator => {}
+            Command::NewWorktree => self.dialogs_new_worktree(tx),
             Command::CheckForUpdates => {
                 self.host.updates.check();
                 self.host.updates.unavailable();

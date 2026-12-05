@@ -4,7 +4,7 @@ import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { Extrapolation, ReduceMotion, interpolate, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import * as Haptics from "expo-haptics";
-import { ArrowTurnBackwardIcon, Cancel01Icon } from "@hugeicons/core-free-icons";
+import { ArrowTurnBackwardIcon, Cancel01Icon } from "./icon-data";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { duration, lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";

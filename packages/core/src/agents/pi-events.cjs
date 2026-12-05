@@ -1,8 +1,5 @@
 const path = require("node:path");
-const { claudeStep, claudeStepResult, code, thinkingEnd, thinkingStep } = require("./steps.cjs");
-
-const now = (state) => (state.now ?? Date.now)();
-const str = (value) => (typeof value === "string" ? value : "");
+const { claudeStep, claudeStepResult, closeThinking, code, now, str, textDelta, thinkingStep } = require("./steps.cjs");
 
 const absolute = (cwd, file) => (typeof file === "string" && file ? (path.isAbsolute(file) ? file : path.resolve(cwd ?? process.cwd(), file)) : undefined);
 
@@ -43,22 +40,6 @@ function piStepResult(id, name, input, result, isError, cwd) {
   const tool = asClaudeTool(name, input, cwd);
   const block = { is_error: Boolean(isError), content: Array.isArray(result?.content) ? result.content : [] };
   return claudeStepResult({ id, name: tool.name, input: tool.input }, block, null);
-}
-
-function closeThinking(state) {
-  const thinking = state.thinking;
-  if (!thinking) return [];
-  state.thinking = null;
-  return [{ type: "step-completed", ...thinkingEnd(thinking.id, now(state) - thinking.startedAt, thinking.text) }];
-}
-
-function textDelta(state, value) {
-  const events = [];
-  if (state.hasText && state.textBreak) events.push({ type: "text-delta", messageId: state.turnId, text: "\n\n", startsMessage: true });
-  state.textBreak = false;
-  state.hasText = true;
-  events.push({ type: "text-delta", messageId: state.turnId, text: value });
-  return events;
 }
 
 function assistantUpdate(update, state) {

@@ -106,7 +106,6 @@ fn history(script: &mut Script) {
         if turn % 3 == 0 {
             let mut shell = step(script.sid(0), StepKind::Shell, "Ran `npm test -- --unit`", StepStatus::Done);
             shell.detail = Some("$ npm test -- --unit\n\n  412 passing (38s)".into());
-            shell.note = Some("38s".into());
             steps.push(script.timed(shell, 2, 38_000));
         }
         if turn % 4 == 1 {
@@ -200,7 +199,6 @@ fn edits(script: &mut Script) {
     let mut shell = step(script.sid(2), StepKind::Shell, "Ran `npm test -- --only test-onboarding`", StepStatus::Done);
     shell.detail =
         Some("$ npm test -- --only test-onboarding\n\n  onboarding intro\n    ✓ falls back after 5s (5012ms)\n\n  1 passing (6s)".into());
-    shell.note = Some("6s".into());
     let shell = script.timed(shell, 6, 6_000);
     script.reply("The first run still used the old build. After rebuilding, the onboarding check passes.", vec![edit, failed, shell]);
 }
@@ -347,7 +345,6 @@ pub fn live_run(mut run: AgentRun, now: Millis) -> AgentRun {
     build.detail = Some("$ npm run build:desktop\n\nbuilt in 41.2s".into());
     build.started_at = at(6);
     build.duration_ms = Some(41_200);
-    build.note = Some("41s".into());
     let mut test = step("live-3".into(), StepKind::Shell, &format!("Run `{LIVE_COMMAND}`"), StepStatus::Running);
     test.started_at = at(50);
     test.offset = Some(run.text.len());

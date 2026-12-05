@@ -18,6 +18,7 @@
 
 pub mod done;
 pub mod drag;
+pub mod kept;
 pub mod link_popover;
 pub mod links;
 pub mod list;
@@ -31,6 +32,8 @@ pub mod undo;
 
 #[cfg(test)]
 mod drag_tests;
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]

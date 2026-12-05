@@ -384,6 +384,7 @@ module.exports = {
   PendingPermissions,
   capText,
   claudeEditDiff,
+  compact,
   insideRoot,
   insideWorkspace,
   callerMode,

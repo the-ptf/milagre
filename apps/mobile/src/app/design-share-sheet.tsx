@@ -22,12 +22,9 @@ export default function DesignShareScreen() {
     designIds?: string;
   }>();
   const scope = scopeOf(kind, designId, designIds);
-  const { client, designs } = useSession();
+  const { client } = useSession();
   const styles = useStyles();
-  const source =
-    client && chatId && ((scope.kind !== "design" && scope.kind !== "selection") || designs.enabled === true) && (!hostId || hostId === client.url)
-      ? client
-      : null;
+  const source = client && chatId && (!hostId || hostId === client.url) ? client : null;
   if (!source || !chatId)
     return (
       <SheetBody>

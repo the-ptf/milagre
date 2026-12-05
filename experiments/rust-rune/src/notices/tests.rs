@@ -1,7 +1,7 @@
 use rune::{App, Env, Key, KeyEvent, Mods, Runtime};
 
 use super::provider::{Channel, Pill, Progress, ProviderUpdate, Status, download_percent, installed_line, progress_line, update_pill};
-use super::scenes::{self, VERSION, cli_updates};
+use super::scenes::{self, VERSION};
 use super::{Mode, NOTICE_SECONDS, update};
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::platform::updates::UpdateStatus;
@@ -133,13 +133,56 @@ fn the_card_holds_one_cli_or_a_list_with_milagre_first() {
     assert_eq!(state.notices.providers.iter().map(|item| item.provider).collect::<Vec<_>>(), ["claude", "codex"]);
 }
 
+fn offering_cli_updates() -> (crate::data::FixtureSource, State) {
+    let fixture = crate::data::FixtureSource::new();
+    let list = serde_json::json!([
+        { "provider": "codex", "installedVersion": "0.40.0", "version": "0.41.0", "channel": "npm" },
+        { "provider": "claude", "installedVersion": "2.0.1", "version": "2.0.2", "channel": "installer", "command": null },
+    ]);
+    fixture.settings_host().call(crate::data::LOCAL, "fixture:cli-updates", serde_json::json!([list])).unwrap();
+    let mut state = State::on_fixture(fixture.clone());
+    state.provider_updates_read();
+    (fixture, state)
+}
+
 #[test]
-fn a_cli_update_this_window_cant_install_fails_and_says_why() {
-    let mut state = State::fixture();
-    state.notices.set_providers(cli_updates());
+fn update_all_installs_each_cli_in_turn_through_the_host() {
+    let (fixture, mut state) = offering_cli_updates();
+    assert_eq!(state.notices.providers.iter().map(|item| item.provider).collect::<Vec<_>>(), ["claude", "codex"]);
+    assert_eq!(state.notices.providers[1].channel, Some(Channel::Npm));
     state.provider_update_all();
-    assert!(state.notices.providers.iter().all(|item| item.status == Status::Failed && item.error.is_some()));
+    let asked: Vec<_> = fixture.settings_host().calls_of("agent:update-cli").into_iter().map(|call| call.args).collect();
+    assert_eq!(asked, [serde_json::json!(["claude", "2.0.2"]), serde_json::json!(["codex", "0.41.0"])]);
+    assert!(state.notices.providers.iter().all(|item| item.status == Status::Done), "installed ones stay listed as done");
+}
+
+#[test]
+fn a_cli_installing_shows_its_download_and_a_refusal_says_why() {
+    let (fixture, mut state) = offering_cli_updates();
+    fixture.settings_host().hold("agent:update-cli");
+    state.provider_update_install("codex");
+    assert!(state.notices.cli_busy());
+    state.provider_update_install("claude");
+    assert_eq!(state.notices.providers[0].status, Status::Available, "one installs at a time");
+    let download = serde_json::json!({ "provider": "codex", "phase": "download", "received": 5_000_000, "total": 10_000_000 });
+    fixture.recorder().push_with("agent:cli-progress", download);
+    assert!(super::cli::follow(&mut state));
+    assert_eq!(state.notices.providers[1].progress, Some(Progress::Download { received: 5e6, total: 1e7 }));
+    fixture.settings_host().release("agent:update-cli");
+    assert!(crate::settings::calls::land(&mut state));
+    assert_eq!(state.notices.providers[1].status, Status::Done);
+    fixture.settings_host().call(crate::data::LOCAL, "fixture:fail", serde_json::json!(["agent:update-cli"])).unwrap();
+    state.provider_update_install("claude");
+    assert_eq!(state.notices.providers[0].status, Status::Failed);
+    assert_eq!(state.notices.providers[0].error.as_deref(), Some("The host didn't answer."));
+}
+
+#[test]
+fn a_dismissed_release_stays_hidden_when_the_list_is_read_again() {
+    let (_, mut state) = offering_cli_updates();
     state.update_dismiss();
+    assert!(state.notices.providers.is_empty());
+    state.provider_updates_read();
     assert!(state.notices.providers.is_empty());
 }
 
@@ -189,4 +232,14 @@ fn save_failures_show_a_card_per_project_and_retry_asks_the_host_to_save_again()
     state.save_retry(&unsaved[0].scope);
     assert!(state.notices.retries.is_empty());
     assert!(state.notices.save_errors.is_empty());
+}
+
+#[test]
+fn this_computers_projects_cannot_retry_saving_while_the_host_is_away() {
+    let fixture = crate::data::FixtureSource::new();
+    let mut state = State::on_fixture(fixture.clone());
+    scenes::save_failure(&mut state);
+    assert!(!super::save::unsaved(&state)[0].offline);
+    fixture.recorder().lose_host(Some("Milagre's daemon isn't running.".into()));
+    assert!(super::save::unsaved(&state)[0].offline);
 }

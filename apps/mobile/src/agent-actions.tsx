@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { View } from "react-native";
-import { Archive02Icon, StopIcon } from "@hugeicons/core-free-icons";
+import { Archive02Icon, StopIcon } from "./icon-data";
 import { agentsLive, stopAgents, type AgentEntry } from "@milagre/shared/agents-pill";
 import type { AgentSession } from "@milagre/shared/model";
 import { confirm, confirmSheet } from "./confirm-store";

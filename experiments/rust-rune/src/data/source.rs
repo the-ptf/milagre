@@ -115,6 +115,18 @@ pub trait DataSource: Send + Sync + 'static {
         0
     }
 
+    /// The host's asks of the Browser panel after number `after` ([`super::panel`]), oldest first.
+    fn panel_asks(&self, after: u64) -> Vec<(u64, super::panel::PanelAsk)> {
+        let _ = after;
+        Vec::new()
+    }
+
+    /// What the host last pushed on `channel`, for a push whose payload the page reads (`agent:cli-progress`).
+    fn last_push(&self, channel: &str) -> Option<serde_json::Value> {
+        let _ = channel;
+        None
+    }
+
     /// `usage:cached` on `computer` → `UsageSnapshot`: the last plan usage read, without reading again.
     fn cached_usage(&self, computer: ComputerId) -> DataFuture<UsageSnapshot>;
 
@@ -199,11 +211,20 @@ pub trait DataSource: Send + Sync + 'static {
     /// Keeps a Chat's draft; an empty one forgets it.
     fn save_draft(&self, chat_key: Arc<str>, text: Arc<str>) -> DataFuture<()>;
 
+    /// The sidebar choices this device kept from its last launch (`Value::Null` when none).
+    fn sidebar_prefs(&self) -> serde_json::Value {
+        serde_json::Value::Null
+    }
+
+    /// Keeps the sidebar's choices for the next launch.
+    fn save_sidebar_prefs(&self, _prefs: serde_json::Value) {}
+
     /// `chat:send [scope, chatId, request]`: a message to a Chat, sent now, steering its turn, or queued.
     fn send_message(&self, scope: ScopeKey, chat: ChatId, message: OutgoingMessage) -> DataFuture<()>;
 
-    /// `chat:send` without a Chat: starts a new Chat in a Project with its first message.
-    fn start_chat(&self, request: NewChatRequest) -> DataFuture<()>;
+    /// `chat:send` without a Chat: starts a new Chat in a Project with its first message; answers the new Chat's key
+    /// when the host names it.
+    fn start_chat(&self, request: NewChatRequest) -> DataFuture<Option<String>>;
 
     /// `agent:interrupt [scope, chatId]`: stops the Chat's turn.
     fn interrupt(&self, scope: ScopeKey, chat: ChatId) -> DataFuture<()>;

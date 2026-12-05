@@ -1,6 +1,6 @@
 import React from "react";
 import { Pressable, Text, View, useWindowDimensions } from "react-native";
-import { ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon } from "../icon-data";
 import { lineHeight, radius, type } from "../design-tokens";
 import { Icon, type IconData, type Tone } from "../icons";
 import { useTheme } from "../theme";

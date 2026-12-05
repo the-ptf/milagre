@@ -27,7 +27,7 @@ use crate::workspace::chat::composer::catalog::{self, PROVIDERS, provider_name};
 use model::{
     AUTOPILOT, COMPUTER_PREFERENCES, START_DELAY_MAX_SECONDS, TASK_OUTCOMES, TASK_PERMISSION_MODES, VETO_SECONDS, computer_line, save,
 };
-pub use model::{Model, load};
+pub use model::{Model, follow, load};
 
 pub const HEADER_HINT: &str =
     "One box for every Project: it picks the Project, role, model and account, then runs the work as a Chat. Off keeps your tasks.";

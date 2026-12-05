@@ -180,3 +180,24 @@ fn the_sky_is_the_same_every_launch_and_the_tail_points_back_up() {
     assert!(angle < 0.0 && angle > -std::f32::consts::FRAC_PI_2);
     assert!(((-angle).tan() - (0.62 * 820.0) / (0.34 * 1240.0)).abs() < 1e-3);
 }
+
+#[test]
+fn install_and_sign_in_ask_the_host_and_a_refusal_shows_on_the_step() {
+    let fixture = FixtureSource::new();
+    let mut s = State::on_fixture(fixture.clone());
+    s.onboarding.rows = agent_rows(None);
+    s.onboarding.rows.iter_mut().filter(|row| row.provider == "claude").for_each(|row| row.state = AgentState::SignedOut);
+    s.onboarding_act("codex");
+    let installs = fixture.settings_host().calls_of("agent:update-cli");
+    assert_eq!(installs.iter().map(|call| call.args.clone()).collect::<Vec<_>>(), [serde_json::json!(["codex"])]);
+    assert!(s.onboarding.error.is_none());
+    assert!(s.onboarding.working.is_none());
+    s.onboarding.rows.iter_mut().filter(|row| row.provider == "claude").for_each(|row| row.state = AgentState::SignedOut);
+    s.onboarding_act("claude");
+    let logins = fixture.settings_host().calls_of("accounts:login");
+    assert_eq!(logins.iter().map(|call| call.args.clone()).collect::<Vec<_>>(), [serde_json::json!(["claude", "default"])]);
+    fixture.settings_host().call(LOCAL, "fixture:fail", serde_json::json!(["agent:update-cli"])).unwrap();
+    s.onboarding.rows = agent_rows(None);
+    s.onboarding_act("codex");
+    assert_eq!(s.onboarding.error.as_deref(), Some("The host didn't answer."));
+}

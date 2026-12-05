@@ -257,7 +257,11 @@ impl Profile {
                 }
                 Notice::LockStranded { why, .. } => eprintln!("profile ChatHost ownership: {why}"),
                 Notice::NameChat { project, session } => core.naming.push((project, session)),
-                _ => {} // Naming and async answer/mode commands are outside this fixture's advertised surface.
+                Notice::AnswerSettled { answer, result, .. } => {
+                    core.settled.answer(answer.0, &result);
+                }
+                Notice::ModeSettled { change, result, .. } => core.settled.mode(change.0, &result),
+                _ => {}
             }
             core.notices.pop_front();
         }

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Pressable, Text, View, type TextStyle, type ViewStyle } from "react-native";
-import { Alert02Icon, ArrowDown01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, ArrowDown01Icon, ArrowRight01Icon } from "./icon-data";
 import { titleSpans } from "@milagre/shared/reply-parts";
 import { Icon, type IconData } from "./icons";
 import { ShimmerText, useShimmerReducedMotion } from "./running-logo";

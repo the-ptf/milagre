@@ -1,11 +1,10 @@
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { BubbleChatQuestionIcon, Link04Icon, ShieldAlertIcon } from "@hugeicons/core-free-icons";
-import { type ChatMark } from "@/lib/chat-list";
-import { chatMarkTone as sharedMarkTone } from "@milagre/shared/chats";
+import { chatMarkPresentation, chatMarkTone as sharedMarkTone, type ChatMarkKind } from "@milagre/shared/chats";
 import { backgroundLabel } from "@milagre/shared/chat-activity";
 
-export function chatMarkTone(mark: ChatMark): "accent" | "orange" | "red" | "ink3" {
+export function chatMarkTone(mark: ChatMarkKind): "accent" | "orange" | "red" | "ink3" {
   if (mark === "question") return "orange";
   if (mark === "running" || mark === "background" || mark === "delegated") return "ink3";
   return sharedMarkTone(mark);
@@ -24,18 +23,8 @@ export function HugeIcon({ icon, size = 16 }: { icon: HugeIconData; size?: numbe
   return <HugeiconsIcon icon={icon} size={size} strokeWidth={1.8} color="currentColor" />;
 }
 
-const MARK_LABEL: Record<Exclude<ChatMark, "idle">, string> = {
-  interrupted: "Interrupted",
-  question: "Asking you",
-  waiting: "Waiting for you",
-  delegated: "Working on a Delegation",
-  running: "Running",
-  background: "Working in the background",
-  unread: "Unread",
-};
-
-export const markLabel = (mark: Exclude<ChatMark, "idle">, background = 0) =>
-  mark === "background" && background ? `${backgroundLabel(background)} running` : MARK_LABEL[mark];
+export const markLabel = (mark: Exclude<ChatMarkKind, "idle">, background = 0) =>
+  mark === "background" && background ? `${backgroundLabel(background)} running` : chatMarkPresentation(mark).label;
 
 function BackgroundMark({ count = 0 }: { count?: number }) {
   return (
@@ -49,7 +38,7 @@ export const MARK_ICON = {
   question: { icon: BubbleChatQuestionIcon },
   waiting: { icon: ShieldAlertIcon },
   delegated: { icon: Link04Icon },
-} satisfies Partial<Record<ChatMark, { icon: HugeIconData }>>;
+} satisfies Partial<Record<ChatMarkKind, { icon: HugeIconData }>>;
 
 export function MarkIcon({ mark, size = 13 }: { mark: keyof typeof MARK_ICON; size?: number }) {
   return (
@@ -65,7 +54,7 @@ export function ChatMarkDot({
   background,
   topAligned = false,
 }: {
-  mark: ChatMark;
+  mark: ChatMarkKind;
   failed?: boolean;
   background?: number;
   topAligned?: boolean;
@@ -89,12 +78,12 @@ export function ChatMarkDot({
   );
 }
 
-export function railDotTone(mark: ChatMark) {
+export function railDotTone(mark: ChatMarkKind) {
   const tone = chatMarkTone(mark);
   return tone === "orange" ? "bg-orange" : tone === "red" ? "bg-red" : tone === "ink3" ? "bg-ink-3" : "bg-accent";
 }
 
-export function ChatMarkDotInline({ mark, failed, background }: { mark: ChatMark; failed: boolean; background?: number }) {
+export function ChatMarkDotInline({ mark, failed, background }: { mark: ChatMarkKind; failed: boolean; background?: number }) {
   if (mark === "running") return <SpinnerRing size={12} />;
   if (mark === "background") return <BackgroundMark count={background} />;
   if (mark in MARK_ICON) return <MarkIcon mark={mark as keyof typeof MARK_ICON} />;

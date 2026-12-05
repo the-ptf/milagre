@@ -238,7 +238,8 @@ fn bubble(s: &State, look: Look, key: &str, message: &str, body: &str) -> El {
     });
     row().w_full().justify_end().pl(BUBBLE_GUTTER).child(
         col()
-            .min_w(0.0)
+            .key(format!("{key}/bubble"))
+            .shrink()
             .px(12.0)
             .py(6.0)
             .radius(RADIUS_CARD)

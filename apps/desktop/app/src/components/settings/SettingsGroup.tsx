@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 import { SectionLabel } from "../primitives/SectionLabel";
 
+export const SETTINGS_CARD = "divide-y divide-line overflow-hidden rounded-card border border-line bg-surface";
+
 export function Group({ title, action, footer, children }: { title?: string; action?: ReactNode; footer?: ReactNode; children: ReactNode }) {
   return (
     <section className="mt-6">
@@ -14,7 +16,7 @@ export function Group({ title, action, footer, children }: { title?: string; act
           {action}
         </div>
       )}
-      <div className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface">{children}</div>
+      <div className={SETTINGS_CARD}>{children}</div>
       {footer && <div className="mt-2 px-1 text-12 text-ink-3">{footer}</div>}
     </section>
   );

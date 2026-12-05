@@ -1,14 +1,10 @@
 #!/usr/bin/env node
 const path = require("node:path");
 const { parseArgs } = require("node:util");
-const { startDaemon } = require("./server.cjs");
 const { connect } = require("./client.cjs");
 const { version } = require("../package.json");
 const fs = require("node:fs/promises");
 const { randomBytes } = require("node:crypto");
-const { startMobileBridge } = require("./mobile-bridge.cjs");
-const { KeepAwake } = require("@milagre/core/keep-awake");
-const { createPowerBlocker } = require("./power.cjs");
 
 const STOPPED_EXIT_MS = 3000;
 
@@ -38,6 +34,7 @@ async function main() {
   if (!values["data-dir"] || !path.isAbsolute(values["data-dir"])) throw new Error("Pass an absolute --data-dir");
   const dataDir = values["data-dir"];
   if (command === "bridge") {
+    const { startMobileBridge } = require("./mobile-bridge.cjs");
     const file = values["connection-file"];
     if (!file || !path.isAbsolute(file)) throw new Error("Pass an absolute --connection-file that does not exist yet");
     if (positionals.length !== 1) throw new Error("Unexpected bridge arguments");
@@ -61,6 +58,9 @@ async function main() {
     return;
   }
   if (command === "serve") {
+    const { startDaemon } = require("./server.cjs");
+    const { KeepAwake } = require("@milagre/core/keep-awake");
+    const { createPowerBlocker } = require("./power.cjs");
     if (positionals.length !== 1) throw new Error("Unexpected serve arguments");
     process.on("unhandledRejection", (reason) => {
       console.error("[daemon] unhandled rejection", reason, reason?.stack ?? "");

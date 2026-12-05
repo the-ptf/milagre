@@ -1,6 +1,6 @@
 import { Text } from "react-native";
 import { router } from "expo-router";
-import { Call02Icon } from "@hugeicons/core-free-icons";
+import { Call02Icon } from "./icon-data";
 import type { OrchestratorMessage } from "@milagre/shared/orchestrator";
 import { callLength } from "@milagre/shared/orchestrator-voice";
 import { lineHeight, type } from "./design-tokens";

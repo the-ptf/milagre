@@ -4,19 +4,12 @@ const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
 const { execFileSync } = require("node:child_process");
-const { setTimeout: delay } = require("node:timers/promises");
 const { startDaemon } = require("./server.cjs");
 const { connect } = require("./client.cjs");
 const { connectDesktopRuntime } = require("./runtime-client.cjs");
+const { pollUntil } = require("@milagre/core/agents/test-helpers");
 
-async function waitFor(read) {
-  for (let i = 0; i < 300; i++) {
-    const result = read();
-    if (result) return result;
-    await delay(10);
-  }
-  throw new Error("Timed out waiting for the desktop");
-}
+const waitFor = (read) => pollUntil(read, { tries: 300, delayMs: 10, message: "Timed out waiting for the desktop" });
 
 // A desktop on its own host with two Projects; `other` was opened by another client, so the desktop knows it only from
 // the sidebar's open (canvas:open-project).

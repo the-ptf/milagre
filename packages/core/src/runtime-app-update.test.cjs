@@ -6,16 +6,9 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { createRuntime } = require("./runtime.cjs");
+const { pollUntil } = require("./agents/test-helpers.cjs");
 
-const delay = () => new Promise((resolve) => setTimeout(resolve, 10));
-async function until(read) {
-  for (let i = 0; i < 300; i++) {
-    const value = await read();
-    if (value) return value;
-    await delay();
-  }
-  assert.fail("The expected state did not arrive");
-}
+const until = (read) => pollUntil(read, { tries: 300, delayMs: 10, message: "The expected state did not arrive" });
 
 test("Auto update: the switch reaches every listener, and activity follows a turn and the background work after it", async (t) => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-app-update-")));

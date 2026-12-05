@@ -70,6 +70,31 @@ fn search_finds_rows_moves_and_opens_the_active_hit() {
 }
 
 #[test]
+fn search_hits_end_inside_the_nav_column() {
+    for query in ["a", "sync source branch", "keep task chats", "switch accounts", "computer"] {
+        let rt = runtime(|s| s.settings.query = focused(query));
+        let elements = rt.elements();
+        let Some(list) = elements.iter().position(|e| e.key.as_deref() == Some("settings/hits")) else { panic!("{query:?} draws no hits") };
+        let column = rt.presented("settings/hits-scroll").expect("the hits").0;
+        let inside = |mut index: usize| loop {
+            match elements[index].parent {
+                Some(parent) if parent == list => return true,
+                Some(parent) => index = parent,
+                None => return false,
+            }
+        };
+        let words: Vec<_> = elements.iter().enumerate().filter(|(i, e)| e.text.is_some() && inside(*i)).map(|(_, e)| e).collect();
+        assert!(!words.is_empty(), "{query:?} draws hits");
+        for e in words {
+            let text = e.text.clone().unwrap_or_default();
+            assert!(e.rect[0] + e.rect[2] <= column[0] + column[2] + 0.5, "{query:?}: {text:?} at {:?} runs past {column:?}", e.rect);
+            let fits = e.text_size.is_none_or(|size| size[0] <= e.rect[2] + 0.5);
+            assert!(fits || e.truncate, "{query:?}: {text:?} is cut without an ellipsis");
+        }
+    }
+}
+
+#[test]
 fn a_row_a_search_hit_jumps_to_stays_lit_for_its_fade_and_then_goes_back() {
     let mut rt = runtime(|s| s.settings.query = focused("theme"));
     rt.poll = crate::app::spec().poll;

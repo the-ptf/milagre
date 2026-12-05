@@ -24,3 +24,8 @@ fn icon_buttons_are_square_and_labelled() {
     let tree = format!("{:?}", rt.accessibility_tree());
     assert!(tree.contains("Search"), "{tree}");
 }
+
+#[test]
+fn a_spinner_wakes_only_as_often_as_its_arc_steps() {
+    assert!(matches!(super::SPIN.kind, rune::LoopKind::RotationPaced { fps } if fps == 25.0), "{:?}", super::SPIN.kind);
+}

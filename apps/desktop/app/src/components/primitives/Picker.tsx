@@ -18,6 +18,7 @@ export function PickerPanel({
   className = "",
   style,
   onKeyDown,
+  onClose,
   children,
 }: {
   title?: string;
@@ -32,6 +33,7 @@ export function PickerPanel({
   className?: string;
   style?: CSSProperties;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  onClose?: () => void;
   children: ReactNode;
 }) {
   function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
@@ -54,6 +56,9 @@ export function PickerPanel({
       event.preventDefault();
       event.stopPropagation();
       rows[Math.max(0, index)]?.click();
+    } else if (event.key === "Escape" && onClose) {
+      event.preventDefault();
+      onClose();
     } else {
       onKeyDown?.(event);
     }

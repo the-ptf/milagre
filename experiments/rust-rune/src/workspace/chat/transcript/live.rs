@@ -47,7 +47,7 @@ pub fn waited(s: &State) -> BTreeSet<String> {
 
 /// Whether the turn waits on an approval or a question not yet answered here.
 pub fn asking(s: &State, run: &AgentRun) -> bool {
-    let open = |id: &str| !s.chat_column.sent.contains_key(id);
+    let open = |id: &str| s.sent_answer(id).is_none();
     run.approvals.iter().any(|r| open(&r.request_id)) || run.questions.iter().any(|q| open(&q.request_id))
 }
 
@@ -200,7 +200,7 @@ fn shown_steps(turn: &LiveTurn) -> impl Iterator<Item = &ChatStep> {
 
 fn unclaimed_approval(s: &State, run: &AgentRun, turn: &LiveTurn) -> bool {
     let Some(request) = run.approvals.first() else { return false };
-    if s.chat_column.sent.contains_key(request.request_id.as_ref()) {
+    if s.sent_answer(&request.request_id).is_some() {
         return false;
     }
     let claimed = request.step_id.as_ref().is_some_and(|id| shown_steps(turn).any(|step| step.id == *id));

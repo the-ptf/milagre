@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import Animated, { cancelAnimation, Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withDelay, withTiming } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
-import { ArrowShrink02Icon, ListTodoIcon } from "@hugeicons/core-free-icons";
+import { ArrowShrink02Icon, ListTodoIcon } from "./icon-data";
 import { taskCounts } from "@milagre/shared/chat-plan";
 import type { ChatPlan } from "@milagre/shared/model";
 import { planPillLabel } from "./plan-label";

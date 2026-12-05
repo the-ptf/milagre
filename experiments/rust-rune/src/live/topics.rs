@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::data::panel::PanelAsks;
+
 /// A read the driver makes because of a push.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Follow {
@@ -43,6 +45,9 @@ pub enum Follow {
 #[derive(Clone, Debug, Default)]
 pub struct Topics {
     versions: BTreeMap<String, u64>,
+    last: BTreeMap<String, Value>,
+    /// What the host asked of the Browser panel.
+    pub asks: PanelAsks,
 }
 
 impl Topics {
@@ -55,9 +60,16 @@ impl Topics {
         *self.versions.entry(channel.to_owned()).or_default() += 1;
     }
 
+    /// What `channel` last carried.
+    pub fn last(&self, channel: &str) -> Option<Value> {
+        self.last.get(channel).cloned()
+    }
+
     /// Takes a push the store does not fold: moves its channel and answers what to read again.
     pub fn saw(&mut self, channel: &str, payload: &Value) -> Vec<Follow> {
         self.bump(channel);
+        self.asks.saw(channel, payload);
+        self.last.insert(channel.to_owned(), payload.clone());
         match channel {
             "usage:changed" => vec![Follow::Usage],
             "computers:changed" => vec![Follow::Computers],

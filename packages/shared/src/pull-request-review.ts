@@ -1,3 +1,5 @@
+import { quoteMarkdown } from "./prompt-parts.mjs";
+
 export type PullRequestState = "OPEN" | "MERGED" | "CLOSED";
 export type MergeMethod = "squash" | "merge" | "rebase";
 export type ReviewEvent = "COMMENT" | "APPROVE" | "REQUEST_CHANGES";
@@ -145,6 +147,12 @@ export function checksProgress(checks: PullRequestCheck[]): {
 
 export function openThreads(pr: PullRequestDetail): PullRequestThread[] {
   return pr.threads.filter((thread) => !thread.resolved && thread.comments.some((comment) => !comment.pending));
+}
+
+export function threadFixMessage(pr: Pick<PullRequestDetail, "number">, thread: PullRequestThread): string {
+  const where = thread.line ? `${thread.path}:${thread.line}` : thread.path;
+  const comments = thread.comments.filter((comment) => !comment.pending).map((comment) => `${comment.author} wrote:\n${quoteMarkdown(comment.body)}`);
+  return `Address this review thread on PR #${pr.number}, at ${where}:\n\n${comments.join("\n\n")}\n\nMake the change, push it, and tell me what you did so I can reply and resolve the thread.`;
 }
 
 /** Whether "Merge" merges now; otherwise the client offers auto-merge (or, for an admin, merging anyway). */

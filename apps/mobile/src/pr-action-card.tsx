@@ -1,5 +1,5 @@
 import { Linking, Pressable, Text, View } from "react-native";
-import { GitPullRequestIcon } from "@hugeicons/core-free-icons";
+import { GitPullRequestIcon } from "./icon-data";
 import type { PullRequestActionContext } from "@milagre/shared/model";
 import { BLOCKERS } from "@milagre/shared/pr-blockers";
 import { Icon } from "./icons";

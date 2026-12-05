@@ -23,7 +23,10 @@ pub mod prompt;
 mod queue;
 pub mod scenes;
 pub mod send;
+mod sent;
 
+#[cfg(test)]
+mod sent_tests;
 #[cfg(test)]
 mod tests;
 
@@ -37,6 +40,7 @@ pub use menu::{MenuRow, MenuState, Pick};
 pub use new_chat::{NewChat, NewChatProject};
 pub use prompt::{History, Known, MenuKind, PromptToken};
 pub use send::{SendAction, SendState};
+pub use sent::poll;
 
 use crate::app::State;
 use crate::data::{ChatId, DataFuture, DataSource, Delivery, LOCAL, PermissionMode, Polled, QueuedMessage, ScopeKey, Skill, poll_once};
@@ -173,6 +177,10 @@ pub struct Composer {
     pub models: Arc<[catalog::ModelOption]>,
     /// Queue entries made here get ids from this count.
     next_queued: u64,
+    /// The new Chat a send started, opened once the window lists it.
+    pub opening: Option<String>,
+    /// Sends made here, each waiting on its own slot.
+    sends: u64,
 }
 
 impl Default for Composer {
@@ -216,6 +224,8 @@ impl Default for Composer {
             pr_dismissed: Vec::new(),
             models: catalog::CATALOG.to_vec().into(),
             next_queued: 0,
+            opening: None,
+            sends: 0,
         }
     }
 }

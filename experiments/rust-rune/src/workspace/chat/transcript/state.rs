@@ -74,6 +74,26 @@ impl ColumnState {
 }
 
 /// Sends `action` through the source; a reply ready at once is handled here, a later one in [`poll`].
+impl State {
+    /// What was sent for one of the open Chat's requests: this column's answer, else the one its run keeps until the
+    /// agent takes it.
+    pub fn sent_answer(&self, request_id: &str) -> Option<SentAnswer> {
+        self.chat_column.sent.get(request_id).copied().or_else(|| self.model.chat.thread.run.as_ref()?.answered.get(request_id).copied())
+    }
+
+    /// Records an answer to one of the open Chat's requests in its run and the sidebar's copy of it, so its row stops
+    /// asking and the Chat opened again does not ask twice.
+    pub fn record_answer(&mut self, request_id: &std::sync::Arc<str>, answer: SentAnswer) {
+        self.chat_column.sent.insert(request_id.to_string(), answer);
+        let key = self.model.chat.key.clone();
+        if let Some(run) = Rc::make_mut(&mut self.model).chat.thread.run.as_mut() {
+            run.answered.insert(request_id.clone(), answer);
+        }
+        self.sidebar.data.runs.answer(&key, request_id, answer);
+        self.sidebar.refresh();
+    }
+}
+
 pub fn act(s: &mut State, action: ChatAction, then: Then) {
     s.chat_column.sent_actions.push(action.clone());
     match poll_once(s.source.write(action.into())) {
@@ -145,6 +165,9 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     if column.chat != s.model.chat.key {
         *column = ColumnState { chat: s.model.chat.key.clone(), ..ColumnState::default() };
         changed = true;
+        if tx.focused().is_some_and(|key| key.starts_with("composer/") && key != crate::workspace::chat::composer::INPUT) {
+            tx.blur();
+        }
     }
     if column.opened.is_none() {
         column.opened = Some(clock);

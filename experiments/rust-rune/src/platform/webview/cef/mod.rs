@@ -433,6 +433,10 @@ impl Host for CefHost {
         !self.broken
     }
 
+    fn page_of(&self, offered: &str) -> Option<String> {
+        self.pages.iter().find(|(_, page)| page.cdp == offered).map(|(id, _)| id.clone())
+    }
+
     fn shutdown(&mut self) {
         if !self.started || self.broken {
             return;

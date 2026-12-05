@@ -1,5 +1,5 @@
 import { Platform, Text, View } from "react-native";
-import { Folder01Icon, GitPullRequestIcon, Globe02Icon, LaptopIcon, MoreHorizontalIcon, PaintBoardIcon, File01Icon } from "@hugeicons/core-free-icons";
+import { Folder01Icon, GitPullRequestIcon, Globe02Icon, LaptopIcon, MoreHorizontalIcon, PaintBoardIcon, File01Icon } from "./icon-data";
 import { OPEN_ARTIFACT, OPEN_PARADISE } from "./artifact-pages";
 import { OPEN_BROWSER, OPEN_TABS, phoneMenu, type Slot, type Slots } from "./chat-header-slots";
 

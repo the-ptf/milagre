@@ -116,20 +116,6 @@ pub(crate) struct Loaded {
     unsaved: Option<OwnedProject>,
 }
 
-/// Node's key order for a Chat whose summary was made on read: last, after what reconcile added.
-fn summaries_last(mut state: Value, unsummarized: &HashSet<String>) -> Value {
-    if let Some(Value::Object(sessions)) = state.get_mut("sessions") {
-        for id in unsummarized {
-            if let Some(Value::Object(session)) = sessions.get_mut(id) {
-                if let Some(summary) = session.shift_remove("summary") {
-                    session.insert("summary".into(), summary);
-                }
-            }
-        }
-    }
-    state
-}
-
 pub(crate) struct Core {
     host: milagre_owner_store::chat_host::ChatHost,
     chats_enabled: bool,
@@ -154,6 +140,10 @@ pub(crate) struct Core {
     naming: Vec<(PathBuf, i64)>,
     /// Projects whose first read resumed their waiting titles (runtime.cjs `readOnce`).
     titles_resumed: HashSet<PathBuf>,
+    /// The approval decisions the running agent command already got.
+    replay: agent_tools::Replay,
+    /// The answers and mode changes the host settled for commands still waiting on them.
+    settled: answers::Settled,
     /// Projects whose first read refreshed their Worktrees' diff line counts (runtime.cjs `readOnce`).
     diffs_read: HashSet<PathBuf>,
     limits: limits::Limits,
@@ -276,6 +266,8 @@ impl Profile {
                 drains: Drains::default(),
                 naming: Vec::new(),
                 titles_resumed: HashSet::new(),
+                replay: Default::default(),
+                settled: Default::default(),
                 diffs_read: HashSet::new(),
                 limits: limits::Limits::default(),
             }),
@@ -553,7 +545,7 @@ impl Profile {
             )
             .to_value()
         };
-        summaries_last(state, &loaded.unsummarized)
+        crate::reconcile::summaries_last(state, &loaded.unsummarized)
     }
 
     /// `{ path, name, git, state }` of a Project open here.
@@ -879,6 +871,7 @@ impl Handler for Profile {
                     .chain(crate::chats::LIFECYCLE)
                     .chain(checkpoint_handler::METHODS)
                     .chain(agent_tools::METHODS)
+                    .chain(answers::METHODS)
                     .map(|s| s.to_string()),
             );
         }
@@ -930,6 +923,10 @@ impl Handler for Profile {
         }
         let result = if chats && crate::chats::LIFECYCLE.contains(&method) {
             self.lifecycle_invoke(method, args, context)
+        } else if chats && agent_tools::METHODS.contains(&method) {
+            self.agent_invoke(method, args, context)
+        } else if chats && answers::METHODS.contains(&method) {
+            self.answer_invoke(method, args, context)
         } else {
             context
                 .events
@@ -1085,9 +1082,6 @@ impl Profile {
                 }
             }
         }
-        if core.chats_enabled && agent_tools::METHODS.contains(&method) {
-            return self.agent_command(core, method, args, publication);
-        }
         if core.chats_enabled && crate::chats::METHODS.contains(&method) {
             return self.chat_command(core, method, args, publication);
         }
@@ -1230,6 +1224,8 @@ impl Profile {
 
 #[path = "agent_tools/mod.rs"]
 mod agent_tools;
+#[path = "answers.rs"]
+mod answers;
 #[path = "chat_handler.rs"]
 mod chat_handler;
 #[path = "checkpoint_handler.rs"]

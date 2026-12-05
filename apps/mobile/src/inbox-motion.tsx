@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { withAlpha } from "@milagre/shared/themes";
 import { Pressable, Text, View } from "react-native";
-import { ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon } from "./icon-data";
 import Animated, {
   cancelAnimation,
   cubicBezier,

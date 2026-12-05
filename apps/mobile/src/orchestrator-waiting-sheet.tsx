@@ -10,7 +10,7 @@ import {
   Cancel01Icon,
   Folder01Icon,
   ShieldAlertIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import type { OrchestratorTask } from "@milagre/shared/orchestrator";
 import type { QuestionRequest } from "@milagre/shared/model";
 import { asksInComposer } from "@milagre/shared/question-composer";

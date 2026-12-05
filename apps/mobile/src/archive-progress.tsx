@@ -2,28 +2,12 @@ import { useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { archiveActivity, subscribeArchiveActivity } from "./archive";
 import { SpinnerRing } from "./icons";
-import { useAnnounce, useStyles } from "./ui";
+import { useAnnounce } from "./ui";
 import { lineHeight, radius, type } from "./design-tokens";
 import { createStylesHook, type Palette } from "./theme";
 
 export function useArchiveActivity() {
   return useSyncExternalStore(subscribeArchiveActivity, archiveActivity);
-}
-
-export function ArchiveProgress() {
-  const styles = useStyles();
-  useAnnounce("Archiving Chat", { onMount: true });
-  return (
-    <View
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel="Deleting Chat"
-      style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 8 }}
-    >
-      <SpinnerRing size={16} />
-      <Text style={styles.muted}>Deleting…</Text>
-    </View>
-  );
 }
 
 export function ArchivingOverlay({ title }: { title: string }) {

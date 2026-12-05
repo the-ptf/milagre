@@ -279,7 +279,7 @@ pub fn bar_button(s: &State, look: Look) -> El {
         .size(IconSide::S32)
         .tooltip("Routines")
         .toggle(if s.routines.open { Toggle::On } else { Toggle::Off })
-        .on_press(|s: &mut State, _| s.open_routines())
+        .on_press(|s: &mut State, _| s.toggle_routines())
         .build(look);
     el().key("bar/routines-wrap").child(button).children(unread.then(|| {
         el().key("bar/routines-unread").absolute(18.0, 2.0).size(12.0, 12.0).radius(6.0).fill(t.accent).border(2.0, t.canvas).a11y_hidden()

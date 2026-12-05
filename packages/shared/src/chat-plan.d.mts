@@ -2,6 +2,7 @@ import type { AgentTask, ChatPhase, ChatPlan, ChatTask, ChatTaskStatus } from ".
 
 export type TaskInput = { id?: string; title: string; activeForm?: string; status?: ChatTaskStatus; children?: TaskInput[] };
 export const PHASES: readonly ChatPhase[];
+export const PHASE_LABELS: Readonly<Record<ChatPhase, string>>;
 export function deriveTasks(tasks: ChatTask[]): ChatTask[];
 export function setTasks(plan: ChatPlan | undefined, input: TaskInput[], now: number): ChatPlan;
 export function updateTask(

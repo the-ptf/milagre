@@ -1,5 +1,5 @@
 import { Image, View } from "react-native";
-import { AiBrainIcon, CommandLineIcon, File01Icon, FileEditIcon, Image01Icon, Search01Icon, Wrench01Icon, PaintBoardIcon } from "@hugeicons/core-free-icons";
+import { AiBrainIcon, CommandLineIcon, File01Icon, FileEditIcon, Image01Icon, Search01Icon, Wrench01Icon, PaintBoardIcon } from "./icon-data";
 import { activitySources, type ActivitySource as Source } from "@milagre/shared/tool-activity";
 import type { ChatStep, StepKind } from "@milagre/shared/model";
 import { Icon, LinearLogo, type IconData } from "./icons";

@@ -19,6 +19,7 @@ const {
   isTerminal,
   mapClaudeMessage,
   missingCliMessage,
+  sessionClosedError,
 } = require("./events.cjs");
 const { watchStart } = require("./start-watch.cjs");
 const { claudeLoggedOut } = require("./status.cjs");
@@ -122,8 +123,6 @@ function linkedOptions(tools, sdk) {
     ],
   };
 }
-
-const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
 
 class ClaudeSession {
   constructor({
