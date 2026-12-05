@@ -89,6 +89,15 @@ fn a_followed_read_lands_in_the_store_and_wakes_the_window() {
 }
 
 #[test]
+fn skills_are_ready_once_their_read_lands() {
+    let mut reducer = reducer();
+    let key = reads::skills_key("/work/app");
+    assert!(!reducer.cached.contains_key(&key), "loading until the host answers");
+    land(&mut reducer, Landed::Cached(key.clone(), json!([{ "name": "ship" }])));
+    assert_eq!(reads::skills(&reducer.cached[&key].1)[0].name.as_ref(), "ship");
+}
+
+#[test]
 fn composer_files_and_skills_decode_from_the_hosts_answers() {
     assert_eq!(reads::files_request("/work/app"), json!(["/work/app", ""]));
     let files = reads::files(&json!(["src/main.rs", 4, "README.md"]));

@@ -128,6 +128,7 @@ pub const SCENES: &[Scene] = &[
     ("composer-pills", composer::pills),
     ("composer-menu-at", composer::menu_at),
     ("composer-menu-slash", composer::menu_slash),
+    ("composer-menu-loading", composer::menu_loading),
     ("composer-attachments", composer::attachments),
     ("composer-running-queue", composer::running_queue),
     ("composer-question", composer::question),

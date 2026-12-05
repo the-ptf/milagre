@@ -267,8 +267,13 @@ impl DataSource for LiveSource {
     }
 
     fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>> {
-        let held = self.cached(format!("skills:list|{}", scope.as_str()), scope.computer(), "skills:list", json!([scope.as_str()]));
+        let held = self.cached(reads::skills_key(scope.as_str()), scope.computer(), "skills:list", json!([scope.as_str()]));
         ready(Ok(held.as_ref().map(reads::skills).unwrap_or_default()))
+    }
+
+    fn skills_ready(&self, scope: &ScopeKey) -> bool {
+        let key = reads::skills_key(scope.as_str());
+        self.live.store.read(|reducer| reducer.cached.contains_key(&key))
     }
 
     fn checkpoints(&self, chat_key: String) -> DataFuture<Vec<crate::data::Checkpoint>> {

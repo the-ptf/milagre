@@ -31,6 +31,15 @@ pub fn menu_slash(s: &mut State) {
     write(s, "/re");
 }
 
+/// `/` before the host has listed the Project's skills: nothing matches yet and the menu says it is loading.
+pub fn menu_loading(s: &mut State) {
+    let fixture = crate::data::FixtureSource::new();
+    fixture.hold_skills(true);
+    s.source = std::sync::Arc::new(fixture);
+    s.reload_composer();
+    write(s, "/tl");
+}
+
 pub fn attachments(s: &mut State) {
     s.composer.running = false;
     s.composer_attach(vec![PathBuf::from("/tmp/onboarding-hang.png"), PathBuf::from("/tmp/linux-trace.log")]);

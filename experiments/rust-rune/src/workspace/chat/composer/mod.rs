@@ -171,6 +171,8 @@ pub struct Composer {
     pub error: Option<String>,
     pub files: Vec<Arc<str>>,
     pub skills: Vec<Skill>,
+    /// The scope's skills haven't been read yet: `/` with no match says "Loading skills…".
+    pub skills_loading: bool,
     /// Every name `/` knows: Milagre's commands and the skills.
     pub skill_names: Vec<String>,
     pub chats: Vec<MentionChat>,
@@ -226,6 +228,7 @@ impl Default for Composer {
             error: None,
             files: Vec::new(),
             skills: Vec::new(),
+            skills_loading: false,
             skill_names: menu::command_names(&[]),
             chats: Vec::new(),
             computers: Vec::new(),
@@ -318,6 +321,7 @@ impl Composer {
     pub fn read_lists(&mut self, source: &dyn DataSource, scope: &ScopeKey) {
         self.files = ready_now(source.project_files(scope.clone())).and_then(Result::ok).unwrap_or_default();
         self.skills = ready_now(source.skills(scope.clone())).and_then(Result::ok).unwrap_or_default();
+        self.skills_loading = !source.skills_ready(scope);
         self.skill_names = menu::command_names(&self.skills);
     }
 

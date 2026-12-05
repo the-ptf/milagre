@@ -806,6 +806,8 @@ pub struct FixtureSource {
     /// The approvals and questions answered so far, by Chat key and request id: the agent took them, so `chat:runs`
     /// leaves them out.
     resolved: Arc<Mutex<std::collections::BTreeSet<Answered>>>,
+    /// While set, `skills:list` hasn't answered: [`DataSource::skills_ready`] is false and the list empty.
+    skills_held: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl FixtureSource {
@@ -837,7 +839,13 @@ impl FixtureSource {
             canvas,
             sidebar_prefs: Arc::default(),
             resolved: Arc::default(),
+            skills_held: Arc::default(),
         }
+    }
+
+    /// Holds `skills:list` back (`true`) or lets it answer; clones of this source share the switch.
+    pub fn hold_skills(&self, held: bool) {
+        self.skills_held.store(held, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The actions sent so far, oldest first.
@@ -1149,7 +1157,14 @@ impl DataSource for FixtureSource {
         ready(Ok(if self.data.scope_at(&scope).is_some() { FILES.iter().map(|path| Arc::from(*path)).collect() } else { Vec::new() }))
     }
 
-    fn skills(&self, _scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+    fn skills_ready(&self, _scope: &ScopeKey) -> bool {
+        !self.skills_held.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+        if !self.skills_ready(&scope) {
+            return ready(Ok(Vec::new()));
+        }
         let skill = |name: &str, description: &str, scope: SkillScope, provider: &str| Skill {
             name: name.into(),
             description: description.into(),

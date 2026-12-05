@@ -205,6 +205,13 @@ pub trait DataSource: Send + Sync + 'static {
     /// `skills:list [projectPath]` → `SkillOption[]`: the skills `/` offers in that Project.
     fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>>;
 
+    /// Whether [`DataSource::skills`] has answered for `scope` yet (`useSkills`'s `loading` is its opposite). A
+    /// source that answers at once always has.
+    fn skills_ready(&self, scope: &ScopeKey) -> bool {
+        let _ = scope;
+        true
+    }
+
     /// The draft a Chat's composer kept (`chat-drafts.ts`), by Chat key.
     fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>>;
 
