@@ -22,6 +22,7 @@ pub mod handler;
 pub mod image;
 pub mod keybindings;
 pub mod origin;
+pub mod phone_lan;
 pub mod policy;
 mod project_ignore;
 #[cfg(any(test, feature = "real-providers"))]
@@ -134,9 +135,30 @@ pub struct Owner {
     drains: handler::Drains,
     ready: serde_json::Value,
     checkpoints: Arc<checkpoint_queue::Queue>,
+    data_dir: PathBuf,
+    phone_lan: Mutex<Option<phone_lan::PhoneLan>>,
 }
 
 impl Owner {
+    /// Serves phones on the local network at `bind` with the pairings the Node daemon keeps in D (see
+    /// [`phone_lan`]), until [`Owner::finish`]. Returns the bound address and the host id phones dial.
+    pub fn start_phone_lan(
+        &self,
+        bind: std::net::SocketAddr,
+    ) -> Result<(std::net::SocketAddr, String), String> {
+        let mut slot = self
+            .phone_lan
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if slot.is_some() {
+            return Err("Phone access on the local network is already running".into());
+        }
+        let lan = phone_lan::PhoneLan::start(&self.data_dir, self.data_lock.clone(), bind)?;
+        let started = (lan.address(), lan.host_id().to_owned());
+        *slot = Some(lan);
+        Ok(started)
+    }
+
     /// Holds checkpoint work (start and end captures, restores) until the returned value is dropped, as a slow
     /// capture would.
     pub fn hold_checkpoints(&self) -> checkpoint_queue::Hold {
@@ -157,6 +179,14 @@ impl Owner {
     /// lock names a dead process (Node takes that over; this owner refuses it until an operator removes it). An agent
     /// process this owner started that is still running keeps the lock the same way.
     pub fn finish(self) -> Result<(), String> {
+        if let Some(lan) = self
+            .phone_lan
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take()
+        {
+            lan.close();
+        }
         let server = Arc::downgrade(&self.server);
         let finished = Server::finish(self.server).map_err(|error| error.to_string());
         if let Err(error) = &finished {
@@ -410,6 +440,8 @@ fn start_titled(
         drains,
         checkpoints,
         ready,
+        data_dir,
+        phone_lan: Mutex::new(None),
     })
 }
 
