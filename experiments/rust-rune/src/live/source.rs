@@ -253,7 +253,7 @@ impl DataSource for LiveSource {
             return ready(Ok(self.live.store.read(|reducer| reducer.usage.clone())));
         }
         let held = self.cached(reads::remote_key("usage:cached", &computer), &computer, "usage:cached", json!([]));
-        ready(Ok(held.as_ref().map(super::host::usage).unwrap_or_default()))
+        ready(Ok(held.as_ref().map(UsageSnapshot::read).unwrap_or_default()))
     }
 
     fn project_files(&self, scope: ScopeKey) -> DataFuture<Vec<Arc<str>>> {

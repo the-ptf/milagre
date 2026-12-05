@@ -343,3 +343,27 @@ fn a_chat_under_where_it_went_opens_and_settings_closes() {
     assert!(!rt.state.settings.open);
     assert_eq!(rt.state.open.as_deref(), Some("/fixture/milagre-ade#62"));
 }
+
+#[test]
+fn the_sidebar_meters_read_the_numbers_settings_shows() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    let mut plan = Vec::new();
+    let mut meters = Vec::new();
+    rt.update(|s, _| {
+        plan = s.settings.pages.usage.plan.clone().expect("the plan is read");
+        meters = s.model.usage.clone();
+    });
+    let defaults: Vec<(String, Vec<f32>)> = plan
+        .iter()
+        .filter(|entry| entry.default && !entry.windows.is_empty())
+        .map(|entry| (entry.provider.clone(), entry.windows.iter().map(|w| w.used_percent as f32).collect()))
+        .collect();
+    let shown: Vec<(String, Vec<f32>)> = meters
+        .iter()
+        .filter(|row| !row.windows.is_empty())
+        .map(|row| (row.provider.id().to_owned(), row.windows.iter().map(|(_, used)| *used).collect()))
+        .collect();
+    assert!(!shown.is_empty(), "the sidebar has meters");
+    assert_eq!(shown, defaults, "the sidebar and Settings › Usage read different usage");
+}

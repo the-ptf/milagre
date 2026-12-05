@@ -504,7 +504,7 @@ fn split_key(key: &str) -> Option<(String, ChatId)> {
 fn refresh_local(daemon: &Daemon) -> Refreshed {
     Refreshed {
         recent: block_on(daemon.call("project:recent", json!([]))).ok().map(|body| map::recent_projects(&body, LOCAL)),
-        usage: block_on(daemon.call("usage:cached", json!([]))).ok().map(|body| map::usage(&body)),
+        usage: block_on(daemon.call("usage:cached", json!([]))).ok().map(|body| crate::data::UsageSnapshot::read(&body)),
         models: block_on(daemon.call("agent:models", json!([]))).ok().map(|body| map::agent_models(&body)),
         ..Refreshed::default()
     }
