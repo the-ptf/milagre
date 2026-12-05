@@ -80,6 +80,31 @@ const MODES_TRACE: &str =
     include_str!("../../rust-claude/tests/fixtures/conformance/claude-modes.json");
 const LIVE_MODES_TRACE: &str =
     include_str!("../../rust-claude/tests/fixtures/conformance/claude-live-modes.json");
+/// Today's `events.cjs` prompts for the traces' bundle and host (`ordinaryTrace`), recorded by
+/// `fixtures/instructions-node.cjs`.
+const CURRENT_PROMPTS: &str = include_str!("../fixtures/instructions-node.json");
+/// A rust-claude trace with each query's appended system prompt replaced by the one Node builds
+/// today for the same TLDR setting: the recordings predate the current instruction text.
+fn current_trace(text: &str) -> Result<Value, Box<dyn std::error::Error>> {
+    let mut trace: Value = serde_json::from_str(text)?;
+    let oracle: Value = serde_json::from_str(CURRENT_PROMPTS)?;
+    let prompts = oracle["ordinaryTrace"]["prompts"]
+        .as_array()
+        .ok_or("instruction oracle prompts")?;
+    for query in trace["queries"].as_array_mut().ok_or("trace queries")? {
+        let append = &mut query["options"]["systemPrompt"]["append"];
+        let tldr = !append
+            .as_str()
+            .ok_or("trace system prompt")?
+            .contains(instructions::TLDR_DISABLED);
+        *append = prompts
+            .iter()
+            .find(|prompt| prompt["tldrEnabled"] == tldr)
+            .ok_or("instruction oracle prompt")?["text"]
+            .clone();
+    }
+    Ok(trace)
+}
 /// Explicit ordinary instruction inputs. Nothing is discovered from the install or host.
 struct OrdinaryFacts {
     bundle: Bundle,
@@ -614,16 +639,16 @@ impl ClaudeProvider {
             dir = dir.parent().ok_or("Missing Cargo target directory")?;
         }
         let program = dir.join("runtime-fake-claude").canonicalize()?;
-        let trace: Value = serde_json::from_str(ORDINARY_TRACE)?;
+        let trace = current_trace(ORDINARY_TRACE)?;
         let facts = Arc::new(OrdinaryFacts::from_trace(&trace)?);
         let mut scripts = Vec::new();
         let bodies = match scenario {
             Scenario::Ordinary => ordinary_scripts(&trace)?,
             Scenario::BackgroundRetention => background_retention_scripts(&trace)?,
             Scenario::Images => vec![images_script(&profile.path().join("images-release"))?],
-            Scenario::Modes => vec![modes_script(&serde_json::from_str(MODES_TRACE)?)?],
+            Scenario::Modes => vec![modes_script(&current_trace(MODES_TRACE)?)?],
             Scenario::LiveModes => {
-                vec![live_modes_script(&serde_json::from_str(LIVE_MODES_TRACE)?)?]
+                vec![live_modes_script(&current_trace(LIVE_MODES_TRACE)?)?]
             }
             _ => vec![script_for(scenario, &profile.path().join("queue-release"))],
         };
