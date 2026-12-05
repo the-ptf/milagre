@@ -8,11 +8,13 @@ import { providerName } from "@milagre/shared/providers";
 import type { Client } from "./client";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
+import { answerKey } from "./orchestrator-answers";
 import { modelName, projectName } from "./orchestrator-board";
 import type { Projects } from "./orchestrator-cards";
 import { bubbleRadius, useTicker } from "./orchestrator-thread";
 import { replyAccessibility } from "./orchestrator-reply";
 import { ProjectIcon } from "./project-icon";
+import { useAnswers } from "./use-orchestrator-board";
 import { fonts, useTheme } from "./theme";
 import { PillButton, pressStyle } from "./ui";
 
@@ -65,6 +67,8 @@ export function BriefCard({
 }) {
   const { colors } = useTheme();
   const [full, setFull] = useState(false);
+  const sending = useAnswers();
+  const asking = task?.state === "needs-answer" && !sending.marks.has(answerKey({ task, ask: null, kind: "needs-answer" }));
   const title = brief.title ?? task?.title ?? "";
   const row = { flexDirection: "row", alignItems: "flex-start", gap: space.md, paddingVertical: space.xs } as const;
   const rowText = { flex: 1, color: colors.ink2, fontSize: type.subheadline, lineHeight: lineHeight.subheadline } as const;
@@ -104,7 +108,7 @@ export function BriefCard({
           {brief.summary}
         </Text>
       ) : null}
-      {brief.assumptions.length || task?.state === "needs-answer" ? (
+      {brief.assumptions.length || asking ? (
         <Text style={{ color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1, fontWeight: "600", marginTop: space.sm }}>I assumed</Text>
       ) : null}
       {brief.assumptions.map((assumption) => (
@@ -115,7 +119,7 @@ export function BriefCard({
           <Text style={rowText}>{assumption}</Text>
         </View>
       ))}
-      {task?.state === "needs-answer" && task.question ? (
+      {asking && task.question ? (
         <View style={row}>
           <View style={{ width: 16, alignItems: "center", paddingTop: 6 }}>
             <View style={{ width: 8, height: 8, borderRadius: radius.full, backgroundColor: colors.orange }} />
