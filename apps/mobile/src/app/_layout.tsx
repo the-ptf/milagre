@@ -97,15 +97,6 @@ export default function Layout() {
                                   : fullStackSheet
                               }
                             />
-                            <Stack.Screen
-                              name="update-sheet"
-                              options={{
-                                presentation: "fullScreenModal",
-                                animation: "fade",
-                                headerShown: false,
-                                contentStyle: { backgroundColor: palette.page },
-                              }}
-                            />
                             <Stack.Screen name="confirm-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                             <Stack.Screen name="prompt-sheet" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />
                             <Stack.Screen name="orchestrator-hint" options={{ ...sheet, sheetAllowedDetents: "fitToContents" }} />

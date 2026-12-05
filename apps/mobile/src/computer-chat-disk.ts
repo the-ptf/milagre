@@ -50,7 +50,7 @@ function write<T>(host: SavedHost, kind: "list" | "project", value: T) {
       const file = new File(directory, `${key}-${kind}.json`);
       const temp = new File(directory, `${key}-${kind}.tmp`);
       temp.create({ overwrite: true });
-      temp.write(JSON.stringify({ key, value }));
+      await temp.write(JSON.stringify({ key, value }));
       await temp.move(file, { overwrite: true });
     })
     .catch(() => {});
