@@ -27,6 +27,7 @@ function useTray(target: OfflineTrayTarget) {
 export function ComposerTray({ start, target, ledge, children }: { start: boolean; target: OfflineTrayTarget; ledge: ReactNode; children: ReactNode }) {
   const { colors } = useTheme();
   const { shown } = useTray(target);
+  const overlap = start ? ledgeOverlap : 0;
   if (!start && !shown)
     return (
       <View>
@@ -48,12 +49,12 @@ export function ComposerTray({ start, target, ledge, children }: { start: boolea
           borderCurve: "continuous",
           paddingHorizontal: space.xs,
           paddingTop: space.xxs,
-          paddingBottom: ledgeOverlap + space.xs,
+          paddingBottom: overlap + space.xs,
         }}
       >
         {ledge}
       </View>
-      <View style={{ marginTop: -ledgeOverlap }}>{children}</View>
+      <View style={{ marginTop: -overlap }}>{children}</View>
     </View>
   );
 }

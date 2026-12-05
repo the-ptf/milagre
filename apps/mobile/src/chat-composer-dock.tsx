@@ -329,19 +329,19 @@ function DraftComposer(props: DraftComposerProps) {
     props.onSend();
   };
   const sendStay = start && !sendDisabled ? props.onSendStay : undefined;
+  const outlined = start || ultracodeOn;
   useSendStayShortcut(sendStay, () => focused.current);
   return (
     <View
       ref={field}
       style={{
         backgroundColor: start ? colors.surface : "transparent",
-        borderWidth: 1,
-        borderColor: start ? colors.lineStrong : ultracodeOn ? colors.line : "transparent",
+        borderWidth: outlined ? 1 : 0,
+        borderColor: start ? colors.lineStrong : colors.line,
         borderRadius: radius.composer,
         borderCurve: "continuous",
-        paddingTop: 8,
-        paddingHorizontal: 8,
-        paddingBottom: 6,
+        padding: space.md,
+        paddingBottom: space.sm,
         gap: 4,
         // oxlint-disable-next-line milagre-design/shadow-token -- Ultracode's purple glow is brand artwork, not an elevation
         boxShadow: ultracodeOn ? `0 4px 22px ${colors.purple}47` : start ? undefined : colors.shadowRaised,
