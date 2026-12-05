@@ -286,6 +286,7 @@ pub const SCENES: &[Scene] = &[
     ("sidebar-filters-projects", sidebar::filters_projects),
     ("sidebar-filters-computers", sidebar::filters_computers),
     ("chat-fold", crate::workspace::chat::transcript::scenes::fold_open),
+    ("chat-edge-fade", crate::workspace::chat::transcript::scenes::edge_fade),
     ("chat-approval-foot", crate::workspace::chat::transcript::scenes::approval_foot),
     ("chat-tasks", crate::workspace::chat::transcript::scenes::tasks),
     ("chat-agents", crate::workspace::chat::transcript::scenes::agents),

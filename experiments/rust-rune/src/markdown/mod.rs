@@ -29,6 +29,8 @@ pub mod style;
 #[cfg(test)]
 mod tests;
 
+mod fence_colors;
+
 use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -41,7 +43,7 @@ use crate::genui;
 use crate::logic::files::file_link::{FileLink, local_file_link};
 use crate::theme::Look;
 use crate::workspace::model::TranscriptItem;
-use fences::{FenceKind, code_label};
+use fences::{FenceKind, code_label, original_fence};
 use files::{FileLinkTarget, file_link_target};
 use live::Live;
 use prepare::{
@@ -279,7 +281,7 @@ fn fence(ctx: &Rc<Ctx>, block: &str, streaming: bool, card: El, f: &rune_kit::ma
     let look = ctx.look;
     let key = format!("{}/{block}/code/{}", ctx.key, f.index);
     let copied = ctx.copied(&key);
-    match f.language {
+    match f.language.map(original_fence) {
         Some(MERMAID_LIVE) => diagram::live(look, &key, f.source, copied, card),
         Some(MERMAID_SOURCE) => diagram::source_view(look, &key, &ctx.diagram(f.source), f.source, None, copied, card),
         Some(MERMAID_ERROR) => {
@@ -316,8 +318,8 @@ fn markdown(ctx: &Rc<Ctx>, text: &str, block: &str, streaming: bool, settled: Op
     let shows_source = |source: &str| ctx.sources.contains(&diagram_id(source));
     let prepared = prepare(text, &Reading { html: ctx.html, streaming, shows_source: &shows_source, style: &ctx.style });
     let frame_key = ctx.frame_key(block, streaming);
-    let (code_ctx, diagram_ctx, diff_ctx) = (ctx.clone(), ctx.clone(), ctx.clone());
-    let (code_block, diagram_block, diff_block) = (block.to_string(), block.to_string(), block.to_string());
+    let (code_ctx, diagram_ctx) = (ctx.clone(), ctx.clone());
+    let (code_block, diagram_block) = (block.to_string(), block.to_string());
     Markdown::new(prepared)
         .streaming(streaming)
         .selectable(true)
@@ -328,10 +330,6 @@ fn markdown(ctx: &Rc<Ctx>, text: &str, block: &str, streaming: bool, settled: Op
         .on_link_tx(|s: &mut State, url: &str, tx: &mut Tx| s.markdown.open_link(url, tx))
         .code_frame(move |card, f| fence(&code_ctx, &code_block, streaming, card, f))
         .code_frame_key(frame_key)
-        .diff_frame(move |card, f| {
-            let key = format!("{}/{diff_block}/diff/{}", diff_ctx.key, f.index);
-            code::code_block(diff_ctx.look, &key, "diff", f.source, diff_ctx.copied(&key), card)
-        })
         .diagram_frame(move |card, f| {
             let key = format!("{}/{diagram_block}/diagram/{}", diagram_ctx.key, f.index);
             let copied = diagram_ctx.copied(&key);

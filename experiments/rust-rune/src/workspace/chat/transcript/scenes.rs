@@ -17,6 +17,21 @@ pub fn approval_foot(s: &mut State) {
     own(s);
 }
 
+pub fn edge_fade(s: &mut State) {
+    approval_foot(s);
+    s.layout.details_open = false;
+    *s.terminal_open = false;
+    for panel in s.dock.open_panels() {
+        s.dock.close(panel);
+    }
+    s.model.edit_chat(|chat| {
+        chat.items = (1..=45)
+            .map(|page| crate::workspace::model::TranscriptItem::Assistant(format!("Mira reviewed page {page} of the field guide.")))
+            .collect();
+        chat.thread.keys.clear();
+    });
+}
+
 pub fn fold_open(s: &mut State) {
     own(s);
     s.chat_column.open_folds.insert("chat/fold/live.f".into());

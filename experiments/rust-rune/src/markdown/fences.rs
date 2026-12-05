@@ -86,14 +86,10 @@ pub fn resolve_code_language(name: Option<&str>) -> Option<&'static str> {
     CODE_LANGUAGES.iter().find(|(id, aliases)| *id == name || aliases.contains(&name.as_str())).map(|(id, _)| *id)
 }
 
-/// Shiki ids Rune's highlighter knows under another name. `prisma` has no grammar there and stays plain.
-const HIGHLIGHT_NAMES: &[(&str, &str)] = &[("ini", "toml")];
+pub(super) const DIFF_FENCE_PREFIX: &str = "milagre-code-";
 
-/// The name Rune's highlighter colours a fence as: the Shiki id the desktop resolves it to, renamed where Rune
-/// spells it differently. `None` where the desktop draws plain text.
-pub fn highlight_language(name: Option<&str>) -> Option<&'static str> {
-    let id = resolve_code_language(name)?;
-    Some(HIGHLIGHT_NAMES.iter().find(|(shiki, _)| *shiki == id).map_or(id, |(_, rune)| *rune))
+pub(super) fn original_fence(name: &str) -> &str {
+    name.strip_prefix(DIFF_FENCE_PREFIX).filter(|name| matches!(*name, "diff" | "patch")).unwrap_or(name)
 }
 
 /// `CodeBlock`'s label: the fence as written in lower case, or `text`.
@@ -142,10 +138,11 @@ mod tests {
     }
 
     #[test]
-    fn every_language_the_desktop_colours_has_a_rune_grammar_but_prisma() {
+    fn desktop_languages_without_a_local_highlighter_use_the_kit_except_prisma() {
         for (id, _) in CODE_LANGUAGES {
-            let rune = highlight_language(Some(id)).expect("resolves");
-            assert_eq!(rune_kit::syntax::known(rune), *id != "prisma", "{id} as {rune}");
+            if !matches!(*id, "ini" | "diff") {
+                assert_eq!(rune_kit::syntax::known(id), *id != "prisma", "{id}");
+            }
         }
     }
 

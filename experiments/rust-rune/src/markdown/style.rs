@@ -134,7 +134,6 @@ pub fn markdown_style(look: Look) -> MarkdownStyle {
         .table_cell_padding(TEXT_12.size * CELL_PAD_EM[0], TEXT_12.size * CELL_PAD_EM[1])
         .table_margin(BLOCK_MARGIN, BLOCK_MARGIN)
         .table_column_align(false)
-        .diff(t.diff_add, t.diff_remove)
         .syntax_theme(syntax_theme(t))
         .diagram(diagram_mix(look, 0.06), diagram_mix(look, 0.28), t.ink2)
         .diagram_surface(Color::TRANSPARENT, Color::TRANSPARENT, diagram_mix(look, 0.11))

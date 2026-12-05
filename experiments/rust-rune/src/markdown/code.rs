@@ -13,7 +13,7 @@ use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use rune::{El, TextStyle, col, row, text};
 use rune_kit::syntax::{Highlight, Highlighter, Syntax, SyntaxTheme, builtin};
 
-use super::fences::highlight_language;
+use super::fences::{original_fence, resolve_code_language};
 use crate::app::State;
 use crate::icons;
 use crate::theme::colors::SyntaxColors;
@@ -154,7 +154,7 @@ pub fn settled_part<'a>(code: &'a str, settled_block: &str) -> Option<&'a str> {
 /// The highlights of a code block: none for a language the desktop leaves plain or over [`MAX_HIGHLIGHT_CHARS`];
 /// while streaming (`settled_block` set), only [`settled_part`].
 pub fn highlights(lang: Option<&str>, code: &str, settled_block: Option<&str>) -> Vec<Highlight> {
-    let Some(name) = highlight_language(lang) else { return Vec::new() };
+    let Some(name) = resolve_code_language(lang.map(original_fence)) else { return Vec::new() };
     let target = match settled_block {
         Some(block) => match settled_part(code, block) {
             Some(target) => target,
@@ -165,7 +165,11 @@ pub fn highlights(lang: Option<&str>, code: &str, settled_block: Option<&str>) -
     if target.encode_utf16().count() > MAX_HIGHLIGHT_CHARS {
         return Vec::new();
     }
-    builtin(Some(name), target)
+    match name {
+        "ini" => super::fence_colors::ini(target),
+        "diff" => super::fence_colors::diff(target),
+        _ => builtin(Some(name), target),
+    }
 }
 
 /// The highlighter for a block of a reply: [`highlights`] with the block's settled snapshot while it streams.
@@ -251,6 +255,7 @@ pub fn shell_block(look: Look, key: &str, label: &str, source: &str, copied: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rune_kit::syntax::Paint;
 
     #[test]
     fn every_kind_takes_its_bucket_colour_in_both_schemes() {
@@ -282,6 +287,24 @@ mod tests {
         assert!(highlights(Some("prisma"), "model User { id Int }", None).is_empty(), "no grammar");
         let long = "let a = 1;\n".repeat(MAX_HIGHLIGHT_CHARS / 10);
         assert!(highlights(Some("rust"), &long, None).is_empty(), "over the cap stays plain");
+    }
+
+    #[test]
+    fn ini_and_diff_fences_use_desktop_token_colors() {
+        let ini = "[server]\nport = 8080 ; the dev port\nname = 'Café'\n";
+        let lit = highlights(Some("properties"), ini, None);
+        let in_color =
+            |syntax| lit.iter().filter(|(_, kind)| *kind == Paint::Kind(syntax)).map(|(range, _)| &ini[range.clone()]).collect::<Vec<_>>();
+        assert_eq!(in_color(Syntax::Keyword), ["port", "=", "name", "="]);
+        assert_eq!(in_color(Syntax::Comment), ["; the dev port"]);
+        assert_eq!(in_color(Syntax::String), ["'Café'"]);
+        assert!(!lit.iter().any(|(_, kind)| *kind == Paint::Kind(Syntax::Number)));
+
+        let diff = "@@ -1 +1 @@\n-old\n+new\n# note";
+        assert_eq!(
+            highlights(Some("milagre-code-patch"), diff, None),
+            [(0..11, Paint::Kind(Syntax::Variable)), (22..28, Paint::Kind(Syntax::Comment))]
+        );
     }
 
     #[test]

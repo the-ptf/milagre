@@ -12,7 +12,7 @@ use std::ops::Range;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use rune_kit::MarkdownStyle;
 
-use super::fences::FenceKind;
+use super::fences::{DIFF_FENCE_PREFIX, FenceKind};
 use super::files::file_link_target;
 use crate::logic::files::github_markdown::github_html_to_markdown;
 
@@ -187,15 +187,20 @@ fn block_text(html: &str) -> String {
     out
 }
 
-/// The byte range of a fence's info string in its opening line, starting at `start`.
-fn info_range(text: &str, start: usize, info: &str) -> Option<Range<usize>> {
+/// The first byte of the info string on the opening line of a fence.
+fn info_start(text: &str, start: usize) -> Option<usize> {
     let line_end = text[start..].find('\n').map_or(text.len(), |end| start + end);
     let line = &text[start..line_end];
     let fence_at = line.find(['`', '~'])?;
     let marker = line[fence_at..].chars().next()?;
     let after = fence_at + line[fence_at..].find(|c| c != marker).unwrap_or(line.len() - fence_at);
     let lead = line[after..].len() - line[after..].trim_start().len();
-    let from = start + after + lead;
+    Some(start + after + lead)
+}
+
+/// The byte range of a fence's info string in its opening line, starting at `start`.
+fn info_range(text: &str, start: usize, info: &str) -> Option<Range<usize>> {
+    let from = info_start(text, start)?;
     let to = from + info.len();
     (text.get(from..to) == Some(info)).then_some(from..to)
 }
@@ -268,6 +273,17 @@ pub fn prepare(text: &str, reading: &Reading<'_>) -> String {
             Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) if FenceKind::of(Some(&info)) == FenceKind::Mermaid => {
                 fence = Some((range.start, info.trim().to_string(), String::new()));
             }
+            // The kit reserves diff and patch for tinted rows. MarkdownPre uses the ordinary code frame.
+            Event::Start(Tag::CodeBlock(CodeBlockKind::Fenced(info))) => {
+                let word = info.split(|c: char| c.is_whitespace() || c == ',').next().unwrap_or_default();
+                let name = word.to_ascii_lowercase();
+                if matches!(name.as_str(), "diff" | "patch")
+                    && let Some(start) = info_start(&text, range.start)
+                {
+                    let end = text[start..].find(|c: char| c.is_whitespace() || c == ',').map_or(text.len(), |n| start + n);
+                    edits.push((start..end, format!("{DIFF_FENCE_PREFIX}{name}")));
+                }
+            }
             Event::Code(code) if links == 0 && file_link_target(&code).is_some() => {
                 edits
                     .push((range.clone(), format!("[{CHIP_PAD}{}{CHIP_PAD}](<{CHIP_SCHEME}{}>)", &text[range], escape_destination(&code))));
@@ -311,6 +327,12 @@ mod tests {
         assert_eq!(read("a <b>bold</b> word", false, false, false), "a &lt;b>bold&lt;/b> word");
         assert_eq!(read("a <b>bold</b> word", true, false, false), "a **bold** word");
         assert_eq!(read("<details>\n<summary>More</summary>\n</details>\n\nok", true, false, false), "\nMore\n\n\nok");
+    }
+
+    #[test]
+    fn diff_fences_use_regular_code_without_changing_the_source() {
+        let patch = "> ~~~PATCH\n> -old\n> +new\n> ~~~";
+        assert_eq!(read(patch, false, false, false), "> ~~~milagre-code-patch\n> -old\n> +new\n> ~~~");
     }
 
     #[test]
