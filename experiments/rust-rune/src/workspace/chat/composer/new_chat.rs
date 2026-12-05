@@ -43,6 +43,8 @@ pub struct NewChat {
     /// Every computer with a Project: id, name and whether it is online.
     pub computers: Vec<(ComputerId, String, bool)>,
     pub isolation: Isolation,
+    /// The GitHub issue Start from a GitHub issue picked, which the next send carries.
+    pub issue: Option<crate::data::GithubIssueStart>,
 }
 
 pub fn isolation_label(isolation: Isolation) -> &'static str {
@@ -73,7 +75,7 @@ impl NewChat {
         let project = current
             .and_then(|(computer, path)| projects.iter().position(|project| &*project.computer == computer && &*project.path == path))
             .unwrap_or(0);
-        NewChat { projects, project, computers, isolation: Isolation::Local }
+        NewChat { projects, project, computers, isolation: Isolation::Local, issue: None }
     }
 
     pub fn chosen(&self) -> Option<&NewChatProject> {

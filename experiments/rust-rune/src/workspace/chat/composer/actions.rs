@@ -315,13 +315,15 @@ impl State {
             was_running: c.running,
             ..Unsent::default()
         };
-        let answer = if let Some(tray) = self.composer.new_chat.take() {
+        let answer = if let Some(mut tray) = self.composer.new_chat.take() {
             let Some(project) = tray.chosen() else {
                 self.composer.new_chat = Some(tray);
                 return;
             };
-            let request =
-                NewChatRequest { computer: project.computer.clone(), project: project.path.clone(), isolation: tray.isolation, message };
+            let (computer, project) = (project.computer.clone(), project.path.clone());
+            let github_issue = tray.issue.take();
+            let isolation = if github_issue.is_some() { crate::data::Isolation::Worktree } else { tray.isolation };
+            let request = NewChatRequest { computer, project, isolation, message, github_issue };
             unsent.tray = Some(tray);
             self.source.start_chat(request)
         } else if let Some(chat) = self.composer.chat.clone() {

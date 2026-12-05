@@ -153,8 +153,13 @@ fn stops_queue_moves_side_questions_and_restore_use_mains_methods() {
 fn a_new_chat_in_this_checkout_names_no_chat_and_answers_the_one_the_host_made() {
     let fake = Fake::new();
     fake.answer("chat:send", json!({ "sessionId": 11 }));
-    let request =
-        NewChatRequest { computer: "local".into(), project: "/work/app".into(), isolation: Isolation::Local, message: message("Start") };
+    let request = NewChatRequest {
+        computer: "local".into(),
+        project: "/work/app".into(),
+        isolation: Isolation::Local,
+        message: message("Start"),
+        github_issue: None,
+    };
     let key = now(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
     assert_eq!(key.as_deref(), Some("/work/app#11"));
     let body = fake.args("chat:send");
@@ -171,6 +176,7 @@ fn a_new_chat_in_a_new_worktree_creates_it_first_then_sends_to_the_chat_it_made(
         project: "/srv/api".into(),
         isolation: Isolation::Worktree,
         message: message("Add login"),
+        github_issue: None,
     };
     let key = block_on(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
     assert_eq!(key.as_deref(), Some("box|/srv/api#9"));
@@ -181,6 +187,29 @@ fn a_new_chat_in_a_new_worktree_creates_it_first_then_sends_to_the_chat_it_made(
 }
 
 #[test]
+fn a_github_issue_starts_its_chat_in_a_new_worktree_named_after_it() {
+    let fake = Fake::new();
+    let sessions = json!({ "9": { "id": 9, "worktree_id": 6 } });
+    fake.answer("worktree:create", json!({ "worktreeId": 6, "project": { "state": { "sessions": sessions } } }));
+    let issue = crate::data::GithubIssueStart { repo: "alex/fieldnotes".into(), number: 224, note: Some(" only the search box ".into()) };
+    let request = NewChatRequest {
+        computer: "local".into(),
+        project: "/work/app".into(),
+        isolation: Isolation::Local,
+        message: message("Work on GitHub issue alex/fieldnotes#224"),
+        github_issue: Some(issue),
+    };
+    let key = block_on(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
+    assert_eq!(key.as_deref(), Some("/work/app#9"));
+    assert_eq!(fake.methods(), ["worktree:create", "chat:send"], "an issue always gets its own Worktree");
+    assert_eq!(fake.args("worktree:create")[0]["githubIssue"], json!({ "repo": "alex/fieldnotes", "number": 224 }));
+    assert_eq!(
+        fake.args("chat:send")[0]["githubIssue"],
+        json!({ "repo": "alex/fieldnotes", "number": 224, "note": "only the search box" })
+    );
+}
+
+#[test]
 fn a_failed_send_says_what_failed_in_mains_words() {
     let fake = Fake::new();
     fake.refuse("chat:send", "Error invoking remote method 'chat:send': Error: The agent is busy.");
@@ -188,8 +217,13 @@ fn a_failed_send_says_what_failed_in_mains_words() {
     let error = now(writes::composer(&calls(&fake), &AT, sent)).unwrap_err();
     assert_eq!(error.to_string(), "Could not send the message: The agent is busy.");
     fake.refuse("worktree:create", "No base branch.");
-    let request =
-        NewChatRequest { computer: "local".into(), project: "/work/app".into(), isolation: Isolation::Worktree, message: message("Go") };
+    let request = NewChatRequest {
+        computer: "local".into(),
+        project: "/work/app".into(),
+        isolation: Isolation::Worktree,
+        message: message("Go"),
+        github_issue: None,
+    };
     let error = block_on(writes::start_chat(&calls(&fake), &AT, request)).unwrap_err();
     assert_eq!(error.to_string(), "Could not create the worktree: No base branch.");
 }

@@ -91,7 +91,7 @@ impl State {
         message.body = body.into();
         message.files.clear();
         message.images.clear();
-        let request = NewChatRequest { computer: computer.into(), project, isolation: Isolation::Worktree, message };
+        let request = NewChatRequest { computer: computer.into(), project, isolation: Isolation::Worktree, message, github_issue: None };
         let answer = self.source.start_chat(request);
         self.settings_await("dialogs/new-worktree", answer, move |s, answer| s.dialogs_new_worktree_started(open, answer));
     }

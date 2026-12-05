@@ -24,8 +24,8 @@ use serde_json::{Map, Value, json};
 
 use super::calls::{Commands, WRITES, client_message_id, started};
 use crate::data::{
-    Action, ActionReply, ChatAction, ChatId, ChatPatch, DataFuture, Delivery, HostWrite, Isolation, LinkEnd, NewChatRequest,
-    OutgoingMessage, PermissionMode, ScopeKey, SentAnswer, WorktreeId, ready, then,
+    Action, ActionReply, ChatAction, ChatId, ChatPatch, DataFuture, Delivery, GithubIssueStart, HostWrite, Isolation, LinkEnd,
+    NewChatRequest, OutgoingMessage, PermissionMode, ScopeKey, SentAnswer, WorktreeId, ready, then,
 };
 use crate::logic::identity::scopes::computer_of_key;
 
@@ -227,9 +227,25 @@ fn patch(commands: &Calls, key: &str, patch: Value) -> DataFuture<Value> {
     send(commands, key, "chat:patch", json!([scope, id, patch]))
 }
 
-/// The `worktree:create` request a new Chat in its own Worktree sends first.
-pub fn worktree_request(project: &str, prompt: &str) -> Value {
-    json!({ "projectPath": project, "useProjectBase": true, "prompt": prompt })
+/// The `worktree:create` request a new Chat in its own Worktree sends first (`issueWorktreeFields`: a GitHub issue
+/// names its branch).
+pub fn worktree_request(project: &str, prompt: &str, issue: Option<&GithubIssueStart>) -> Value {
+    let mut request = json!({ "projectPath": project, "useProjectBase": true, "prompt": prompt });
+    if let Some(issue) = issue {
+        request["githubIssue"] = json!({ "repo": issue.repo.as_ref(), "number": issue.number });
+    }
+    request
+}
+
+/// `issueSendFields`: the first message's `githubIssue`, which has the host read the issue and write the body, prompt
+/// and card itself.
+pub fn issue_send_fields(issue: Option<&GithubIssueStart>) -> Value {
+    let Some(issue) = issue else { return json!({}) };
+    let mut fields = json!({ "repo": issue.repo.as_ref(), "number": issue.number });
+    if let Some(note) = issue.note.as_deref().map(str::trim).filter(|note| !note.is_empty()) {
+        fields["note"] = json!(note);
+    }
+    json!({ "githubIssue": fields })
 }
 
 /// The Chat `worktree:create` made for its Worktree (`sessionForWorktree`).
@@ -245,8 +261,9 @@ pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -
     let scope = ScopeKey::project(&request.computer, &request.project);
     let style = at.style();
     let message = request.message;
-    match request.isolation {
-        Isolation::Local => {
+    let issue = request.github_issue;
+    match (request.isolation, &issue) {
+        (Isolation::Local, None) => {
             let Some(worktree) = at.checkout(scope.as_str()) else {
                 return ready(Err(anyhow::anyhow!("{NOT_SENT}: {} isn't loaded yet.", request.project)));
             };
@@ -256,7 +273,7 @@ pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -
             });
             then(sent, move |receipt| Ok(receipt["sessionId"].as_u64().map(|id| scope.chat_key(id))))
         }
-        Isolation::Worktree => {
+        _ => {
             let commands = commands.clone();
             started(Box::pin(async move {
                 let message = if super::uploads::needed(scope.as_str(), &message) {
@@ -266,14 +283,14 @@ pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -
                 } else {
                     message
                 };
-                let made = worktree_request(scope.as_str(), &message.body);
+                let made = worktree_request(scope.as_str(), &message.body, issue.as_ref());
                 let created = commands
                     .request(WRITES, scope.computer(), "worktree:create", json!([made]))
                     .await
                     .map_err(|error| failed(NO_WORKTREE, &error))?;
                 let (chat, worktree) =
                     session_for_worktree(&created).ok_or_else(|| anyhow::anyhow!("The new worktree has no Chat: nothing was sent."))?;
-                let body = send_request(scope.as_str(), Some(chat), worktree, &message, style);
+                let body = merged(send_request(scope.as_str(), Some(chat), worktree, &message, style), issue_send_fields(issue.as_ref()));
                 commands.request(WRITES, scope.computer(), "chat:send", json!([body])).await.map_err(|error| failed(NOT_SENT, &error))?;
                 Ok(Some(scope.chat_key(chat)))
             }))

@@ -72,6 +72,15 @@ pub enum Isolation {
     Worktree,
 }
 
+/// The GitHub issue a new Chat starts from (`githubIssue`): the host reads it with its own `gh`, names the Worktree's
+/// branch after it and writes the first message's card; `note` is what was typed with it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GithubIssueStart {
+    pub repo: Arc<str>,
+    pub number: u64,
+    pub note: Option<Arc<str>>,
+}
+
 /// A new Chat and its first message (`chat:send` without a Chat id, on the computer that holds the Project).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewChatRequest {
@@ -79,6 +88,8 @@ pub struct NewChatRequest {
     pub project: Arc<str>,
     pub isolation: Isolation,
     pub message: OutgoingMessage,
+    /// Starts it from a GitHub issue, always in a new Worktree.
+    pub github_issue: Option<GithubIssueStart>,
 }
 
 /// A write a source was asked for.

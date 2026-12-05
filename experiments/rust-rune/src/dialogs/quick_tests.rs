@@ -1,7 +1,7 @@
 use rune::{Env, Key, KeyEvent, Mods, Runtime};
 use serde_json::json;
 
-use super::issues::{SEARCH, github_first_message};
+use super::issues::{DEBOUNCE, SEARCH, WORKSPACES, github_first_message};
 use super::new_worktree::INPUT;
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::{Action, FixtureSource, Isolation};
@@ -135,4 +135,74 @@ fn link_issue_links_the_worktree_and_says_how_the_branch_changed() {
     rt.update(|s, _| s.dialogs_unlink_issue(&chat));
     rt.frame(2.0);
     assert_eq!(fixture.settings_host().calls_of("worktree:unlink-issue").len(), 1);
+}
+
+fn listed(rt: &Runtime<State>) -> Vec<String> {
+    rt.state
+        .dialogs
+        .issues
+        .as_ref()
+        .and_then(|p| p.list.as_ref())
+        .map(|l| l.issues.iter().map(|i| i.label.clone()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn an_issue_query_waits_a_quarter_second_after_the_last_keystroke() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.update(|s, tx| s.dialogs_github_issues(tx));
+    rt.frame(1.0 / 60.0);
+    let asked = || fixture.settings_host().calls_of("github:issues");
+    assert_eq!(asked().len(), 1, "opening asks at once");
+    assert!(asked()[0].args[0].get("query").is_none(), "an empty query is left out");
+    type_text(&mut rt, "rest");
+    rt.frame(DEBOUNCE - 0.05);
+    assert_eq!(asked().len(), 1, "still typing");
+    rt.frame(0.1);
+    assert_eq!(asked().len(), 2);
+    assert_eq!(asked()[1].args[0]["query"], json!("rest"));
+    assert_eq!(listed(&rt), ["#231 Rest timer keeps counting after the workout ends"]);
+    for _ in 0..4 {
+        key(&mut rt, Key::Backspace, Mods::default());
+    }
+    assert_eq!(asked().len(), 3, "clearing it asks at once");
+    assert!(asked()[2].args[0].get("query").is_none());
+}
+
+#[test]
+fn a_github_issue_carries_its_repository_number_and_the_typed_note_into_a_new_worktree() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    rt.update(|s, tx| s.dialogs_github_issues(tx));
+    rt.frame(1.0 / 60.0);
+    rt.update(|s, _| s.composer.edit = rune::TextEdit::new("Only the search box"));
+    rt.update(|s, _| s.dialogs_issue_pick(0));
+    rt.frame(1.0 / 60.0);
+    let request = started(&fixture).pop().expect("a Chat started");
+    assert_eq!(request.isolation, Isolation::Worktree, "an issue always starts in its own Worktree");
+    let issue = request.github_issue.expect("the issue rides with it");
+    assert_eq!((&*issue.repo, issue.number, issue.note.as_deref()), ("alex/fieldnotes", 231, Some("Only the search box")));
+    assert!(request.message.body.ends_with("Only the search box"));
+}
+
+#[test]
+fn linear_workspaces_show_as_tabs_and_a_tab_lists_its_issues() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture);
+    let chat = (*rt.state.open).clone().expect("an open Chat");
+    rt.update(|s, tx| s.dialogs_link_issue(&chat, tx));
+    rt.frame(1.0 / 60.0);
+    assert!(rt.find(WORKSPACES).is_some(), "two workspaces show as tabs");
+    assert!(listed(&rt)[0].starts_with("FLD-"));
+    let (x, y) = rt.find(&format!("{WORKSPACES}/1")).expect("Harbor Labs");
+    rt.pointer_down(x, y);
+    rt.pointer_up(x, y);
+    rt.frame(1.0 / 60.0);
+    let asked = fixture.settings_host().calls_of("linear:issues");
+    assert_eq!(asked.last().map(|call| call.args[0]["workspace"].clone()), Some(json!("harbor-labs")));
+    assert_eq!(listed(&rt), ["HBR-12 Ferry times are an hour off after the clocks change", "HBR-9 Dock map pins overlap when zoomed out"]);
+    assert_eq!(rt.state.dialogs.issues.as_ref().and_then(|p| p.listed.as_deref()), Some("harbor-labs"));
+    rt.update(|s, _| s.dialogs_issues_workspace("harbor-labs"));
+    assert_eq!(fixture.settings_host().calls_of("linear:issues").len(), asked.len(), "the listed tab doesn't ask again");
 }
