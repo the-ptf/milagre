@@ -279,6 +279,15 @@ fn root(request: &QuestionRequest) -> String {
     format!("chat/question/{}", request.request_id)
 }
 
+fn field_key(request: &QuestionRequest) -> String {
+    format!("{}/field", root(request))
+}
+
+/// The key of the typed answer that takes the prompt's place while the agent waits on a question.
+pub fn answer_field(s: &State) -> Option<String> {
+    asking(s).map(|(request, _)| field_key(request))
+}
+
 /// The composer's header while the agent waits on a question (`QuestionPromptComposer`'s `QuestionBanner`).
 pub fn header(s: &State, look: Look) -> Option<El> {
     let (request, waiting) = asking(s)?;
@@ -297,7 +306,7 @@ pub fn answer_input(s: &State, look: Look, font: TextStyle) -> Option<El> {
     let (on_edit, on_change, multi) = (draft.clone(), draft, question.multi_select);
     Some(
         text_input(&edit, font)
-            .key(format!("{}/field", root(request)))
+            .key(field_key(request))
             .label(placeholder(question))
             .placeholder(placeholder(question), t.ink3)
             .caret(t.ink, t.accent.alpha(0.25))

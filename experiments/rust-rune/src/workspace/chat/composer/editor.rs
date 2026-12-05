@@ -45,6 +45,11 @@ fn shadows(t: &Theme, ultracode: bool) -> [Shadow; 2] {
     }
 }
 
+/// The key of the field the composer types into: the prompt, or the answer while a question waits.
+pub fn prompt_key(s: &State) -> String {
+    question::answer_field(s).unwrap_or_else(|| INPUT.to_owned())
+}
+
 /// The prompt editor: `text-[chat-size + 1px] leading-5`, 68 high at rest and 100 at most before it scrolls.
 pub fn input(s: &State, look: Look) -> El {
     let t = look.t;

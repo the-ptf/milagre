@@ -38,7 +38,7 @@ use std::sync::Arc;
 use rune::{El, TextEdit, col};
 
 pub use attachments::Attachment;
-pub use editor::INPUT;
+pub use editor::{INPUT, prompt_key};
 pub use menu::{MenuRow, MenuScope, MenuState, Pick};
 pub use new_chat::{NewChat, NewChatProject};
 pub use prompt::{History, Known, MenuKind, PromptToken};

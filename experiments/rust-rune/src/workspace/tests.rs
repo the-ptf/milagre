@@ -379,3 +379,59 @@ fn a_sidebar_change_builds_the_sidebar_but_not_the_transcript_or_the_composer() 
     assert_eq!(builds("chat/scroll"), transcript, "the transcript is kept");
     assert_eq!(builds("composer/dock"), composer, "the composer is kept");
 }
+
+/// The focused element's key, and whether its focus shows (`:focus-visible`).
+fn focus(rt: &Runtime<State>) -> Option<(String, bool)> {
+    rt.elements().into_iter().find(|e| e.focused).map(|e| (e.key.unwrap_or(e.path), e.focus_visible))
+}
+
+fn row_titled(rt: &Runtime<State>, title: &str) -> String {
+    rt.state.model.rows.iter().find(|r| r.title == title).unwrap_or_else(|| panic!("no row {title}")).key.clone()
+}
+
+fn settle(rt: &mut Runtime<State>) {
+    rt.frame(2.0);
+    rt.frame(2.016);
+    rt.frame(2.5);
+}
+
+#[test]
+fn an_accessibility_press_on_a_row_hands_focus_to_the_prompt_without_a_ring() {
+    use rune::accesskit::{Action, ActionData};
+    let mut rt = runtime(|_| {});
+    let typed = Some(ActionData::Value("a draft".into()));
+    assert!(rt.accessibility_action(chat::composer::INPUT, Action::SetValue, typed));
+    settle(&mut rt);
+    assert_eq!(focus(&rt), Some((chat::composer::INPUT.to_owned(), true)), "a reader's edit focuses the prompt as the keys do");
+    let orbit = row_titled(&rt, "Orbit ops");
+    assert!(rt.accessibility_action(&orbit, Action::Click, None));
+    settle(&mut rt);
+    assert_eq!(rt.state.open.as_deref(), Some(orbit.as_str()));
+    let answer = chat::composer::prompt_key(&rt.state);
+    assert_ne!(answer, chat::composer::INPUT, "Orbit ops waits on a question, whose answer takes the prompt's place");
+    assert_eq!(focus(&rt), Some((answer, false)), "focus goes to the prompt, as main's does");
+    assert!(rt.elements().iter().all(|e| !e.focus_visible), "no ring stays on a row");
+}
+
+#[test]
+fn a_click_on_a_row_hands_focus_to_the_prompt_without_a_ring() {
+    let mut rt = runtime(|_| {});
+    let other = row_titled(&rt, "Rust terminal owner migration");
+    press(&mut rt, &other);
+    assert_eq!(rt.state.open.as_deref(), Some(other.as_str()));
+    assert_eq!(focus(&rt), Some((chat::composer::INPUT.to_owned(), false)));
+}
+
+#[test]
+fn the_keys_ring_a_row_and_return_opens_its_chat_in_the_prompt() {
+    let mut rt = runtime(|_| {});
+    let other = row_titled(&rt, "Rust terminal owner migration");
+    let to = other.clone();
+    rt.update(move |_, tx| tx.focus(to, true));
+    rt.frame(1.0);
+    assert_eq!(focus(&rt), Some((other.clone(), true)), "a row the keys reach shows its ring");
+    rt.key(rune::KeyEvent { key: rune::Key::Enter, mods: rune::Mods::default() });
+    settle(&mut rt);
+    assert_eq!(rt.state.open.as_deref(), Some(other.as_str()), "Return presses the row, as a button");
+    assert_eq!(focus(&rt), Some((chat::composer::INPUT.to_owned(), true)));
+}

@@ -137,7 +137,8 @@ fn done_row(look: Look, r: &Row, with_computer: bool, now: i64) -> El {
         .role("button")
         .label(r.title.clone())
         .focusable(true)
-        .on_press(move |s: &mut State| s.open_chat(&open_key))
+        .press_on_return()
+        .on_press_tx(move |s: &mut State, tx| s.pick_chat(&open_key, tx))
         .on_secondary_press(move |s: &mut State, at, _| s.sidebar_open_menu(&menu_key, at))
         .child(line);
     if with_computer {

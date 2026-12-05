@@ -100,7 +100,7 @@ fn rail_tile(s: &State, look: Look, i: usize) -> El {
         .label(format!("{}, {}", r.project, r.title))
         .help(r.title.clone())
         .checked(selected)
-        .on_press(move |s: &mut State| s.open_chat(&key))
+        .on_press_tx(move |s: &mut State, tx| s.pick_chat(&key, tx))
         .child(tile)
 }
 

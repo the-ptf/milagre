@@ -211,6 +211,13 @@ impl State {
         self.show_chat(key);
     }
 
+    /// A Chat row's press (`onPick`): shows the Chat with focus in its prompt, as main's composer takes it, ringed only
+    /// when the keys pressed the row. A pointer or an assistive client leaves no ring behind, here or on a row.
+    pub fn pick_chat(&mut self, key: &str, tx: &mut Tx) {
+        self.open_chat(key);
+        tx.focus(workspace::chat::composer::prompt_key(self), tx.by_keys());
+    }
+
     /// Shows the Chat `key` in the card and leaves a Link, keeping the page it shows beside (a Routine Run's Chat).
     pub fn show_chat(&mut self, key: &str) {
         self.leave_link();

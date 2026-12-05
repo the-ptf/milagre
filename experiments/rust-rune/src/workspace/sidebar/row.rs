@@ -552,13 +552,14 @@ pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Fam
         .label(r.title.clone())
         .description(format!("{} · {}", r.project, chat_mark_presentation(r.mark).label))
         .checked(active)
-        .focusable(true);
+        .focusable(true)
+        .press_on_return();
     if !active && !renaming {
         button = button.hover(hover);
     }
     if !renaming {
         button = button
-            .on_press(move |s: &mut State| s.open_chat(&key))
+            .on_press_tx(move |s: &mut State, tx| s.pick_chat(&key, tx))
             .on_secondary_press(move |s: &mut State, at, _| s.sidebar_open_menu(&menu_key, at))
             .on_key(move |s: &mut State, event: &rune::KeyEvent, _| s.sidebar_drag_key(&key_key, event))
             .drag_threshold(4.0)
