@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use rune::{El, Env, Runtime, col, row, text};
 
 use super::*;
-use crate::theme::{Appearance, ColorMode, Look};
+use crate::test_support::dark_look as look;
 use crate::workspace::GUTTER;
 use crate::workspace::layout::SIDEBAR_MIN_WIDTH;
 
@@ -79,10 +79,6 @@ struct Window {
 
 fn dock(s: &mut Window) -> &mut Dock {
     &mut s.dock
-}
-
-fn look() -> Look {
-    Look::new(Appearance { mode: ColorMode::Dark, ..Appearance::default() }, true)
 }
 
 const ROOM: f32 = 1136.0;

@@ -7,6 +7,7 @@ use super::page::Section;
 use super::*;
 use crate::app::{WINDOW_SIZE, spec};
 use crate::data::FixtureSource;
+use crate::test_support::window;
 use crate::workspace;
 
 fn step(rt: &mut Runtime<State>, clock: &mut f64) {
@@ -87,8 +88,7 @@ fn the_palette_opens_the_page_in_place_of_the_chat_and_closes_it_again() {
 fn the_board_fits_before_its_first_layout_is_measured() {
     let mut state = State::fixture();
     scenes::page_library(&mut state);
-    let mut rt = Runtime::new(state, workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
+    let mut rt = window(state);
     let measured = rt.presented(CANVAS_KEY).expect("drawn").0;
     let mut guessed = None;
     rt.update(|s, _| {

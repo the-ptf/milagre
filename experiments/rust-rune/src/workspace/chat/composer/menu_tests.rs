@@ -1,9 +1,10 @@
-use rune::{Color, Env, Key, KeyEvent, Mods, Runtime};
+use rune::{Color, Key, KeyEvent, Mods, Runtime};
 
 use super::editor::INPUT;
 use super::*;
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::{Action, FixtureSource, Recorder};
+use crate::test_support::window;
 use crate::theme::metrics::RADIUS_WINDOW;
 
 fn runtime(change: impl FnOnce(&mut State)) -> (Runtime<State>, Recorder) {
@@ -11,8 +12,7 @@ fn runtime(change: impl FnOnce(&mut State)) -> (Runtime<State>, Recorder) {
     let recorder = fixture.recorder().clone();
     let mut state = State::on_fixture(fixture);
     change(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
+    let mut rt = window(state);
     rt.update(|_, tx| tx.focus(INPUT, true));
     rt.frame(0.0);
     (rt, recorder)

@@ -12,6 +12,7 @@ use crate::data::{
     StepKind, StepStatus,
 };
 use crate::logic::marks::display_clock::format_elapsed;
+use crate::test_support::tree;
 use crate::workspace::model::TranscriptItem;
 use crate::workspace::view;
 
@@ -37,10 +38,6 @@ pub fn press(rt: &mut Runtime<State>, key: &str) {
 
 fn element_text(rt: &Runtime<State>, key: &str) -> Option<String> {
     rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key)).and_then(|e| e.text)
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
 }
 
 fn every_card() -> Vec<Card> {

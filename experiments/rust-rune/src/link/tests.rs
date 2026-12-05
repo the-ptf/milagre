@@ -3,20 +3,15 @@ use rune::{Env, Runtime, Tx};
 use crate::app::{State, WINDOW_SIZE};
 use crate::data::canvas_fixture::{CHECKOUT, PAIRING};
 use crate::platform::commands::Command;
+use crate::test_support::{click as press, window};
 use crate::workspace::dock::PanelKind;
 
 fn runtime(scene: fn(&mut State)) -> Runtime<State> {
     let mut state = State::fixture();
     scene(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
+    let mut rt = window(state);
     rt.frame(0.1);
     rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
 }
 
 #[test]

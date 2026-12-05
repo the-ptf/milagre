@@ -92,14 +92,10 @@ pub fn text_area<S: 'static>(
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::dark_look as look;
     use rune::{Env, Key, KeyEvent, Runtime, col};
 
     use super::*;
-    use crate::theme::{Appearance, ColorMode};
-
-    fn look() -> Look {
-        Look::new(Appearance { mode: ColorMode::Dark, ..Appearance::default() }, true)
-    }
 
     struct Form {
         name: TextEdit,

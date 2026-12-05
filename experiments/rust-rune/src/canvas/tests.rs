@@ -7,14 +7,14 @@ use crate::data::link_scope;
 use crate::logic::canvas::CanvasFilter;
 use crate::logic::canvas::layout::Side;
 use crate::platform::commands::Command;
+use crate::test_support::window;
 use crate::workspace::sidebar_right;
 
 fn runtime(scene: fn(&mut State)) -> Runtime<State> {
     let mut state = State::fixture();
     state.canvas.clock = Some(crate::data::fixture::NOW);
     scene(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
+    let mut rt = window(state);
     rt.frame(0.1);
     rt
 }

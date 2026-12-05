@@ -10,6 +10,7 @@ use super::run::terminal_command;
 use super::{BODY, HEIGHT, MIN_HEIGHT};
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::fixture::FixtureSource;
+use crate::test_support::cmd;
 
 const OTHER: &str = "/fixture/milagre-ade#72";
 
@@ -87,10 +88,6 @@ impl Run {
         let [cw, ch] = self.rt.state.terminals.metrics.get().expect("metrics").cell;
         (screen[0] + (f32::from(col) + 0.25) * cw, screen[1] + (f32::from(row) + 0.5) * ch)
     }
-}
-
-fn cmd(c: char) -> KeyEvent {
-    KeyEvent { key: Key::Command(c), mods: Mods { cmd: true, ..Mods::default() } }
 }
 
 fn ctrl_text(c: char) -> KeyEvent {

@@ -6,7 +6,7 @@ use super::scenes::first_launch_fixture;
 use super::{AgentState, Form, FormKind, Onboarding, Step, agent_rows, first_chat_starters, home_path, intro};
 use crate::app::{State, WINDOW_SIZE, spec};
 use crate::data::{DataSource, FixtureSource, LOCAL, Polled, poll_once};
-use crate::theme::{Appearance, ColorMode, Look};
+use crate::test_support::light_look as look;
 
 fn runtime() -> Runtime<State> {
     let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
@@ -32,10 +32,6 @@ fn scratch(name: &str) -> PathBuf {
     let file = dir.join(super::INTRO_SEEN_FILE);
     let _ = std::fs::remove_file(&file);
     file
-}
-
-fn look() -> Look {
-    Look::new(Appearance { mode: ColorMode::Light, ..Appearance::default() }, false)
 }
 
 fn first_launch() -> State {

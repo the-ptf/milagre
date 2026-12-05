@@ -17,14 +17,10 @@ pub fn scroll_area(look: Look, key: &str, content: El, fade: f32) -> El {
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::light_look as look;
     use rune::{Env, Runtime, el};
 
     use super::*;
-    use crate::theme::{Appearance, ColorMode};
-
-    fn look() -> Look {
-        Look::new(Appearance { mode: ColorMode::Light, ..Appearance::default() }, false)
-    }
 
     #[test]
     fn a_long_list_scrolls_inside_its_height() {

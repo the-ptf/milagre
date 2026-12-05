@@ -235,14 +235,10 @@ fn radios<S: 'static>(
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::dark_look as look;
     use rune::{Env, Key, KeyEvent, Mods, Runtime};
 
     use super::*;
-    use crate::theme::{Appearance, ColorMode};
-
-    fn look() -> Look {
-        Look::new(Appearance { mode: ColorMode::Dark, ..Appearance::default() }, true)
-    }
 
     #[derive(Default)]
     struct Picks {

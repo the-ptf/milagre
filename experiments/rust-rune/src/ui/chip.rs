@@ -234,14 +234,10 @@ pub fn status_pill(look: Look, key: &str, tone: PillTone, icon: Option<&'static 
 
 #[cfg(test)]
 mod tests {
+    use crate::test_support::light_look as look;
     use rune::{Env, Runtime, col};
 
     use super::*;
-    use crate::theme::{Appearance, ColorMode};
-
-    fn look() -> Look {
-        Look::new(Appearance { mode: ColorMode::Light, ..Appearance::default() }, false)
-    }
 
     #[derive(Default)]
     struct Filters {

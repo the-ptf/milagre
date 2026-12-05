@@ -2,13 +2,14 @@
 
 use std::sync::Arc;
 
-use rune::{Env, Key, KeyEvent, Mods, Runtime, TextEdit};
+use rune::{Key, KeyEvent, Mods, Runtime, TextEdit};
 
 use super::shortcut;
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::{Action as Sent, FixtureSource};
 use crate::logic::dictation::{Error, ErrorKind, Phase, Selection};
 use crate::platform::speech::take::{Scripted, TakeEvent};
+use crate::test_support::window;
 use crate::workspace::chat::composer::SendState;
 
 fn scripted(partial: &str, done: &str) -> Scripted {
@@ -215,8 +216,7 @@ fn runtime(take: Scripted, change: impl FnOnce(&mut State)) -> (Runtime<State>, 
     let (mut s, fixture, _) = state(take);
     draft(&mut s, "", 0, 0);
     change(&mut s);
-    let mut rt = Runtime::new(s, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
+    let rt = window(s);
     (rt, fixture)
 }
 
