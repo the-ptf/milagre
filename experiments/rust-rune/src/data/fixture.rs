@@ -777,6 +777,9 @@ pub fn chat_page(messages: Vec<ChatMessage>, page: PageRequest) -> MessagePage {
     MessagePage { has_more: start > 0, total, messages: messages[start..end].to_vec() }
 }
 
+/// An answered approval or question: its Chat's key and its request id.
+type Answered = (String, Arc<str>);
+
 /// [`FixtureData`] behind the [`DataSource`] calls; every answer is ready at once.
 #[derive(Clone, Default)]
 pub struct FixtureSource {
@@ -802,7 +805,7 @@ pub struct FixtureSource {
     sidebar_prefs: Arc<Mutex<serde_json::Value>>,
     /// The approvals and questions answered so far, by Chat key and request id: the agent took them, so `chat:runs`
     /// leaves them out.
-    resolved: Arc<Mutex<std::collections::BTreeSet<(String, Arc<str>)>>>,
+    resolved: Arc<Mutex<std::collections::BTreeSet<Answered>>>,
 }
 
 impl FixtureSource {

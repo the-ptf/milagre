@@ -259,9 +259,8 @@ fn a_fold_header_is_named_by_what_it_shows() {
 
 #[test]
 fn a_commands_output_starts_at_its_first_line() {
-    let mut step = ChatStep::default();
-    step.kind = Some(StepKind::Shell);
-    step.detail = Some("$ npm run build:desktop\n\nbuilt in 41.2s".into());
+    let step =
+        ChatStep { kind: Some(StepKind::Shell), detail: Some("$ npm run build:desktop\n\nbuilt in 41.2s".into()), ..ChatStep::default() };
     let sections = super::summary::step_sections(&step);
     assert_eq!(sections.input, "npm run build:desktop");
     assert_eq!(sections.output, "built in 41.2s");
