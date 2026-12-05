@@ -81,17 +81,19 @@ export function replyActivity(
     body,
     allSteps.filter((step) => step.kind !== "setup" && !isCard(step)),
   );
-  const answerIndex = parts.map((part) => part.type).lastIndexOf("text");
-  const keptIndex = settled
+  const signOffIndex = parts.map((part) => part.type).lastIndexOf("text");
+  const range = settled
     ? signedOffAnswer(
+        body,
         replyParts(
           body,
           allSteps.filter((step) => step.kind !== "setup"),
         ),
-        parts,
-        answerIndex,
+        parts[signOffIndex],
       )
-    : -1;
+    : null;
+  const keptIndex = range ? keepRange(body, parts, range) : -1;
+  const answerIndex = parts.map((part) => part.type).lastIndexOf("text");
   const activity = parts.flatMap((part, index): ActivityEntry[] => {
     if (index === answerIndex || index === keptIndex) return [];
     return part.type === "text" ? [part] : part.steps.map((step) => ({ type: "step", step }));
@@ -125,25 +127,50 @@ const isNarration = (text: string) =>
  * The answer a short sign-off followed, as T3 Code keeps it: walking back from the sign-off past thinking, a few
  * housekeeping calls and short lines, the first longer text, when it is half again as long and not narration.
  */
-function signedOffAnswer(withCards: ReplyPart[], parts: ReplyPart[], answerIndex: number): number {
-  const signOff = answerIndex === -1 ? "" : (parts[answerIndex] as { text: string }).text.trim();
-  if (!signOff || !isThin(signOff)) return -1;
+function signedOffAnswer(body: string, withCards: ReplyPart[], last: ReplyPart | undefined): { start: number; end: number } | null {
+  const signOff = last?.type === "text" ? last.text.trim() : "";
+  if (!signOff || !isThin(signOff)) return null;
+  const starts = textStarts(body, withCards);
   let housekeeping = 0;
   for (let index = withCards.map((part) => part.type).lastIndexOf("text") - 1; index >= 0; index -= 1) {
     const part = withCards[index]!;
     if (part.type === "steps") {
       for (const step of part.steps) {
         if (step.kind === "thinking") continue;
-        if (!HOUSEKEEPING_TOOL.test(step.source?.name ?? "") || ++housekeeping > 4) return -1;
+        if (!HOUSEKEEPING_TOOL.test(step.source?.name ?? "") || ++housekeeping > 4) return null;
       }
       continue;
     }
     const text = part.text.trim();
     if (text.length < 180) continue;
-    if (text.length < signOff.length * 1.5 || isNarration(text)) return -1;
-    return parts.findLastIndex((other, at) => at < answerIndex && other.type === "text" && other.text === part.text);
+    if (text.length < signOff.length * 1.5 || isNarration(text)) return null;
+    return { start: starts[index]!, end: starts[index]! + part.text.length };
   }
-  return -1;
+  return null;
+}
+
+/** Where each text part starts in the body (parts are its slices, in order). */
+function textStarts(body: string, parts: ReplyPart[]): number[] {
+  let cursor = 0;
+  return parts.map((part) => {
+    if (part.type !== "text") return cursor;
+    const start = body.indexOf(part.text, cursor);
+    cursor = start + part.text.length;
+    return start;
+  });
+}
+
+/** Splits the text part holding the kept range out on its own (cards left out of `parts` can merge texts around it). */
+function keepRange(body: string, parts: ReplyPart[], range: { start: number; end: number }): number {
+  const starts = textStarts(body, parts);
+  const index = parts.findIndex((part, at) => part.type === "text" && starts[at]! <= range.start && range.end <= starts[at]! + part.text.length);
+  if (index === -1) return -1;
+  const start = starts[index]!;
+  const end = start + (parts[index] as { text: string }).text.length;
+  const before = body.slice(start, range.start);
+  const pieces = [before, body.slice(range.start, range.end), body.slice(range.end, end)].filter((text) => text.trim());
+  parts.splice(index, 1, ...pieces.map((text): ReplyPart => ({ type: "text", text })));
+  return before.trim() ? index + 1 : index;
 }
 
 /**
@@ -157,7 +184,7 @@ export function liveThoughtLine(steps: ChatStep[]): string {
   const heading = [...detail.matchAll(/^(?:\*\*[^*\n]+\*\*|#{1,6}[ \t]+[^\n]+)[ \t]*$/gm)].at(-1);
   const body = heading ? detail.slice(heading.index + heading[0].length) : detail;
   if (heading && !body.trim() && at === steps.length - 1) return "";
-  const section = body.trim() ? body : detail;
+  const section = body.trim() ? body : (heading?.[0] ?? detail);
   const text = section
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, "")

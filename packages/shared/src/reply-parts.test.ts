@@ -417,6 +417,13 @@ test("the sign-off rule leaves work, narration, rich sign-offs and similar lengt
   });
   assert.equal(settled(`${ANSWER}\n\nDone.`, [card("c", ANSWER.length), thought("t", ANSWER.length)]), "", "a card is work, though it renders apart");
   assert.equal(settled(`${ANSWER}\n\nDone.`, [thought("t", ANSWER.length), card("c", ANSWER.length + 7)]), ANSWER, "a card after the sign-off does not count");
+  const lead = "Opening the page.\n\n";
+  const merged = replyActivity(`${lead}${ANSWER}\n\nDone.`, [card("c", lead.length), used("p", "phase_set", lead.length + ANSWER.length)], { settled: true });
+  assert.equal(merged.kept.trim(), ANSWER.trim(), "a card before the answer leaves it kept");
+  assert.deepEqual(
+    merged.activity.filter((entry) => entry.type === "text").map((entry) => (entry as { text: string }).text.trim()),
+    ["Opening the page."],
+  );
 });
 
 test("the live row shows the latest thought's first sentence, after its last heading", () => {
@@ -426,5 +433,6 @@ test("the live row shows the latest thought's first sentence, after its last hea
   assert.equal(liveThoughtLine([said("**Comparing versions**\n\nThe daemon speaks `v3`. More later.", 0)]), "The daemon speaks v3.");
   assert.equal(liveThoughtLine([said("**Comparing versions**", 0)]), "", "the title already shows a bare heading");
   assert.equal(liveThoughtLine([said("**Comparing versions**", 0), step("a", 0), step("b", 0)]), "Comparing versions", "calls after it take the title");
+  assert.equal(liveThoughtLine([said("**Old heading**\n\nEarlier sentence.\n\n**New heading**", 0), step("a", 0)]), "New heading");
   assert.equal(liveThoughtLine([said("- see [the docs](https://x.y) for it", 0)]), "see the docs for it");
 });
