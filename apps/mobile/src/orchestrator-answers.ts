@@ -56,7 +56,6 @@ export function createAnswers(now: () => number = Date.now) {
   };
 }
 
-export type Answers = ReturnType<typeof createAnswers>;
 export const sentAnswers = createAnswers();
 
 /** A card whose answer is on its way leaves Needs you for Running with a spinner, until the computer reports where it went. */
