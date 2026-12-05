@@ -32,7 +32,7 @@ Module._resolveFilename = function (request, parent, ...rest) {
   }
 };
 const source = (name) => path.join(repo, "packages/core/src", name);
-const MODULES = ["project-states.cjs", "project-store.cjs", "message-store.cjs", "chat-db.cjs", "project-content.cjs"].map(source);
+const MODULES = ["project-states.cjs", "project-store.cjs", "message-store.cjs", "chat-db.cjs", "project-content.cjs", "chat-summaries.cjs"].map(source);
 const { snapshot, placeholders } = require("./writer-node.cjs");
 const { USER_DECISIONS } = require(source("agents/permissions.cjs"));
 const { validAnswers } = require(source("agents/questions.cjs"));

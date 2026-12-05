@@ -24,7 +24,7 @@ Module._resolveFilename = function (request, ...rest) {
   return resolve.call(this, request, ...rest);
 };
 const source = (name) => path.join(repo, "packages/core/src", name);
-const STORAGE = ["project-store.cjs", "message-store.cjs", "chat-db.cjs", "project-content.cjs"].map(source);
+const STORAGE = ["project-store.cjs", "message-store.cjs", "chat-db.cjs", "project-content.cjs", "chat-summaries.cjs"].map(source);
 
 /** The storage modules, fresh: a restart drops their per-process state (saved rows, settled digests, sweeps). */
 function load({ fresh = false } = {}) {
