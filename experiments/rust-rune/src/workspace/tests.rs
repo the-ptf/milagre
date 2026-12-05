@@ -540,3 +540,31 @@ fn the_keys_ring_a_row_and_return_opens_its_chat_in_the_prompt() {
     assert_eq!(rt.state.open.as_deref(), Some(other.as_str()), "Return presses the row, as a button");
     assert_eq!(focus(&rt), Some((chat::composer::INPUT.to_owned(), true)));
 }
+
+#[test]
+fn the_transcript_runs_under_the_dock_and_ends_above_it() {
+    let key = fixture_key("Release train v0.233");
+    let mut rt = runtime(|s| s.open_chat(&key));
+    rt.frame(0.032);
+    let (card, scroll, dock, foot) = (rect(&rt, "card"), rect(&rt, "chat/scroll"), rect(&rt, "chat/dock"), rect(&rt, "chat/foot"));
+    assert_eq!(scroll[1] + scroll[3], card[1] + card[3], "the scroller reaches the card's foot");
+    assert_eq!(dock[1] + dock[3], card[1] + card[3], "the dock floats at the foot");
+    assert_eq!(
+        foot[3],
+        dock[3].ceil() + crate::workspace::chat::COMPOSER_GAP,
+        "the transcript ends the dock's height and a gap above the foot"
+    );
+}
+
+#[test]
+fn the_wheel_scrolls_the_transcript_over_the_dock_beside_the_pills() {
+    let key = fixture_key("Release train v0.233");
+    let mut rt = runtime(|s| s.open_chat(&key));
+    rt.frame(0.032);
+    let (pills, composer) = (rect(&rt, "pills"), rect(&rt, "composer"));
+    let before = rect(&rt, "chat/foot");
+    rt.wheel(composer[0] + composer[2] - 40.0, pills[1] + pills[3] / 2.0, 400.0);
+    rt.frame(0.5);
+    rt.frame(1.5);
+    assert!(rect(&rt, "chat/foot")[1] > before[1] + 100.0, "the transcript scrolled up from over the empty pills row");
+}

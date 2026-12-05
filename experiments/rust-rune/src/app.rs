@@ -65,6 +65,9 @@ pub struct State {
     /// Where layout put the Chat card, the composer and the model chip: layout writes it, apart from the composer, so
     /// a move rebuilds only what places itself by it.
     pub composer_anchors: Tracked<crate::workspace::chat::composer::Anchors>,
+    /// The height of the dock floating over the transcript's foot (pills row and composer), which the transcript pads
+    /// its end by.
+    pub dock_height: Tracked<f32>,
     /// The composer's dictation: the take, its words in the draft, the microphone's states and the shortcut.
     pub dictation: Tracked<crate::workspace::chat::composer::dictation::DictationState>,
     /// Which menu, picker or hover card is open.
@@ -157,6 +160,7 @@ impl State {
             settings: Tracked::new(crate::settings::Settings::default()),
             composer: Tracked::new(Composer::default()),
             composer_anchors: Default::default(),
+            dock_height: Default::default(),
             dictation: Tracked::new(Default::default()),
             surfaces: Tracked::new(Surfaces::default()),
             overlays: Default::default(),

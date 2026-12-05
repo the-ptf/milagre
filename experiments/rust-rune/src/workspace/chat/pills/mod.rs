@@ -19,7 +19,6 @@ use crate::data::Checkpoint;
 use crate::icons::{self, IconSize};
 use crate::logic::plan::{current_phase, task_counts};
 use crate::theme::Look;
-use crate::theme::elevation::GLASS_ALPHA;
 use crate::theme::metrics::CONTROL_SM;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
 use crate::ui::chip::PillTone;
@@ -93,7 +92,7 @@ fn glass(look: Look, base: El, tone: PillTone) -> El {
     } else {
         (rune::Color::WHITE.alpha(0.55), rune::Color::BLACK.alpha(0.05))
     };
-    base.fill(fill.alpha(GLASS_ALPHA))
+    base.fill(fill)
         .hover(t.hover)
         .box_shadow(Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color: ring, inset: false })
         .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: highlight, inset: true })
@@ -218,7 +217,7 @@ fn pr_action_pill(s: &State, look: Look) -> Option<El> {
     let number = merge_pill(s)?;
     let parts = Parts { icon: Some(&icons::GIT_MERGE), medium: true, ..Parts::default() };
     let pill = status_pill(look, "pills/merge", PillTone::Green, parts, &format!("Merge #{number}"));
-    Some(if busy { pill.opacity(0.4).disabled(true) } else { pill.on_press(open_pr_panel) })
+    Some(if busy { crate::ui::button::dimmed_floating(look.t, pill, ROW_HEIGHT / 2.0) } else { pill.on_press(open_pr_panel) })
 }
 
 fn review_pill(s: &State, look: Look) -> Option<El> {

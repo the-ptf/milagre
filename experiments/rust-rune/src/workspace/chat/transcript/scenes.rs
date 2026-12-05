@@ -9,6 +9,14 @@ fn own(s: &mut State) {
     s.chat_column.chat = s.model.chat.key.clone();
 }
 
+/// The pinned release Chat: an approval card at the foot, under the Merge pill and the composer.
+pub fn approval_foot(s: &mut State) {
+    let key = crate::workspace::tabs::scenes::key_of(s, "Release train v0.233");
+    s.open_chat(&key);
+    crate::workspace::tabs::sync::update(s, 0.0);
+    own(s);
+}
+
 pub fn fold_open(s: &mut State) {
     own(s);
     s.chat_column.open_folds.insert("chat/fold/live.f".into());

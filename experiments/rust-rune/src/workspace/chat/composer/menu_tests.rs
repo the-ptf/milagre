@@ -241,17 +241,15 @@ fn the_at_menu_offers_paradise_and_the_browser() {
 }
 
 #[test]
-fn the_tray_rises_from_behind_the_card_which_turns_solid() {
+fn the_tray_rises_from_behind_the_card() {
     let (mut rt, _) = runtime(|_| {});
-    let before = fill(&rt, "composer");
     type_text(&mut rt, "@src/");
     let card = rect(&rt, "composer");
     let menu = rect(&rt, "composer/menu");
     assert_eq!(menu[0], card[0] + 20.0, "20 in from the card's left");
     assert_eq!(menu[2], card[2] - 40.0, "and from its right");
     assert_eq!(menu[1] + menu[3], card[1] + RADIUS_WINDOW, "its foot tucked under the card's top");
-    assert!(before.a < 1.0);
-    assert_eq!(fill(&rt, "composer").a, 1.0, "the card turns solid over the tray");
+    assert_eq!(fill(&rt, "composer").a, 1.0, "the card is solid over the tray");
 }
 
 #[test]

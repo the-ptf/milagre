@@ -507,12 +507,12 @@ fn build_row(s: &State, plan: &Plan, i: usize) -> El {
 }
 
 /// The scrolling transcript, `column` wide: a zone, reused while nothing it reads changes.
-pub fn transcript(s: &State, column: f32) -> El {
-    let inputs = (column.to_bits(), crate::markdown::run_error(s), crate::markdown::runs_here(s));
-    crate::ui::zone::zone("chat/scroll", inputs, || scroll(s, column))
+pub fn transcript(s: &State, column: f32, foot: f32) -> El {
+    let inputs = (column.to_bits(), foot.to_bits(), crate::markdown::run_error(s), crate::markdown::runs_here(s));
+    crate::ui::zone::zone("chat/scroll", inputs, || scroll(s, column, foot))
 }
 
-fn scroll(s: &State, column: f32) -> El {
+fn scroll(s: &State, column: f32, foot: f32) -> El {
     s.chat_column.ticks.begin();
     let plan = Rc::new(Plan::of(s));
     let count = plan.len();
@@ -541,4 +541,5 @@ fn scroll(s: &State, column: f32) -> El {
         .scroll(ScrollSpec::stick_bottom())
         .on_far_from_bottom(240.0, |s: &mut State, far| s.chat_column.far = far)
         .child(list)
+        .child(el().key("chat/foot").h(foot).min_h(foot))
 }

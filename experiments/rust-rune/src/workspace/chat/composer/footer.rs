@@ -8,9 +8,9 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::prs::blockers::BlockerTone;
 use crate::theme::Look;
-use crate::theme::elevation::{GLASS_ALPHA, with_shadows};
+use crate::theme::elevation::with_shadows;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
-use crate::ui::button::{Button, DISABLED_OPACITY, Variant};
+use crate::ui::button::{Button, Variant};
 use crate::ui::motion::PRESS_SCALE;
 
 /// `StatusPill`: `h-7 gap-1.5 rounded-full px-2.5 text-12`.
@@ -30,7 +30,7 @@ pub fn pr_pill(s: &State, look: Look) -> Option<El> {
         BlockerTone::Orange => (t.orange, t.orange_ink),
     };
     let disabled = c.block.is_some() || c.running;
-    let fill = t.surface.mix(tint, 0.09).alpha(GLASS_ALPHA);
+    let fill = t.surface.mix(tint, 0.09);
     let highlight = if t.is_dark() { Color::WHITE.alpha(0.08) } else { Color::WHITE.alpha(0.55) };
     let drop = if t.is_dark() { Color::BLACK.alpha(0.24) } else { t.ink.alpha(0.05) };
     let button = row()
@@ -50,7 +50,7 @@ pub fn pr_pill(s: &State, look: Look) -> Option<El> {
         with_shadows(button, [ring(tint.alpha(0.25)), Shadow { x: 0.0, y: 1.0, blur: 0.0, spread: 0.0, color: highlight, inset: true }])
             .box_shadow(Shadow { x: 0.0, y: 1.0, blur: 2.0, spread: 0.0, color: drop, inset: false });
     Some(if disabled {
-        button.opacity(DISABLED_OPACITY).disabled(true)
+        crate::ui::button::dimmed_floating(t, button, PILL_HEIGHT / 2.0)
     } else {
         button.hover(t.hover).press_scale(PRESS_SCALE).on_press(|s: &mut State| s.composer_run_pr_action())
     })

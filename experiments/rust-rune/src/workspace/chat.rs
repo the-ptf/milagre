@@ -37,27 +37,61 @@ fn panel_bottom(s: &State) -> f32 {
     composer + pills::ROW_HEIGHT + pills::ROW_GAP + PANEL_LIFT
 }
 
+/// The pills row and the composer, floating over the transcript's foot (`[data-composer-dock]`), so the transcript
+/// scrolls under them and pads its end by their height.
+fn dock(s: &State, look: Look, column: f32, inset: f32, layer: &mut Layer) -> El {
+    col()
+        .key("chat/dock")
+        .pin(Some(0.0), None, Some(0.0), Some(0.0))
+        .paint_order(1)
+        .pl(inset)
+        .pr(crate::theme::appearance::COLUMN_PAD)
+        .items_center()
+        .on_layout_tx(keep_dock_height)
+        .child(pills::row_view(s, look, column))
+        .child(composer::view(s, look, column, layer))
+}
+
+/// The dock's measured height, or its rest height (a pills row and the composer) before the first layout.
+fn dock_height(s: &State) -> f32 {
+    match *s.dock_height {
+        0.0 => pills::ROW_HEIGHT + pills::ROW_GAP + COMPOSER_HEIGHT + composer::COMPOSER_BOTTOM,
+        measured => measured,
+    }
+}
+
+fn keep_dock_height(s: &mut State, rect: [f32; 4], tx: &mut rune::Tx) {
+    let height = rect[3].ceil();
+    if height == *rune::Tracked::untracked(&s.dock_height) {
+        tx.live_only();
+    } else {
+        *s.dock_height = height;
+    }
+}
+
 /// The Chat area, filling the space between the sidebar card and the panel cards, with `.chat-column`'s inset.
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let area = super::chat_right(s) - super::main_left(s);
     let column = look.ap.column_width(f32::INFINITY);
-    col()
+    let inset = look.ap.column_inset(area);
+    let card = col()
         .key("card")
         .grow(1.0)
         .min_h(0.0)
         .w_full()
-        .pl(look.ap.column_inset(area))
+        .pl(inset)
         .pr(crate::theme::appearance::COLUMN_PAD)
         .items_center()
-        .on_layout_tx(composer::Anchors::keep(|a| &mut a.chat))
-        .children(s.composer.new_chat.is_none().then(|| transcript::transcript(s, column)))
-        .children(s.composer.new_chat.is_none().then(|| pills::row_view(s, look, column)))
-        .child(if s.composer.new_chat.is_some() {
-            composer::new_chat_view(s, look, column, layer)
-        } else {
-            composer::view(s, look, column, layer)
-        })
-        .children(find::bar(s, look))
-        .children(find::quote_button(s, look).filter(|_| !s.chat_column.find.open))
-        .children(pills::overlay(s, look, column, panel_bottom(s)))
+        .on_layout_tx(composer::Anchors::keep(|a| &mut a.chat));
+    let card = if s.composer.new_chat.is_some() {
+        card.child(composer::new_chat_view(s, look, column, layer))
+    } else {
+        card.child(transcript::transcript(s, column, dock_height(s) + COMPOSER_GAP)).child(dock(s, look, column, inset, layer))
+    };
+    card.children(find::bar(s, look)).children(find::quote_button(s, look).filter(|_| !s.chat_column.find.open)).children(pills::overlay(
+        s,
+        look,
+        column,
+        panel_bottom(s),
+    ))
 }

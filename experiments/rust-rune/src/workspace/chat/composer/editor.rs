@@ -10,7 +10,7 @@ use rune::{Color, El, Shadow, auto_grow, col, text};
 use super::{COMPOSER_PAD, COMPOSER_RADIUS, attachments, bar, prompt};
 use crate::app::State;
 use crate::logic::prompts::mentions::PROMPT_PLACEHOLDER;
-use crate::theme::elevation::{GLASS_ALPHA, with_shadows};
+use crate::theme::elevation::with_shadows;
 use crate::theme::typography::{REGULAR, TEXT_12, resize, weight};
 use crate::theme::{Look, Theme};
 use crate::ui::field::entry;
@@ -79,17 +79,11 @@ fn sized(field: El) -> El {
     col().w_full().padding(EDITOR_PAD).child(grow)
 }
 
-/// The card; solid while the `@` or `/` tray rises from behind it.
+/// The card, solid so the transcript scrolling under it and the `@` or `/` tray rising from behind it stay hidden.
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let c = &s.composer;
-    let (border, fill) = if c.ultracode {
-        (t.purple.alpha(0.55), t.surface.mix(t.purple, 0.12).alpha(GLASS_ALPHA))
-    } else if c.open_menu().is_some() {
-        (t.line, t.surface)
-    } else {
-        (t.line, t.surface.alpha(GLASS_ALPHA))
-    };
+    let (border, fill) = if c.ultracode { (t.purple.alpha(0.55), t.surface.mix(t.purple, 0.12)) } else { (t.line, t.surface) };
     let surface = col()
         .key(CARD)
         .role("group")

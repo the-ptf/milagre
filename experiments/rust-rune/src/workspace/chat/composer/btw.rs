@@ -16,7 +16,7 @@ use crate::logic::identity::scopes::computer_of_key;
 use crate::logic::prompts::parts::composer_quote;
 use crate::settings::keybindings::view::keycap;
 use crate::theme::Look;
-use crate::theme::elevation::{GLASS_ALPHA, shadow_composer, with_shadows};
+use crate::theme::elevation::{shadow_composer, with_shadows};
 use crate::theme::metrics::{RADIUS_INLINE, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
@@ -269,7 +269,7 @@ pub fn overlay(s: &State, look: Look) -> Option<El> {
         .mb(6.0)
         .radius(RADIUS_WINDOW)
         .border(1.0, t.line_strong)
-        .fill(t.surface.alpha(GLASS_ALPHA))
+        .fill(t.surface)
         .clip_rounded(RADIUS_WINDOW)
         .child(header(look, state))
         .child(body(s, look, state).key(BODY).max_h(height - HEADER).scroll(rune::ScrollSpec::default()))

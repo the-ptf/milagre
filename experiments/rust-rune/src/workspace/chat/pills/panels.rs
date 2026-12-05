@@ -440,7 +440,7 @@ fn undo_panel(s: &State, look: Look) -> El {
         .w_full()
         .max_h(UNDO_HEIGHT)
         .radius(crate::theme::metrics::RADIUS_WINDOW)
-        .fill(t.surface.alpha(crate::theme::elevation::GLASS_ALPHA))
+        .fill(t.surface)
         .border(1.0, t.line_strong)
         .role("dialog")
         .label("Undo")

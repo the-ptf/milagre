@@ -22,6 +22,12 @@ pub fn press<S: 'static>(f: impl Fn(&mut S, &mut Tx) + 'static) -> Bind {
 /// DESIGN.md's opacity for a disabled control.
 pub const DISABLED_OPACITY: f32 = 0.4;
 
+/// A disabled control floating over content, dimmed over an opaque backing of the page so what scrolls under it
+/// stays hidden (main dims it over a blur).
+pub fn dimmed_floating(t: &Theme, e: El, radius: f32) -> El {
+    rune::el().shrink().radius(radius).fill(t.page).child(e.disabled(true).opacity(DISABLED_OPACITY))
+}
+
 /// Attaches `bind` to `e` and makes it a Tab stop, or dims and disables it.
 pub fn enable(e: El, disabled: bool, bind: Option<Bind>) -> El {
     match (disabled, bind) {

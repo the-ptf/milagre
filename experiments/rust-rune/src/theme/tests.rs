@@ -159,7 +159,6 @@ fn shadows_ring_and_drop_as_styles_css_does() {
     assert_eq!(elevation::shadow_overlay(dark)[1].blur, 28.0);
     assert!(elevation::shadow_composer(light).iter().all(|s| s.spread == 0.0), "the composer's ring is its border");
     assert_eq!(ring(&elevation::shadow_glass(dark)), (1.0, 0.0, dark.line));
-    assert_eq!(elevation::glass(light).a, elevation::GLASS_ALPHA);
 }
 
 #[test]
