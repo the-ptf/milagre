@@ -8,6 +8,7 @@ use super::rows::{group_with, select_w};
 use crate::app::State;
 use crate::icons;
 use crate::logic::usage::time::{DAY, FixedZone, MINUTE, SystemZone, Zone, civil_from_days, epoch_ms};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::typography::TEXT_12;
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
@@ -324,7 +325,7 @@ fn option_row(look: Look, s: &State, index: usize, preset: &Preset, line: &Line,
             let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
             let at = times.iter().position(|t| t == time).unwrap_or(18);
             let all = times.to_vec();
-            r.child(text("at").font(look.ui(TEXT_12)).color(t.ink3)).child(select_w(
+            r.child(text("at").meta12(look)).child(select_w(
                 look,
                 s,
                 &format!("{key}/time"),
@@ -347,8 +348,8 @@ fn option_row(look: Look, s: &State, index: usize, preset: &Preset, line: &Line,
         Line::Shows { label, when } => row()
             .gap(8.0)
             .child(text(label.clone()).font(look.ui(TEXT_12)).color(t.ink2).nowrap())
-            .child(text(when.clone()).font(look.ui(TEXT_12)).color(t.ink3).nowrap()),
-        Line::Note(note) => row().child(text(*note).font(look.ui(TEXT_12)).color(t.ink3).truncate()),
+            .child(text(when.clone()).meta12(look).nowrap()),
+        Line::Note(note) => row().child(text(*note).meta12(look).truncate()),
     };
     r.child(row().grow(1.0).min_w(0.0).justify_end().child(summary)).child(
         IconButton::new(format!("{key}/remove"), &icons::CANCEL_01, format!("Remove snooze option {}", index + 1))

@@ -7,10 +7,10 @@ use serde_json::{Value, json};
 use super::model::{MEMORY_GROUPS, Note, memory_call, memory_running, notes_count, read_from, save};
 use crate::app::State;
 use crate::icons;
-use crate::settings::rows::secondary;
-use crate::settings::rows::{check, check_box, group, setting};
+use crate::settings::rows::{check, check_box, group, secondary, setting};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
 
 const IMPORT: &str = "orchestrator:memory:import";
@@ -86,14 +86,10 @@ fn note_row(look: Look, s: &State, note: &Note) -> El {
                 .min_w(0.0)
                 .wrap(),
         )
-        .children(note.project.as_ref().map(|path| {
-            row()
-                .px(6.0)
-                .radius(10.0)
-                .fill(t.field)
-                .child(text(project_name(s, path)).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3))
-        }))
-        .child(text(note.source.clone()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap())
+        .children(
+            note.project.as_ref().map(|path| row().px(6.0).radius(10.0).fill(t.field).child(text(project_name(s, path)).hint11(look))),
+        )
+        .child(text(note.source.clone()).hint11(look).nowrap())
         .child(delete)
 }
 

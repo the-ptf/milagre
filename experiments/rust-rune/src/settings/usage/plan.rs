@@ -12,6 +12,7 @@ use crate::logic::usage::report::{
 };
 use crate::logic::usage::time::{SystemZone, format_iso, parse_iso_ms};
 use crate::settings::rows::select_w;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_card, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
@@ -167,14 +168,14 @@ fn window_view(look: Look, window: &Window, display: UsageDisplay, stale: bool, 
         .min_w(200.0)
         .gap(8.0)
         .child(
-            row().justify_between().gap(8.0).child(text(window.label.clone()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3)).child(
+            row().justify_between().gap(8.0).child(text(window.label.clone()).hint11(look)).child(
                 text(format!("{} {}", format_percent(shown_percent(window.used_percent, display)), shown_suffix(display)))
                     .font(look.ui(weight(TEXT_13, SEMIBOLD)))
                     .color(ink),
             ),
         )
         .child(bar(look, window.used_percent, display, if stale { None } else { Some(tone) }))
-        .child(text(foot).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3))
+        .child(text(foot).hint11(look))
 }
 
 fn account_view(s: &State, look: Look, entry: &Entry, now: i64) -> El {
@@ -209,7 +210,7 @@ fn account_view(s: &State, look: Look, entry: &Entry, now: i64) -> El {
                         .min_w(0.0)
                         .gap(8.0)
                         .center_y()
-                        .child(text(entry.label.clone()).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).min_w(0.0).truncate())
+                        .child(text(entry.label.clone()).strong13(look).min_w(0.0).truncate())
                         .children(entry.default.then(|| {
                             text("Default")
                                 .font(look.ui(weight(TEXT_11, REGULAR)))
@@ -219,7 +220,7 @@ fn account_view(s: &State, look: Look, entry: &Entry, now: i64) -> El {
                 )
                 .children(action),
         )
-        .children(entry.email.as_ref().map(|email| text(email.clone()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)))
+        .children(entry.email.as_ref().map(|email| text(email.clone()).hint12(look)))
         .children(stale.then(|| {
             text(format!("Last known · {}", format_updated_ago(&entry.updated_at, now)))
                 .font(look.ui(weight(TEXT_11, REGULAR)))
@@ -233,26 +234,23 @@ fn account_view(s: &State, look: Look, entry: &Entry, now: i64) -> El {
             .gap(8.0)
             .center_y()
             .child(icons::glyph(&icons::ALERT_CIRCLE, IconSize::S16, t.orange_ink))
-            .child(text("Usage unavailable").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2))
+            .child(text("Usage unavailable").body13(look))
     });
     let error = entry.status == "error";
-    let numbers =
-        col()
-            .grow(1.0)
-            .min_w(0.0)
-            .gap(8.0)
-            .children(windows)
-            .children((entry.banked_resets > 0).then(|| {
-                text(format!("Banked resets: {} left", entry.banked_resets)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2)
-            }))
-            .children(unavailable)
-            .children(entry.message.as_ref().map(|message| {
-                text(message.clone())
-                    .font(look.ui(weight(TEXT_12, REGULAR)))
-                    .color(if error { t.orange_ink } else { t.ink3 })
-                    .role(if error { "alert" } else { "status" })
-                    .wrap()
-            }));
+    let numbers = col()
+        .grow(1.0)
+        .min_w(0.0)
+        .gap(8.0)
+        .children(windows)
+        .children((entry.banked_resets > 0).then(|| text(format!("Banked resets: {} left", entry.banked_resets)).body12(look)))
+        .children(unavailable)
+        .children(entry.message.as_ref().map(|message| {
+            text(message.clone())
+                .font(look.ui(weight(TEXT_12, REGULAR)))
+                .color(if error { t.orange_ink } else { t.ink3 })
+                .role(if error { "alert" } else { "status" })
+                .wrap()
+        }));
     row()
         .key(format!("settings/usage/{}/{}", entry.provider, entry.id))
         .hover_group()
@@ -315,7 +313,7 @@ pub fn view(s: &State, look: Look, now: i64) -> El {
     }
     if entries.is_empty() && page.plan_error.is_none() {
         let words = if page.plan_loading || page.plan.is_none() { "Checking account usage…" } else { EMPTY };
-        section = section.child(text(words).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).role("status"));
+        section = section.child(text(words).quiet13(look).role("status"));
     }
     if let Some(error) = &page.plan_error {
         section = section.child(text(error.clone()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.orange_ink).role("alert"));
@@ -333,7 +331,7 @@ pub fn view(s: &State, look: Look, now: i64) -> El {
             .radius(RADIUS_CONTROL)
             .hover(t.hover)
             .no_window_drag()
-            .child(text("Manage accounts").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3))
+            .child(text("Manage accounts").hint12(look))
             .on_press(|s: &mut State| s.open_settings(Some(crate::settings::nav::Section::Accounts)))
     });
     if updated.is_some() || manage.is_some() {

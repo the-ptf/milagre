@@ -3,6 +3,7 @@
 
 use rune::{El, col, row, text};
 
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 
@@ -33,12 +34,5 @@ pub fn inline_error(look: Look, words: &str, size: f32) -> El {
 
 /// `EmptyState size="compact"`: one muted `text-12` line, centred in `px-3 py-6`.
 pub fn empty_compact(look: Look, key: &str, words: &str) -> El {
-    col()
-        .key(key)
-        .role("status")
-        .w_full()
-        .px(12.0)
-        .py(24.0)
-        .center()
-        .child(text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).wrap())
+    col().key(key).role("status").w_full().px(12.0).py(24.0).center().child(text(words).hint12(look).wrap())
 }

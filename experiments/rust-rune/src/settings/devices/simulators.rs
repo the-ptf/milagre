@@ -9,11 +9,11 @@ use super::model::{MAX_LEASES, SimlockSettings, minutes_label};
 use super::phone::link;
 use crate::app::State;
 use crate::data::LOCAL;
-use crate::settings::rows::secondary;
-use crate::settings::rows::{check, select_w, setting};
+use crate::settings::rows::{check, secondary, select_w, setting};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_LG, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{REGULAR, TEXT_12, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::overlay::Layer;
 
@@ -215,19 +215,14 @@ fn input(
 }
 
 fn labelled(look: Look, title: &str, description: El, field: El) -> El {
-    let t = look.t;
-    col()
-        .w_full()
-        .gap(4.0)
-        .child(text(title.to_string()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-        .child(description)
-        .child(field)
+    let _t = look.t;
+    col().w_full().gap(4.0).child(text(title.to_string()).medium13(look)).child(description).child(field)
 }
 
 fn form(look: Look, s: &State, settings: &SimlockSettings, layer: &mut Layer) -> El {
     let t = look.t;
     let simlock = &s.settings.pages.devices.simlock;
-    let note = |words: String| text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap();
+    let note = |words: String| text(words).hint12(look).w_full().wrap();
     let placeholder = settings.detected.as_ref().map_or("https://gateway.example.ts.net:4700", |(url, _)| url.as_str());
     let gateway_field = labelled(
         look,

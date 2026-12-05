@@ -9,7 +9,7 @@ mod tests;
 use rune::{El, TextEdit, col};
 
 use super::nav::Section;
-use super::rows::{Opt, check, choice_group, group, page_title, select_opts, select_w, setting};
+use super::rows::{Opt, choice_group, flag, group, page_title, select_opts, select_w, setting, store_flag};
 use crate::app::State;
 use crate::data::{Polled, ScopeKey, poll_once};
 use crate::icons::{self, IconSize};
@@ -159,12 +159,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             s,
             Some("Replies"),
             None,
-            vec![
-                check(look, s, "TLDR writing", Some(TLDR_HINT), store.tldr_enabled, |s, on| {
-                    s.settings_change(|store| store.tldr_enabled = on)
-                }),
-                setting(look, s, "Claude replies", None, claude),
-            ],
+            vec![flag(look, s, &store_flag!("TLDR writing", TLDR_HINT, tldr_enabled)), setting(look, s, "Claude replies", None, claude)],
         ))
 }
 

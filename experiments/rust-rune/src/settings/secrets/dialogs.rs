@@ -12,9 +12,10 @@ use crate::settings::browser::now;
 use crate::settings::browser::parts::{empty_compact, inline_error, mono};
 use crate::settings::projects::general::ago;
 use crate::settings::rows::list;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CHIP;
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, TEXT_12, weight};
 use crate::ui::button::{Button, Variant};
 use crate::ui::field::FieldLook;
 use crate::ui::overlay::Layer;
@@ -44,7 +45,7 @@ fn form_buttons(look: Look, s: &State, model: &Model, label: &str) -> Vec<El> {
 }
 
 fn muted(look: Look, words: &str) -> El {
-    text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).w_full().wrap()
+    text(words).hint12(look).w_full().wrap()
 }
 
 fn error(look: Look, model: &Model) -> Option<El> {
@@ -167,8 +168,8 @@ fn uses_list(look: Look, s: &State, uses: &Option<Result<Vec<Use>, String>>) -> 
                                     .w_full()
                                     .gap(12.0)
                                     .justify_between()
-                                    .child(text(chat_label(s, &u.chat_id)).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).truncate())
-                                    .child(text(ago(u.at, at)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap()),
+                                    .child(text(chat_label(s, &u.chat_id)).regular13(look).truncate())
+                                    .child(text(ago(u.at, at)).hint12(look).nowrap()),
                             )
                             .child(
                                 row()
@@ -182,7 +183,7 @@ fn uses_list(look: Look, s: &State, uses: &Option<Result<Vec<Use>, String>>) -> 
                                             .min_w(0.0)
                                             .truncate(),
                                     )
-                                    .child(text(&u.computer).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap()),
+                                    .child(text(&u.computer).hint12(look).nowrap()),
                             )
                     })
                     .collect(),
@@ -205,7 +206,7 @@ fn skipped_list(look: Look, skipped: &[(String, String)]) -> Option<El> {
                         .py(8.0)
                         .gap(2.0)
                         .child(text(name).font(mono(look, 12.0)).color(t.ink).truncate())
-                        .child(text(reason).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())
+                        .child(text(reason).hint12(look).w_full().wrap())
                 })
                 .collect(),
         ))

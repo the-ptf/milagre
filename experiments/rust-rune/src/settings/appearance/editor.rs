@@ -10,8 +10,9 @@ use super::themes::{DEFAULT_THEME_ID, themes};
 use super::{CustomEdit, hex};
 use crate::app::State;
 use crate::settings::rows::{Opt, select_opts};
+use crate::settings::styles::Styled;
 use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, weight};
 use crate::theme::{Look, Scheme};
 use crate::ui::button::{Button, Variant};
 use crate::ui::choice::{SegmentSize, segmented};
@@ -177,7 +178,7 @@ fn color_row(look: Look, s: &State, scheme: Scheme, index: usize, saved: &str, f
         .gap(16.0)
         .center_y()
         .justify_between()
-        .child(text(name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
+        .child(text(name).medium13(look))
         .child(row().gap(8.0).center_y().child(swatch).child(hex_field(look, s, scheme, index, saved)));
     if first { line } else { line.border_sides([1.0, 0.0, 0.0, 0.0], t.line) }
 }
@@ -241,7 +242,7 @@ fn paste_from(s: &mut State, content: &ClipboardContent, _: &mut Tx) {
 }
 
 fn actions(look: Look, s: &State, theme: &CustomTheme, layer: &mut Layer) -> El {
-    let t = look.t;
+    let _t = look.t;
     let options: Vec<Opt> =
         themes().iter().map(|theme| Opt { label: theme.name.into(), group: Some(theme.group.label()), ..Opt::default() }).collect();
     let base = themes().iter().position(|theme| theme.id == s.settings.custom.base).unwrap_or(0);
@@ -263,7 +264,7 @@ fn actions(look: Look, s: &State, theme: &CustomTheme, layer: &mut Layer) -> El 
         .w_full()
         .gap(8.0)
         .center_y()
-        .child(text("Start from").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3))
+        .child(text("Start from").quiet13(look))
         .child(start)
         .child(el().grow(1.0))
         .child(copy.build(look))
@@ -299,14 +300,7 @@ pub fn editor(look: Look, s: &State, layer: &mut Layer) -> El {
         .w_full()
         .padding(16.0)
         .gap(12.0)
-        .child(
-            row()
-                .w_full()
-                .center_y()
-                .justify_between()
-                .child(text("Editing").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                .child(segment),
-        )
+        .child(row().w_full().center_y().justify_between().child(text("Editing").medium13(look)).child(segment))
         .child(row().w_full().gap(16.0).child(rows).child(preview(look, &theme, scheme)))
         .child(
             text(readout)

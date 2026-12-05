@@ -9,10 +9,11 @@ use crate::app::State;
 use crate::data::LOCAL;
 use crate::icons;
 use crate::settings::rows::{check, group};
+use crate::settings::styles::Styled;
 use crate::settings::worktrees::parts::{Field, field};
 use crate::theme::Look;
 use crate::theme::metrics::CONTROL_XS;
-use crate::theme::typography::{MEDIUM, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::TEXT_11;
 use crate::ui::button::{Button, Size, Variant};
 
 pub const TITLE: &str = "Validation";
@@ -242,13 +243,7 @@ pub fn view(look: Look, s: &State) -> El {
         .px(16.0)
         .py(12.0)
         .gap(8.0)
-        .child(
-            col()
-                .w_full()
-                .gap(2.0)
-                .child(text(COMMANDS_LABEL).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                .child(text(COMMANDS_HINT).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap()),
-        );
+        .child(col().w_full().gap(2.0).child(text(COMMANDS_LABEL).medium13(look)).child(text(COMMANDS_HINT).meta12(look).w_full().wrap()));
     if validation.loaded {
         let head = |words: &str| text(words.to_string()).font(look.ui(TEXT_11)).color(t.ink3);
         commands = commands.child(columns(head("Name"), head("Command"), head("Folder"), el()));
@@ -266,7 +261,7 @@ pub fn view(look: Look, s: &State) -> El {
         }
     }
     if !validation.error.is_empty() {
-        commands = commands.child(text(validation.error.clone()).font(look.ui(TEXT_12)).color(t.red_ink).role("alert").w_full().wrap());
+        commands = commands.child(text(validation.error.clone()).error12(look).role("alert").w_full().wrap());
     }
     let after = check(look, s, AFTER_TASK_LABEL, Some(AFTER_TASK_HINT), !validation.loaded || validation.after_task, |s, on| {
         if s.settings.pages.projects.validation.loaded {

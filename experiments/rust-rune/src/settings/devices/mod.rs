@@ -24,10 +24,9 @@ use rune::{El, Tx, col};
 use serde_json::{Value, json};
 
 use super::nav::Section;
-use super::rows::{group, page_title, setting};
+use super::rows::{group, page_title, secondary, setting};
 use crate::app::State;
 use crate::data::LOCAL;
-use crate::settings::rows::secondary;
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
 use model::{Baguette, PairedDevice, PhoneStatus, system_now};

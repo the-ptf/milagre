@@ -9,8 +9,8 @@ use super::model::save;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::copy::model_copy::effort_copy;
-use crate::settings::rows::group;
-use crate::settings::rows::surfaces;
+use crate::settings::rows::{group, surfaces};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
@@ -215,8 +215,8 @@ fn role_row(look: Look, s: &State, role: &Value, layer: &mut Layer) -> El {
         .center_y()
         .no_window_drag()
         .child(icons::glyph(if open { &icons::ARROW_DOWN_01 } else { &icons::ARROW_RIGHT_01 }, IconSize::S14, t.ink3))
-        .child(text("Instructions").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3))
-        .child(text(if own { "Your own" } else { "Built-in" }).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2))
+        .child(text("Instructions").hint12(look))
+        .child(text(if own { "Your own" } else { "Built-in" }).body12(look))
         .on_press(move |s: &mut State| {
             let roles = &mut s.settings.pages.angelo.open_roles;
             if !roles.remove(&toggle_id) {
@@ -228,7 +228,7 @@ fn role_row(look: Look, s: &State, role: &Value, layer: &mut Layer) -> El {
         .w_full()
         .gap(12.0)
         .center_y()
-        .child(text(name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).w(96.0))
+        .child(text(name).medium13(look).w(96.0))
         .child(toggle)
         .child(picker(look, s, role, layer));
     col()

@@ -11,8 +11,9 @@ use super::{request, str_of};
 use crate::app::State;
 use crate::settings::browser::parts::inline_error;
 use crate::settings::rows;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_17, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_17, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::choice::radio_row;
 
@@ -270,7 +271,7 @@ fn small(look: Look, key: String, label: &str, variant: Variant, f: impl Fn(&mut
 }
 
 fn muted(look: Look, words: &str) -> El {
-    text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink2).w_full().wrap()
+    text(words).body12(look).w_full().wrap()
 }
 
 fn scope_fields(look: Look, status: &Status, d: &Draft) -> El {
@@ -306,13 +307,7 @@ fn scope_fields(look: Look, status: &Status, d: &Draft) -> El {
                     let paths = &mut s.settings.pages.connectors.local.draft.project_paths;
                     if on { paths.retain(|x| *x != p) } else { paths.push(p.clone()) }
                 }))
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .child(text(name).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink))
-                        .child(text(path).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).wrap_anywhere()),
-                )
+                .child(col().grow(1.0).min_w(0.0).child(text(name).regular13(look)).child(text(path).body12(look).wrap_anywhere()))
         })),
         Kind::AllProjects => out.child(muted(look, "Includes every Project open in Milagre now and any Project added later.")),
         Kind::Designs => {
@@ -382,7 +377,7 @@ fn connector_fields(look: Look, s: &State, d: &Draft) -> El {
                         let ids = &mut s.settings.pages.connectors.local.draft.connector_ids;
                         if on { ids.retain(|x| *x != id) } else { ids.push(id.clone()) }
                     }))
-                    .child(text(&c.name).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink)),
+                    .child(text(&c.name).regular13(look)),
             );
         }
     }
@@ -398,14 +393,8 @@ fn editor(look: Look, s: &State, status: &Status, client: Option<&Client>) -> El
         Some(c) => format!("Enable {}", c.label),
         None => "Create configuration".into(),
     };
-    let mut form = col()
-        .key("settings/local-mcp/editor")
-        .w_full()
-        .px(16.0)
-        .py(20.0)
-        .gap(16.0)
-        .fill(t.hover)
-        .child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink));
+    let mut form =
+        col().key("settings/local-mcp/editor").w_full().px(16.0).py(20.0).gap(16.0).fill(t.hover).child(text(title).medium13(look));
     if client.is_none() {
         form = form.child(labelled(
             look,
@@ -444,15 +433,13 @@ fn client_row(look: Look, model: &Model, c: &Client) -> El {
         .py(12.0)
         .gap(16.0)
         .center_y()
-        .child(col().grow(1.0).min_w(0.0).gap(4.0).child(text(&c.label).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink)).children(
-            (!detail.is_empty()).then(|| {
-                text(detail)
-                    .font(look.ui(weight(TEXT_12, REGULAR)))
-                    .color(if c.problem.is_some() { t.red_ink } else { t.ink2 })
-                    .w_full()
-                    .wrap_anywhere()
-            }),
-        ))
+        .child(col().grow(1.0).min_w(0.0).gap(4.0).child(text(&c.label).medium13(look)).children((!detail.is_empty()).then(|| {
+            text(detail)
+                .font(look.ui(weight(TEXT_12, REGULAR)))
+                .color(if c.problem.is_some() { t.red_ink } else { t.ink2 })
+                .w_full()
+                .wrap_anywhere()
+        })))
         .children((c.enabled || c.state == "error").then(|| {
             small(look, format!("settings/local-mcp/set-up/{}", c.id), "Set up", Variant::Quiet, move |s: &mut State, _| {
                 s.local_mcp_open(Some(&open_c))
@@ -484,7 +471,7 @@ fn custom(look: Look, s: &State, status: &Status) -> El {
         .gap(12.0)
         .center_y()
         .justify_between()
-        .child(text(CUSTOM_MCP).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).role("heading").level(3))
+        .child(text(CUSTOM_MCP).medium13(look).role("heading").level(3))
         .child(toggle(look, "settings/local-mcp/custom".into(), CUSTOM_MCP, open, |s| s.local_mcp_custom()).expanded(open));
     let mut out = col().w_full().gap(12.0).pt(24.0).border_sides([1.0, 0.0, 0.0, 0.0], t.line).child(head);
     if !open {
@@ -560,8 +547,8 @@ fn manage(look: Look, s: &State, customs: &[&Connection]) -> El {
             .py(12.0)
             .gap(8.0)
             .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
-            .child(text(format!("{}{suffix}", c.label)).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink))
-            .child(text(description(c)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().wrap_anywhere());
+            .child(text(format!("{}{suffix}", c.label)).regular13(look))
+            .child(text(description(c)).body12(look).w_full().wrap_anywhere());
         if active {
             let (rotate, restrict, revoke) = (c.id.clone(), (*c).clone(), c.id.clone());
             item = item.child(
@@ -615,16 +602,12 @@ pub fn view(look: Look, s: &State) -> El {
                 .role("heading")
                 .level(2),
         )
-        .child(text(LOCAL_INTRO).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).w_full().wrap());
+        .child(text(LOCAL_INTRO).body13(look).w_full().wrap());
     if let Some(e) = &model.error {
         out = out.child(inline_error(look, e, 13.0));
     }
     let Some(status) = &model.status else {
-        return if model.error.is_none() {
-            out.child(text(LOCAL_LOADING).role("status").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2))
-        } else {
-            out
-        };
+        return if model.error.is_none() { out.child(text(LOCAL_LOADING).role("status").body13(look)) } else { out };
     };
     let mut clients = col().w_full();
     for (i, c) in status.clients.iter().enumerate() {
@@ -638,15 +621,12 @@ pub fn view(look: Look, s: &State) -> El {
         clients = clients.child(block);
     }
     out.child(clients)
-        .child(
-            row()
-                .w_full()
-                .gap(16.0)
-                .justify_between()
-                .child(text(LOCAL_FOOTER).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).grow(1.0).min_w(0.0).wrap())
-                .child(small(look, "settings/local-mcp/refresh".into(), "Refresh", Variant::Quiet, |s: &mut State, _| {
-                    s.local_mcp_refresh()
-                })),
-        )
+        .child(row().w_full().gap(16.0).justify_between().child(text(LOCAL_FOOTER).body12(look).grow(1.0).min_w(0.0).wrap()).child(small(
+            look,
+            "settings/local-mcp/refresh".into(),
+            "Refresh",
+            Variant::Quiet,
+            |s: &mut State, _| s.local_mcp_refresh(),
+        )))
         .child(custom(look, s, status))
 }

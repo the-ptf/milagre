@@ -9,9 +9,10 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::devices::phone::link;
 use crate::settings::rows::{check, check_when, group};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::typography::{SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
+use crate::theme::typography::{SEMIBOLD, TEXT_13, TEXT_22, weight};
 use crate::ui::button::{Button, Size, Variant};
 
 const AGENT_DESKTOP_URL: &str = "https://github.com/vercel-labs/agent-desktop";
@@ -52,7 +53,7 @@ fn permission(look: Look, key: &str, label: &str, state: &str) -> El {
             .on_press(|s: &mut State, _| s.computer_use_grant())
             .build(look)
     } else {
-        text("Granted").font(look.ui(TEXT_12)).color(t.ink3)
+        text("Granted").meta12(look)
     };
     row()
         .key(format!("settings/computers/permission/{key}"))
@@ -127,7 +128,7 @@ pub fn page(s: &State, look: Look) -> El {
         }
     }
     if let Some(error) = &page.computer_use_error {
-        out = out.child(text(error.clone()).role("alert").font(look.ui(TEXT_12)).color(t.red_ink).mt(12.0).px(4.0).w_full().wrap());
+        out = out.child(text(error.clone()).role("alert").error12(look).mt(12.0).px(4.0).w_full().wrap());
     }
     out
 }

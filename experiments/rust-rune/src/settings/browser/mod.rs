@@ -10,10 +10,9 @@ use serde_json::{Value, json};
 
 use super::nav::Section;
 use super::projects::general::ago;
-use super::rows::{group, page_title, row_key, select, setting};
+use super::rows::{group, page_title, row_key, secondary, select, setting};
 use crate::app::State;
 use crate::data::LOCAL;
-use crate::settings::rows::secondary;
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
 

@@ -9,11 +9,11 @@ use super::{Connector, Model, Tab, catalog, tab};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::inline_error;
-use crate::settings::rows::secondary;
-use crate::settings::rows::{light, list, page_title, row_key};
+use crate::settings::rows::{light, list, page_title, row_key, secondary};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Variant};
 use crate::ui::choice::{SegmentSize, segmented};
 use crate::ui::overlay::Layer;
@@ -29,7 +29,7 @@ fn connector_row(look: Look, model: &Model, c: &Connector) -> El {
         .gap(8.0)
         .center_y()
         .min_w(0.0)
-        .child(text(&c.name).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).truncate())
+        .child(text(&c.name).strong13(look).truncate())
         .children(c.built_in().then(|| chip(look, BUILT_IN, false)));
     row()
         .key(format!("settings/connectors/row/{}", c.id))
@@ -47,20 +47,8 @@ fn connector_row(look: Look, model: &Model, c: &Connector) -> El {
         .hover(t.hover)
         .on_press(move |s: &mut State| s.connectors_open(&id))
         .child(connector_tile(look, c, c.state == "needs-sign-in", false))
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(name)
-                .child(text(catalog::subtitle(c)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).truncate()),
-        )
-        .child(
-            row()
-                .w(128.0)
-                .justify_end()
-                .child(text(catalog::reach(c, &model.accounts)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).truncate()),
-        )
+        .child(col().grow(1.0).min_w(0.0).gap(2.0).child(name).child(text(catalog::subtitle(c)).hint12(look).truncate()))
+        .child(row().w(128.0).justify_end().child(text(catalog::reach(c, &model.accounts)).hint12(look).truncate()))
         .child(row().w(144.0).justify_end().child(status(look, c)))
         .child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink4))
 }
@@ -99,7 +87,7 @@ fn needs_you_banner(look: Look, list: &[Connector]) -> Option<El> {
 }
 
 fn move_section(look: Look, model: &Model) -> Option<El> {
-    let t = look.t;
+    let _t = look.t;
     (!model.movable.is_empty()).then(|| {
         let rows = model
             .movable
@@ -122,8 +110,8 @@ fn move_section(look: Look, model: &Model) -> Option<El> {
                             .grow(1.0)
                             .min_w(0.0)
                             .gap(2.0)
-                            .child(text(&m.name).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).truncate())
-                            .child(text(MOVE_HINT).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).truncate()),
+                            .child(text(&m.name).strong13(look).truncate())
+                            .child(text(MOVE_HINT).hint12(look).truncate()),
                     )
                     .child(
                         Button::new(format!("settings/connectors/move/{}", m.name), "Move")
@@ -149,8 +137,8 @@ fn empty(look: Look) -> El {
         .radius(RADIUS_CARD)
         .border(1.0, t.line)
         .fill(t.surface)
-        .child(text(EMPTY_TITLE).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-        .child(text(EMPTY_BODY).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).align(rune::Align::Center).wrap())
+        .child(text(EMPTY_TITLE).medium13(look))
+        .child(text(EMPTY_BODY).hint12(look).align(rune::Align::Center).wrap())
 }
 
 /// The Connectors / MCP servers switch.
@@ -249,7 +237,7 @@ fn connectors_list(look: Look, s: &State) -> El {
         .w_full()
         .child(head)
         .child(tabs(look, s))
-        .child(text(hint_with(&computer)).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(20.0).w_full().wrap())
+        .child(text(hint_with(&computer)).body13(look).mt(20.0).w_full().wrap())
         .child(body)
 }
 

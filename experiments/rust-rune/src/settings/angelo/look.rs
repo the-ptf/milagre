@@ -12,6 +12,7 @@ use crate::settings::appearance::hex;
 use crate::settings::keybindings::logic::IS_MAC;
 use crate::settings::nav::Section;
 use crate::settings::rows::{Opt, group, select_opts, setting};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
 use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
@@ -184,7 +185,7 @@ fn shortcut(look: Look, s: &State) -> El {
             .border(1.0, t.line_strong)
             .fill(t.surface)
             .child(text(label).font(look.ui(weight(TEXT_12, SEMIBOLD))).color(t.ink2).nowrap()),
-        None => text("No shortcut").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3),
+        None => text("No shortcut").hint12(look),
     };
     let change = Button::new("settings/angelo-shortcut/change", "Change")
         .variant(Variant::Quiet)

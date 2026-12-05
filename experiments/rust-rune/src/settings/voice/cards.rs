@@ -9,9 +9,10 @@ use rune::{El, col, el, row, text};
 use super::super::rows::{light, lit, row_key};
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
-use crate::theme::typography::{SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{SEMIBOLD, TEXT_11, weight};
 
 /// One card: its id, label and description.
 pub struct Choice {
@@ -81,14 +82,8 @@ pub fn compact(
                 .fill(t.surface)
                 .no_window_drag()
                 .child(picture.a11y_hidden())
-                .child(
-                    row()
-                        .gap(8.0)
-                        .center_y()
-                        .child(radio(look, on))
-                        .child(text(choice.label).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).min_w(0.0).truncate()),
-                )
-                .child(text(choice.description).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap())
+                .child(row().gap(8.0).center_y().child(radio(look, on)).child(text(choice.label).strong13(look).min_w(0.0).truncate()))
+                .child(text(choice.description).meta12(look).w_full().wrap())
                 .on_press(move |s: &mut State| pick(s, id));
             card = if lit(s, choice.label) { light(s, choice.label, card) } else { card.hover(t.hover) };
             line = line.child(card);

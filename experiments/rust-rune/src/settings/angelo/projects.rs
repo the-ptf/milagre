@@ -7,9 +7,10 @@ use super::model::{memory_summary, save_project};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::rows::{check_box, group};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{REGULAR, TEXT_12, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::field::{FieldLook, text_area};
 use crate::ui::overlay::Layer;
@@ -38,19 +39,19 @@ fn memory_row(look: Look, s: &State) -> El {
             col()
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text("Memory").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                .child(text(memory_summary(&s.settings.pages.angelo.memory)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
+                .child(text("Memory").medium13(look))
+                .child(text(memory_summary(&s.settings.pages.angelo.memory)).hint12(look)),
         )
         .child(icons::glyph(&icons::ARROW_RIGHT_01, IconSize::S16, t.ink3))
         .on_press(|s: &mut State| s.settings.pages.angelo.memory_page = true)
 }
 
 fn line(look: Look, words: String) -> El {
-    text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).px(16.0).py(12.0).w_full().wrap()
+    text(words).hint12(look).px(16.0).py(12.0).w_full().wrap()
 }
 
 fn project_row(look: Look, project: &super::model::Project) -> El {
-    let t = look.t;
+    let _t = look.t;
     let hint = project.hints.clone().or_else(|| project.default_hints.clone());
     let path = project.path.clone();
     let (included, hints) = (project.included, project.hints.clone());
@@ -81,8 +82,8 @@ fn project_row(look: Look, project: &super::model::Project) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text(project.name.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate())
-                .children(hint.map(|hint| text(hint).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).truncate())),
+                .child(text(project.name.clone()).medium13(look).truncate())
+                .children(hint.map(|hint| text(hint).hint12(look).truncate())),
         )
         .on_press(move |s: &mut State| {
             let angelo = &mut s.settings.pages.angelo;

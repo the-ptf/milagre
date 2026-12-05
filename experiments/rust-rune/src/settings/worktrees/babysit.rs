@@ -10,6 +10,7 @@ use crate::data::LOCAL;
 use crate::data::settings_host::worktrees::babysit_defaults;
 use crate::icons::{self, IconSize};
 use crate::settings::rows::{check, check_box, group, group_with, page_title, row_key, select_w, setting};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_SM, RADIUS_INLINE};
@@ -282,7 +283,7 @@ fn levels(look: Look, page: &Babysit) -> El {
     for entry in &LEVELS {
         let on = entry.level == current;
         let level = entry.level;
-        let mut title = row().gap(8.0).center_y().child(text(entry.title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink));
+        let mut title = row().gap(8.0).center_y().child(text(entry.title).medium13(look));
         if level == 3 {
             title = title.child(
                 el().px(6.0)
@@ -309,14 +310,7 @@ fn levels(look: Look, page: &Babysit) -> El {
                 .hover(t.hover)
                 .no_window_drag()
                 .child(radio_dot(look, on))
-                .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .gap(2.0)
-                        .child(title)
-                        .child(text(entry.description).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap()),
-                )
+                .child(col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(text(entry.description).meta12(look).w_full().wrap()))
                 .child(step_pill(look, entry.steps, on))
                 .on_press(move |s: &mut State| {
                     s.babysit_change(json!({ "level": level }));
@@ -335,7 +329,7 @@ fn stop_row(
     toggle: Option<fn(&mut State, bool)>,
     trailing: Option<El>,
 ) -> El {
-    let t = look.t;
+    let _t = look.t;
     let mut r = row()
         .key(row_key(title))
         .role("checkbox")
@@ -352,8 +346,8 @@ fn stop_row(
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text(title.to_string()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).w_full().wrap())
-                .children(description.map(|d| text(d.to_string()).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap())),
+                .child(text(title.to_string()).medium13(look).w_full().wrap())
+                .children(description.map(|d| text(d.to_string()).meta12(look).w_full().wrap())),
         )
         .children(trailing);
     r = match toggle {
@@ -433,9 +427,7 @@ fn stop_group(look: Look, s: &State, page: &Babysit, layer: &mut Layer) -> El {
         let spec = Field { key: "settings/babysit/own-rule", label: "Your own rule", max_len: Some(300), ..Field::default() };
         own_rule = own_rule
             .child(field(look, spec, &page.own_rule, |s: &mut State| &mut babysit(s).own_rule, State::babysit_commit_rule))
-            .children(
-                (page.own_rule_state == SaveState::Error).then(|| text("Not saved").font(look.ui(TEXT_12)).color(t.red_ink).role("alert")),
-            );
+            .children((page.own_rule_state == SaveState::Error).then(|| text("Not saved").error12(look).role("alert")));
     }
     let rows = vec![
         padded(stop_row(look, "The PR is merged or closed", None, true, None, Some(text("Always").font(look.ui(TEXT_13)).color(t.ink3)))),
@@ -471,7 +463,7 @@ fn stop_group(look: Look, s: &State, page: &Babysit, layer: &mut Layer) -> El {
 }
 
 fn form(look: Look, s: &State, page: &Babysit, layer: &mut Layer) -> Vec<El> {
-    let t = look.t;
+    let _t = look.t;
     let reset = Button::new("settings/babysit/reset", "Reset all to defaults")
         .variant(Variant::Link)
         .size(Size::Xs)
@@ -535,7 +527,7 @@ fn form(look: Look, s: &State, page: &Babysit, layer: &mut Layer) -> Vec<El> {
                 .gap(8.0)
                 .px(16.0)
                 .py(12.0)
-                .child(text("Wake the agent for").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
+                .child(text("Wake the agent for").medium13(look))
                 .child(chips),
         ],
     );
@@ -591,7 +583,7 @@ pub fn page(look: Look, s: &State, layer: &mut Layer) -> El {
         .child(page_title(look, ROW_TITLE).a11y_hidden());
     let mut c = col().key("settings/babysit").w_full().child(row().gap(12.0).center_y().child(back).child(title));
     if let Some(error) = &page.error {
-        c = c.child(text(error.clone()).font(look.ui(TEXT_12)).color(t.red_ink).role("alert").mt(12.0).px(4.0).w_full().wrap());
+        c = c.child(text(error.clone()).error12(look).role("alert").mt(12.0).px(4.0).w_full().wrap());
     }
     if page.settings.is_some() {
         c = c.children(form(look, s, page, layer));

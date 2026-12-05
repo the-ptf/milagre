@@ -14,11 +14,11 @@ use rune::{El, Tx, col, text};
 use serde_json::json;
 
 use super::nav::Section;
-use super::rows::{check, group, page_title, setting};
+use super::rows::{check, group, page_title, secondary, setting};
 use crate::app::State;
 use crate::data::LOCAL;
 pub use crate::settings::browser::now;
-use crate::settings::rows::secondary;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::typography::TEXT_12;
 use crate::ui::overlay::Layer;
@@ -92,7 +92,7 @@ impl State {
 }
 
 fn error_line(look: Look, error: &Option<String>) -> Option<El> {
-    error.as_ref().map(|e| text(e.clone()).font(look.ui(TEXT_12)).color(look.t.red_ink).role("alert").px(16.0).pb(12.0).w_full().wrap())
+    error.as_ref().map(|e| text(e.clone()).error12(look).role("alert").px(16.0).pb(12.0).w_full().wrap())
 }
 
 fn with_error(row: El, error: Option<El>) -> El {

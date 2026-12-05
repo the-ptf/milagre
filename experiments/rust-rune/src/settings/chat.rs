@@ -3,7 +3,7 @@
 
 use rune::{El, col};
 
-use super::rows::{Card, cards, check, choice_group, group, page_title, select, setting};
+use super::rows::{Card, cards, choice_group, flag, group, page_title, select, setting, store_flag};
 use crate::app::State;
 use crate::theme::Look;
 use crate::ui::overlay::Layer;
@@ -45,15 +45,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             None,
             vec![setting(look, s, "While the agent works", Some(FOLLOW_UPS[current].2), follow_ups)],
         ))
-        .child(group(
-            look,
-            s,
-            None,
-            None,
-            vec![check(look, s, DEVICE_NOTES, Some(DEVICE_NOTES_HINT), store.device_notes, |s, on| {
-                s.settings_change(|store| store.device_notes = on);
-            })],
-        ))
+        .child(group(look, s, None, None, vec![flag(look, s, &store_flag!(DEVICE_NOTES, DEVICE_NOTES_HINT, device_notes))]))
         .child(choice_group(
             look,
             s,

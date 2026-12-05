@@ -10,13 +10,13 @@ use super::Model;
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::logic::identity::project_list::project_initial;
-use crate::settings::rows::secondary;
-use crate::settings::rows::{check, group, row_key, select, setting};
+use crate::settings::rows::{check, group, row_key, secondary, select, setting};
+use crate::settings::styles::Styled;
 use crate::settings::worktrees::MAIN_SYNC_TITLE;
 use crate::settings::worktrees::parts::danger;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, weight};
+use crate::theme::typography::{SEMIBOLD, TEXT_12, TEXT_15, weight};
 use crate::ui::button::{Button, Variant};
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::dialog::{DialogSpec, dialog};
@@ -235,9 +235,7 @@ pub fn hidden_in(list: &Value, path: &str) -> bool {
 }
 
 fn error_under(look: Look, key: &str, error: &Option<String>) -> Option<El> {
-    error.as_ref().map(|e| {
-        text(e.clone()).key(key.to_string()).font(look.ui(TEXT_12)).color(look.t.red_ink).role("alert").px(16.0).pb(12.0).w_full().wrap()
-    })
+    error.as_ref().map(|e| text(e.clone()).key(key.to_string()).error12(look).role("alert").px(16.0).pb(12.0).w_full().wrap())
 }
 
 fn with_error(row: El, error: Option<El>) -> El {
@@ -265,14 +263,7 @@ fn icon_row(look: Look, s: &State, model: &Model) -> El {
         .gap(16.0)
         .center_y()
         .child(tile)
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text("Icon").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                .child(text(ICON_HINT).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap()),
-        )
+        .child(col().grow(1.0).min_w(0.0).gap(2.0).child(text("Icon").medium13(look)).child(text(ICON_HINT).meta12(look).w_full().wrap()))
         .child(
             secondary("settings/project/icon-choose", "Choose image")
                 .disabled(s.settings_loading(ICON))
@@ -286,9 +277,7 @@ fn icon_row(look: Look, s: &State, model: &Model) -> El {
                 .build(look),
         );
     col().w_full().px(16.0).py(12.0).gap(8.0).child(line).children(
-        model.icon_error.as_ref().map(|e| {
-            text(e.clone()).key("settings/project/icon-error").font(look.ui(TEXT_12)).color(t.red_ink).role("alert").w_full().wrap()
-        }),
+        model.icon_error.as_ref().map(|e| text(e.clone()).key("settings/project/icon-error").error12(look).role("alert").w_full().wrap()),
     )
 }
 

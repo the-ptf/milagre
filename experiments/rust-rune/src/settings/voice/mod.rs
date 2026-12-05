@@ -12,15 +12,16 @@ use rune::{El, col, row, text};
 use serde_json::{Value, json};
 
 use super::nav::Section;
-use super::rows::{Opt, check, choice_group, light, list, row_key, select_opts, setting};
+use super::rows::{Opt, choice_group, flag, light, list, row_key, select_opts, setting, store_flag};
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::logic::keybindings::key_label_for;
 use crate::logic::keybindings::rules::primary_key_for;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_13, TEXT_14, weight};
+use crate::theme::typography::{SEMIBOLD, TEXT_14, weight};
 use crate::ui::button::DISABLED_OPACITY;
 use crate::ui::overlay::Layer;
 use crate::{icons, icons::IconSize};
@@ -240,7 +241,7 @@ fn disabled_select(look: Look, key: &str, label: &str, value: &str) -> El {
         .center_y()
         .radius(RADIUS_CONTROL)
         .fill(t.surface)
-        .child(text(value).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).min_w(0.0).truncate())
+        .child(text(value).medium13(look).min_w(0.0).truncate())
         .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
     with_shadows(trigger, shadow_btn(t)).disabled(true).opacity(DISABLED_OPACITY)
 }
@@ -256,7 +257,7 @@ fn shortcut_row(s: &State, look: Look, key: &str) -> El {
         .radius(RADIUS_CONTROL)
         .border(1.0, t.line_strong)
         .fill(t.surface)
-        .child(text(key).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).nowrap());
+        .child(text(key).strong13(look).nowrap());
     let change = row()
         .key("settings/dictation-shortcut/change")
         .role("button")
@@ -268,7 +269,7 @@ fn shortcut_row(s: &State, look: Look, key: &str) -> El {
         .fill(t.field)
         .hover(t.hover)
         .no_window_drag()
-        .child(text("Change").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).nowrap())
+        .child(text("Change").medium13(look).nowrap())
         .on_press(|s: &mut State| s.settings_go(Section::Keybindings, super::Target::None));
     setting(look, s, "Shortcut", Some(&description), row().gap(8.0).center_y().child(kbd).child(change))
 }
@@ -305,18 +306,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     };
     let dictation = col()
         .w_full()
-        .child(
-            list(
-                look,
-                vec![
-                    check(look, s, ENABLE, Some(ENABLE_HINT), store.dictation_enabled, |s, on| {
-                        s.settings_change(|store| store.dictation_enabled = on)
-                    }),
-                    shortcut_row(s, look, &key),
-                ],
-            )
-            .mb(16.0),
-        )
+        .child(list(look, vec![flag(look, s, &store_flag!(ENABLE, ENABLE_HINT, dictation_enabled)), shortcut_row(s, look, &key)]).mb(16.0))
         .child(heading(look, s, "How the shortcut works").mb(8.0))
         .child(cards::compact(
             look,
@@ -343,12 +333,8 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             list(
                 look,
                 vec![
-                    check(look, s, "Spoken symbols", Some(SYMBOLS_HINT), store.dictation_symbols, |s, on| {
-                        s.settings_change(|store| store.dictation_symbols = on)
-                    }),
-                    check(look, s, "Fix names with AI", Some(FIX_UP_HINT), store.dictation_fix_up, |s, on| {
-                        s.settings_change(|store| store.dictation_fix_up = on)
-                    }),
+                    flag(look, s, &store_flag!("Spoken symbols", SYMBOLS_HINT, dictation_symbols)),
+                    flag(look, s, &store_flag!("Fix names with AI", FIX_UP_HINT, dictation_fix_up)),
                     setting(look, s, "Fix-up model", Some(FIX_MODEL_HINT), fix_model),
                 ],
             )

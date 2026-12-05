@@ -10,8 +10,8 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::identity::capabilities::provider_capabilities;
 use crate::logic::usage::limit::account_type;
-use crate::settings::rows::secondary;
-use crate::settings::rows::{light, row_key};
+use crate::settings::rows::{light, row_key, secondary};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
@@ -110,8 +110,8 @@ fn antigravity_row(look: Look, s: &State, remote: Option<&str>) -> El {
         .gap(4.0)
         .radius(RADIUS_CONTROL)
         .border(1.0, t.line)
-        .child(text("Antigravity").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-        .child(text(detail).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).role("status"))
+        .child(text("Antigravity").medium13(look))
+        .child(text(detail).hint12(look).role("status"))
 }
 
 fn pi_offer(look: Look, s: &State, provider: &str) -> El {
@@ -130,9 +130,9 @@ fn pi_offer(look: Look, s: &State, provider: &str) -> El {
                 .gap(8.0)
                 .center_y()
                 .child(crate::workspace::chat::composer::catalog::logo_mono(provider, 16.0, t.ink))
-                .child(text(title).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink)),
+                .child(text(title).strong13(look)),
         )
-        .child(text(detail).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().wrap())
+        .child(text(detail).body12(look).w_full().wrap())
         .child(
             row()
                 .radius(RADIUS_CONTROL)
@@ -164,7 +164,7 @@ fn pi_offer(look: Look, s: &State, provider: &str) -> El {
                     .build(look),
                 ),
         )
-        .child(text(after).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).w_full().wrap())
+        .child(text(after).hint11(look).w_full().wrap())
 }
 
 fn sub_line(account: &Account) -> String {
@@ -222,25 +222,22 @@ fn account_row(look: Look, s: &State, group: &Group, account: &Account, remote: 
     let mut name_line = row()
         .gap(8.0)
         .center_y()
-        .child(text(account.name().to_string()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).min_w(0.0).truncate())
+        .child(text(account.name().to_string()).medium13(look).min_w(0.0).truncate())
         .children(type_glyph(look, account.plan.as_deref()));
     if selected {
         name_line = name_line.child(text("Default").font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink2));
     }
     let sub = sub_line(account);
-    let words = col()
-        .min_w(0.0)
-        .gap(4.0)
-        .child(name_line)
-        .children((!sub.is_empty()).then(|| text(sub).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)))
-        .children(account.message.as_ref().map(|message| {
+    let words = col().min_w(0.0).gap(4.0).child(name_line).children((!sub.is_empty()).then(|| text(sub).hint12(look))).children(
+        account.message.as_ref().map(|message| {
             text(message.clone())
                 .font(look.ui(weight(TEXT_12, REGULAR)))
                 .color(t.ink3)
                 .max_w(390.0)
                 .wrap()
                 .role(if account.state == AccountState::Error { "alert" } else { "status" })
-        }));
+        }),
+    );
     let mut radio = row()
         .key(format!("settings/accounts/{}/{}", group.provider, account.id))
         .role("radio")
@@ -322,7 +319,7 @@ fn add_form(look: Look, s: &State, provider: &str, remote: Option<&str>) -> El {
         .py(16.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
         .child(col().gap(4.0).child(text("Account name").font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2)).child(input))
-        .child(text(hint).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())
+        .child(text(hint).hint12(look).w_full().wrap())
         .child(
             row()
                 .gap(8.0)
@@ -432,7 +429,7 @@ pub fn view(s: &State, look: Look) -> El {
         )
         .children(page.error.as_ref().map(|error| inline_error(look, error, TEXT_13).w_full()));
     if page.snapshot.is_none() && page.error.is_none() {
-        list = list.child(text("Checking accounts…").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).role("status"));
+        list = list.child(text("Checking accounts…").quiet13(look).role("status"));
     }
     if let Some(snapshot) = &page.snapshot {
         let signing_in = snapshot.signing_in();

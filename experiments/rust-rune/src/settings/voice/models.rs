@@ -13,9 +13,10 @@ use crate::app::State;
 use crate::data::LOCAL;
 use crate::icons::{self, IconSize};
 use crate::settings::rows::surfaces;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
 use crate::ui::overlay::menu::menu;
 use crate::ui::overlay::{Layer, Spot};
 
@@ -57,12 +58,7 @@ fn dots(look: Look, label: &str, value: u8) -> El {
     for dot in 1..=3 {
         marks = marks.child(el().size(6.0, 6.0).radius(3.0).fill(if dot <= value { t.ink2 } else { t.line_strong }));
     }
-    row()
-        .gap(6.0)
-        .center_y()
-        .label(format!("{label} {value} of 3"))
-        .child(text(label).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).a11y_hidden())
-        .child(marks)
+    row().gap(6.0).center_y().label(format!("{label} {value} of 3")).child(text(label).hint11(look).a11y_hidden()).child(marks)
 }
 
 /// The download ring's track and filled arc on a 24-unit grid, quantised to 2% (icons are static, so each step is

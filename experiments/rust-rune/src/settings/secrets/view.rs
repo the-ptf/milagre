@@ -9,11 +9,11 @@ use crate::icons::{self, IconSize};
 use crate::settings::browser::now;
 use crate::settings::browser::parts::{inline_error, mono};
 use crate::settings::projects::general::ago;
-use crate::settings::rows::secondary;
-use crate::settings::rows::{check_box_when, group_with, page_title, row_key};
+use crate::settings::rows::{check_box_when, group_with, page_title, row_key, secondary};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_10, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_10, TEXT_12, weight};
 use crate::ui::button::{Button, IconButton, Size};
 use crate::ui::overlay::Layer;
 
@@ -47,7 +47,7 @@ fn secret_row(look: Look, s: &State, i: usize, secret: &Secret, choices: &[(Stri
     let login = secret.login.as_ref();
     let mut head = row().w_full().flex_wrap().gap(8.0).center_y();
     head = match login {
-        Some(login) => head.child(text(login_host(&login.origin)).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate()).child(
+        Some(login) => head.child(text(login_host(&login.origin)).medium13(look).truncate()).child(
             text(if login.username.is_empty() { NOBODY } else { &login.username })
                 .font(look.ui(weight(TEXT_12, REGULAR)))
                 .color(t.ink2)
@@ -98,8 +98,8 @@ fn secret_row(look: Look, s: &State, i: usize, secret: &Secret, choices: &[(Stri
                 .min_w(0.0)
                 .gap(4.0)
                 .child(head)
-                .children(secret.note.as_ref().map(|n| text(n).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().wrap()))
-                .child(text(meta).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().truncate()),
+                .children(secret.note.as_ref().map(|n| text(n).body12(look).w_full().wrap()))
+                .child(text(meta).hint12(look).w_full().truncate()),
         )
         .child(buttons)
 }
@@ -118,7 +118,7 @@ fn empty(look: Look, key: &str, words: &str) -> El {
         .gap(4.0)
         .center()
         .child(icons::glyph(&icons::KEY_01, IconSize::S18, t.ink4).mb(4.0))
-        .child(text(words).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).wrap())
+        .child(text(words).medium13(look).wrap())
 }
 
 fn actions(look: Look, unlocked: bool, import: (&str, fn(&mut Tx)), add: (&str, Dialog)) -> El {
@@ -159,7 +159,7 @@ fn sharing(look: Look, s: &State, model: &Model) -> El {
     let t = look.t;
     let busy = s.settings_loading(super::actions::SHARE);
     let rows: Vec<El> = if model.sharing.is_empty() {
-        vec![text(SHARING_EMPTY).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).px(16.0).py(12.0).w_full().wrap()]
+        vec![text(SHARING_EMPTY).quiet13(look).px(16.0).py(12.0).w_full().wrap()]
     } else {
         model
             .sharing
@@ -184,15 +184,19 @@ fn sharing(look: Look, s: &State, model: &Model) -> El {
                     line.focusable(true).hover(t.hover).on_press(move |s: &mut State| s.secrets_share(&id, !on))
                 };
                 line.child(check_box_when(look, on, !busy).key(format!("settings/secrets/share/{}/box", peer.id)))
-                    .child(col().grow(1.0).min_w(0.0).child(text(&peer.name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink)).children(
-                        peer.pending_removal.then(|| text(removing(&peer.name)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
-                    ))
+                    .child(
+                        col()
+                            .grow(1.0)
+                            .min_w(0.0)
+                            .child(text(&peer.name).medium13(look))
+                            .children(peer.pending_removal.then(|| text(removing(&peer.name)).hint12(look))),
+                    )
                     .child(
                         row()
                             .gap(6.0)
                             .center_y()
                             .child(el().size(6.0, 6.0).radius(3.0).fill(if peer.online { t.green } else { t.ink4 }))
-                            .child(text(if peer.online { ONLINE } else { OFFLINE }).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
+                            .child(text(if peer.online { ONLINE } else { OFFLINE }).hint12(look)),
                     )
             })
             .collect()
@@ -216,8 +220,8 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let mut page = col()
         .w_full()
         .child(page_title(look, TITLE))
-        .child(text(INTRO).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(8.0).w_full().wrap())
-        .child(text(USAGE).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).mt(6.0).w_full().wrap());
+        .child(text(INTRO).body13(look).mt(8.0).w_full().wrap())
+        .child(text(USAGE).hint12(look).mt(6.0).w_full().wrap());
     if locked {
         page = page.child(
             row()
@@ -230,7 +234,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
                 .border(1.0, t.line)
                 .fill(t.surface)
                 .child(el().mt(2.0).child(icons::glyph(&icons::LOCK_KEY, IconSize::S16, t.ink3)))
-                .child(text(LOCKED).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).grow(1.0).min_w(0.0).wrap()),
+                .child(text(LOCKED).body13(look).grow(1.0).min_w(0.0).wrap()),
         );
     } else {
         let plain: Vec<El> = model.plain().iter().enumerate().map(|(i, secret)| secret_row(look, s, i, secret, &choices, &here)).collect();
@@ -240,16 +244,14 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             model.logins().iter().enumerate().map(|(i, secret)| secret_row(look, s, i, secret, &choices, &here)).collect();
         let action = actions(look, unlocked, (IMPORT_PASSWORDS, State::secrets_pick_logins), (ADD_LOGIN, Dialog::AddLogin));
         let footer = format!("{EXPORT_HELP} {DELETE_EXPORT}");
-        page = page.child(text(LOGINS_INTRO).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(24.0).px(4.0).w_full().wrap()).child(
-            group_with(
-                look,
-                s,
-                Some(LOGINS_TITLE),
-                Some(action),
-                Some(&footer),
-                rows_or(look, model, logins, 1, "settings/secrets/logins-empty", LOGINS_EMPTY),
-            ),
-        );
+        page = page.child(text(LOGINS_INTRO).body13(look).mt(24.0).px(4.0).w_full().wrap()).child(group_with(
+            look,
+            s,
+            Some(LOGINS_TITLE),
+            Some(action),
+            Some(&footer),
+            rows_or(look, model, logins, 1, "settings/secrets/logins-empty", LOGINS_EMPTY),
+        ));
     }
     if let Some(e) = &model.error {
         page = page.child(inline_error(look, e, 13.0).mt(16.0));

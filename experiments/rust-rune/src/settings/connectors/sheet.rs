@@ -9,9 +9,10 @@ use super::fields::{chip, current, modal, section, tile};
 use super::{Model, Sheet};
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, RADIUS_WINDOW};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_17, weight};
+use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_13, TEXT_17, weight};
 use crate::ui::button::IconButton;
 use crate::ui::field::{FieldLook, FieldSize, field};
 use crate::ui::overlay::Layer;
@@ -71,8 +72,8 @@ fn rail(look: Look, model: &Model) -> El {
                 model.category = category.clone();
                 model.sheet = Some(Sheet::Gallery);
             })
-            .child(text(label).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-            .child(text(count.to_string()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3));
+            .child(text(label).medium13(look))
+            .child(text(count.to_string()).hint12(look));
         current(e, on)
     };
     let mut out = col()
@@ -118,11 +119,7 @@ fn rail(look: Look, model: &Model) -> El {
             .hover(t.hover)
             .on_press(|s: &mut State| s.connectors_setup(None))
             .child(icons::glyph(&icons::PLUS_SIGN, IconSize::S16, t.ink3))
-            .child(
-                col()
-                    .child(text("Custom").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                    .child(text("Any MCP server").font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3)),
-            ),
+            .child(col().child(text("Custom").medium13(look)).child(text("Any MCP server").hint11(look))),
         custom,
     ))
 }
@@ -159,16 +156,16 @@ fn service(look: Look, p: &'static Preset, added: bool) -> El {
                 .gap(10.0)
                 .center_y()
                 .child(preset_tile(look, Some(p), false))
-                .child(text(&p.name).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).grow(1.0).min_w(0.0).truncate())
+                .child(text(&p.name).strong13(look).grow(1.0).min_w(0.0).truncate())
                 .children(if added { Some(chip(look, "Added", true)) } else { built_in.then(|| chip(look, "Milagre", false)) }),
         )
-        .child(text(description).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().wrap().max_lines(2).grow(1.0))
+        .child(text(description).body12(look).w_full().wrap().max_lines(2).grow(1.0))
         .child(
             row()
                 .gap(6.0)
                 .center_y()
                 .child(icons::glyph(sign_in_icon(&p.auth), IconSize::S12, t.ink4))
-                .child(text(catalog::sign_in_label(&p.auth)).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3)),
+                .child(text(catalog::sign_in_label(&p.auth)).hint11(look)),
         )
 }
 
@@ -224,7 +221,7 @@ fn gallery(look: Look, model: &Model) -> El {
                 .py(40.0)
                 .gap(4.0)
                 .center()
-                .child(text(format!("Nothing matches \"{}\".", model.query.text)).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2))
+                .child(text(format!("Nothing matches \"{}\".", model.query.text)).body13(look))
                 .child(
                     text("Add a custom connector")
                         .key("settings/connectors/no-match/custom")

@@ -14,6 +14,7 @@ use crate::data::ChatId;
 use crate::icons::{self, IconSize};
 use crate::logic::usage::time::parse_iso_ms;
 use crate::settings::projects::general::ago;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, TEXT_22, weight};
@@ -102,7 +103,7 @@ fn total_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
         .min_w(280.0)
         .child(row().gap(8.0).center_y().child(small(look, period_label(report), t.ink3)).children(clear))
         .child(text(format_metric(metric, whole)).font(look.ui(weight(rune::TextStyle::new(26.0, 32.0), SEMIBOLD))).color(t.ink).mt(4.0))
-        .child(text(detail).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(4.0).wrap());
+        .child(text(detail).body13(look).mt(4.0).wrap());
     let providers: Vec<&(String, Totals)> =
         PROVIDERS.iter().filter_map(|(p, _)| report.providers.iter().find(|(provider, _)| provider == p)).collect();
     let split = (!providers.is_empty()).then(|| {
@@ -197,15 +198,13 @@ fn calendar_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
     let picked = page.days.is_some();
     let shades = shades(look);
     let keys: Grid = Rc::new(weeks.iter().map(|week| week.days.iter().map(|day| day.as_ref().map(|d| d.key.clone())).collect()).collect());
-    let mut grid = row().gap(4.0).child(WEEKDAYS.iter().fold(col().w(36.0).gap(4.0).pt(18.0), |days, label| {
-        days.child(row().h(22.0).center_y().child(text(*label).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3)))
-    }));
+    let mut grid = row().gap(4.0).child(
+        WEEKDAYS
+            .iter()
+            .fold(col().w(36.0).gap(4.0).pt(18.0), |days, label| days.child(row().h(22.0).center_y().child(text(*label).hint11(look)))),
+    );
     for (column_at, week) in weeks.into_iter().enumerate() {
-        let mut column = col().gap(4.0).child(
-            row()
-                .h(14.0)
-                .child(text(week.month.clone().unwrap_or_default()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap()),
-        );
+        let mut column = col().gap(4.0).child(row().h(14.0).child(text(week.month.clone().unwrap_or_default()).hint11(look).nowrap()));
         for (row_at, day) in week.days.into_iter().enumerate() {
             column = column.child(match day {
                 Some(day) => {
@@ -242,10 +241,9 @@ fn calendar_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
     }
     let (total, _, _) = calendar_summary(&report.calendar, metric);
     let line = day_detail(report, metric, page.hovered.as_deref());
-    let legend = shades.iter().fold(
-        row().gap(4.0).mt(12.0).center_y().child(text("Less").font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3)),
-        |legend, shade| legend.child(el().size(12.0, 12.0).radius(RADIUS_INLINE).fill(*shade)),
-    );
+    let legend = shades.iter().fold(row().gap(4.0).mt(12.0).center_y().child(text("Less").hint11(look)), |legend, shade| {
+        legend.child(el().size(12.0, 12.0).radius(RADIUS_INLINE).fill(*shade))
+    });
     wide_card(look)
         .key("settings/usage/calendar")
         .role("group")
@@ -260,9 +258,9 @@ fn calendar_card(s: &State, look: Look, report: &Report, metric: Metric) -> El {
                 .grow(1.0)
                 .min_w(240.0)
                 .child(text(format!("{} in 90 days", format_metric(metric, total))).font(look.ui(weight(TEXT_22, SEMIBOLD))).color(t.ink))
-                .child(text(line).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(8.0).wrap().key("settings/usage/day-detail"))
+                .child(text(line).body13(look).mt(8.0).wrap().key("settings/usage/day-detail"))
                 .child(small(look, HINT, t.ink3).mt(4.0))
-                .child(legend.child(text("More").font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3))),
+                .child(legend.child(text("More").hint11(look))),
         )
 }
 
@@ -359,7 +357,7 @@ fn project_row(s: &State, look: Look, report: &Report, project: &Project, metric
                         .min_w(0.0)
                         .truncate(),
                 )
-                .child(text(chat_meta(chat, report.generated_at)).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap())
+                .child(text(chat_meta(chat, report.generated_at)).hint11(look).nowrap())
                 .child(
                     text(format_metric(metric, chat.totals.of(metric)))
                         .font(look.ui(weight(TEXT_13, REGULAR)))
@@ -451,9 +449,9 @@ fn models(look: Look, report: &Report, metric: Metric) -> El {
     let largest = report.models.iter().map(|m| m.totals.of(metric)).fold(0.0, f64::max).max(1.0);
     let list = report.models.iter().fold(col().gap(10.0).mt(8.0), |list, model| {
         let value = if metric == Metric::Cost && !model.priced {
-            text("Unpriced").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3)
+            text("Unpriced").quiet13(look)
         } else {
-            text(format_metric(metric, model.totals.of(metric))).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink)
+            text(format_metric(metric, model.totals.of(metric))).medium13(look)
         };
         let share = (model.totals.of(metric) / largest).max(0.01) as f32;
         list.child(
@@ -464,9 +462,7 @@ fn models(look: Look, report: &Report, metric: Metric) -> El {
                         .gap(8.0)
                         .center_y()
                         .child(logo(&model.provider, 12.0, t.ink))
-                        .child(
-                            text(model.model.clone()).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).grow(1.0).min_w(0.0).truncate(),
-                        )
+                        .child(text(model.model.clone()).regular13(look).grow(1.0).min_w(0.0).truncate())
                         .child(
                             text(format!("{}% cached", (model.totals.cache_hit_rate() * 100.0).round()))
                                 .font(look.ui(weight(TEXT_11, REGULAR)))
@@ -553,7 +549,7 @@ pub fn view(s: &State, look: Look) -> El {
     }
     let Some(report) = &page.report else {
         if page.report_error.is_none() {
-            tab = tab.child(text("Loading usage…").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).role("status"));
+            tab = tab.child(text("Loading usage…").quiet13(look).role("status"));
         }
         return tab;
     };
@@ -577,7 +573,7 @@ pub fn view(s: &State, look: Look) -> El {
                 .px(16.0)
                 .py(40.0)
                 .items_center()
-                .child(text("No usage in this period").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
+                .child(text("No usage in this period").medium13(look))
                 .child(small(look, format!("Claude Code and Codex sessions on {computer} show here as they run."), t.ink3).mt(4.0)),
         )
     } else {

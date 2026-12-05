@@ -11,9 +11,10 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::{inline_error, mono};
 use crate::settings::rows::check_box;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Toggle, Variant};
 use crate::ui::choice::{SegmentSize, radio_group, segmented};
 use crate::ui::field::{FieldLook, FieldSize, field};
@@ -180,7 +181,7 @@ pub fn scope(look: Look, f: &Form, choices: &[(String, String)]) -> El {
                     .child(
                         col()
                             .min_w(0.0)
-                            .child(text(name).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).truncate())
+                            .child(text(name).regular13(look).truncate())
                             .children((name != origin).then(|| text(origin).font(mono(look, 11.0)).color(t.ink3).truncate())),
                     ),
             );
@@ -207,7 +208,7 @@ fn opt_in(look: Look, key: &str, (title, help): (&str, &str), on: bool, disabled
             .w_full()
             .gap(10.0)
             .child(el().mt(2.0).child(check_box(look, on && !disabled)))
-            .child(col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink)).child(
+            .child(col().grow(1.0).min_w(0.0).gap(2.0).child(text(title).medium13(look)).child(
                 text(help).font(look.ui(weight(TEXT_12, REGULAR))).color(if warning { t.orange_ink } else { t.ink3 }).w_full().wrap(),
             ));
     if disabled { r.opacity(0.6) } else { r.on_press(move |s: &mut State| toggle(form(s), !on)) }

@@ -8,11 +8,11 @@ use super::qr;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::about::{PRIVACY_URL, SUPPORT_URL};
-use crate::settings::rows::secondary;
-use crate::settings::rows::{check, group, row_key, select, setting};
+use crate::settings::rows::{check, group, row_key, secondary, select, setting};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, ROW_TWO_LINE};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_10, TEXT_12, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::overlay::Layer;
 
@@ -100,7 +100,7 @@ fn code(look: Look, link: Option<&str>) -> El {
 }
 
 fn window_line(look: Look, page: &super::Model) -> Option<El> {
-    let t = look.t;
+    let _t = look.t;
     let (open, minutes) = pairing_window(page.status.as_ref(), page.now)?;
     let words = if open {
         format!("New devices can pair for {minutes} more {}", if minutes == 1 { "minute" } else { "minutes" })
@@ -116,7 +116,7 @@ fn window_line(look: Look, page: &super::Model) -> Option<El> {
             .gap(12.0)
             .center_y()
             .wrap()
-            .child(text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).role("status"))
+            .child(text(words).hint12(look).role("status"))
             .children(again),
     )
 }
@@ -145,16 +145,9 @@ fn pairing(look: Look, s: &State, status: &PhoneStatus, layer: &mut Layer) -> El
     }
     let copy = secondary(row_key("Copy link"), if page.copied { "Copied" } else { "Copy link" })
         .on_press(|s: &mut State, tx| s.devices_copy_link(tx));
-    let scan = col()
-        .key(row_key("Scan with the Milagre app"))
-        .gap(2.0)
-        .child(text("Scan with the Milagre app").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-        .child(
-            text("Open the app on your phone and point its camera at this code.")
-                .font(look.ui(weight(TEXT_12, REGULAR)))
-                .color(t.ink3)
-                .wrap(),
-        );
+    let scan = col().key(row_key("Scan with the Milagre app")).gap(2.0).child(text("Scan with the Milagre app").medium13(look)).child(
+        text("Open the app on your phone and point its camera at this code.").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).wrap(),
+    );
     let words = col()
         .grow(1.0)
         .min_w(0.0)
@@ -241,14 +234,7 @@ fn device_row(look: Look, s: &State, device: &PairedDevice) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .min_w(0.0)
-                        .child(text(device.name()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate())
-                        .children(new),
-                )
+                .child(row().gap(6.0).center_y().min_w(0.0).child(text(device.name()).medium13(look).truncate()).children(new))
                 .child(
                     text(line)
                         .key(format!("settings/devices/line/{}", device.key))
@@ -303,10 +289,10 @@ fn reset(look: Look, s: &State, status: &PhoneStatus) -> El {
 
 /// Every device access group, in main's order.
 pub fn groups(look: Look, s: &State, layer: &mut Layer) -> Vec<El> {
-    let t = look.t;
+    let _t = look.t;
     let page = &s.settings.pages.devices;
     let intro = format!("Phones and other computers that can see and drive {}'s chats, and what you share.", model::this_computer());
-    let mut out = vec![text(intro).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(4.0).w_full().wrap(), access(look, s)];
+    let mut out = vec![text(intro).body13(look).mt(4.0).w_full().wrap(), access(look, s)];
     if let Some(status) = page.status.as_ref().filter(|status| status.showing_code()) {
         out.push(pairing(look, s, status, layer));
     }

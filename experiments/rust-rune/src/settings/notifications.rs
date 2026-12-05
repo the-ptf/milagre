@@ -3,13 +3,13 @@
 
 use rune::{El, col, row, text};
 
-use super::rows::{check, group, note, page_title, select_w, setting, toggle_pill};
+use super::rows::{Flag, flag, flags, group, note, page_title, select_w, setting, store_flag, toggle_pill};
 use super::store::Schedule;
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::typography::TEXT_12;
 use crate::ui::overlay::Layer;
 
 /// `NOTIFICATION_CHIMES`.
@@ -25,6 +25,16 @@ pub const CHIMES: [(&str, &str); 8] = [
 ];
 
 pub const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const ALERTS: [Flag; 3] = [
+    store_flag!("Notify when finished", "When a turn finishes or fails while you are outside the chat", notify_on_completion),
+    store_flag!("Dock badge", "Count chats with unread replies or waiting for your input", show_dock_badge),
+    store_flag!("Notify when waiting", "When a chat needs an approval or an answer and Milagre is in the background", notify_when_waiting),
+];
+const UNREAD_RUNS: Flag = store_flag!(
+    "Unread Runs dot",
+    "On the Routines button and each Routine's row, while a Run's Chat has a result you haven't opened",
+    routine_nudges
+);
 const MODES: [&str; 3] = ["Anytime", "Weekdays, 9 AM to 5 PM", "Custom hours"];
 
 /// `NOTIFICATION_TIMES`: every half hour as `HH:MM`, with its 12-hour label.
@@ -69,7 +79,7 @@ fn schedule_mode(schedule: Option<&Schedule>) -> usize {
 }
 
 fn hours(look: Look, s: &State, schedule: &Schedule, layer: &mut Layer) -> El {
-    let t = look.t;
+    let _t = look.t;
     let times = half_hours();
     let labels: Vec<&str> = times.iter().map(|(_, label)| label.as_str()).collect();
     let start = times.iter().position(|(v, _)| *v == schedule.start).unwrap_or(18);
@@ -141,7 +151,7 @@ fn hours(look: Look, s: &State, schedule: &Schedule, layer: &mut Layer) -> El {
                 .gap(12.0)
                 .center_y()
                 .child(start_select)
-                .child(text("to").font(look.ui(TEXT_12)).color(t.ink3))
+                .child(text("to").meta12(look))
                 .child(end_select)
                 .child(zone_select.max_w(220.0).min_w(0.0)),
         )
@@ -191,38 +201,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     col()
         .w_full()
         .child(page_title(look, "Notifications"))
-        .child(group(
-            look,
-            s,
-            Some("Alerts"),
-            None,
-            vec![
-                check(
-                    look,
-                    s,
-                    "Notify when finished",
-                    Some("When a turn finishes or fails while you are outside the chat"),
-                    store.notify_on_completion,
-                    |s, on| s.settings_change(|store| store.notify_on_completion = on),
-                ),
-                check(
-                    look,
-                    s,
-                    "Dock badge",
-                    Some("Count chats with unread replies or waiting for your input"),
-                    store.show_dock_badge,
-                    |s, on| s.settings_change(|store| store.show_dock_badge = on),
-                ),
-                check(
-                    look,
-                    s,
-                    "Notify when waiting",
-                    Some("When a chat needs an approval or an answer and Milagre is in the background"),
-                    store.notify_when_waiting,
-                    |s, on| s.settings_change(|store| store.notify_when_waiting = on),
-                ),
-            ],
-        ))
+        .child(group(look, s, Some("Alerts"), None, flags(look, s, &ALERTS)))
         .child(group(look, s, Some("Schedule"), None, vec![schedule_block]))
         .child(group(
             look,
@@ -237,18 +216,5 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
                 row().gap(6.0).center_y().children(play).child(chime_select),
             )],
         ))
-        .child(group(
-            look,
-            s,
-            Some("Routines"),
-            None,
-            vec![check(
-                look,
-                s,
-                "Unread Runs dot",
-                Some("On the Routines button and each Routine's row, while a Run's Chat has a result you haven't opened"),
-                store.routine_nudges,
-                |s, on| s.settings_change(|store| store.routine_nudges = on),
-            )],
-        ))
+        .child(group(look, s, Some("Routines"), None, vec![flag(look, s, &UNREAD_RUNS)]))
 }

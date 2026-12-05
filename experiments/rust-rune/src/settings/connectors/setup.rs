@@ -10,9 +10,10 @@ use super::{Pair, Setup};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::{inline_error, mono};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_15, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
 use crate::ui::choice::{SegmentSize, segmented};
 use crate::ui::field::{FieldLook, text_area};
@@ -86,7 +87,7 @@ fn client_fields(look: Look, f: &Setup) -> Vec<El> {
 }
 
 fn preset_fields(look: Look, p: &Preset, f: &Setup) -> Vec<El> {
-    let t = look.t;
+    let _t = look.t;
     match p.auth.as_str() {
         "token" => {
             let mut out = vec![labelled(
@@ -102,7 +103,7 @@ fn preset_fields(look: Look, p: &Preset, f: &Setup) -> Vec<El> {
         "app" => {
             let mut out: Vec<El> = Vec::new();
             if let Some(steps) = &p.app_steps {
-                out.push(text(steps).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).w_full().wrap());
+                out.push(text(steps).body13(look).w_full().wrap());
             }
             if let Some(url) = &p.app_url {
                 let words = p.app_link.clone().unwrap_or_else(|| format!("Create a {} app", p.name));
@@ -140,7 +141,7 @@ fn preset_fields(look: Look, p: &Preset, f: &Setup) -> Vec<El> {
             out.push(hint(look, &format!("{note} It runs {runs}.")));
             out
         }
-        _ => vec![text(browser_sign_in(&p.name)).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).w_full().wrap()],
+        _ => vec![text(browser_sign_in(&p.name)).body13(look).w_full().wrap()],
     }
 }
 
@@ -237,11 +238,7 @@ fn custom_fields(look: Look, f: &Setup) -> Vec<El> {
 fn email_fields(look: Look, f: &Setup) -> Vec<El> {
     let t = look.t;
     let (guess, link_to) = email_provider(&f.address.text);
-    let mut password_hint = row()
-        .w_full()
-        .flex_wrap()
-        .gap(4.0)
-        .child(text(EMAIL_APP_PASSWORD_HINT).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap());
+    let mut password_hint = row().w_full().flex_wrap().gap(4.0).child(text(EMAIL_APP_PASSWORD_HINT).hint12(look).w_full().wrap());
     if let Some((name, url)) = link_to {
         password_hint =
             password_hint.child(link(look, "settings/connectors/app-password", &format!("Create an app password at {name}"), url));
@@ -261,7 +258,7 @@ fn email_fields(look: Look, f: &Setup) -> Vec<El> {
             .py(12.0)
             .gap(12.0)
             .center_y()
-            .child(text(EMAIL_CONFIGURE_HINT).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).grow(1.0).min_w(0.0).wrap())
+            .child(text(EMAIL_CONFIGURE_HINT).body12(look).grow(1.0).min_w(0.0).wrap())
             .child(
                 Button::new("settings/connectors/configure-start", EMAIL_CONFIGURE_LABEL)
                     .variant(Variant::Secondary)
@@ -356,7 +353,7 @@ pub fn form(look: Look, s: &State, preset: Option<&'static Preset>) -> El {
         body = body.children(email_fields(look, f));
     } else if linear {
         body = body.child(
-            col().w_full().gap(8.0).child(text(LINEAR_SETUP).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).w_full().wrap()).child(
+            col().w_full().gap(8.0).child(text(LINEAR_SETUP).body13(look).w_full().wrap()).child(
                 text(LINEAR_MCP_INSTEAD)
                     .key("settings/connectors/linear-mcp")
                     .role("button")
@@ -400,9 +397,7 @@ pub fn form(look: Look, s: &State, preset: Option<&'static Preset>) -> El {
             ));
         }
         body = match preset {
-            Some(p) if p.id == "linear" => {
-                body.child(text(browser_sign_in(&p.name)).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).w_full().wrap())
-            }
+            Some(p) if p.id == "linear" => body.child(text(browser_sign_in(&p.name)).body13(look).w_full().wrap()),
             Some(p) => body.children(preset_fields(look, p, f)),
             None => body.children(custom_fields(look, f)),
         };

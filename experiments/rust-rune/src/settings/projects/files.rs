@@ -8,10 +8,11 @@ use super::Model;
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::settings::rows::{group, row_key};
+use crate::settings::styles::Styled;
 use crate::settings::worktrees::parts::{Field, field};
 use crate::theme::Look;
 use crate::theme::metrics::CONTROL_LG;
-use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::TEXT_12;
 
 pub const FILES_LABEL: &str = "Files to copy";
 pub const DEFAULT_FILES: &str = ".env*";
@@ -188,12 +189,8 @@ impl State {
 }
 
 fn label(look: Look, title: &str, hint: &str) -> El {
-    let t = look.t;
-    col()
-        .w_full()
-        .gap(2.0)
-        .child(text(title.to_string()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-        .child(text(hint.to_string()).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap())
+    let _t = look.t;
+    col().w_full().gap(2.0).child(text(title.to_string()).medium13(look)).child(text(hint.to_string()).meta12(look).w_full().wrap())
 }
 
 fn line(look: Look, key: &str, words: String, red: bool, ink2: bool) -> El {
