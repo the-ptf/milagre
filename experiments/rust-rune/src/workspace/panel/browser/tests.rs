@@ -34,6 +34,26 @@ pub(super) fn step(rt: &mut Runtime<State>) {
     rt.frame(clock + 1.0);
 }
 
+/// The Browser as ⌘B opens it under the strip: a blank page tab in front, beside the Chat as the docked card.
+fn docked(change: impl FnOnce(&mut State)) -> Runtime<State> {
+    docked_on(State::fixture(), change)
+}
+
+pub(super) fn docked_on(state: State, change: impl FnOnce(&mut State)) -> Runtime<State> {
+    let mut rt = runtime_on(state, change);
+    rt.update(|s, _| s.tabs_new_page());
+    step(&mut rt);
+    let tab = front_tab(&rt);
+    assert!(tab.starts_with("browser:"), "the page tab comes to the front: {tab}");
+    rt.update(|s, _| s.tabs_set_beside(&tab, true));
+    step(&mut rt);
+    rt
+}
+
+pub(super) fn front_tab(rt: &Runtime<State>) -> String {
+    crate::workspace::tabs::sync::front(&rt.state).map(|tab| tab.id()).unwrap_or_default()
+}
+
 fn rect(rt: &Runtime<State>, key: &str) -> [f32; 4] {
     rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0
 }
@@ -65,15 +85,14 @@ fn load(rt: &mut Runtime<State>, url: &str) -> String {
 
 #[test]
 fn the_card_draws_main_s_rows_over_the_page_slot() {
-    let rt = runtime(State::open_browser);
+    let rt = docked(|_| {});
     let card = rect(&rt, "dock/browser");
-    let tabs = rect(&rt, "browser/tab-row");
     let toolbar = rect(&rt, "browser/toolbar");
     let page = rect(&rt, "browser/page");
     assert_eq!(card[2], 440.0, "the default width");
-    assert_eq!([tabs[1], tabs[3]], [card[1], 40.0]);
-    assert_eq!([toolbar[1], toolbar[3]], [card[1] + 40.0, 40.0]);
-    assert_eq!(page[1], card[1] + 80.0);
+    assert!(rt.find("browser/tab-row").is_none(), "the page tab stands for the card's own tab row");
+    assert_eq!([toolbar[1], toolbar[3]], [card[1], 40.0]);
+    assert_eq!(page[1], card[1] + 40.0);
     assert!((page[1] + page[3] - (card[1] + card[3])).abs() < 0.5, "the page runs to the card's foot");
     assert_eq!(rect(&rt, "browser/address-box")[3], 28.0);
     assert!(rt.find("browser/start").is_some(), "a blank tab shows the start page");
@@ -82,7 +101,7 @@ fn the_card_draws_main_s_rows_over_the_page_slot() {
 
 #[test]
 fn an_address_typed_and_entered_loads_in_the_front_tab() {
-    let mut rt = runtime(State::open_browser);
+    let mut rt = docked(|_| {});
     press(&mut rt, ADDRESS_KEY);
     rt.key(KeyEvent::from(Key::Text("localhost:3000/x".into())));
     rt.key(KeyEvent { key: Key::Enter, mods: Mods::default() });
@@ -105,10 +124,7 @@ fn an_address_typed_and_entered_loads_in_the_front_tab() {
 
 #[test]
 fn no_page_opens_before_the_first_frame_is_on_screen() {
-    let mut rt = runtime(|s| {
-        s.open_browser();
-        s.browser.held = true;
-    });
+    let mut rt = docked(|s| s.browser.held = true);
     rt.update(|s, _| s.open_in_browser_panel("http://localhost:3000/"));
     step(&mut rt);
     assert!(specs().is_empty(), "Chromium waits for the window");
@@ -120,10 +136,15 @@ fn no_page_opens_before_the_first_frame_is_on_screen() {
 #[test]
 fn a_page_open_at_launch_waits_for_the_first_frame_too() {
     let mut rt = runtime(|s| {
-        s.open_browser();
         s.open_in_browser_panel("http://localhost:3000/");
         s.browser.held = true;
     });
+    let page = crate::workspace::tabs::sync::front(&rt.state)
+        .and_then(|_| rt.state.tabs.current.as_ref().map(|ws| rt.state.tabs.set(&ws.key)))
+        .and_then(|set| set.tabs.iter().map(|open| open.id()).find(|id| id.starts_with("browser:")))
+        .expect("the saved page is a tab");
+    rt.update(|s, _| s.tabs_select(&page));
+    step(&mut rt);
     assert!(rt.presented("browser/page").is_some(), "the page's slot was laid out");
     assert!(specs().is_empty(), "laying out its slot doesn't start Chromium");
     rt.update(|s, _| s.browser.held = false);
@@ -133,7 +154,7 @@ fn a_page_open_at_launch_waits_for_the_first_frame_too() {
 
 #[test]
 fn a_page_hides_while_anything_draws_over_it() {
-    let mut rt = runtime(State::open_browser);
+    let mut rt = docked(|_| {});
     load(&mut rt, "http://localhost:3000/");
     assert!(specs()[0].visible);
     let overlays: [fn(&mut State); 8] = [
@@ -171,7 +192,7 @@ fn a_page_hides_while_anything_draws_over_it() {
 
 #[test]
 fn the_page_follows_its_card_as_it_resizes_and_maximizes() {
-    let mut rt = runtime(State::open_browser);
+    let mut rt = docked(|_| {});
     load(&mut rt, "http://localhost:3000/");
     rt.update(|s, _| s.dock.set_width(PanelKind::Browser, 600.0));
     step(&mut rt);
@@ -179,8 +200,10 @@ fn the_page_follows_its_card_as_it_resizes_and_maximizes() {
     assert_eq!(specs()[0].rect, page);
     assert_eq!(page[2], rect(&rt, "dock/browser")[2]);
     assert!(page[2] > 440.0, "wider than before");
-    press(&mut rt, "browser/maximize");
-    assert!(rt.state.browser.expanded);
+    let tab = front_tab(&rt);
+    rt.update(|s, _| s.tabs_set_beside(&tab, false));
+    step(&mut rt);
+    assert!(rt.state.browser.expanded, "Show on its own");
     let page = rect(&rt, "browser/page");
     assert_eq!(page[0], workspace::main_left(&rt.state), "maximized, it covers the Chat");
     assert_eq!(specs()[0].rect, page);
@@ -188,7 +211,7 @@ fn the_page_follows_its_card_as_it_resizes_and_maximizes() {
 
 #[test]
 fn what_a_page_does_comes_back_to_its_tab() {
-    let mut rt = runtime(State::open_browser);
+    let mut rt = docked(|_| {});
     let id = load(&mut rt, "http://localhost:3000/");
     event(PageEvent::State { id: id.clone(), url: "http://localhost:3000/next".into(), loading: false, back: true, forward: false });
     event(PageEvent::Title { id: id.clone(), title: "Next".into() });
@@ -214,7 +237,7 @@ fn what_a_page_does_comes_back_to_its_tab() {
 
 #[test]
 fn the_toolbar_drives_the_front_page() {
-    let mut rt = runtime(State::open_browser);
+    let mut rt = docked(|_| {});
     let id = load(&mut rt, "http://localhost:3000/");
     event(PageEvent::State { id: id.clone(), url: "http://localhost:3000/".into(), loading: false, back: true, forward: true });
     step(&mut rt);
@@ -230,18 +253,22 @@ fn the_toolbar_drives_the_front_page() {
 
 #[test]
 fn tabs_open_close_and_reopen_as_main_s_do() {
-    let mut rt = runtime(State::open_browser);
+    let mut rt = docked(|_| {});
     let first = load(&mut rt, "http://localhost:3000/");
-    press(&mut rt, "browser/new");
+    let first_tab = front_tab(&rt);
+    rt.update(|s, _| s.tabs_new_page());
+    step(&mut rt);
     assert!(rt.state.browser_tab().unwrap().blank());
-    assert!(rt.state.browser.address.focused, "a new page takes the keyboard");
-    press(&mut rt, &format!("browser/tab/{first}/select"));
+    assert_ne!(front_tab(&rt), first_tab, "a new page is a tab of its own");
+    rt.update(|s, _| s.tabs_select(&first_tab));
+    step(&mut rt);
     assert_eq!(rt.state.browser_tab().unwrap().id, first);
-    press(&mut rt, &format!("browser/tab/{first}/close"));
+    rt.update(|s, _| s.browser_close_tab(&first));
+    step(&mut rt);
     let blank = rt.state.browser_tab().unwrap().id.clone();
     rt.update(|s, _| s.browser_close_tab(&blank));
     step(&mut rt);
-    assert!(!rt.state.dock.is_open(PanelKind::Browser), "the last tab closes the panel");
+    assert!(!rt.state.dock.is_open(PanelKind::Browser), "the last page closes the panel");
     assert!(rt.state.browser_reopen_closed());
     step(&mut rt);
     assert!(rt.state.dock.is_open(PanelKind::Browser));
@@ -250,8 +277,7 @@ fn tabs_open_close_and_reopen_as_main_s_do() {
 
 #[test]
 fn streamed_pages_open_here_and_leave_the_row() {
-    let mut rt = runtime(|s| {
-        s.open_browser();
+    let mut rt = docked(|s| {
         let key = (*s.open).clone().unwrap();
         s.settings_request(
             "t",
@@ -261,18 +287,25 @@ fn streamed_pages_open_here_and_leave_the_row() {
             |_, _| {},
         );
     });
-    assert!(rt.find("browser/target/chrome-1:page-1").is_some());
-    press(&mut rt, "browser/target/chrome-1:page-1/view");
+    let key = (*rt.state.open).clone().unwrap();
+    let shown = |rt: &Runtime<State>| -> Vec<String> {
+        let own: Vec<String> = rt.state.browser.tabs.chat(&key).tabs.iter().map(|tab| tab.url.clone()).collect();
+        let dismissed = rt.state.browser.tabs.dismissed(&key);
+        rt.state.browser.feed(&key).shown_targets(&dismissed, &own).map(|target| target.id.clone()).collect()
+    };
+    assert!(shown(&rt).contains(&"chrome-1:page-1".to_owned()));
+    rt.update(|s, _| s.browser_view_target("chrome-1:page-1"));
+    step(&mut rt);
     assert_eq!(rt.state.browser_tab().unwrap().url, "http://localhost:6006/?path=/story/checkout");
-    assert!(rt.find("browser/target/chrome-1:page-1").is_none(), "open as a tab, it leaves the streamed pages");
+    assert!(!shown(&rt).contains(&"chrome-1:page-1".to_owned()), "open as a tab, it leaves the streamed pages");
     rt.update(|s, _| s.browser_dismiss_target("brave-2:page-4"));
     step(&mut rt);
-    assert!(rt.find("browser/target/brave-2:page-4").is_none());
+    assert!(!shown(&rt).contains(&"brave-2:page-4".to_owned()));
 }
 
 #[test]
 fn each_chat_keeps_its_own_panel() {
-    let mut rt = runtime(State::open_browser);
+    let mut rt = docked(|_| {});
     let first = (*rt.state.open).clone().unwrap();
     load(&mut rt, "http://localhost:3000/");
     let other = rt.state.model.rows.iter().map(|row| row.key.clone()).find(|key| *key != first && !remote(key)).unwrap();
@@ -288,7 +321,7 @@ fn each_chat_keeps_its_own_panel() {
 
 #[test]
 fn eight_pages_stay_alive() {
-    let mut rt = runtime(State::open_browser);
+    let mut rt = docked(|_| {});
     for port in 3000..3010 {
         load(&mut rt, &format!("http://localhost:{port}/"));
     }

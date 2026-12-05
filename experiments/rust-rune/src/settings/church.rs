@@ -14,18 +14,14 @@ pub const ANGELO_HINT: &str = "One box pinned atop the sidebar. It sends any pro
 pub const FLOATING_INBOX_HINT: &str = "A thin bar attached to the screen edge. Drag its grip to show docking targets over a dimmed desktop. Drop left, right, or bottom; release elsewhere to return. The bottom bar is horizontal. Hover a dot to preview its Chat.";
 pub const INBOX_ACTIVITY_HINT: &str =
     "Include working chats with a progress summary and finished updates. Off: only questions and permission requests.";
-pub const WORKSPACE_TABS_HINT: &str = "Open a Worktree's or a Link's Chats and Subchats as tabs: in the top bar on a computer and an iPad, in the right panel on a phone. The sidebar keeps one row per Worktree or Link.";
 pub const CANVAS_CHATS_HINT: &str = "A click on a Chat on the canvas opens it in a window beside its card, joined by a line, with its transcript, Stop and a reply field. Open as many as you like; each stays until you close it. A closed card shows the step it is on and answers its approval or question in place. Off: a click opens the full Chat.";
 pub const REVIEW_AGENT_HINT: &str =
     "Review for me saves findings on this computer. High-severity findings go to an active Babysit Heartbeat for the PR.";
 
 const FLOATING_INBOX: Flag = store_flag!("Floating inbox", FLOATING_INBOX_HINT, floating_inbox);
 const INBOX_ACTIVITY: Flag = store_flag!("Show Chat activity", INBOX_ACTIVITY_HINT, inbox_activity);
-const BETAS: [Flag; 3] = [
-    store_flag!("Workspace tabs", WORKSPACE_TABS_HINT, workspace_tabs),
-    store_flag!("Chats on the canvas", CANVAS_CHATS_HINT, canvas_chats),
-    store_flag!("Review agent", REVIEW_AGENT_HINT, review_agent),
-];
+const BETAS: [Flag; 2] =
+    [store_flag!("Chats on the canvas", CANVAS_CHATS_HINT, canvas_chats), store_flag!("Review agent", REVIEW_AGENT_HINT, review_agent)];
 
 pub fn page(s: &State, look: Look) -> El {
     let t = look.t;

@@ -102,7 +102,6 @@ pub struct ListPrefs {
     pub hidden_computers: HashSet<String>,
     pub order: ChatOrder,
     pub grouping: Grouping,
-    pub workspace_tabs: bool,
     /// The Subchat families this device opened, by the parent's key (`milagre.subchatsOpen`).
     pub open_families: HashSet<String>,
     /// Every family folded, as Title first rows draw them (`ALL_FOLDED`).
@@ -118,7 +117,6 @@ impl Default for ListPrefs {
             hidden_computers: HashSet::new(),
             order: ChatOrder::Recent,
             grouping: Grouping::None,
-            workspace_tabs: false,
             open_families: HashSet::new(),
             all_folded: false,
             folded: HashSet::new(),
@@ -474,9 +472,7 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
         .into_iter()
         .map(|(ix, mut rows)| {
             rows.retain(|row| !row.done());
-            if prefs.workspace_tabs {
-                rows = super::fold::worktree_rows(&data.scopes[ix], rows);
-            }
+            rows = super::fold::worktree_rows(&data.scopes[ix], rows);
             (ix, rows)
         })
         .collect();

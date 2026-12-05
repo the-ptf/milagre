@@ -11,13 +11,9 @@ use crate::app::State;
 use crate::workspace::dock::PanelKind;
 use crate::workspace::panel::changes;
 
-/// Whether the setting is on and the window shows a Chat the strip can belong to.
+/// Whether the window shows a Chat the strip can belong to.
 pub fn enabled(s: &State) -> bool {
-    s.settings.store.workspace_tabs
-        && (s.open.is_some() || s.link.open.is_some())
-        && !s.canvas.open
-        && !crate::workspace::page_shown(s)
-        && !s.designs_page_open()
+    (s.open.is_some() || s.link.open.is_some()) && !s.canvas.open && !crate::workspace::page_shown(s) && !s.designs_page_open()
 }
 
 /// The New Chat tray is open: the strip ends in its draft tab.

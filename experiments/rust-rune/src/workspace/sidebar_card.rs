@@ -105,14 +105,6 @@ fn rail_tiles(s: &State, look: Look) -> Vec<El> {
         if home { icons::glyph(&icons::BUBBLE_CHAT, IconSize::S16, look.t.ink3) } else { project_tile(look, initial, tile, 24.0) }
     };
     let open = s.open.as_deref();
-    if !s.sidebar.prefs.workspace_tabs {
-        return s
-            .model
-            .rows
-            .iter()
-            .map(|r| rail_tile(look, (&r.key, &r.title, &r.project), open == Some(&r.key), icon(r.chats_home, &r.initial, r.tile)))
-            .collect();
-    }
     s.sidebar
         .lists
         .entries

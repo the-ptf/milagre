@@ -248,21 +248,15 @@ impl State {
         if ages_shown(self) && !self.timers.pending(NOW_TICK) {
             self.timers.every(NOW_TICK, NOW_EVERY, tick_now);
         }
-        let tabs = self.settings.store.workspace_tabs;
-        let tabs_changed = self.sidebar.prefs.workspace_tabs != tabs;
-        if tabs_changed {
-            self.sidebar.prefs.workspace_tabs = tabs;
-            self.sidebar.refresh();
-        }
         self.sidebar.book.tick(clock);
         if sidebar_quiet(&self.sidebar, clock, tx) {
-            return tabs_changed;
+            return false;
         }
         let sidebar = &mut self.sidebar;
         if std::mem::take(&mut sidebar.rewind) {
             tx.scroll_to_instant(super::LIST_SCROLL, 0.0, 0.0);
         }
-        let mut changed = tabs_changed;
+        let mut changed = false;
         if let Some(future) = sidebar.loading.take() {
             match poll_once(future) {
                 Polled::Ready(result) => {

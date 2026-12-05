@@ -40,7 +40,6 @@ pub fn chat_tab(s: &State, title: &str) -> String {
 
 /// The strip on the family: the main Chat in front, its Subchats after it, an agent's page unread.
 pub fn family(s: &mut State) {
-    s.settings.store.workspace_tabs = true;
     show(s, MAIN);
     show(s, PORT);
     show(s, ALIGN);
@@ -136,14 +135,12 @@ pub fn overflow(s: &mut State) {
 }
 
 pub fn link(s: &mut State) {
-    s.settings.store.workspace_tabs = true;
     s.open_link_workspace(crate::data::canvas_fixture::CHECKOUT, Some(1));
     sync::update(s, 0.0);
 }
 
 pub fn folded(s: &mut State) {
     family(s);
-    s.sidebar.prefs.workspace_tabs = true;
     s.sidebar.refresh();
     let port = chat_tab(s, PORT);
     s.tabs_select(&port);

@@ -76,16 +76,6 @@ fn the_strip_takes_the_title_place_and_its_panel_toggles() {
 }
 
 #[test]
-fn the_setting_off_keeps_the_title() {
-    let rt = runtime(|s| {
-        scenes::family(s);
-        s.settings.store.workspace_tabs = false;
-    });
-    assert!(rt.find("tabs/strip").is_none());
-    assert!(rt.find("corner/browser").is_some());
-}
-
-#[test]
 fn subchats_follow_their_parent_and_an_agent_page_waits_unread() {
     let rt = runtime(scenes::family);
     let s = &rt.state;

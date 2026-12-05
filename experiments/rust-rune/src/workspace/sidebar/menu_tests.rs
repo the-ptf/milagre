@@ -108,6 +108,7 @@ fn reload_sends_its_write() {
 #[test]
 fn detach_takes_a_subchat_out_of_its_family() {
     let mut run = Run::new();
+    run.apart(CHILD);
     run.open_menu(CHILD);
     run.press("menu/detach");
     assert_eq!(run.writes().last(), Some(&HostWrite::PatchChat { chat: CHILD.into(), patch: ChatPatch::Detach }));

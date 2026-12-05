@@ -1,7 +1,7 @@
 use serde_json::{Value, json};
 
 use super::feed::ChatPort;
-use super::tests::{runtime_on, step};
+use super::tests::{docked_on, runtime_on, step};
 use crate::app::State;
 use crate::data::{FixtureSource, LOCAL};
 use crate::platform::webview;
@@ -21,8 +21,7 @@ pub fn streamed() -> Value {
 }
 
 fn opened(fixture: &FixtureSource, list: Option<Value>) -> rune::Runtime<State> {
-    runtime_on(State::on_fixture(fixture.clone()), |s| {
-        s.open_browser();
+    docked_on(State::on_fixture(fixture.clone()), |s| {
         if let Some(list) = list {
             let key = (*s.open).clone().unwrap();
             s.settings_request("t", LOCAL, "fixture:browser-list", json!([key, list]), |_, _| {});
@@ -39,7 +38,6 @@ fn the_open_chats_streamed_pages_come_from_the_host_and_attach_opens_the_new_one
     assert_eq!(asked.last().unwrap().args, json!([{ "chatId": key }]));
     let feed = rt.state.browser.feed(&key).clone();
     assert_eq!(feed.targets.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), ["chrome-1:page-1", "brave-2:page-4"], "not its own panel");
-    assert!(rt.find("browser/target/chrome-1:page-1").is_some());
     rt.update(|s, _| s.browser_attach("arc-3"));
     step(&mut rt);
     assert_eq!(fixture.settings_host().calls_of("browser:attach")[0].args, json!([{ "chatId": key, "browserId": "arc-3" }]));
@@ -93,8 +91,11 @@ fn an_agent_opens_and_closes_pages_in_a_chats_panel() {
     fixture.recorder().push_with("browser-panel:open", json!({ "chatId": key, "url": "file:///etc/hosts" }));
     fixture.recorder().push_with("browser-panel:open", json!({ "chatId": key, "url": "http://localhost:3000/" }));
     step(&mut rt);
-    assert!(rt.state.dock.is_open(PanelKind::Browser), "the agent's page shows in the open Chat");
     let tab = rt.state.browser_tab().unwrap().clone();
+    let page_tab = format!("browser:{}", rt.state.tabs.current.as_ref().and_then(|ws| ws.chat_of(&key)).unwrap());
+    let set = rt.state.tabs.set(&rt.state.tabs.current.as_ref().unwrap().key);
+    assert!(set.get(&format!("{page_tab}:{}", tab.id)).is_some(), "the agent's page waits as a tab of the open Chat");
+    assert!(!rt.state.dock.is_open(PanelKind::Browser), "unread, behind the Chat, as main's");
     assert_eq!(tab.url, "http://localhost:3000/");
     assert!(rt.state.browser.tabs.opened_by_agent(&tab.id));
     assert_eq!(rt.state.browser.tabs.chat(&key).tabs.iter().filter(|t| t.url.starts_with("file:")).count(), 0);

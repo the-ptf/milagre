@@ -102,6 +102,25 @@ impl Run {
         self.fixture.writes()
     }
 
+    /// Moves Chat `key` out of its Worktree into its Project's own checkout. A Subchat there nests under its parent
+    /// instead of riding in the Worktree's folded row.
+    pub fn apart(&mut self, key: &str) {
+        self.act(|s, _| {
+            let data = &mut s.sidebar.data;
+            let chat = data
+                .scopes
+                .iter_mut()
+                .flat_map(|scope| {
+                    let scope_key = scope.project.scope();
+                    scope.state.sessions.values_mut().filter(move |chat| scope_key.chat_key(chat.id) == key)
+                })
+                .next()
+                .expect("a listed Chat");
+            chat.worktree_id = u64::MAX;
+            s.sidebar.refresh();
+        });
+    }
+
     pub fn keys(&mut self) -> Vec<String> {
         self.read(|s| s.sidebar.lists.entries.iter().map(Entry::key).collect())
     }
@@ -119,7 +138,11 @@ pub(super) fn plain(key: Key) -> KeyEvent {
 fn the_list_holds_every_listed_chat_with_pins_first() {
     let mut run = Run::new();
     let keys = run.keys();
-    assert_eq!(keys.len(), LISTED_ROWS);
+    let riding: Vec<String> =
+        run.read(|s| s.sidebar.lists.entries.iter().filter_map(Entry::row).flat_map(|row| row.tab_chats.clone()).collect());
+    assert_eq!(riding.len(), 5, "two Worktrees fold their other Chats into one row each");
+    assert!(riding.iter().all(|key| !keys.contains(key)), "a Chat riding in its Worktree's row has none of its own");
+    assert_eq!(keys.len(), LISTED_ROWS - 3, "the three of them the list showed on their own leave it");
     assert_eq!(&keys[..2], [PINNED, SECOND_PIN]);
     assert!(run.read(|s| s.sidebar.lists.done.len()) == DONE_CHATS);
     assert!(run.shown(PINNED));
@@ -130,6 +153,7 @@ fn the_list_holds_every_listed_chat_with_pins_first() {
 #[test]
 fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
     let mut run = Run::new();
+    run.apart(CHILD);
     let depth = |run: &mut Run, key: &str| {
         run.read(|s| {
             s.sidebar.lists.entries.iter().find_map(|entry| match entry {
@@ -149,6 +173,7 @@ fn an_open_family_nests_its_subchats_and_folds_from_its_toggle() {
 #[test]
 fn title_first_folds_every_family_and_its_root_stands_in_for_an_open_subchat() {
     let mut run = Run::new();
+    run.apart(CHILD);
     run.act(|s, _| *s.open = Some(CHILD.into()));
     run.act(|s, _| s.sidebar_set_style(super::RowStyle::TitleFirst));
     assert!(!run.keys().contains(&CHILD.to_string()));
@@ -395,8 +420,10 @@ fn filters_submenus_and_row_menus_answer_assistive_actions() {
 #[test]
 fn an_idle_window_wakes_only_for_its_spinners_steps_and_its_clocks() {
     let mut run = Run::new();
-    run.settle();
-    let start = 31.0 / 60.0;
+    for _ in 0..3 {
+        run.settle();
+    }
+    let start = 91.0 / 60.0;
     let mut clock = start;
     let mut wakes = 0;
     while clock - start < 5.0 {

@@ -372,6 +372,7 @@ fn a_new_chat_in_an_existing_worktree_uses_its_project_and_worktree_id() {
         isolation: Isolation::Local,
         message: message("Start"),
         github_issue: None,
+        checkout: None,
     };
     let key = now(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
     assert_eq!(key.as_deref(), Some("studio|/work/app#11"));

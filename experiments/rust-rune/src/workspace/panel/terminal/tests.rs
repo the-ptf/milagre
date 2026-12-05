@@ -37,11 +37,31 @@ impl Run {
         run
     }
 
+    /// ⌘J under the strip: the Terminal's tab in front, then Show beside the Chat for the drawer, clicked into.
     fn open() -> Run {
         let mut run = Run::new(|_| {});
         run.key(cmd('j'));
+        run.frames(3);
+        let tab = run.front_tab();
+        assert!(tab.starts_with("terminal:"), "⌘J brings the Terminal's tab forward: {tab}");
+        assert_eq!(run.rt.presented_focus_key(), Some(BODY), "the new Terminal takes the keyboard");
+        run.rt.update(move |s, _| s.tabs_set_beside(&tab, true));
         run.frames(10);
+        run.press(BODY);
         run
+    }
+
+    fn front_tab(&self) -> String {
+        crate::workspace::tabs::sync::front(&self.rt.state).map(|tab| tab.id()).unwrap_or_default()
+    }
+
+    fn tab_ids(&self) -> Vec<String> {
+        let s = &self.rt.state;
+        s.tabs.current.as_ref().map(|ws| s.tabs.set(&ws.key).tabs.iter().map(|open| open.id()).collect()).unwrap_or_default()
+    }
+
+    fn shown(&self) -> Option<bool> {
+        crate::workspace::tabs::stage::terminal_stage(&self.rt.state)
     }
 
     fn frames(&mut self, n: usize) {
@@ -98,7 +118,7 @@ fn ctrl_text(c: char) -> KeyEvent {
 fn the_drawer_opens_a_focused_shell_at_its_prompt() {
     let run = Run::open();
     let s = &run.rt.state;
-    assert!(*s.terminal_open);
+    assert_eq!(run.shown(), Some(true), "beside the Chat, as the drawer");
     assert_eq!(run.ids().len(), 1, "opening the drawer with no Terminal starts one");
     assert_eq!(run.rt.presented_focus_key(), Some(BODY), "the new Terminal takes the keyboard");
     assert!(s.terminals.focused);
@@ -179,7 +199,7 @@ fn closing_a_busy_terminal_asks_first() {
     assert!(run.rt.find(&format!("terminal/tab/{id}/end")).is_some(), "the tab offers End");
     run.press(&format!("terminal/tab/{id}/end"));
     assert!(run.ids().is_empty());
-    assert!(!*run.rt.state.terminal_open, "closing the last Terminal hides the drawer");
+    assert_eq!(run.shown(), None, "closing the last Terminal closes its tab");
 }
 
 #[test]
@@ -196,7 +216,8 @@ fn new_terminals_add_tabs_and_command_w_closes_the_shown_one() {
     run.key(cmd('w'));
     assert_eq!(run.ids(), vec![second.clone()]);
     assert_eq!(run.active(), second);
-    assert!(*run.rt.state.terminal_open);
+    assert!(run.tab_ids().iter().any(|id| id.ends_with(&format!(":{second}"))), "the other Terminal keeps its tab");
+    assert!(!run.tab_ids().iter().any(|id| id.ends_with(&format!(":{first}"))), "the closed one's tab goes");
 }
 
 #[test]
@@ -204,7 +225,7 @@ fn a_shell_that_exits_leaves_and_the_last_hides_the_drawer() {
     let mut run = Run::open();
     run.type_line("exit");
     assert!(run.ids().is_empty());
-    assert!(!*run.rt.state.terminal_open);
+    assert_eq!(run.shown(), None);
     run.key(cmd('j'));
     assert_eq!(run.ids().len(), 1, "opening it again starts a fresh shell");
 }
@@ -213,23 +234,24 @@ fn a_shell_that_exits_leaves_and_the_last_hides_the_drawer() {
 fn each_chat_keeps_its_own_terminals() {
     let mut run = Run::open();
     let first = run.active();
+    let first_tab = run.front_tab();
     run.rt.update(|s, _| *s.open = Some(OTHER.to_owned()));
     run.frames(3);
-    assert!(!*run.rt.state.terminal_open, "another Chat starts with its drawer hidden");
+    assert_eq!(run.shown(), None, "another Chat shows itself, not the first Chat's Terminal");
     run.key(cmd('j'));
     let other = run.active();
     assert_ne!(other, first);
     run.rt.update(|s, _| *s.open = Some("/fixture/milagre-ade#73".to_owned()));
     run.frames(3);
-    assert!(*run.rt.state.terminal_open, "coming back shows the drawer it left open");
     assert_eq!(run.ids(), vec![first]);
+    assert!(run.tab_ids().contains(&first_tab), "its Terminal's tab stays in the strip");
 }
 
 #[test]
 fn a_chat_with_no_worktree_says_why_it_cannot_open_one() {
     let mut run = Run::new(|s| *s.open = Some("nowhere".to_owned()));
     run.key(cmd('j'));
-    assert!(!*run.rt.state.terminal_open);
+    assert_eq!(run.shown(), None);
     let toast = run.rt.state.sidebar.book.history.toast().map(|toast| format!("{toast:?}")).unwrap_or_default();
     assert!(toast.contains("Couldn't open a Terminal: This Chat has no Worktree to open a Terminal in."), "{toast}");
 }
@@ -381,7 +403,7 @@ fn a_shell_block_runs_in_a_new_terminal_and_a_failure_names_its_button() {
     assert!(tree.contains("Run in Terminal"), "the sh block offers Run before Copy");
     assert!(run.rt.accessibility_action(&button, rune::accesskit::Action::Click, None), "Run takes a click");
     run.frames(3);
-    assert!(*run.rt.state.terminal_open);
+    assert!(run.shown().is_some(), "the new Terminal's tab comes forward");
     let typed: String = run.fixture.terminals().inputs().into_iter().map(|(_, data)| data).collect();
     assert_eq!(typed, "npm test -- --only test-onboarding\r");
     run.rt.update(|s, _| *s.open = Some("nowhere".to_owned()));

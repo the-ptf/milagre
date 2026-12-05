@@ -459,16 +459,29 @@ fn another_chats_status_builds_the_sidebar_but_neither_the_transcript_nor_the_co
     let mut rt = polled();
     rt.update(|s, _| s.toggle_sidebar());
     settle(&mut rt);
-    let mark = |running: bool| {
-        move |m: &mut ShellModel| {
-            let open = m.chat.key.clone();
-            let row = m.rows.iter_mut().filter(|row| row.key != open).nth(1).expect("another Chat");
-            row.mark = if running { ChatMark::Running } else { ChatMark::Idle };
-        }
+    let other = rt
+        .state
+        .sidebar
+        .lists
+        .entries
+        .iter()
+        .filter_map(|entry| entry.row())
+        .find(|row| Some(row.key.as_str()) != rt.state.open.as_deref() && row.mark == ChatMark::Idle && row.tab_chats.is_empty());
+    let other = other.expect("another idle Chat").key.clone();
+    let mark = |rt: &mut Runtime<State>, clock: f64, running: bool| {
+        rt.update(|s, _| {
+            if running {
+                s.sidebar.data.runs.runs.insert(other.clone(), crate::data::AgentRun::default());
+            } else {
+                s.sidebar.data.runs.runs.remove(&other);
+            }
+            s.sidebar.refresh();
+        });
+        rt.frame(clock);
     };
-    model_event(&mut rt, 2.6, mark(true));
+    mark(&mut rt, 2.6, true);
     let [sidebar, transcript, composer] = zone_builds();
-    model_event(&mut rt, 2.7, mark(false));
+    mark(&mut rt, 2.7, false);
     assert_eq!(zone_builds(), [sidebar + 1, transcript, composer], "only the rail builds");
 }
 
