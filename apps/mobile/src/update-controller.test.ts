@@ -227,22 +227,91 @@ test("a late check cannot hide or replace an update already being applied", asyn
   const pending = controller.check();
   controller.syncNative({ ...idle, isUpdatePending: true });
   const installing = controller.install();
+  assert.equal(controller.get().status, "restarting", "a tap is acknowledged before the check finishes");
   checking.resolve({ isAvailable: false, isRollBackToEmbedded: false });
   await Promise.all([pending, installing]);
   assert.equal(controller.get().status, "restarting");
 });
 
-test("supports rollback updates and does not offer reload when nothing was downloaded", async () => {
-  for (const rollback of [true, false]) {
-    const controller = createUpdateController({
+test("reopening on the installed update ignores stale pending and available reports for its ID", async () => {
+  let id = "installed";
+  const controller = createUpdateController({
+    enabled: true,
+    runningUpdateId: id,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id } }),
+    fetch: async () => {
+      assert.notEqual(id, "installed");
+      return { isNew: true, isRollBackToEmbedded: false, manifest: { id } };
+    },
+    reload: async () => assert.fail("the current update must not restart"),
+  });
+  controller.syncNative({ ...idle, isUpdatePending: true });
+  assert.notEqual(controller.get().status, "ready", "wait for the identity of the pending update");
+  controller.syncNative({ ...idle, isUpdatePending: true, downloadedUpdate: { updateId: id } });
+  assert.equal(controller.get().status, "up-to-date");
+  await controller.check(true);
+  await controller.install();
+  id = "newer";
+  await controller.check(true);
+  assert.equal(controller.get().updateId, id);
+  assert.equal(controller.get().status, "ready");
+});
+
+test("rollback dismissal keys survive reopening and distinguish later directives", async () => {
+  const controllerFor = (isEmbeddedLaunch = false) =>
+    createUpdateController({
       enabled: true,
-      check: async () => ({ isAvailable: !rollback, isRollBackToEmbedded: rollback }),
-      fetch: async () => ({ isNew: false, isRollBackToEmbedded: rollback }),
+      runningUpdateId: "installed",
+      isEmbeddedLaunch,
+      check: async () => ({ isAvailable: false, isRollBackToEmbedded: true }),
+      fetch: async () => {
+        assert.ok(!isEmbeddedLaunch);
+        return { isNew: false, isRollBackToEmbedded: true };
+      },
       reload: async () => {},
     });
-    await controller.check();
-    assert.equal(controller.get().status, rollback ? "ready" : "error");
-  }
+  const pending = (time: number) => ({
+    ...idle,
+    isUpdatePending: true,
+    downloadedUpdate: { type: "rollback", createdAt: new Date(time) },
+  });
+  const first = controllerFor();
+  await first.check();
+  assert.notEqual(first.get().status, "ready", "wait for the directive date before offering dismissal");
+  first.syncNative(pending(1000));
+  assert.equal(first.get().status, "ready");
+  const dismissed = first.get().updateId;
+  assert.ok(dismissed);
+
+  const reopened = controllerFor();
+  reopened.syncNative(pending(1000));
+  assert.equal(reopened.get().updateId, dismissed);
+  reopened.syncNative(pending(2000));
+  assert.equal(reopened.get().status, "ready");
+  assert.notEqual(reopened.get().updateId, dismissed);
+  const later = controllerFor();
+  later.syncNative({
+    ...idle,
+    availableUpdate: pending(2000).downloadedUpdate,
+  });
+  await later.check();
+  assert.equal(later.get().updateId, reopened.get().updateId);
+
+  const embedded = controllerFor(true);
+  embedded.syncNative(pending(2000));
+  await embedded.check();
+  assert.equal(embedded.get().status, "up-to-date");
+});
+
+test("does not offer reload when nothing was downloaded", async () => {
+  const controller = createUpdateController({
+    enabled: true,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false }),
+    fetch: async () => ({ isNew: false, isRollBackToEmbedded: false }),
+    reload: async () => {},
+  });
+  await controller.check();
+  assert.equal(controller.get().status, "error");
 });
 
 test("development builds never call the update APIs", async () => {

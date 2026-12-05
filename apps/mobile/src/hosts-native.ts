@@ -1,4 +1,5 @@
 import * as SecureStore from "expo-secure-store";
+import { File, Paths } from "expo-file-system";
 import {
   parseChatList,
   parseCompactButtonDisplay,
@@ -28,7 +29,18 @@ const storage = cacheSecureStore({
 });
 
 export const savedProjectOrder = createProjectOrderStore(storage);
-export const savedHiddenProjects = createHiddenProjectsStore(storage);
+export const savedHiddenProjects = createHiddenProjectsStore({
+  getItemAsync(key) {
+    const file = new File(Paths.document, key);
+    return file.exists ? file.text() : storage.getItemAsync(key);
+  },
+  async setItemAsync(key, value) {
+    const temp = new File(Paths.document, `${key}.tmp`);
+    temp.create({ overwrite: true });
+    await temp.write(value);
+    await temp.move(new File(Paths.document, key), { overwrite: true });
+  },
+});
 export const savedProviderUpdateDismissals = createProviderUpdateDismissals(storage);
 export const savedFoldedProjects = createFoldedProjectsStore(storage);
 export const savedChatPins = createChatPinsStore(storage);

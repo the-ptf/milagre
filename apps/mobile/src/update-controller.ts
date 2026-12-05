@@ -5,7 +5,13 @@ export type NativeUpdateState = {
   isUpdatePending: boolean;
   checkError?: Error;
   downloadError?: Error;
-  downloadedUpdate?: { updateId?: string; manifest?: unknown };
+  downloadedUpdate?: {
+    updateId?: string;
+    manifest?: unknown;
+    type?: string;
+    createdAt?: Date;
+  };
+  availableUpdate?: { type?: string; createdAt?: Date };
 };
 export type UpdateState = {
   status: "idle" | "disabled" | "checking" | "up-to-date" | "check-error" | "downloading" | "ready" | "restarting" | "error";
@@ -15,6 +21,8 @@ export type UpdateState = {
 type ManifestResult = { manifest?: unknown };
 type Dependencies = {
   enabled: boolean;
+  runningUpdateId?: string | null;
+  isEmbeddedLaunch?: boolean;
   check: () => Promise<{ isAvailable: boolean; isRollBackToEmbedded: boolean } & ManifestResult>;
   fetch: () => Promise<{ isNew: boolean; isRollBackToEmbedded: boolean } & ManifestResult>;
   reload: () => Promise<unknown>;
@@ -26,12 +34,23 @@ function updateDetails(manifest: unknown): Pick<UpdateState, "updateId"> {
   return { updateId: typeof id === "string" ? id : undefined };
 }
 
+function rollbackId(info: NativeUpdateState["availableUpdate"]) {
+  const time = info?.type === "rollback" ? info.createdAt?.getTime() : undefined;
+  return time !== undefined && Number.isFinite(time) ? `rollback:${time}` : undefined;
+}
+
+function pendingId(snapshot: NativeUpdateState) {
+  const info = snapshot.downloadedUpdate;
+  return rollbackId(info) ?? info?.updateId ?? updateDetails(info?.manifest).updateId;
+}
+
 /** Native startup downloads and foreground checks share one notice. Applying an update always needs a tap. */
-export function createUpdateController({ enabled, check, fetch, reload, now = Date.now }: Dependencies) {
+export function createUpdateController({ enabled, runningUpdateId, isEmbeddedLaunch, check, fetch, reload, now = Date.now }: Dependencies) {
   let snapshot: NativeUpdateState = { isStartupProcedureRunning: false, isChecking: false, isDownloading: false, isUpdatePending: false };
   let state: UpdateState = { status: enabled ? "idle" : "disabled", error: "" };
   let inFlight: Promise<void> | null = null;
   let lastCheck = -Infinity;
+  let awaitingRollback = false;
   const listeners = new Set<() => void>();
   const applying = () => state.status === "restarting";
   function publish(status: UpdateState["status"], error = "", details: Pick<UpdateState, "updateId"> = { updateId: state.updateId }) {
@@ -39,22 +58,40 @@ export function createUpdateController({ enabled, check, fetch, reload, now = Da
     state = { status, error, ...details };
     listeners.forEach((listener) => listener());
   }
+  function offerDownloaded(details: Pick<UpdateState, "updateId">) {
+    if (details.updateId && details.updateId === runningUpdateId) {
+      if (state.status !== "ready") publish("up-to-date", "", {});
+    } else {
+      const same = state.status === "ready" && state.updateId === details.updateId;
+      publish("ready", same ? state.error : "", details);
+    }
+  }
+  function offerRollback() {
+    const updateId = rollbackId(snapshot.availableUpdate) ?? rollbackId(snapshot.downloadedUpdate);
+    awaitingRollback = !updateId;
+    if (updateId) offerDownloaded({ updateId });
+  }
   function syncNative(next = snapshot) {
     const previous = snapshot;
     snapshot = next;
     if (!enabled || state.status === "restarting") return;
     if (!inFlight && (snapshot.isChecking || snapshot.isStartupProcedureRunning)) lastCheck = now();
     if (inFlight && state.status !== "checking") return; // A stale native pending flag must not interrupt a replacement download.
-    if (snapshot.isDownloading) publish("downloading");
+    if (awaitingRollback) offerRollback();
+    else if (snapshot.isDownloading) publish("downloading");
     else if (
       snapshot.isUpdatePending &&
-      (!previous.isUpdatePending || previous.downloadedUpdate?.updateId !== snapshot.downloadedUpdate?.updateId || state.status === "idle")
+      (!previous.isUpdatePending ||
+        pendingId(previous) !== pendingId(snapshot) ||
+        previous.downloadedUpdate?.type !== snapshot.downloadedUpdate?.type ||
+        state.status === "idle")
     ) {
-      const details = updateDetails(snapshot.downloadedUpdate?.manifest);
-      publish("ready", state.status === "ready" ? state.error : "", {
-        ...details,
-        updateId: snapshot.downloadedUpdate?.updateId ?? details.updateId ?? state.updateId,
-      });
+      if (snapshot.downloadedUpdate?.type === "rollback" && isEmbeddedLaunch) {
+        if (state.status !== "ready") publish("up-to-date", "", {});
+      } else {
+        const updateId = pendingId(snapshot);
+        if (updateId || (!runningUpdateId && !snapshot.downloadedUpdate)) offerDownloaded({ updateId });
+      }
     } else if (state.status !== "ready" && !inFlight) {
       if (snapshot.downloadError) publish("error", "Could not download the update. Try again.");
       else if (snapshot.isChecking || snapshot.isStartupProcedureRunning) publish("checking");
@@ -74,16 +111,22 @@ export function createUpdateController({ enabled, check, fetch, reload, now = Da
       try {
         const result = await check();
         if (applying()) return;
-        if (!result.isAvailable && !result.isRollBackToEmbedded) {
+        if (result.isRollBackToEmbedded ? isEmbeddedLaunch : !result.isAvailable) {
           if (!ready && state.status !== "ready") publish("up-to-date");
           return;
         }
         const details = updateDetails(result.manifest);
+        if (details.updateId && details.updateId === runningUpdateId) {
+          if (state.status !== "ready") publish("up-to-date", "", {});
+          return;
+        }
         if (ready && details.updateId && details.updateId === state.updateId) return;
+        awaitingRollback = false;
         publish("downloading", "", details);
         const downloaded = await fetch();
         if (applying()) return;
-        if (downloaded.isNew || downloaded.isRollBackToEmbedded) publish("ready", "", updateDetails(downloaded.manifest));
+        if (downloaded.isRollBackToEmbedded) offerRollback();
+        else if (downloaded.isNew) offerDownloaded(updateDetails(downloaded.manifest));
         else publish("error", "Could not download the update. Try again.");
       } catch {
         if (state.status === "ready" || state.status === "restarting") return;
@@ -98,8 +141,6 @@ export function createUpdateController({ enabled, check, fetch, reload, now = Da
   }
   async function install() {
     if (!enabled || state.status !== "ready") return;
-    if (inFlight) await inFlight;
-    if (state.status !== "ready") return;
     publish("restarting");
     try {
       await reload();

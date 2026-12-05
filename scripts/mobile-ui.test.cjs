@@ -4923,7 +4923,8 @@ test("the phone's Chat list survives a restart, scoped to the saved pairing", as
       return files.has(this.name);
     }
     create() {}
-    write(text) {
+    async write(text) {
+      await Promise.resolve();
       files.set(this.name, text);
     }
     async text() {
@@ -5646,13 +5647,17 @@ test("One list shows Chats from every computer in one list, each row naming its 
   });
   const nav = navigationHost(Promise.resolve(), {
     chatList: "list",
+    session: { snapshot: null },
     computers: [
       {
         hostId: "mac",
         name: "MacBook",
         state: "online",
-        projects: [{ path: "/web" }],
-        copies: { "/web": copy("/web", { 1: chat(1, "Fix login", { firstAt: 100 }), 2: chat(2, "Docs", { firstAt: 300 }) }) },
+        projects: [{ path: "/web" }, { path: "/hidden", hidden: true }],
+        copies: {
+          "/web": copy("/web", { 1: chat(1, "Fix login", { firstAt: 100 }), 2: chat(2, "Docs", { firstAt: 300 }) }),
+          "/hidden": copy("/hidden", { 1: chat(1, "Hidden Chat") }),
+        },
       },
       {
         hostId: "studio",
@@ -5664,6 +5669,7 @@ test("One list shows Chats from every computer in one list, each row naming its 
       },
     ],
   });
+  assert.ok(!nav.rows().props.data.some((item) => item.kind === "project"), "One list also applies before any Project opens");
   const data = nav.rows().props.data.filter((item) => item.kind === "chat");
   same(
     data.map((item) => [item.hostId, item.path, item.chat.id, item.title]),
@@ -6567,9 +6573,11 @@ test("a drawer search asks each computer once for every Project on it, archived 
   assert.match(nav.row("message").props.accessibilityLabel, /^Pages deploy with wrangler, in Pages deploy, Archived, elsewhere$/);
 });
 
-test("the chooser keeps empty Projects available with the flat Chat list preference", () => {
+test("One list can find an empty Project on launch without switching to Project groups", () => {
   const nav = navigationHost(deferred().promise, { chatList: "list", session: { snapshot: null } });
-  assert.ok(nav.row("project"));
+  assert.ok(!nav.rows().props.data.some((row) => row.kind === "project"));
+  find(nav.render(), (node) => node.type === "ChatListControls").props.onQuery("last");
+  assert.ok(nav.rows().props.data.some((row) => row.kind === "projectHit" && row.path === "/last"));
 });
 
 test("a sidebar Project can be removed from the list after confirming", async () => {
@@ -9606,7 +9614,7 @@ test("tool disclosure reveals late output, while its chat action opens Activity 
   );
 });
 
-function updatesHost() {
+function updatesHost(storage = new Map()) {
   const react = hookHost();
   const listeners = new Set();
   const state = { status: "idle", error: "" };
@@ -9624,7 +9632,10 @@ function updatesHost() {
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
     "react-native": { View: "View", Text: "Text", Image: "Image", useColorScheme: () => "dark", AppState: appState },
     "react-native-safe-area-context": { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
-    "expo-router": {},
+    "expo-secure-store": {
+      getItem: (key) => storage.get(key) ?? null,
+      setItemAsync: async (key, value) => storage.set(key, value),
+    },
     "expo-updates": {},
     "./update-controller": {},
     "./theme": { colors: {}, hex: () => ({ page: "#17181a" }) },
@@ -9789,10 +9800,7 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
   assert.equal(host.reloads(), 1);
   host.set("restarting");
   assert.ok(find(host.render().content, (node) => node.type === "SpinnerRing"));
-  assert.equal(
-    find(host.render().content, (node) => node.type === "PillButton"),
-    undefined,
-  );
+  assert.ok(find(host.render().content, (node) => node.type === "PillButton" && node.props.title === "Restarting…" && node.props.disabled));
   host.set("ready", "Could not apply the update. Try again.");
   const failed = host.render();
   assert.ok(find(failed.content, (node) => node.props?.accessibilityRole === "alert"));
@@ -9802,45 +9810,35 @@ test("sheet actions apply or retry, keep progress visible, and recover from relo
   host.cleanup();
 });
 
-test("the global shell waits for navigation, pushes once, and preserves each current page", () => {
+test("Not now survives a cold launch for that update and keeps it available in Settings", () => {
+  const disk = new Map();
+  const first = updatesHost(disk);
+  first.set("ready", "", "v1");
+  first.render().dismiss();
+  first.cleanup();
+  const reopened = updatesHost(disk);
+  reopened.set("ready", "", "v1");
+  assert.equal(reopened.render().presented, false);
+  assert.ok(reopened.render().badge);
+  reopened.foreground();
+  assert.equal(reopened.render().presented, false);
+  reopened.set("ready", "", "v2");
+  assert.equal(reopened.render().presented, true);
+  reopened.cleanup();
+});
+
+test("the global update modal survives navigation and dismisses to the current page", () => {
   const react = hookHost();
-  let created = 0,
-    navigation;
-  const routes = [],
-    resets = [];
-  let latestTree;
-  let navigationListener;
-  const navigationRef = {
-    getRootState: () => ({ key: "generated-root", routes: [{ name: "__root", state: navigation }] }),
-    addListener: (_, listener) => {
-      navigationListener = listener;
-      return () => {
-        navigationListener = undefined;
-      };
-    },
-    dispatch: (action) => {
-      assert.equal(action.target, "root");
-      const result = stack.getStateForAction(navigation, action, { routeNames: navigation.routeNames, routeParamList: {}, routeGetIdList: {} });
-      assert.equal(typeof result, "object", "Router accepts the reset as a complete navigation state");
-      resets.push(action.payload);
-      navigation = result.state;
-    },
-  };
-  const stack = expoRouters().StackRouter({ initialRouteName: "index" });
-  const state = { status: "ready", error: "" };
+  const state = { status: "ready", error: "", updateId: "v1" };
+  let created = 0;
   const shell = load(
     "update-sheet.tsx",
     {
       react: { ...react, useEffect: react.effect, createContext: () => ({ Provider: "UpdatesProvider" }), useSyncExternalStore: (_, get) => get() },
-      "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "Fragment" },
-      "react-native": { AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
-      "expo-router": {
-        router: { push: (route) => routes.push(route) },
-        useRootNavigationState: () => navigation,
-        useNavigationContainerRef: () => navigationRef,
-      },
+      "react/jsx-runtime": { jsx, jsxs: jsx },
+      "react-native": { Modal: "Modal", AppState: { currentState: "active", addEventListener: () => ({ remove() {} }) } },
       "expo-updates": { isEnabled: true, useUpdates: () => ({}) },
-      "@hugeicons/core-free-icons": { Cancel01Icon: "close" },
+      "expo-secure-store": { getItem: () => null, setItemAsync: async () => {} },
       "./update-controller": {
         watchUpdates: () => () => {},
         createUpdateController: () => {
@@ -9853,105 +9851,22 @@ test("the global shell waits for navigation, pushes once, and preserves each cur
     },
     "\nconst __DEV__ = false;",
   ).UpdateShell;
-  for (const page of ["Computers", "Chat", "Settings"]) {
+  const render = (page) => {
     react.begin();
-    const navigator = jsx("Stack", { page });
-    const tree = (latestTree = shell({ children: navigator }));
-    assert.equal(tree.props.children, navigator);
-    assert.equal(tree.props.value.state, state);
+    const child = jsx("Stack", { page });
+    const tree = shell({ children: child });
     react.flush();
-    if (!navigation) {
-      assert.deepEqual(routes, []);
-      navigation = stackState(["index", "update-sheet", "projects"], [{ key: "computers", name: "index" }]);
-      navigationListener();
-    }
-  }
-  assert.equal(created, 1, "navigation keeps one update controller");
-  assert.deepEqual(routes, ["/update-sheet"], "pending updates push one sheet above the current route");
-  const updateRoute = { key: "pending-update", name: "update-sheet" };
-  const destination = { key: "connected-projects", name: "projects", params: { host: "saved" } };
-  navigation = { ...navigation, index: 2, routes: [...navigation.routes, updateRoute, destination] };
-  navigationListener();
-  react.begin();
-  shell({ children: jsx("Stack", {}) });
-  react.flush();
-  assert.equal(resets.length, 1);
-  assert.equal(navigation.index, 2);
-  assert.equal(navigation.routes[1].key, destination.key, "late navigation retains the destination");
-  assert.deepEqual(navigation.routes[1].params, destination.params, "and its params");
-  assert.equal(navigation.routes[2].name, "update-sheet");
-  assert.ok(navigation.routes[2].key, "Router keys the moved prompt");
-  assert.equal(navigation.routes.filter((route) => route.name === "update-sheet").length, 1, "late navigation retains one prompt");
-  react.begin();
-  shell({ children: jsx("Stack", {}) });
-  react.flush();
-  navigationListener();
-  assert.equal(resets.length, 1, "the focused sheet does not reset navigation again");
-  navigation = { ...navigation, index: 0, routes: [navigation.routes[0]] };
-  navigationListener();
-  assert.equal(routes.length, 2, "a notification reset restores the pending prompt");
-  latestTree.props.value.dismiss();
-  navigationListener();
-  assert.equal(routes.length, 2, "explicit dismissal stops navigation from reopening the prompt");
-  react.cleanup();
-  assert.equal(navigationListener, undefined);
-});
-
-test("Close, swipe and Android back defer; notification reset and route replacement do not", async () => {
-  const react = hookHost();
-  let dismissals = 0,
-    backs = 0,
-    event,
-    removed;
-  const dismiss = () => {
-    dismissals++;
+    assert.equal(tree.props.children[0], child);
+    return find(tree, (node) => node.type === "Modal");
   };
-  const navigation = {
-    addListener: (name, listener) => {
-      event = name;
-      removed = listener;
-      return () => {
-        removed = undefined;
-      };
-    },
-  };
-  const state = { status: "ready", error: "" };
-  const route = load("app/update-sheet.tsx", {
-    react: { ...react, useEffect: react.effect },
-    "react/jsx-runtime": { jsx, jsxs: jsx },
-    "expo-router": {
-      router: {
-        back: () => {
-          backs++;
-        },
-      },
-      useNavigation: () => navigation,
-    },
-    "../update-sheet": { UpdateSheet: "UpdateSheet", useAppUpdates: () => ({ state, check() {}, install() {}, dismiss }) },
-  }).default;
-  react.begin();
-  const tree = route();
-  react.flush();
-  assert.equal(event, "removed");
-  for (const type of ["RESET", "POP_TO"]) removed({ data: { action: { type } } });
-  assert.equal(dismissals, 0, "programmatic navigation keeps the prompt pending");
-  for (const type of ["GO_BACK", "POP"]) removed({ data: { action: { type } } });
-  assert.equal(dismissals, 2);
-  tree.props.onDismiss();
-  assert.equal(backs, 1);
-  assert.equal(dismissals, 3, "Close defers before removing its route");
-  state.status = "restarting";
-  react.begin();
-  route();
-  react.flush();
-  assert.equal(dismissals, 3);
+  assert.ok(render("Computers"));
+  const modal = render("Projects");
+  assert.ok(modal);
+  modal.props.onRequestClose();
+  assert.equal(render("Projects"), undefined);
+  assert.equal(render("Chat"), undefined);
+  assert.equal(created, 1);
   react.cleanup();
-  assert.equal(dismissals, 3, "replacing a native sheet route does not defer the prompt");
-  // Router 58 reports the removal after the screen's effect cleanup, so the listener outlives it by a microtask.
-  removed({ data: { action: { type: "POP" } } });
-  assert.equal(dismissals, 4, "a swipe reported after unmount still defers");
-  await Promise.resolve();
-  assert.equal(removed, undefined);
 });
 
 test("a live turn's step whose output the phone left out does not expand, while saved and clipped steps do", () => {
