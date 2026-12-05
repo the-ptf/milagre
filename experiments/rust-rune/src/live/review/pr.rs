@@ -225,6 +225,8 @@ fn pull_request(value: &Value) -> Option<PullRequestStatus> {
         is_behind: value["isBehind"] == true,
         changes_requested: value["changesRequested"] == true,
         checks: match value["checks"].as_str() {
+            Some("passed") => Some(Checks::Passed),
+
             Some("running") => Some(Checks::Running),
             Some("failed") => Some(Checks::Failed),
             _ => None,

@@ -9,15 +9,21 @@
 pub mod actions;
 pub mod board;
 pub mod cards;
+mod composer;
 pub mod header;
 pub mod pane;
+pub(crate) mod photos;
 pub mod queue;
 pub mod quick;
 pub mod row;
 pub mod scenes;
 pub mod side;
 pub mod snapshot;
+pub(crate) mod started;
 pub mod tasks;
+mod thread;
+mod thread_tasks;
+mod tour;
 pub mod view;
 
 #[cfg(test)]
@@ -61,6 +67,16 @@ pub struct Angelo {
     /// `orchestrator:changed` pushes the snapshot was read after.
     pub pushes: u64,
     pub draft: TextEdit,
+    reply: Option<Message>,
+    images: Vec<crate::workspace::chat::composer::attachments::Attachment>,
+    image_error: Option<String>,
+    sending: bool,
+    photos: photos::Photos,
+    expanded: std::collections::HashSet<String>,
+    confirmed: Option<String>,
+    running_actions: std::collections::HashSet<String>,
+    tour: tour::Tour,
+    started: started::Started,
     pub error: Option<String>,
     pub side: side::SidePanel,
     /// The time the task rows read; `None` is the system clock. Scenes and tests pin it.
@@ -133,7 +149,11 @@ impl State {
         self.angelo.pushes = self.source.topic("orchestrator:changed");
         self.settings_request(READ, LOCAL, "orchestrator:read", json!([]), |s, answer| match answer {
             Ok(snapshot) => {
-                s.angelo.snapshot = Snapshot::parse(&snapshot);
+                let snapshot = Snapshot::parse(&snapshot);
+                s.angelo_check_started(&snapshot);
+                s.angelo.snapshot = snapshot;
+                s.angelo_prune_photos();
+                s.angelo_tour_refresh();
                 s.angelo_follow();
             }
             Err(error) => s.angelo.error = Some(error.to_string()),
@@ -193,6 +213,7 @@ impl State {
 
     pub fn leave_angelo(&mut self) {
         self.angelo.open = false;
+        self.angelo.photos.preview = None;
         self.angelo.pane = None;
         if self.routines.orchestrated {
             self.routines.orchestrated = false;
@@ -218,31 +239,6 @@ impl State {
             self.routines.editor = None;
             self.routines.run_chat = None;
         }
-    }
-
-    /// Sends `text` to Angelo (`sendOrchestratorTask`): the thread shows it once the daemon has it.
-    pub fn angelo_send(&mut self, text: &str) {
-        let text = text.trim().to_string();
-        if text.is_empty() {
-            return;
-        }
-        self.angelo.error = None;
-        let mode = self.settings.store.default_permission_mode.clone();
-        self.settings_request(SEND, LOCAL, "orchestrator:send", json!([text, { "permissionMode": mode }]), |s, answer| match answer {
-            Ok(_) => s.angelo_read(),
-            Err(error) => s.angelo.error = Some(error.to_string()),
-        });
-    }
-
-    /// The box's Enter: the typed answer to the question shown above it, else a new message.
-    pub fn angelo_submit(&mut self) {
-        if self.angelo_typed_answer() {
-            return;
-        }
-        let text = std::mem::take(&mut self.angelo.draft.text);
-        self.angelo.draft = TextEdit::default();
-        self.angelo.draft.focused = true;
-        self.angelo_send(&text);
     }
 
     /// The PR URLs a running task is working on (`reviewingUrls`): deciding or waiting to start, or started with its
@@ -296,6 +292,7 @@ pub fn poll(s: &mut State) -> bool {
         changed = true;
     }
     row::poll(s);
+    s.angelo_tour_refresh();
     if !s.angelo.open || s.angelo.clock.is_some() {
         s.timers.cancel(TICK);
     } else {
@@ -306,10 +303,18 @@ pub fn poll(s: &mut State) -> bool {
 }
 
 /// Escape on Angelo's page with a task's Chat open: Back to the tasks.
-pub fn escape_key(s: &mut State, key: &rune::KeyEvent, _: &mut Tx) -> bool {
-    if !s.angelo.open || s.angelo.pane.is_none() || key.key != rune::Key::Escape || s.surfaces.any_open() || s.settings.open {
+pub fn escape_key(s: &mut State, key: &rune::KeyEvent, tx: &mut Tx) -> bool {
+    if !s.angelo.open || key.key != rune::Key::Escape || s.surfaces.any_open() || s.settings.open {
         return false;
     }
-    s.angelo_close_pane();
-    true
+    if s.angelo.reply.is_some() && !s.angelo.sending {
+        s.angelo.reply = None;
+        tx.focus(INPUT, false);
+        return true;
+    }
+    if s.angelo.pane.is_some() {
+        s.angelo_close_pane();
+        return true;
+    }
+    false
 }

@@ -8,7 +8,11 @@ use crate::theme::{Look, kit};
 /// `content` scrolling inside a column keyed `key`; size the returned element as the scroller should be.
 /// `fade` is the width of the edge fade, 0 for none.
 pub fn scroll_area(look: Look, key: &str, content: El, fade: f32) -> El {
-    let mut viewport = col().scroll(ScrollSpec::default()).w_full().grow(1.0).min_h(0.0).child(content);
+    scroll_area_with(look, key, content, fade, ScrollSpec::default())
+}
+
+pub(crate) fn scroll_area_with(look: Look, key: &str, content: El, fade: f32, spec: ScrollSpec) -> El {
+    let mut viewport = col().scroll(spec).w_full().grow(1.0).min_h(0.0).child(content);
     if fade > 0.0 {
         viewport = viewport.scroll_edge_fade(fade);
     }

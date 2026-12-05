@@ -78,6 +78,7 @@ pub enum PrIcon {
     Draft,
     Failed,
     Checking,
+    Passed,
     Open,
 }
 
@@ -130,6 +131,7 @@ pub struct Card {
     pub run: bool,
     pub state: Option<SubchatKind>,
     pub pull_request: Option<PullRequest>,
+    pub merge: Option<super::thread_tasks::MergeTarget>,
     /// What its Chat waits on the owner for, unless autopilot answers it (`ask`).
     pub ask: Option<super::queue::Ask>,
     pub in_sidebar: bool,
@@ -199,6 +201,8 @@ pub fn pull_request_mark(prs: &[crate::data::PullRequest]) -> Option<PrMark> {
         _ if pr.is_draft => (PrIcon::Draft, Tone::Ink3, format!("Draft pull request #{number}")),
         _ if pr.checks == Some(Checks::Failed) => (PrIcon::Failed, Tone::Red, format!("{name} open, CI failed")),
         _ if pr.checks == Some(Checks::Running) => (PrIcon::Checking, Tone::Orange, format!("{name} open, checks running")),
+        _ if pr.checks == Some(Checks::Passed) => (PrIcon::Passed, Tone::Green, format!("{name} open, checks passed")),
+
         _ => (PrIcon::Open, Tone::Green, format!("{name} open")),
     };
     Some(PrMark { icon, tone, label })
@@ -343,6 +347,7 @@ impl State {
             run: false,
             state: None,
             pull_request: None,
+            merge: None,
             ask: None,
             in_sidebar: false,
             countdown: None,
@@ -420,6 +425,10 @@ impl State {
                 state.kind
             }),
             pull_request,
+            merge: folder.and_then(|cwd| {
+                let pr = row_pull_requests(&prs).into_iter().next()?;
+                super::thread_tasks::MergeTarget::from_pr(cwd, task.remote.as_deref(), &pr)
+            }),
             ask: if autopilot.is_some() { None } else { run.and_then(super::queue::pending_ask) },
             in_sidebar: chat.is_some_and(|chat| !chat.orchestrator.as_ref().is_some_and(|mark| mark.hidden)),
             countdown,

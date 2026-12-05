@@ -125,7 +125,7 @@ pub enum Check {
 }
 
 /// The 16px box: an `ink-3` border on `surface`, filled ink with an `on-ink` tick when on.
-fn check_box(look: Look, state: Check, round: bool) -> El {
+pub(crate) fn check_box(look: Look, state: Check, round: bool) -> El {
     let t = look.t;
     let radius = if round { 8.0 } else { RADIUS_INLINE };
     let b = el().size(16.0, 16.0).radius(radius).center().a11y_hidden();

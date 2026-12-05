@@ -5,78 +5,16 @@
 
 use rune::{El, Tx, col, el, row, text};
 
-use super::{INPUT, Message, SUGGESTIONS, View};
+use super::{SUGGESTIONS, View, composer::composer, thread::thread};
 use crate::app::State;
-use crate::routines::list::{empty_state, inline_error, page_scroll};
+use crate::routines::list::{empty_state, inline_error};
 use crate::settings::angelo::look::mascot;
 use crate::theme::Look;
-use crate::theme::elevation::{shadow_card, with_shadows};
-use crate::theme::metrics::{RADIUS_CARD, RADIUS_WINDOW};
-use crate::theme::typography::{CHAT_TEXT, REGULAR, TEXT_13, TEXT_22, weight};
+use crate::theme::typography::TEXT_22;
 use crate::ui::chip::{Chip, ChipKind};
-use crate::ui::field::entry;
 use crate::ui::overlay::Layer;
 
-const COLUMN: f32 = 680.0;
-
-fn composer(s: &State, look: Look, large: bool) -> El {
-    let t = look.t;
-    let name = &s.angelo.snapshot.name;
-    let input = entry(look, &s.angelo.draft, look.ui(weight(TEXT_13, REGULAR)), s.angelo_placeholder())
-        .key(INPUT)
-        .label(format!("Message {name}"))
-        .w_full()
-        .on_edit(|s: &mut State| &mut s.angelo.draft)
-        .on_key_preview(|s: &mut State, ev, _: &mut Tx| {
-            let plain = !(ev.mods.shift || ev.mods.alt || ev.mods.cmd || ev.mods.ctrl);
-            if ev.key == rune::Key::Escape && s.angelo.pane.is_some() && !s.surfaces.any_open() {
-                s.angelo_close_pane();
-                return true;
-            }
-            if ev.key == rune::Key::Enter && plain {
-                s.angelo_submit();
-                return true;
-            }
-            false
-        });
-    let box_ = col()
-        .key("angelo/box")
-        .w_full()
-        .min_h(if large { 96.0 } else { 52.0 })
-        .px(14.0)
-        .py(12.0)
-        .radius(RADIUS_WINDOW)
-        .fill(t.surface)
-        .children(super::queue::view(s, look))
-        .child(input);
-    with_shadows(box_, shadow_card(t))
-}
-
-fn bubble(look: Look, message: &Message) -> El {
-    let t = look.t;
-    let words = text(message.text.clone()).font(look.ui(CHAT_TEXT)).color(if message.role == "event" { t.ink3 } else { t.ink }).wrap();
-    let key = format!("angelo/message/{}", message.id);
-    if message.role == "user" {
-        return row().key(key).w_full().justify_end().child(
-            el().max_w(COLUMN * 0.8)
-                .px(14.0)
-                .py(8.0)
-                .radius(RADIUS_CARD + 8.0)
-                .fill(t.hover2)
-                .opacity(if message.pending { 0.7 } else { 1.0 })
-                .child(words),
-        );
-    }
-    row().key(key).w_full().child(words.w_full())
-}
-
-fn thread(s: &State, look: Look) -> El {
-    let mut column = col().key("angelo/thread").w_full().max_w(COLUMN).px(24.0).pt(24.0).pb(24.0).gap(16.0);
-    for message in &s.angelo.snapshot.messages {
-        column = column.child(bubble(look, message));
-    }
-    page_scroll(look, "angelo/scroll", column)
-}
+pub(super) const COLUMN: f32 = 680.0;
 
 fn empty(s: &State, look: Look) -> El {
     let t = look.t;
@@ -129,6 +67,9 @@ fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             "Angelo is off.",
             Some("Turn it on in Settings › Church › Angelo. Your tasks stay where they were."),
         ));
+    }
+    if !snapshot.tour_done {
+        return page.child(super::tour::view(s, look));
     }
     let conversation = col().key("angelo/conversation").grow(1.0).min_w(0.0).h_full().children(
         s.angelo

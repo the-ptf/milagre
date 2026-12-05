@@ -38,7 +38,7 @@ fn pr_glyph(icon: PrIcon) -> &'static rune::Icon {
         PrIcon::Merged => &icons::GIT_MERGE,
         PrIcon::Closed => &icons::GIT_PULL_REQUEST_CLOSED,
         PrIcon::Draft => &icons::GIT_PULL_REQUEST_DRAFT,
-        PrIcon::Failed | PrIcon::Checking | PrIcon::Open => &icons::GIT_PULL_REQUEST,
+        PrIcon::Failed | PrIcon::Checking | PrIcon::Passed | PrIcon::Open => &icons::GIT_PULL_REQUEST,
     }
 }
 

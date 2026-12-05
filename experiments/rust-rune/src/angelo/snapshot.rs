@@ -19,14 +19,39 @@ pub struct Message {
     /// How many images came with it.
     pub images: u32,
     pub pending: bool,
-    /// A brief's summary, shown in place of an empty text.
-    pub brief: Option<String>,
+    pub brief: Option<Brief>,
+    pub cards: Vec<ReplyCard>,
+    pub sources: Vec<Source>,
+    pub status: Option<String>,
     /// The message it answers: its id and a line of it.
     pub reply_to: Option<(String, String)>,
     /// The tasks a reply started, shown as rows under it.
     pub task_ids: Vec<String>,
     /// The Routine whose Run sent it.
     pub routine: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Brief {
+    pub title: Option<String>,
+    pub summary: String,
+    pub assumptions: Vec<String>,
+    pub prompt: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ReplyCard {
+    pub kind: String,
+    pub title: String,
+    pub detail: Option<String>,
+    pub status: Option<String>,
+    pub url: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Source {
+    pub title: String,
+    pub url: String,
 }
 
 /// One option of a question Angelo asks before starting.
@@ -186,7 +211,27 @@ pub fn parse_message(m: &Value) -> Message {
         task_id: opt_text(m, "taskId"),
         images: count(m, "images"),
         pending: m["pending"].as_bool().unwrap_or(false),
-        brief: m.get("brief").and_then(|brief| opt_text(brief, "summary")),
+        brief: m.get("brief").filter(|brief| brief.is_object()).map(|brief| Brief {
+            title: opt_text(brief, "title"),
+            summary: text_of(brief, "summary"),
+            assumptions: list(brief, "assumptions").iter().filter_map(Value::as_str).map(str::to_owned).collect(),
+            prompt: text_of(brief, "prompt"),
+        }),
+        cards: list(m, "cards")
+            .iter()
+            .map(|card| ReplyCard {
+                kind: text_of(card, "kind"),
+                title: text_of(card, "title"),
+                detail: opt_text(card, "detail"),
+                status: opt_text(card, "status"),
+                url: opt_text(card, "url"),
+            })
+            .collect(),
+        sources: list(m, "sources")
+            .iter()
+            .filter_map(|source| Some(Source { title: text_of(source, "title"), url: opt_text(source, "url")? }))
+            .collect(),
+        status: opt_text(m, "status"),
         reply_to: m.get("replyTo").and_then(|reply| Some((opt_text(reply, "id")?, text_of(reply, "text")))),
         task_ids: list(m, "taskIds").iter().filter_map(|id| id.as_str().map(str::to_string)).collect(),
         routine: routine_name(m),

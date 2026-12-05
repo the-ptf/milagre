@@ -82,6 +82,8 @@ pub enum PrState {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Checks {
+    Passed,
+
     Running,
     Failed,
 }

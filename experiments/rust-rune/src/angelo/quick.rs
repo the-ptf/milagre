@@ -67,10 +67,11 @@ impl State {
 
     fn angelo_quick_sent(&mut self, task: &Value) {
         self.angelo.quick = None;
-        self.angelo_read();
         if task["id"].as_str().is_none() {
             self.show_angelo();
         }
+        self.angelo_sent(task);
+        self.angelo_read();
     }
 }
 

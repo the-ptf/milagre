@@ -168,6 +168,10 @@ impl MemoryHost {
         self.hosts.lock().unwrap_or_else(|p| p.into_inner()).angelo.start_on(chats);
     }
 
+    pub fn seed_angelo_thread(&self) {
+        self.hosts.lock().unwrap_or_else(|p| p.into_inner()).angelo.sample_thread();
+    }
+
     /// The calls received so far, oldest first.
     pub fn calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap_or_else(|p| p.into_inner()).clone()
