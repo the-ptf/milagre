@@ -27,6 +27,12 @@ pub struct CodexEventState {
     pub steps: IndexSet<String>,
     pub thinking_starts: IndexMap<String, f64>,
     pub compactions: IndexMap<String, String>,
+    /// `compactRequested`: this turn is Milagre's Compact (`thread/compact/start`), set from the first turn on.
+    pub compact_requested: Option<bool>,
+    /// `contextUsed`: the last token count Codex reported outside a compaction.
+    pub context_used: Option<Value>,
+    /// `compactionTokens`: `{ before, after }` while a compaction runs, `null` once it ended.
+    pub compaction_tokens: Option<Value>,
     pub async_messages: Vec<Value>,
     pub rate_limits: Option<Value>,
     /// From `account/read`: a 401 means "log in" only where OpenAI auth is required.
@@ -34,6 +40,8 @@ pub struct CodexEventState {
     /// Subagents by thread id, as `subagent-update` agent objects.
     pub subagents: IndexMap<String, Value>,
     pub subagent_activity_ids: IndexSet<String>,
+    /// `namedSubagents`: children titled from their Codex agent path, which a spawn's prompt doesn't retitle.
+    pub named_subagents: IndexSet<String>,
     pub subagent_recheck_until: IndexMap<String, i64>,
     pub background_task_starts: IndexMap<String, i64>,
     pub background_tasks_key: Option<String>,
@@ -50,11 +58,15 @@ impl Default for CodexEventState {
             steps: IndexSet::new(),
             thinking_starts: IndexMap::new(),
             compactions: IndexMap::new(),
+            compact_requested: None,
+            context_used: None,
+            compaction_tokens: None,
             async_messages: Vec::new(),
             rate_limits: None,
             requires_openai_auth: None,
             subagents: IndexMap::new(),
             subagent_activity_ids: IndexSet::new(),
+            named_subagents: IndexSet::new(),
             subagent_recheck_until: IndexMap::new(),
             background_task_starts: IndexMap::new(),
             background_tasks_key: None,
@@ -94,6 +106,7 @@ impl CodexEventState {
         self.last_item_id = None;
         self.has_text = false;
         self.async_messages.clear();
+        self.compact_requested = Some(false);
     }
 
     /// Whether any subagent is marked for a recheck after an interaction (until a time in the future).
@@ -114,6 +127,15 @@ impl CodexEventState {
         map.insert("thinkingStarts".into(), tagged_map(self.thinking_starts.iter().map(|(k, v)| (k.clone(), number(*v)))));
         map.insert("compactions".into(), tagged_map(self.compactions.iter().map(|(k, v)| (k.clone(), v.clone().into()))));
         map.insert("asyncMessages".into(), set(self.async_messages.iter().cloned()));
+        if let Some(requested) = self.compact_requested {
+            map.insert("compactRequested".into(), requested.into());
+        }
+        if let Some(used) = &self.context_used {
+            map.insert("contextUsed".into(), used.clone());
+        }
+        if let Some(tokens) = &self.compaction_tokens {
+            map.insert("compactionTokens".into(), tokens.clone());
+        }
         if let Some(limits) = &self.rate_limits {
             map.insert("rateLimits".into(), limits.clone());
         }
@@ -122,6 +144,9 @@ impl CodexEventState {
         }
         map.insert("subagents".into(), tagged_map(self.subagents.iter().map(|(k, v)| (k.clone(), v.clone()))));
         map.insert("subagentActivityIds".into(), set(self.subagent_activity_ids.iter().cloned().map(Value::from)));
+        if !self.named_subagents.is_empty() {
+            map.insert("namedSubagents".into(), set(self.named_subagents.iter().cloned().map(Value::from)));
+        }
         map.insert("subagentRecheckUntil".into(), tagged_map(self.subagent_recheck_until.iter().map(|(k, v)| (k.clone(), (*v).into()))));
         map.insert("backgroundTaskStarts".into(), tagged_map(self.background_task_starts.iter().map(|(k, v)| (k.clone(), (*v).into()))));
         if let Some(key) = &self.background_tasks_key {
@@ -157,11 +182,15 @@ impl CodexEventState {
             steps: members("steps").iter().map(|v| js_string(Some(v))).collect(),
             thinking_starts: entries("thinkingStarts").into_iter().map(|(k, v)| (k, v.as_f64().unwrap_or(0.0))).collect(),
             compactions: entries("compactions").into_iter().map(|(k, v)| (k, js_string(Some(&v)))).collect(),
+            compact_requested: snapshot.get("compactRequested").and_then(Value::as_bool),
+            context_used: snapshot.get("contextUsed").cloned(),
+            compaction_tokens: snapshot.get("compactionTokens").cloned(),
             async_messages: members("asyncMessages"),
             rate_limits: snapshot.get("rateLimits").cloned(),
             requires_openai_auth: snapshot.get("requiresOpenaiAuth").and_then(Value::as_bool),
             subagents: entries("subagents").into_iter().collect(),
             subagent_activity_ids: members("subagentActivityIds").iter().map(|v| js_string(Some(v))).collect(),
+            named_subagents: members("namedSubagents").iter().map(|v| js_string(Some(v))).collect(),
             subagent_recheck_until: entries("subagentRecheckUntil").into_iter().map(|(k, v)| (k, v.as_i64().unwrap_or(0))).collect(),
             background_task_starts: entries("backgroundTaskStarts").into_iter().map(|(k, v)| (k, v.as_i64().unwrap_or(0))).collect(),
             background_tasks_key: text("backgroundTasksKey"),
@@ -470,11 +499,18 @@ pub fn map_codex_notification(method: &str, params: &Value, state: &mut CodexEve
             json!({ "type": "turn-started", "turnId": params.pointer("/turn/id").filter(|v| !v.is_null()).cloned().unwrap_or(Value::Null) }),
         ],
         "thread/tokenUsage/updated" => {
-            let used = params.pointer("/tokenUsage/last/totalTokens").filter(|v| v.is_number());
-            let size = params.pointer("/tokenUsage/modelContextWindow").filter(|v| v.as_f64().is_some_and(|s| s > 0.0));
-            match (used, size) {
-                (Some(used), Some(size)) => vec![json!({ "type": "context-usage", "used": used, "size": size })],
-                _ => vec![],
+            let Some(used) = params.pointer("/tokenUsage/last/totalTokens").filter(|v| v.is_number()) else {
+                return vec![];
+            };
+            match state.compaction_tokens.as_mut().and_then(Value::as_object_mut) {
+                Some(tokens) => {
+                    tokens.insert("after".into(), used.clone());
+                }
+                None => state.context_used = Some(used.clone()),
+            }
+            match params.pointer("/tokenUsage/modelContextWindow").filter(|v| v.as_f64().is_some_and(|s| s > 0.0)) {
+                Some(size) => vec![json!({ "type": "context-usage", "used": used, "size": size })],
+                None => vec![],
             }
         }
         "item/started" | "item/completed" if truthy(params.get("item")) => {
@@ -491,11 +527,29 @@ pub fn map_codex_notification(method: &str, params: &Value, state: &mut CodexEve
                     return vec![];
                 }
                 state.compactions.insert(id, status.into());
-                return vec![if status == "preparing" {
-                    json!({ "type": "context-compacting" })
-                } else {
-                    json!({ "type": "context-compacted", "trigger": "auto" })
-                }];
+                if status == "preparing" {
+                    let mut tokens = Map::new();
+                    if let Some(used) = &state.context_used {
+                        tokens.insert("before".into(), used.clone());
+                    }
+                    state.compaction_tokens = Some(Value::Object(tokens));
+                    return vec![json!({ "type": "context-compacting" })];
+                }
+                let tokens = state.compaction_tokens.replace(Value::Null);
+                let token = |key: &str| tokens.as_ref().and_then(|tokens| tokens.get(key)).filter(|v| !v.is_null()).cloned();
+                let before = token("before").or_else(|| state.context_used.clone());
+                let after = token("after");
+                if let Some(after) = after.as_ref().filter(|after| after.is_number()) {
+                    state.context_used = Some(after.clone());
+                }
+                let trigger = if state.compact_requested == Some(true) { "manual" } else { "auto" };
+                let mut event = json!({ "type": "context-compacted", "trigger": trigger });
+                for (key, value) in [("before", before), ("after", after)] {
+                    if let Some(value) = value.filter(Value::is_number) {
+                        event[key] = value;
+                    }
+                }
+                return vec![event];
             }
             if item_type == Some("agentMessage") && item.get("delivery").and_then(Value::as_str) == Some("async") {
                 if method != "item/completed" || !truthy(item.get("text")) {

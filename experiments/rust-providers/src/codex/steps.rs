@@ -321,7 +321,19 @@ pub fn codex_step(item: &Value) -> Option<Value> {
         "fileChange" => {
             let changes = changes_of(item);
             let file = (changes.len() == 1).then(|| changes[0].get("path")).flatten();
-            step("edit", change_title(&changes), None, file)
+            let mut edit = step("edit", change_title(&changes), None, file);
+            let mut paths: Vec<Value> = Vec::new();
+            let mut found = 0;
+            for path in changes.iter().filter_map(|change| file_path(change.get("path"))) {
+                found += 1;
+                if !paths.contains(&path) {
+                    paths.push(path);
+                }
+            }
+            if found > 1 {
+                edit["files"] = Value::Array(paths);
+            }
+            edit
         }
         "mcpToolCall" => {
             let arguments = item.get("arguments");

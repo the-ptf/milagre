@@ -17,6 +17,38 @@ pub fn active(agent: &Value) -> bool {
 /// A patch field; `None` is JavaScript's `undefined` (the key is spread but holds nothing).
 pub type Patch = Vec<(&'static str, Option<Value>)>;
 
+/// subagents.cjs `codexAgentName`: an agent path's last segment as words, capitalised, at most 120 UTF-16 units.
+fn codex_agent_name(path: Option<&Value>) -> Option<String> {
+    let path = crate::codex::js::js_string_or_empty(path);
+    let last = path.split('/').rfind(|segment| !segment.is_empty())?;
+    let mut spaced = String::new();
+    let mut joining = false;
+    for character in last.chars() {
+        if matches!(character, '_' | '-') {
+            if !joining {
+                spaced.push(' ');
+            }
+            joining = true;
+        } else {
+            spaced.push(character);
+            joining = false;
+        }
+    }
+    let words = spaced.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    let mut characters = words.chars();
+    let first = characters.next()?;
+    let head: String = if first.len_utf16() == 1 { first.to_uppercase().collect() } else { first.to_string() };
+    let name = format!("{head}{}", characters.as_str());
+    Some(crate::codex::js::slice_utf16_start(&name, 120).to_string())
+}
+
+/// subagents.cjs `codexNamed`: the title an agent path gives a child, which then keeps it.
+fn named(state: &mut CodexEventState, id: &str, path: Option<&Value>) -> Option<(&'static str, Option<Value>)> {
+    let name = codex_agent_name(path)?;
+    state.named_subagents.insert(id.to_owned());
+    Some(("title", Some(name.into())))
+}
+
 /// subagents.cjs `update`: merges a patch and an optional transcript row into the agent and returns
 /// its `subagent-update` event.
 pub fn update(state: &mut CodexEventState, id: &str, patch: Patch, entry: Option<Map<String, Value>>) -> Value {
@@ -298,8 +330,8 @@ pub fn codex_subagents(method: &str, params: &Value, state: &mut CodexEventState
                 Some("completed") => "completed",
                 _ => "unknown",
             };
-            let title = item.get("agentPath").filter(|p| truthy(Some(p))).cloned().unwrap_or_else(|| "Subagent".into());
-            let mut patch: Patch = vec![("title", Some(title)), ("status", Some(status.into()))];
+            let mut patch: Patch = named(state, target, item.get("agentPath")).into_iter().collect();
+            patch.push(("status", Some(status.into())));
             if foreign && kind.and_then(Value::as_str) == Some("started") {
                 patch.push(("parentId", Some(thread.clone().into())));
             }
@@ -346,9 +378,11 @@ pub fn codex_subagents(method: &str, params: &Value, state: &mut CodexEventState
                 let first = prompt
                     .and_then(Value::as_str)
                     .map(|p| crate::codex::js::slice_utf16_start(p.split('\n').next().unwrap_or(""), 120).to_string());
-                let title = first.filter(|t| !t.is_empty()).unwrap_or_else(|| "Subagent".into());
-                patch.push(("title", Some(title.into())));
                 patch.push(("prompt", prompt.cloned()));
+                if !state.named_subagents.contains(&id) {
+                    let title = first.filter(|t| !t.is_empty()).unwrap_or_else(|| "Subagent".into());
+                    patch.push(("title", Some(title.into())));
+                }
             }
             if let Some(status) = &status {
                 patch.push(("status", Some(codex_status(status.get("status").and_then(Value::as_str)).into())));

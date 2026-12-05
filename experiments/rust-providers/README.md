@@ -80,7 +80,7 @@ with `SessionOptions::forward_raw_notifications`. `SessionEvent::Exited` is alwa
   into `events.test.cjs`, `subagents.test.cjs`, `codex-provider.test.cjs`,
   `chat-subagent-recovery.test.cjs` and `scripts/codex-event-scenarios.cjs`, and records state,
   clock reads and events for every `mapCodexNotification` / `settleSubagents` call. The Rust
-  mapper replays all 579 cases with identical events and state (`tests/event_traces.rs`).
+  mapper replays every recorded case with identical events and state (`tests/event_traces.rs`).
 - `tests/fixtures/conformance/codex-contract.json` (`scripts/generate-conformance.cjs`): approval and
   question translation, policies, frame classification.
 - `tests/session.rs` drives `CodexSession` against the Rust fake and the repository's Node fake

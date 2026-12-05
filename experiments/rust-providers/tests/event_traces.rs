@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-const OWNED: [&str; 14] = [
+const OWNED: [&str; 18] = [
     "threadId",
     "turnId",
     "lastItemId",
@@ -16,10 +16,14 @@ const OWNED: [&str; 14] = [
     "steps",
     "thinkingStarts",
     "compactions",
+    "compactRequested",
+    "contextUsed",
+    "compactionTokens",
     "asyncMessages",
     "rateLimits",
     "subagents",
     "subagentActivityIds",
+    "namedSubagents",
     "subagentRecheckUntil",
     "backgroundTaskStarts",
     "backgroundTasksKey",
