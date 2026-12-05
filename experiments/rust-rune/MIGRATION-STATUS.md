@@ -94,5 +94,6 @@ arguments each sends.
 - Opening the panel on a Chat with no tabs gives a blank tab; main opens the first streamed page instead.
 - Login capture, saved logins and session import in the Browser panel (`browser-panel:save-login`, `import-*`): Electron main process only.
 - Pull requests: no review findings counts or report panel (`pr-reviews:counts`, `pr-reviews:changed`), no author avatars, no fly-to-Angelo animation on Review for me, and lists aren't read again when a paired computer reconnects.
+- Workspace tabs (Settings › Church) keep their switch but draw nothing: no tab strip, New tab, tab hover cards or Browser page tabs, so main's tab alignment, tab shortcut hints and closing a Browser tab back to the tab on its left have nothing to land on.
 - Angelo: the page has the thread and composer only; main's board, Routines tab, voice, tour, reply, images and the `orchestrator.open` quick box are missing.
 - The issue pickers ask on every keystroke (main waits 250 ms) and have no Linear workspace tabs; a GitHub issue's Chat doesn't carry main's issue fields. The New worktree box takes no images; Side question types `/btw ` instead of main's overlay.
