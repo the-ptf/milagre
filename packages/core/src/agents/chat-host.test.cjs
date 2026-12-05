@@ -7,6 +7,9 @@ const { applyRunEvent } = require("@milagre/shared/agent-runs");
 const { lastTurnProvider } = require("@milagre/shared/handoff");
 const { waitUntil } = require("./test-helpers.cjs");
 const { createChatPlanTools } = require("../chat-plan-tools.cjs");
+const { turnPrompt } = require("./handover.cjs");
+
+const steered = (text) => turnPrompt(undefined, text, true);
 const { runTool } = require("../linked-tools.cjs");
 
 class FakeSession {
@@ -605,6 +608,12 @@ test("a message sent mid-turn saves the reply so far above it and steers the tur
     { role: "assistant", body: "Tests added.", outcome: "completed" },
   ]);
   assert.equal(session(ALPHA).turns.length, 2);
+  assert.equal(session(ALPHA).turns[0].prompt, "start");
+  assert.equal(session(ALPHA).turns[1].prompt, steered("also add tests"));
+  assert.match(
+    steered("also add tests"),
+    /^also add tests\n\n<milagre_note>This message arrived while you were working\. If it asks something, answer in your reply text/,
+  );
 });
 
 test("a turn that can't start fails in its chat", async () => {
@@ -1271,7 +1280,7 @@ test("a send during preparing waits, then steers after the briefed message; the 
   await waitUntil(() => created.find((item) => item.provider === "codex")?.turns.length === 2);
   assert.deepEqual(
     created.find((item) => item.provider === "codex").turns.map((turn) => turn.prompt),
-    [`${framed("BRIEF")}\n\nswitch`, "also this"],
+    [`${framed("BRIEF")}\n\nswitch`, steered("also this")],
   );
   assert.equal(session(ALPHA).turns.length, 1);
   assert.notEqual(await second.started, null);
@@ -1666,7 +1675,7 @@ test("once a person answers in a Babysit Run, the turn is theirs: its guard is g
   const user = await host.send(message(ALPHA, "Merge it", { sessionId }));
   assert.equal(user.queued, undefined);
   await waitUntil(() => session(ALPHA).turns.length === 2);
-  assert.equal(session(ALPHA).turns[1].prompt, "Merge it");
+  assert.equal(session(ALPHA).turns[1].prompt, steered("Merge it"));
   assert.equal(session(ALPHA).turns[1].guard, undefined);
 });
 
@@ -2401,7 +2410,7 @@ for (const provider of ["claude", "codex", "antigravity", "kiro", "grok"]) {
     const result = await h.host.send(message(ALPHA, "urgent", { provider, sessionId: chat.sessionId, delivery: "now" }));
     await result.started;
     assert.equal(interrupts, ["claude", "codex"].includes(provider) ? 0 : 1);
-    assert.equal(h.session(ALPHA).turns[1].prompt, "urgent");
+    assert.equal(h.session(ALPHA).turns[1].prompt, ["claude", "codex"].includes(provider) ? steered("urgent") : "urgent");
     assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
   });
 }
@@ -2417,7 +2426,7 @@ test("Send now promotes a queued Codex message into its running turn without sto
   const id = h.saved.get(ALPHA).sessions[chat.sessionId].queued[0].id;
   assert.deepEqual(await h.host.sendQueuedNow(chatId, id), { interrupt: false });
   await queued.started;
-  assert.equal(h.session(ALPHA).turns[1].prompt, "second");
+  assert.equal(h.session(ALPHA).turns[1].prompt, steered("second"));
   assert.equal(h.saved.get(ALPHA).sessions[chat.sessionId].queued, undefined);
 });
 

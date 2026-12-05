@@ -50,6 +50,7 @@ export type ActivityEntry = { type: "text"; text: string } | { type: "step"; ste
 export function replyActivity(
   body: string,
   allSteps: ChatStep[] = [],
+  { settled = false }: { settled?: boolean } = {},
 ): {
   setup: ChatStep[];
   activity: ActivityEntry[];
@@ -59,6 +60,8 @@ export function replyActivity(
   heartbeats: HeartbeatStep[];
   desktop: ChatStep[];
   answer: string;
+  /** A finished reply's substantial answer that a short sign-off followed; shown above the answer instead of folded. */
+  kept: string;
   /** How many activity entries come before the answer; the rest happened after it (a tool call the text led into). */
   answerAt: number;
 } {
@@ -78,14 +81,76 @@ export function replyActivity(
     allSteps.filter((step) => step.kind !== "setup" && step.kind !== "image" && !isArtifactCard(step) && !isHeartbeatCard(step) && !isDesktopStep(step)),
   );
   const answerIndex = parts.map((part) => part.type).lastIndexOf("text");
+  const keptIndex = settled ? signedOffAnswer(parts, answerIndex) : -1;
   const activity = parts.flatMap((part, index): ActivityEntry[] => {
-    if (index === answerIndex) return [];
+    if (index === answerIndex || index === keptIndex) return [];
     return part.type === "text" ? [part] : part.steps.map((step) => ({ type: "step", step }));
   });
   const answer = answerIndex === -1 ? "" : (parts[answerIndex] as { text: string }).text;
+  const kept = keptIndex === -1 ? "" : (parts[keptIndex] as { text: string }).text;
   const answerAt =
-    answerIndex === -1 ? activity.length : parts.slice(0, answerIndex).reduce((total, part) => total + (part.type === "text" ? 1 : part.steps.length), 0);
-  return { setup, activity, images, viewedImages, artifacts, heartbeats, desktop, answer, answerAt };
+    answerIndex === -1
+      ? activity.length
+      : parts.slice(0, answerIndex).reduce((total, part, index) => total + (part.type === "text" ? (index === keptIndex ? 0 : 1) : part.steps.length), 0);
+  return { setup, activity, images, viewedImages, artifacts, heartbeats, desktop, answer, kept, answerAt };
+}
+
+/** The answer as a reply shows and copies it: a substantial answer that a short sign-off followed reads above it. */
+export const shownAnswer = ({ kept, answer }: { kept: string; answer: string }) => (kept ? `${kept.trim()}\n\n${answer.trim()}` : answer);
+
+const RICH_STRUCTURE = /(?:^#{1,6}\s+\S|^```|^\|.+\|\s*$)/m;
+const LIST_ITEM = /^\s*(?:[-*+]|\d+\.)\s+\S/gm;
+const HOUSEKEEPING_TOOL =
+  /(?:^|[._:/-])(?:phase_set|task_update|tasks_set|heartbeat_create|routine_delete|simulator_release|simulator_detach|browser_close|watch_pull_request|TaskStop|TodoWrite)$/i;
+const NARRATION_START = /^(?:i(?:'m| am| will|'ll)|let me|now|next|first|then|okay|ok|alright|checking|looking|running|reading|going to)\b/i;
+
+/** A short sign-off: no headings, code, tables or real list. */
+const isThin = (text: string) => text.length <= 260 && !RICH_STRUCTURE.test(text) && (text.match(LIST_ITEM)?.length ?? 0) < 2;
+
+/** One line saying what comes next ("Now I'll run the tests."), not an answer. */
+const isNarration = (text: string) =>
+  text.length < 320 && !text.includes("\n\n") && !RICH_STRUCTURE.test(text) && !text.match(LIST_ITEM) && NARRATION_START.test(text);
+
+/**
+ * The answer a short sign-off followed, as T3 Code keeps it: walking back from the sign-off past thinking, a few
+ * housekeeping calls and short lines, the first longer text, when it is half again as long and not narration.
+ */
+function signedOffAnswer(parts: ReplyPart[], answerIndex: number): number {
+  const signOff = answerIndex === -1 ? "" : (parts[answerIndex] as { text: string }).text.trim();
+  if (!signOff || !isThin(signOff)) return -1;
+  let housekeeping = 0;
+  for (let index = answerIndex - 1; index >= 0; index -= 1) {
+    const part = parts[index]!;
+    if (part.type === "steps") {
+      for (const step of part.steps) {
+        if (step.kind === "thinking") continue;
+        if (!HOUSEKEEPING_TOOL.test(step.source?.name ?? "") || ++housekeeping > 4) return -1;
+      }
+      continue;
+    }
+    const text = part.text.trim();
+    if (text.length < 180) continue;
+    return text.length >= signOff.length * 1.5 && !isNarration(text) ? index : -1;
+  }
+  return -1;
+}
+
+/**
+ * The latest thought among the live calls, as T3 Code shows it above the running row: its first sentence after its
+ * last heading (the row's title already shows that heading).
+ */
+export function liveThoughtLine(steps: ChatStep[]): string {
+  const detail = steps.findLast((step) => step.kind === "thinking" && step.detail?.trim())?.detail ?? "";
+  const heading = [...detail.matchAll(/^(?:\*\*[^*\n]+\*\*|#{1,6}[ \t]+[^\n]+)[ \t]*$/gm)].at(-1);
+  const section = heading ? detail.slice(heading.index + heading[0].length) : detail;
+  const text = section
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, "")
+    .replace(/\*\*|__|`+|~~/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  const end = /[.?!]["'\u201d\u2019)]?(?=\s)|[\u3002\uff01\uff1f]/.exec(text);
+  return end ? text.slice(0, end.index + end[0].length) : text;
 }
 
 /** The calls the reply is running now: the steps after its last text, while no text has followed them yet. */

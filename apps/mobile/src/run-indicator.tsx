@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useOpenPage } from "./panel-page";
 import { sessionIdFromKey } from "@milagre/shared/agent-runs";
 import { Text, View } from "react-native";
-import { loaderActivity } from "@milagre/shared/reply-parts";
+import { liveThoughtLine, loaderActivity } from "@milagre/shared/reply-parts";
 import { currentActivityStep, stepDisplayTitle, waitingStepIds } from "@milagre/shared/tool-activity";
 import { ActivityTitle } from "./activity-item";
 import { useToolCallDisplay } from "./chat-display-setting";
@@ -30,7 +30,8 @@ export function RunIndicator({ chatKey, startedAt, phase, model }: { chatKey: st
   const title = running > 1 ? `Running ${running} calls` : current ? stepDisplayTitle(current, current.status === "running") : label;
   const caption = { color: colors.ink3, fontSize: type.caption1, lineHeight: lineHeight.caption1 };
   const dot = <View style={{ width: 3, height: 3, borderRadius: radius.full, backgroundColor: colors.ink4 }} />;
-  return (
+  const thought = liveThoughtLine(steps);
+  const indicator = (
     <ThinkingIndicator
       label={`${title.replace(/`/g, "")}, ${steps.length === 1 ? "1 call" : `${steps.length} calls`}`}
       startedAt={since}
@@ -55,5 +56,14 @@ export function RunIndicator({ chatKey, startedAt, phase, model }: { chatKey: st
         </>
       }
     />
+  );
+  if (!thought) return indicator;
+  return (
+    <View style={{ gap: 2 }}>
+      <Text numberOfLines={3} style={{ color: colors.ink2, fontSize: type.caption1, lineHeight: lineHeight.caption1, paddingHorizontal: 4 }}>
+        {thought}
+      </Text>
+      {indicator}
+    </View>
   );
 }
