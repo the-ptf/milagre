@@ -150,6 +150,32 @@ async fn steps_thinking_usage_and_plan_are_mapped() {
 }
 
 #[tokio::test]
+async fn compact_runs_thread_compact_start_and_records_the_tokens_before_and_after() {
+    let (session, mut events) = start(fake("steps")).await;
+    session.send(send("test")).await.unwrap();
+    until_end(&mut events).await;
+    let mut compact = send("/compact");
+    compact.compact = true;
+    session.send(compact).await.unwrap();
+    let (seen, end, _) = until_end(&mut events).await;
+    assert_eq!(end, TurnEnd::Completed);
+    assert_eq!(
+        seen,
+        [
+            json!({ "type": "turn-started", "turnId": "turn-compact" }),
+            json!({ "type": "context-compacting" }),
+            json!({ "type": "context-usage", "used": 36110, "size": 258400 }),
+            json!({ "type": "context-compacted", "trigger": "manual", "before": 1200, "after": 36110 }),
+        ]
+    );
+    let frames = session.client().rpc().request("fake/received", json!({})).await.unwrap()["received"].clone();
+    let compacted: Vec<&Value> = frames.as_array().unwrap().iter().filter(|f| f["method"] == "thread/compact/start").collect();
+    assert_eq!(compacted.len(), 1);
+    assert!(frames.as_array().unwrap().iter().filter(|f| f["method"] == "turn/start").count() == 1);
+    session.close().await;
+}
+
+#[tokio::test]
 async fn raw_notifications_are_optional() {
     let (session, mut events) = start(fake("reply")).await;
     session.send(send("x")).await.unwrap();

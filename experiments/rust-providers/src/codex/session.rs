@@ -119,6 +119,8 @@ pub struct TurnSettings {
     pub start_timeout: Option<Duration>,
     /// Reserved for future validated parameters. Nonempty maps are explicitly refused.
     pub extra: serde_json::Map<String, Value>,
+    /// Milagre's Compact: the turn is `thread/compact/start` instead of `turn/start`.
+    pub compact: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
@@ -518,8 +520,12 @@ impl CodexSession {
         let thread_id = {
             let mut mapper = inner.mapper.lock().unwrap();
             mapper.start_turn();
+            if turn.compact {
+                mapper.compact_requested = Some(true);
+            }
             mapper.thread_id.clone()
         };
+        let compact = turn.compact;
         let mut params = serde_json::Map::new();
         params.insert("threadId".into(), thread_id.into());
         params.insert("input".into(), Value::Array(turn.input));
@@ -541,7 +547,12 @@ impl CodexSession {
         // A caller that stops waiting (a timeout, an aborted task) must not leave the turn open
         // forever: the guard stops it the way Stop would.
         let mut guard = StartGuard { inner: Some(inner.clone()) };
-        let result = inner.client.rpc().request_with_timeout(methods::TURN_START, Value::Object(params), Some(start_timeout)).await;
+        let (method, params) = if compact {
+            (methods::THREAD_COMPACT_START, json!({ "threadId": params["threadId"] }))
+        } else {
+            (methods::TURN_START, Value::Object(params))
+        };
+        let result = inner.client.rpc().request_with_timeout(method, params, Some(start_timeout)).await;
         if matches!(result, Err(RpcError::Timeout { .. })) {
             inner.state.lock().unwrap().stale_start = true;
         }
@@ -1700,6 +1711,7 @@ pub fn turn(input: Vec<Value>, model: Option<String>, policy: CodexPolicy) -> Tu
         service_tier: "default".into(),
         start_timeout: None,
         extra: Default::default(),
+        compact: false,
     }
 }
 
