@@ -279,7 +279,7 @@ pub fn view(s: &State, look: Look, pr: &PrRow, spec: RowLook, layer: &mut Layer)
         .label(format!("{} #{}", pr.title, pr.number))
         .on_press(move |s: &mut State| s.pull_request_select(&url))
         .child(el().a11y_hidden().child(ic(icon, 16.0, color)).help(state))
-        .child(col().grow(1.0).min_w(0.0).gap(2.0).child(title).child(where_line(look, pr, spec.computer.as_ref())))
+        .child(col().grow(1.0).shrink().gap(2.0).child(title).child(where_line(look, pr, spec.computer.as_ref())))
         .child(trailing);
     line = if spec.selected { line.fill(t.hover2).current(Current::True) } else { line.hover_fill(t.hover) };
     if pr.offline {

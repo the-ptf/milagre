@@ -159,3 +159,24 @@ fn the_palette_lists_pull_requests_and_back_to_chat_leaves_the_page() {
     rt.frame(2.0);
     assert!(!rt.state.pull_requests.open);
 }
+
+fn at_width(fixture: &FixtureSource, width: f32) -> Runtime<State> {
+    let mut state = State::on_fixture(fixture.clone());
+    scenes::list(&mut state);
+    state.window = [width, WINDOW_SIZE.1];
+    let mut rt = Runtime::new(state, crate::workspace::view, (width, WINDOW_SIZE.1), Env::new(true, 2.0));
+    rt.poll = spec().poll;
+    rt.frame(0.0);
+    rt
+}
+
+#[test]
+fn a_long_title_truncates_and_keeps_review_for_me_inside_the_row() {
+    let fixture = FixtureSource::new();
+    for width in [WINDOW_SIZE.0, 900.0] {
+        let rt = at_width(&fixture, width);
+        let row = rt.presented(&row_key(PLAN_PICKER)).expect("row shown").0;
+        let button = rt.presented(&format!("pr-row/{PLAN_PICKER}/review-for-me")).expect("button shown").0;
+        assert!(button[0] + button[2] <= row[0] + row[2] - 16.0 + 0.5, "at {width}: button {button:?} spills out of row {row:?}");
+    }
+}
