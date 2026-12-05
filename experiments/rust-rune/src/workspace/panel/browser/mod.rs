@@ -28,7 +28,7 @@ use std::time::Duration;
 
 use rune::{TextEdit, Tx};
 
-pub use view::{content, expanded_card};
+pub use view::{content, expanded_card, tab_name};
 
 use crate::app::State;
 use crate::platform::webview::{self, PageCommand, PageEvent, PageKey, Session, WebSource, WebSpec};
@@ -64,6 +64,8 @@ pub struct BrowserState {
     listing: listed::Listing,
     /// Maximize browser.
     pub expanded: bool,
+    /// The page a Workspace tab shows over or beside the Chat: the card drops its own tab row.
+    pub staged: Option<String>,
     pub address: TextEdit,
     /// The address bar has been typed in since it last read the page's address.
     pub editing: bool,

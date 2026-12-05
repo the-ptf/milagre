@@ -341,6 +341,13 @@ fn row_of(data: &SidebarData, scope: usize, chat: &Chat, marks: &RunMarks, now: 
     }
 }
 
+/// The Chat `key`'s row as the list draws it, whether the list shows it now or not (a folded Subchat, a tab).
+pub fn chat_row(data: &SidebarData, key: &str, now: Millis) -> Option<Row> {
+    let (scope, id) = data.locate(key)?;
+    let chat = data.scopes[scope].state.sessions.get(&id)?;
+    Some(row_of(data, scope, chat, &RunMarks(&data.runs), now))
+}
+
 fn scope_shown(data: &ScopeData, prefs: &ListPrefs) -> bool {
     !data.project.hidden && !prefs.hidden_computers.contains(data.project.computer.as_ref())
 }

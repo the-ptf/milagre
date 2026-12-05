@@ -26,6 +26,7 @@ impl State {
             Command::ToggleChanges | Command::FindInChat if self.canvas.open => {}
             Command::ToggleArtifacts => self.toggle_dock(PanelKind::Artifacts),
             Command::ToggleChanges => self.toggle_dock(PanelKind::Changes),
+            Command::ToggleBrowser if crate::workspace::tabs::sync::strip_shown(self) => self.tabs_new_page(),
             Command::ToggleBrowser => self.toggle_dock(PanelKind::Browser),
             Command::ReopenBrowserTab => {
                 self.browser_reopen_closed();
