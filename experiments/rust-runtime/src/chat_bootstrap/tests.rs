@@ -142,12 +142,14 @@ fn acquired_writer_repairs_legacy_once_and_restart_keeps_transcript_and_activity
     assert_eq!(saved["sessions"]["1"]["agent_name"], "main");
     assert_eq!(saved["sessions"]["1"]["summary"]["firstAt"], 42);
     assert_eq!(saved["sessions"]["1"]["summary"]["lastAt"], 53);
-    let whole = owner.states.current_whole_state(&project).unwrap().unwrap();
+    let mut whole = owner.states.current_whole_state(&project).unwrap().unwrap();
+    assert_eq!(whole["next_id"], 10);
     owner.shutdown(true).unwrap();
     drop(owner);
     let mut reopened = host(isolation);
     reopened.open_project(&project).unwrap();
     assert!(!normalize_owned(&mut reopened, &project).unwrap());
+    whole["next_id"] = json!(12);
     assert_eq!(
         reopened
             .states

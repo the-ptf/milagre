@@ -86,8 +86,9 @@ fn instruction_texts_match_node_byte_for_byte() {
     }
 }
 
-/// `promptSuggestionsEnabled` cases recorded through the actual ClaudeSession (ordinary trace),
-/// and the ordinary trace's own system prompts rebuilt from its explicit bundle and host.
+/// `promptSuggestionsEnabled` cases recorded through the actual ClaudeSession (ordinary trace), and
+/// the system prompts for that trace's explicit bundle and host as today's `events.cjs` builds them
+/// (`ordinaryTrace` in `instructions-node.json`). The trace's own prompts predate the current text.
 #[test]
 fn prompt_suggestions_and_ordinary_trace_prompts_match_node() {
     let trace: Value = serde_json::from_str(include_str!(
@@ -103,7 +104,11 @@ fn prompt_suggestions_and_ordinary_trace_prompts_match_node() {
         );
         assert_eq!(Value::Bool(actual), case["promptSuggestions"], "{case}");
     }
+    let oracle = oracle();
+    let fresh = &oracle["ordinaryTrace"];
     let b = &trace["bundle"];
+    assert_eq!(fresh["tldrDefault"], b["tldrDefault"]);
+    assert_eq!(fresh["host"], trace["host"]);
     let bundle = Bundle::new(
         b["skillsDir"].as_str().unwrap(),
         b["tldrDefault"].as_str().unwrap(),
@@ -114,12 +119,19 @@ fn prompt_suggestions_and_ordinary_trace_prompts_match_node() {
         addresses: vec![trace["host"]["addresses"][0].as_str().unwrap().into()],
     };
     let workspace = session_workspace(None, &host.instructions());
-    for (query, turn) in trace["queries"].as_array().unwrap().iter().zip([0, 2]) {
-        let tldr = trace["turns"][turn]["tldrEnabled"].as_bool().unwrap();
+    let prompts = fresh["prompts"].as_array().unwrap();
+    assert_eq!(prompts.len(), 2);
+    for prompt in prompts {
         assert_eq!(
-            bundle.milagre_instructions(tldr, workspace.as_deref(), false),
-            query["options"]["systemPrompt"]["append"].as_str().unwrap()
+            bundle.milagre_instructions(
+                prompt["tldrEnabled"].as_bool().unwrap(),
+                workspace.as_deref(),
+                false
+            ),
+            prompt["text"].as_str().unwrap()
         );
+    }
+    for query in trace["queries"].as_array().unwrap() {
         assert_eq!(
             bundle.subagent_context(false),
             query["subagentStart"]["hookSpecificOutput"]["additionalContext"]
@@ -130,8 +142,6 @@ fn prompt_suggestions_and_ordinary_trace_prompts_match_node() {
 }
 
 /// `localModelInstructions` (Pi's local models) against the live Node `events.cjs` over the repo's bundled skills.
-/// The Rust texts follow the recorded `instructions-node.json`; the one part they share that live Node has reworded
-/// since (Secrets) is read from the recording's side.
 #[test]
 fn local_model_instructions_match_node() {
     let skills = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -154,10 +164,7 @@ fn local_model_instructions_match_node() {
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
-        let live = String::from_utf8(output.stdout).unwrap().replace(
-            "Secrets: milagre secrets_list for saved ones, else request_secret. Never print one.",
-            "Secrets: use milagre request_secret. Read its file only inside commands; never print it.",
-        );
+        let live = String::from_utf8(output.stdout).unwrap();
         assert_eq!(
             bundle.local_model_instructions(tldr, Some(workspace)),
             live,

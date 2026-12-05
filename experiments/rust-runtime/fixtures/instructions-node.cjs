@@ -145,6 +145,15 @@ const workspaces = [undefined, "", "Workspace: synthetic \u{1F600} text"];
         }
       output.bundles.push(record);
     }
+    // The inputs of rust-claude's recorded ordinary trace, run through today's events.cjs.
+    const trace = JSON.parse(fs.readFileSync(path.join(repo, "experiments/rust-claude/tests/fixtures/conformance/claude-ordinary.json"), "utf8"));
+    const { events: ordinaryEvents } = load("ordinary", { "tldr/default.md": trace.bundle.tldrDefault });
+    const ordinaryWorkspace = ordinaryEvents.hostNetworkInstructions(trace.host);
+    output.ordinaryTrace = {
+      tldrDefault: trace.bundle.tldrDefault,
+      host: trace.host,
+      prompts: [true, false].map((tldrEnabled) => ({ tldrEnabled, text: ordinaryEvents.milagreInstructions(tldrEnabled, ordinaryWorkspace) })),
+    };
     const { bundled } = load("errors", { "tldr/default.md": "x" });
     for (const text of ["no frontmatter", "---\nname: x\n---\nmissing description", "---\nname: \ndescription: d\n---\nempty name", "---\r\nname: x\r\ndescription: d\r\n---"])
       try {
