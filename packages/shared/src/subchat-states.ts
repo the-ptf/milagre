@@ -75,6 +75,55 @@ export function pendingAsk<Q extends { requestId: string }>(
   return question ? { kind: "question", request: question } : null;
 }
 
+type AnswerReceipts = ReadonlyMap<string, ReadonlySet<string>>;
+type WaitingRun = { questions: { requestId: string }[]; approvals: { requestId: string }[] };
+
+export function applyAnswerReceipts<T extends WaitingRun>(receipts: AnswerReceipts, key: string, run: T | undefined): T | undefined {
+  const sent = receipts.get(key);
+  if (!run || !sent) return run;
+  const questions = run.questions.filter((request) => !sent.has(request.requestId));
+  const approvals = run.approvals.filter((request) => !sent.has(request.requestId));
+  return questions.length === run.questions.length && approvals.length === run.approvals.length ? run : { ...run, questions, approvals };
+}
+
+/** Accepted answers bridge the gap between the command reply and the next run snapshot, across every task list. */
+export function createAnswerReceipts() {
+  let receipts: AnswerReceipts = new Map();
+  const listeners = new Set<() => void>();
+  const changed = (next: AnswerReceipts) => {
+    receipts = next;
+    for (const listener of listeners) listener();
+  };
+  return {
+    snapshot: () => receipts,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    async send<T>(key: string, requestId: string, deliver: () => Promise<T>): Promise<T> {
+      const result = await deliver();
+      if (result === true) changed(new Map(receipts).set(key, new Set([...(receipts.get(key) ?? []), requestId])));
+      return result;
+    },
+    apply: <T extends WaitingRun>(key: string, run: T | undefined) => applyAnswerReceipts(receipts, key, run),
+    reconcile(key: string, run: WaitingRun | undefined) {
+      const sent = receipts.get(key);
+      if (!sent) return;
+      const pending = new Set([...(run?.questions ?? []), ...(run?.approvals ?? [])].map((request) => request.requestId));
+      const remaining = new Set([...sent].filter((id) => pending.has(id)));
+      if (remaining.size === sent.size) return;
+      const next = new Map(receipts);
+      if (remaining.size) next.set(key, remaining);
+      else next.delete(key);
+      changed(next);
+    },
+  };
+}
+
+export const answerReceipts = createAnswerReceipts();
+
 function waitingRequest(run: SubchatInput["run"]): SubchatRequest | undefined {
   const ask = pendingAsk(run);
   if (!ask) return undefined;

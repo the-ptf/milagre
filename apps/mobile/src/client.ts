@@ -1,3 +1,4 @@
+import { answerReceipts } from "@milagre/shared/subchat-states";
 import { carriesSecretValue } from "@milagre/shared/secrets";
 import { uploadAttachment } from "@milagre/shared/attachment-upload";
 import { retryKind, retrySend } from "@milagre/shared/send-retry";
@@ -113,6 +114,20 @@ const LONG_CALLS = new Set([
 const PAGE_URL_MS = 75000;
 const MCP_CALLS = new Set(["mcp:accounts", "mcp:check", "mcp:definition", "mcp:saveUrl", "mcp:remove", "mcp:toggle"]);
 const DESIGN_SHARE_CALLS = new Set(["artifact:share-page", "artifact:set-page-share-paused", "artifact:revoke-page-share", "artifact:revoke-saved-page-share"]);
+
+function callTimeout(method: string, timeoutMs: number) {
+  return method === "link:delete"
+    ? Math.max(timeoutMs, LINK_DELETE_MS)
+    : LONG_CALLS.has(method)
+      ? Math.max(timeoutMs, 330000)
+      : DESIGN_SHARE_CALLS.has(method)
+        ? Math.max(timeoutMs, method === "artifact:share-page" || method === "artifact:set-page-share-paused" ? 420000 : 120000)
+        : MCP_CALLS.has(method)
+          ? Math.max(timeoutMs, 45000)
+          : method === "browser:page-url"
+            ? Math.max(timeoutMs, PAGE_URL_MS)
+            : timeoutMs;
+}
 
 function overRelay(
   through: Promise<RelayTransport>,
@@ -449,21 +464,11 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
       ),
     reuseUpload: (projectPath: string, id: string) => request<{ path: string; name: string; id: string } | null>("/attachments", { projectPath, reuse: id }),
     call: async <T>(method: string, args: unknown[] = []) => {
-      return request<T>(
-        "/rpc",
-        { v: 1, method, args },
-        method === "link:delete"
-          ? Math.max(timeoutMs, LINK_DELETE_MS)
-          : LONG_CALLS.has(method)
-            ? Math.max(timeoutMs, 330000)
-            : DESIGN_SHARE_CALLS.has(method)
-              ? Math.max(timeoutMs, method === "artifact:share-page" || method === "artifact:set-page-share-paused" ? 420000 : 120000)
-              : MCP_CALLS.has(method)
-                ? Math.max(timeoutMs, 45000)
-                : method === "browser:page-url"
-                  ? Math.max(timeoutMs, PAGE_URL_MS)
-                  : timeoutMs,
-      );
+      const deliver = () => request<T>("/rpc", { v: 1, method, args }, callTimeout(method, timeoutMs));
+      const payload = args[0] as { chatId?: string; requestId?: string } | undefined;
+      return (method === "agent:answer-question" || method === "agent:respond-permission") && payload?.chatId && payload.requestId
+        ? answerReceipts.send(JSON.stringify([url, payload.chatId]), payload.requestId, deliver)
+        : deliver();
     },
     media,
     mediaFile: (projectPath: string, path: string) => relayImage(projectPath, path).then((source) => source.uri),

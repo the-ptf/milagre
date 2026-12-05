@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { Alert02Icon, BubbleChatQuestionIcon, Folder01Icon, ShieldAlertIcon } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
+import { answerReceipts } from "@milagre/shared/subchat-states";
 import { asksInComposer } from "@milagre/shared/question-composer";
 import type { QuestionRequest } from "../../model";
 import { bridgeForKey } from "../../lib/computer-bridge";
@@ -94,12 +95,14 @@ export function CardBody({ card, projects, busy, act }: { card: TaskCard; projec
           waiting: 0,
           onAnswer: (answers, images) =>
             act(() =>
-              bridgeForKey(key).answerQuestion(
-                key,
-                ask.request.requestId,
-                answers,
-                answers ? answerSummary(ask.request.questions, answers, images) : undefined,
-                answers ? images : undefined,
+              answerReceipts.send(key, ask.request.requestId, () =>
+                bridgeForKey(key).answerQuestion(
+                  key,
+                  ask.request.requestId,
+                  answers,
+                  answers ? answerSummary(ask.request.questions, answers, images) : undefined,
+                  answers ? images : undefined,
+                ),
               ),
             ),
         }}
@@ -112,7 +115,9 @@ export function CardBody({ card, projects, busy, act }: { card: TaskCard; projec
         request={ask.request}
         waiting={0}
         answering={busy ? "allow" : null}
-        onAnswer={(decision) => act(() => bridgeForKey(key).respondToPermission(key, ask.request.requestId, decision))}
+        onAnswer={(decision) =>
+          act(() => answerReceipts.send(key, ask.request.requestId, () => bridgeForKey(key).respondToPermission(key, ask.request.requestId, decision)))
+        }
       />
     );
   return <p className="text-13 text-ink-2">{card.detail}</p>;

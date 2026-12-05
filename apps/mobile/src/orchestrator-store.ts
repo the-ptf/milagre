@@ -237,7 +237,14 @@ export function createOrchestratorStore(client: OrchestratorClient, appState: Ap
         emit();
       }
       try {
-        return await run<unknown>(method, args);
+        const result = await run<unknown>(method, args);
+        if (method === "orchestrator:task:answer" && result && typeof result === "object" && "id" in result && "state" in result && confirmed) {
+          const task = result as OrchestratorTask;
+          writes++;
+          confirmed = { ...confirmed, tasks: confirmed.tasks.map((entry) => (entry.id === task.id ? task : entry)) };
+          emit();
+        }
+        return result;
       } finally {
         if (optimisticDrop) {
           gone.delete(optimisticDrop);

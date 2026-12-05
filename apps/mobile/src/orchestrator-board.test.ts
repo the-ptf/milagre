@@ -164,3 +164,51 @@ test("a task the owner moved stays in that column on the phone too", () => {
   const moved = chat({ summary: { count: 2, lastOutcome: "completed" } as never, orchestrator: { taskId: "t1", hidden: true, column: "running" } });
   assert.equal(boardItem(task(), { chat: moved }, null, 0).column, "running");
 });
+
+test("accepted answers update all task lists before the next snapshot and never hide another request or computer", async () => {
+  const { createAnswerReceipts } = await import("@milagre/shared/subchat-states");
+  const answers = createAnswerReceipts();
+  const key = JSON.stringify(["phone-host", "/code/gym#4"]);
+  const request = { requestId: "question-1", questions: [] };
+  const stale = run({ questions: [request] });
+  const view = () => boardItem(task(), { chat: chat(), run: answers.apply(key, stale) }, null, 0);
+  const response = Promise.withResolvers<boolean>();
+  let notifications = 0;
+  const release = answers.subscribe(() => notifications++);
+  const sending = answers.send(key, request.requestId, () => response.promise);
+  assert.equal(view().column, "needs", "keep the question available until submission succeeds");
+  response.resolve(true);
+  await sending;
+  assert.equal(notifications, 1);
+  assert.deepEqual([view().column, view().ask, view().mark], ["running", null, "running"]);
+  answers.reconcile(key, stale);
+  assert.equal(view().column, "running", "a delayed snapshot must not restore Answer");
+  assert.equal(answers.apply("other-host", stale), stale);
+  const next = run({ questions: [request, { ...request, requestId: "question-2" }] });
+  assert.equal(boardItem(task(), { chat: chat(), run: answers.apply(key, next) }, null, 0).ask?.request.requestId, "question-2");
+  assert.equal(stale.questions.length, 1, "do not mutate the host snapshot");
+  answers.reconcile(key, run());
+  assert.equal(answers.apply(key, stale), stale, "retire the receipt once the host catches up");
+  release();
+});
+
+test("failed and refused answers leave the task answerable, including retry and approvals", async () => {
+  const { createAnswerReceipts } = await import("@milagre/shared/subchat-states");
+  const answers = createAnswerReceipts();
+  const before = answers.snapshot();
+  const original = run({ approvals: [{ requestId: "approval-1", title: "Run checks" } as never] });
+  const view = () => boardItem(task(), { chat: chat(), run: answers.apply("task-chat", original) }, null, 0);
+  await assert.rejects(
+    answers.send("task-chat", "approval-1", async () => {
+      throw new Error("Offline");
+    }),
+    /Offline/,
+  );
+  assert.equal(view().column, "needs");
+  assert.equal(await answers.send("task-chat", "approval-1", async () => false), false);
+  assert.equal(view().ask?.request.requestId, "approval-1");
+  assert.equal(answers.snapshot(), before);
+  await answers.send("task-chat", "approval-1", async () => true);
+  assert.equal(view().column, "running");
+  assert.equal(view().ask, null);
+});

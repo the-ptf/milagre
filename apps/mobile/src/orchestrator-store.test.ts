@@ -212,3 +212,45 @@ test("a read that changed nothing leaves the shown thread as it was, and a chang
   assert.equal(store.get().snapshot?.settings, first.snapshot?.settings);
   assert.equal(notified, 2);
 });
+
+for (const outcome of ["accepted", "rejected", "failed"] as const) {
+  test(`an Angelo answer ${outcome} updates every task-list subscriber without waiting for another read`, async () => {
+    const waiting = { id: "answer-task", state: "needs-answer", question: { text: "Which color?", options: [] } } as unknown as OrchestratorTask;
+    const started = { ...waiting, state: "started", question: null, sessionId: 7 } as OrchestratorTask;
+    const initial = snapshot({ enabled: true }, [waiting]);
+    const response = Promise.withResolvers<unknown>();
+    const stale = Promise.withResolvers<OrchestratorSnapshot>();
+    let reads = 0;
+    const store = createOrchestratorStore(
+      {
+        call: async <T>(method: string): Promise<T> => {
+          if (method === "orchestrator:task:answer") return response.promise as Promise<T>;
+          if (++reads === 1) return initial as T;
+          if (reads === 2) return stale.promise as Promise<T>;
+          return snapshot({ enabled: true }, [outcome === "accepted" ? started : waiting]) as T;
+        },
+        live: () => ({ close() {} }),
+      },
+      appState,
+    );
+    await store.refresh();
+    const seen: string[] = [];
+    store.subscribe(() => seen.push(store.get().snapshot!.tasks[0]!.state));
+    const reading = store.refresh();
+    const answering = store.act("orchestrator:task:answer", [waiting.id, "Blue"]);
+    assert.equal(store.get().snapshot?.tasks[0]?.state, "needs-answer");
+    if (outcome === "failed") {
+      response.reject(new Error("Disconnected"));
+      await assert.rejects(answering, /Disconnected/);
+    } else {
+      response.resolve(outcome === "accepted" ? started : false);
+      await answering;
+    }
+    assert.equal(store.get().snapshot?.tasks[0]?.state, outcome === "accepted" ? "started" : "needs-answer");
+    if (outcome === "accepted") assert.deepEqual(seen, ["started"]);
+    stale.resolve(initial);
+    await reading;
+    assert.equal(store.get().snapshot?.tasks[0]?.state, outcome === "accepted" ? "started" : "needs-answer");
+    if (outcome === "accepted") assert.ok(!seen.includes("needs-answer"), "an older read must not resurrect Answer");
+  });
+}

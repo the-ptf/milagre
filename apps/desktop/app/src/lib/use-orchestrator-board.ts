@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { answerReceipts, applyAnswerReceipts } from "@milagre/shared/subchat-states";
 import { activeRoles, type BoardColumn, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import { useComputers } from "./computers";
 import { useDoneSettings } from "./done-settings";
-import { boardCards, boardCounts, taskProjectPaths } from "./orchestrator-board";
+import { boardCards, boardCounts, taskChatKey, taskProjectPaths } from "./orchestrator-board";
 import { useRuns } from "./agent-runs-store";
 import { useOrchestratorNames } from "./orchestrator-names";
 import { moveTask, useOrchestrator } from "./orchestrator-store";
@@ -15,8 +16,15 @@ const COUNTDOWN_TICK_MS = 1000;
 const MOVE_SETTLE_MS = 10_000;
 
 export function useOrchestratorBoard() {
+  const answers = useSyncExternalStore(answerReceipts.subscribe, answerReceipts.snapshot);
   const orchestrator = useOrchestrator();
   const runs = useRuns(orchestrator.settings.enabled && orchestrator.tasks.length > 0);
+  useEffect(() => {
+    for (const task of orchestrator.tasks) {
+      const key = taskChatKey(task);
+      if (key) answerReceipts.reconcile(key, runs[key]);
+    }
+  }, [runs, orchestrator.tasks]);
   const names = useOrchestratorNames();
   const { thisMac } = useComputers();
   const paths = taskProjectPaths(orchestrator.tasks);
@@ -35,8 +43,16 @@ export function useOrchestratorBoard() {
     };
   }, [counting]);
   const derived = useMemo(
-    () => boardCards(orchestrator.tasks, states, runs, now, pullRequests, retentionHours),
-    [orchestrator.tasks, states, runs, now, pullRequests, retentionHours],
+    () =>
+      boardCards(
+        orchestrator.tasks,
+        states,
+        Object.fromEntries(Object.entries(runs).map(([key, run]) => [key, applyAnswerReceipts(answers, key, run)!])),
+        now,
+        pullRequests,
+        retentionHours,
+      ),
+    [orchestrator.tasks, states, runs, now, pullRequests, retentionHours, answers],
   );
   const [moved, setMoved] = useState<Readonly<Record<string, { column: BoardColumn; from: BoardColumn }>>>({});
   const forget = (taskId: string) =>
