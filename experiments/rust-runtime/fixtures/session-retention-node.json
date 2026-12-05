@@ -3,14 +3,14 @@
   "generatedBy": "fixtures/session-retention-node.cjs",
   "scope": "Actual Node SessionManager with explicit synthetic native-session double; no native execution or provider-lifecycle equivalence claim.",
   "sources": {
-    "packages/core/src/agents/session-manager.cjs": "c371db28cb1158d0107b56ac1d54c0c22d6e44d90859a4a5c3e332129be39082",
-    "packages/core/src/agents/subagents.cjs": "20e194c99cca1a99fffe7479ec37778005fbc1e15dca8164569ab4ddcdc64a67",
-    "packages/core/src/agents/events.cjs": "0b388d25136979bdd9611f23fdd4fdb82f18ec6178306c8ecd5e17473f9b35c5",
-    "packages/core/src/agents/permissions.cjs": "b26d0da47f19465af7ee53f04064adc72eb1a3c493b5582e3e688a714f570e94",
-    "packages/shared/src/agent-runs.mjs": "bfda8a66cd891f1b0469431af9c78669a8db064c8cea5c3a60e818cdc8e0adb9",
-    "packages/shared/src/provider-capabilities.mjs": "8f9327b5aac8cd7b2d64964e8a6bf15ebd67d8029ed5b5b2044d2df1dbdc81cb",
-    "packages/shared/src/chat-activity.mjs": "48b6e4cb0bc77cf85d196ad4757972127d5555453febdcea6bdf491b8bc5e926",
-    "packages/shared/src/providers.mjs": "6fe9a1c1bd0940cb5872711ae3d52f820a75b1e01883f4e08afc6d331930ae80",
+    "packages/core/src/agents/session-manager.cjs": "263480c4d3c4d2f92386c850fa85151b503c5cfe613ddafa32eb063e9e4f0198",
+    "packages/core/src/agents/subagents.cjs": "ee35b4b15e457c7416f0c21a49df5d14cd825e5a9cb52fd5c9f2104bbc6d939e",
+    "packages/core/src/agents/events.cjs": "f51fc685e1649272093dc5cccbd4ec1f8ce4bcfc8fdb8c5516b0fc1be4845261",
+    "packages/core/src/agents/permissions.cjs": "a87dd743ee176d0faea25edb19cd58779fcd3037841e7f2c7d340ec8743c9da7",
+    "packages/shared/src/agent-runs.mjs": "32bb67894ed45112e2476dbe85b62f3d6aa1fbb81c4088b71ae6768c4b76c733",
+    "packages/shared/src/provider-capabilities.mjs": "cd5cac55bbfa89c9c2607f46db8120b44d20f69784e2cb6bc643e85d7589543e",
+    "packages/shared/src/chat-activity.mjs": "56fe80b4fd7c3c725a1d6af0f2677d66930688ac7d31adf6b7718782d2a9da03",
+    "packages/shared/src/providers.mjs": "b920d31d174bfabe09f5d0b2e296cafdae30dc6f3b46fd59b1b1aa50a5d66fb1",
     "experiments/rust-runtime/fixtures/session-retention-node.cjs": "29144df46e86e255b0177bf2e7b91332ce05be4fd1acdd03033a2e1b0e711e7e"
   },
   "predicate": [
