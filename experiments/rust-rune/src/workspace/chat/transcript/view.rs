@@ -27,6 +27,7 @@ use crate::workspace::chat::COMPOSER_GAP;
 use crate::workspace::model::TranscriptItem;
 
 const COLUMN_TOP: f32 = 48.0;
+const EDGE_FADE: f32 = 24.0;
 /// The scroller's `pt-12` over `pt-7` while the find bar is open.
 const FIND_ROOM: f32 = 20.0;
 const MESSAGE_GAP: f32 = 12.0;
@@ -507,12 +508,12 @@ fn build_row(s: &State, plan: &Plan, i: usize) -> El {
 }
 
 /// The scrolling transcript, `column` wide: a zone, reused while nothing it reads changes.
-pub fn transcript(s: &State, column: f32, foot: f32) -> El {
-    let inputs = (column.to_bits(), foot.to_bits(), crate::markdown::run_error(s), crate::markdown::runs_here(s));
-    crate::ui::zone::zone("chat/scroll", inputs, || scroll(s, column, foot))
+pub fn transcript(s: &State, column: f32, foot: f32, to_edge: bool) -> El {
+    let inputs = (column.to_bits(), foot.to_bits(), to_edge, crate::markdown::run_error(s), crate::markdown::runs_here(s));
+    crate::ui::zone::zone("chat/scroll", inputs, || scroll(s, column, foot, to_edge))
 }
 
-fn scroll(s: &State, column: f32, foot: f32) -> El {
+fn scroll(s: &State, column: f32, foot: f32, to_edge: bool) -> El {
     s.chat_column.ticks.begin();
     let plan = Rc::new(Plan::of(s));
     let count = plan.len();
@@ -534,7 +535,7 @@ fn scroll(s: &State, column: f32, foot: f32) -> El {
         )
         .virtual_rows_version(version)
         .virtual_overscan(0.5, 0.25);
-    col()
+    let viewport = col()
         .key("chat/scroll")
         .grow(1.0)
         .w_full()
@@ -542,5 +543,6 @@ fn scroll(s: &State, column: f32, foot: f32) -> El {
         .scroll(ScrollSpec::stick_bottom())
         .on_far_from_bottom(240.0, |s: &mut State, far| s.chat_column.far = far)
         .child(list)
-        .child(el().key("chat/foot").h(foot).min_h(foot))
+        .child(el().key("chat/foot").h(foot).min_h(foot));
+    if to_edge { viewport.clip_fade_linear(0.0, 0.0, 0.0, EDGE_FADE) } else { viewport }
 }

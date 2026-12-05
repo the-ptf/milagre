@@ -288,6 +288,7 @@ pub const SCENES: &[Scene] = &[
     ("chat-fold", crate::workspace::chat::transcript::scenes::fold_open),
     ("chat-failed", crate::workspace::chat::transcript::scenes::failed),
     ("chat-running", crate::workspace::chat::transcript::scenes::running),
+    ("chat-edge-fade", crate::workspace::chat::transcript::scenes::edge_fade),
     ("chat-approval-foot", crate::workspace::chat::transcript::scenes::approval_foot),
     ("chat-tasks", crate::workspace::chat::transcript::scenes::tasks),
     ("chat-agents", crate::workspace::chat::transcript::scenes::agents),
