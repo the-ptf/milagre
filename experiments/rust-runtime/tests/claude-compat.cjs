@@ -294,7 +294,8 @@ async function modes({ client, events, project, child }) {
       .trim()
       .split("\n")
       .map(Number);
-  const answers = { full: null, auto: "allow", ask: "deny" };
+  const answer = (index) =>
+    trace.cards.find((card) => card.type === "permission-resolved" && card.requestId === trace.permissions[index].request.requestId)?.decision;
   const pids = [];
   for (const [index, turn] of trace.turns.entries()) {
     await client.call("chat:send", [
@@ -317,7 +318,7 @@ async function modes({ client, events, project, child }) {
         tldrEnabled: true,
       },
     ]);
-    const decision = answers[turn.permissionMode];
+    const decision = answer(index);
     if (decision) {
       const before = events.filter((e) => e.type === "permission-request").length;
       await until("card " + index, () => events.filter((e) => e.type === "permission-request").length === before + 1);

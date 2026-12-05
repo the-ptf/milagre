@@ -4,8 +4,8 @@
 //! The session already applies the per-Chat flags every Chat gets (TODO tools env, model, mode,
 //! effort, `{fastMode, ultracode}` settings, skip-permissions, partial messages, subagent text,
 //! PreToolUse hook, summarized thinking, reply style). This plan adds the rest of Node's ordinary
-//! launch: the appended system prompt, `settingSources`, `additionalDirectories`, the QA agents,
-//! SubagentStart context and prompt suggestions. Every one is required: a missing one is refused,
+//! launch: the appended system prompt, `settingSources`, `additionalDirectories`, the bundled-skills
+//! plugin, the QA agents, SubagentStart context and prompt suggestions. Every one is required: a missing one is refused,
 //! never silently dropped. Ask/Auto/Full are admitted for Project Chats. Advisor roles,
 //! account routing and user MCP extras remain outside this plan and refused (`tests/ordinary.rs`
 //! and `tests/modes.rs` compare with the Node traces). Image content uses the separate `prompt_images`
@@ -20,7 +20,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
-use crate::launch::SystemPrompt;
+use crate::launch::{Plugin, SystemPrompt};
 use crate::session::{SessionOptions, TurnRequest};
 
 /// Node's `settingSources` for every Chat.
@@ -32,7 +32,7 @@ pub enum OrdinaryError {
     Role,
     #[error("The ordinary launch needs its system prompt, SubagentStart context and QA agents")]
     Missing,
-    #[error("The launch already carries a system prompt, agents or setting sources")]
+    #[error("The launch already carries a system prompt, agents, plugins or setting sources")]
     Preset,
     #[error("Only the ask, auto and full permission modes are admitted")]
     Mode,
@@ -55,8 +55,9 @@ pub struct OrdinaryLaunch {
     pub prompt_suggestions: bool,
     /// `access.roots` minus `cwd`.
     pub additional_directories: Vec<PathBuf>,
-    /// The bundled-skills directory `WorkspaceAccess` lets the agent read in every mode (Node's
-    /// `BUNDLED_SKILLS_DIRECTORY`, supplied explicitly). A missing directory grants nothing.
+    /// The bundled-skills directory (Node's `BUNDLED_SKILLS_DIRECTORY`, supplied explicitly): loaded as
+    /// the `CLAUDE_PLUGIN` plugin without MCP discovery, and readable in every mode through
+    /// `WorkspaceAccess`. A missing directory grants nothing.
     pub skills_directory: PathBuf,
 }
 
@@ -72,12 +73,14 @@ impl OrdinaryLaunch {
         if options.launch.system_prompt != (SystemPrompt::Preset { append: None })
             || !options.init.agents.is_empty()
             || options.launch.setting_sources.is_some()
+            || !options.launch.plugins.is_empty()
             || options.subagent_context.is_some()
             || options.access.is_some()
         {
             return Err(OrdinaryError::Preset);
         }
         let cwd = options.launch.cwd.clone().filter(|cwd| cwd.is_absolute()).ok_or(OrdinaryError::Workspace)?;
+        options.launch.plugins = vec![Plugin { path: self.skills_directory.clone(), skip_mcp_discovery: true }];
         options.access = Some(std::sync::Arc::new(ProjectAccess { cwd, skills_directory: self.skills_directory }));
         options.launch.system_prompt = SystemPrompt::Preset { append: Some(self.system_append) };
         options.launch.setting_sources = Some(SETTING_SOURCES.map(String::from).to_vec());
@@ -328,7 +331,7 @@ pub mod node_trace {
 
     use crate::session::{PRE_TOOL_USE_HOOK, SUBAGENT_START_HOOK};
 
-    const MAPPED: [&str; 16] = [
+    const MAPPED: [&str; 17] = [
         "env",
         "cwd",
         "model",
@@ -341,6 +344,7 @@ pub mod node_trace {
         "promptSuggestions",
         "pathToClaudeCodeExecutable",
         "settingSources",
+        "plugins",
         "systemPrompt",
         "hooks",
         "agents",
@@ -389,6 +393,20 @@ pub mod node_trace {
                 flags.push(json!(flag));
             } else {
                 absent.push(json!(flag));
+            }
+        }
+        for flag in ["--plugin-dir", "--plugin-dir-no-mcp"] {
+            let mut paths = Vec::new();
+            for plugin in options.get("plugins").and_then(Value::as_array).into_iter().flatten() {
+                let path = plugin["path"].as_str().filter(|_| plugin["type"] == "local").ok_or("only local plugins are mapped")?;
+                if (plugin["skipMcpDiscovery"] == true) == (flag == "--plugin-dir-no-mcp") {
+                    paths.push(path);
+                }
+            }
+            match paths[..] {
+                [] => absent.push(json!(flag)),
+                [path] => pairs.push(json!([flag, path])),
+                _ => return Err(format!("more than one {flag} plugin")),
             }
         }
         let sources: Vec<&str> = options["settingSources"].as_array().ok_or("settingSources")?.iter().filter_map(Value::as_str).collect();

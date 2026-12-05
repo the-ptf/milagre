@@ -20,8 +20,11 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 use tokio::sync::{oneshot, watch, Mutex as AsyncMutex, Notify};
 
+use crate::auth::LoggedOutProbe;
 use crate::client::{ClaudeClient, ClaudeEvent, ClientError, EventStream, ExitInfo, ExitReason, Limits};
-use crate::events::{crash_message, failed_with, is_terminal, missing_cli_message, ClaudeMapper, Clock, RESUME_FAILED_MESSAGE};
+use crate::events::{
+    crash_message, failed_with, is_terminal, missing_cli_message, ClaudeMapper, Clock, AUTH_RETRY_MESSAGE, RESUME_FAILED_MESSAGE,
+};
 use crate::handlers::{BoxFuture, CancelSignal, Handlers, HookHandler, McpHandler, PermissionHandler, QuestionHandler};
 use crate::launch::{HookMatcher, InitializeOptions, LaunchOptions};
 use crate::milagre::{self, Decision, QuestionOutcome};
@@ -118,6 +121,10 @@ pub enum AccessDecision {
     Deny { message: String },
 }
 
+/// command-risk.cjs `commandRisk(command, { cwd, roots })`: `None` for a command that stays inside the worktree,
+/// otherwise why it is risky. Without one, Auto asks before every command.
+pub type CommandRisk = Arc<dyn Fn(&str, &str, &[String]) -> Option<String> + Send + Sync>;
+
 pub trait AccessPolicy: Send + Sync + 'static {
     /// `kind` is "read", "edit", "command" or "other"; `mode` the Chat's Milagre mode.
     fn answer(&self, kind: &str, files: &[String], mode: &str) -> Option<AccessDecision>;
@@ -143,6 +150,7 @@ pub struct SessionOptions {
     /// `SubagentStart` additional context (subagent plan/design instructions).
     pub subagent_context: Option<String>,
     pub access: Option<Arc<dyn AccessPolicy>>,
+    pub command_risk: Option<CommandRisk>,
     pub mcp: Option<Arc<dyn McpHandler>>,
     pub clock: Option<Clock>,
     /// Owner-selected image persistence. None disables image writes, but keeps Read tool rows.
@@ -153,6 +161,8 @@ pub struct SessionOptions {
     pub event_bytes: usize,
     pub max_subagents: usize,
     pub subagent_snapshot_bytes: usize,
+    /// Asked after a login failure; a CLI that is still signed in gets the retry message instead.
+    pub logged_out: LoggedOutProbe,
 }
 
 impl SessionOptions {
@@ -170,6 +180,7 @@ impl SessionOptions {
             pre_tool_use: None,
             subagent_context: None,
             access: None,
+            command_risk: None,
             mcp: None,
             clock: None,
             image_store: None,
@@ -177,6 +188,7 @@ impl SessionOptions {
             event_bytes: 8 * 1024 * 1024,
             max_subagents: 128,
             subagent_snapshot_bytes: 256 * 1024,
+            logged_out: crate::auth::default_probe(),
         }
     }
 }
@@ -376,6 +388,8 @@ struct PendingPermission {
     allow_for_chat: bool,
     /// Recheck at resolution: an ancestor may become a symlink while the card is pending.
     auto_files: Vec<String>,
+    /// A command `commandRisk` found safe: switching to Auto allows it.
+    safe_command: bool,
 }
 
 struct PendingQuestion {
@@ -1400,7 +1414,7 @@ impl Inner {
             }
             state.permission_mode = mode.into();
             state.mode_epoch += 1;
-            state.permissions.iter().map(|p| (p.id.clone(), p.token.clone(), p.auto_files.clone())).collect::<Vec<_>>()
+            state.permissions.iter().map(|p| (p.id.clone(), p.token.clone(), p.auto_files.clone(), p.safe_command)).collect::<Vec<_>>()
         };
         let allowed = if mode == "auto" {
             let cwd = self.options.launch.cwd.clone();
@@ -1409,7 +1423,7 @@ impl Inner {
                 return Err(SessionError::Closed);
             }
             let check = tokio::task::spawn_blocking(move || {
-                candidates.into_iter().filter(|(_, _, files)| inside_root(cwd.as_deref(), files)).collect::<Vec<_>>()
+                candidates.into_iter().filter(|(_, _, files, safe)| *safe || inside_root(cwd.as_deref(), files)).collect::<Vec<_>>()
             });
             tokio::select! { result = check => result.unwrap_or_default(), _ = status.changed() => return Err(SessionError::Closed) }
         } else if mode == "full" {
@@ -1422,7 +1436,7 @@ impl Inner {
             if state.closed || self.queue.closed() || state.permission_mode != mode {
                 return Err(SessionError::Closed);
             }
-            for (id, token, _) in allowed {
+            for (id, token, _, _) in allowed {
                 if state.permissions.iter().any(|p| p.id == id && p.token == token) {
                     self.resolve_permission(&mut state, &id, "allow");
                 }
@@ -1536,6 +1550,21 @@ impl Inner {
         self.emit(event.build());
     }
 
+    /// `commandRisk` for a command request outside a blocked path, to run on the blocking pool: `None`
+    /// safe, `Some(reason)` risky. No job (no classifier or cwd) and a panicked job leave it unclassified.
+    fn command_risk(&self, request: &PermissionRequest) -> Option<impl FnOnce() -> Option<String> + Send + 'static> {
+        let classify = self.options.command_risk.clone()?;
+        let cwd = self.options.launch.cwd.as_ref()?.to_string_lossy().into_owned();
+        let card = milagre::permission_card(request);
+        if card["kind"] != "command" || request.blocked_path.is_some() {
+            return None;
+        }
+        let command = card["command"].as_str().unwrap_or_default().to_owned();
+        let roots: Vec<String> =
+            std::iter::once(cwd.clone()).chain(self.options.launch.add_dirs.iter().map(|dir| dir.to_string_lossy().into_owned())).collect();
+        Some(move || classify(&command, &cwd, &roots))
+    }
+
     fn resume_gone(&self, state: &State, text: &str) -> bool {
         let stderr = state.exit.as_ref().map(|e| e.stderr_tail.as_str()).unwrap_or("");
         self.options.resume_id.is_some() && missing_conversation(&format!("{text}\n{stderr}"))
@@ -1550,10 +1579,15 @@ impl Inner {
         self.stop_locked(state);
     }
 
-    fn on_message(self: &Arc<Self>, generation: u64, message: &Value, images: &std::collections::HashMap<String, Vec<Value>>) {
+    fn on_message(
+        self: &Arc<Self>,
+        generation: u64,
+        message: &Value,
+        images: &std::collections::HashMap<String, Vec<Value>>,
+    ) -> Option<PendingLogin> {
         let mut state = self.state.lock().unwrap();
         if generation != state.generation || self.queue.closed() {
-            return;
+            return None;
         }
         let kind = message["type"].as_str().unwrap_or("");
         let init = kind == "system" && message["subtype"] == "init";
@@ -1562,7 +1596,7 @@ impl Inner {
             if prompt_suggestions && !state.closed && !state.turn_active && !state.cancel_requested && !state.implicit_turn {
                 self.emit_mapped(state.mapper.map_prepared(message, Some(images)));
             }
-            return;
+            return None;
         }
         if init && !state.turn_active && !state.closed {
             state.implicit_turn = true;
@@ -1602,10 +1636,18 @@ impl Inner {
             Ok(events) => events,
             Err(failure) => {
                 self.queue.fail(failure);
-                return;
+                return None;
             }
         };
-        for event in events {
+        let pending = self.deliver(&mut state, message, events.into_iter());
+        if pending.is_none() && kind == "result" {
+            state.implicit_turn = false;
+        }
+        pending
+    }
+
+    fn deliver(self: &Arc<Self>, state: &mut State, message: &Value, mut events: std::vec::IntoIter<Value>) -> Option<PendingLogin> {
+        while let Some(event) = events.next() {
             state.implicit_turn = false;
             if event["type"] == "session-started" {
                 state.announced_id = true;
@@ -1613,10 +1655,10 @@ impl Inner {
             if !is_terminal(&event) {
                 self.emit(event);
             } else if state.cancel_requested {
-                self.finish_turn(&mut state, Some(json!({ "type": "turn-cancelled" })));
+                self.finish_turn(state, Some(json!({ "type": "turn-cancelled" })));
             } else if event["type"] == "turn-failed"
                 && self.resume_gone(
-                    &state,
+                    state,
                     &format!(
                         "{}\n{}\n{}",
                         event["message"].as_str().unwrap_or(""),
@@ -1625,22 +1667,38 @@ impl Inner {
                     ),
                 )
             {
-                self.resume_failed(&mut state);
+                self.resume_failed(state);
+            } else if event["login"] == true {
+                return Some(PendingLogin { event, rest: events.collect(), message: message.clone() });
             } else {
-                // A logged-out Claude Code keeps answering "not logged in" until restarted: the session closes.
-                // The Chat forgets the id only when this very turn's init created it.
-                let login = event["login"] == true;
-                if login && state.announced_id {
-                    self.emit(json!({ "type": "session-reset" }));
-                }
-                self.finish_turn(&mut state, Some(event));
-                if login {
-                    self.stop_locked(&mut state);
-                }
+                self.finish_turn(state, Some(event));
             }
         }
-        if kind == "result" {
-            state.implicit_turn = false;
+        None
+    }
+
+    /// A logged-out Claude Code keeps answering "not logged in" until restarted: the session closes.
+    /// The Chat forgets the id only when this very turn's init created it.
+    fn end_login(self: &Arc<Self>, generation: u64, pending: PendingLogin, logged_out: bool) {
+        let mut state = self.state.lock().unwrap();
+        if generation != state.generation || self.queue.closed() {
+            return;
+        }
+        let PendingLogin { mut event, rest, message } = pending;
+        if !logged_out {
+            event["message"] = AUTH_RETRY_MESSAGE.into();
+        }
+        if state.announced_id {
+            self.emit(json!({ "type": "session-reset" }));
+        }
+        self.finish_turn(&mut state, Some(event));
+        self.stop_locked(&mut state);
+        let pending = self.deliver(&mut state, &message, rest.into_iter());
+        drop(state);
+        match pending {
+            Some(pending) => self.end_login(generation, pending, logged_out),
+            None if message["type"] == "result" => self.state.lock().unwrap().implicit_turn = false,
+            None => {}
         }
     }
 
@@ -1718,7 +1776,19 @@ async fn pump(weak: Weak<Inner>, generation: u64, mut events: EventStream, queue
                 let Some(inner) = weak.upgrade() else {
                     return;
                 };
-                inner.on_message(generation, &message, &images);
+                if let Some(pending) = inner.on_message(generation, &message, &images) {
+                    let probe = (inner.options.logged_out)(inner.options.launch.program.clone(), inner.options.launch.environment());
+                    drop(inner);
+                    let mut status = queue.status.subscribe();
+                    if *status.borrow() != 0 {
+                        return;
+                    }
+                    let logged_out = tokio::select! { logged_out = probe => logged_out, _ = status.changed() => return };
+                    let Some(inner) = weak.upgrade() else {
+                        return;
+                    };
+                    inner.end_login(generation, pending, logged_out);
+                }
             }
             ClaudeEvent::Diagnostic(_) => {}
             ClaudeEvent::Exit(info) => {
@@ -1733,6 +1803,12 @@ async fn pump(weak: Weak<Inner>, generation: u64, mut events: EventStream, queue
     if let Some(inner) = weak.upgrade() {
         inner.handle_end(generation, None);
     }
+}
+
+struct PendingLogin {
+    event: Value,
+    rest: Vec<Value>,
+    message: Value,
 }
 
 /// The session's answers to the CLI's requests.
@@ -1754,18 +1830,32 @@ impl PermissionHandler for SessionHandler {
                     .then(|| vec![json!({ "type": "addDirectories", "directories": learn, "destination": "session" })]),
             };
             let deny = |message: &str| Ok(PermissionResult::Deny { message: message.into(), interrupt: None });
+            let classify = match weak.upgrade() {
+                Some(inner) => inner.command_risk(&request),
+                None => return cancelled(),
+            };
+            let risk = match classify {
+                Some(classify) => tokio::task::spawn_blocking(classify).await.ok(),
+                None => None,
+            };
             // `WorkspaceAccess.answer` runs before any card (Node decides it synchronously). Here it may touch
             // the filesystem, so it runs on the blocking pool under a session permit, bound to the turn and
             // mode it was asked for. A Deny always stands; an answer from another turn is cancelled; a mode
             // change since the check re-evaluates it; a failed check refuses in every mode.
             // Registers the card (or Full's allow) under the caller's lock, the one that validated the request.
-            let register = |inner: &Inner, state: &mut State, card: Value| {
+            let register = |inner: &Inner, state: &mut State, mut card: Value| {
                 let (tx, rx) = oneshot::channel::<String>();
                 let token = uuid();
                 let id = card["requestId"].as_str().unwrap_or_default().to_owned();
-                if state.permission_mode == "full" {
+                let auto = state.permission_mode == "auto";
+                if state.permission_mode == "full" || (auto && risk == Some(None)) {
                     let _ = tx.send("allow".into());
                 } else {
+                    if let (true, Some(Some(reason))) = (auto, &risk) {
+                        let mut letters = reason.chars();
+                        let first = letters.next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default();
+                        card["reason"] = format!("{first}{}.", letters.as_str()).into();
+                    }
                     let allow_for_chat = card["allowForChat"] == true;
                     state.permissions.push(PendingPermission {
                         id: id.clone(),
@@ -1783,6 +1873,7 @@ impl PermissionHandler for SessionHandler {
                         } else {
                             vec![]
                         },
+                        safe_command: risk == Some(None),
                     });
                     let mut event = Map::new();
                     event.insert("type".into(), "permission-request".into());
@@ -1810,6 +1901,9 @@ impl PermissionHandler for SessionHandler {
                         return cancelled();
                     }
                     origin = Some(state.turn_epoch);
+                    if request.tool_name == "Skill" && input["skill"].as_str().is_some_and(|skill| skill.starts_with("milagre:")) {
+                        return Ok(allowed(vec![]));
+                    }
                     let card = milagre::permission_card(&request);
                     // A command the guard refuses (a Claude Code that skipped the hook).
                     if card["kind"] == "command" {

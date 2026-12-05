@@ -540,7 +540,10 @@ impl Subagents {
             }
             self.remember_alias(&task, &id);
             let mut patch = Map::new();
-            for (source, target) in [("description", "title"), ("prompt", "prompt"), ("subagent_type", "agentType")] {
+            if subtype == "task_started" && truthy(&message["description"]) {
+                patch.insert("title".into(), message["description"].clone());
+            }
+            for (source, target) in [("prompt", "prompt"), ("subagent_type", "agentType")] {
                 if truthy(&message[source]) {
                     patch.insert(target.into(), message[source].clone());
                 }
@@ -581,9 +584,6 @@ impl Subagents {
                         _ => "unknown",
                     };
                     patch.insert("status".into(), json!(status));
-                }
-                if truthy(&change["description"]) {
-                    patch.insert("title".into(), change["description"].clone());
                 }
             }
             let row = truthy(&message["summary"]).then(|| json!({"id":"summary","kind":"message","text":message["summary"]}));

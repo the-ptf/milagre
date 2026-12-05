@@ -83,7 +83,14 @@ reader.await?;
 - Permission and question callbacks release the session before waiting. Withdrawal/turn end settles
   pending cards once; private card tokens prevent an old cancellation from resolving a reused id.
   Questions still appear in Full; steering dismisses them. Access/guard decisions are injected via
-  `AccessPolicy` and `PreToolUseGuard`, not read from live Milagre state.
+  `AccessPolicy` and `PreToolUseGuard`, not read from live Milagre state. A `milagre:` skill loads
+  without a card in every mode. Auto runs a command the owner's `CommandRisk` (Node `commandRisk`)
+  finds safe without a card, puts the risk on a risky command's card (`reason`), and a switch to Auto
+  allows a pending safe command. Without a `CommandRisk`, Auto asks before every command.
+- A login failure asks `claude auth status` (`SessionOptions::logged_out`, Node `claudeLoggedOut`)
+  before the turn ends; a CLI that is still signed in gets "Claude Code couldn't authenticate this
+  turn, but it is still signed in. Send your message again." instead of the log-in instruction.
+  Either way the session resets its id when this turn created it and closes.
 - Every session event producer shares a count and estimated-byte budget. A reserved terminal slot
   reports overflow and seals the queue; an independent watcher stops the CLI without a consumer.
   Dropping `SessionEvents` also stops the process and rejects later starts. Mapped batches,
@@ -285,6 +292,7 @@ NODE_PATH=<checkout>/node_modules node experiments/rust-claude/scripts/generate-
 NODE_PATH=<checkout>/node_modules node experiments/rust-claude/scripts/generate-events.cjs
 NODE_PATH=<checkout>/node_modules node experiments/rust-claude/scripts/generate-session.cjs
 NODE_PATH=<checkout>/node_modules node experiments/rust-claude/scripts/generate-images.cjs
+NODE_PATH=<checkout>/node_modules node experiments/rust-claude/scripts/generate-prompt-images.cjs
 cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
@@ -296,18 +304,21 @@ cargo fmt --check
   `tests/fixtures/conformance/claude-contract.json`, generated from `permissions.cjs` and
   `questions.cjs` (21 permission cards incl. caps at 20,000 UTF-16 units, MCP names, blocked paths;
   8 results; 6 question cards; 6 question results; 4 answer settlements).
-- `tests/events.rs` compares 42 message sequences with Node `mapClaudeMessage`: streaming text,
+- `tests/events.rs` compares 46 message sequences with Node `mapClaudeMessage`: streaming text,
   thinking, steps/results, tasks, design drafts, subagent artifact steps, usage/compaction, local
   commands, login/rate-limit errors and suggestions; child tasks/transcripts/status/progress and
   background sets. Its generator uses a deterministic clock. The transcript-tail case feeds 105
   messages and compares the final 100-row snapshots and cumulative progress.
-- `tests/session.rs` covers 39 integration cases, including eight Node `ClaudeSession` traces:
+- `tests/session.rs` covers 44 integration cases, including eight Node `ClaudeSession` traces:
   starts/steering, implicit turns, notification-only turns, suggestions, permissions/questions,
-  settings ordering, can-start, resume/login/crashes, queue pressure, oversize sends, dropped startup,
+  settings ordering, can-start, resume/login (signed out or still signed in)/crashes, queue pressure, oversize sends, dropped startup,
   queued cancellation, accepted delivery, dropped close/receiver, session drop and interrupt grace. Fake processes only. Existing
   transport stalled-write/drop tests continue to ensure no partial frame is followed by another.
 - `scripts/generate-session.cjs` runs the actual Node session with an in-memory query double. No real
   SDK is loaded, no process is launched and no profile is written. The only writes are the fixture.
+  The login recheck runs `/fake/claude auth status`, which does not exist, so it counts as signed in
+  (the Rust trace test gives its probe the same path). The modes trace also records each Node
+  `commandRisk` answer, which `tests/modes.rs` and the rust-runtime fixture replay as the classifier.
 - `tests/live_claude.rs` (opt-in, `#[ignore]`): spawns the installed CLI with HOME and
   `CLAUDE_CONFIG_DIR` in a fresh temp dir (no credentials, no user settings or transcripts read or written),
   an empty cwd, `--strict-mcp-config`, `--no-session-persistence`,
@@ -341,7 +352,8 @@ Owner integration and remaining mapping:
    guard rules, `advisorPolicy`, linked tools and settings discovery are not implemented. The
    ordinary-Chat launch is planned by `ordinary::OrdinaryLaunch` from owner-supplied facts
    (appended instructions, SubagentStart context, QA agents, prompt suggestions, Node's
-   `settingSources`, additional directories) with typed `OrdinaryTurn` admission; a missing fact or
+   `settingSources`, additional directories, the bundled-skills directory loaded as Node's
+   `CLAUDE_PLUGIN` without MCP discovery) with typed `OrdinaryTurn` admission; a missing fact or
    an advisor role is refused. `ordinary::node_trace` maps every recorded Node `sdk.query` option
    and control call to fake-CLI assertions and errors on an unmapped one. `tests/ordinary.rs`
    replays the actual Node three-turn trace (`scripts/generate-session.cjs`,
@@ -349,7 +361,8 @@ Owner integration and remaining mapping:
    `rust-runtime/src/instructions.rs`. `OrdinaryTurn` admits `ask`/`auto`/`full`; an ungated start
    launches in the turn's mode and switches a running CLI right after `set_model` (Node order), and
    `ProjectAccess` ports Project-Chat `WorkspaceAccess` (bundled-skills reads); `tests/modes.rs`
-   compares both with `claude-modes.json`. Link/read-only roots and mid-turn switches stay gated. Access and pre-tool guard interfaces accept owner-supplied decisions, but
+   compares both with `claude-modes.json`. `command-risk.cjs` is not ported: Auto's command filter is
+   the owner-supplied `CommandRisk`. Link/read-only roots and mid-turn switches stay gated. Access and pre-tool guard interfaces accept owner-supplied decisions, but
    do not supply safe analysis/advisor policies on their own. `analysis_only` sessions now fail
    before spawn with `SessionError::UnsupportedAnalysis`, regardless of mode or launch allow rules. Execution-advisor disallowed tools,
    question denial, SubagentStart context, MCP off toggles, prompt-suggestion gating, reply style,
@@ -370,8 +383,9 @@ Protocol and process:
    licensed). Differences known: `CLAUDE_AGENT_SDK_VERSION` unset unless `sdk_version` is given;
    `CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH` / `_HAS_HOST_AUTH_REFRESH` / `CLAUDE_CODE_SDK_READS_SESSION_STATE`
    not set; the appended system prompt goes by `--append-system-prompt-file` rather than an
-   `initialize` field; no `--await-initialize` / plugins. The env entrypoint is `sdk-ts` to match what
-   Milagre's CLI sessions report today.
+   `initialize` field; plugins go on argv as the SDK's default does (`--plugin-dir`, or the CLI's
+   `--plugin-dir-no-mcp` for `skipMcpDiscovery`), never through `--await-initialize`. The env
+   entrypoint is `sdk-ts` to match what Milagre's CLI sessions report today.
 8. Live coverage is `initialize` plus local control requests. `can_use_tool`, AskUserQuestion,
    `hook_callback`, `mcp_message`, `control_cancel_request` in either direction, interrupt during a
    turn, resume and streaming of a real turn are verified against the fake only: a real turn needs

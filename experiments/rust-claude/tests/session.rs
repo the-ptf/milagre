@@ -1,6 +1,8 @@
 mod common;
 
 use common::*;
+use milagre_claude::auth::claude_logged_out;
+use milagre_claude::events::{login_message, AUTH_RETRY_MESSAGE};
 use milagre_claude::session::{ClaudeSession, SessionEvents, SessionOptions, TurnRequest};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -314,7 +316,7 @@ async fn stopped_turn_ends_before_next_message_starts() {
 
 #[tokio::test]
 async fn resume_missing_and_login_failures_reset_before_failure_and_close() {
-    for (resume, login) in [(true, false), (false, true), (true, true)] {
+    for (resume, login, logged_out) in [(true, false, false), (false, true, true), (true, true, true), (false, true, false)] {
         let mut script = handshake();
         script.push(json!({"expect":{"type":"user"}}));
         script.push(init());
@@ -322,10 +324,17 @@ async fn resume_missing_and_login_failures_reset_before_failure_and_close() {
             script.push(json!({"emit":{"type":"assistant","error":"authentication_failed","message":{"content":[]}}}));
         }
         script.push(json!({"emit":{"type":"result","subtype":"error_during_execution","errors":[if login {"not logged in"} else {"No conversation found"}]}}));
-        let (session, mut events) = configured(script, |o| o.resume_id = resume.then(|| "session-1".into()));
+        let (session, mut events) = configured(script, |o| {
+            o.resume_id = resume.then(|| "session-1".into());
+            o.logged_out = Arc::new(move |_, _| Box::pin(async move { logged_out }));
+        });
         session.start_turn(request("one")).await.unwrap();
         let trace = until(&mut events, "turn-failed").await;
         assert_eq!(trace.iter().filter(|e| e["type"] == "session-reset").count(), usize::from(!login || !resume));
+        if login {
+            let message = if logged_out { login_message() } else { AUTH_RETRY_MESSAGE.to_owned() };
+            assert_eq!(trace.last().unwrap()["message"], message);
+        }
         assert!(session.is_closed());
         assert!(events.recv().await.is_none());
         session.close().await;
@@ -380,6 +389,7 @@ async fn session_traces_match_node_claude_session() {
         let (session, mut events) = configured(script, |o| {
             o.resume_id = case["resumeId"].as_str().map(str::to_owned);
             o.prompt_suggestions = case["promptSuggestions"] != false;
+            o.logged_out = Arc::new(|_, env| Box::pin(claude_logged_out("/fake/claude".into(), env)));
         });
         session.start_turn(request("hello")).await.unwrap();
         let mut expected = case["events"].as_array().unwrap().clone();
