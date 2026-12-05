@@ -79,7 +79,7 @@ async fn native_content_tools_match_real_node_definitions_and_stores() {
             .iter()
             .filter(|action| action.get("name").is_some())
             .count(),
-        63
+        89
     );
     let raster =
         Arc::new(RasterRenderer::new(env!("CARGO_BIN_EXE_milagre-design-raster")).unwrap());

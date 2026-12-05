@@ -107,7 +107,7 @@ async fn protocol_negotiation_notifications_unknown_methods_and_limits() {
         .iter()
         .map(|t| t["name"].as_str().unwrap().to_owned())
         .collect::<Vec<_>>();
-    assert_eq!(names.len(), 14);
+    assert_eq!(names.len(), 16);
     assert!(!names
         .iter()
         .any(|n| ["design_delete", "browser_open", "voice"].contains(&n.as_str())));

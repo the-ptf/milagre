@@ -128,7 +128,7 @@ async fn two_chats_share_one_writer_and_renderer_mcp_version_conflicts_serialize
         .unwrap()["version"],
         1
     );
-    let kit = json!({"expectedVersion":0,"kit":{"title":"Shared","colors":{},"textStyles":{},"spacing":{},"radii":{}}});
+    let kit = json!({"expectedVersion":0,"kit":{"title":"Shared","colors":{},"textStyles":{},"spacing":{},"radii":{}},"decision":{"summary":"Shared kit"}});
     assert_eq!(one.call("design_kit_save", &kit).await["isError"], false);
     let read = two.call("design_kit_read", &json!({})).await;
     assert_eq!(
@@ -371,7 +371,7 @@ async fn kit_commit_uses_the_call_grant_and_does_not_leak_it_to_another_session(
     });
     let restricted = owner.session(caller).unwrap();
     let regular = owner.session(regular).unwrap();
-    let kit = json!({"expectedVersion":0,"kit":{"title":"Fixture","colors":{},"textStyles":{},"spacing":{},"radii":{}}});
+    let kit = json!({"expectedVersion":0,"kit":{"title":"Fixture","colors":{},"textStyles":{},"spacing":{},"radii":{}},"decision":{"summary":"Fixture kit"}});
     assert_eq!(
         restricted.call("design_kit_save", &kit).await["isError"],
         true

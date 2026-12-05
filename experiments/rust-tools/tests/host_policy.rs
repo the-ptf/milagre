@@ -74,7 +74,7 @@ async fn trusted_manifest_drives_both_discovery_and_provider_config() {
     let ordinary = owner.session(caller()).unwrap();
     let list = ordinary.list().unwrap();
     let manifest = ordinary.provider_manifest();
-    assert_eq!(manifest.len(), 14);
+    assert_eq!(manifest.len(), 16);
     for (tool, entry) in list["tools"].as_array().unwrap().iter().zip(&manifest) {
         assert_eq!(tool["name"], entry.name);
         assert_eq!(tool["annotations"]["readOnlyHint"], entry.read_only);
@@ -159,12 +159,13 @@ async fn analysis_and_full_grants_cannot_bypass_host_roles_with_adapter_absent()
         )
         .unwrap();
     assert!(analysis.provider_manifest().iter().all(|t| t.read_only));
-    assert_eq!(analysis.provider_manifest().len(), 9);
+    assert_eq!(analysis.provider_manifest().len(), 10);
     for name in [
         "artifact_show",
         "design_show",
         "design_apply",
         "artifact_resolve_comment",
+        "artifact_reply_comment",
         "design_kit_save",
         "unknown_write",
         "chat_respond",

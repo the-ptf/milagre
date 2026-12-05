@@ -11,13 +11,13 @@
           "maxLength": 60
         },
         "document": {
-          "description": "The whole design. Leave it out when you send from.",
+          "description": "A static design's layers. Send document, html OR from.",
           "type": "object",
           "properties": {
             "schemaVersion": { "type": "number", "const": 1 },
-            "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-            "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-            "background": { "type": "string", "maxLength": 100 },
+            "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+            "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+            "background": { "type": "string", "maxLength": 400 },
             "consistency": {
               "description": "Strict mode blocks saves with kit drift. Exceptions require nodeId, field, exact diagnostic actual value and a reason. Never disable strict mode or add exceptions unless the user intends that change.",
               "type": "object",
@@ -62,7 +62,22 @@
                 "colors": {
                   "type": "object",
                   "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                  "additionalProperties": { "type": "string", "maxLength": 100 }
+                  "additionalProperties": {
+                    "anyOf": [
+                      { "type": "string", "maxLength": 400 },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "light": { "type": "string", "maxLength": 400 },
+                          "dark": { "type": "string", "maxLength": 400 },
+                          "contrast": { "type": "string", "maxLength": 400 }
+                        },
+                        "required": ["light"],
+                        "additionalProperties": false,
+                        "x-object-mode": "strict"
+                      }
+                    ]
+                  }
                 },
                 "textStyles": {
                   "type": "object",
@@ -73,7 +88,8 @@
                       "fontFamily": { "type": "string", "maxLength": 160 },
                       "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                       "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                      "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                      "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                      "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                     },
                     "required": ["fontSize"],
                     "additionalProperties": false,
@@ -89,6 +105,16 @@
                   "type": "object",
                   "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                },
+                "tracking": {
+                  "type": "object",
+                  "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                  "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                },
+                "opacity": {
+                  "type": "object",
+                  "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                  "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                 },
                 "components": {
                   "type": "object",
@@ -121,11 +147,26 @@
               "additionalProperties": false,
               "x-object-mode": "strict"
             },
+            "kitFrozen": {
+              "description": "Keep this screen on its pinned kit version instead of following the Project's latest. Only when the user asks to freeze it.",
+              "type": "boolean"
+            },
             "tokens": {
-              "description": "Color tokens by name. A color field takes a CSS color or a $name token reference.",
+              "description": "Color tokens by name: one color, or {light, dark, contrast} for one design that switches modes. A color field takes a CSS color, $name, $name/0.4 for alpha, or color-mix(in srgb, $a 40%, $b).",
               "type": "object",
               "propertyNames": { "type": "string" },
-              "additionalProperties": { "type": "string" }
+              "additionalProperties": {
+                "anyOf": [
+                  { "type": "string" },
+                  {
+                    "type": "object",
+                    "properties": { "light": { "type": "string" }, "dark": { "type": "string" }, "contrast": { "type": "string" } },
+                    "required": ["light"],
+                    "additionalProperties": false,
+                    "x-object-mode": "strip"
+                  }
+                ]
+              }
             },
             "nodes": {
               "maxItems": 1000,
@@ -135,7 +176,7 @@
                 "properties": {
                   "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "name": { "type": "string", "maxLength": 160 },
-                  "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon"] },
+                  "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon", "path"] },
                   "parentId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "x": { "type": "number", "minimum": -32000, "maximum": 32000 },
                   "y": { "type": "number", "minimum": -32000, "maximum": 32000 },
@@ -153,8 +194,8 @@
                   },
                   "minWidth": { "type": "number", "minimum": 0, "maximum": 16000 },
                   "minHeight": { "type": "number", "minimum": 0, "maximum": 16000 },
-                  "fill": { "type": "string", "maxLength": 100 },
-                  "stroke": { "type": "string", "maxLength": 100 },
+                  "fill": { "type": "string", "maxLength": 400 },
+                  "stroke": { "type": "string", "maxLength": 400 },
                   "strokeWidth": { "type": "number", "minimum": 0, "maximum": 2000 },
                   "radius": { "type": "number", "minimum": 0, "maximum": 2000 },
                   "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -168,12 +209,56 @@
                     "minimum": 0.5,
                     "maximum": 5
                   },
+                  "letterSpacing": {
+                    "description": "Tracking in pixels added after each character; negative tightens.",
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
                   "textAlign": { "type": "string", "enum": ["left", "center", "right"] },
                   "src": { "type": "string", "maxLength": 500000 },
                   "icon": {
                     "description": "Lucide icon name for an icon layer, such as x, check, chevron-left or battery-full. fill is its line color, strokeWidth its line weight (default 2).",
                     "type": "string",
                     "maxLength": 64
+                  },
+                  "path": {
+                    "description": "A path layer's SVG path data (d), in viewBox units: the layer's own pixels unless viewBox is set.",
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "viewBox": {
+                    "description": "A path layer's coordinate box [minX, minY, width, height], scaled to fit the layer, such as [0, 0, 24, 24] for a glyph.",
+                    "type": "array",
+                    "prefixItems": [
+                      { "type": "number", "minimum": -32000, "maximum": 32000 },
+                      { "type": "number", "minimum": -32000, "maximum": 32000 },
+                      { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 },
+                      { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 }
+                    ],
+                    "items": false,
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  "arc": {
+                    "description": "Instead of path: a circular arc centred in the layer, start degrees clockwise from 12 o'clock for sweep degrees (360 is a full ring). Drawn as a stroke.",
+                    "type": "object",
+                    "properties": {
+                      "start": { "type": "number", "minimum": -360, "maximum": 360 },
+                      "sweep": { "type": "number", "minimum": -360, "maximum": 360 }
+                    },
+                    "required": ["sweep"],
+                    "additionalProperties": false,
+                    "x-object-mode": "strict"
+                  },
+                  "strokeCap": { "type": "string", "enum": ["butt", "round", "square"] },
+                  "strokeJoin": { "type": "string", "enum": ["miter", "round", "bevel"] },
+                  "strokeDash": {
+                    "description": "A path layer's dash pattern in pixels, such as [4, 2].",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": { "type": "number", "minimum": 0, "maximum": 2000 }
                   },
                   "layout": { "type": "string", "enum": ["free", "horizontal", "vertical"] },
                   "gap": { "type": "number", "minimum": 0, "maximum": 2000 },
@@ -197,7 +282,9 @@
                       "gap": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                       "minWidth": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                       "minHeight": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                      "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+                      "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                      "letterSpacing": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                      "opacity": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
                     },
                     "additionalProperties": false,
                     "x-object-mode": "strict"
@@ -240,11 +327,19 @@
           "additionalProperties": false,
           "x-object-mode": "strict"
         },
+        "html": {
+          "description": "An interactive design: one self-contained HTML page. Send document, html OR from; give width and height with a new one.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000000
+        },
+        "width": { "description": "An interactive design's screen width, such as 390 for a phone.", "type": "integer", "minimum": 16, "maximum": 3840 },
+        "height": { "description": "An interactive design's screen height, such as 844 for a phone.", "type": "integer", "minimum": 16, "maximum": 3840 },
         "from": {
-          "description": "A saved design to copy (its latest version unless you name one), for a variant. Send this OR document.",
+          "description": "A saved design to copy (its latest version unless you name one), for a variant. Send document, html OR from.",
           "type": "object",
           "properties": {
-            "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+            "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
             "version": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 }
           },
           "required": ["id"],
@@ -252,7 +347,7 @@
           "x-object-mode": "strip"
         },
         "operations": {
-          "description": "With from: the design_apply operations that turn the copy into the variant.",
+          "description": "With from, for a layer design: the design_apply operations that turn the copy into the variant.",
           "maxItems": 1000,
           "type": "array",
           "items": {
@@ -264,14 +359,9 @@
                   "patch": {
                     "type": "object",
                     "properties": {
-                      "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                      "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                      "background": {
-                        "anyOf": [
-                          { "type": "string", "maxLength": 100 },
-                          { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                        ]
-                      },
+                      "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                      "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                      "background": { "type": "string", "maxLength": 400 },
                       "kit": {
                         "type": "object",
                         "properties": {
@@ -279,7 +369,22 @@
                           "colors": {
                             "type": "object",
                             "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                            "additionalProperties": { "type": "string", "maxLength": 100 }
+                            "additionalProperties": {
+                              "anyOf": [
+                                { "type": "string", "maxLength": 400 },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "light": { "type": "string", "maxLength": 400 },
+                                    "dark": { "type": "string", "maxLength": 400 },
+                                    "contrast": { "type": "string", "maxLength": 400 }
+                                  },
+                                  "required": ["light"],
+                                  "additionalProperties": false,
+                                  "x-object-mode": "strict"
+                                }
+                              ]
+                            }
                           },
                           "textStyles": {
                             "type": "object",
@@ -290,7 +395,8 @@
                                 "fontFamily": { "type": "string", "maxLength": 160 },
                                 "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                                 "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                                "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                                "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                                "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                               },
                               "required": ["fontSize"],
                               "additionalProperties": false,
@@ -306,6 +412,16 @@
                             "type": "object",
                             "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                             "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                          },
+                          "tracking": {
+                            "type": "object",
+                            "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                            "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                          },
+                          "opacity": {
+                            "type": "object",
+                            "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                            "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                           },
                           "components": {
                             "type": "object",
@@ -338,6 +454,7 @@
                         "additionalProperties": false,
                         "x-object-mode": "strict"
                       },
+                      "kitFrozen": { "type": "boolean" },
                       "consistency": {
                         "type": "object",
                         "properties": {
@@ -376,7 +493,22 @@
                       "tokens": {
                         "type": "object",
                         "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                        "additionalProperties": { "type": "string", "maxLength": 100 }
+                        "additionalProperties": {
+                          "anyOf": [
+                            { "type": "string", "maxLength": 400 },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "light": { "type": "string", "maxLength": 400 },
+                                "dark": { "type": "string", "maxLength": 400 },
+                                "contrast": { "type": "string", "maxLength": 400 }
+                              },
+                              "required": ["light"],
+                              "additionalProperties": false,
+                              "x-object-mode": "strict"
+                            }
+                          ]
+                        }
                       }
                     },
                     "additionalProperties": false,
@@ -467,8 +599,30 @@
             ]
           }
         },
-        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
-        "expectedVersion": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+        "edits": {
+          "description": "With from, for an interactive design: the edits that turn the copy into the variant.",
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "find": { "type": "string", "minLength": 1, "description": "Exact text in the design's HTML, enough of it to occur once." },
+              "replace": { "type": "string", "description": "The text that takes its place." },
+              "all": { "description": "Replace every occurrence instead of exactly one.", "type": "boolean" }
+            },
+            "required": ["find", "replace"],
+            "additionalProperties": false,
+            "x-object-mode": "strip"
+          }
+        },
+        "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
+        "expectedVersion": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+        "mode": {
+          "description": "The color mode your image and warnings show, for a design whose tokens have dark or contrast values. Defaults to light.",
+          "type": "string",
+          "enum": ["light", "dark", "contrast"]
+        }
       },
       "required": ["title"],
       "additionalProperties": false,
@@ -478,7 +632,7 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
         "version": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 }
       },
       "required": ["id"],
@@ -489,9 +643,14 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
         "version": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
-        "nodeId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+        "nodeId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+        "mode": {
+          "description": "The color mode your image and warnings show, for a design whose tokens have dark or contrast values. Defaults to light.",
+          "type": "string",
+          "enum": ["light", "dark", "contrast"]
+        }
       },
       "required": ["id"],
       "additionalProperties": false,
@@ -505,9 +664,9 @@
           "type": "object",
           "properties": {
             "schemaVersion": { "type": "number", "const": 1 },
-            "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-            "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-            "background": { "type": "string", "maxLength": 100 },
+            "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+            "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+            "background": { "type": "string", "maxLength": 400 },
             "consistency": {
               "description": "Strict mode blocks saves with kit drift. Exceptions require nodeId, field, exact diagnostic actual value and a reason. Never disable strict mode or add exceptions unless the user intends that change.",
               "type": "object",
@@ -552,7 +711,22 @@
                 "colors": {
                   "type": "object",
                   "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                  "additionalProperties": { "type": "string", "maxLength": 100 }
+                  "additionalProperties": {
+                    "anyOf": [
+                      { "type": "string", "maxLength": 400 },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "light": { "type": "string", "maxLength": 400 },
+                          "dark": { "type": "string", "maxLength": 400 },
+                          "contrast": { "type": "string", "maxLength": 400 }
+                        },
+                        "required": ["light"],
+                        "additionalProperties": false,
+                        "x-object-mode": "strict"
+                      }
+                    ]
+                  }
                 },
                 "textStyles": {
                   "type": "object",
@@ -563,7 +737,8 @@
                       "fontFamily": { "type": "string", "maxLength": 160 },
                       "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                       "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                      "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                      "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                      "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                     },
                     "required": ["fontSize"],
                     "additionalProperties": false,
@@ -579,6 +754,16 @@
                   "type": "object",
                   "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                },
+                "tracking": {
+                  "type": "object",
+                  "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                  "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                },
+                "opacity": {
+                  "type": "object",
+                  "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                  "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                 },
                 "components": {
                   "type": "object",
@@ -611,11 +796,26 @@
               "additionalProperties": false,
               "x-object-mode": "strict"
             },
+            "kitFrozen": {
+              "description": "Keep this screen on its pinned kit version instead of following the Project's latest. Only when the user asks to freeze it.",
+              "type": "boolean"
+            },
             "tokens": {
-              "description": "Color tokens by name. A color field takes a CSS color or a $name token reference.",
+              "description": "Color tokens by name: one color, or {light, dark, contrast} for one design that switches modes. A color field takes a CSS color, $name, $name/0.4 for alpha, or color-mix(in srgb, $a 40%, $b).",
               "type": "object",
               "propertyNames": { "type": "string" },
-              "additionalProperties": { "type": "string" }
+              "additionalProperties": {
+                "anyOf": [
+                  { "type": "string" },
+                  {
+                    "type": "object",
+                    "properties": { "light": { "type": "string" }, "dark": { "type": "string" }, "contrast": { "type": "string" } },
+                    "required": ["light"],
+                    "additionalProperties": false,
+                    "x-object-mode": "strip"
+                  }
+                ]
+              }
             },
             "nodes": {
               "maxItems": 1000,
@@ -625,7 +825,7 @@
                 "properties": {
                   "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "name": { "type": "string", "maxLength": 160 },
-                  "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon"] },
+                  "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon", "path"] },
                   "parentId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                   "x": { "type": "number", "minimum": -32000, "maximum": 32000 },
                   "y": { "type": "number", "minimum": -32000, "maximum": 32000 },
@@ -643,8 +843,8 @@
                   },
                   "minWidth": { "type": "number", "minimum": 0, "maximum": 16000 },
                   "minHeight": { "type": "number", "minimum": 0, "maximum": 16000 },
-                  "fill": { "type": "string", "maxLength": 100 },
-                  "stroke": { "type": "string", "maxLength": 100 },
+                  "fill": { "type": "string", "maxLength": 400 },
+                  "stroke": { "type": "string", "maxLength": 400 },
                   "strokeWidth": { "type": "number", "minimum": 0, "maximum": 2000 },
                   "radius": { "type": "number", "minimum": 0, "maximum": 2000 },
                   "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -658,12 +858,56 @@
                     "minimum": 0.5,
                     "maximum": 5
                   },
+                  "letterSpacing": {
+                    "description": "Tracking in pixels added after each character; negative tightens.",
+                    "type": "number",
+                    "minimum": -100,
+                    "maximum": 100
+                  },
                   "textAlign": { "type": "string", "enum": ["left", "center", "right"] },
                   "src": { "type": "string", "maxLength": 500000 },
                   "icon": {
                     "description": "Lucide icon name for an icon layer, such as x, check, chevron-left or battery-full. fill is its line color, strokeWidth its line weight (default 2).",
                     "type": "string",
                     "maxLength": 64
+                  },
+                  "path": {
+                    "description": "A path layer's SVG path data (d), in viewBox units: the layer's own pixels unless viewBox is set.",
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "viewBox": {
+                    "description": "A path layer's coordinate box [minX, minY, width, height], scaled to fit the layer, such as [0, 0, 24, 24] for a glyph.",
+                    "type": "array",
+                    "prefixItems": [
+                      { "type": "number", "minimum": -32000, "maximum": 32000 },
+                      { "type": "number", "minimum": -32000, "maximum": 32000 },
+                      { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 },
+                      { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 }
+                    ],
+                    "items": false,
+                    "minItems": 4,
+                    "maxItems": 4
+                  },
+                  "arc": {
+                    "description": "Instead of path: a circular arc centred in the layer, start degrees clockwise from 12 o'clock for sweep degrees (360 is a full ring). Drawn as a stroke.",
+                    "type": "object",
+                    "properties": {
+                      "start": { "type": "number", "minimum": -360, "maximum": 360 },
+                      "sweep": { "type": "number", "minimum": -360, "maximum": 360 }
+                    },
+                    "required": ["sweep"],
+                    "additionalProperties": false,
+                    "x-object-mode": "strict"
+                  },
+                  "strokeCap": { "type": "string", "enum": ["butt", "round", "square"] },
+                  "strokeJoin": { "type": "string", "enum": ["miter", "round", "bevel"] },
+                  "strokeDash": {
+                    "description": "A path layer's dash pattern in pixels, such as [4, 2].",
+                    "minItems": 1,
+                    "maxItems": 8,
+                    "type": "array",
+                    "items": { "type": "number", "minimum": 0, "maximum": 2000 }
                   },
                   "layout": { "type": "string", "enum": ["free", "horizontal", "vertical"] },
                   "gap": { "type": "number", "minimum": 0, "maximum": 2000 },
@@ -687,7 +931,9 @@
                       "gap": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                       "minWidth": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                       "minHeight": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                      "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+                      "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                      "letterSpacing": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                      "opacity": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
                     },
                     "additionalProperties": false,
                     "x-object-mode": "strict"
@@ -730,7 +976,10 @@
           "additionalProperties": false,
           "x-object-mode": "strict"
         },
-        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "html": { "type": "string", "minLength": 1, "maxLength": 1000000 },
+        "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+        "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+        "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
         "expectedVersion": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
         "operations": {
           "minItems": 1,
@@ -745,14 +994,9 @@
                   "patch": {
                     "type": "object",
                     "properties": {
-                      "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                      "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                      "background": {
-                        "anyOf": [
-                          { "type": "string", "maxLength": 100 },
-                          { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                        ]
-                      },
+                      "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                      "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                      "background": { "type": "string", "maxLength": 400 },
                       "kit": {
                         "type": "object",
                         "properties": {
@@ -760,7 +1004,22 @@
                           "colors": {
                             "type": "object",
                             "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                            "additionalProperties": { "type": "string", "maxLength": 100 }
+                            "additionalProperties": {
+                              "anyOf": [
+                                { "type": "string", "maxLength": 400 },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "light": { "type": "string", "maxLength": 400 },
+                                    "dark": { "type": "string", "maxLength": 400 },
+                                    "contrast": { "type": "string", "maxLength": 400 }
+                                  },
+                                  "required": ["light"],
+                                  "additionalProperties": false,
+                                  "x-object-mode": "strict"
+                                }
+                              ]
+                            }
                           },
                           "textStyles": {
                             "type": "object",
@@ -771,7 +1030,8 @@
                                 "fontFamily": { "type": "string", "maxLength": 160 },
                                 "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                                 "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                                "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                                "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                                "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                               },
                               "required": ["fontSize"],
                               "additionalProperties": false,
@@ -787,6 +1047,16 @@
                             "type": "object",
                             "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                             "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                          },
+                          "tracking": {
+                            "type": "object",
+                            "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                            "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                          },
+                          "opacity": {
+                            "type": "object",
+                            "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                            "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                           },
                           "components": {
                             "type": "object",
@@ -819,6 +1089,7 @@
                         "additionalProperties": false,
                         "x-object-mode": "strict"
                       },
+                      "kitFrozen": { "type": "boolean" },
                       "consistency": {
                         "type": "object",
                         "properties": {
@@ -857,7 +1128,22 @@
                       "tokens": {
                         "type": "object",
                         "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                        "additionalProperties": { "type": "string", "maxLength": 100 }
+                        "additionalProperties": {
+                          "anyOf": [
+                            { "type": "string", "maxLength": 400 },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "light": { "type": "string", "maxLength": 400 },
+                                "dark": { "type": "string", "maxLength": 400 },
+                                "contrast": { "type": "string", "maxLength": 400 }
+                              },
+                              "required": ["light"],
+                              "additionalProperties": false,
+                              "x-object-mode": "strict"
+                            }
+                          ]
+                        }
                       }
                     },
                     "additionalProperties": false,
@@ -968,9 +1254,10 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
         "expectedVersion": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
         "operations": {
+          "description": "For a layer design.",
           "minItems": 1,
           "maxItems": 1000,
           "type": "array",
@@ -983,14 +1270,9 @@
                   "patch": {
                     "type": "object",
                     "properties": {
-                      "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                      "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                      "background": {
-                        "anyOf": [
-                          { "type": "string", "maxLength": 100 },
-                          { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                        ]
-                      },
+                      "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                      "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                      "background": { "type": "string", "maxLength": 400 },
                       "kit": {
                         "type": "object",
                         "properties": {
@@ -998,7 +1280,22 @@
                           "colors": {
                             "type": "object",
                             "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                            "additionalProperties": { "type": "string", "maxLength": 100 }
+                            "additionalProperties": {
+                              "anyOf": [
+                                { "type": "string", "maxLength": 400 },
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "light": { "type": "string", "maxLength": 400 },
+                                    "dark": { "type": "string", "maxLength": 400 },
+                                    "contrast": { "type": "string", "maxLength": 400 }
+                                  },
+                                  "required": ["light"],
+                                  "additionalProperties": false,
+                                  "x-object-mode": "strict"
+                                }
+                              ]
+                            }
                           },
                           "textStyles": {
                             "type": "object",
@@ -1009,7 +1306,8 @@
                                 "fontFamily": { "type": "string", "maxLength": 160 },
                                 "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                                 "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                                "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                                "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                                "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                               },
                               "required": ["fontSize"],
                               "additionalProperties": false,
@@ -1025,6 +1323,16 @@
                             "type": "object",
                             "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                             "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                          },
+                          "tracking": {
+                            "type": "object",
+                            "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                            "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                          },
+                          "opacity": {
+                            "type": "object",
+                            "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                            "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                           },
                           "components": {
                             "type": "object",
@@ -1057,6 +1365,7 @@
                         "additionalProperties": false,
                         "x-object-mode": "strict"
                       },
+                      "kitFrozen": { "type": "boolean" },
                       "consistency": {
                         "type": "object",
                         "properties": {
@@ -1095,7 +1404,22 @@
                       "tokens": {
                         "type": "object",
                         "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                        "additionalProperties": { "type": "string", "maxLength": 100 }
+                        "additionalProperties": {
+                          "anyOf": [
+                            { "type": "string", "maxLength": 400 },
+                            {
+                              "type": "object",
+                              "properties": {
+                                "light": { "type": "string", "maxLength": 400 },
+                                "dark": { "type": "string", "maxLength": 400 },
+                                "contrast": { "type": "string", "maxLength": 400 }
+                              },
+                              "required": ["light"],
+                              "additionalProperties": false,
+                              "x-object-mode": "strict"
+                            }
+                          ]
+                        }
                       }
                     },
                     "additionalProperties": false,
@@ -1186,6 +1510,23 @@
             ]
           }
         },
+        "edits": {
+          "description": "For an interactive design.",
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "find": { "type": "string", "minLength": 1, "description": "Exact text in the design's HTML, enough of it to occur once." },
+              "replace": { "type": "string", "description": "The text that takes its place." },
+              "all": { "description": "Replace every occurrence instead of exactly one.", "type": "boolean" }
+            },
+            "required": ["find", "replace"],
+            "additionalProperties": false,
+            "x-object-mode": "strip"
+          }
+        },
         "intent": {
           "type": "object",
           "properties": {
@@ -1199,7 +1540,7 @@
           "x-object-mode": "strict"
         }
       },
-      "required": ["id", "expectedVersion", "operations"],
+      "required": ["id", "expectedVersion"],
       "additionalProperties": false,
       "x-object-mode": "strict"
     },
@@ -1207,9 +1548,9 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+        "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
         "version": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
-        "format": { "type": "string", "enum": ["json", "svg"] }
+        "format": { "type": "string", "enum": ["json", "svg", "html"] }
       },
       "required": ["id", "format"],
       "additionalProperties": false,
@@ -1218,7 +1559,7 @@
     "design_delete": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
-      "properties": { "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" } },
+      "properties": { "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" } },
       "required": ["id"],
       "additionalProperties": false,
       "x-object-mode": "strict"
@@ -1227,6 +1568,14 @@
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "type": "object",
       "properties": { "all": { "type": "boolean" } },
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "artifact_reply_comment": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": { "id": { "type": "string", "pattern": "^[a-f0-9]{8}$" }, "text": { "type": "string", "minLength": 1, "maxLength": 4000 } },
+      "required": ["id", "text"],
       "additionalProperties": false,
       "x-object-mode": "strict"
     },
@@ -1345,7 +1694,22 @@
             "colors": {
               "type": "object",
               "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-              "additionalProperties": { "type": "string", "maxLength": 100 }
+              "additionalProperties": {
+                "anyOf": [
+                  { "type": "string", "maxLength": 400 },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "light": { "type": "string", "maxLength": 400 },
+                      "dark": { "type": "string", "maxLength": 400 },
+                      "contrast": { "type": "string", "maxLength": 400 }
+                    },
+                    "required": ["light"],
+                    "additionalProperties": false,
+                    "x-object-mode": "strict"
+                  }
+                ]
+              }
             },
             "textStyles": {
               "type": "object",
@@ -1356,7 +1720,8 @@
                   "fontFamily": { "type": "string", "maxLength": 160 },
                   "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                   "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                  "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                  "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                  "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                 },
                 "required": ["fontSize"],
                 "additionalProperties": false,
@@ -1372,6 +1737,16 @@
               "type": "object",
               "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
               "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+            },
+            "tracking": {
+              "type": "object",
+              "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+              "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+            },
+            "opacity": {
+              "type": "object",
+              "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+              "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
             },
             "components": {
               "type": "object",
@@ -1401,9 +1776,39 @@
           "required": ["title", "colors", "textStyles", "spacing", "radii"],
           "additionalProperties": false,
           "x-object-mode": "strict"
+        },
+        "decision": {
+          "type": "object",
+          "properties": {
+            "summary": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300,
+              "description": "What changed, in the user's words, such as \"Primary buttons use a 12 px radius\"."
+            },
+            "reason": { "description": "Why the user decided it.", "type": "string", "maxLength": 600 }
+          },
+          "required": ["summary"],
+          "additionalProperties": false,
+          "description": "The decision this version records, shown in the design system's decision log.",
+          "x-object-mode": "strict"
         }
       },
-      "required": ["expectedVersion", "kit"],
+      "required": ["expectedVersion", "kit", "decision"],
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "design_kit_history": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": { "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" } },
+      "additionalProperties": false,
+      "x-object-mode": "strict"
+    },
+    "design_font_info": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "type": "object",
+      "properties": { "family": { "description": "A font family name, such as SF Pro or Inter.", "type": "string", "minLength": 1, "maxLength": 160 } },
       "additionalProperties": false,
       "x-object-mode": "strict"
     },
@@ -1418,7 +1823,7 @@
   "tools": [
     {
       "name": "design_show",
-      "description": "For any UI, screen, mockup or visual design in this Chat, subagents included: use this, not HTML or image files, so it lands on the Chat's Designs canvas, where the user watches, reviews and chooses. Create an editable design from a document of named layers, with frames, text, shapes, icons, images, layout and color tokens. The user can edit layers on desktop. On phone they review and choose designs, and request changes through Chat. The document sets the screen size (390 by 844 for a phone). Read the bundled design skill ($BUNDLED_SKILLS/design/SKILL.md) for the document format. A new id creates a design; revising an existing id requires expectedVersion from design_read, so the user's changes are preserved. Prefer design_apply for small revisions. Use a different id for each variant, in the same group; to revise a design, keep its id. For a variant of a saved design, send from (its id and version) and only the operations that differ, instead of a whole document: Milagre copies it and applies them. When the user names another design tool, use that tool instead. The result includes the rendered design as an image and layout warnings; check both before replying.",
+      "description": "For any UI, screen, mockup or visual design in this Chat, subagents included: use this, not HTML or image files, so it lands on the Chat's Paradise, where the user watches, reviews, comments and chooses on desktop and phone, and asks for changes through Chat. Only agents change designs. A static design is a document of named layers, with frames, text, shapes, vector paths and rings, icons, images, layout and color tokens; the document sets the screen size (390 by 844 for a phone). For an interactive prototype (taps that change state, navigation between screens, tabs, forms, menus, animation), send html with width and height instead of document: one self-contained HTML page, run live in the viewers at that screen size. For React, load exactly <script src=\"https://unpkg.com/react@18.3.1/umd/react.production.min.js\" integrity=\"sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z\" crossorigin=\"anonymous\"></script><script src=\"https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js\" integrity=\"sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1\" crossorigin=\"anonymous\"></script><script src=\"https://unpkg.com/@babel/standalone@7.29.0/babel.min.js\" integrity=\"sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y\" crossorigin=\"anonymous\"></script> and write the app in <script type=\"text/babel\">, rendering into a root element. Scripts load only from unpkg.com, cdn.jsdelivr.net, cdnjs.cloudflare.com or esm.sh, each at an exact version (Tailwind's browser build: https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.1.17); write the design's own code inline. The design runs sandboxed: no fetch, forms to servers, localStorage or cookies, so keep state in memory and use realistic sample data. Put a flow's screens in one design and switch them with state; set data-screen-label on each screen's root. Revise it with design_apply edits (exact text to find and its replacement), or design_show with the whole html. Read Milagre's design skill (milagre:design in your Skill tool, or skill_read) for both formats. A new id creates a design; revising an existing id requires expectedVersion from design_read. Prefer design_apply for small revisions. Use a different id for each variant, in the same group; to revise a design, keep its id. For a variant of a saved design, send from (its id and version) and only the operations (layers) or edits (interactive) that differ, instead of the whole design: Milagre copies it and applies them. A design in the Project library is library:<id> (design_library_list): revise it here with its library id and expectedVersion like any design; every Chat of the Project sees the new version. New designs land in this Chat; design_library_add puts one in the library. When the user names another design tool, use that tool instead. The result includes the rendered design as an image, with layout warnings or console messages; check them before replying.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1429,13 +1834,13 @@
             "maxLength": 60
           },
           "document": {
-            "description": "The whole design. Leave it out when you send from.",
+            "description": "A static design's layers. Send document, html OR from.",
             "type": "object",
             "properties": {
               "schemaVersion": { "type": "number", "const": 1 },
-              "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-              "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-              "background": { "type": "string", "maxLength": 100 },
+              "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+              "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+              "background": { "type": "string", "maxLength": 400 },
               "consistency": {
                 "description": "Strict mode blocks saves with kit drift. Exceptions require nodeId, field, exact diagnostic actual value and a reason. Never disable strict mode or add exceptions unless the user intends that change.",
                 "type": "object",
@@ -1478,7 +1883,21 @@
                   "colors": {
                     "type": "object",
                     "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                    "additionalProperties": { "type": "string", "maxLength": 100 }
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "type": "string", "maxLength": 400 },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "light": { "type": "string", "maxLength": 400 },
+                            "dark": { "type": "string", "maxLength": 400 },
+                            "contrast": { "type": "string", "maxLength": 400 }
+                          },
+                          "required": ["light"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
                   },
                   "textStyles": {
                     "type": "object",
@@ -1489,7 +1908,8 @@
                         "fontFamily": { "type": "string", "maxLength": 160 },
                         "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                         "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                        "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                        "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                        "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                       },
                       "required": ["fontSize"],
                       "additionalProperties": false
@@ -1504,6 +1924,16 @@
                     "type": "object",
                     "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                  },
+                  "tracking": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                    "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                  },
+                  "opacity": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                    "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                   },
                   "components": {
                     "type": "object",
@@ -1534,11 +1964,25 @@
                 "required": ["title", "colors", "textStyles", "spacing", "radii", "id", "version"],
                 "additionalProperties": false
               },
+              "kitFrozen": {
+                "description": "Keep this screen on its pinned kit version instead of following the Project's latest. Only when the user asks to freeze it.",
+                "type": "boolean"
+              },
               "tokens": {
-                "description": "Color tokens by name. A color field takes a CSS color or a $name token reference.",
+                "description": "Color tokens by name: one color, or {light, dark, contrast} for one design that switches modes. A color field takes a CSS color, $name, $name/0.4 for alpha, or color-mix(in srgb, $a 40%, $b).",
                 "type": "object",
                 "propertyNames": { "type": "string" },
-                "additionalProperties": { "type": "string" }
+                "additionalProperties": {
+                  "anyOf": [
+                    { "type": "string" },
+                    {
+                      "type": "object",
+                      "properties": { "light": { "type": "string" }, "dark": { "type": "string" }, "contrast": { "type": "string" } },
+                      "required": ["light"],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
               },
               "nodes": {
                 "maxItems": 1000,
@@ -1548,7 +1992,7 @@
                   "properties": {
                     "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "name": { "type": "string", "maxLength": 160 },
-                    "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon"] },
+                    "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon", "path"] },
                     "parentId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "x": { "type": "number", "minimum": -32000, "maximum": 32000 },
                     "y": { "type": "number", "minimum": -32000, "maximum": 32000 },
@@ -1566,8 +2010,8 @@
                     },
                     "minWidth": { "type": "number", "minimum": 0, "maximum": 16000 },
                     "minHeight": { "type": "number", "minimum": 0, "maximum": 16000 },
-                    "fill": { "type": "string", "maxLength": 100 },
-                    "stroke": { "type": "string", "maxLength": 100 },
+                    "fill": { "type": "string", "maxLength": 400 },
+                    "stroke": { "type": "string", "maxLength": 400 },
                     "strokeWidth": { "type": "number", "minimum": 0, "maximum": 2000 },
                     "radius": { "type": "number", "minimum": 0, "maximum": 2000 },
                     "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -1581,12 +2025,55 @@
                       "minimum": 0.5,
                       "maximum": 5
                     },
+                    "letterSpacing": {
+                      "description": "Tracking in pixels added after each character; negative tightens.",
+                      "type": "number",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
                     "textAlign": { "type": "string", "enum": ["left", "center", "right"] },
                     "src": { "type": "string", "maxLength": 500000 },
                     "icon": {
                       "description": "Lucide icon name for an icon layer, such as x, check, chevron-left or battery-full. fill is its line color, strokeWidth its line weight (default 2).",
                       "type": "string",
                       "maxLength": 64
+                    },
+                    "path": {
+                      "description": "A path layer's SVG path data (d), in viewBox units: the layer's own pixels unless viewBox is set.",
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "viewBox": {
+                      "description": "A path layer's coordinate box [minX, minY, width, height], scaled to fit the layer, such as [0, 0, 24, 24] for a glyph.",
+                      "type": "array",
+                      "prefixItems": [
+                        { "type": "number", "minimum": -32000, "maximum": 32000 },
+                        { "type": "number", "minimum": -32000, "maximum": 32000 },
+                        { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 },
+                        { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4
+                    },
+                    "arc": {
+                      "description": "Instead of path: a circular arc centred in the layer, start degrees clockwise from 12 o'clock for sweep degrees (360 is a full ring). Drawn as a stroke.",
+                      "type": "object",
+                      "properties": {
+                        "start": { "type": "number", "minimum": -360, "maximum": 360 },
+                        "sweep": { "type": "number", "minimum": -360, "maximum": 360 }
+                      },
+                      "required": ["sweep"],
+                      "additionalProperties": false
+                    },
+                    "strokeCap": { "type": "string", "enum": ["butt", "round", "square"] },
+                    "strokeJoin": { "type": "string", "enum": ["miter", "round", "bevel"] },
+                    "strokeDash": {
+                      "description": "A path layer's dash pattern in pixels, such as [4, 2].",
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": { "type": "number", "minimum": 0, "maximum": 2000 }
                     },
                     "layout": { "type": "string", "enum": ["free", "horizontal", "vertical"] },
                     "gap": { "type": "number", "minimum": 0, "maximum": 2000 },
@@ -1610,7 +2097,9 @@
                         "gap": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                         "minWidth": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                         "minHeight": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                        "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+                        "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                        "letterSpacing": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                        "opacity": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
                       },
                       "additionalProperties": false
                     },
@@ -1649,18 +2138,26 @@
             "required": ["schemaVersion", "width", "height", "nodes"],
             "additionalProperties": false
           },
+          "html": {
+            "description": "An interactive design: one self-contained HTML page. Send document, html OR from; give width and height with a new one.",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000000
+          },
+          "width": { "description": "An interactive design's screen width, such as 390 for a phone.", "type": "integer", "minimum": 16, "maximum": 3840 },
+          "height": { "description": "An interactive design's screen height, such as 844 for a phone.", "type": "integer", "minimum": 16, "maximum": 3840 },
           "from": {
-            "description": "A saved design to copy (its latest version unless you name one), for a variant. Send this OR document.",
+            "description": "A saved design to copy (its latest version unless you name one), for a variant. Send document, html OR from.",
             "type": "object",
             "properties": {
-              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+              "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
               "version": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 }
             },
             "required": ["id"],
             "additionalProperties": false
           },
           "operations": {
-            "description": "With from: the design_apply operations that turn the copy into the variant.",
+            "description": "With from, for a layer design: the design_apply operations that turn the copy into the variant.",
             "maxItems": 1000,
             "type": "array",
             "items": {
@@ -1672,14 +2169,9 @@
                     "patch": {
                       "type": "object",
                       "properties": {
-                        "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                        "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                        "background": {
-                          "anyOf": [
-                            { "type": "string", "maxLength": 100 },
-                            { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                          ]
-                        },
+                        "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                        "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                        "background": { "type": "string", "maxLength": 400 },
                         "kit": {
                           "type": "object",
                           "properties": {
@@ -1687,7 +2179,21 @@
                             "colors": {
                               "type": "object",
                               "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                              "additionalProperties": { "type": "string", "maxLength": 100 }
+                              "additionalProperties": {
+                                "anyOf": [
+                                  { "type": "string", "maxLength": 400 },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "light": { "type": "string", "maxLength": 400 },
+                                      "dark": { "type": "string", "maxLength": 400 },
+                                      "contrast": { "type": "string", "maxLength": 400 }
+                                    },
+                                    "required": ["light"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
                             },
                             "textStyles": {
                               "type": "object",
@@ -1698,7 +2204,8 @@
                                   "fontFamily": { "type": "string", "maxLength": 160 },
                                   "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                                   "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                                  "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                                  "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                                  "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                                 },
                                 "required": ["fontSize"],
                                 "additionalProperties": false
@@ -1713,6 +2220,16 @@
                               "type": "object",
                               "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                               "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                            },
+                            "tracking": {
+                              "type": "object",
+                              "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                              "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                            },
+                            "opacity": {
+                              "type": "object",
+                              "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                              "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                             },
                             "components": {
                               "type": "object",
@@ -1743,6 +2260,7 @@
                           "required": ["title", "colors", "textStyles", "spacing", "radii", "id", "version"],
                           "additionalProperties": false
                         },
+                        "kitFrozen": { "type": "boolean" },
                         "consistency": {
                           "type": "object",
                           "properties": {
@@ -1779,7 +2297,21 @@
                         "tokens": {
                           "type": "object",
                           "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                          "additionalProperties": { "type": "string", "maxLength": 100 }
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "type": "string", "maxLength": 400 },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "light": { "type": "string", "maxLength": 400 },
+                                  "dark": { "type": "string", "maxLength": 400 },
+                                  "contrast": { "type": "string", "maxLength": 400 }
+                                },
+                                "required": ["light"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
                         }
                       },
                       "additionalProperties": false
@@ -1860,8 +2392,29 @@
               ]
             }
           },
-          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
-          "expectedVersion": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 }
+          "edits": {
+            "description": "With from, for an interactive design: the edits that turn the copy into the variant.",
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "find": { "type": "string", "minLength": 1, "description": "Exact text in the design's HTML, enough of it to occur once." },
+                "replace": { "type": "string", "description": "The text that takes its place." },
+                "all": { "description": "Replace every occurrence instead of exactly one.", "type": "boolean" }
+              },
+              "required": ["find", "replace"],
+              "additionalProperties": false
+            }
+          },
+          "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
+          "expectedVersion": { "type": "integer", "minimum": 0, "maximum": 9007199254740991 },
+          "mode": {
+            "description": "The color mode your image and warnings show, for a design whose tokens have dark or contrast values. Defaults to light.",
+            "type": "string",
+            "enum": ["light", "dark", "contrast"]
+          }
         },
         "required": ["title"],
         "additionalProperties": false
@@ -1870,11 +2423,11 @@
     },
     {
       "name": "design_read",
-      "description": "Read a structured design document and its layer ids, with the latest version unless you name one. Read before editing and send its version as expectedVersion to design_apply or design_show. User edits also create versions.",
+      "description": "Read a design, the latest version unless you name one: a layer design's document and layer ids, or an interactive design's html. A Project library design is library:<id>. Read before editing and send its version as expectedVersion to design_apply or design_show.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+          "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
           "version": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 }
         },
         "required": ["id"],
@@ -1884,13 +2437,18 @@
     },
     {
       "name": "design_inspect",
-      "description": "Inspect a saved design without creating a version. Returns its image, computed layer bounds, contrast coverage and preview limitations. Use this when taking over from another model or reviewing user edits. nodeId crops the image to a visible layer; diagnostics still cover the whole screen.",
+      "description": "Inspect a saved design without creating a version. Returns its image; for a layer design also computed layer bounds, contrast coverage and preview limitations, for an interactive design its console messages. Use this when taking over from another model or checking a design before you change it. Accepts library:<id> for a Project library design. nodeId crops a layer design's image to a visible layer; diagnostics still cover the whole screen.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+          "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
           "version": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
-          "nodeId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+          "nodeId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+          "mode": {
+            "description": "The color mode your image and warnings show, for a design whose tokens have dark or contrast values. Defaults to light.",
+            "type": "string",
+            "enum": ["light", "dark", "contrast"]
+          }
         },
         "required": ["id"],
         "additionalProperties": false
@@ -1899,7 +2457,7 @@
     },
     {
       "name": "design_validate",
-      "description": "Preflight a proposed document, or a batch against a saved design and expectedVersion, without saving. Optional intent is enforced exactly as on design_apply. Returns validation errors with field paths, measured layout shortages, candidate repair operations (validate before applying) and the resulting document. Use before a complex edit. Send document OR id, expectedVersion and operations.",
+      "description": "Preflight a proposed document, or a batch against a saved design and expectedVersion, without saving. Optional intent is enforced exactly as on design_apply. Returns validation errors with field paths, measured layout shortages, candidate repair operations (validate before applying) and the resulting document. Use before a complex edit. Send document OR id, expectedVersion and operations. For an interactive design, send html with width and height: it returns the first screen drawn and the console messages, without saving.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -1907,9 +2465,9 @@
             "type": "object",
             "properties": {
               "schemaVersion": { "type": "number", "const": 1 },
-              "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-              "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-              "background": { "type": "string", "maxLength": 100 },
+              "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+              "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+              "background": { "type": "string", "maxLength": 400 },
               "consistency": {
                 "description": "Strict mode blocks saves with kit drift. Exceptions require nodeId, field, exact diagnostic actual value and a reason. Never disable strict mode or add exceptions unless the user intends that change.",
                 "type": "object",
@@ -1952,7 +2510,21 @@
                   "colors": {
                     "type": "object",
                     "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                    "additionalProperties": { "type": "string", "maxLength": 100 }
+                    "additionalProperties": {
+                      "anyOf": [
+                        { "type": "string", "maxLength": 400 },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "light": { "type": "string", "maxLength": 400 },
+                            "dark": { "type": "string", "maxLength": 400 },
+                            "contrast": { "type": "string", "maxLength": 400 }
+                          },
+                          "required": ["light"],
+                          "additionalProperties": false
+                        }
+                      ]
+                    }
                   },
                   "textStyles": {
                     "type": "object",
@@ -1963,7 +2535,8 @@
                         "fontFamily": { "type": "string", "maxLength": 160 },
                         "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                         "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                        "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                        "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                        "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                       },
                       "required": ["fontSize"],
                       "additionalProperties": false
@@ -1978,6 +2551,16 @@
                     "type": "object",
                     "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                  },
+                  "tracking": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                    "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                  },
+                  "opacity": {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                    "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                   },
                   "components": {
                     "type": "object",
@@ -2008,11 +2591,25 @@
                 "required": ["title", "colors", "textStyles", "spacing", "radii", "id", "version"],
                 "additionalProperties": false
               },
+              "kitFrozen": {
+                "description": "Keep this screen on its pinned kit version instead of following the Project's latest. Only when the user asks to freeze it.",
+                "type": "boolean"
+              },
               "tokens": {
-                "description": "Color tokens by name. A color field takes a CSS color or a $name token reference.",
+                "description": "Color tokens by name: one color, or {light, dark, contrast} for one design that switches modes. A color field takes a CSS color, $name, $name/0.4 for alpha, or color-mix(in srgb, $a 40%, $b).",
                 "type": "object",
                 "propertyNames": { "type": "string" },
-                "additionalProperties": { "type": "string" }
+                "additionalProperties": {
+                  "anyOf": [
+                    { "type": "string" },
+                    {
+                      "type": "object",
+                      "properties": { "light": { "type": "string" }, "dark": { "type": "string" }, "contrast": { "type": "string" } },
+                      "required": ["light"],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
               },
               "nodes": {
                 "maxItems": 1000,
@@ -2022,7 +2619,7 @@
                   "properties": {
                     "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "name": { "type": "string", "maxLength": 160 },
-                    "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon"] },
+                    "type": { "type": "string", "enum": ["frame", "text", "rectangle", "ellipse", "image", "icon", "path"] },
                     "parentId": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                     "x": { "type": "number", "minimum": -32000, "maximum": 32000 },
                     "y": { "type": "number", "minimum": -32000, "maximum": 32000 },
@@ -2040,8 +2637,8 @@
                     },
                     "minWidth": { "type": "number", "minimum": 0, "maximum": 16000 },
                     "minHeight": { "type": "number", "minimum": 0, "maximum": 16000 },
-                    "fill": { "type": "string", "maxLength": 100 },
-                    "stroke": { "type": "string", "maxLength": 100 },
+                    "fill": { "type": "string", "maxLength": 400 },
+                    "stroke": { "type": "string", "maxLength": 400 },
                     "strokeWidth": { "type": "number", "minimum": 0, "maximum": 2000 },
                     "radius": { "type": "number", "minimum": 0, "maximum": 2000 },
                     "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
@@ -2055,12 +2652,55 @@
                       "minimum": 0.5,
                       "maximum": 5
                     },
+                    "letterSpacing": {
+                      "description": "Tracking in pixels added after each character; negative tightens.",
+                      "type": "number",
+                      "minimum": -100,
+                      "maximum": 100
+                    },
                     "textAlign": { "type": "string", "enum": ["left", "center", "right"] },
                     "src": { "type": "string", "maxLength": 500000 },
                     "icon": {
                       "description": "Lucide icon name for an icon layer, such as x, check, chevron-left or battery-full. fill is its line color, strokeWidth its line weight (default 2).",
                       "type": "string",
                       "maxLength": 64
+                    },
+                    "path": {
+                      "description": "A path layer's SVG path data (d), in viewBox units: the layer's own pixels unless viewBox is set.",
+                      "type": "string",
+                      "maxLength": 20000
+                    },
+                    "viewBox": {
+                      "description": "A path layer's coordinate box [minX, minY, width, height], scaled to fit the layer, such as [0, 0, 24, 24] for a glyph.",
+                      "type": "array",
+                      "prefixItems": [
+                        { "type": "number", "minimum": -32000, "maximum": 32000 },
+                        { "type": "number", "minimum": -32000, "maximum": 32000 },
+                        { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 },
+                        { "type": "number", "exclusiveMinimum": 0, "maximum": 16000 }
+                      ],
+                      "items": false,
+                      "minItems": 4,
+                      "maxItems": 4
+                    },
+                    "arc": {
+                      "description": "Instead of path: a circular arc centred in the layer, start degrees clockwise from 12 o'clock for sweep degrees (360 is a full ring). Drawn as a stroke.",
+                      "type": "object",
+                      "properties": {
+                        "start": { "type": "number", "minimum": -360, "maximum": 360 },
+                        "sweep": { "type": "number", "minimum": -360, "maximum": 360 }
+                      },
+                      "required": ["sweep"],
+                      "additionalProperties": false
+                    },
+                    "strokeCap": { "type": "string", "enum": ["butt", "round", "square"] },
+                    "strokeJoin": { "type": "string", "enum": ["miter", "round", "bevel"] },
+                    "strokeDash": {
+                      "description": "A path layer's dash pattern in pixels, such as [4, 2].",
+                      "minItems": 1,
+                      "maxItems": 8,
+                      "type": "array",
+                      "items": { "type": "number", "minimum": 0, "maximum": 2000 }
                     },
                     "layout": { "type": "string", "enum": ["free", "horizontal", "vertical"] },
                     "gap": { "type": "number", "minimum": 0, "maximum": 2000 },
@@ -2084,7 +2724,9 @@
                         "gap": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                         "minWidth": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                         "minHeight": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                        "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
+                        "radius": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                        "letterSpacing": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                        "opacity": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
                       },
                       "additionalProperties": false
                     },
@@ -2123,7 +2765,10 @@
             "required": ["schemaVersion", "width", "height", "nodes"],
             "additionalProperties": false
           },
-          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+          "html": { "type": "string", "minLength": 1, "maxLength": 1000000 },
+          "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+          "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+          "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
           "expectedVersion": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
           "operations": {
             "minItems": 1,
@@ -2138,14 +2783,9 @@
                     "patch": {
                       "type": "object",
                       "properties": {
-                        "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                        "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                        "background": {
-                          "anyOf": [
-                            { "type": "string", "maxLength": 100 },
-                            { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                          ]
-                        },
+                        "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                        "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                        "background": { "type": "string", "maxLength": 400 },
                         "kit": {
                           "type": "object",
                           "properties": {
@@ -2153,7 +2793,21 @@
                             "colors": {
                               "type": "object",
                               "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                              "additionalProperties": { "type": "string", "maxLength": 100 }
+                              "additionalProperties": {
+                                "anyOf": [
+                                  { "type": "string", "maxLength": 400 },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "light": { "type": "string", "maxLength": 400 },
+                                      "dark": { "type": "string", "maxLength": 400 },
+                                      "contrast": { "type": "string", "maxLength": 400 }
+                                    },
+                                    "required": ["light"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
                             },
                             "textStyles": {
                               "type": "object",
@@ -2164,7 +2818,8 @@
                                   "fontFamily": { "type": "string", "maxLength": 160 },
                                   "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                                   "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                                  "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                                  "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                                  "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                                 },
                                 "required": ["fontSize"],
                                 "additionalProperties": false
@@ -2179,6 +2834,16 @@
                               "type": "object",
                               "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                               "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                            },
+                            "tracking": {
+                              "type": "object",
+                              "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                              "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                            },
+                            "opacity": {
+                              "type": "object",
+                              "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                              "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                             },
                             "components": {
                               "type": "object",
@@ -2209,6 +2874,7 @@
                           "required": ["title", "colors", "textStyles", "spacing", "radii", "id", "version"],
                           "additionalProperties": false
                         },
+                        "kitFrozen": { "type": "boolean" },
                         "consistency": {
                           "type": "object",
                           "properties": {
@@ -2245,7 +2911,21 @@
                         "tokens": {
                           "type": "object",
                           "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                          "additionalProperties": { "type": "string", "maxLength": 100 }
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "type": "string", "maxLength": 400 },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "light": { "type": "string", "maxLength": 400 },
+                                  "dark": { "type": "string", "maxLength": 400 },
+                                  "contrast": { "type": "string", "maxLength": 400 }
+                                },
+                                "required": ["light"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
                         }
                       },
                       "additionalProperties": false
@@ -2344,13 +3024,14 @@
     },
     {
       "name": "design_apply",
-      "description": "Revise a design on this Chat's Designs canvas, keeping its id; any agent or subagent changing a design uses this (or design_show with expectedVersion), never a separate file. Edit it with one atomic batch of layer operations: update properties, insert a layer, or delete a layer and its descendants. To replace the whole document, use design_show with its id and expectedVersion. Use stable layer ids. expectedVersion must match the latest version read; a conflict changes nothing, so read again and reapply the intended edits. Optional intent enforces text-only preservation or fit-text within declared textIds/layoutIds. Rejected intent saves nothing. One successful batch creates one immutable version and shows its design card.",
+      "description": "Revise a design on this Chat's Paradise, keeping its id; any agent or subagent changing a design uses this (or design_show with expectedVersion), never a separate file. Change a layer design with one atomic batch of layer operations: update properties, insert a layer, or delete a layer and its descendants; use stable layer ids. Change an interactive design with edits: each the exact text to find in its HTML (once, unless all) and its replacement, applied in order. To replace the whole design, use design_show with its id and expectedVersion. expectedVersion must match the latest version read; a conflict changes nothing, so read again and reapply the intended edits. Optional intent (layer designs) enforces text-only preservation or fit-text within declared textIds/layoutIds. Rejected intent or an edit that doesn't match saves nothing. One successful batch creates one immutable version and shows its design card. A Project library design is library:<id>: its new version is one every Chat of the Project sees, recorded with this Chat.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+          "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
           "expectedVersion": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
           "operations": {
+            "description": "For a layer design.",
             "minItems": 1,
             "maxItems": 1000,
             "type": "array",
@@ -2363,14 +3044,9 @@
                     "patch": {
                       "type": "object",
                       "properties": {
-                        "width": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                        "height": { "type": "integer", "minimum": 240, "maximum": 3840 },
-                        "background": {
-                          "anyOf": [
-                            { "type": "string", "maxLength": 100 },
-                            { "type": "string", "pattern": "^\\$[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" }
-                          ]
-                        },
+                        "width": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                        "height": { "type": "integer", "minimum": 16, "maximum": 3840 },
+                        "background": { "type": "string", "maxLength": 400 },
                         "kit": {
                           "type": "object",
                           "properties": {
@@ -2378,7 +3054,21 @@
                             "colors": {
                               "type": "object",
                               "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                              "additionalProperties": { "type": "string", "maxLength": 100 }
+                              "additionalProperties": {
+                                "anyOf": [
+                                  { "type": "string", "maxLength": 400 },
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "light": { "type": "string", "maxLength": 400 },
+                                      "dark": { "type": "string", "maxLength": 400 },
+                                      "contrast": { "type": "string", "maxLength": 400 }
+                                    },
+                                    "required": ["light"],
+                                    "additionalProperties": false
+                                  }
+                                ]
+                              }
                             },
                             "textStyles": {
                               "type": "object",
@@ -2389,7 +3079,8 @@
                                   "fontFamily": { "type": "string", "maxLength": 160 },
                                   "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                                   "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                                  "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                                  "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                                  "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                                 },
                                 "required": ["fontSize"],
                                 "additionalProperties": false
@@ -2404,6 +3095,16 @@
                               "type": "object",
                               "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                               "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+                            },
+                            "tracking": {
+                              "type": "object",
+                              "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                              "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+                            },
+                            "opacity": {
+                              "type": "object",
+                              "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                              "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
                             },
                             "components": {
                               "type": "object",
@@ -2434,6 +3135,7 @@
                           "required": ["title", "colors", "textStyles", "spacing", "radii", "id", "version"],
                           "additionalProperties": false
                         },
+                        "kitFrozen": { "type": "boolean" },
                         "consistency": {
                           "type": "object",
                           "properties": {
@@ -2470,7 +3172,21 @@
                         "tokens": {
                           "type": "object",
                           "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                          "additionalProperties": { "type": "string", "maxLength": 100 }
+                          "additionalProperties": {
+                            "anyOf": [
+                              { "type": "string", "maxLength": 400 },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "light": { "type": "string", "maxLength": 400 },
+                                  "dark": { "type": "string", "maxLength": 400 },
+                                  "contrast": { "type": "string", "maxLength": 400 }
+                                },
+                                "required": ["light"],
+                                "additionalProperties": false
+                              }
+                            ]
+                          }
                         }
                       },
                       "additionalProperties": false
@@ -2551,6 +3267,22 @@
               ]
             }
           },
+          "edits": {
+            "description": "For an interactive design.",
+            "minItems": 1,
+            "maxItems": 200,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "find": { "type": "string", "minLength": 1, "description": "Exact text in the design's HTML, enough of it to occur once." },
+                "replace": { "type": "string", "description": "The text that takes its place." },
+                "all": { "description": "Replace every occurrence instead of exactly one.", "type": "boolean" }
+              },
+              "required": ["find", "replace"],
+              "additionalProperties": false
+            }
+          },
           "intent": {
             "type": "object",
             "properties": {
@@ -2563,20 +3295,20 @@
             "description": "text-only preserves all fields except text and all computed bounds. fit-text permits geometry within textIds and layoutIds subtrees, preserving styles and other copy. Layout must fit before saving. No automatic repair."
           }
         },
-        "required": ["id", "expectedVersion", "operations"],
+        "required": ["id", "expectedVersion"],
         "additionalProperties": false
       },
       "annotations": { "readOnlyHint": false }
     },
     {
       "name": "design_export",
-      "description": "Export an editable design version as its source JSON document or a standalone SVG. The SVG names its fonts without embedding them. Returns the filename, MIME type and file content. Save the content to a file when the user requests a downloadable export.",
+      "description": "Export a design version (library:<id> for a Project library design): a layer design as its source JSON document, a standalone SVG or its HTML page; an interactive design as its HTML. The SVG names its fonts without embedding them. Returns the filename, MIME type and file content. Save the content to a file when the user requests a downloadable export.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+          "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" },
           "version": { "type": "integer", "exclusiveMinimum": 0, "maximum": 9007199254740991 },
-          "format": { "type": "string", "enum": ["json", "svg"] }
+          "format": { "type": "string", "enum": ["json", "svg", "html"] }
         },
         "required": ["id", "format"],
         "additionalProperties": false
@@ -2585,10 +3317,10 @@
     },
     {
       "name": "design_delete",
-      "description": "Delete a design and every version of it from this Chat, with the comments on it. Only when the user asks to delete it, for example the variants they did not choose. Its cards in the Chat stay but no longer open it, and its id can't be used again.",
+      "description": "Delete a design and every version of it from this Chat, with the comments on it; with library:<id>, remove it from the Project library for every Chat. Only when the user asks to delete it, for example the variants they did not choose. Its cards in the Chat stay but no longer open it, and its id can't be used again.",
       "inputSchema": {
         "type": "object",
-        "properties": { "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" } },
+        "properties": { "id": { "type": "string", "pattern": "^(?:library:)?[a-z0-9][a-z0-9-]{0,63}$" } },
         "required": ["id"],
         "additionalProperties": false
       },
@@ -2596,13 +3328,24 @@
     },
     {
       "name": "artifact_comments",
-      "description": "List the comments the user left on this Chat's designs and HTML artifacts, the open ones unless you ask for all. Each has an id, its original design version, optional nodeId identifying its layer, where on it the user pinned it (x and y as fractions of the design's screen) and its text. Comments remain available after their old preview is pruned. Read the latest design before editing the named layer; the pin coordinates describe the original version, not the current layout.",
+      "description": "List the comments the user left on this Chat's designs and HTML artifacts, the open ones unless you ask for all. Each has an id, its original design version, optional nodeId identifying its layer, where on it the user pinned it (x and y as fractions of the design's screen; w and h when they marked an area), the text they highlighted (quote, on an artifact page), its text and the replies on it, the user's and yours. Comments remain available after their old preview is pruned. Read the latest design before editing the named layer; the pin coordinates describe the original version, not the current layout.",
       "inputSchema": { "type": "object", "properties": { "all": { "type": "boolean" } }, "additionalProperties": false },
       "annotations": { "readOnlyHint": true }
     },
     {
+      "name": "artifact_reply_comment",
+      "description": "Reply on one of the user's comments on a design or HTML artifact without resolving it: answer their question, or say what you are about to change. The reply shows under their comment. To close it once addressed, use artifact_resolve_comment instead.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "pattern": "^[a-f0-9]{8}$" }, "text": { "type": "string", "minLength": 1, "maxLength": 4000 } },
+        "required": ["id", "text"],
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": false }
+    },
+    {
       "name": "artifact_resolve_comment",
-      "description": "Mark one of the user's comments on a design or HTML artifact resolved once you have addressed it (usually after showing a revised version), with a short note on what you changed. The pin disappears from the canvas; the comment and your note remain in Chat history. The comment's id is in the user's message, or from artifact_comments.",
+      "description": "Mark one of the user's comments on a design or HTML artifact resolved once you have addressed it (usually after showing a revised version), with a short note on what you changed. The note shows as your reply under the comment, and the pin leaves the canvas. The comment's id is in the user's message, or from artifact_comments.",
       "inputSchema": {
         "type": "object",
         "properties": { "id": { "type": "string", "pattern": "^[a-f0-9]{8}$" }, "note": { "type": "string", "minLength": 1, "maxLength": 2000 } },
@@ -2700,7 +3443,7 @@
     },
     {
       "name": "design_kit_read",
-      "description": "Read this Project's shared visual kit (default id project), latest or a pinned version. Read before designing or taking over another model. Returns colors, text styles, spacing, radii, component templates and references. null means no kit has been established. Pass the returned snapshot as document.kit; existing screens keep their pinned version.",
+      "description": "Read this Project's shared visual kit (default id project), latest or a pinned version. Read before designing or taking over another model, after the Project's DESIGN.md if it has one. Returns colors, text styles, spacing, radii, component templates and references. null means no kit has been established. Pass the returned snapshot as document.kit. Every screen on this kit follows its latest version, except screens frozen with kitFrozen.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2713,7 +3456,7 @@
     },
     {
       "name": "design_kit_save",
-      "description": "Create or revise this Project's shared visual kit. Use the app's existing identity and confirmed decisions. expectedVersion is 0 for a new kit, otherwise read the latest first. Saves an immutable version without changing existing designs. To adopt it on a screen, explicitly apply a document patch with the returned kit snapshot and inspect the result. Components are ordinary layer arrays, each with one main frame whose id matches its map key.",
+      "description": "Create or revise this Project's design system (its kit). Use the app's existing identity (its DESIGN.md first, when it has one) and confirmed decisions. expectedVersion is 0 for a new kit, otherwise read the latest first. Saves an immutable version that every screen on this kit follows live, in every Chat of the Project and its library: colors, text styles, bindings and the kit components a screen holds unchanged. Frozen screens (kitFrozen) keep their version. Returns the kit and a report of the screens: how many follow it, which are frozen, which can't follow it (a removed style or token: they stay on their old version until fixed), which gained layout problems and which keep a changed copy of a kit component. Tell the user about broken and layout screens; fix them only when asked. Components are ordinary layer arrays, each with one main frame whose id matches its map key.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -2726,7 +3469,21 @@
               "colors": {
                 "type": "object",
                 "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
-                "additionalProperties": { "type": "string", "maxLength": 100 }
+                "additionalProperties": {
+                  "anyOf": [
+                    { "type": "string", "maxLength": 400 },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "light": { "type": "string", "maxLength": 400 },
+                        "dark": { "type": "string", "maxLength": 400 },
+                        "contrast": { "type": "string", "maxLength": 400 }
+                      },
+                      "required": ["light"],
+                      "additionalProperties": false
+                    }
+                  ]
+                }
               },
               "textStyles": {
                 "type": "object",
@@ -2737,7 +3494,8 @@
                     "fontFamily": { "type": "string", "maxLength": 160 },
                     "fontSize": { "type": "number", "minimum": 1, "maximum": 1000 },
                     "fontWeight": { "type": "integer", "minimum": 100, "maximum": 900 },
-                    "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 }
+                    "lineHeight": { "type": "number", "minimum": 0.5, "maximum": 5 },
+                    "letterSpacing": { "type": "number", "minimum": -100, "maximum": 100 }
                   },
                   "required": ["fontSize"],
                   "additionalProperties": false
@@ -2752,6 +3510,16 @@
                 "type": "object",
                 "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
                 "additionalProperties": { "type": "number", "minimum": 0, "maximum": 2000 }
+              },
+              "tracking": {
+                "type": "object",
+                "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                "additionalProperties": { "type": "number", "minimum": -100, "maximum": 100 }
+              },
+              "opacity": {
+                "type": "object",
+                "propertyNames": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" },
+                "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
               },
               "components": {
                 "type": "object",
@@ -2779,12 +3547,47 @@
             },
             "required": ["title", "colors", "textStyles", "spacing", "radii"],
             "additionalProperties": false
+          },
+          "decision": {
+            "type": "object",
+            "properties": {
+              "summary": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300,
+                "description": "What changed, in the user's words, such as \"Primary buttons use a 12 px radius\"."
+              },
+              "reason": { "description": "Why the user decided it.", "type": "string", "maxLength": 600 }
+            },
+            "required": ["summary"],
+            "additionalProperties": false,
+            "description": "The decision this version records, shown in the design system's decision log."
           }
         },
-        "required": ["expectedVersion", "kit"],
+        "required": ["expectedVersion", "kit", "decision"],
         "additionalProperties": false
       },
       "annotations": { "readOnlyHint": false }
+    },
+    {
+      "name": "design_kit_history",
+      "description": "Read the decision log of this Project's design system: every saved version with what changed and why. Read it before proposing a change, so you don't reopen a decision the user already made.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "id": { "type": "string", "pattern": "^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$" } },
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
+    },
+    {
+      "name": "design_font_info",
+      "description": "Look up a font for layer designs: whether Milagre bundles it, this computer has it installed (SF Pro, SF Pro Rounded, SF Compact, SF Mono and New York on a Mac) or neither, its real named weights (SF Pro Semibold is 590), styles, variation axes and vertical metrics, and what shared pages draw instead. Without family, lists the families available here. Text layers are measured with the real font, so use the weights it reports.",
+      "inputSchema": {
+        "type": "object",
+        "properties": { "family": { "description": "A font family name, such as SF Pro or Inter.", "type": "string", "minLength": 1, "maxLength": 160 } },
+        "additionalProperties": false
+      },
+      "annotations": { "readOnlyHint": true }
     },
     {
       "name": "design_list",
@@ -2794,11 +3597,11 @@
     }
   ],
   "sources": {
-    "command-dispatcher.cjs": "7d03bc6c3e4c482510138f3e7e06b086d94e15668b157fee6b3bfdd0da9aa07a",
-    "chat-artifacts.cjs": "8f34b3de61d82cc26680e5b4619913ff10a6df442a7fe98d58da2b3eaf2d2bf0",
-    "design-kits.cjs": "32ac005846e8ab533003d9e0a821dac00eddc99af87653dcc93fc550bc289668",
-    "design-mcp-tools.cjs": "7cea97f20063cb0b449be6311bc7710c067a38182becfa1d01661e15c9844323",
-    "local-mcp-server.cjs": "892c044a65a286b952092d45de8831161e1cf2b65e283af3da651090ce2e14b5"
+    "command-dispatcher.cjs": "5c3f2a84c2ce1468e5d851f38bf3adaa8e3a8c6794a8d4aa89f084c141570b29",
+    "chat-artifacts.cjs": "6915cca4186de1ce85b34dc038345d06f40fb2804df07e768a84d1e2653e1a97",
+    "design-kits.cjs": "a3bf5b49da2d4ab3f286b4d417ebd294f1439005f9d8a03f1cc4a0fdb43172a7",
+    "design-mcp-tools.cjs": "375d1e5315db7ec535d81623d3af775eb4617d4bcf7201d7d524cf0c23904434",
+    "local-mcp-server.cjs": "abe599a41ffc88cf9b7a3b0598cb9191a288df62d02649558475ba48282f653a"
   },
   "families": [
     "Albert Sans",
