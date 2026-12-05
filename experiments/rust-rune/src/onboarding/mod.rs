@@ -78,6 +78,8 @@ pub struct Onboarding {
     pub still: bool,
     /// The Project the host is opening (from the folder in `Some`), cloning or making.
     pub making: Option<(Option<PathBuf>, Read<OpenProject>)>,
+    /// The last `accounts:list` (or sign-in answer): which account signs in and whether it is signing in now.
+    pub accounts: Option<serde_json::Value>,
 }
 
 impl Onboarding {
@@ -146,6 +148,19 @@ pub fn home_path(folder: &str) -> String {
 }
 
 impl State {
+    /// The splash gives way: the first snapshot landed, so onboarding decides again from what it holds (the intro's
+    /// file kept), and the sidebar and the composer read the Projects that came with it.
+    pub fn boot_done(&mut self) {
+        self.boot.waiting = false;
+        let seen = self.onboarding.seen_file.take();
+        *self.onboarding = Onboarding::read(self.source.as_ref());
+        if let Some(file) = seen {
+            self.onboarding.remember_in(file);
+        }
+        self.sidebar_read_again();
+        self.reload_composer();
+    }
+
     /// Begin, Skip, Enter or Escape on the intro: it remembers it played and fades to the Agent step.
     pub fn onboarding_begin(&mut self) {
         if !self.onboarding.intro {
@@ -241,7 +256,12 @@ impl State {
             Polled::Ready(Ok(usage)) => Some(usage),
             _ => None,
         };
-        self.onboarding.rows = agent_rows(usage.as_ref());
+        let mut rows = agent_rows(usage.as_ref());
+        if let Some(accounts) = &self.onboarding.accounts {
+            agent::apply_accounts(&mut rows, accounts);
+        }
+        self.onboarding.rows = rows;
+        self.onboarding_follow_sign_in();
     }
 }
 

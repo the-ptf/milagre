@@ -197,3 +197,112 @@ fn install_and_sign_in_ask_the_host_and_a_refusal_shows_on_the_step() {
     s.onboarding_act("codex");
     assert_eq!(s.onboarding.error.as_deref(), Some("The host didn't answer."));
 }
+
+#[test]
+fn the_splash_covers_the_window_until_the_first_snapshot_lands_then_fades() {
+    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
+    rt.update(|s, _| s.boot.waiting = true);
+    rt.frame(0.0);
+    let (rect, _) = rt.presented("splash").expect("splash drawn");
+    assert_eq!([rect[2], rect[3]], [WINDOW_SIZE.0, WINDOW_SIZE.1]);
+    let (mark, _) = rt.presented("splash/mark").expect("mark drawn");
+    assert_eq!([mark[2], mark[3]], [crate::ui::splash::MARK, crate::ui::splash::MARK]);
+    assert!((mark[0] + mark[2] / 2.0 - WINDOW_SIZE.0 / 2.0).abs() < 0.5, "centred: {mark:?}");
+    assert!(format!("{:?}", rt.accessibility_tree()).contains("Loading workspace"));
+    rt.update(|s, tx| {
+        tx.animated();
+        s.boot_done();
+    });
+    rt.frame(0.05);
+    assert!(rt.presented("splash").is_some(), "the splash fades rather than cutting");
+    rt.frame(0.05 + crate::ui::splash::LEAVE as f64 + 0.1);
+    assert!(rt.presented("splash").is_none());
+}
+
+#[test]
+fn onboarding_waits_for_the_snapshot_and_decides_from_it() {
+    let mut state = State::on_fixture(FixtureSource::without_project());
+    state.onboarding.active = false;
+    state.boot.waiting = true;
+    let file = scratch("boot");
+    std::fs::write(&file, "1").unwrap();
+    state.onboarding.seen_file = Some(file.clone());
+    state.boot_done();
+    assert!(!state.boot.waiting);
+    assert!(state.onboarding.active, "no Project after the snapshot: onboarding");
+    assert!(!state.onboarding.intro, "the intro already played");
+    assert_eq!(state.onboarding.seen_file.as_deref(), Some(file.as_path()));
+
+    let mut with_project = State::fixture();
+    with_project.boot.waiting = true;
+    with_project.boot_done();
+    assert!(!with_project.onboarding.active);
+}
+
+#[test]
+fn sign_in_waits_in_the_browser_with_cancel_until_the_account_answers() {
+    let fixture = FixtureSource::new();
+    let mut s = State::on_fixture(fixture.clone());
+    s.onboarding.active = true;
+    s.onboarding.rows = agent_rows(None);
+    s.onboarding.rows.iter_mut().filter(|row| row.provider == "claude").for_each(|row| row.state = AgentState::SignedOut);
+    s.onboarding_act("claude");
+    let claude = s.onboarding.rows.iter().find(|row| row.provider == "claude").unwrap().clone();
+    assert_eq!(claude.state, AgentState::SigningIn);
+    assert_eq!(claude.detail, super::agent::SIGNING_IN);
+    assert_eq!(claude.account.as_deref(), Some("default"));
+    assert!(s.onboarding.working.is_none(), "Cancel stays pressable while the browser is open");
+    assert!(s.timers.pending(super::act::SIGN_IN_POLL), "the accounts are read again while it signs in");
+
+    s.onboarding_act("claude");
+    let cancels = fixture.settings_host().calls_of("accounts:cancel");
+    assert_eq!(cancels.iter().map(|call| call.args.clone()).collect::<Vec<_>>(), [serde_json::json!(["claude", "default"])]);
+    let claude = s.onboarding.rows.iter().find(|row| row.provider == "claude").unwrap();
+    assert_eq!(claude.state, AgentState::SignedOut);
+    assert_eq!(claude.detail, "Installed · not signed in");
+    assert!(!s.timers.pending(super::act::SIGN_IN_POLL));
+}
+
+#[test]
+fn the_window_coming_back_to_the_front_reads_the_agents_again_while_onboarding_shows() {
+    let fixture = FixtureSource::new();
+    let mut s = State::on_fixture(fixture.clone());
+    let reads = || fixture.settings_host().calls_of("accounts:list").len();
+    s.onboarding.active = false;
+    let before = reads();
+    s.window_focused();
+    assert_eq!(reads(), before, "no onboarding, nothing to read");
+    s.onboarding.active = true;
+    s.window_focused();
+    assert_eq!(reads(), before + 1);
+    assert!(s.onboarding.accounts.is_some());
+}
+
+#[test]
+fn a_signing_in_row_offers_cancel() {
+    let mut rt = runtime();
+    rt.update(|s, _| super::scenes::signing_in(s));
+    rt.frame(0.1);
+    rt.frame(0.2);
+    let tree = format!("{:?}", rt.accessibility_tree());
+    assert!(tree.contains("Cancel"), "{tree}");
+    assert!(tree.contains(super::agent::SIGNING_IN), "{tree}");
+}
+
+#[test]
+fn accounts_decide_a_row_after_the_plan_reads() {
+    let mut rows = agent_rows(None);
+    rows.iter_mut().for_each(|row| row.state = AgentState::SignedOut);
+    let accounts = serde_json::json!({ "providers": [
+        { "provider": "claude", "selectedId": "work", "accounts": [
+            { "id": "default", "state": "ready" },
+            { "id": "work", "state": "ready", "plan": "Max" } ] },
+        { "provider": "codex", "accounts": [ { "id": "default", "state": "error", "message": "Your plan ended" } ] },
+    ] });
+    super::agent::apply_accounts(&mut rows, &accounts);
+    let row = |provider: &str| rows.iter().find(|row| row.provider == provider).unwrap().clone();
+    assert_eq!((row("claude").state, row("claude").detail), (AgentState::Ready, "Signed in · Max plan".to_string()));
+    assert_eq!(row("claude").account.as_deref(), Some("work"));
+    assert_eq!((row("codex").state, row("codex").detail), (AgentState::SignedOut, "Your plan ended".to_string()));
+    assert_eq!(row("kiro").account, None);
+}

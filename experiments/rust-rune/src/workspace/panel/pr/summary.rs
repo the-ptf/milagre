@@ -3,18 +3,17 @@
 
 use rune::{El, Tx, col, el, row, text};
 
-use super::rules::{ago, initials, open_threads};
+use super::rules::{ago, open_threads};
 use super::send;
 use crate::app::State;
 use crate::data::review::pr::{Comment, Label, Outcome, PrWrite, PullRequestDetail, PullState, RepoLabel, Reviewer, ReviewerState, Thread};
 use crate::icons;
+use crate::pull_requests::avatars::face;
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_XS, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13};
 use crate::ui::overlay::{Layer, Spot};
-use crate::workspace::panel::changes::kit::{
-    PickRow, avatar, hairline, ic, label_chip, mono, picker_empty, picker_popover, picker_search, ui,
-};
+use crate::workspace::panel::changes::kit::{PickRow, hairline, ic, label_chip, mono, picker_empty, picker_popover, picker_search, ui};
 use crate::workspace::panel::changes::surfaces;
 
 pub const REVIEWERS_KEY: &str = "pr/reviewers-add";
@@ -68,12 +67,12 @@ fn badge(look: Look, state: ReviewerState) -> Option<El> {
     ))
 }
 
-fn reviewer_avatar(look: Look, reviewer: &Reviewer) -> El {
+fn reviewer_avatar(s: &State, look: Look, reviewer: &Reviewer) -> El {
     let t = look.t;
     let face = if reviewer.team {
         el().size(20.0, 20.0).center().radius(10.0).fill(t.field).child(ic(&icons::USER_GROUP, 14.0, t.ink2))
     } else {
-        avatar(look, &initials(&reviewer.login), 20.0)
+        face(s, look, &reviewer.login, 20.0)
     };
     el().size(20.0, 20.0).child(face).children(badge(look, reviewer.state))
 }
@@ -91,7 +90,7 @@ fn reviewers(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) -
                 .label(format!("{} \u{b7} {}", reviewer.login, reviewer.state.label()))
                 .help(format!("{} \u{b7} {}", reviewer.login, reviewer.state.label()))
                 .opacity(if reviewer.stale { 0.6 } else { 1.0 })
-                .child(reviewer_avatar(look, reviewer));
+                .child(reviewer_avatar(s, look, reviewer));
             faces = faces.child(face);
         }
         faces
@@ -123,7 +122,7 @@ fn reviewers(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) -
             let reviewed = current.is_some_and(|r| r.state != ReviewerState::Requested);
             let face = match current {
                 Some(r) if r.team => el().size(18.0, 18.0).center().radius(9.0).fill(t.field).child(ic(&icons::USER_GROUP, 12.0, t.ink2)),
-                _ => avatar(look, &initials(&login), 18.0),
+                _ => face(s, look, &login, 18.0),
             };
             let pick = PickRow {
                 lead: Some(face),
@@ -336,7 +335,7 @@ fn comment_card(s: &State, look: Look, thread: Option<&Thread>, comments: &[&Com
             .min_w(0.0)
             .gap(6.0)
             .center_y()
-            .child(avatar(look, &initials(&comment.author), 20.0))
+            .child(face(s, look, &comment.author, 20.0))
             .child(text(comment.author.clone()).font(ui(look, TEXT_12, SEMIBOLD)).color(t.ink).truncate().min_w(0.0))
             .child(text(ago(comment.created_at, now)).font(ui(look, TEXT_12, REGULAR)).color(t.ink3).nowrap());
         let path = (index == 0).then_some(thread).flatten().map(|thread| {

@@ -4,7 +4,7 @@
 
 use rune::{Color, El, Tx, col, el, row, text};
 
-use super::rules::{ChecksTone, StatusTone, ago, can_merge_now, checks_progress, initials, merge_status, not_in_pr_label, repo_of};
+use super::rules::{ChecksTone, StatusTone, ago, can_merge_now, checks_progress, merge_status, not_in_pr_label, repo_of};
 use super::{CONFIRM_SECONDS, Confirm, Tab, send};
 use crate::app::State;
 use crate::data::review::pr::{MergeMethod, PrWrite, PullRequestDetail, PullState};
@@ -15,7 +15,7 @@ use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_15};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::overlay::{Layer, Spot};
 use crate::workspace::panel::changes::kit::{
-    PickRow, Segment, avatar, counts, ic, menu_label, mono, outline_button, picker_popover, segmented, separator, spinner_ring, ui,
+    PickRow, Segment, counts, ic, menu_label, mono, outline_button, picker_popover, segmented, separator, spinner_ring, ui,
 };
 use crate::workspace::panel::changes::{Mode, surfaces};
 
@@ -272,7 +272,7 @@ pub fn view(s: &State, look: Look, pr: &PullRequestDetail, layer: &mut Layer) ->
         .gap(6.0)
         .center_y()
         .children(pill(look, pr))
-        .child(avatar(look, &initials(&pr.author), 20.0))
+        .child(crate::pull_requests::avatars::face(s, look, &pr.author, 20.0))
         .child(text(pr.author.clone()).font(ui(look, TEXT_12, SEMIBOLD)).color(t.ink).nowrap())
         .child(
             text(format!("\u{b7} updated {}", ago(pr.updated_at, now)))

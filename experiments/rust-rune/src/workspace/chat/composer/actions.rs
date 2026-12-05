@@ -10,7 +10,7 @@ use super::attachments::{ERROR_PASTE, ERROR_SIZE, MAX_IMAGE_BYTES};
 use super::sent::Unsent;
 use super::{Attachment, ChatRef, Composer, NewChat, SendAction, catalog, picker, prompt, ready_now};
 use crate::app::State;
-use crate::data::{Delivery, NewChatRequest, OutgoingImage, OutgoingMessage, Provider, QueuedMessage, then};
+use crate::data::{Delivery, NewChatRequest, OutgoingImage, OutgoingMessage, Provider, QueuedMessage, ScopeKey, then};
 use crate::logic::identity::providers::provider_from_id;
 use crate::logic::prompts::mentions::shift_image_mentions;
 use crate::logic::prompts::parts::ComposerQuote;
@@ -444,6 +444,17 @@ impl State {
         *self.composer = composer;
         self.surfaces.close();
         self.dock.close(crate::workspace::dock::PanelKind::Changes);
+    }
+
+    /// The open Chat's, or the tray's Project's, computer's model lists read again (a CLI update installed).
+    pub fn composer_models_again(&mut self) {
+        let chat = self.composer.chat.as_ref().map(|chat| chat.scope.clone());
+        let tray = self.composer.new_chat.as_ref().and_then(|tray| tray.projects.get(tray.project));
+        let Some(scope) = chat.or_else(|| tray.map(|project| ScopeKey::project(&project.computer, &project.path))) else { return };
+        let models = super::models_of(self.source.as_ref(), &scope);
+        if models != self.composer.models {
+            self.composer.models = models;
+        }
     }
 
     /// Closes the tray, back to the open Chat.

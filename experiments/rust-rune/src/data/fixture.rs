@@ -806,6 +806,8 @@ pub struct FixtureSource {
     /// The approvals and questions answered so far, by Chat key and request id: the agent took them, so `chat:runs`
     /// leaves them out.
     resolved: Arc<Mutex<std::collections::BTreeSet<Answered>>>,
+    /// What `agent:models` answers, and what it answers once the window reads it again ([`Self::stage_models`]).
+    models: Arc<Mutex<(AgentModels, Option<AgentModels>)>>,
 }
 
 impl FixtureSource {
@@ -837,6 +839,14 @@ impl FixtureSource {
             canvas,
             sidebar_prefs: Arc::default(),
             resolved: Arc::default(),
+            models: Arc::new(Mutex::new((fixture_models(), None))),
+        }
+    }
+
+    /// What `agent:models` answers after [`DataSource::read_models_again`] (a CLI update installed new models).
+    pub fn stage_models(&self, models: AgentModels) {
+        if let Ok(mut held) = self.models.lock() {
+            held.1 = Some(models);
         }
     }
 
@@ -1232,7 +1242,19 @@ impl DataSource for FixtureSource {
     }
 
     fn models(&self, _scope: ScopeKey) -> DataFuture<AgentModels> {
-        ready(Ok(fixture_models()))
+        ready(Ok(self.models.lock().map(|held| held.0.clone()).unwrap_or_default()))
+    }
+
+    fn avatar(&self, login: Arc<str>) -> DataFuture<Option<Picture>> {
+        ready(Ok(Some(crate::pull_requests::avatars::identicon(&login))))
+    }
+
+    fn read_models_again(&self) {
+        if let Ok(mut held) = self.models.lock()
+            && let Some(next) = held.1.take()
+        {
+            held.0 = next;
+        }
     }
 
     fn write(&self, write: Write) -> DataFuture<ActionReply> {

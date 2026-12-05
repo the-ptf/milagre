@@ -46,3 +46,18 @@ pub fn first_chat(s: &mut State) {
     s.onboarding.first_chat = Some("milagre-ade".into());
     s.onboarding.still = true;
 }
+
+/// The startup splash at rest, as the live window draws it while its first snapshot is on its way.
+pub fn splash(s: &mut State) {
+    *s.boot = crate::ui::splash::Boot { waiting: true, still: true };
+}
+
+/// The Agent step while Claude's browser sign-in runs: its row offers Cancel.
+pub fn signing_in(s: &mut State) {
+    steps(s, Step::Agent);
+    if let Some(row) = s.onboarding.rows.iter_mut().find(|row| row.provider == "claude") {
+        row.state = super::AgentState::SigningIn;
+        row.detail = super::agent::SIGNING_IN.into();
+        row.account = Some("default".into());
+    }
+}
