@@ -246,7 +246,7 @@ pub trait DataSource: Send + Sync + 'static {
     fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels>;
 
     /// One write to the host, as [`Write::method`] names its daemon method: the composer's [`Write::Composer`]
-    /// (`/compact`, the PR pill, `/btw`, Restore Chat), the sidebar's [`Write::Host`], the Chat column's
+    /// (`/compact`, the PR pill, Restore Chat), the sidebar's [`Write::Host`], the Chat column's
     /// [`Write::Chat`], a PR's [`Write::Pr`] and the commit dialog's [`Write::Repo`], answered with what the column
     /// action or the dialog step replies (empty for the others). A source that can't write answers an error the view
     /// shows.

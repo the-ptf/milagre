@@ -131,6 +131,8 @@ pub const SCENES: &[Scene] = &[
     ("composer-menu-loading", composer::menu_loading),
     ("composer-attachments", composer::attachments),
     ("composer-running-queue", composer::running_queue),
+    ("composer-btw", composer::btw),
+    ("composer-btw-running", composer::btw_running),
     ("composer-question", composer::question),
     ("composer-picker", composer::picker),
     ("composer-picker-pi", composer::picker_pi),

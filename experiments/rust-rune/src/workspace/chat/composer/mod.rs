@@ -10,6 +10,7 @@
 mod actions;
 pub mod attachments;
 mod bar;
+pub mod btw;
 pub mod catalog;
 mod commands;
 mod context;
@@ -26,6 +27,8 @@ pub mod scenes;
 pub mod send;
 mod sent;
 
+#[cfg(test)]
+mod btw_tests;
 #[cfg(test)]
 mod menu_tests;
 #[cfg(test)]
@@ -203,6 +206,8 @@ pub struct Composer {
     pub opening: Option<String>,
     /// Sends made here, each waiting on its own slot.
     sends: u64,
+    /// The open Chat's side question.
+    pub btw: btw::Side,
 }
 
 impl Default for Composer {
@@ -248,6 +253,7 @@ impl Default for Composer {
             next_queued: 0,
             opening: None,
             sends: 0,
+            btw: btw::Side::default(),
         }
     }
 }
@@ -469,6 +475,7 @@ fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .w_full()
         .max_w(column)
         .mb(COMPOSER_BOTTOM)
+        .children(btw::overlay(s, look))
         .children((!c.queued.is_empty()).then(|| queue::view(s, look)))
         .children(menu_view::tray(s, look, menu_view::Tray::Docked))
         .child(editor::card(s, look, layer))

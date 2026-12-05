@@ -110,7 +110,7 @@ pub fn route(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         || crate::workspace::chat::find::window_key(s, key, tx)
         || crate::routines::escape_key(s, key, tx)
         || crate::pull_requests::escape_key(s, key, tx)
-        || (tx.focused().is_none() && s.composer_escape(key, tx))
+        || (tx.focused().is_none() && (s.composer_btw_escape(key, tx) || s.composer_escape(key, tx)))
     {
         return true;
     }

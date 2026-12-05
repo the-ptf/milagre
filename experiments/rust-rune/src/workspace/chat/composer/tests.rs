@@ -464,24 +464,6 @@ fn typed_mentions_become_chips_as_they_are_typed() {
     assert_eq!(rt.state.composer.prompt(), "see @src/app.rs and /tldr now");
 }
 
-#[test]
-fn btw_asks_a_side_question_instead_of_sending() {
-    let (mut rt, recorder) = runtime(|_| {});
-    type_text(&mut rt, "/btw what does Pi run on?");
-    press(&mut rt, Key::Enter);
-    assert!(sent(&recorder).is_empty(), "nothing reaches the Chat");
-    let asked: Vec<String> = recorder
-        .actions()
-        .into_iter()
-        .filter_map(|action| match action {
-            Action::SideQuestion { prompt, .. } => Some(prompt.to_string()),
-            _ => None,
-        })
-        .collect();
-    assert_eq!(asked, ["what does Pi run on?"]);
-    assert_eq!(rt.state.composer.edit.text, "");
-}
-
 fn blocked_pr() -> crate::data::PullRequest {
     crate::data::PullRequest {
         number: Some(42),

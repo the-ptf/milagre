@@ -48,6 +48,22 @@ pub fn attachments(s: &mut State) {
     prompt::insert_source(edit, end..end, "The intro freezes here, trace attached", known);
 }
 
+/// A side question answered over the composer.
+pub fn btw(s: &mut State) {
+    s.composer.running = false;
+    s.composer_btw_ask("Why does the journal sync stall on cellular?");
+}
+
+/// A side question still writing its answer, running a tool.
+pub fn btw_running(s: &mut State) {
+    btw(s);
+    if let Some(state) = s.composer.btw.state.as_mut() {
+        state.status = crate::data::SideStatus::Running;
+        state.text = "It waits on the sync queue, which only drains on Wi-Fi when".into();
+        state.tool = Some("Read SyncWorker.swift".into());
+    }
+}
+
 pub fn running_queue(s: &mut State) {
     let c = &mut s.composer;
     c.provider = "grok";

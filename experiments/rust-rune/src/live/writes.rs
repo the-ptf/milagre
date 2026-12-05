@@ -2,8 +2,8 @@
 //!
 //! - The composer ([`composer`]): `chat:send` (`ChatSendRequest`, as `App.tsx`'s `executeSend` builds it, `compact`
 //!   and `prAction` included), a new Chat (`worktree:create` first for a new Worktree, then `chat:send` to the Chat it
-//!   made), `agent:interrupt`, `chat:queue-send`, `chat:queue-remove`, `chat:btw`, and Restore Chat as `chat:patch
-//!   {archived: false}`.
+//!   made), `agent:interrupt`, `chat:queue-send`, `chat:queue-remove`, and Restore Chat as `chat:patch {archived:
+//!   false}`. A side question (`chat:btw`) is a call the composer waits on, not a write.
 //! - The Chat column ([`chat`]): `agent:respond-permission`, `agent:answer-question`, `subagent:stop`,
 //!   `advisor:stop`, `advisor:create`, `subchat:create`, `chat:archive-subagent`, `chat:fork`, and a checkpoint
 //!   restored as the Undo panel does it (`checkpoint:preview`, then `checkpoint:restore` with every file that has no
@@ -207,11 +207,6 @@ pub fn composer(commands: &Calls, at: &dyn Context, action: Action) -> DataFutur
         Action::RemoveQueued { scope, chat, id } => {
             let key = scope.chat_key(chat);
             done(send(commands, &key, "chat:queue-remove", json!([key, id.as_ref()])))
-        }
-        Action::SideQuestion { scope, chat, prompt, provider, model } => {
-            let key = scope.chat_key(chat);
-            let request = json!({ "chatId": key, "prompt": prompt.as_ref(), "provider": provider.as_ref(), "model": model.as_ref() });
-            done(send(commands, &key, "chat:btw", json!([request])))
         }
         Action::Restore { scope, chat } => done(patch(commands, &scope.chat_key(chat), json!({ "archived": false }))),
     }

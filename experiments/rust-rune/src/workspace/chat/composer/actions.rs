@@ -43,7 +43,11 @@ impl State {
         let follow_ups = self.composer.follow_ups;
         let focused = self.composer.edit.focused;
         let key = self.model.chat.key.clone();
+        let side = std::mem::take(&mut self.composer.btw);
         *self.composer = Composer::load(self.source.as_ref(), &key, self.model.chat.running, history);
+        if side.chat.as_deref() == Some(key.as_str()) {
+            self.composer.btw = side;
+        }
         self.composer.follow_ups = follow_ups;
         self.composer.pr_dismissed = dismissed;
         self.composer.edit.focused = focused;
@@ -85,6 +89,9 @@ impl State {
     pub fn composer_key(&mut self, key: &KeyEvent, tx: &mut Tx) -> bool {
         let mods = key.mods;
         let plain = !mods.shift && !mods.alt && !mods.cmd && !mods.ctrl;
+        if self.composer_btw_escape(key, tx) {
+            return true;
+        }
         if let Some((token, rows)) = self.composer.open_menu() {
             match &key.key {
                 Key::Up | Key::Down if plain && !rows.is_empty() => {

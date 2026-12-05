@@ -131,21 +131,17 @@ fn a_chat_that_is_not_loaded_is_not_sent() {
 }
 
 #[test]
-fn stops_queue_moves_side_questions_and_restore_use_mains_methods() {
+fn stops_queue_moves_and_restore_use_mains_methods() {
     let fake = Fake::new();
     let scope = ScopeKey::project("local", "/work/app");
     let c = calls(&fake);
     now(writes::composer(&c, &AT, Action::Interrupt { scope: scope.clone(), chat: 7 })).unwrap();
     now(writes::composer(&c, &AT, Action::SendQueuedNow { scope: scope.clone(), chat: 7, id: "q1".into() })).unwrap();
     now(writes::composer(&c, &AT, Action::RemoveQueued { scope: scope.clone(), chat: 7, id: "q2".into() })).unwrap();
-    let side =
-        Action::SideQuestion { scope: scope.clone(), chat: 7, prompt: "why?".into(), provider: "claude".into(), model: "opus".into() };
-    now(writes::composer(&c, &AT, side)).unwrap();
     now(writes::composer(&c, &AT, Action::Restore { scope, chat: 7 })).unwrap();
-    assert_eq!(fake.methods(), ["agent:interrupt", "chat:queue-send", "chat:queue-remove", "chat:btw", "chat:patch"]);
+    assert_eq!(fake.methods(), ["agent:interrupt", "chat:queue-send", "chat:queue-remove", "chat:patch"]);
     assert_eq!(fake.args("agent:interrupt"), json!(["/work/app#7"]));
     assert_eq!(fake.args("chat:queue-send"), json!(["/work/app#7", "q1"]));
-    assert_eq!(fake.args("chat:btw"), json!([{ "chatId": "/work/app#7", "prompt": "why?", "provider": "claude", "model": "opus" }]));
     assert_eq!(fake.args("chat:patch"), json!(["/work/app", 7, { "archived": false }]));
 }
 
