@@ -10,6 +10,7 @@ use super::build::{Fold, FoldEntry};
 use super::summary::{
     Source, activity_duration, activity_sources, current_step, source_icon, step_display_title, step_duration, step_source, title_spans,
 };
+use super::tick::Clock;
 use crate::app::State;
 use crate::data::{ChatStep, PermissionRequest, StepKind, StepStatus};
 use crate::icons::{self, IconSize};
@@ -208,8 +209,13 @@ pub fn step_row(s: &State, look: Look, key: &str, step: &ChatStep, waiting: bool
     } else if duration.is_some() {
         line = line.child(el().w(12.0));
     }
-    line =
-        line.children(duration.clone().map(|d| text(d).font(look.ui(TEXT_11)).color(t.ink3).nowrap().min_w(40.0).align(rune::Align::End)));
+    let ticking = step.started_at.filter(|_| running);
+    line = line.children(duration.clone().map(|d| match ticking {
+        Some(start) => row().min_w(40.0).justify_end().child(
+            s.chat_column.ticks.named_text(&format!("{key}/duration"), Clock::Step(start), now(s), look.ui(TEXT_11)).color(t.ink3).nowrap(),
+        ),
+        None => text(d).font(look.ui(TEXT_11)).color(t.ink3).nowrap().min_w(40.0).align(rune::Align::End),
+    }));
     let state = if waiting {
         ", Waiting for approval"
     } else if running {
@@ -346,7 +352,14 @@ pub fn fold(s: &State, look: Look, key: &str, fold: &Fold, live: bool) -> El {
         .children(waiting.then(|| waiting_badge(look)))
         .children((fold.failed > 0).then(|| failed_mark(look, Some(format!("{} failed", fold.failed)))))
         .children((live && !waiting).then(|| text(format!("{} calls", fold.steps.len())).font(look.ui(TEXT_11)).color(t.ink3).nowrap()))
-        .children(duration.map(|d| text(d).key(format!("{key}/duration")).font(look.ui(TEXT_11)).color(t.ink3).nowrap()))
+        .children(duration.map(|d| {
+            match fold.steps.iter().filter_map(|step| step.started_at).min().filter(|_| live) {
+                Some(start) => s.chat_column.ticks.named_text(&format!("{key}/duration"), Clock::Step(start), now(s), look.ui(TEXT_11)),
+                None => text(d).key(format!("{key}/duration")).font(look.ui(TEXT_11)),
+            }
+            .color(t.ink3)
+            .nowrap()
+        }))
         .child(chevron(look, open));
     if waiting && let Some(request) = current.and_then(|step| approval_for(s, step)) {
         header = super::approval::inline(s, look, request, &step_display_title(current.unwrap_or(&fold.steps[0]), false, true), header);

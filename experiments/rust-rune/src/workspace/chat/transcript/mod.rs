@@ -14,6 +14,7 @@
 //! | `dividers.rs` | The words and pieces of each divider |
 //! | `cards.rs` | Dividers and cards |
 //! | `images.rs` | Thumbnails, generated images and the lightbox |
+//! | `tick.rs` | The running turn's clocks, painted each second without a rebuild |
 //! | `state.rs` | [`ColumnState`], actions through the source, loading earlier pages |
 //! | `scenes.rs` | Snapshot scenes: an open fold, the pill panels, the find bar |
 
@@ -29,6 +30,7 @@ pub mod question;
 pub mod scenes;
 pub mod state;
 pub mod summary;
+pub mod tick;
 mod view;
 
 #[cfg(test)]

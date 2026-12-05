@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 use rune::{Cycle, El, col, el, row, text};
 
 use super::build::live_rows as reply_rows;
-use super::summary::{current_step, format_elapsed};
+use super::summary::current_step;
+use super::tick::Clock;
 use crate::app::State;
 use crate::data::{AgentRun, ChatStep, StepStatus};
 use crate::icons::{self, IconSize};
@@ -83,10 +84,9 @@ pub fn running_logo(look: Look) -> El {
         .child(part(&icons::UI_RUNNING_STAR, &TWINKLE, 0.0, 0.45))
 }
 
-fn elapsed(s: &State, run: &AgentRun) -> String {
-    let now = s.model.chat.thread.at + s.chat_column.elapsed_ms();
-    let start = run.started_at.unwrap_or(s.model.chat.thread.at);
-    format_elapsed(now - start)
+/// Where the indicator's clock counts from.
+pub fn started(s: &State, run: &AgentRun) -> crate::data::Millis {
+    run.started_at.unwrap_or(s.model.chat.thread.at)
 }
 
 /// The indicator's label: "Waiting on subagents" or "Working with" the model.
@@ -116,7 +116,14 @@ fn live_title(s: &State, look: Look, steps: &[ChatStep]) -> El {
 pub fn indicator(s: &State, look: Look, run: &AgentRun, steps: &[ChatStep]) -> El {
     let t = look.t;
     let label = label(run);
-    let time = text(elapsed(s, run)).key("chat/run/elapsed").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap().a11y_hidden();
+    let now = s.model.chat.thread.at + s.chat_column.elapsed_ms();
+    let time = s
+        .chat_column
+        .ticks
+        .text("chat/run/elapsed", Clock::Elapsed(started(s, run)), now, look.ui(weight(TEXT_12, REGULAR)))
+        .color(t.ink3)
+        .nowrap()
+        .a11y_hidden();
     if steps.is_empty() {
         return row()
             .key("chat/run")

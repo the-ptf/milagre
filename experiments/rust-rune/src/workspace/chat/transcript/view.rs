@@ -420,6 +420,7 @@ fn build_row(s: &State, look: Look, plan: &Plan, i: usize) -> El {
 
 /// The scrolling transcript, `column` wide.
 pub fn transcript(s: &State, column: f32) -> El {
+    s.chat_column.ticks.clear();
     let plan = Plan::of(s);
     let count = plan.len();
     let list = col()

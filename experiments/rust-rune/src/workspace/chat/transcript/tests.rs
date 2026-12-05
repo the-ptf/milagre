@@ -195,13 +195,54 @@ fn allow_once_answers_the_approval_and_the_indicator_counts_up() {
     assert!(tree(&rt).contains("Allowing…"), "the card says so until the run drops the request");
     assert!(rt.presented("chat/run").is_some(), "the run indicator is back");
     assert!(tree(&rt).contains("Working with"), "{}", tree(&rt));
-    let at_open = element_text(&rt, "chat/run/elapsed").expect("the elapsed time");
+    let at_open = elapsed(&rt);
     assert!(at_open.starts_with("2m 0"), "{at_open}");
     rt.frame(5.0);
     rt.frame(0.016);
-    let later = element_text(&rt, "chat/run/elapsed").expect("the elapsed time");
+    let later = elapsed(&rt);
     assert_ne!(at_open, later, "the timer ticks on the frame clock");
     assert!(later.starts_with("2m 0") || later.starts_with("2m 1"), "{later}");
+}
+
+/// The run indicator's clock as painted: built into its element, then advanced in place each second.
+fn elapsed(rt: &Runtime<State>) -> String {
+    let built = element_text(rt, "chat/run/elapsed").expect("the elapsed time");
+    rt.state.chat_column.ticks.label("chat/run/elapsed").unwrap_or(built)
+}
+
+#[test]
+fn the_run_clock_ticks_without_building_the_view_again() {
+    let (mut rt, _) = runtime_with(|s| {
+        let run = Rc::make_mut(&mut s.model).chat.thread.run.as_mut().expect("the fixture's run");
+        run.steps.clear();
+        run.approvals.clear();
+    });
+    rt.frame(1.0);
+    let (rebuilds, at) = (rt.stats.rebuilds, elapsed(&rt));
+    for _ in 0..3 {
+        rt.frame(1.0);
+    }
+    assert_ne!(elapsed(&rt), at, "the clock moved");
+    assert_eq!(rt.stats.rebuilds, rebuilds, "only the clock repaints while its label keeps its shape");
+}
+
+#[test]
+fn nothing_ticks_under_settings() {
+    let (mut rt, _) = runtime_with(|_| {});
+    press(&mut rt, "chat/approval/approval-1/once");
+    let before = seconds(&elapsed(&rt));
+    rt.update(|s, _| s.open_settings(None));
+    rt.frame(0.016);
+    rt.frame(1.0);
+    let rebuilds = rt.stats.rebuilds;
+    for _ in 0..10 {
+        rt.frame(1.0);
+    }
+    assert_eq!(rt.stats.rebuilds, rebuilds, "no rebuild each second while Settings covers the transcript");
+    rt.update(|s, _| s.close_settings());
+    rt.frame(0.016);
+    let after = seconds(&elapsed(&rt));
+    assert!(after >= before + 10, "the clock caught up once the transcript showed again: {before}s, then {after}s");
 }
 
 fn seconds(elapsed: &str) -> u64 {
@@ -221,14 +262,14 @@ fn the_run_timer_keeps_counting_when_the_chat_opens_again() {
     press(&mut rt, "chat/approval/approval-1/once");
     rt.frame(30.0);
     rt.frame(0.016);
-    let before = seconds(&element_text(&rt, "chat/run/elapsed").expect("the elapsed time"));
+    let before = seconds(&elapsed(&rt));
     let other = rt.state.model.rows.iter().find(|row| row.key != open).expect("another Chat").key.clone();
     rt.update(|s, _| s.open_chat(&other));
     rt.frame(0.016);
     rt.update(|s, _| s.open_chat(&open));
     rt.frame(0.016);
     rt.frame(0.016);
-    let after = seconds(&element_text(&rt, "chat/run/elapsed").expect("the elapsed time"));
+    let after = seconds(&elapsed(&rt));
     assert!(after >= before, "the timer went back from {before}s to {after}s");
 }
 
