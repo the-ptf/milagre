@@ -44,8 +44,8 @@ export function ComposerTray({ start, target, ledge, children }: { start: boolea
           borderWidth: 1,
           borderBottomWidth: 0,
           borderColor: colors.line,
-          borderTopLeftRadius: radius.card,
-          borderTopRightRadius: radius.card,
+          borderTopLeftRadius: radius.sheet,
+          borderTopRightRadius: radius.sheet,
           borderCurve: "continuous",
           paddingHorizontal: space.xs,
           paddingTop: space.xxs,
@@ -86,7 +86,7 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
         <Row key={item.id} item={item} onAct={act} />
       ))}
       {target.offline && chip && (
-        <View style={{ flexDirection: "row", paddingHorizontal: 4, paddingTop: 4, paddingBottom: 6 }}>
+        <View style={{ flexDirection: "row", paddingHorizontal: space.sm, paddingTop: space.md, paddingBottom: space.sm }}>
           <View
             accessible
             accessibilityLabel={`${target.computerName} is offline`}
@@ -97,7 +97,7 @@ export function OfflineTray({ target, chip }: { target: OfflineTrayTarget; chip:
               height: 28,
               maxWidth: "100%",
               paddingHorizontal: space.md,
-              borderRadius: radius.chip,
+              borderRadius: radius.control,
               borderCurve: "continuous",
               backgroundColor: colors.field,
             }}
