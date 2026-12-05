@@ -24,7 +24,7 @@ fn opened(fixture: &FixtureSource, list: Option<Value>) -> rune::Runtime<State> 
     runtime_on(State::on_fixture(fixture.clone()), |s| {
         s.open_browser();
         if let Some(list) = list {
-            let key = s.open.clone().unwrap();
+            let key = (*s.open).clone().unwrap();
             s.settings_request("t", LOCAL, "fixture:browser-list", json!([key, list]), |_, _| {});
         }
     })
@@ -34,7 +34,7 @@ fn opened(fixture: &FixtureSource, list: Option<Value>) -> rune::Runtime<State> 
 fn the_open_chats_streamed_pages_come_from_the_host_and_attach_opens_the_new_one() {
     let fixture = FixtureSource::new();
     let mut rt = opened(&fixture, Some(streamed()));
-    let key = rt.state.open.clone().unwrap();
+    let key = (*rt.state.open).clone().unwrap();
     let asked = fixture.settings_host().calls_of("browser:list");
     assert_eq!(asked.last().unwrap().args, json!([{ "chatId": key }]));
     let feed = rt.state.browser.feed(&key).clone();
@@ -71,7 +71,7 @@ fn an_open_panel_reads_its_list_again_every_fifteen_seconds() {
 fn the_chats_servers_follow_the_hosts_ports_pushes() {
     let fixture = FixtureSource::new();
     let mut rt = opened(&fixture, None);
-    let key = rt.state.open.clone().unwrap();
+    let key = (*rt.state.open).clone().unwrap();
     assert_eq!(fixture.settings_host().calls_of("agent:ports").len(), 1, "read once when the window starts");
     let vite = json!({ "port": 5173, "pid": 41, "command": "vite --port 5173", "address": "127.0.0.1" });
     fixture.recorder().push_with("agent:ports", json!({ key.clone(): [vite] }));
@@ -89,7 +89,7 @@ fn an_agent_opens_and_closes_pages_in_a_chats_panel() {
     let mut rt = opened(&fixture, None);
     rt.update(|s, _| s.close_browser());
     step(&mut rt);
-    let key = rt.state.open.clone().unwrap();
+    let key = (*rt.state.open).clone().unwrap();
     fixture.recorder().push_with("browser-panel:open", json!({ "chatId": key, "url": "file:///etc/hosts" }));
     fixture.recorder().push_with("browser-panel:open", json!({ "chatId": key, "url": "http://localhost:3000/" }));
     step(&mut rt);

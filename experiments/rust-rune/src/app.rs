@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, MessageButton, MessageDialog, MessageResult, QuitReason, QuitResponse, Tx};
+use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, MessageButton, MessageDialog, MessageResult, QuitReason, QuitResponse, Tracked, Tx};
 
 use crate::data::{DataSource, FixtureSource};
 use crate::theme::typography::{SYSTEM_MONO, SYSTEM_UI};
@@ -25,65 +25,65 @@ pub const MIN_WINDOW: (f32, f32) = (980.0, 680.0);
 
 /// Everything the window draws from. Views read it; handlers change it.
 pub struct State {
-    pub ap: Appearance,
-    pub sidebar_open: bool,
+    pub ap: Tracked<Appearance>,
+    pub sidebar_open: Tracked<bool>,
     /// The window's size in points, as the view last built it: what layouts and handlers read.
     pub drawn_window: Cell<[f32; 2]>,
     /// The size the root's layout last handled, for the auto-collapse.
     pub resized: [f32; 2],
     /// The open sidebar's width, the Details overlay's switch and where they persist.
-    pub layout: Layout,
+    pub layout: Tracked<Layout>,
     /// Changes, Browser, Simulator and Artifact: the floating panel cards on the right.
-    pub dock: Dock,
+    pub dock: Tracked<Dock>,
     /// The Terminals drawer under the Chat.
-    pub terminal_open: bool,
+    pub terminal_open: Tracked<bool>,
     /// The Details sections folded this session, by title.
-    pub details_folds: std::collections::HashSet<&'static str>,
+    pub details_folds: Tracked<std::collections::HashSet<&'static str>>,
     /// Whether the sidebar collapsed itself because the window got narrow, so widening it opens it again.
-    pub auto_collapsed: bool,
+    pub auto_collapsed: Tracked<bool>,
     /// The Chat the card shows, by row key.
-    pub open: Option<String>,
-    pub model: Rc<ShellModel>,
+    pub open: Tracked<Option<String>>,
+    pub model: Tracked<Rc<ShellModel>>,
     pub source: Arc<dyn DataSource>,
     /// Whether the last frame drew dark, for handlers, which don't see the system's scheme.
     pub drawn_dark: Cell<bool>,
     /// The menu bar, keys, notifications and the window's frame (`platform`).
-    pub host: crate::platform::Host,
+    pub host: Tracked<crate::platform::Host>,
     /// The connection to Milagre's daemon, when the window reads it.
     #[cfg(feature = "live")]
     pub live: Option<crate::live::shell::LiveShell>,
     /// The kit gallery, drawn instead of the shell while set.
     pub gallery: Option<Box<Gallery>>,
     /// The transcript's markdown: Copy ticks, diagrams showing their Source, the reply being written.
-    pub markdown: crate::markdown::MarkdownState,
+    pub markdown: Tracked<crate::markdown::MarkdownState>,
     /// The Changes, PR and diff panels.
-    pub review: crate::workspace::panel::changes::Review,
+    pub review: Tracked<crate::workspace::panel::changes::Review>,
     /// Settings: open or not, its page, and every value it edits.
-    pub settings: crate::settings::Settings,
+    pub settings: Tracked<crate::settings::Settings>,
     /// The open Chat's composer, or the new-Chat tray's.
-    pub composer: Composer,
+    pub composer: Tracked<Composer>,
     /// The composer's dictation: the take, its words in the draft, the microphone's states and the shortcut.
-    pub dictation: crate::workspace::chat::composer::dictation::DictationState,
+    pub dictation: Tracked<crate::workspace::chat::composer::dictation::DictationState>,
     /// Which menu, picker or hover card is open.
-    pub surfaces: Surfaces,
+    pub surfaces: Tracked<Surfaces>,
     /// The sidebar's data, choices and what it has open (`workspace::sidebar`).
-    pub sidebar: workspace::sidebar::SidebarState,
+    pub sidebar: Tracked<workspace::sidebar::SidebarState>,
     /// The Chat column: folds, answers, pills, find and quotes.
-    pub chat_column: crate::workspace::chat::transcript::ColumnState,
+    pub chat_column: Tracked<crate::workspace::chat::transcript::ColumnState>,
     /// The Browser panel: each Chat's tabs and the native pages over its card.
-    pub browser: crate::workspace::panel::browser::BrowserState,
+    pub browser: Tracked<crate::workspace::panel::browser::BrowserState>,
     /// The Chat's simulators: the Simulators pill, its popover and the docked viewer.
-    pub simulator: crate::workspace::panel::simulator::SimulatorState,
+    pub simulator: Tracked<crate::workspace::panel::simulator::SimulatorState>,
     /// The command palette (⌘K) and message search (⌘⇧K).
-    pub palette: crate::palette::Palette,
+    pub palette: Tracked<crate::palette::Palette>,
     /// Add Project and the other small dialogs.
-    pub dialogs: crate::dialogs::Dialogs,
+    pub dialogs: Tracked<crate::dialogs::Dialogs>,
     /// The update pill and card, the notice over the composer, toasts and failed saves.
-    pub notices: crate::notices::Notices,
+    pub notices: Tracked<crate::notices::Notices>,
     /// First launch: the Dawn intro, the Agent and Project steps, the first Chat's starters.
-    pub onboarding: crate::onboarding::Onboarding,
+    pub onboarding: Tracked<crate::onboarding::Onboarding>,
     /// Each Chat's Terminals and the drawer's height (`workspace::panel::terminal`).
-    pub terminals: crate::workspace::panel::terminal::Terminals,
+    pub terminals: Tracked<crate::workspace::panel::terminal::Terminals>,
     /// What main does with `setTimeout` and `setInterval`: confirmations reverting, autosaves, ticking times.
     pub timers: crate::ui::timers::Timers<State>,
     /// When the app next gives back the caches of what isn't on screen (`memory`).
@@ -91,17 +91,17 @@ pub struct State {
     /// The daemon calls Settings pages are waiting on (`settings::calls`).
     pub settings_calls: crate::settings::calls::Calls,
     /// Routines and flows: open or not, the page, each computer's Routines (`routines`).
-    pub routines: crate::routines::Routines,
+    pub routines: Tracked<crate::routines::Routines>,
     /// Paradise and the Designs page: the Chat's designs, the view, comments and choices (`workspace::panel::designs`).
-    pub designs: crate::workspace::panel::designs::Designs,
+    pub designs: Tracked<crate::workspace::panel::designs::Designs>,
     /// The canvas in place of the Chat (`canvas`).
-    pub canvas: crate::canvas::Canvas,
+    pub canvas: Tracked<crate::canvas::Canvas>,
     /// The Link workspace (`link`).
-    pub link: crate::link::Links,
+    pub link: Tracked<crate::link::Links>,
     /// The Pull requests page (`pull_requests`).
-    pub pull_requests: crate::pull_requests::PullRequests,
+    pub pull_requests: Tracked<crate::pull_requests::PullRequests>,
     /// Angelo: what the window knows of it, and its page (`angelo`).
-    pub angelo: crate::angelo::Angelo,
+    pub angelo: Tracked<crate::angelo::Angelo>,
 }
 
 impl State {
@@ -126,47 +126,47 @@ impl State {
         let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.chat.project);
         let onboarding = crate::onboarding::Onboarding::read(source.as_ref());
         State {
-            ap: Appearance::default(),
-            sidebar_open: true,
+            ap: Tracked::new(Appearance::default()),
+            sidebar_open: Tracked::new(true),
             drawn_window: Cell::new([WINDOW_SIZE.0, WINDOW_SIZE.1]),
             resized: [WINDOW_SIZE.0, WINDOW_SIZE.1],
-            layout: Layout::default(),
-            dock: Dock::default(),
-            terminal_open: false,
-            details_folds: Default::default(),
-            auto_collapsed: false,
-            open: Some(model.chat.key.clone()).filter(|key| !key.is_empty()),
-            model: Rc::new(model),
+            layout: Tracked::new(Layout::default()),
+            dock: Tracked::new(Dock::default()),
+            terminal_open: Tracked::new(false),
+            details_folds: Tracked::new(Default::default()),
+            auto_collapsed: Tracked::new(false),
+            open: Tracked::new(Some(model.chat.key.clone()).filter(|key| !key.is_empty())),
+            model: Tracked::new(Rc::new(model)),
             source,
             drawn_dark: Cell::new(true),
-            host: crate::platform::Host::default(),
+            host: Tracked::new(crate::platform::Host::default()),
             #[cfg(feature = "live")]
             live: None,
             gallery: None,
-            markdown: crate::markdown::MarkdownState::default(),
-            review,
-            settings: crate::settings::Settings::default(),
-            composer: Composer::default(),
-            dictation: Default::default(),
-            surfaces: Surfaces::default(),
-            sidebar,
-            chat_column: Default::default(),
-            browser: Default::default(),
-            simulator: Default::default(),
-            palette: Default::default(),
-            dialogs: Default::default(),
-            notices: Default::default(),
-            onboarding,
-            terminals: crate::workspace::panel::terminal::Terminals::load(),
+            markdown: Tracked::new(crate::markdown::MarkdownState::default()),
+            review: Tracked::new(review),
+            settings: Tracked::new(crate::settings::Settings::default()),
+            composer: Tracked::new(Composer::default()),
+            dictation: Tracked::new(Default::default()),
+            surfaces: Tracked::new(Surfaces::default()),
+            sidebar: Tracked::new(sidebar),
+            chat_column: Tracked::new(Default::default()),
+            browser: Tracked::new(Default::default()),
+            simulator: Tracked::new(Default::default()),
+            palette: Tracked::new(Default::default()),
+            dialogs: Tracked::new(Default::default()),
+            notices: Tracked::new(Default::default()),
+            onboarding: Tracked::new(onboarding),
+            terminals: Tracked::new(crate::workspace::panel::terminal::Terminals::load()),
             timers: Default::default(),
             sweep: Default::default(),
             settings_calls: Default::default(),
-            routines: Default::default(),
-            designs: Default::default(),
-            canvas: Default::default(),
-            link: Default::default(),
-            pull_requests: Default::default(),
-            angelo: Default::default(),
+            routines: Tracked::new(Default::default()),
+            designs: Tracked::new(Default::default()),
+            canvas: Tracked::new(Default::default()),
+            link: Tracked::new(Default::default()),
+            pull_requests: Tracked::new(Default::default()),
+            angelo: Tracked::new(Default::default()),
         }
         .with_composer()
     }
@@ -189,7 +189,7 @@ impl State {
 
     /// What this frame draws with; remembers the scheme for [`State::toggle_theme`].
     pub fn look(&self, system_dark: bool) -> Look {
-        let look = Look::new(self.ap, system_dark);
+        let look = Look::new(*self.ap, system_dark);
         self.drawn_dark.set(look.dark());
         look
     }
@@ -218,15 +218,15 @@ impl State {
         self.leave_angelo();
         let at = self.sidebar_clock();
         if let Ok(model) = ShellModel::load_at(self.source.as_ref(), Some(key), at) {
-            self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
-            self.model = Rc::new(model);
+            *self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
+            *self.model = Rc::new(model);
             self.reload_composer();
         }
     }
 
     pub fn toggle_sidebar(&mut self) {
-        self.sidebar_open = !self.sidebar_open;
-        self.auto_collapsed = false;
+        *self.sidebar_open = !*self.sidebar_open;
+        *self.auto_collapsed = false;
     }
 
     /// The root's layout: remembers the window's size and collapses the sidebar at 1024 points or less, opening it
@@ -240,16 +240,17 @@ impl State {
         let narrow = size[0] <= workspace::AUTO_COLLAPSE_WIDTH;
         let was_narrow = self.resized[0] <= workspace::AUTO_COLLAPSE_WIDTH;
         self.resized = size;
-        let sidebar = self.sidebar_open;
-        if narrow && !was_narrow && self.sidebar_open {
-            self.sidebar_open = false;
-            self.auto_collapsed = true;
-        } else if !narrow && self.auto_collapsed {
-            self.sidebar_open = true;
-            self.auto_collapsed = false;
+        let sidebar = *self.sidebar_open;
+        if narrow && !was_narrow && *self.sidebar_open {
+            *self.sidebar_open = false;
+            *self.auto_collapsed = true;
+        } else if !narrow && *self.auto_collapsed {
+            *self.sidebar_open = true;
+            *self.auto_collapsed = false;
         }
-        let closed = self.dock.make_room(workspace::close_room(self));
-        sidebar != self.sidebar_open || !closed.is_empty()
+        let room = workspace::close_room(self);
+        let closed = self.dock.make_room(room);
+        sidebar != *self.sidebar_open || !closed.is_empty()
     }
 
     /// The window's size in points, as the view last built it.
@@ -260,7 +261,8 @@ impl State {
     /// The Details overlay's corner toggle.
     pub fn toggle_details(&mut self) {
         workspace::chat::pills::close(self);
-        self.layout.set_details_open(!self.layout.details_open);
+        let open = !self.layout.details_open;
+        self.layout.set_details_open(open);
     }
 
     /// Opens a dock panel, closing others that no longer fit; an open one stays as it is.
@@ -276,7 +278,7 @@ impl State {
     }
 
     pub fn toggle_terminal(&mut self) {
-        self.terminal_open = !self.terminal_open;
+        *self.terminal_open = !*self.terminal_open;
     }
 
     /// ⌘⇧T: the other scheme from the one drawn.

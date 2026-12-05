@@ -431,9 +431,12 @@ fn rename_field(s: &State, look: Look, style: RowStyle) -> El {
             .width(None)
             .height(height)
             .text_style(look.sidebar(font))
-            .on_edit(|s: &mut State| match &mut s.sidebar.renaming {
-                Some((_, edit)) => edit,
-                None => &mut s.sidebar.scratch,
+            .on_edit(|s: &mut State| {
+                let sidebar = &mut *s.sidebar;
+                match &mut sidebar.renaming {
+                    Some((_, edit)) => edit,
+                    None => &mut sidebar.scratch,
+                }
             })
             .on_submit(|s: &mut State, _| s.sidebar_commit_rename())
             .on_key(|s: &mut State, key: &rune::KeyEvent, _| {
@@ -530,8 +533,8 @@ fn body(s: &State, look: Look, r: &Row, style: RowStyle, family: Option<Family>,
 pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Family>) -> El {
     let t = look.t;
     let style = s.sidebar.style;
-    let active = s.composer.new_chat.is_none()
-        && (s.open.as_deref() == Some(r.key.as_str()) || s.sidebar_stand_in().as_deref() == Some(r.key.as_str()));
+    let active =
+        !super::new_chat_open(s) && (s.open.as_deref() == Some(r.key.as_str()) || s.sidebar_stand_in().as_deref() == Some(r.key.as_str()));
     let renaming = s.sidebar.renaming.as_ref().is_some_and(|(key, _)| *key == r.key);
     let doneable = !r.done() && !renaming && s.sidebar.drag.is_none();
     let key = r.key.clone();

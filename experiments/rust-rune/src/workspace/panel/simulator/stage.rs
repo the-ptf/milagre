@@ -360,7 +360,7 @@ fn extras(look: Look, v: &Viewer) -> El {
 }
 
 fn draft(s: &mut State) -> &mut TextEdit {
-    match &mut s.simulator {
+    match &mut *s.simulator {
         super::SimulatorState { viewer: Some(v), .. } => &mut v.typing.draft,
         super::SimulatorState { spare, .. } => spare,
     }

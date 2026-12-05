@@ -287,7 +287,7 @@ impl State {
 
     fn designs_reset(&mut self, chat: Option<String>) {
         let expanded = self.designs.expanded;
-        self.designs = Designs { chat, expanded, ..Designs::default() };
+        *self.designs = Designs { chat, expanded, ..Designs::default() };
     }
 
     /// Reads the list, the comments and the library for the open Chat.
@@ -630,8 +630,8 @@ pub fn poll(s: &mut State, clock: f64, _tx: &mut Tx) -> bool {
             s.designs_home_load();
         }
     }
-    if s.designs.chat != s.open {
-        let open = s.open.clone();
+    if s.designs.chat != *s.open {
+        let open = (*s.open).clone();
         s.designs_reset(open);
         s.designs_load();
         return true;

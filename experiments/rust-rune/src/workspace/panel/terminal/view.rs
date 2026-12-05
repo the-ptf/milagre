@@ -108,7 +108,7 @@ fn header(s: &State, look: Look, layer: &mut Layer) -> El {
         .child(plus);
     let hide = IconButton::new("terminal/hide", &icons::ARROW_DOWN_01, "Hide Terminals")
         .shortcut(shortcut(s, Command::ToggleTerminal))
-        .on_press(|s: &mut State, _: &mut Tx| s.terminal_open = false)
+        .on_press(|s: &mut State, _: &mut Tx| *s.terminal_open = false)
         .build(look);
     row()
         .key("terminal/header")
@@ -291,7 +291,7 @@ fn body(s: &State, look: Look, layer: &mut Layer) -> El {
 fn fit(s: &mut State, size: [f32; 2], clock: f64) {
     s.terminals.body = size;
     let grid = s.terminals.grid_size();
-    let chat = s.open.clone();
+    let chat = (*s.open).clone();
     if let Some(session) = s.terminals.active_mut(chat.as_deref()) {
         session.fit(grid, clock);
     }

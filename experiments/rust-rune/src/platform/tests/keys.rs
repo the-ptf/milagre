@@ -125,11 +125,11 @@ fn menu_items_show_the_keymaps_chords() {
 #[test]
 fn the_window_routes_keys_to_commands() {
     let mut rt = runtime();
-    assert!(read(&mut rt, |s| s.sidebar_open));
+    assert!(read(&mut rt, |s| *s.sidebar_open));
     press(&mut rt, cmd('b'));
-    assert!(!read(&mut rt, |s| s.sidebar_open));
+    assert!(!read(&mut rt, |s| *s.sidebar_open));
     press(&mut rt, cmd('b'));
-    assert!(read(&mut rt, |s| s.sidebar_open));
+    assert!(read(&mut rt, |s| *s.sidebar_open));
 
     let before = read(&mut rt, |s| s.ap.mode);
     press(&mut rt, shift_cmd('m'));
@@ -138,7 +138,7 @@ fn the_window_routes_keys_to_commands() {
     let second = read(&mut rt, |s| s.model.rows.get(1).map(|row| row.key.clone()));
     if let Some(second) = second {
         press(&mut rt, cmd('2'));
-        assert_eq!(read(&mut rt, |s| s.open.clone()), Some(second));
+        assert_eq!(read(&mut rt, |s| (*s.open).clone()), Some(second));
     }
 
     press(&mut rt, cmd('k'));
@@ -178,7 +178,7 @@ fn panel_keys_open_and_close_their_card() {
     press(&mut rt, shift_cmd('d'));
     assert_eq!(read(&mut rt, |s| s.dock.open_panels()), vec![PanelKind::Changes]);
     press(&mut rt, cmd('j'));
-    assert!(read(&mut rt, |s| s.terminal_open));
+    assert!(read(&mut rt, |s| *s.terminal_open));
     press(&mut rt, cmd('j'));
-    assert!(!read(&mut rt, |s| s.terminal_open));
+    assert!(!read(&mut rt, |s| *s.terminal_open));
 }

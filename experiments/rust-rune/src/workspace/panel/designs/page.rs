@@ -152,8 +152,8 @@ impl State {
     pub fn designs_page_close(&mut self) {
         self.designs.library_page = None;
         self.designs_page(Page::Canvas);
-        if self.designs.chat != self.open {
-            let open = self.open.clone();
+        if self.designs.chat != *self.open {
+            let open = (*self.open).clone();
             self.designs_reset(open);
         }
     }
@@ -161,7 +161,7 @@ impl State {
     /// A sidebar Project's Designs: the page on that Project, read through the open Chat when it is one of its
     /// Chats, else through the Project's scope alone.
     pub fn designs_page_for_scope(&mut self, scope: &str) {
-        let current = self.open.clone().filter(|key| key.rsplit_once('#').is_some_and(|(s, _)| s == scope));
+        let current = (*self.open).clone().filter(|key| key.rsplit_once('#').is_some_and(|(s, _)| s == scope));
         let key = current.unwrap_or_else(|| format!("{scope}#0"));
         if self.designs.chat.as_deref() != Some(key.as_str()) {
             self.designs_reset(Some(key));
@@ -174,8 +174,8 @@ impl State {
         if self.designs_page_open() {
             self.designs_page_close();
         } else {
-            if self.designs.chat != self.open {
-                let open = self.open.clone();
+            if self.designs.chat != *self.open {
+                let open = (*self.open).clone();
                 self.designs_reset(open);
                 self.designs_load();
             }

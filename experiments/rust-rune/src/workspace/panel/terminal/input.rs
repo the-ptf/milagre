@@ -46,7 +46,7 @@ pub fn key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         }
         return true;
     }
-    let chat = s.open.clone();
+    let chat = (*s.open).clone();
     let Some(session) = s.terminals.active_mut(chat.as_deref()) else { return false };
     match keys::route(key, session.emulator.mode()) {
         KeyRoute::Shell(bytes) => {
@@ -68,7 +68,7 @@ pub fn key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
 
 /// Copies the selection and clears it (`copySelection`).
 pub fn copy(s: &mut State, tx: &mut Tx) {
-    let chat = s.open.clone();
+    let chat = (*s.open).clone();
     let Some(session) = s.terminals.active_mut(chat.as_deref()) else { return };
     let Some(text) = session.emulator.selection_text() else { return };
     session.emulator.clear_selection();
@@ -79,7 +79,7 @@ pub fn copy(s: &mut State, tx: &mut Tx) {
 pub fn paste(_: &mut State, tx: &mut Tx) {
     tx.read_clipboard(|s: &mut State, content, _: &mut Tx| {
         let text = content.text().to_owned();
-        let chat = s.open.clone();
+        let chat = (*s.open).clone();
         let Some(session) = s.terminals.active_mut(chat.as_deref()) else { return };
         let data = if text.is_empty() { "\x16".to_owned() } else { keys::paste_bytes(&text, session.emulator.mode()) };
         session.emulator.scroll_to_bottom();
@@ -110,7 +110,7 @@ pub fn drag(s: &mut State, d: &mut Drag, tx: &mut Tx) {
     let link = (d.phase == Phase::Up && d.clicks == 1 && d.dx.abs() < 4.0 && d.dy.abs() < 4.0)
         .then(|| s.terminals.active(s.open.as_deref()).and_then(|session| session.emulator.link_at(col, row)))
         .flatten();
-    let chat = s.open.clone();
+    let chat = (*s.open).clone();
     let Some(session) = s.terminals.active_mut(chat.as_deref()) else { return };
     let mode = session.emulator.mode();
     if mouse_reporting(mode) {
@@ -155,7 +155,7 @@ pub fn wheel(s: &mut State, e: WheelEvent, _: &mut Tx) -> bool {
         return true;
     }
     let at = cell_at(&s.terminals, e.x, e.y);
-    let chat = s.open.clone();
+    let chat = (*s.open).clone();
     let Some(session) = s.terminals.active_mut(chat.as_deref()) else { return false };
     let mode = session.emulator.mode();
     if mouse_reporting(mode) {

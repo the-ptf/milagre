@@ -61,7 +61,7 @@ pub fn github_issues(s: &mut State) {
 }
 
 pub fn link_issue(s: &mut State) {
-    let Some(key) = s.open.clone() else { return };
+    let Some(key) = (*s.open).clone() else { return };
     s.dialogs_show_link_issue(&key);
     s.dialogs_issues_read(false);
 }

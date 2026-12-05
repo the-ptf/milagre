@@ -19,6 +19,7 @@ use crate::theme::elevation::{lifted, shadow_card};
 use crate::theme::metrics::{RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::ui::button::{IconButton, IconSide, Toggle};
 use crate::ui::project_tile;
+use crate::ui::zone::zone;
 
 pub const INSET: f32 = 8.0;
 /// The footer's vertical padding (`py-1.5`).
@@ -166,8 +167,20 @@ fn handle(s: &State) -> El {
         })
 }
 
-/// The card, and its resize handle while it is open.
+/// The card, and its resize handle while it is open. The card is a zone: typing in the composer or a streaming reply
+/// leaves it as it was.
 pub fn view(s: &State, look: Look) -> Vec<El> {
+    let window = s.window();
+    let inputs = (look.stamp(), window.map(f32::to_bits), sidebar::new_chat_open(s));
+    let card = zone("sidebar", inputs, || card(s, look));
+    let mut out = vec![card];
+    if *s.sidebar_open {
+        out.push(handle(s));
+    }
+    out
+}
+
+fn card(s: &State, look: Look) -> El {
     let t = look.t;
     let frame = el()
         .key("sidebar")
@@ -177,11 +190,6 @@ pub fn view(s: &State, look: Look) -> Vec<El> {
         .fill(t.surface)
         .role("navigation")
         .label("Workspace navigation");
-    let body = el().children(backdrop::panel_grain(look)).child(if s.sidebar_open { open(s, look) } else { rail(s, look) });
-    let card = lifted(frame, RADIUS_WINDOW, shadow_card(t), body);
-    let mut out = vec![card];
-    if s.sidebar_open {
-        out.push(handle(s));
-    }
-    out
+    let body = el().children(backdrop::panel_grain(look)).child(if *s.sidebar_open { open(s, look) } else { rail(s, look) });
+    lifted(frame, RADIUS_WINDOW, shadow_card(t), body)
 }

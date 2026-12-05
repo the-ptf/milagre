@@ -99,7 +99,7 @@ impl State {
 
     fn save_window(&self) {
         let (Some(file), Some(placement)) = (&self.host.window_file, &self.host.placement) else { return };
-        if let Err(error) = file.save(&SavedWindow::from_placement(placement, !self.sidebar_open)) {
+        if let Err(error) = file.save(&SavedWindow::from_placement(placement, !*self.sidebar_open)) {
             eprintln!("window state: {error}");
         }
     }

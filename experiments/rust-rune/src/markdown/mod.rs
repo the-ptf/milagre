@@ -147,6 +147,9 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     let chat = &s.model.chat;
+    if s.markdown.live.is_none() && streaming_item(&chat.items, chat.running).is_none() {
+        return changed;
+    }
     let writing = streaming_item(&chat.items, chat.running).and_then(|ix| match &chat.items[ix] {
         TranscriptItem::Assistant(body) => Some((ix, body.clone())),
         _ => None,
@@ -172,13 +175,22 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
-fn runs_here(s: &State) -> bool {
-    s.open.as_deref().is_some_and(|chat| !s.sidebar.data.computers.is_read_only(crate::logic::identity::scopes::computer_of_key(chat)))
+/// Whether code blocks can run here: the open Chat's computer isn't read-only. Read without tracking the sidebar, so a
+/// sidebar change doesn't build the transcript again; the transcript's zone takes it as an input instead.
+pub fn runs_here(s: &State) -> bool {
+    let computers = &rune::Tracked::untracked(&s.sidebar).data.computers;
+    s.open.as_deref().is_some_and(|chat| !computers.is_read_only(crate::logic::identity::scopes::computer_of_key(chat)))
 }
 
 /// Everything a saved reply reads of the state besides its text, for a row kept until one of them changes.
 pub fn reply_reads(s: &State) -> impl Hash + '_ {
-    (s.markdown.copied.as_ref().map(|(key, _)| key.as_str()), &s.markdown.sources, runs_here(s), &s.terminals.run_error)
+    (s.markdown.copied.as_ref().map(|(key, _)| key.as_str()), &s.markdown.sources, runs_here(s), run_error(s))
+}
+
+/// The code block whose Run failed, and why. Read without tracking the terminals, which their poll moves every frame:
+/// the transcript's zone takes it as an input instead.
+pub fn run_error(s: &State) -> &Option<(String, String)> {
+    &rune::Tracked::untracked(&s.terminals).run_error
 }
 
 /// What every block of one message draws with.
@@ -210,7 +222,7 @@ impl Ctx {
             sources,
             html,
             runs,
-            run_error: s.terminals.run_error.clone().filter(|(block, _)| runs && block.starts_with(&format!("{key}/"))),
+            run_error: run_error(s).clone().filter(|(block, _)| runs && block.starts_with(&format!("{key}/"))),
         })
     }
 

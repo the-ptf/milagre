@@ -47,7 +47,12 @@ pub fn follow(s: &mut State) -> bool {
     let mut read = false;
     for (channel, shows, reread) in FOLLOWS {
         let version = s.source.topic(channel);
-        if s.settings.followed.0.insert(channel, version).unwrap_or(version) == version {
+        let seen = s.settings.followed.0.get(channel).copied();
+        if seen == Some(version) {
+            continue;
+        }
+        s.settings.followed.0.insert(channel, version);
+        if seen.is_none() {
             continue;
         }
         if shows(s) {

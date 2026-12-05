@@ -43,7 +43,7 @@ impl State {
         let follow_ups = self.composer.follow_ups;
         let focused = self.composer.edit.focused;
         let key = self.model.chat.key.clone();
-        self.composer = Composer::load(self.source.as_ref(), &key, self.model.chat.running, history);
+        *self.composer = Composer::load(self.source.as_ref(), &key, self.model.chat.running, history);
         self.composer.follow_ups = follow_ups;
         self.composer.pr_dismissed = dismissed;
         self.composer.edit.focused = focused;
@@ -441,7 +441,7 @@ impl State {
         }
         composer.new_chat = Some(tray);
         composer.edit.focused = true;
-        self.composer = composer;
+        *self.composer = composer;
         self.surfaces.close();
         self.dock.close(crate::workspace::dock::PanelKind::Changes);
     }

@@ -141,8 +141,9 @@ impl State {
 
     fn browser_ports_landed(&mut self, snapshot: &Value) {
         let next = ports(snapshot);
-        for chat in self.browser.listing.ported.iter().filter(|chat| !next.contains_key(*chat)) {
-            if let Some(feed) = self.browser.feeds.get_mut(chat) {
+        let browser = &mut *self.browser;
+        for chat in browser.listing.ported.iter().filter(|chat| !next.contains_key(*chat)) {
+            if let Some(feed) = browser.feeds.get_mut(chat) {
                 feed.ports.clear();
             }
         }

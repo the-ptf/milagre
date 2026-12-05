@@ -328,8 +328,19 @@ fn settled<T: Clone + Default>(read: &Read<T>) -> Option<T> {
     (!read.loading()).then(|| read.ok().cloned().unwrap_or_default())
 }
 
-/// Reads the open Chat's undo points and review threads, again for each Chat the column shows.
+/// Reads the open Chat's undo points and review threads, again for each Chat the column shows. Once both have
+/// settled for the Chat it leaves the column alone, so the transcript isn't built again for nothing.
 pub fn poll(s: &mut State) -> bool {
+    let pills = &s.chat_column.pills;
+    let chat = &s.model.chat;
+    if pills.read_for == chat.key
+        && !pills.checkpoint_read.loading()
+        && !pills.review_read.loading()
+        && (pills.checkpoints.is_some() || chat.key.is_empty())
+        && (pills.review.is_some() || chat.thread.scope.is_none())
+    {
+        return false;
+    }
     let mut changed = false;
     let key = s.model.chat.key.clone();
     let pills = &mut s.chat_column.pills;

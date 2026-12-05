@@ -10,7 +10,7 @@ use crate::data::FixtureSource;
 pub fn first_launch_fixture(s: &mut State) {
     s.source = Arc::new(FixtureSource::without_project());
     let seen = s.onboarding.seen_file.take();
-    s.onboarding = Onboarding::first_launch(Onboarding::read(s.source.as_ref()).rows);
+    *s.onboarding = Onboarding::first_launch(Onboarding::read(s.source.as_ref()).rows);
     if let Some(file) = seen {
         s.onboarding.remember_in(file);
     }
@@ -25,7 +25,7 @@ fn steps(s: &mut State, step: Step) {
 
 pub fn intro(s: &mut State) {
     first_launch_fixture(s);
-    s.onboarding = Onboarding { still: true, ..Onboarding::first_launch(s.onboarding.rows.clone()) };
+    *s.onboarding = Onboarding { still: true, ..Onboarding::first_launch(s.onboarding.rows.clone()) };
 }
 
 pub fn agent(s: &mut State) {

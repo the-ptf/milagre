@@ -23,7 +23,8 @@ pub const MORE_KEY: &str = "pr/more";
 
 fn merge(s: &mut State, admin: bool, tx: &mut Tx) {
     let step = if admin { Confirm::Admin } else { Confirm::Merge };
-    let pane = &mut s.review.pr;
+    let review = &mut *s.review;
+    let pane = &mut review.pr;
     if pane.confirming != Some(step) {
         pane.confirming = Some(step);
         pane.confirm_until = tx.clock() + CONFIRM_SECONDS;
@@ -32,7 +33,7 @@ fn merge(s: &mut State, admin: bool, tx: &mut Tx) {
     }
     pane.confirming = None;
     let Some(pr) = pane.pr() else { return };
-    let method = pane.merge_method(&s.review.prefs, &pr.url);
+    let method = pane.merge_method(&review.prefs, &pr.url);
     send(s, "merge", PrWrite::Merge { method, admin, auto: None }, false);
 }
 

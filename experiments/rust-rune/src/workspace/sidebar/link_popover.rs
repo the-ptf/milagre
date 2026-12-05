@@ -164,9 +164,12 @@ fn ask_field(look: Look, kit: &Kit, source: &LinkChat, target: &LinkChat, ask: &
                     .width(None)
                     .placeholder(format!("What should it ask “{}” to do?", target.label))
                     .label(format!("Ask “{}” (optional)", source.label))
-                    .on_edit(|s: &mut State| match &mut s.sidebar.links_open {
-                        Some(LinkOverlay::Ask { ask, .. }) => ask.as_mut(),
-                        _ => &mut s.sidebar.scratch,
+                    .on_edit(|s: &mut State| {
+                        let sidebar = &mut *s.sidebar;
+                        match &mut sidebar.links_open {
+                            Some(LinkOverlay::Ask { ask, .. }) => ask.as_mut(),
+                            _ => &mut sidebar.scratch,
+                        }
                     })
                     .on_key(|s: &mut State, key: &KeyEvent, _| {
                         if confirm_key(key) {
@@ -363,9 +366,12 @@ fn pick_view(look: Look, kit: &Kit, overlay: &LinkOverlay, layer: &mut Vec<El>) 
                     .width(None)
                     .placeholder("Search chats")
                     .label("Search chats")
-                    .on_edit(|s: &mut State| match &mut s.sidebar.links_open {
-                        Some(LinkOverlay::Pick { query, .. }) => query.as_mut(),
-                        _ => &mut s.sidebar.scratch,
+                    .on_edit(|s: &mut State| {
+                        let sidebar = &mut *s.sidebar;
+                        match &mut sidebar.links_open {
+                            Some(LinkOverlay::Pick { query, .. }) => query.as_mut(),
+                            _ => &mut sidebar.scratch,
+                        }
                     })
                     .on_change(|s: &mut State, _| s.sidebar_link_query_changed())
                     .on_key(|s: &mut State, key: &KeyEvent, _| match key.key {

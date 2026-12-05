@@ -23,7 +23,7 @@ pub const BAR_END: f32 = BAR_LEFT + 3.0 * CONTROL_MD + 2.0 * BAR_GAP;
 pub const TITLE_INSET: f32 = 12.0;
 
 fn bar(s: &State, look: Look) -> El {
-    let open = s.sidebar_open;
+    let open = *s.sidebar_open;
     let toggle_label = if open { "Collapse sidebar" } else { "Expand sidebar" };
     row()
         .key("bar")
@@ -209,7 +209,7 @@ pub fn corner_buttons(s: &State, look: Look) -> Vec<El> {
                 &icons::COMPUTER_TERMINAL_01,
                 "Toggle Terminals panel",
                 "Terminals",
-                s.terminal_open,
+                *s.terminal_open,
                 shortcut(s, Command::ToggleTerminal),
             )
             .on_press(|s: &mut State, tx| s.run_command(Command::ToggleTerminal, tx))

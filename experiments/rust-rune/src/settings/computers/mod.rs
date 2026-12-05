@@ -233,8 +233,9 @@ fn load_this_mac(s: &mut State) {
 }
 
 fn load_computer(s: &mut State) {
-    let page = &mut s.settings.pages.computers;
-    let Some(computer) = page.computer(&s.settings.target).cloned() else { return };
+    let settings = &mut *s.settings;
+    let page = &mut settings.pages.computers;
+    let Some(computer) = page.computer(&settings.target).cloned() else { return };
     page.name = TextEdit::new(computer.name.clone());
     page.open = Some(computer.id.clone());
     if !computer.online() {

@@ -122,7 +122,7 @@ fn a_github_issue_starts_the_new_chat_with_main_first_message() {
 fn link_issue_links_the_worktree_and_says_how_the_branch_changed() {
     let fixture = FixtureSource::new();
     let mut rt = runtime(&fixture);
-    let chat = rt.state.open.clone().expect("an open Chat");
+    let chat = (*rt.state.open).clone().expect("an open Chat");
     rt.update(|s, tx| s.dialogs_link_issue(&chat, tx));
     rt.frame(1.0 / 60.0);
     assert!(rt.find("issues/0").is_some());

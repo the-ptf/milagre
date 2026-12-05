@@ -14,7 +14,7 @@ use crate::workspace::panel::diff::comments;
 fn open(s: &mut State, review: ReviewFixture) {
     s.source = Arc::new(FixtureSource::new().with_review(review));
     super::show(s);
-    s.review = Review::new();
+    *s.review = Review::new();
     s.review.prefs = Prefs::default();
     let (key, project) = (s.model.chat.key.clone(), s.model.chat.project.clone());
     let source = s.source.clone();
@@ -111,7 +111,7 @@ fn with_comment(s: &mut State) {
     let Some(line) = hunk.lines.iter().position(|line| line.kind == crate::logic::diff::parse::LineKind::Add) else { return };
     let Some(selection) = comments::selection_from_rows(hunk, line, line, None) else { return };
     let mode = s.review.shown_mode();
-    let review = &mut s.review;
+    let review = &mut *s.review;
     review.diff.add(&mut review.prefs, mode, &path, selection, "Rename this so it says what it holds.".to_string());
 }
 

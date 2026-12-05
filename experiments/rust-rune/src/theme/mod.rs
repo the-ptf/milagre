@@ -39,6 +39,13 @@ impl Look {
         self.t.is_dark()
     }
 
+    /// Changes whenever the look does: its theme and every choice in Appearance but the theme pair it came from.
+    pub fn stamp(&self) -> u64 {
+        let mut hasher = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&(std::ptr::from_ref(self.t) as usize, format!("{:?}", Appearance { themes: None, ..self.ap })), &mut hasher);
+        std::hash::Hasher::finish(&hasher)
+    }
+
     /// A chrome text step in the chosen UI font.
     pub fn ui(&self, style: TextStyle) -> TextStyle {
         self.ap.ui(style)

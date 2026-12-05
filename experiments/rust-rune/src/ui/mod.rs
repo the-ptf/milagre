@@ -21,6 +21,7 @@ pub mod overlay;
 pub mod scroll;
 pub mod slider;
 pub mod timers;
+pub mod zone;
 
 #[cfg(test)]
 mod tests;

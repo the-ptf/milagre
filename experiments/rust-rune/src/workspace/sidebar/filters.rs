@@ -242,7 +242,7 @@ pub fn overlay(s: &State, kit: &Kit, layer: &mut Vec<El>) {
             )
         })
         .collect();
-    let (placement, gap) = if s.sidebar_open { (Placement::TopStart, FILTERS_MENU_GAP) } else { (Placement::RightEnd, FILTERS_RAIL_GAP) };
+    let (placement, gap) = if *s.sidebar_open { (Placement::TopStart, FILTERS_MENU_GAP) } else { (Placement::RightEnd, FILTERS_RAIL_GAP) };
     let mut menu = Menu::new(FILTERS_MENU)
         .open(true)
         .label("Filters")

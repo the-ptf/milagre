@@ -333,6 +333,25 @@ fn an_idle_running_turn_builds_nothing_while_its_clocks_tick() {
 }
 
 #[test]
+fn a_clock_that_takes_another_shape_builds_the_transcript_for_its_wider_box() {
+    let (mut rt, _) = runtime_with(|_| {});
+    rt.frame(1.0);
+    let key = "chat/fold/live.f/duration";
+    let shape = |label: &str| label.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect::<String>();
+    let label = |rt: &Runtime<State>| rt.state.chat_column.ticks.label(key).expect("the fold's clock");
+    let (start, width) = (label(&rt), rt.presented(key).expect("the fold's clock").0[2]);
+    let builds = crate::ui::zone::builds("chat/scroll");
+    while shape(&label(&rt)) == shape(&start) {
+        assert_eq!(crate::ui::zone::builds("chat/scroll"), builds, "{} kept the shape of {start}", label(&rt));
+        rt.frame(1.0);
+    }
+    rt.frame(0.016);
+    assert!(crate::ui::zone::builds("chat/scroll") > builds, "{start} became {}", label(&rt));
+    assert_eq!(element_text(&rt, key), Some(label(&rt)), "built with the label that changed shape");
+    assert!(rt.presented(key).expect("the fold's clock").0[2] > width, "{start} became {}, in a wider box", label(&rt));
+}
+
+#[test]
 fn a_fold_header_is_named_by_what_it_shows() {
     let (mut rt, _) = runtime_with(|_| {});
     press(&mut rt, "chat/fold/live.f/header");

@@ -213,7 +213,7 @@ impl Terminals {
 
 /// Starts a Terminal in the open Chat, typing `command` into it (the Run button, which names its `block`).
 pub fn open_new(s: &mut State, command: Option<String>, block: Option<String>) {
-    let Some(chat) = s.open.clone() else { return };
+    let Some(chat) = (*s.open).clone() else { return };
     if s.terminals.opening.is_some() {
         return;
     }
@@ -228,23 +228,23 @@ pub fn open_new(s: &mut State, command: Option<String>, block: Option<String>) {
 
 /// Shows Terminal `id` and gives it the keyboard.
 pub fn show(s: &mut State, id: &Arc<str>) {
-    let Some(chat) = s.open.clone() else { return };
+    let Some(chat) = (*s.open).clone() else { return };
     let entry = s.terminals.chats.entry(chat).or_default();
     entry.active = Some(id.clone());
     entry.open = true;
-    s.terminal_open = true;
+    *s.terminal_open = true;
     s.terminals.focus_next = Some(id.clone());
 }
 
 /// Closes Terminal `id`; a busy one asks first ("End …").
 pub fn close(s: &mut State, id: &Arc<str>, tx: &mut Tx) {
     let Some(session) = s.terminals.sessions.get(id) else { return };
+    let chat = session.info.chat.clone();
     if session.info.busy && s.terminals.armed.as_ref() != Some(id) {
         s.terminals.armed = Some(id.clone());
         return;
     }
     s.terminals.armed = None;
-    let chat = session.info.chat.clone();
     let refocus = s.terminals.focused;
     let source = s.source.clone();
     let _ = call(&source, source.terminal_close(chat.clone(), id.clone()));
@@ -260,7 +260,7 @@ pub fn close(s: &mut State, id: &Arc<str>, tx: &mut Tx) {
 
 /// Chooses the shell new Terminals run (`terminal:setShell`); `None` is Automatic.
 pub fn choose_shell(s: &mut State, shell: Option<String>) {
-    let Some(chat) = s.open.clone() else { return };
+    let Some(chat) = (*s.open).clone() else { return };
     let source = s.source.clone();
     s.terminals.saving_shell = true;
     match call(&source, source.terminal_set_shell(chat.as_str().into(), shell)) {
@@ -297,7 +297,7 @@ fn follow(s: &mut State) -> bool {
         return false;
     }
     s.terminals.pushes = pushes;
-    let mut chats: Vec<String> = s.terminals.chats.keys().cloned().chain(s.open.clone()).collect();
+    let mut chats: Vec<String> = s.terminals.chats.keys().cloned().chain((*s.open).clone()).collect();
     chats.sort();
     chats.dedup();
     for chat in chats {
@@ -308,7 +308,7 @@ fn follow(s: &mut State) -> bool {
 
 fn apply_list(s: &mut State, chat: &str, terminals: Vec<TerminalInfo>) {
     let current = s.open.as_deref() == Some(chat);
-    let t = &mut s.terminals;
+    let t = &mut *s.terminals;
     let entry = t.chats.entry(chat.to_owned()).or_default();
     for gone in entry.ids.iter().filter(|id| !terminals.iter().any(|info| &info.id == *id)) {
         t.sessions.remove(gone);
@@ -323,7 +323,7 @@ fn apply_list(s: &mut State, chat: &str, terminals: Vec<TerminalInfo>) {
     let was = entry.open;
     entry.open &= !entry.ids.is_empty();
     if current && was && !entry.open {
-        s.terminal_open = false;
+        *s.terminal_open = false;
     }
 }
 
@@ -338,7 +338,7 @@ fn add(s: &mut State, info: TerminalInfo) {
     entry.active = Some(id.clone());
     entry.open = true;
     if s.open.as_deref() == Some(chat.as_str()) {
-        s.terminal_open = true;
+        *s.terminal_open = true;
     }
     s.terminals.focus_next = Some(id);
 }
@@ -355,7 +355,7 @@ fn remove(s: &mut State, chat: &str, id: &Arc<str>) {
     }
     entry.open &= !entry.ids.is_empty();
     if s.open.as_deref() == Some(chat) {
-        s.terminal_open = entry.open;
+        *s.terminal_open = entry.open;
     }
 }
 
@@ -377,7 +377,7 @@ fn opened(s: &mut State, chat: &str, block: Option<String>, answer: Answer<Termi
             let entry = s.terminals.chats.entry(chat.to_owned()).or_default();
             entry.open &= !entry.ids.is_empty();
             if s.open.as_deref() == Some(chat) {
-                s.terminal_open = entry.open;
+                *s.terminal_open = entry.open;
             }
         }
     }
@@ -385,11 +385,11 @@ fn opened(s: &mut State, chat: &str, block: Option<String>, answer: Answer<Termi
 
 /// Follows the open Chat: its drawer's switch, a Chat change, the shells.
 fn sync(s: &mut State) -> bool {
-    let chat = s.open.clone();
+    let chat = (*s.open).clone();
     let mut changed = false;
     if !s.terminals.started || chat != s.terminals.synced {
         if s.terminals.started && s.terminals.synced.is_some() {
-            s.terminal_open = s.terminals.chat(chat.as_deref()).is_some_and(|entry| entry.open);
+            *s.terminal_open = s.terminals.chat(chat.as_deref()).is_some_and(|entry| entry.open);
             s.terminals.profiles = None;
             s.terminals.profiles_due = 0.0;
             s.terminals.armed = None;
@@ -402,7 +402,7 @@ fn sync(s: &mut State) -> bool {
         changed = true;
     }
     let Some(chat) = chat else { return changed };
-    let want = s.terminal_open;
+    let want = *s.terminal_open;
     let entry = s.terminals.chats.entry(chat).or_default();
     if want == entry.open {
         return changed;
@@ -423,11 +423,12 @@ fn pump(s: &mut State, clock: f64) -> (bool, Option<f64>) {
     let mut changed = false;
     let mut due: Option<f64> = None;
     let mut ended = Vec::new();
-    for (id, session) in &mut s.terminals.sessions {
+    let terminals = &mut *s.terminals;
+    for (id, session) in &mut terminals.sessions {
         let pumped = session.pump(&source, clock);
         changed |= pumped.changed;
         if pumped.changed && active.as_ref() == Some(id) {
-            s.terminals.activity = clock;
+            terminals.activity = clock;
         }
         due = [due, pumped.due].into_iter().flatten().reduce(f64::min);
         if session.ended {
@@ -452,7 +453,7 @@ fn shells(s: &mut State, clock: f64) -> (bool, Option<f64>) {
         shell_chosen(s, answer);
         changed = true;
     }
-    if !s.terminal_open || s.open.is_none() {
+    if !*s.terminal_open || s.open.is_none() {
         return (changed, None);
     }
     if s.terminals.profiles_read.is_none() && clock >= s.terminals.profiles_due {
@@ -472,8 +473,8 @@ fn shells(s: &mut State, clock: f64) -> (bool, Option<f64>) {
 }
 
 fn blink(s: &mut State, clock: f64) -> (bool, Option<f64>) {
-    let t = &mut s.terminals;
-    if !(t.focused && s.terminal_open) {
+    let t = &mut *s.terminals;
+    if !(t.focused && *s.terminal_open) {
         let changed = !t.blink_on;
         t.blink_on = true;
         return (changed, None);
@@ -511,7 +512,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let (blinked, blink_due) = blink(s, clock);
     changed |= pumped || shells_changed || blinked;
     if let Some(id) = s.terminals.focus_next.clone()
-        && s.terminal_open
+        && *s.terminal_open
         && s.terminals.chat(s.open.as_deref()).and_then(|entry| entry.active.as_ref()) == Some(&id)
     {
         s.terminals.focus_next = None;

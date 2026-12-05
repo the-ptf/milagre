@@ -337,6 +337,9 @@ impl State {
             self.dictation_discard();
             return true;
         }
+        if self.dictation.take.is_none() {
+            return false;
+        }
         let events = self.dictation.take.as_mut().map(|take| take.events()).unwrap_or_default();
         let changed = !events.is_empty();
         for event in events {

@@ -12,7 +12,7 @@ pub const OPEN_COMMENT: &str = "b2d4f6a8";
 
 /// The panel open on the fixture's Chat, everything read.
 pub fn open(s: &mut State) {
-    s.designs.chat = s.open.clone();
+    s.designs.chat = (*s.open).clone();
     s.designs_load();
     s.designs_fetch();
     if !s.dock.is_open(PanelKind::Artifacts) {
@@ -114,7 +114,7 @@ pub fn page_menu(s: &mut State) {
 
 /// The Designs page at its Design system: none yet.
 pub fn page_system(s: &mut State) {
-    s.designs.chat = s.open.clone();
+    s.designs.chat = (*s.open).clone();
     s.designs_load();
     s.designs_fetch();
     super::page::open(s);

@@ -387,7 +387,7 @@ pub fn show_pr(s: &mut State) {
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let mut changed = false;
     s.review.clock = clock;
-    if let Some(open) = s.open.clone()
+    if let Some(open) = (*s.open).clone()
         && s.review.synced.as_deref() != Some(open.as_str())
     {
         if s.link_shown() {
@@ -406,7 +406,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
         changed = true;
     }
     s.review.shown = shown;
-    let review = &mut s.review;
+    let review = &mut *s.review;
     changed |= review.uncommitted.land();
     changed |= review.committed.land();
     changed |= review.comparison.history.land();
@@ -418,7 +418,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     }
     let pr_shown = shown && review.shown_mode() == Mode::Pr;
     let source = s.source.clone();
-    let review = &mut s.review;
+    let review = &mut *s.review;
     changed |= review.pr.poll(source.as_ref(), pr_shown, clock, tx);
     changed |= review.diff.land();
     changed |= crate::workspace::panel::pr::commit::poll(s, tx);

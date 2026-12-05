@@ -42,7 +42,7 @@ pub fn content(s: &State, look: Look, drawn: bool) -> (Option<El>, El) {
     if !drawn {
         return (Some(el().h(ROW_HEIGHT)), el());
     }
-    let key = s.open.clone().unwrap_or_default();
+    let key = (*s.open).clone().unwrap_or_default();
     let tab = s.browser_tab().cloned().unwrap_or_else(blank_tab);
     let body = col().key("browser/body").w_full().grow(1.0).min_h(0.0).child(toolbar(s, look, &tab)).child(page(s, look, &key, &tab));
     (Some(tabs_row(s, look, &key, &tab)), body)

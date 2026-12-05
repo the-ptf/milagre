@@ -95,39 +95,39 @@ fn rows_sit_inset_in_the_sidebar() {
 fn the_sidebar_collapses_to_the_rail() {
     let mut rt = runtime(|_| {});
     press(&mut rt, "bar/sidebar");
-    assert!(!rt.state.sidebar_open);
+    assert!(!*rt.state.sidebar_open);
     assert_eq!(rect(&rt, "sidebar")[2], RAIL_WIDTH);
     assert_eq!(rect(&rt, "card")[0], GUTTER + RAIL_WIDTH + GUTTER);
     assert!(rt.presented("sidebar/footer").is_none());
     assert!(rt.presented("rail/new-chat").is_some());
     assert_eq!(rect(&rt, "bar/title")[0], top_bar::BAR_END + top_bar::BAR_GAP, "the title starts after the bar buttons");
     press(&mut rt, "bar/sidebar");
-    assert!(rt.state.sidebar_open);
+    assert!(*rt.state.sidebar_open);
 }
 
 #[test]
 fn a_narrow_window_collapses_the_sidebar_until_it_widens() {
     let mut s = State::fixture();
     s.window_resized([1000.0, H]);
-    assert!(!s.sidebar_open);
+    assert!(!*s.sidebar_open);
     s.window_resized([1200.0, H]);
-    assert!(s.sidebar_open, "it opens again when the window widens");
+    assert!(*s.sidebar_open, "it opens again when the window widens");
     s.window_resized([1000.0, H]);
     s.toggle_sidebar();
     s.window_resized([1200.0, H]);
-    assert!(s.sidebar_open, "opened by hand while narrow, it stays open");
+    assert!(*s.sidebar_open, "opened by hand while narrow, it stays open");
     s.window_resized([1000.0, H]);
     s.toggle_sidebar();
     s.toggle_sidebar();
     s.window_resized([1200.0, H]);
-    assert!(!s.sidebar_open, "collapsed by hand, it stays collapsed");
+    assert!(!*s.sidebar_open, "collapsed by hand, it stays collapsed");
 }
 
 #[test]
 fn details_float_over_the_chat_and_stay_open() {
     let path = store("details");
     let _ = std::fs::remove_file(&path);
-    let mut rt = runtime(|s| s.layout = Layout::load(Some(path.clone())));
+    let mut rt = runtime(|s| *s.layout = Layout::load(Some(path.clone())));
     assert!(rt.presented("details").is_none(), "closed by default");
     press(&mut rt, "corner/details");
     let details = rect(&rt, "details");
@@ -180,7 +180,7 @@ fn the_terminal_drawer_opens_under_the_chat() {
     let drawer = rect(&rt, "terminal");
     assert_eq!([drawer[3], drawer[1] + drawer[3]], [TERMINAL_HEIGHT, H - GUTTER]);
     press(&mut rt, "terminal/hide");
-    assert!(!rt.state.terminal_open);
+    assert!(!*rt.state.terminal_open);
 }
 
 #[test]
@@ -188,7 +188,7 @@ fn the_sidebar_edge_resizes_and_resets() {
     let path = store("width");
     let _ = std::fs::remove_file(&path);
     let mut s = State::fixture();
-    s.layout = Layout::load(Some(path.clone()));
+    *s.layout = Layout::load(Some(path.clone()));
     s.layout.drag_sidebar_width(300.4);
     assert_eq!(Layout::load(Some(path.clone())).sidebar_width, SIDEBAR_MIN_WIDTH, "a drag saves when it ends");
     s.layout.commit_sidebar_width(900.0);
@@ -272,7 +272,7 @@ fn a_narrow_chat_keeps_its_parts_inside_the_column() {
 fn a_tall_terminal_leaves_the_chat_its_quarter() {
     let rt = runtime(|s| {
         s.terminals.height = 2000.0;
-        s.terminal_open = true;
+        *s.terminal_open = true;
     });
     let pane = rect(&rt, "main/chat");
     let drawer = rect(&rt, "terminal");
@@ -332,10 +332,50 @@ fn a_resize_into_a_narrow_window_still_collapses_the_sidebar() {
     rt.set_viewport((1000.0, H), 2.0);
     rt.frame(0.032);
     rt.frame(0.048);
-    assert!(!rt.state.sidebar_open);
+    assert!(!*rt.state.sidebar_open);
     assert_eq!(rect(&rt, "window")[2], 1000.0);
     rt.set_viewport((1200.0, H), 2.0);
     rt.frame(0.064);
     rt.frame(0.08);
-    assert!(rt.state.sidebar_open);
+    assert!(*rt.state.sidebar_open);
+}
+
+fn polled() -> Runtime<State> {
+    let mut rt = Runtime::new(State::fixture(), view, WINDOW_SIZE, Env::new(true, 2.0));
+    rt.poll = crate::app::spec().poll;
+    rt.frame(0.0);
+    rt.frame(0.016);
+    rt.frame(0.5);
+    rt
+}
+
+#[test]
+fn typing_in_the_composer_builds_neither_the_sidebar_nor_the_transcript() {
+    use crate::ui::zone::builds;
+    let mut rt = polled();
+    rt.update(|_, tx| tx.focus(chat::composer::INPUT, true));
+    rt.frame(0.016);
+    let (sidebar, transcript, views) = (builds("sidebar"), builds("chat/scroll"), rt.stats.rebuilds);
+    for c in "a new prompt".chars() {
+        rt.key(rune::KeyEvent { key: rune::Key::Text(c.to_string()), mods: rune::Mods::default() });
+        rt.frame(0.016);
+    }
+    assert_eq!(rt.state.composer.prompt(), "a new prompt");
+    assert!(rt.stats.rebuilds > views, "each key builds the view");
+    assert_eq!(builds("sidebar"), sidebar, "the sidebar card is kept");
+    assert_eq!(builds("chat/scroll"), transcript, "the transcript is kept");
+}
+
+#[test]
+fn a_sidebar_change_builds_the_sidebar_but_not_the_transcript_or_the_composer() {
+    use crate::ui::zone::builds;
+    let mut rt = polled();
+    let (sidebar, transcript, composer) = (builds("sidebar"), builds("chat/scroll"), builds("composer/dock"));
+    let open = rt.state.sidebar.done_open;
+    rt.update(|s, _| s.sidebar_toggle_done());
+    rt.frame(0.016);
+    assert_ne!(rt.state.sidebar.done_open, open);
+    assert_eq!(builds("sidebar"), sidebar + 1, "the sidebar card builds once");
+    assert_eq!(builds("chat/scroll"), transcript, "the transcript is kept");
+    assert_eq!(builds("composer/dock"), composer, "the composer is kept");
 }

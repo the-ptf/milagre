@@ -101,7 +101,7 @@ fn ctrl_text(c: char) -> KeyEvent {
 fn the_drawer_opens_a_focused_shell_at_its_prompt() {
     let run = Run::open();
     let s = &run.rt.state;
-    assert!(s.terminal_open);
+    assert!(*s.terminal_open);
     assert_eq!(run.ids().len(), 1, "opening the drawer with no Terminal starts one");
     assert_eq!(run.rt.presented_focus_key(), Some(BODY), "the new Terminal takes the keyboard");
     assert!(s.terminals.focused);
@@ -133,7 +133,7 @@ fn control_keys_reach_the_shell_and_command_keys_stay_with_the_app() {
     run.key(ctrl_text('c'));
     assert!(!run.rt.state.terminals.sessions[id.as_str()].info.busy, "^C interrupts it");
     run.key(cmd('b'));
-    assert!(!run.rt.state.sidebar_open, "⌘B still toggles the sidebar from the Terminal");
+    assert!(!*run.rt.state.sidebar_open, "⌘B still toggles the sidebar from the Terminal");
     let typed: String = run.fixture.terminals().inputs().into_iter().map(|(_, data)| data).collect();
     assert_eq!(typed, "sleep 30\r\x03");
 }
@@ -182,7 +182,7 @@ fn closing_a_busy_terminal_asks_first() {
     assert!(run.rt.find(&format!("terminal/tab/{id}/end")).is_some(), "the tab offers End");
     run.press(&format!("terminal/tab/{id}/end"));
     assert!(run.ids().is_empty());
-    assert!(!run.rt.state.terminal_open, "closing the last Terminal hides the drawer");
+    assert!(!*run.rt.state.terminal_open, "closing the last Terminal hides the drawer");
 }
 
 #[test]
@@ -199,7 +199,7 @@ fn new_terminals_add_tabs_and_command_w_closes_the_shown_one() {
     run.key(cmd('w'));
     assert_eq!(run.ids(), vec![second.clone()]);
     assert_eq!(run.active(), second);
-    assert!(run.rt.state.terminal_open);
+    assert!(*run.rt.state.terminal_open);
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn a_shell_that_exits_leaves_and_the_last_hides_the_drawer() {
     let mut run = Run::open();
     run.type_line("exit");
     assert!(run.ids().is_empty());
-    assert!(!run.rt.state.terminal_open);
+    assert!(!*run.rt.state.terminal_open);
     run.key(cmd('j'));
     assert_eq!(run.ids().len(), 1, "opening it again starts a fresh shell");
 }
@@ -216,23 +216,23 @@ fn a_shell_that_exits_leaves_and_the_last_hides_the_drawer() {
 fn each_chat_keeps_its_own_terminals() {
     let mut run = Run::open();
     let first = run.active();
-    run.rt.update(|s, _| s.open = Some(OTHER.to_owned()));
+    run.rt.update(|s, _| *s.open = Some(OTHER.to_owned()));
     run.frames(3);
-    assert!(!run.rt.state.terminal_open, "another Chat starts with its drawer hidden");
+    assert!(!*run.rt.state.terminal_open, "another Chat starts with its drawer hidden");
     run.key(cmd('j'));
     let other = run.active();
     assert_ne!(other, first);
-    run.rt.update(|s, _| s.open = Some("/fixture/milagre-ade#73".to_owned()));
+    run.rt.update(|s, _| *s.open = Some("/fixture/milagre-ade#73".to_owned()));
     run.frames(3);
-    assert!(run.rt.state.terminal_open, "coming back shows the drawer it left open");
+    assert!(*run.rt.state.terminal_open, "coming back shows the drawer it left open");
     assert_eq!(run.ids(), vec![first]);
 }
 
 #[test]
 fn a_chat_with_no_worktree_says_why_it_cannot_open_one() {
-    let mut run = Run::new(|s| s.open = Some("nowhere".to_owned()));
+    let mut run = Run::new(|s| *s.open = Some("nowhere".to_owned()));
     run.key(cmd('j'));
-    assert!(!run.rt.state.terminal_open);
+    assert!(!*run.rt.state.terminal_open);
     let toast = run.rt.state.sidebar.book.history.toast().map(|toast| format!("{toast:?}")).unwrap_or_default();
     assert!(toast.contains("Couldn't open a Terminal: This Chat has no Worktree to open a Terminal in."), "{toast}");
 }
@@ -384,10 +384,10 @@ fn a_shell_block_runs_in_a_new_terminal_and_a_failure_names_its_button() {
     assert!(tree.contains("Run in Terminal"), "the sh block offers Run before Copy");
     assert!(run.rt.accessibility_action(&button, rune::accesskit::Action::Click, None), "Run takes a click");
     run.frames(3);
-    assert!(run.rt.state.terminal_open);
+    assert!(*run.rt.state.terminal_open);
     let typed: String = run.fixture.terminals().inputs().into_iter().map(|(_, data)| data).collect();
     assert_eq!(typed, "npm test -- --only test-onboarding\r");
-    run.rt.update(|s, _| s.open = Some("nowhere".to_owned()));
+    run.rt.update(|s, _| *s.open = Some("nowhere".to_owned()));
     run.frames(3);
     assert!(run.rt.accessibility_action(&button, rune::accesskit::Action::Click, None), "Run takes a click");
     run.frames(3);
@@ -404,7 +404,7 @@ fn a_read_only_chat_offers_no_run_in_terminal() {
     let button = format!("{}/run", shell_block_key(&run));
     assert!(run.rt.find(&button).is_some());
     let on_atlas = crate::data::ScopeKey::project(ATLAS, "/fixture/atlas/milagre-ade").chat_key(1);
-    run.rt.update(move |s, _| s.open = Some(on_atlas));
+    run.rt.update(move |s, _| *s.open = Some(on_atlas));
     run.frames(1);
     assert!(run.rt.find(&button).is_none(), "an offline computer's Chat is its last copy, with nothing to run");
     run.rt.update(|s, _| {

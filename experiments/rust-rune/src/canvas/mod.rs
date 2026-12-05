@@ -482,12 +482,14 @@ fn follow(s: &mut State) -> bool {
     if links {
         let snapshot = s.source.canvas();
         s.canvas.snapshot.sticky = true;
-        s.canvas.snapshot.start_waking(snapshot, s.read_waker());
+        let waker = s.read_waker();
+        s.canvas.snapshot.start_waking(snapshot, waker);
     }
     if work {
         let read = s.source.linked_work();
         s.canvas.work.sticky = true;
-        s.canvas.work.start_waking(read, s.read_waker());
+        let waker = s.read_waker();
+        s.canvas.work.start_waking(read, waker);
     }
     if links || work {
         s.canvas_landed();

@@ -155,10 +155,10 @@ pub const STREAMING: (&str, &str) = (
 
 /// Shows the transcript `kind` in the open Chat, the panel closed so the column is wide.
 fn show(s: &mut State, kind: &str, running: bool) {
-    let mut model = (*s.model).clone();
+    let mut model = (**s.model).clone();
     model.chat.items = transcript(kind);
     model.chat.running = running;
-    s.model = Rc::new(model);
+    *s.model = Rc::new(model);
     s.layout.details_open = false;
 }
 

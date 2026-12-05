@@ -81,7 +81,7 @@ impl State {
     pub fn open_link_workspace(&mut self, id: &str, session: Option<ChatId>) {
         let read = self.source.open_link(id.to_owned());
         if self.link.open.is_none() && self.link.pending.is_none() {
-            self.link.behind = self.open.clone();
+            self.link.behind = (*self.open).clone();
         }
         self.link.pending = Some(session);
         self.link.read.start(read);
@@ -108,8 +108,8 @@ impl State {
 
     fn link_show(&mut self, model: anyhow::Result<ShellModel>) {
         if let Ok(model) = model {
-            self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
-            self.model = std::rc::Rc::new(model);
+            *self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
+            *self.model = std::rc::Rc::new(model);
             self.reload_composer();
         }
         self.link_read_members();
@@ -246,7 +246,7 @@ fn follow(s: &mut State) -> bool {
     let Some(link) = s.link.open.as_mut().filter(|link| link.opened.link.id == opened.link.id) else { return false };
     link.opened = opened;
     if let Ok(model) = ShellModel::load_link(s.source.as_ref(), &link.opened, link.session) {
-        s.model = std::rc::Rc::new(model);
+        *s.model = std::rc::Rc::new(model);
     }
     true
 }

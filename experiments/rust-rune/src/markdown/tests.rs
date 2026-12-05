@@ -10,10 +10,10 @@ use crate::workspace::model::TranscriptItem;
 use crate::workspace::{self, ShellModel};
 
 fn with_items(state: &mut State, items: Vec<TranscriptItem>, running: bool) {
-    let mut model: ShellModel = (*state.model).clone();
+    let mut model: ShellModel = (**state.model).clone();
     model.chat.items = items;
     model.chat.running = running;
-    state.model = Rc::new(model);
+    *state.model = Rc::new(model);
 }
 
 fn runtime(kind: &str, running: bool) -> Runtime<State> {
@@ -144,9 +144,9 @@ fn the_live_reply_follows_the_clock() {
     let mut rt = runtime("streaming", true);
     let first = rt.state.markdown.live.clone().expect("live");
     assert_eq!(first.item, 3);
-    let mut model = (*rt.state.model).clone();
+    let mut model = (**rt.state.model).clone();
     model.chat.items[3] = TranscriptItem::Assistant(format!("{}Timeout(fallback);", corpus::STREAMING.0));
-    rt.state.model = Rc::new(model);
+    *rt.state.model = Rc::new(model);
     rt.frame(0.01);
     assert_eq!(rt.state.markdown.live.as_ref().map(|live| live.shown.as_str()), Some(corpus::STREAMING.0), "throttled");
     rt.frame(0.2);
