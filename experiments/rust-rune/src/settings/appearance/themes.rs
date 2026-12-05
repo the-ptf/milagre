@@ -34,7 +34,6 @@ pub struct ThemeDefinition {
     pub group: ThemeGroup,
     /// The paired theme's name, shown under the tile ("Light: Latte").
     pub light_name: &'static str,
-    pub dark_name: &'static str,
     pub light: ThemeSource,
     pub dark: ThemeSource,
 }
@@ -338,7 +337,6 @@ fn flavor(id: &'static str, name: &'static str, dark: &Flavor) -> ThemeDefinitio
         name,
         group: ThemeGroup::Catppuccin,
         light_name: "Latte",
-        dark_name: name,
         light: catppuccin_source(&LATTE, true),
         dark: catppuccin_source(dark, false),
     }
@@ -356,15 +354,8 @@ fn popular(c: [&str; 13]) -> ThemeSource {
     }
 }
 
-fn popular_theme(
-    id: &'static str,
-    name: &'static str,
-    light_name: &'static str,
-    dark_name: &'static str,
-    light: ThemeSource,
-    dark: ThemeSource,
-) -> ThemeDefinition {
-    ThemeDefinition { id, name, group: ThemeGroup::Popular, light_name, dark_name, light, dark }
+fn popular_theme(id: &'static str, name: &'static str, light_name: &'static str, light: ThemeSource, dark: ThemeSource) -> ThemeDefinition {
+    ThemeDefinition { id, name, group: ThemeGroup::Popular, light_name, light, dark }
 }
 
 fn build_themes() -> Vec<ThemeDefinition> {
@@ -396,25 +387,15 @@ fn build_themes() -> Vec<ThemeDefinition> {
             name: "Milagre Blue",
             group: ThemeGroup::Milagre,
             light_name: "Light",
-            dark_name: "Dark",
             light: blue_light,
             dark: blue_dark,
         },
-        ThemeDefinition {
-            id: "gray",
-            name: "Gray",
-            group: ThemeGroup::Milagre,
-            light_name: "Light",
-            dark_name: "Dark",
-            light: gl.clone(),
-            dark: gd.clone(),
-        },
+        ThemeDefinition { id: "gray", name: "Gray", group: ThemeGroup::Milagre, light_name: "Light", light: gl.clone(), dark: gd.clone() },
         ThemeDefinition {
             id: "black",
             name: "Black",
             group: ThemeGroup::Milagre,
             light_name: "White",
-            dark_name: "Black",
             light: white(&gl),
             dark: black(&gd),
         },
@@ -425,7 +406,6 @@ fn build_themes() -> Vec<ThemeDefinition> {
             "tokyo-night",
             "Tokyo Night",
             "Day",
-            "Night",
             popular([
                 "#e1e2e7", "#f2f3f6", "#343b58", "#3760bf", "#848cb5", "#2e7de9", "#587539", "#b15c00", "#f52a65", "#9854f1", "#8c6c3e",
                 "#2e7de9", "#007197",
@@ -439,7 +419,6 @@ fn build_themes() -> Vec<ThemeDefinition> {
             "dracula",
             "Dracula",
             "Alucard",
-            "Dracula",
             popular([
                 "#fffbeb", "#ffffff", "#1f1f1f", "#4b4b4b", "#6c664b", "#644ac9", "#14710a", "#a34d14", "#cb3a2a", "#644ac9", "#846e15",
                 "#036a96", "#036a96",
@@ -453,7 +432,6 @@ fn build_themes() -> Vec<ThemeDefinition> {
             "nord",
             "Nord",
             "Snow Storm",
-            "Polar Night",
             popular([
                 "#eceff4", "#ffffff", "#2e3440", "#4c566a", "#7b88a1", "#5e81ac", "#5a7d3a", "#b4532a", "#bf616a", "#b48ead", "#b3881c",
                 "#5e81ac", "#4c8a8a",
@@ -467,7 +445,6 @@ fn build_themes() -> Vec<ThemeDefinition> {
             "rose-pine",
             "Rosé Pine",
             "Dawn",
-            "Main",
             popular([
                 "#faf4ed", "#fffaf3", "#575279", "#6e6a86", "#9893a5", "#286983", "#56949f", "#ea9d34", "#b4637a", "#907aa9", "#ea9d34",
                 "#286983", "#56949f",
@@ -481,7 +458,6 @@ fn build_themes() -> Vec<ThemeDefinition> {
             "gruvbox",
             "Gruvbox",
             "Gruvbox Light",
-            "Gruvbox Dark",
             popular([
                 "#fbf1c7", "#f9f5d7", "#3c3836", "#665c54", "#928374", "#af3a03", "#79740e", "#af3a03", "#9d0006", "#8f3f71", "#b57614",
                 "#076678", "#427b58",
@@ -495,7 +471,6 @@ fn build_themes() -> Vec<ThemeDefinition> {
             "solarized",
             "Solarized",
             "Solarized Light",
-            "Solarized Dark",
             solarized_light,
             popular([
                 "#002b36", "#073642", "#eee8d5", "#93a1a1", "#586e75", "#268bd2", "#859900", "#cb4b16", "#dc322f", "#6c71c4", "#b58900",
@@ -506,7 +481,6 @@ fn build_themes() -> Vec<ThemeDefinition> {
             "one-dark",
             "One Dark",
             "One Light",
-            "One Dark",
             popular([
                 "#fafafa", "#ffffff", "#383a42", "#696c77", "#a0a1a7", "#4078f2", "#50a14f", "#986801", "#e45649", "#a626a4", "#c18401",
                 "#4078f2", "#0184bc",

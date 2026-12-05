@@ -144,7 +144,6 @@ pub struct Model {
     pub error: Option<String>,
     pub memory_error: Option<String>,
     pub memory_page: bool,
-    pub reading: bool,
     pub confirm_forget: bool,
     pub name: TextEdit,
     pub delay: TextEdit,

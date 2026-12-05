@@ -85,8 +85,6 @@ pub enum Handle {
 }
 
 impl Handle {
-    pub const BOTH: [Handle; 2] = [Handle::Button, Handle::Auto];
-
     fn key(self) -> &'static str {
         match self {
             Handle::Button => "buttonThreshold",

@@ -146,11 +146,6 @@ impl AppearanceState {
         if is_theme_id(&self.color_theme) { &self.color_theme } else { DEFAULT_THEME_ID }
     }
 
-    /// The palette of the choice in effect.
-    pub fn palette(&self, scheme: Scheme) -> Palette {
-        palette_for(self.resolved_choice(), scheme, self.custom.as_ref())
-    }
-
     /// Picks a registered theme, or the custom one.
     pub fn choose_theme(&mut self, id: &str) {
         if id == "custom" || is_theme_id(id) {

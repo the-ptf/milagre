@@ -34,7 +34,6 @@ pub mod secrets;
 pub mod skills;
 pub mod snooze;
 pub mod store;
-pub mod stubs;
 pub mod usage;
 pub mod voice;
 pub mod worktrees;
