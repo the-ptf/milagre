@@ -103,6 +103,7 @@ impl State {
             }
             Action::SideQuestion(key) => {
                 self.palette_show_chat(key);
+                self.composer_btw_ask("");
                 let draft = with_side_question(&self.composer.prompt());
                 self.palette_type_prompt(&draft, tx);
             }

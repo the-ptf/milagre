@@ -33,6 +33,7 @@
 //! `workspace/` or `ui/`.
 
 mod actions;
+mod btw;
 mod canvas;
 pub mod canvas_fixture;
 mod chat;
@@ -61,6 +62,7 @@ mod write;
 mod tests;
 
 pub use actions::*;
+pub use btw::*;
 pub use canvas::*;
 pub use chat::*;
 pub use color::{Rgba, hex};

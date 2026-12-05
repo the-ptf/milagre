@@ -95,13 +95,15 @@ pub fn filters_label(computers: usize, projects: usize) -> String {
     if parts.is_empty() { "Filters".to_owned() } else { format!("Filters ({})", parts.join(", ")) }
 }
 
-/// The Filters button, with a dot while a paired computer is away (orange) or Filters hides something (accent).
+/// The Filters button, with a dot while a paired computer is away (orange) or Filters hides something (accent), and
+/// its glyph in ink while it hides something.
 pub fn button(s: &State, look: Look) -> El {
     let t = look.t;
     let button = IconButton::new("sidebar/filters", &icons::FILTER, "Filters")
         .size(IconSide::S32)
         .tooltip(filters_label(s.sidebar.prefs.hidden_computers.len(), s.sidebar_hidden_projects()))
         .expanded(s.sidebar.filters.is_some())
+        .inked(s.sidebar_filtered())
         .on_press(|s: &mut State, _| s.sidebar_open_filters())
         .build(look);
     let mut anchor = el().key(format!("{FILTERS_MENU}-trigger")).child(button);

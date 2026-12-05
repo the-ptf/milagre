@@ -11,6 +11,7 @@ use std::sync::Arc;
 use rune::{El, ImageCache, ImageId, Pixels, SurfaceFit, col, el, text};
 
 use crate::app::State;
+use crate::data::OutgoingImage;
 use crate::icons::{self, IconSize};
 use crate::platform::dialogs::IMAGE_TYPES;
 use crate::theme::Look;
@@ -22,6 +23,11 @@ use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, weig
 pub const MAX_IMAGE_BYTES: usize = 50 * 1024 * 1024;
 pub const ERROR_SIZE: &str = "Each image must be 50 MiB or smaller.";
 pub const ERROR_PASTE: &str = "Could not read the pasted image. Try again.";
+/// `IMAGE_ERRORS.type`: a file that isn't a picture where only pictures go.
+pub const ERROR_TYPE: &str = "Use PNG, JPEG, WebP, or GIF images.";
+
+/// What removing tile `i` does.
+pub type Remove = fn(&mut State, usize);
 /// `size-20`, the image name's `max-w-28`, the extension's `max-w-16`, the remove button's `size-5`.
 const THUMB: f32 = 80.0;
 const IMAGE_NAME_MAX: f32 = 112.0;
@@ -111,9 +117,25 @@ impl Attachment {
     }
 }
 
-fn remove_button(look: Look, i: usize, name: &str) -> El {
+/// The images as a message sends them, numbered in order.
+pub fn outgoing_images(attachments: &[Attachment]) -> Vec<OutgoingImage> {
+    attachments
+        .iter()
+        .filter(|attachment| attachment.is_image())
+        .enumerate()
+        .map(|(i, attachment)| OutgoingImage {
+            index: i as u64 + 1,
+            name: attachment.name.clone(),
+            path: attachment.path.clone(),
+            bytes: attachment.bytes,
+            data: attachment.data.clone(),
+        })
+        .collect()
+}
+
+fn remove_button(look: Look, prefix: &str, i: usize, name: &str, remove: Remove) -> El {
     let t = look.t;
-    el().key(format!("composer/attachment/{i}/remove"))
+    el().key(format!("{prefix}/attachment/{i}/remove"))
         .role("button")
         .label(format!("Remove {name}"))
         .pin(None, Some(-4.0), Some(-4.0), None)
@@ -124,7 +146,7 @@ fn remove_button(look: Look, i: usize, name: &str) -> El {
         .hover(t.hover)
         .center()
         .no_window_drag()
-        .on_press(move |s: &mut State| s.composer_remove_attachment(i))
+        .on_press(move |s: &mut State| remove(s, i))
         .child(icons::glyph(&icons::CANCEL_01, IconSize::S12, t.ink))
 }
 
@@ -181,10 +203,10 @@ fn badge(look: Look, index: u64) -> El {
     )
 }
 
-fn tile(look: Look, i: usize, attachment: &Attachment, image_index: Option<u64>) -> El {
+fn tile(look: Look, prefix: &str, i: usize, attachment: &Attachment, image_index: Option<u64>, remove: Remove) -> El {
     let t = look.t;
     let body = if attachment.is_image() { image_tile(look, attachment) } else { file_tile(look, attachment) };
-    el().key(format!("composer/attachment/{i}"))
+    el().key(format!("{prefix}/attachment/{i}"))
         .role("group")
         .label(format!("Attachment {}", attachment.name))
         .padding(4.0)
@@ -193,11 +215,17 @@ fn tile(look: Look, i: usize, attachment: &Attachment, image_index: Option<u64>)
         .fill(t.inset)
         .child(body)
         .children(image_index.map(|index| badge(look, index)))
-        .child(remove_button(look, i, &attachment.name))
+        .child(remove_button(look, prefix, i, &attachment.name, remove))
 }
 
 /// The row above the prompt; `None` when nothing is attached.
 pub fn view(attachments: &[Attachment], look: Look) -> Option<El> {
+    strip(attachments, look, "composer", |s, i| s.composer_remove_attachment(i))
+}
+
+/// The tiles under `prefix` (`{prefix}/attachments`, `{prefix}/attachment/{i}`), each removed with `remove`; `None`
+/// when nothing is attached.
+pub fn strip(attachments: &[Attachment], look: Look, prefix: &str, remove: Remove) -> Option<El> {
     if attachments.is_empty() {
         return None;
     }
@@ -210,12 +238,12 @@ pub fn view(attachments: &[Attachment], look: Look) -> Option<El> {
                 images += 1;
                 images
             });
-            tile(look, i, attachment, index)
+            tile(look, prefix, i, attachment, index, remove)
         })
         .collect();
     Some(
         rune::row()
-            .key("composer/attachments")
+            .key(format!("{prefix}/attachments"))
             .role("group")
             .label("Attachments")
             .w_full()

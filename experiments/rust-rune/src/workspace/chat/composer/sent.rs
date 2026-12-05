@@ -76,8 +76,24 @@ impl State {
     }
 }
 
-/// `AppSpec::poll`: opens the new Chat a send started once the window lists it.
+/// `AppSpec::poll`: reads the skills again once they land while they were loading, and opens the new Chat a send
+/// started once the window lists it.
 pub fn poll(s: &mut State) -> bool {
+    skills_landed(s) | opened(s)
+}
+
+fn skills_landed(s: &mut State) -> bool {
+    if !s.composer.skills_loading {
+        return false;
+    }
+    let Some(scope) = s.composer.chat.as_ref().map(|chat| chat.scope.clone()).filter(|scope| s.source.skills_ready(scope)) else {
+        return false;
+    };
+    s.composer.read_lists(s.source.as_ref(), &scope);
+    true
+}
+
+fn opened(s: &mut State) -> bool {
     let Some(key) = s.composer.opening.clone() else { return false };
     if s.model.row(&key).is_none() {
         return false;

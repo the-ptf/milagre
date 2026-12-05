@@ -1,19 +1,22 @@
 //! The issue pickers the palette opens: Start from a GitHub issue (`GithubIssuePicker.tsx`, over the new Chat tray:
 //! a pick sends `Work on GitHub issue …` as its first message) and Link a Linear issue (`LinkIssueDialog.tsx`: a pick
 //! links the Chat's Worktree to the issue, renaming its branch the first time). Both list what the Project's
-//! computer answers for the typed query, re-read on Refresh, and close on Escape or a press outside. Unlink runs at
-//! once from the palette.
+//! computer answers for the typed query (asked 250 ms after the last keystroke, at once when it is cleared), re-read
+//! on Refresh, and close on Escape or a press outside. The Linear one shows a tab per workspace when the host reads
+//! more than one, and remembers them and the chosen one as main does in `localStorage`. Unlink runs at once from the
+//! palette.
 
 use rune::{El, TextEdit, Tx, col, row, text, text_input};
 
 use crate::app::State;
-use crate::data::ScopeKey;
+use crate::data::{GithubIssueStart, ScopeKey};
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_raised, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_INLINE};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{IconButton, IconSide};
+use crate::ui::choice::{Tab, tabs};
 use crate::ui::overlay::Layer;
 use crate::workspace::chat::composer::SendAction;
 use crate::workspace::panel::changes::kit::spinner_ring;
@@ -26,6 +29,12 @@ pub const GITHUB_TITLE: &str = "Start from a GitHub issue";
 const GITHUB_PLACEHOLDER: &str = "Search issues or paste a link";
 const LINEAR_TITLE: &str = "Link a Linear issue";
 const UPDATE_GITHUB: &str = "Update Milagre on this Project's computer to start Chats from GitHub issues.";
+/// How long the picker waits after a keystroke before it asks (`text ? 250 : 0`).
+pub const DEBOUNCE: f64 = 0.25;
+const TIMER: &str = "issues/query";
+pub const WORKSPACES: &str = "issues/workspaces";
+const TABS_KEY: &str = "milagre.linear.workspaces";
+const CHOSEN_KEY: &str = "milagre.linear.workspace";
 
 /// Where a pick goes: a new Chat's first message, or a Chat's Worktree.
 #[derive(Clone, Debug, PartialEq)]
@@ -34,13 +43,31 @@ pub enum IssueTarget {
     Linear { computer: String, project: String, worktree: u64 },
 }
 
+/// A Linear workspace tab: its id and name.
+pub type WorkspaceTab = (String, String);
+
+/// A GitHub issue's repository, number, title and URL.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GithubPick {
+    pub repo: String,
+    pub number: u64,
+    pub title: String,
+    pub url: String,
+}
+
+impl GithubPick {
+    /// `githubIssueKey`: `owner/repo#n`.
+    pub fn key(&self) -> String {
+        format!("{}#{}", self.repo, self.number)
+    }
+}
+
 /// One issue as the picker shows it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Issue {
     pub label: String,
     pub description: String,
-    /// GitHub: `owner/repo#n`, its title and URL.
-    pub github: Option<(String, String, String)>,
+    pub github: Option<GithubPick>,
     /// Linear: the key and workspace.
     pub linear: Option<(String, Option<String>)>,
 }
@@ -62,13 +89,20 @@ pub struct IssuePicker {
     pub asked: Option<String>,
     pub list: Option<IssueList>,
     pub refreshing: bool,
+    /// The query the debounce timer will ask for.
+    pub waiting: Option<String>,
+    /// Linear: the workspaces the host last named (id, name), the one asked for and the one listed.
+    pub tabs: Vec<WorkspaceTab>,
+    pub workspace: Option<String>,
+    pub listed: Option<String>,
 }
 
 impl IssuePicker {
     fn new(target: IssueTarget) -> IssuePicker {
         let mut query = TextEdit::default();
         query.focused = true;
-        IssuePicker { target, query, asked: None, list: None, refreshing: false }
+        let (tabs, workspace) = if matches!(target, IssueTarget::Linear { .. }) { load_linear() } else { (Vec::new(), None) };
+        IssuePicker { target, query, asked: None, list: None, refreshing: false, waiting: None, tabs, listed: workspace.clone(), workspace }
     }
 
     fn blank() -> IssuePicker {
@@ -107,7 +141,8 @@ pub fn github_list(answer: &serde_json::Value) -> IssueList {
             let labels = issue["labels"].as_array().into_iter().flatten().filter_map(|label| label.as_str());
             let description = std::iter::once(github_state(issue)).chain(labels).collect::<Vec<_>>().join(" · ");
             let url = issue["url"].as_str().unwrap_or_default().to_owned();
-            Some(Issue { label: format!("{shown} {title}"), description, github: Some((key, title.to_owned(), url)), linear: None })
+            let pick = GithubPick { repo: from.to_owned(), number, title: title.to_owned(), url };
+            Some(Issue { label: format!("{shown} {title}"), description, github: Some(pick), linear: None })
         })
         .collect();
     IssueList { issues, repo, error: None }
@@ -131,6 +166,45 @@ pub fn linear_list(answer: &serde_json::Value) -> IssueList {
         })
         .collect();
     IssueList { issues, repo: None, error: None }
+}
+
+/// The workspaces `linear:issues` named (id, name) and the one it listed; `None` when it named none.
+pub fn linear_workspaces(answer: &serde_json::Value) -> Option<(Vec<WorkspaceTab>, Option<String>)> {
+    let named = answer["workspaces"].as_array()?;
+    let tabs = named.iter().filter_map(|tab| Some((tab["id"].as_str()?.to_owned(), tab["name"].as_str()?.to_owned()))).collect();
+    Some((tabs, answer["workspace"].as_str().map(str::to_owned)))
+}
+
+fn linear_file() -> Option<std::path::PathBuf> {
+    if cfg!(test) {
+        return None;
+    }
+    crate::platform::state_dir().map(|dir| dir.join("linear.json"))
+}
+
+fn linear_saved() -> serde_json::Map<String, serde_json::Value> {
+    linear_file().and_then(|file| std::fs::read_to_string(file).ok()).and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default()
+}
+
+/// The workspace tabs and the chosen workspace a Linear picker opens with (`readTabs`, `milagre.linear.workspace`).
+fn load_linear() -> (Vec<WorkspaceTab>, Option<String>) {
+    let saved = linear_saved();
+    let tabs = saved
+        .get(TABS_KEY)
+        .and_then(|value| value.as_str())
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        .map(|value| linear_workspaces(&serde_json::json!({ "workspaces": value })).map(|(tabs, _)| tabs).unwrap_or_default())
+        .unwrap_or_default();
+    (tabs, saved.get(CHOSEN_KEY).and_then(|value| value.as_str()).map(str::to_owned))
+}
+
+fn save_linear(key: &str, value: String) {
+    let Some(file) = linear_file() else { return };
+    let mut saved = linear_saved();
+    saved.insert(key.to_owned(), value.into());
+    if let Err(error) = crate::platform::write_json(&file, &serde_json::Value::Object(saved)) {
+        eprintln!("linear workspaces: {error}");
+    }
 }
 
 /// The first message a GitHub issue starts a Chat with (`githubIssueFirstMessage`).
@@ -193,23 +267,45 @@ impl State {
 
     /// Reads the open picker's issues for its query; `fresh` skips the host's cache.
     pub fn dialogs_issues_read(&mut self, fresh: bool) {
+        self.timers.cancel(TIMER);
         let Some(picker) = self.dialogs.issues.as_mut() else { return };
         let query = picker.query.text.trim().to_owned();
         picker.asked = Some(query.clone());
+        picker.waiting = None;
         picker.refreshing = fresh;
-        let query = (!query.is_empty()).then_some(query);
-        let (computer, method, args) = match &picker.target {
+        let mut request = serde_json::json!({ "fresh": fresh });
+        if !query.is_empty() {
+            request["query"] = query.into();
+        }
+        let (computer, method) = match &picker.target {
             IssueTarget::Github { computer, project } => {
-                (computer.clone(), "github:issues", serde_json::json!([{ "projectPath": project, "query": query, "fresh": fresh }]))
+                request["projectPath"] = project.as_str().into();
+                (computer.clone(), "github:issues")
             }
             IssueTarget::Linear { computer, .. } => {
-                (computer.clone(), "linear:issues", serde_json::json!([{ "query": query, "fresh": fresh }]))
+                if let Some(workspace) = &picker.workspace {
+                    request["workspace"] = workspace.as_str().into();
+                }
+                (computer.clone(), "linear:issues")
             }
         };
         let github = picker.github();
-        self.settings_request("dialogs/issues", &computer, method, args, move |s, answer| {
+        self.settings_request("dialogs/issues", &computer, method, serde_json::json!([request]), move |s, answer| {
             let Some(picker) = s.dialogs.issues.as_mut() else { return };
             picker.refreshing = false;
+            if let Some((tabs, listed)) = answer.as_ref().ok().filter(|_| !github).and_then(linear_workspaces) {
+                if tabs != picker.tabs {
+                    save_linear(
+                        TABS_KEY,
+                        serde_json::json!(tabs.iter().map(|(id, name)| serde_json::json!({ "id": id, "name": name })).collect::<Vec<_>>())
+                            .to_string(),
+                    );
+                    picker.tabs = tabs;
+                }
+                if listed.is_some() {
+                    picker.listed = listed;
+                }
+            }
             picker.list = Some(match answer {
                 Ok(answer) if github => github_list(&answer),
                 Ok(answer) => linear_list(&answer),
@@ -219,16 +315,31 @@ impl State {
         });
     }
 
-    /// Picks issue `i`: a GitHub issue starts the tray's Chat, a Linear one links the Worktree.
+    /// Lists Linear workspace `id`'s issues (`choose`): the list empties until they come.
+    pub fn dialogs_issues_workspace(&mut self, id: &str) {
+        let Some(picker) = self.dialogs.issues.as_mut() else { return };
+        if picker.listed.as_deref() == Some(id) {
+            return;
+        }
+        save_linear(CHOSEN_KEY, id.to_owned());
+        picker.workspace = Some(id.to_owned());
+        picker.listed = Some(id.to_owned());
+        picker.list = None;
+        self.dialogs_issues_read(false);
+    }
+
+    /// Picks issue `i`: a GitHub issue starts the tray's Chat in a new Worktree named after it, with the typed draft
+    /// as its note (`githubIssue`); a Linear one links the Worktree.
     pub fn dialogs_issue_pick(&mut self, i: usize) {
         let Some(picker) = self.dialogs.issues.take() else { return };
         let Some(issue) = picker.list.and_then(|list| list.issues.into_iter().nth(i)) else { return };
         match (picker.target, issue.github, issue.linear) {
-            (IssueTarget::Github { .. }, Some((key, title, url)), _) => {
-                if self.composer.new_chat.is_none() {
-                    return;
-                }
-                let message = github_first_message(&key, &title, &url, &self.composer.prompt());
+            (IssueTarget::Github { .. }, Some(pick), _) => {
+                let typed = self.composer.prompt();
+                let Some(tray) = self.composer.new_chat.as_mut() else { return };
+                let note = Some(typed.trim()).filter(|note| !note.is_empty()).map(Into::into);
+                tray.issue = Some(GithubIssueStart { repo: pick.repo.as_str().into(), number: pick.number, note });
+                let message = github_first_message(&pick.key(), &pick.title, &pick.url, &typed);
                 self.composer.edit = TextEdit::new(message);
                 self.composer_send(SendAction::Send);
             }
@@ -270,14 +381,31 @@ fn github_failure(message: &str) -> String {
     }
 }
 
-/// Reads the open picker's issues when its query changed; whether it asked.
+/// Asks for the open picker's issues when its query changed: at once when it is empty, else [`DEBOUNCE`] after the
+/// last keystroke. Whether it asked.
 pub fn poll(s: &mut State) -> bool {
-    let Some(picker) = &s.dialogs.issues else { return false };
-    if picker.asked.as_deref() == Some(picker.query.text.trim()) {
+    let Some(picker) = s.dialogs.issues.as_mut() else {
+        if s.timers.pending(TIMER) {
+            s.timers.cancel(TIMER);
+        }
+        return false;
+    };
+    let query = picker.query.text.trim();
+    if picker.asked.as_deref() == Some(query) {
+        if picker.waiting.take().is_some() {
+            s.timers.cancel(TIMER);
+        }
         return false;
     }
-    s.dialogs_issues_read(false);
-    true
+    if query.is_empty() {
+        s.dialogs_issues_read(false);
+        return true;
+    }
+    if picker.waiting.as_deref() != Some(query) {
+        picker.waiting = Some(query.to_owned());
+        s.timers.after(TIMER, DEBOUNCE, |s| s.dialogs_issues_read(false));
+    }
+    false
 }
 
 fn issue_row(look: Look, i: usize, issue: &Issue, github: bool) -> El {
@@ -339,7 +467,23 @@ fn search(look: Look, picker: &IssuePicker) -> El {
             }
             false
         });
-    row().h(32.0).pl(7.0).gap(8.0).items_center().child(icons::glyph(&icons::SEARCH_01, IconSize::S14, t.ink3)).child(input)
+    row().h(32.0).mt(4.0).pl(7.0).gap(8.0).items_center().child(icons::glyph(&icons::SEARCH_01, IconSize::S14, t.ink3)).child(input)
+}
+
+fn workspace_tabs(look: Look, picker: &IssuePicker) -> Option<El> {
+    if picker.tabs.len() < 2 {
+        return None;
+    }
+    let keys: Vec<String> = (0..picker.tabs.len()).map(|i| format!("{WORKSPACES}/{i}")).collect();
+    let items: Vec<Tab> = picker.tabs.iter().zip(&keys).map(|((_, name), key)| Tab { key, label: name, icon: None }).collect();
+    let selected = picker.listed.as_ref().and_then(|id| picker.tabs.iter().position(|(tab, _)| tab == id)).unwrap_or(0);
+    let ids: Vec<String> = picker.tabs.iter().map(|(id, _)| id.clone()).collect();
+    let strip = tabs(look, WORKSPACES, "Linear workspaces", &items, selected, move |s: &mut State, i, _| {
+        if let Some(id) = ids.get(i) {
+            s.dialogs_issues_workspace(id);
+        }
+    });
+    Some(row().px(6.0).pb(6.0).child(strip))
 }
 
 /// The open picker, for the window's overlay layer.
@@ -357,18 +501,28 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
         .w_full()
         .px(8.0)
         .pt(4.0)
-        .pb(4.0)
+        .pb(8.0)
+        .gap(8.0)
         .center_y()
-        .child(text(title).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2).grow(1.0))
+        .child(text(title).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).grow(1.0))
         .child(refresh);
     let mut list =
         col().key("issues/list").role("listbox").label(title).w_full().max_h(LIST_MAX_HEIGHT).gap(1.0).scroll(rune::ScrollSpec::default());
     match &picker.list {
         None => list = list.child(skeleton(look)),
         Some(found) if found.issues.is_empty() => {
-            let words = found.error.clone().unwrap_or_else(|| "No open issues found.".into());
+            let none = if github { "No open issues found." } else { "No issues found." };
+            let words = found.error.clone().unwrap_or_else(|| none.into());
             list = list.child(
-                text(words).key("issues/empty").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).px(8.0).py(6.0).w_full().wrap(),
+                text(words)
+                    .key("issues/empty")
+                    .font(look.ui(weight(TEXT_12, REGULAR)))
+                    .color(t.ink3)
+                    .px(8.0)
+                    .py(20.0)
+                    .w_full()
+                    .align(rune::Align::Center)
+                    .wrap(),
             );
         }
         Some(found) => {
@@ -389,15 +543,13 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
         .child(heading);
     if github {
         panel =
-            panel
-                .children(repo.map(|repo| {
-                    text(repo).key("issues/repo").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).px(8.0).pb(4.0).truncate()
-                }))
-                .child(list)
-                .child(search(look, picker));
+            panel.children(repo.map(|repo| {
+                text(repo).key("issues/repo").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).px(8.0).pb(4.0).truncate()
+            }));
     } else {
-        panel = panel.child(search(look, picker)).child(list);
+        panel = panel.children(workspace_tabs(look, picker));
     }
+    panel = panel.child(list).child(search(look, picker));
     let panel = with_shadows(panel, shadow_raised(t)).modal_tx(true, |s: &mut State, _: &mut Tx| s.dialogs.issues = None);
     layer.push(col().absolute(0.0, 0.0).w_full().h_full().items_center().pt(64.0).child(panel));
 }

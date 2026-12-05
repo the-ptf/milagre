@@ -366,6 +366,13 @@ pub fn reply(s: &State, look: Look, ix: usize, body: &str) -> El {
     }))
 }
 
+/// A side question's answer (`BtwOverlay`): `StreamingMarkdown` while it is written, `Markdown` once it ended.
+pub fn side_answer(s: &State, look: Look, key: &str, body: &str, streaming: bool) -> El {
+    let ctx = Ctx::new(s, look, key, false, false);
+    let body = if streaming { close_open_markdown(body) } else { body.to_owned() };
+    col().key(key.to_string()).w_full().child(markdown(&ctx, &body, "b0", streaming, None))
+}
+
 /// A PR's description or comment: GitHub's HTML subset as formatting.
 pub fn pull_request_text(s: &State, look: Look, key: &str, body: &str) -> El {
     let ctx = Ctx::new(s, look, key, true, false);

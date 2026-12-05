@@ -264,6 +264,7 @@ pub struct IconButton {
     size: IconSide,
     toggle: Option<Toggle>,
     expanded: Option<bool>,
+    inked: bool,
     disabled: bool,
     bind: Option<Bind>,
 }
@@ -279,6 +280,7 @@ impl IconButton {
             size: IconSide::S28,
             toggle: None,
             expanded: None,
+            inked: false,
             disabled: false,
             bind: None,
         }
@@ -313,6 +315,13 @@ impl IconButton {
         self
     }
 
+    /// Draws the glyph in `ink` at rest, for a trigger whose menu is changing what shows (Filters while one hides
+    /// something: `text-ink` without the open state's fill).
+    pub fn inked(mut self, inked: bool) -> Self {
+        self.inked = inked;
+        self
+    }
+
     pub fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -331,7 +340,7 @@ impl IconButton {
             _ => Toggle::Off,
         };
         let (fill, ink) = match state {
-            Toggle::Off => (None, t.ink3),
+            Toggle::Off => (None, if self.inked { t.ink } else { t.ink3 }),
             Toggle::On => (Some(t.hover2), t.ink),
             Toggle::Armed => (Some(t.accent_tint), t.accent_ink),
         };

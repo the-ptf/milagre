@@ -220,6 +220,13 @@ pub trait DataSource: Send + Sync + 'static {
     /// `skills:list [projectPath]` → `SkillOption[]`: the skills `/` offers in that Project.
     fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>>;
 
+    /// Whether [`DataSource::skills`] has answered for `scope` yet (`useSkills`'s `loading` is its opposite). A
+    /// source that answers at once always has.
+    fn skills_ready(&self, scope: &ScopeKey) -> bool {
+        let _ = scope;
+        true
+    }
+
     /// The draft a Chat's composer kept (`chat-drafts.ts`), by Chat key.
     fn draft(&self, chat_key: Arc<str>) -> DataFuture<Option<Arc<str>>>;
 
@@ -265,7 +272,7 @@ pub trait DataSource: Send + Sync + 'static {
     }
 
     /// One write to the host, as [`Write::method`] names its daemon method: the composer's [`Write::Composer`]
-    /// (`/compact`, the PR pill, `/btw`, Restore Chat), the sidebar's [`Write::Host`], the Chat column's
+    /// (`/compact`, the PR pill, Restore Chat), the sidebar's [`Write::Host`], the Chat column's
     /// [`Write::Chat`], a PR's [`Write::Pr`] and the commit dialog's [`Write::Repo`], answered with what the column
     /// action or the dialog step replies (empty for the others). A source that can't write answers an error the view
     /// shows.

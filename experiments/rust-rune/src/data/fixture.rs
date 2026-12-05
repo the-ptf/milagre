@@ -291,6 +291,9 @@ impl FixtureData {
                 0 | 5 => Provider::Codex,
                 7 => Provider::Antigravity,
                 11 => Provider::Kiro,
+                3 => Provider::Grok,
+                9 => Provider::OpenCode,
+                12 => Provider::Pi,
                 _ => Provider::Claude,
             };
             specs.push(Spec {
@@ -638,6 +641,9 @@ fn model_of(provider: Provider) -> &'static str {
         Provider::Codex => "gpt-5.5-codex",
         Provider::Antigravity => "gemini-3-pro",
         Provider::Kiro => "kiro-auto",
+        Provider::Grok => "grok:grok-4.7",
+        Provider::OpenCode => "opencode:opencode/big-pickle",
+        Provider::Pi => "pi:ollama/qwen3",
     }
 }
 
@@ -812,6 +818,8 @@ pub struct FixtureSource {
     resolved: Arc<Mutex<std::collections::BTreeSet<Answered>>>,
     /// What `agent:models` answers, and what it answers once the window reads it again ([`Self::stage_models`]).
     models: Arc<Mutex<(AgentModels, Option<AgentModels>)>>,
+    /// While set, `skills:list` hasn't answered: [`DataSource::skills_ready`] is false and the list empty.
+    skills_held: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl FixtureSource {
@@ -844,6 +852,7 @@ impl FixtureSource {
             sidebar_prefs: Arc::default(),
             resolved: Arc::default(),
             models: Arc::new(Mutex::new((fixture_models(), None))),
+            skills_held: Arc::default(),
         }
     }
 
@@ -852,6 +861,11 @@ impl FixtureSource {
         if let Ok(mut held) = self.models.lock() {
             held.1 = Some(models);
         }
+    }
+
+    /// Holds `skills:list` back (`true`) or lets it answer; clones of this source share the switch.
+    pub fn hold_skills(&self, held: bool) {
+        self.skills_held.store(held, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// The actions sent so far, oldest first.
@@ -1163,7 +1177,14 @@ impl DataSource for FixtureSource {
         ready(Ok(if self.data.scope_at(&scope).is_some() { FILES.iter().map(|path| Arc::from(*path)).collect() } else { Vec::new() }))
     }
 
-    fn skills(&self, _scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+    fn skills_ready(&self, _scope: &ScopeKey) -> bool {
+        !self.skills_held.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    fn skills(&self, scope: ScopeKey) -> DataFuture<Vec<Skill>> {
+        if !self.skills_ready(&scope) {
+            return ready(Ok(Vec::new()));
+        }
         let skill = |name: &str, description: &str, scope: SkillScope, provider: &str| Skill {
             name: name.into(),
             description: description.into(),

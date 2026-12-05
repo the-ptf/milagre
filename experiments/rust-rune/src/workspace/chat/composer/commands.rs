@@ -131,25 +131,18 @@ impl State {
         self.composer.block = None;
     }
 
-    /// `/btw`: asks the side question and clears the prompt; `true` when the prompt was one. Without an open Chat,
-    /// or while it takes no messages, the prompt stays.
+    /// `/btw`: asks the side question (its answer shows over the composer, `btw.rs`) and clears the prompt; `true`
+    /// when the prompt was one. Without an open Chat, or while it takes no messages, the prompt stays.
     pub fn composer_side_question(&mut self) -> bool {
         let c = &self.composer;
         let prompt = c.prompt();
-        let Some(question) = side_question(&prompt) else { return false };
+        let Some(question) = side_question(&prompt).map(str::to_owned) else { return false };
         if let (Some(chat), None, None) = (c.chat.clone(), &c.block, &c.new_chat) {
-            let action = Action::SideQuestion {
-                scope: chat.scope.clone(),
-                chat: chat.id,
-                prompt: question.into(),
-                provider: c.provider.into(),
-                model: c.model.into(),
-            };
-            let _ = ready_now(self.source.write(action.into()));
             let _ = ready_now(self.source.save_draft(chat.key.as_str().into(), "".into()));
             let c = &mut self.composer;
             c.edit.clear();
             c.menu = Default::default();
+            self.composer_btw_ask(&question);
         }
         true
     }

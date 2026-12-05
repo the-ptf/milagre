@@ -72,6 +72,15 @@ pub enum Isolation {
     Worktree,
 }
 
+/// The GitHub issue a new Chat starts from (`githubIssue`): the host reads it with its own `gh`, names the Worktree's
+/// branch after it and writes the first message's card; `note` is what was typed with it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GithubIssueStart {
+    pub repo: Arc<str>,
+    pub number: u64,
+    pub note: Option<Arc<str>>,
+}
+
 /// A new Chat and its first message (`chat:send` without a Chat id, on the computer that holds the Project).
 #[derive(Clone, Debug, PartialEq)]
 pub struct NewChatRequest {
@@ -79,6 +88,8 @@ pub struct NewChatRequest {
     pub project: Arc<str>,
     pub isolation: Isolation,
     pub message: OutgoingMessage,
+    /// Starts it from a GitHub issue, always in a new Worktree.
+    pub github_issue: Option<GithubIssueStart>,
 }
 
 /// A write a source was asked for.
@@ -117,14 +128,6 @@ pub enum Action {
         message: OutgoingMessage,
         pr: PrActionSend,
     },
-    /// `/btw`: a side question about the Chat that adds nothing to it.
-    SideQuestion {
-        scope: ScopeKey,
-        chat: ChatId,
-        prompt: Arc<str>,
-        provider: Arc<str>,
-        model: Arc<str>,
-    },
     /// Restore Chat under an archived Chat's composer.
     Restore {
         scope: ScopeKey,
@@ -140,7 +143,6 @@ impl Action {
             Action::Interrupt { .. } => "agent:interrupt",
             Action::SendQueuedNow { .. } => "chat:queue-send",
             Action::RemoveQueued { .. } => "chat:queue-remove",
-            Action::SideQuestion { .. } => "btw:ask",
             Action::Restore { .. } => "chat:update",
         }
     }
@@ -251,6 +253,10 @@ impl Recorder {
     pub fn push_with(&self, channel: &str, payload: serde_json::Value) {
         self.asks.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).saw(channel, &payload);
         let mut pushes = self.pushes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if let Some(keyed) = super::keyed_channel(channel, &payload) {
+            let entry = pushes.entry(keyed).or_default();
+            *entry = (entry.0 + 1, payload.clone());
+        }
         let entry = pushes.entry(channel.to_owned()).or_default();
         *entry = (entry.0 + 1, payload);
     }

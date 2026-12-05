@@ -7,12 +7,15 @@
 //! - `computers:event` (`{ computerId, channel, payload }`): a paired computer's `project:state` reads that scope again,
 //!   its `agent:event` its `chat:runs`, its `usage:changed` its `usage:cached`; any other channel moves as `<channel>`
 //!   does here.
+//! - `chat:btw-event` (`{ chatId, btw }`), here or from a paired computer: also kept as `chat:btw-event|<chatId>`, so
+//!   the open Chat's side question never misses its push behind another Chat's.
 //! - `pull-requests:changed` (`{ projectPath }`): that Project's `pull-requests:snapshot` again.
 
 use std::collections::BTreeMap;
 
 use serde_json::Value;
 
+use crate::data::keyed_channel;
 use crate::data::panel::PanelAsks;
 
 /// A read the driver makes because of a push.
@@ -69,9 +72,8 @@ impl Topics {
 
     /// Takes a push the store does not fold: moves its channel and answers what to read again.
     pub fn saw(&mut self, channel: &str, payload: &Value) -> Vec<Follow> {
-        self.bump(channel);
+        self.keep(channel, payload);
         self.asks.saw(channel, payload);
-        self.last.insert(channel.to_owned(), payload.clone());
         match channel {
             "usage:changed" => vec![Follow::Usage],
             "computers:changed" => vec![Follow::Computers],
@@ -102,9 +104,25 @@ impl Topics {
                 args: "[]".to_owned(),
             }],
             other => {
+                self.keep_keyed(other, payload);
                 self.bump(other);
                 Vec::new()
             }
+        }
+    }
+
+    /// Moves `channel` and keeps what it carried.
+    fn keep(&mut self, channel: &str, payload: &Value) {
+        self.keep_keyed(channel, payload);
+        self.bump(channel);
+        self.last.insert(channel.to_owned(), payload.clone());
+    }
+
+    /// Keeps a per-Chat push under the Chat it names too ([`keyed_channel`]).
+    fn keep_keyed(&mut self, channel: &str, payload: &Value) {
+        if let Some(keyed) = keyed_channel(channel, payload) {
+            self.bump(&keyed);
+            self.last.insert(keyed, payload.clone());
         }
     }
 }

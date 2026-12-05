@@ -55,7 +55,6 @@ pub use self::state::{RowStyle, SidebarState};
 use self::list::Entry;
 use crate::app::State;
 use crate::data::Provider;
-use crate::icons;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
@@ -155,15 +154,6 @@ fn list(s: &State, look: Look) -> El {
     )
 }
 
-fn provider_logo(provider: Provider) -> &'static rune::Icon {
-    match provider {
-        Provider::Claude => &icons::LOGO_CLAUDE,
-        Provider::Codex => &icons::LOGO_CODEX,
-        Provider::Antigravity => &icons::LOGO_ANTIGRAVITY,
-        Provider::Kiro => &icons::LOGO_KIRO,
-    }
-}
-
 fn meter(look: Look, label: &str, used: f32, width: f32) -> El {
     let t = look.t;
     let fill = if used >= 95.0 {
@@ -203,18 +193,31 @@ fn usage_row(look: Look, provider: Provider, windows: &[(String, f32)]) -> El {
         .h(USAGE_ROW)
         .px(12.0)
         .items_center()
-        .child(rune::icon(provider_logo(provider), 16.0))
+        .child(crate::workspace::chat::composer::catalog::logo(provider.id(), 16.0, t.ink2))
         .child(text(provider.name()).font(look.sidebar(TEXT_13)).color(t.ink2).ml(4.0).grow(1.0))
         .child(row().gap(METER_GAP).children(meters))
 }
 
+/// The usage list's key; the footer's Plan usage button is `sidebar/usage`.
+pub const USAGE_LIST: &str = "sidebar/usage-list";
+
+/// Whether the sidebar shows plan usage as `shown` (`useSidebarUsage`): Show in sidebar's pick, once a provider has
+/// numbers.
+pub fn usage_shown(s: &State, shown: &str) -> bool {
+    let pick = match s.settings.store.sidebar_usage_pick() {
+        "compact" => "meters",
+        pick => pick,
+    };
+    pick == shown && s.model.usage.iter().any(|u| !u.windows.is_empty())
+}
+
 fn usage(s: &State, look: Look) -> Option<El> {
-    (s.settings.store.sidebar_usage_pick() != "off").then(|| usage_list(s, look))
+    usage_shown(s, "meters").then(|| usage_list(s, look))
 }
 
 fn usage_list(s: &State, look: Look) -> El {
     col()
-        .key("sidebar/usage")
+        .key(USAGE_LIST)
         .pt(8.0)
         .children(s.model.usage.iter().filter(|u| !u.windows.is_empty()).map(|u| usage_row(look, u.provider, &u.windows)))
 }

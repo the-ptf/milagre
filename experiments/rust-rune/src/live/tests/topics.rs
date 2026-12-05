@@ -39,6 +39,23 @@ fn a_push_keeps_its_last_payload_for_the_page_that_reads_it() {
 }
 
 #[test]
+fn side_question_pushes_are_kept_per_chat_here_and_from_a_paired_computer() {
+    let mut reducer = reducer();
+    let mine = json!({ "chatId": "/work/app#7", "btw": { "requestId": "r1", "status": "running" } });
+    reducer.apply_event(11, "chat:btw-event", mine.clone()).unwrap();
+    let other = json!({ "chatId": "/work/app#8", "btw": null });
+    reducer.apply_event(12, "chat:btw-event", other).unwrap();
+    assert_eq!(reducer.topics.version("chat:btw-event"), 2);
+    assert_eq!(reducer.topics.version("chat:btw-event|/work/app#7"), 1);
+    assert_eq!(reducer.topics.last("chat:btw-event|/work/app#7"), Some(mine));
+    let remote = json!({ "chatId": "atlas|/srv/api#3", "btw": null });
+    let event = json!({ "computerId": "atlas", "channel": "chat:btw-event", "payload": remote.clone() });
+    reducer.apply_event(13, "computers:event", event).unwrap();
+    assert_eq!(reducer.topics.version("chat:btw-event|atlas|/srv/api#3"), 1);
+    assert_eq!(reducer.topics.last("chat:btw-event|atlas|/srv/api#3"), Some(remote));
+}
+
+#[test]
 fn usage_computers_and_pull_request_pushes_are_read_again_as_main_follows_them() {
     let mut reducer = reducer();
     assert_eq!(reducer.apply_event(11, "usage:changed", json!({})).unwrap().follow, vec![Follow::Usage]);
@@ -86,6 +103,15 @@ fn a_followed_read_lands_in_the_store_and_wakes_the_window() {
     land(&mut reducer, Landed::Cached("project:files|/work/app".into(), json!(["src/main.rs"])));
     assert!(reducer.version() > version);
     assert_eq!(reducer.cached["project:files|/work/app"].1, json!(["src/main.rs"]));
+}
+
+#[test]
+fn skills_are_ready_once_their_read_lands() {
+    let mut reducer = reducer();
+    let key = reads::skills_key("/work/app");
+    assert!(!reducer.cached.contains_key(&key), "loading until the host answers");
+    land(&mut reducer, Landed::Cached(key.clone(), json!([{ "name": "ship" }])));
+    assert_eq!(reads::skills(&reducer.cached[&key].1)[0].name.as_ref(), "ship");
 }
 
 #[test]

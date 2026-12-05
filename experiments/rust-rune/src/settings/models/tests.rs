@@ -70,6 +70,9 @@ fn a_stored_model_that_isnt_listed_shows_its_providers_first() {
     let models = &rt.state.settings.pages.models.models;
     assert_eq!(provider_for_id("claude-old"), "claude");
     assert_eq!(provider_for_id("kiro:auto"), "kiro");
+    assert_eq!(provider_for_id("grok:grok-4.7"), "grok");
+    assert_eq!(provider_for_id("opencode:opencode/big-pickle"), "opencode");
+    assert_eq!(provider_for_id("ollama:qwen3"), "pi");
     assert_eq!(provider_for_id("gemini-3"), "antigravity");
     assert_eq!(provider_for_id("gpt-9"), "codex");
     assert_eq!(resolve_model(models, "claude-old").provider, "claude");
