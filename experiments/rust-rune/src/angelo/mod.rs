@@ -7,8 +7,12 @@
 //! prompt names the PR (`reviewingUrls`).
 
 pub mod scenes;
+pub mod side;
+pub mod tasks;
 pub mod view;
 
+#[cfg(test)]
+mod side_tests;
 #[cfg(test)]
 mod tests;
 
@@ -17,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::app::State;
 use crate::data::LOCAL;
-use crate::data::SessionStatus;
+use crate::data::{Millis, SessionStatus};
 use crate::logic::prs::list::mentions_url;
 
 pub const READ: &str = "angelo-page/read";
@@ -45,6 +49,15 @@ pub struct Task {
     pub project: Option<String>,
     pub computer: Option<String>,
     pub session: Option<u64>,
+    pub title: String,
+    pub created_at: Millis,
+    /// `reply`, `pull-request` or `merged`.
+    pub outcome: String,
+    /// What Angelo asked before starting, while `needs-answer`.
+    pub question: Option<String>,
+    pub error: Option<String>,
+    /// When a `waiting` task starts on its own.
+    pub start_at: Option<Millis>,
 }
 
 /// `orchestrator:read`'s answer, as the window keeps it.
@@ -95,6 +108,12 @@ impl Snapshot {
                     project: t["projectPath"].as_str().map(str::to_string),
                     computer: t["computer"].as_str().map(str::to_string),
                     session: t["sessionId"].as_u64(),
+                    title: text_of(t, "title"),
+                    created_at: t["createdAt"].as_i64().unwrap_or(0),
+                    outcome: t["outcome"].as_str().unwrap_or("reply").to_string(),
+                    question: t["question"]["text"].as_str().map(str::to_string),
+                    error: t["error"].as_str().map(str::to_string),
+                    start_at: t["startAt"].as_i64(),
                 })
                 .collect(),
         }
@@ -112,6 +131,15 @@ pub struct Angelo {
     pub pushes: u64,
     pub draft: TextEdit,
     pub error: Option<String>,
+    pub side: side::SidePanel,
+    /// The time the task rows read; `None` is the system clock. Scenes and tests pin it.
+    pub clock: Option<Millis>,
+}
+
+impl Angelo {
+    pub fn now(&self) -> Millis {
+        self.clock.unwrap_or_else(crate::routines::timer::system_now)
+    }
 }
 
 impl State {

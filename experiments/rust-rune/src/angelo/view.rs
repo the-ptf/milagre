@@ -1,5 +1,6 @@
 //! Angelo's page (`OrchestratorPage`): "Angelo is off." while it is off, else the thread with the box under it, or
-//! the mascot, "What should we work on?", the box and the suggestions while the thread is empty.
+//! the mascot, "What should we work on?", the box and the suggestions while the thread is empty; the task side panel
+//! ([`super::side`]) beside it.
 
 use rune::{El, Tx, col, el, row, text, text_input};
 
@@ -120,6 +121,8 @@ fn header(s: &State, look: Look) -> El {
                 .font(look.ui(weight(TEXT_13, REGULAR)))
                 .color(t.ink3),
         )
+        .child(el().grow(1.0))
+        .child(super::side::controls(s, look))
 }
 
 /// The page, in place of the Chat.
@@ -135,22 +138,26 @@ pub fn view(s: &State, look: Look) -> El {
             Some("Turn it on in Settings › Church › Angelo. Your tasks stay where they were."),
         ));
     }
-    let page = page.child(header(s, look)).children(
+    let conversation = col().key("angelo/conversation").grow(1.0).min_w(0.0).h_full().children(
         s.angelo
             .error
             .as_deref()
             .map(|error| row().w_full().justify_center().child(inline_error(look, "angelo/error", error).max_w(COLUMN).px(24.0))),
     );
-    if snapshot.messages.is_empty() {
-        return page.child(empty(s, look));
-    }
-    page.child(thread(s, look)).child(
-        row()
-            .key("angelo/dock")
-            .w_full()
-            .px(32.0)
-            .pb(16.0)
-            .justify_center()
-            .child(el().w_full().max_w(COLUMN).child(composer(s, look, false))),
-    )
+    let conversation = if snapshot.messages.is_empty() {
+        conversation.child(empty(s, look))
+    } else {
+        conversation.child(thread(s, look)).child(
+            row()
+                .key("angelo/dock")
+                .w_full()
+                .px(32.0)
+                .pb(16.0)
+                .justify_center()
+                .child(el().w_full().max_w(COLUMN).child(composer(s, look, false))),
+        )
+    };
+    let body = row().key("angelo/body").w_full().grow(1.0).min_h(0.0).child(conversation);
+    let body = if s.angelo.side.shown { body.child(super::side::panel(s, look)) } else { body };
+    page.child(header(s, look)).child(body)
 }
