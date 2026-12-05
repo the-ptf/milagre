@@ -98,7 +98,7 @@ fn the_sidebar_collapses_to_the_rail() {
     assert!(!rt.state.sidebar_open);
     assert_eq!(rect(&rt, "sidebar")[2], RAIL_WIDTH);
     assert_eq!(rect(&rt, "card")[0], GUTTER + RAIL_WIDTH + GUTTER);
-    assert!(rt.presented("sidebar/search").is_none());
+    assert!(rt.presented("sidebar/footer").is_none());
     assert!(rt.presented("rail/new-chat").is_some());
     assert_eq!(rect(&rt, "bar/title")[0], top_bar::BAR_END + top_bar::BAR_GAP, "the title starts after the bar buttons");
     press(&mut rt, "bar/sidebar");

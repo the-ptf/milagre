@@ -1,6 +1,6 @@
-//! The sidebar's lists from domain data through the shared rules: a port of `scopeChats`, `mergeScopeChats`,
-//! `runKeys` and `searchSidebarChats` (`apps/desktop/app/src/lib/sidebar-scopes.ts`, `lib/sidebar-search.ts`) on
-//! `logic::lists` (listing, pins, order, Done, Subchat families) and `logic::marks`.
+//! The sidebar's lists from domain data through the shared rules: a port of `scopeChats`, `mergeScopeChats` and
+//! `runKeys` (`apps/desktop/app/src/lib/sidebar-scopes.ts`) on `logic::lists` (listing, pins, order, Done, Subchat
+//! families) and `logic::marks`.
 //!
 //! Without grouping the list is every scope's pinned Chats (Chats homes first), then every scope's unpinned Chats
 //! merged by the Chat order, each Subchat under its topmost listed ancestor (shown while the family is open). By
@@ -108,8 +108,6 @@ pub struct ListPrefs {
     pub all_folded: bool,
     /// The groups folded, by group id.
     pub folded: HashSet<String>,
-    /// The search field's text.
-    pub query: String,
 }
 
 impl Default for ListPrefs {
@@ -122,7 +120,6 @@ impl Default for ListPrefs {
             open_families: HashSet::new(),
             all_folded: false,
             folded: HashSet::new(),
-            query: String::new(),
         }
     }
 }
@@ -259,8 +256,6 @@ pub struct Lists {
     pub entries: Vec<Entry>,
     /// The Done section, most recently marked first.
     pub done: Vec<Row>,
-    /// A search is on and matches nothing.
-    pub no_match: bool,
 }
 
 struct RunMarks<'a>(&'a ChatRuns);
@@ -415,26 +410,6 @@ fn nested(scopes: &[Vec<Row>], prefs: &ListPrefs, parents: &HashMap<String, Stri
     out
 }
 
-fn search(scopes: &[Vec<Row>], prefs: &ListPrefs) -> Vec<Entry> {
-    let needle = prefs.query.trim().to_lowercase();
-    let has = |text: &str| text.to_lowercase().contains(&needle);
-    let matched: Vec<Vec<Row>> = scopes
-        .iter()
-        .map(|rows| {
-            rows.iter()
-                .filter(|row| has(&row.project) || has(&row.title) || row.branch.as_deref().is_some_and(has))
-                .cloned()
-                .map(|row| Row { parent: None, ..row })
-                .collect()
-        })
-        .collect();
-    [true, false]
-        .into_iter()
-        .flat_map(|pinned| merge(&matched, prefs.order, pinned))
-        .map(|row| Entry::Chat { row: Box::new(row), depth: 0, family: None })
-        .collect()
-}
-
 /// The keys of a grouped list's "Pinned" label and the room under its pinned rows.
 pub const PINNED_LABEL: &str = "sidebar/pinned-label";
 pub const PINNED_GAP: &str = "sidebar/pinned-gap";
@@ -486,14 +461,9 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
             scope.state.sessions.values().filter_map(move |chat| Some((key.chat_key(chat.id), key.chat_key(chat.parent?))))
         })
         .collect();
-    if !prefs.query.trim().is_empty() {
-        let rows: Vec<Vec<Row>> = live.into_iter().map(|(_, rows)| rows).collect();
-        let entries = search(&rows, prefs);
-        return Lists { no_match: entries.is_empty(), entries, done };
-    }
     if prefs.grouping == Grouping::None {
         let rows: Vec<Vec<Row>> = live.into_iter().map(|(_, rows)| rows).collect();
-        return Lists { entries: nested(&rows, prefs, &parents), done, no_match: false };
+        return Lists { entries: nested(&rows, prefs, &parents), done };
     }
     let all_rows: Vec<Vec<Row>> = live.iter().map(|(_, rows)| rows.clone()).collect();
     let pinned = merge(&all_rows, prefs.order, true);
@@ -521,7 +491,7 @@ pub fn lists(data: &SidebarData, prefs: &ListPrefs, now: Millis) -> Lists {
             entries.extend(inner);
         }
     }
-    Lists { entries, done, no_match: false }
+    Lists { entries, done }
 }
 
 fn push_group(groups: &mut Vec<(GroupHead, Vec<Vec<Row>>)>, head: GroupHead, rows: Vec<Row>) {
