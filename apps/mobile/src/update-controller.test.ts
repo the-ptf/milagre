@@ -257,17 +257,61 @@ test("reopening on the installed update ignores stale pending and available repo
   assert.equal(controller.get().status, "ready");
 });
 
-test("supports rollback updates and does not offer reload when nothing was downloaded", async () => {
-  for (const rollback of [true, false]) {
-    const controller = createUpdateController({
+test("rollback dismissal keys survive reopening and distinguish later directives", async () => {
+  const controllerFor = (isEmbeddedLaunch = false) =>
+    createUpdateController({
       enabled: true,
-      check: async () => ({ isAvailable: !rollback, isRollBackToEmbedded: rollback }),
-      fetch: async () => ({ isNew: false, isRollBackToEmbedded: rollback }),
+      runningUpdateId: "installed",
+      isEmbeddedLaunch,
+      check: async () => ({ isAvailable: false, isRollBackToEmbedded: true }),
+      fetch: async () => {
+        assert.ok(!isEmbeddedLaunch);
+        return { isNew: false, isRollBackToEmbedded: true };
+      },
       reload: async () => {},
     });
-    await controller.check();
-    assert.equal(controller.get().status, rollback ? "ready" : "error");
-  }
+  const pending = (time: number) => ({
+    ...idle,
+    isUpdatePending: true,
+    downloadedUpdate: { type: "rollback", createdAt: new Date(time) },
+  });
+  const first = controllerFor();
+  await first.check();
+  assert.notEqual(first.get().status, "ready", "wait for the directive date before offering dismissal");
+  first.syncNative(pending(1000));
+  assert.equal(first.get().status, "ready");
+  const dismissed = first.get().updateId;
+  assert.ok(dismissed);
+
+  const reopened = controllerFor();
+  reopened.syncNative(pending(1000));
+  assert.equal(reopened.get().updateId, dismissed);
+  reopened.syncNative(pending(2000));
+  assert.equal(reopened.get().status, "ready");
+  assert.notEqual(reopened.get().updateId, dismissed);
+  const later = controllerFor();
+  later.syncNative({
+    ...idle,
+    availableUpdate: pending(2000).downloadedUpdate,
+  });
+  await later.check();
+  assert.equal(later.get().updateId, reopened.get().updateId);
+
+  const embedded = controllerFor(true);
+  embedded.syncNative(pending(2000));
+  await embedded.check();
+  assert.equal(embedded.get().status, "up-to-date");
+});
+
+test("does not offer reload when nothing was downloaded", async () => {
+  const controller = createUpdateController({
+    enabled: true,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false }),
+    fetch: async () => ({ isNew: false, isRollBackToEmbedded: false }),
+    reload: async () => {},
+  });
+  await controller.check();
+  assert.equal(controller.get().status, "error");
 });
 
 test("development builds never call the update APIs", async () => {

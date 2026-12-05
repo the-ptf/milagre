@@ -354,8 +354,10 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
   };
   const dismiss = () => {
     if (acting || cliBusy) return;
-    setPresentation((previous) => ({ ...previous, open: false, app: false, dismissed: previous.dismissed || appShown }));
-    if (appShown) localStorage.setItem(dismissedUpdateKey, version);
+    if (appShown) {
+      localStorage.setItem(dismissedUpdateKey, version);
+      setPresentation({ version, open: false, app: false, dismissed: true });
+    } else close();
     providers.dismiss();
     document.querySelector<HTMLButtonElement>("[data-update-settings]")?.focus();
   };

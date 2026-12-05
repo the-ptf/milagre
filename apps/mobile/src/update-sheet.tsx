@@ -22,12 +22,14 @@ export function useAppUpdates() {
 }
 
 export function UpdateShell({ children }: { children: ReactNode }) {
-  const { isStartupProcedureRunning, isChecking, isDownloading, isUpdatePending, checkError, downloadError, downloadedUpdate } = Updates.useUpdates();
+  const { isStartupProcedureRunning, isChecking, isDownloading, isUpdatePending, checkError, downloadError, downloadedUpdate, availableUpdate } =
+    Updates.useUpdates();
   const controller = useMemo(
     () =>
       createUpdateController({
         enabled: !__DEV__ && Updates.isEnabled,
         runningUpdateId: Updates.updateId,
+        isEmbeddedLaunch: Updates.isEmbeddedLaunch,
         check: Updates.checkForUpdateAsync,
         fetch: Updates.fetchUpdateAsync,
         reload: () => Updates.reloadAsync({ reloadScreenOptions: { spinner: { enabled: true } } }),
@@ -36,9 +38,18 @@ export function UpdateShell({ children }: { children: ReactNode }) {
   );
   const state = useSyncExternalStore(controller.subscribe, controller.get, controller.get);
   useEffect(() => {
-    controller.syncNative({ isStartupProcedureRunning, isChecking, isDownloading, isUpdatePending, checkError, downloadError, downloadedUpdate });
+    controller.syncNative({
+      isStartupProcedureRunning,
+      isChecking,
+      isDownloading,
+      isUpdatePending,
+      checkError,
+      downloadError,
+      downloadedUpdate,
+      availableUpdate,
+    });
     if (AppState.currentState === "active") void controller.check();
-  }, [controller, isStartupProcedureRunning, isChecking, isDownloading, isUpdatePending, checkError, downloadError, downloadedUpdate]);
+  }, [controller, isStartupProcedureRunning, isChecking, isDownloading, isUpdatePending, checkError, downloadError, downloadedUpdate, availableUpdate]);
   useEffect(
     () =>
       watchUpdates(controller, {
