@@ -385,3 +385,21 @@ fn ages_and_done_countdowns_count_on_every_thirty_seconds_while_they_show() {
     run.wait(super::state::NOW_EVERY + 0.1);
     assert!(!run.read(|s| s.timers.pending("sidebar/now")), "closing the Done list stops the count");
 }
+
+#[test]
+fn filters_submenus_and_row_menus_answer_assistive_actions() {
+    use rune::accesskit::Action;
+    let mut run = Run::new();
+    assert!(run.rt.accessibility_action(PINNED, Action::ShowContextMenu, None), "a row offers its menu");
+    run.settle();
+    assert!(run.read(|s| s.sidebar.menu.is_some()), "the row's menu opens");
+    run.key(plain(Key::Escape));
+    run.press("sidebar/filters");
+    for (id, action) in [("projects", Action::Click), ("show", Action::Expand), ("projects", Action::Expand)] {
+        let key = format!("filters/{id}");
+        assert!(run.rt.accessibility_action(&key, action, None), "{key} takes {action:?}");
+        run.settle();
+        assert_eq!(run.read(|s| s.sidebar.filters), Some(Some(id)), "{action:?} on {key} opens it");
+        assert!(run.shown(&format!("{key}-sub-menu")) || run.shown(&format!("{key}-sub")), "{key}'s submenu is drawn");
+    }
+}

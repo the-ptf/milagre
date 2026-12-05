@@ -199,6 +199,11 @@ fn sub(spec: Sub, open: Option<&'static str>, entries: Vec<MenuEntry>) -> MenuIt
             if let Some(sub) = s.sidebar.filters.as_mut() {
                 *sub = if on { Some(id) } else { sub.filter(|at| *at != id) };
             }
+        })
+        .on_select(move |s: &mut State| {
+            if let Some(sub) = s.sidebar.filters.as_mut() {
+                *sub = Some(id);
+            }
         });
     if spec.hidden > 0 {
         item = item.badge(format!("{} hidden", spec.hidden));
