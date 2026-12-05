@@ -2,10 +2,10 @@
 //! points in from the window's left and bottom, under the 44-point strip, 224 to 420 wide and resized on its right
 //! edge, or a 44-point rail when collapsed.
 //!
-//! - Open: [`sidebar`]'s Search row, Chat list, Done and plan usage, then the footer (Plan usage and Pull requests on
-//!   the left, Settings on the right).
-//! - Collapsed: a tile per Chat and New chat at the top; Settings, Pull requests, Plan usage, Filters and Add Project
-//!   up from the bottom.
+//! - Open: [`sidebar`]'s Chat list, Done and plan usage, then the footer: the + (New Chat, Add Project…), Filters,
+//!   Plan usage and Pull requests on the left, Settings on the right.
+//! - Collapsed: a tile per Chat and New chat at the top; the same footer runs up from the bottom, the + lowest and
+//!   Settings highest.
 
 use rune::{Color, Cursor, El, Phase, ScrollSpec, col, el, row};
 
@@ -23,33 +23,25 @@ use crate::ui::project_tile;
 pub const INSET: f32 = 8.0;
 /// The footer's vertical padding (`py-1.5`).
 pub const FOOTER_PAD: f32 = 6.0;
-/// The gap above the footer when the sidebar shows no usage (`mt-3`).
+/// The gap above the footer when the sidebar shows no usage (`mt-3`), and between its buttons (`gap-1`).
 pub const FOOTER_GAP: f32 = 12.0;
+pub const FOOTER_GAP_X: f32 = 4.0;
 /// The rail's tiles and their pitch.
 pub const RAIL_TILE: f32 = 32.0;
 pub const RAIL_GAP: f32 = 4.0;
 /// How wide the edge's grab area is, straddling the card's right edge.
 pub const HANDLE: f32 = 8.0;
 
-fn button(s: &State, look: Look, key: &str, icon: &'static rune::Icon, label: &str, command: Option<Command>) -> El {
-    let b = IconButton::new(key, icon, label).size(IconSide::S32).shortcut(command.and_then(|c| shortcut(s, c)));
-    match command {
-        Some(command) => b.on_press(move |s: &mut State, tx| s.run_command(command, tx)),
-        None => b,
-    }
-    .build(look)
-}
-
-fn filters(s: &State, look: Look) -> El {
-    button(s, look, "sidebar/filters", &icons::FILTER, "Filters", None)
-}
-
-fn add_project(s: &State, look: Look) -> El {
-    button(s, look, "sidebar/add-project", &icons::FOLDER_ADD, "Add Project", Some(Command::AddProject))
+fn button(s: &State, look: Look, key: &str, icon: &'static rune::Icon, label: &str, command: Command) -> El {
+    IconButton::new(key, icon, label)
+        .size(IconSide::S32)
+        .shortcut(shortcut(s, command))
+        .on_press(move |s: &mut State, tx| s.run_command(command, tx))
+        .build(look)
 }
 
 fn plan_usage(s: &State, look: Look) -> El {
-    button(s, look, "sidebar/usage", &icons::DASHBOARD_SPEED_02, "Plan usage", Some(Command::OpenUsage))
+    button(s, look, "sidebar/usage", &icons::DASHBOARD_SPEED_02, "Plan usage", Command::OpenUsage)
 }
 
 fn pull_requests(s: &State, look: Look) -> El {
@@ -63,7 +55,7 @@ fn pull_requests(s: &State, look: Look) -> El {
 }
 
 fn settings(s: &State, look: Look) -> El {
-    button(s, look, "sidebar/settings", &icons::SETTINGS_01, "Settings", Some(Command::OpenSettings))
+    button(s, look, "sidebar/settings", &icons::SETTINGS_01, "Settings", Command::OpenSettings)
 }
 
 fn footer(s: &State, look: Look) -> El {
@@ -74,7 +66,15 @@ fn footer(s: &State, look: Look) -> El {
         .py(FOOTER_PAD)
         .items_center()
         .justify_between()
-        .child(row().gap(4.0).items_center().child(plan_usage(s, look)).child(pull_requests(s, look)))
+        .child(
+            row()
+                .gap(FOOTER_GAP_X)
+                .items_center()
+                .child(sidebar::new_menu::button(s, look))
+                .child(sidebar::filters::button(s, look))
+                .child(plan_usage(s, look))
+                .child(pull_requests(s, look)),
+        )
         .child(settings(s, look))
 }
 
@@ -135,8 +135,8 @@ fn rail(s: &State, look: Look) -> El {
         .child(settings(s, look))
         .child(pull_requests(s, look))
         .child(plan_usage(s, look))
-        .child(filters(s, look))
-        .child(add_project(s, look));
+        .child(sidebar::filters::button(s, look))
+        .child(sidebar::new_menu::button(s, look));
     col()
         .key("rail")
         .w_full()

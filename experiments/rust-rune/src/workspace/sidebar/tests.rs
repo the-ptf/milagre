@@ -123,7 +123,7 @@ fn the_list_holds_every_listed_chat_with_pins_first() {
     assert_eq!(&keys[..2], [PINNED, SECOND_PIN]);
     assert!(run.read(|s| s.sidebar.lists.done.len()) == DONE_CHATS);
     assert!(run.shown(PINNED));
-    assert!(run.shown("sidebar/search-row"));
+    assert!(run.shown("sidebar/footer"));
     assert!(run.shown("sidebar/done"));
 }
 
@@ -228,23 +228,8 @@ fn filters_show_turns_a_row_fact_on() {
 
 #[test]
 fn the_filters_label_counts_what_it_hides() {
-    assert_eq!(super::search::filters_label(0, 0), "Filters");
-    assert_eq!(super::search::filters_label(1, 2), "Filters (1 computer hidden, 2 Projects hidden)");
-}
-
-#[test]
-fn escape_in_search_clears_it_then_leaves_it() {
-    let mut run = Run::new();
-    run.press("sidebar/search");
-    run.key(plain(Key::Text("port".into())));
-    assert!(run.shown("sidebar/search-clear"));
-    let focused = |run: &mut Run| run.read(|s| s.sidebar.search.focused);
-    assert!(focused(&mut run));
-    run.key(plain(Key::Escape));
-    assert!(run.read(|s| s.sidebar.search.text.is_empty()));
-    assert!(focused(&mut run));
-    run.key(plain(Key::Escape));
-    assert!(!focused(&mut run));
+    assert_eq!(super::filters::filters_label(0, 0), "Filters");
+    assert_eq!(super::filters::filters_label(1, 2), "Filters (1 computer hidden, 2 Projects hidden)");
 }
 
 #[test]
@@ -283,20 +268,6 @@ fn a_done_rows_menu_has_no_rename() {
     assert!(run.shown("menu/reopen"));
     assert!(run.shown("menu/delete"));
     assert!(!run.shown("menu/rename"));
-}
-
-#[test]
-fn search_narrows_the_list_and_says_when_nothing_matches() {
-    let mut run = Run::new();
-    run.press("sidebar/search");
-    run.key(plain(Key::Text("Release train".into())));
-    let keys = run.keys();
-    assert!(keys.contains(&PINNED.to_owned()));
-    assert!(keys.len() < 10, "{} rows", keys.len());
-    run.key(plain(Key::Text("zzzz".into())));
-    assert!(run.shown("sidebar/no-match"));
-    run.key(plain(Key::Escape));
-    assert_eq!(run.keys().len(), LISTED_ROWS);
 }
 
 #[test]
@@ -355,7 +326,7 @@ fn the_toast_goes_after_six_seconds() {
 fn command_z_in_a_text_field_is_the_fields() {
     let mut run = Run::new();
     run.act(|s, _| s.sidebar_done(PLAIN));
-    run.press("sidebar/search");
+    run.press("composer/input");
     run.key(cmd('z', false));
     assert!(!run.keys().contains(&PLAIN.to_owned()));
 }
@@ -364,7 +335,7 @@ fn command_z_in_a_text_field_is_the_fields() {
 fn the_sidebar_names_itself_and_its_rows() {
     let run = Run::new();
     let tree = run.rt.accessibility_json().to_string();
-    for label in ["Sidebar", "Chats", "Search Chats", "Filters", "Add Project", "New chat", "Release train v0.233", "Done, 20"] {
+    for label in ["Sidebar", "Chats", "New Chat or Project", "Filters", "Plan usage", "Release train v0.233", "Done, 20"] {
         assert!(tree.contains(label), "{label} is not in the accessibility tree");
     }
 }

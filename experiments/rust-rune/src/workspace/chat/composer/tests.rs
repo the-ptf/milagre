@@ -44,6 +44,11 @@ fn click(rt: &mut Runtime<State>, key: &str) {
     rt.frame(0.0);
 }
 
+fn new_chat(rt: &mut Runtime<State>) {
+    click(rt, "sidebar/new");
+    click(rt, "sidebar/new-menu/chat");
+}
+
 fn chat_key(rt: &Runtime<State>) -> String {
     rt.state.composer.chat.as_ref().expect("the open Chat").key.clone()
 }
@@ -607,7 +612,7 @@ fn the_new_chat_tray_focuses_its_prompt() {
     let (mut rt, _) = runtime(|_| {});
     rt.update(|_, tx| tx.focus(SEARCH, true));
     rt.frame(0.0);
-    click(&mut rt, "sidebar/new-chat");
+    new_chat(&mut rt);
     type_text(&mut rt, "Start here");
     assert_eq!(rt.state.composer.edit.text, "Start here", "typing lands in the tray's prompt");
 }
@@ -634,7 +639,7 @@ fn reported_models_replace_the_catalog_for_their_provider() {
 fn new_chat_opens_the_tray_and_starts_the_chat() {
     let (mut rt, recorder) = runtime(|_| {});
     let path = rt.state.composer.chat.as_ref().map(|chat| chat.scope.as_str().to_owned()).expect("a Chat");
-    click(&mut rt, "sidebar/new-chat");
+    new_chat(&mut rt);
     assert!(rt.state.composer.new_chat.is_some());
     assert!(rt.find("new-chat/tray").is_some());
     assert!(rt.find("new-chat/heading").is_some());
@@ -663,7 +668,7 @@ fn new_chat_clears_the_title_the_selected_row_and_the_changes_panel() {
         rt.elements().into_iter().any(|e| e.text.as_deref() == Some(title.as_str()) && e.rect[1] >= bar[1] && e.rect[1] < bar[1] + bar[3])
     };
     assert!(named(&rt));
-    click(&mut rt, "sidebar/new-chat");
+    new_chat(&mut rt);
     rt.frame(1.0);
     assert!(!named(&rt), "the top bar still names {title}");
     assert!(!rt.state.dock.is_open(crate::workspace::dock::PanelKind::Changes), "the Changes panel stays open");

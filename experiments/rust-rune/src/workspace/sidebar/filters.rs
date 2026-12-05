@@ -1,30 +1,23 @@
-//! The sidebar's top row (`SidebarSearchRow.tsx`): the Search field (Escape clears it, then leaves it), Filters, Add
-//! Project and New chat; and the Filters menu (`FiltersMenu.tsx`): Computers, Projects and Show.
+//! The sidebar footer's Filters button and its menu (`FiltersMenu.tsx`): Computers, Projects and Show. The menu opens
+//! up from the open sidebar's footer, and beside the rail's with the bottoms aligned.
 
-use rune::{El, PointerPress, el, row};
-use rune_kit::{Kit, MenuEntry, MenuItem, TextInput, context_menu};
+use rune::{El, el};
+use rune_kit::{Kit, Menu, MenuEntry, MenuItem, Placement};
 
 use crate::app::State;
 use crate::data::{HostWrite, LOCAL};
-use crate::icons::{self, IconSize};
+use crate::icons;
 use crate::logic::lists::chat_row::{CHAT_ROW_FIELDS, ChatRowField};
 use crate::logic::lists::order::ChatOrder;
 use crate::theme::Look;
 use crate::theme::metrics::CONTROL_MD;
-use crate::theme::typography::{REGULAR, TEXT_13, weight};
-use crate::ui::{dot, icon_button};
+use crate::ui::button::{IconButton, IconSide};
+use crate::ui::dot;
 
 use super::list::Grouping;
 use super::state::RowStyle;
 
-/// The row's height (`h-9`), its side margin (`mx-2`), the gap between its controls (`gap-0.5`) and the space under
-/// it (`mb-1`).
-pub const SEARCH_ROW: f32 = 36.0;
-pub const SEARCH_PAD_X: f32 = 8.0;
-pub const SEARCH_GAP: f32 = 2.0;
-pub const SEARCH_MARGIN_BOTTOM: f32 = 4.0;
-/// The field's height (`size={32}`).
-pub const SEARCH_FIELD: f32 = 32.0;
+pub const FILTERS_MENU: &str = "sidebar/filters-menu";
 /// The Filters dot (`top-1 right-1 size-1.5`) inside its 32 point button.
 pub const FILTERS_DOT: f32 = 6.0;
 pub const FILTERS_DOT_INSET: f32 = 4.0;
@@ -33,13 +26,11 @@ pub const FILTERS_WIDTH: f32 = 232.0;
 pub const COMPUTERS_WIDTH: f32 = 272.0;
 pub const PROJECTS_WIDTH: f32 = 256.0;
 pub const SHOW_WIDTH: f32 = 208.0;
-/// The panel opens 6 points under the Filters button, at its left edge.
+/// The panel opens 6 points over the footer's Filters button at its left edge, or 8 points right of the rail's
+/// (`panelPosition`).
 pub const FILTERS_MENU_GAP: f32 = 6.0;
+pub const FILTERS_RAIL_GAP: f32 = 8.0;
 
-/// The Filters button's left edge in the window: the third control from the sidebar card's right.
-pub fn filters_menu_x(s: &State) -> f32 {
-    crate::workspace::sidebar_right(s) - SEARCH_PAD_X - 3.0 * CONTROL_MD - 2.0 * SEARCH_GAP
-}
 /// The word desktop copy uses for this computer (`ThisComputer`).
 pub const THIS_COMPUTER: &str = "This Mac";
 
@@ -104,80 +95,25 @@ pub fn filters_label(computers: usize, projects: usize) -> String {
     if parts.is_empty() { "Filters".to_owned() } else { format!("Filters ({})", parts.join(", ")) }
 }
 
-fn search_field(s: &State, look: Look, kit: &Kit) -> El {
+/// The Filters button, with a dot while a paired computer is away (orange) or Filters hides something (accent).
+pub fn button(s: &State, look: Look) -> El {
     let t = look.t;
-    let mut field = TextInput::new(&s.sidebar.search)
-        .placeholder("Search")
-        .label("Search Chats")
-        .plain()
-        .leading_icon(&icons::SEARCH_01)
-        .height(SEARCH_FIELD)
-        .width(None)
-        .text_style(look.sidebar(weight(TEXT_13, REGULAR)))
-        .on_edit(|s: &mut State| &mut s.sidebar.search)
-        .on_change(|s: &mut State, _| s.sidebar_search_changed())
-        .on_key(|s: &mut State, key: &rune::KeyEvent, tx| {
-            if key.key != rune::Key::Escape {
-                return false;
-            }
-            if s.sidebar.search.text.is_empty() {
-                tx.blur();
-            } else {
-                s.sidebar_clear_search();
-            }
-            true
-        });
-    if !s.sidebar.search.text.is_empty() {
-        field = field.trailing(
-            row()
-                .key("sidebar/search-clear")
-                .role("button")
-                .label("Clear search")
-                .press_color(t.ink)
-                .on_press(|s: &mut State| s.sidebar_clear_search())
-                .child(icons::glyph(&icons::CANCEL_01, IconSize::S14, t.ink3)),
-        );
-    }
-    field.build(kit)
-}
-
-/// The search field, Filters, Add Project and New chat.
-pub fn view(s: &State, look: Look, kit: &Kit) -> El {
-    let t = look.t;
-    let open = s.sidebar.filters.is_some();
-    let mut button = icon_button(look, "sidebar/filters", &icons::FILTER, "Filters", CONTROL_MD)
-        .help(filters_label(s.sidebar.prefs.hidden_computers.len(), s.sidebar_hidden_projects()))
-        .expanded(open)
-        .on_press(|s: &mut State| s.sidebar_open_filters());
-    if open {
-        button = button.fill(t.hover2);
-    }
-    let mut filters = el().key("sidebar/filters-anchor").child(button);
+    let button = IconButton::new("sidebar/filters", &icons::FILTER, "Filters")
+        .size(IconSide::S32)
+        .tooltip(filters_label(s.sidebar.prefs.hidden_computers.len(), s.sidebar_hidden_projects()))
+        .expanded(s.sidebar.filters.is_some())
+        .on_press(|s: &mut State, _| s.sidebar_open_filters())
+        .build(look);
+    let mut anchor = el().key(format!("{FILTERS_MENU}-trigger")).child(button);
     let away = s.sidebar_offers_computers() && s.sidebar_computer_away();
     if away || s.sidebar_filtered() {
-        filters = filters.child(
+        anchor = anchor.child(
             dot(if away { t.orange } else { t.accent }, FILTERS_DOT)
                 .absolute(CONTROL_MD - FILTERS_DOT_INSET - FILTERS_DOT, FILTERS_DOT_INSET)
                 .key("sidebar/filters-dot"),
         );
     }
-    row()
-        .key("sidebar/search-row")
-        .h(SEARCH_ROW)
-        .mx(SEARCH_PAD_X)
-        .mb(SEARCH_MARGIN_BOTTOM)
-        .gap(SEARCH_GAP)
-        .items_center()
-        .child(el().key("sidebar/search").grow(1.0).shrink().min_w(0.0).child(search_field(s, look, kit)))
-        .child(filters)
-        .child(
-            icon_button(look, "sidebar/add-project", &icons::FOLDER_ADD, "Add Project", CONTROL_MD)
-                .on_press(|s: &mut State| s.dialogs.open_add_project()),
-        )
-        .child(
-            icon_button(look, "sidebar/new-chat", &icons::PENCIL_EDIT_02, "New chat", CONTROL_MD)
-                .on_press_tx(|s: &mut State, tx: &mut rune::Tx| s.run_command(crate::platform::commands::Command::NewChat, tx)),
-        )
+    anchor
 }
 
 struct Sub {
@@ -290,7 +226,7 @@ fn projects_menu(s: &State) -> Vec<MenuEntry> {
     entries
 }
 
-/// The open Filters menu, under its button.
+/// The open Filters menu, over its button in the footer or beside it on the rail. Projects, the tallest, grows up.
 pub fn overlay(s: &State, kit: &Kit, layer: &mut Vec<El>) {
     let Some(open) = s.sidebar.filters else { return };
     let show = s.sidebar.show;
@@ -306,9 +242,12 @@ pub fn overlay(s: &State, kit: &Kit, layer: &mut Vec<El>) {
             )
         })
         .collect();
-    let at = PointerPress { x: filters_menu_x(s), y: crate::workspace::CHROME_HEIGHT + SEARCH_ROW + FILTERS_MENU_GAP };
-    let mut menu = context_menu("sidebar/filters-menu", el().key("sidebar/filters-menu-anchor").size(0.0, 0.0), Some(at))
+    let (placement, gap) = if s.sidebar_open { (Placement::TopStart, FILTERS_MENU_GAP) } else { (Placement::RightEnd, FILTERS_RAIL_GAP) };
+    let mut menu = Menu::new(FILTERS_MENU)
+        .open(true)
         .label("Filters")
+        .placement(placement)
+        .gutter(gap)
         .min_width(FILTERS_WIDTH)
         .on_close(|s: &mut State| s.sidebar_close_filters());
     if s.sidebar_offers_computers() {
@@ -324,7 +263,6 @@ pub fn overlay(s: &State, kit: &Kit, layer: &mut Vec<El>) {
     let projects =
         Sub { id: "projects", icon: &icons::FOLDER_01, label: "Projects", hidden: s.sidebar_hidden_projects(), width: PROJECTS_WIDTH };
     let show_spec = Sub { id: "show", icon: &icons::VIEW, label: "Show", hidden: 0, width: SHOW_WIDTH };
-    let menu = menu.item(sub(projects, open, projects_menu(s))).item(sub(show_spec, open, fields));
-    let anchor = menu.build(kit, layer);
-    layer.push(anchor);
+    let projects = sub(projects, open, projects_menu(s)).submenu_placement(Placement::RightEnd);
+    let _ = menu.item(projects).item(sub(show_spec, open, fields)).build(kit, layer);
 }

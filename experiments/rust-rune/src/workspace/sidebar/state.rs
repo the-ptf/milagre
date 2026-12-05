@@ -46,7 +46,7 @@ pub struct SidebarState {
     pub lists: Rc<Lists>,
     /// Counts the times the lists were drawn, for the virtual rows.
     pub generation: u64,
-    /// The list goes back to its top on the next frame: it was regrouped, reordered or searched.
+    /// The list goes back to its top on the next frame: it was regrouped or reordered.
     pub rewind: bool,
     pub show: ChatRowShow,
     pub style: RowStyle,
@@ -57,9 +57,10 @@ pub struct SidebarState {
     pub menu: Option<OpenMenu>,
     /// The Filters menu and its open submenu.
     pub filters: Option<Option<&'static str>>,
+    /// The footer's + menu is open.
+    pub new_menu: bool,
     /// The Chat being renamed and its field.
     pub renaming: Option<(String, TextEdit)>,
-    pub search: TextEdit,
     /// A field no view shows, for a kit input whose overlay closed this frame.
     pub scratch: TextEdit,
     pub book: UndoBook,
@@ -132,8 +133,8 @@ impl SidebarState {
             wall: None,
             menu: None,
             filters: None,
+            new_menu: false,
             renaming: None,
-            search: TextEdit::new(""),
             scratch: TextEdit::new(""),
             book: UndoBook::default(),
             toast_until: None,
@@ -157,7 +158,6 @@ impl SidebarState {
 
     /// Draws the lists again from the data and the choices.
     pub fn refresh(&mut self) {
-        self.prefs.query = self.search.text.clone();
         self.lists = Rc::new(lists(&self.data, &self.prefs, self.now));
         self.generation += 1;
     }
@@ -517,18 +517,6 @@ impl State {
         data.project.hidden = hidden;
         let scope = data.project.scope().as_str().to_owned();
         self.sidebar_send(HostWrite::SetProjectHidden { scope, hidden });
-        self.sidebar.refresh();
-    }
-
-    /// The search field changed.
-    pub fn sidebar_search_changed(&mut self) {
-        self.sidebar.rewind = true;
-        self.sidebar.refresh();
-    }
-
-    pub fn sidebar_clear_search(&mut self) {
-        self.sidebar.search.clear();
-        self.sidebar.rewind = true;
         self.sidebar.refresh();
     }
 }

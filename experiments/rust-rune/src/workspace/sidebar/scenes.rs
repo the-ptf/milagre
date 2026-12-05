@@ -50,17 +50,13 @@ pub fn title_first(s: &mut State) {
     s.sidebar_set_style(RowStyle::TitleFirst);
 }
 
-fn search_for(s: &mut State, text: &str) {
-    s.sidebar.search = TextEdit::new(text);
-    s.sidebar_search_changed();
+pub fn new_menu(s: &mut State) {
+    s.sidebar.new_menu = true;
 }
 
-pub fn search(s: &mut State) {
-    search_for(s, "port");
-}
-
-pub fn search_empty(s: &mut State) {
-    search_for(s, "no such chat");
+pub fn rail_filters(s: &mut State) {
+    s.sidebar_open = false;
+    s.sidebar.filters = Some(None);
 }
 
 pub fn done_open(s: &mut State) {
