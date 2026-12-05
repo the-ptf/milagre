@@ -1,19 +1,17 @@
-use std::rc::Rc;
-
 use rune::{Env, Runtime};
 
 use super::corpus;
 use super::live::Live;
 use super::*;
 use crate::app::{State, WINDOW_SIZE, spec};
+use crate::workspace;
 use crate::workspace::model::TranscriptItem;
-use crate::workspace::{self, ShellModel};
 
 fn with_items(state: &mut State, items: Vec<TranscriptItem>, running: bool) {
-    let mut model: ShellModel = (**state.model).clone();
-    model.chat.items = items;
-    model.chat.running = running;
-    *state.model = Rc::new(model);
+    state.model.edit_chat(|chat| {
+        chat.items = items;
+        chat.running = running;
+    });
 }
 
 fn runtime(kind: &str, running: bool) -> Runtime<State> {
@@ -144,9 +142,7 @@ fn the_live_reply_follows_the_clock() {
     let mut rt = runtime("streaming", true);
     let first = rt.state.markdown.live.clone().expect("live");
     assert_eq!(first.item, 3);
-    let mut model = (**rt.state.model).clone();
-    model.chat.items[3] = TranscriptItem::Assistant(format!("{}Timeout(fallback);", corpus::STREAMING.0));
-    *rt.state.model = Rc::new(model);
+    rt.state.model.edit_chat(|chat| chat.items[3] = TranscriptItem::Assistant(format!("{}Timeout(fallback);", corpus::STREAMING.0)));
     rt.frame(0.01);
     assert_eq!(rt.state.markdown.live.as_ref().map(|live| live.shown.as_str()), Some(corpus::STREAMING.0), "throttled");
     rt.frame(0.2);
@@ -175,11 +171,11 @@ fn each_token_of_a_long_reply_builds_only_the_block_being_written() {
         rt.frame(0.1);
         (0..10)
             .map(|_| {
-                let mut model = (**rt.state.model).clone();
-                if let Some(TranscriptItem::Assistant(body)) = model.chat.items.last_mut() {
-                    body.push_str(" word");
-                }
-                *rt.state.model = Rc::new(model);
+                rt.state.model.edit_chat(|chat| {
+                    if let Some(TranscriptItem::Assistant(body)) = chat.items.last_mut() {
+                        body.push_str(" word");
+                    }
+                });
                 let before = BLOCK_BUILDS.get();
                 rt.frame(0.06);
                 BLOCK_BUILDS.get() - before

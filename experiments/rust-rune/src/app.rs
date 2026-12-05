@@ -2,7 +2,6 @@
 //! chrome (full-size content under transparent traffic lights).
 
 use std::cell::Cell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, MessageButton, MessageDialog, MessageResult, QuitReason, QuitResponse, Tracked, Tx};
@@ -43,7 +42,8 @@ pub struct State {
     pub auto_collapsed: Tracked<bool>,
     /// The Chat the card shows, by row key.
     pub open: Tracked<Option<String>>,
-    pub model: Tracked<Rc<ShellModel>>,
+    /// The daemon's data, in parts the zones read on their own.
+    pub model: workspace::model::Model,
     pub source: Arc<dyn DataSource>,
     /// Whether the last frame drew dark, for handlers, which don't see the system's scheme.
     pub drawn_dark: Cell<bool>,
@@ -123,7 +123,7 @@ impl State {
     /// persisted.
     pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>, open_families: &[String]) -> State {
         let sidebar = workspace::sidebar::SidebarState::load(Arc::clone(&source), open_families);
-        let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.chat.project);
+        let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.info.project);
         let onboarding = crate::onboarding::Onboarding::read(source.as_ref());
         State {
             ap: Tracked::new(Appearance::default()),
@@ -136,7 +136,7 @@ impl State {
             details_folds: Tracked::new(Default::default()),
             auto_collapsed: Tracked::new(false),
             open: Tracked::new(Some(model.chat.key.clone()).filter(|key| !key.is_empty())),
-            model: Tracked::new(Rc::new(model)),
+            model: workspace::model::Model::new(model),
             source,
             drawn_dark: Cell::new(true),
             host: Tracked::new(crate::platform::Host::default()),
@@ -226,7 +226,7 @@ impl State {
         let at = self.sidebar_clock();
         if let Ok(model) = ShellModel::load_at(self.source.as_ref(), Some(key), at) {
             *self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
-            *self.model = Rc::new(model);
+            self.model.set(model);
             self.reload_composer();
         }
     }

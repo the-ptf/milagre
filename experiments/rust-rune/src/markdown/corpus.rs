@@ -2,8 +2,6 @@
 //! The rich answer and the diagram and generative UI replies are the GPUI port's (`workspace/chat/fixture.rs`,
 //! `genui/fixture.rs`), so the two ports draw the same text.
 
-use std::rc::Rc;
-
 use super::live::Live;
 use crate::app::State;
 use crate::workspace::model::TranscriptItem;
@@ -155,10 +153,10 @@ pub const STREAMING: (&str, &str) = (
 
 /// Shows the transcript `kind` in the open Chat, the panel closed so the column is wide.
 fn show(s: &mut State, kind: &str, running: bool) {
-    let mut model = (**s.model).clone();
-    model.chat.items = transcript(kind);
-    model.chat.running = running;
-    *s.model = Rc::new(model);
+    s.model.edit_chat(|chat| {
+        chat.items = transcript(kind);
+        chat.running = running;
+    });
     s.layout.details_open = false;
 }
 

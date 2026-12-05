@@ -109,10 +109,11 @@ pub fn question(s: &mut State) {
         allow_other: true,
         secret: false,
     };
-    let model = std::rc::Rc::make_mut(&mut s.model);
-    let run = model.chat.thread.run.get_or_insert_with(Default::default);
-    run.approvals.clear();
-    run.questions = vec![QuestionRequest { request_id: "scene-question".into(), questions: vec![asked], ..QuestionRequest::default() }];
+    s.model.edit_chat(|chat| {
+        let run = chat.thread.run.get_or_insert_with(Default::default);
+        run.approvals.clear();
+        run.questions = vec![QuestionRequest { request_id: "scene-question".into(), questions: vec![asked], ..QuestionRequest::default() }];
+    });
 }
 
 pub fn new_chat(s: &mut State) {

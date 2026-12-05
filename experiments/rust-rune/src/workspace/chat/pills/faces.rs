@@ -29,7 +29,7 @@ fn logo(provider: Provider) -> &'static rune::Icon {
 }
 
 fn chat_provider(s: &State) -> Provider {
-    s.model.chat.thread.chat.as_ref().map_or(Provider::Claude, crate::data::Chat::provider)
+    s.model.info.record.as_ref().map_or(Provider::Claude, crate::data::Chat::provider)
 }
 
 /// One face, `size` square.

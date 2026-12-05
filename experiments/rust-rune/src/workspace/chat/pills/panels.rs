@@ -137,7 +137,7 @@ fn task_rows(s: &State, look: Look, tasks: &[ChatTask], depth: usize, out: &mut 
 }
 
 fn tasks(s: &State, look: Look) -> El {
-    let Some(plan) = s.model.chat.thread.chat.as_ref().and_then(|chat| chat.plan.as_ref()) else { return el() };
+    let Some(plan) = s.model.info.record.as_ref().and_then(|chat| chat.plan.as_ref()) else { return el() };
     let (done, total) = task_counts(&plan.tasks);
     let mut rows = Vec::new();
     task_rows(s, look, &plan.tasks, 0, &mut rows);

@@ -205,7 +205,7 @@ fn open_pr_panel(s: &mut State) {
 
 /// `mergePill`: "Merge #N" on an open PR that's ready, while its panel is closed.
 fn merge_pill(s: &State) -> Option<u32> {
-    let pr = s.model.chat.thread.pull_requests.first()?;
+    let pr = s.model.composer.pull_requests.first()?;
     (pr.state == crate::logic::prs::blockers::PrState::Open && pr.ready_to_merge && !pr_panel_shown(s)).then(|| pr.number.unwrap_or(0))
 }
 
@@ -244,7 +244,7 @@ fn review_pill(s: &State, look: Look) -> Option<El> {
 }
 
 fn tasks_pill(s: &State, look: Look) -> Option<El> {
-    let plan = s.model.chat.thread.chat.as_ref().and_then(|chat| chat.plan.as_ref()).filter(|plan| !plan.is_empty())?;
+    let plan = s.model.info.record.as_ref().and_then(|chat| chat.plan.as_ref()).filter(|plan| !plan.is_empty())?;
     let (done, total) = task_counts(&plan.tasks);
     let phase = current_phase(plan).map_or("", |phase| phase.label());
     let (label, spoken) = if total > 0 {
@@ -364,7 +364,7 @@ pub fn poll(s: &mut State) -> bool {
     if pills.review.is_none()
         && let Some(scope) = thread.scope.clone()
     {
-        let open = thread.pull_requests.iter().find(|pr| pr.state == crate::data::PrState::Open).map(|pr| pr.url.clone());
+        let open = s.model.composer.pull_requests.iter().find(|pr| pr.state == crate::data::PrState::Open).map(|pr| pr.url.clone());
         match open {
             None => pills.review = Some(0),
             Some(url) => {

@@ -39,11 +39,11 @@ fn the_fixture_fills_the_shell() {
     let rt = runtime(|_| {});
     let model = &rt.state.model;
     assert!(model.rows.len() > 20, "{} rows", model.rows.len());
-    assert!(model.done > 0);
+    assert!(*model.done > 0);
     assert!(!model.usage.is_empty());
-    assert!(!model.chat.title.is_empty());
+    assert!(!model.info.title.is_empty());
     assert!(!model.chat.items.is_empty());
-    assert!(model.chat.details.iter().any(|d| d.title == "Environment"));
+    assert!(model.info.details.iter().any(|d| d.title == "Environment"));
     assert!(model.rows.iter().any(|r| r.mark != ChatMark::Idle));
     assert_eq!(rt.state.open.as_deref(), Some(model.chat.key.as_str()));
 }
@@ -303,8 +303,8 @@ fn subchats_and_done_chats_open_themselves() {
         let key = fixture_key(title);
         s.open_chat(&key);
         assert_eq!(s.open.as_deref(), Some(key.as_str()), "{title}");
-        assert_eq!(s.model.chat.title, title);
-        assert!(!s.model.chat.project.is_empty(), "{title} names its Project");
+        assert_eq!(s.model.info.title, title);
+        assert!(!s.model.info.project.is_empty(), "{title} names its Project");
     }
 }
 
@@ -378,6 +378,72 @@ fn a_sidebar_change_builds_the_sidebar_but_not_the_transcript_or_the_composer() 
     assert_eq!(builds("sidebar"), sidebar + 1, "the sidebar card builds once");
     assert_eq!(builds("chat/scroll"), transcript, "the transcript is kept");
     assert_eq!(builds("composer/dock"), composer, "the composer is kept");
+}
+
+/// The zones' builds so far: the sidebar card, the transcript and the composer dock.
+fn zone_builds() -> [usize; 3] {
+    use crate::ui::zone::builds;
+    [builds("sidebar"), builds("chat/scroll"), builds("composer/dock")]
+}
+
+/// Takes a read of the daemon's model changed by `change`, as the live source hands the window each one, its clock
+/// a second on.
+fn model_event(rt: &mut Runtime<State>, clock: f64, change: impl FnOnce(&mut ShellModel)) {
+    let mut model = rt.state.model.snapshot();
+    change(&mut model);
+    model.chat.thread.at += 1000;
+    model.composer = model::ComposerInputs::of(&model.info, &model.chat, model.composer.pull_requests.clone());
+    rt.update(|s, _| {
+        s.model.set(model);
+    });
+    rt.frame(clock);
+}
+
+#[test]
+fn a_streamed_token_builds_the_transcript_but_neither_the_sidebar_nor_the_composer() {
+    let mut rt = polled();
+    let [sidebar, transcript, composer] = zone_builds();
+    for (i, clock) in [0.6, 0.616, 0.632].into_iter().enumerate() {
+        model_event(&mut rt, clock, |m| {
+            let run = m.chat.thread.run.as_mut().expect("the fixture's run");
+            run.text = format!("{} word{i}", run.text).into();
+        });
+    }
+    let [sidebar_now, transcript_now, composer_now] = zone_builds();
+    assert!(transcript_now >= transcript + 3, "each token builds the transcript");
+    assert_eq!(sidebar_now, sidebar, "the sidebar card is kept");
+    assert_eq!(composer_now, composer, "the composer is kept");
+}
+
+#[test]
+fn another_chats_status_builds_the_sidebar_but_neither_the_transcript_nor_the_composer() {
+    let mut rt = polled();
+    rt.update(|s, _| s.toggle_sidebar());
+    settle(&mut rt);
+    let mark = |running: bool| {
+        move |m: &mut ShellModel| {
+            let open = m.chat.key.clone();
+            let row = m.rows.iter_mut().filter(|row| row.key != open).nth(1).expect("another Chat");
+            row.mark = if running { ChatMark::Running } else { ChatMark::Idle };
+        }
+    };
+    model_event(&mut rt, 2.6, mark(true));
+    let [sidebar, transcript, composer] = zone_builds();
+    model_event(&mut rt, 2.7, mark(false));
+    assert_eq!(zone_builds(), [sidebar + 1, transcript, composer], "only the rail builds");
+}
+
+#[test]
+fn a_model_switch_builds_neither_the_sidebar_nor_the_transcript() {
+    let mut rt = polled();
+    let [sidebar, transcript, _] = zone_builds();
+    model_event(&mut rt, 0.6, |m| {
+        let summary = m.info.record.as_mut().and_then(|chat| chat.summary.as_mut()).expect("the open Chat's summary");
+        summary.last_model = Some("claude-sonnet-5-5".into());
+    });
+    assert_eq!(rt.state.model.composer.model.as_deref(), Some("claude-sonnet-5-5"));
+    let [sidebar_now, transcript_now, _] = zone_builds();
+    assert_eq!((sidebar_now, transcript_now), (sidebar, transcript), "the sidebar card and the transcript are kept");
 }
 
 /// The focused element's key, and whether its focus shows (`:focus-visible`).

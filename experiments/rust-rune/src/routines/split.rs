@@ -18,7 +18,7 @@ pub const PAGE_WIDTH: f32 = 420.0;
 /// `RunChatHeader`: the Chat's title, when the Run ran and how it went, and Close.
 pub fn header(s: &State, look: Look, key: &str) -> El {
     let t = look.t;
-    let title = super::chat_title(s, key).unwrap_or_else(|| s.model.chat.title.to_string());
+    let title = super::chat_title(s, key).unwrap_or_else(|| s.model.info.title.to_string());
     let run = s.routines.all().into_iter().flat_map(|routine| routine.runs.iter()).find(|run| run.chat_id.as_deref() == Some(key));
     let meta = run.map(|run| run_chat_meta(run, None, s.routines.zone())).unwrap_or_default();
     row()

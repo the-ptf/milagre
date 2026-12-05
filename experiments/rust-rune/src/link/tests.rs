@@ -23,8 +23,8 @@ fn press(rt: &mut Runtime<State>, key: &str) {
 fn a_link_opens_on_its_chat_with_the_links_name_and_its_own_corner() {
     let mut rt = runtime(|s| s.open_link_workspace(PAIRING, Some(1)));
     assert!(rt.state.link_shown());
-    assert_eq!(rt.state.model.chat.project, "Pairing");
-    assert_eq!(rt.state.model.chat.title, "Pair on the checkout form");
+    assert_eq!(rt.state.model.info.project, "Pairing");
+    assert_eq!(rt.state.model.info.title, "Pair on the checkout form");
     assert!(rt.find("corner/changes").is_some());
     assert!(rt.find("corner/canvas").is_some());
     assert!(rt.find("corner/details").is_none());
@@ -134,7 +134,7 @@ fn a_link_state_push_reads_the_open_link_again() {
         assert!(super::poll(s, tx));
     });
     assert_eq!(rt.state.link.open.as_ref().map(|link| link.opened.link.name.as_str()), Some("Pairing"));
-    assert_eq!(rt.state.model.chat.title, "Pair on the checkout form");
+    assert_eq!(rt.state.model.info.title, "Pair on the checkout form");
 }
 
 fn newest_project(s: &State) -> String {

@@ -5,8 +5,8 @@
 use std::collections::BTreeSet;
 
 use crate::data::{
-    AgentRun, AnsweredQuestion, Chat, ChatContext, ChatId, ChatMessage, ChatRuns, ChatStep, Outcome, Provider, PullRequest, Role, ScopeKey,
-    ScopeState, StepKind, StepStatus,
+    AgentRun, AnsweredQuestion, Chat, ChatContext, ChatId, ChatMessage, ChatRuns, ChatStep, Outcome, Provider, Role, ScopeKey, ScopeState,
+    StepKind, StepStatus,
 };
 use crate::logic::prs::action::pr_action;
 use crate::logic::prs::blockers::Blocker;
@@ -124,8 +124,8 @@ pub struct SubchatEntry {
     pub unread: bool,
 }
 
-/// Everything the Chat column draws besides the rows: the page read, the live turn, the Chat's plan and agents.
-#[derive(Clone, Debug, Default)]
+/// Everything the transcript draws besides the rows: the page read, the live turn and the Subchats.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Thread {
     pub scope: Option<ScopeKey>,
     pub chat_id: ChatId,
@@ -135,9 +135,7 @@ pub struct Thread {
     /// A stable key per row of `items`, so a page prepended keeps the rows under the reader where they were.
     pub keys: Vec<String>,
     pub run: Option<AgentRun>,
-    pub chat: Option<Chat>,
     pub subchats: Vec<SubchatEntry>,
-    pub pull_requests: Vec<PullRequest>,
     /// The model's clock when it was read.
     pub at: crate::data::Millis,
 }

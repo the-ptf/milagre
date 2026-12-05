@@ -75,7 +75,7 @@ fn toolbar(s: &State, look: Look) -> El {
 /// `DiffBar`.
 fn bar(s: &State, look: Look) -> El {
     let t = look.t;
-    let chat = s.model.chat.title.clone();
+    let chat = s.model.info.title.clone();
     let label = if chat.is_empty() { "Back".to_string() } else { chat };
     let tip = if label == "Back" { label.clone() } else { format!("Back to {label}") };
     let back = row()

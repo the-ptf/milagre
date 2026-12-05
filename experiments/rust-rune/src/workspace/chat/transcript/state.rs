@@ -4,7 +4,6 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
 
 use rune::{TextEdit, Tx};
 use rune_kit::image_zoom::ImageZoom;
@@ -92,9 +91,11 @@ impl State {
     pub fn record_answer(&mut self, request_id: &std::sync::Arc<str>, answer: SentAnswer) {
         self.chat_column.sent.insert(request_id.to_string(), answer);
         let key = self.model.chat.key.clone();
-        if let Some(run) = Rc::make_mut(&mut self.model).chat.thread.run.as_mut() {
-            run.answered.insert(request_id.clone(), answer);
-        }
+        self.model.edit_chat(|chat| {
+            if let Some(run) = chat.thread.run.as_mut() {
+                run.answered.insert(request_id.clone(), answer);
+            }
+        });
         self.sidebar.data.runs.answer(&key, request_id, answer);
         self.sidebar.refresh();
     }
@@ -137,31 +138,33 @@ pub fn load_earlier(s: &mut State) {
         }
         Polled::Pending(_) => return,
     };
-    let model = Rc::make_mut(&mut s.model);
-    let thread = &mut model.chat.thread;
-    let mut messages = page.messages;
-    messages.append(&mut thread.messages);
-    thread.messages = messages;
-    thread.has_more = page.has_more;
-    let (items, keys) = super::build::rows(&thread.messages);
-    thread.keys = keys;
-    model.chat.items = items;
+    s.model.edit_chat(|chat| {
+        let thread = &mut chat.thread;
+        let mut messages = page.messages;
+        messages.append(&mut thread.messages);
+        thread.messages = messages;
+        thread.has_more = page.has_more;
+        let (items, keys) = super::build::rows(&thread.messages);
+        thread.keys = keys;
+        chat.items = items;
+    });
 }
 
 /// Notes the host saved in the open Chat (`context: { kind: "git-action" }`), at the end of the transcript as the
 /// assistant's messages.
 pub fn append_notes(s: &mut State, notes: Vec<String>) {
-    let model = Rc::make_mut(&mut s.model);
-    let thread = &mut model.chat.thread;
-    for body in notes {
-        let id = thread.messages.iter().map(|message| message.id).max().unwrap_or(0) + 1;
-        let mut note = ChatMessage::text(id, thread.chat_id, Role::Assistant, body);
-        note.context = Some(ChatContext::GitAction);
-        thread.messages.push(note);
-    }
-    let (items, keys) = super::build::rows(&thread.messages);
-    thread.keys = keys;
-    model.chat.items = items;
+    s.model.edit_chat(|chat| {
+        let thread = &mut chat.thread;
+        for body in notes {
+            let id = thread.messages.iter().map(|message| message.id).max().unwrap_or(0) + 1;
+            let mut note = ChatMessage::text(id, thread.chat_id, Role::Assistant, body);
+            note.context = Some(ChatContext::GitAction);
+            thread.messages.push(note);
+        }
+        let (items, keys) = super::build::rows(&thread.messages);
+        thread.keys = keys;
+        chat.items = items;
+    });
 }
 
 /// Starts over for a newly opened Chat, settles replies that came, and keeps the running timer ticking. It borrows the

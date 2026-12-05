@@ -582,7 +582,7 @@ fn new_chat_opens_the_tray_and_starts_the_chat() {
 fn new_chat_clears_the_title_the_selected_row_and_the_changes_panel() {
     let (mut rt, _) = runtime(|s| s.open_dock(crate::workspace::dock::PanelKind::Changes));
     let open = (*rt.state.open).clone().expect("an open Chat");
-    let title = rt.state.model.chat.title.clone();
+    let title = rt.state.model.info.title.clone();
     let named = |rt: &Runtime<State>| {
         let bar = rt.presented("bar/title").expect("the title").0;
         rt.elements().into_iter().any(|e| e.text.as_deref() == Some(title.as_str()) && e.rect[1] >= bar[1] && e.rect[1] < bar[1] + bar[3])

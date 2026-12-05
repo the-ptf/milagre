@@ -3,7 +3,6 @@
 //! [`poll`] rebuilds the [`ShellModel`] off the UI thread (`rune::Latest`) whenever the store's version moves. A Chat
 //! the user opens is rebuilt at once, from what the store holds.
 
-use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -106,10 +105,13 @@ pub fn setup(s: &mut State, waker: Waker) {
 pub fn poll(s: &mut State, _: f64, _: &mut Tx) -> bool {
     let open = (*s.open).clone();
     let Some(model) = s.live.as_mut().and_then(|shell| shell.poll(open.as_deref())) else { return false };
-    *s.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
-    if let Some(shell) = s.live.as_mut() {
-        shell.open.clone_from(&s.open);
+    let shown = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
+    let moved = shown != open;
+    if moved {
+        *s.open = shown.clone();
     }
-    *s.model = Rc::new(model);
-    true
+    if let Some(shell) = s.live.as_mut() {
+        shell.open = shown;
+    }
+    s.model.set(model) | moved
 }

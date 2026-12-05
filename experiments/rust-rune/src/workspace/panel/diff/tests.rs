@@ -11,7 +11,7 @@ fn a_file_opens_the_diff_over_the_chat_and_back_closes_it() {
     assert!(rt.presented("card").is_none(), "the diff takes the Chat's place");
     let path = rt.state.review.diff.target.clone().expect("a file is open");
     assert!(key_with(&rt, &format!("diff/file:{path}")).is_some());
-    assert!(tree(&rt).contains(&format!("Back to {}", rt.state.model.chat.title)));
+    assert!(tree(&rt).contains(&format!("Back to {}", rt.state.model.info.title)));
     click(&mut rt, "diff/back");
     assert!(!rt.state.review.diff.open);
     step(&mut rt, 2.0);

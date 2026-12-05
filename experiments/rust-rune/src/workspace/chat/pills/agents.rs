@@ -81,7 +81,7 @@ pub fn agents(s: &State) -> Vec<AgentEntry> {
             byline: AgentKind::Subchat.label().into(),
         })
         .collect();
-    if let Some(chat) = &thread.chat {
+    if let Some(chat) = &s.model.info.record {
         entries.extend(chat.subagents.iter().filter(|agent| !agent.archived).map(|agent| AgentEntry {
             id: agent.id.to_string(),
             kind: if agent.source.as_deref() == Some("milagre-advisor") { AgentKind::Advisor } else { AgentKind::Subagent },
