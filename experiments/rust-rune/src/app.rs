@@ -392,7 +392,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let review = crate::workspace::panel::changes::poll(s, clock, tx) | crate::workspace::panel::diff::poll(s, tx);
     let column = crate::workspace::chat::transcript::state::poll(s, clock, tx) | crate::workspace::chat::pills::poll(s);
     #[cfg(feature = "live")]
-    let live = crate::live::shell::poll(s, clock, tx);
+    let live = crate::live::shell::poll(s);
     #[cfg(not(feature = "live"))]
     let live = false;
     let live = crate::workspace::chat::composer::poll(s) | crate::workspace::chat::composer::btw::poll(s) | live;

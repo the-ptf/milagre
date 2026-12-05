@@ -13,6 +13,7 @@ use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_10, TEXT_11, TEXT_13, weight};
 use crate::ui::dot;
+use crate::ui::motion::Press;
 
 /// The nav column's width.
 pub const NAV_WIDTH: f32 = 248.0;
@@ -221,7 +222,7 @@ fn nav_row(look: Look, key: String, label: &str, active: bool, lead: El, badge: 
         .child(el().w(16.0).h(16.0).center().child(lead))
         .child(text(label).font(look.ui(weight(TEXT_13, MEDIUM))).color(ink).grow(1.0).min_w(0.0).truncate())
         .children(badge);
-    if active { r.fill(t.hover2) } else { r.hover(t.hover).press(t.hover2) }
+    if active { r.fill(t.hover2) } else { r.hover(t.hover).press_now(t.hover2) }
 }
 
 fn page_row(look: Look, settings: &Settings, section: Section, badge: Option<El>) -> El {

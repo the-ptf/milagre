@@ -79,7 +79,7 @@ fn sized(field: El) -> El {
     col().w_full().padding(EDITOR_PAD).child(grow)
 }
 
-/// The card; solid while the `@` or `/` tray rises from behind it.
+/// The card; solid while the `@` or `/` tray shows behind it.
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let c = &s.composer;

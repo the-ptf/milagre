@@ -18,6 +18,7 @@ use crate::logic::usage::time::{MINUTE, SystemZone, Zone, local_time, parse_iso_
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_SM, CONTROL_XS, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_10, TEXT_11, TEXT_12};
+use crate::ui::motion::Press;
 use crate::ui::overlay::{Layer, Spot};
 use crate::workspace::panel::diff::file::{self, FileView};
 use crate::workspace::panel::diff::is_large;
@@ -599,7 +600,7 @@ fn commit_row(s: &State, look: Look, commit: &GitCommit) -> El {
                     .center_y()
                     .radius(RADIUS_CONTROL)
                     .hover(t.hover)
-                    .press(t.hover2)
+                    .press_now(t.hover2)
                     .focusable(true)
                     .no_window_drag()
                     .on_press(move |s: &mut State| toggle_files(s, &files_sha))

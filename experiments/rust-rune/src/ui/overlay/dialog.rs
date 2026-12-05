@@ -4,14 +4,13 @@
 
 use std::rc::Rc;
 
-use rune::{Edge, El, Transition, Tx, col, el, row, text};
+use rune::{El, Tx, col, el, row, text};
 
 use super::Layer;
 use crate::theme::Look;
 use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
 use crate::theme::metrics::RADIUS_WINDOW;
 use crate::theme::typography::{REGULAR, TEXT_13, TEXT_17, weight};
-use crate::ui::motion::{GLIDE, SWAP, spring};
 
 /// The tallest a dialog grows: `min(88vh, 760px)`.
 pub const DIALOG_MAX_HEIGHT: f32 = 760.0;
@@ -30,15 +29,7 @@ pub struct DialogSpec<'a> {
 type Close<S> = Rc<dyn Fn(&mut S, &mut Tx)>;
 
 fn scrim(look: Look, key: &str) -> El {
-    el().key(format!("{key}-scrim"))
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(look.t.scrim)
-        .backdrop_blur(BLUR_OVERLAY)
-        .a11y_hidden()
-        .transition(Transition::opacity())
-        .token_motion(spring(SWAP, look.ap.motion))
+    el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(look.t.scrim).backdrop_blur(BLUR_OVERLAY).a11y_hidden()
 }
 
 fn header(look: Look, title: &str, description: Option<&str>) -> El {
@@ -83,9 +74,7 @@ pub fn dialog<S: 'static>(
         .clip_rounded(RADIUS_WINDOW)
         .child(header(look, spec.title, spec.description))
         .child(col().px(20.0).pt(16.0).w_full().child(body))
-        .child(actions(look, buttons, spec.bar))
-        .transition(Transition::scale(0.96).combined(Transition::opacity()))
-        .token_motion(spring(SWAP, look.ap.motion));
+        .child(actions(look, buttons, spec.bar));
     let surface = modal(with_shadows(surface, shadow_overlay(t)), &close);
     layer.push(scrim(look, spec.key));
     layer.push(el().absolute(0.0, 0.0).w_full().h_full().center().child(surface));
@@ -113,9 +102,7 @@ pub fn sheet<S: 'static>(
         .fill(t.surface)
         .clip_corners([RADIUS_WINDOW, 0.0, 0.0, RADIUS_WINDOW])
         .child(header(look, title, None))
-        .child(col().px(20.0).pt(16.0).w_full().grow(1.0).min_h(0.0).child(body))
-        .transition(Transition::move_edge(Edge::Trailing))
-        .token_motion(spring(GLIDE, look.ap.motion));
+        .child(col().px(20.0).pt(16.0).w_full().grow(1.0).min_h(0.0).child(body));
     let surface = modal(with_shadows(surface, shadow_overlay(t)), &close);
     layer.push(scrim(look, key));
     layer.push(row().absolute(0.0, 0.0).w_full().h_full().justify_end().child(surface));

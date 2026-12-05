@@ -11,7 +11,6 @@ use crate::theme::Look;
 use crate::theme::elevation::{GLASS_ALPHA, with_shadows};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
 use crate::ui::button::{Button, DISABLED_OPACITY, Variant};
-use crate::ui::motion::PRESS_SCALE;
 
 /// `StatusPill`: `h-7 gap-1.5 rounded-full px-2.5 text-12`.
 const PILL_HEIGHT: f32 = 28.0;
@@ -52,7 +51,7 @@ pub fn pr_pill(s: &State, look: Look) -> Option<El> {
     Some(if disabled {
         button.opacity(DISABLED_OPACITY).disabled(true)
     } else {
-        button.hover(t.hover).press_scale(PRESS_SCALE).on_press(|s: &mut State| s.composer_run_pr_action())
+        button.hover(t.hover).on_press(|s: &mut State| s.composer_run_pr_action())
     })
 }
 

@@ -1,7 +1,7 @@
 //! The palette's dialog: 640 wide at most, `min(14vh, 100px)` from the window's top, a 15-point field under a line,
 //! the rows by group, and the key hints at its foot.
 
-use rune::{El, Icon, Transition, Tx, col, el, row, text};
+use rune::{El, Icon, Tx, col, el, row, text};
 
 use super::commands::Item;
 use super::corpus::copy;
@@ -15,7 +15,6 @@ use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT
 use crate::ui::chip::{Chip, ChipKind};
 use crate::ui::choice::{Check, Checkbox};
 use crate::ui::field::entry;
-use crate::ui::motion::{SWAP, spring};
 use crate::ui::overlay::Layer;
 use crate::ui::scroll::scroll_area;
 
@@ -331,20 +330,8 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
         .child(header(s, look))
         .children(messages.then(|| filter_bar(s, look)))
         .child(list(s, look, room.max(64.0)))
-        .child(footer(look))
-        .transition(Transition::offset(0.0, 6.0).combined(Transition::opacity()))
-        .token_motion(spring(SWAP, look.ap.motion));
+        .child(footer(look));
     let surface = with_shadows(surface, shadow_overlay(t)).modal_tx(true, |s: &mut State, _: &mut Tx| s.palette_close());
-    layer.push(
-        el().key("palette-scrim")
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.scrim)
-            .backdrop_blur(BLUR_OVERLAY)
-            .a11y_hidden()
-            .transition(Transition::opacity())
-            .token_motion(spring(SWAP, look.ap.motion)),
-    );
+    layer.push(el().key("palette-scrim").absolute(0.0, 0.0).w_full().h_full().fill(t.scrim).backdrop_blur(BLUR_OVERLAY).a11y_hidden());
     layer.push(col().absolute(0.0, 0.0).w_full().h_full().items_center().pt((h * 0.14).min(100.0)).child(surface));
 }

@@ -9,7 +9,7 @@ use crate::theme::elevation::{GLASS_ALPHA, shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_SM, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, weight};
 use crate::ui::button::{Bind, enable, press};
-use crate::ui::motion::PRESS_SCALE;
+use crate::ui::motion::Press;
 
 /// What a chip is for.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -110,16 +110,16 @@ impl Chip {
             .children(self.chevron.then(|| icons::glyph(&icons::ARROW_DOWN_01, IconSize::S12, t.ink3)));
         e = match self.kind {
             ChipKind::Trigger if self.open => e.fill(t.hover2),
-            ChipKind::Trigger => e.hover(t.hover).press(t.hover2),
-            ChipKind::Field => e.fill(t.field).hover(t.hover).press(t.hover2),
+            ChipKind::Trigger => e.hover(t.hover).press_now(t.hover2),
+            ChipKind::Field => e.fill(t.field).hover(t.hover).press_now(t.hover2),
             ChipKind::Filter if checked => e.fill(t.ink).hover_fill(t.ink.alpha(t.ink.a * 0.9)),
-            ChipKind::Filter => with_shadows(e.fill(t.surface).hover(t.hover).press(t.hover2), shadow_btn(t)),
+            ChipKind::Filter => with_shadows(e.fill(t.surface).hover(t.hover).press_now(t.hover2), shadow_btn(t)),
             ChipKind::Static => e.fill(t.field),
         };
         if self.kind == ChipKind::Static {
             return e.label(self.label);
         }
-        e = e.role("button").label(self.label).press_scale(PRESS_SCALE);
+        e = e.role("button").label(self.label);
         if self.chevron {
             e = e.expanded(self.open).has_popup(rune::HasPopup::Menu);
         }

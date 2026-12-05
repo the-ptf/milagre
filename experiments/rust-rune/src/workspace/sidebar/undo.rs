@@ -9,7 +9,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use rune::{El, el, row, text};
+use rune::{El, row, text};
 
 use crate::data::CanvasLink;
 use crate::icons::{self, IconSize};
@@ -153,9 +153,9 @@ pub fn toast_secs(toast: &UndoToast) -> f64 {
     if toast.button.is_some() { TOAST_SECS } else { NOTICE_SECS }
 }
 
-/// The toast (`ToastCard`): an ink card centred over the bottom of the Chat, its mark, its text, its button with
-/// the shortcut, and the time it has left as a line along its foot. `left`/`right` are the Chat column's edges.
-pub fn toast(look: Look, book: &UndoBook, running: bool, left: f32, right: f32) -> Option<El> {
+/// The toast (`ToastCard`): an ink card centred over the bottom of the Chat, its mark, its text and its button with
+/// the shortcut. `left`/`right` are the Chat column's edges.
+pub fn toast(look: Look, book: &UndoBook, left: f32, right: f32) -> Option<El> {
     let toast = book.history.toast()?;
     let t = look.t;
     let mut card = row()
@@ -194,19 +194,10 @@ pub fn toast(look: Look, book: &UndoBook, running: bool, left: f32, right: f32) 
                 .radius(RADIUS_CONTROL)
                 .fill(t.on_ink.alpha(0.14))
                 .hover(t.on_ink.alpha(0.22))
-                .press_scale(0.97)
                 .on_press(move |s: &mut crate::app::State| s.sidebar_toast_button(button))
                 .child(text(label).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.on_ink))
                 .child(text(shortcut).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.on_ink).opacity(0.55)),
         );
     }
-    let life = el()
-        .key(format!("sidebar/toast-life-{}", toast.id))
-        .h_full()
-        .w_frac(if running { 0.0 } else { 1.0 })
-        .radius(1.0)
-        .fill(t.on_ink.alpha(0.25))
-        .frame_motion(rune::Curve::linear(toast_secs(toast) as f32));
-    card = card.child(row().pin(Some(12.0), None, Some(12.0), Some(0.0)).h(2.0).child(life));
     Some(row().key("sidebar/toast-layer").pin(Some(left), None, Some(right), Some(TOAST_BOTTOM)).justify_center().child(card))
 }

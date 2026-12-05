@@ -60,8 +60,6 @@ pub struct Onboarding {
     pub active: bool,
     /// The intro is on screen.
     pub intro: bool,
-    /// The steps came in behind the intro, so they rise in.
-    pub intro_shown: bool,
     pub step: Step,
     pub form: Option<Form>,
     pub error: Option<String>,
@@ -74,8 +72,6 @@ pub struct Onboarding {
     pub seen_file: Option<PathBuf>,
     /// The Project the first Chat's starters name, until one is picked or a message goes.
     pub first_chat: Option<String>,
-    /// The intro drawn where it comes to rest, without motion (snapshots and tests).
-    pub still: bool,
     /// The Project the host is opening (from the folder in `Some`), cloning or making.
     pub making: Option<(Option<PathBuf>, Read<OpenProject>)>,
     /// The last `accounts:list` (or sign-in answer): which account signs in and whether it is signing in now.
@@ -94,21 +90,20 @@ impl Onboarding {
             Polled::Ready(Ok(usage)) => Some(usage),
             _ => None,
         };
-        Onboarding { active, intro: first_launch, intro_shown: first_launch, rows: agent_rows(usage.as_ref()), ..Onboarding::default() }
+        Onboarding { active, intro: first_launch, rows: agent_rows(usage.as_ref()), ..Onboarding::default() }
     }
 
     /// The window's state folder is known: an intro that already played doesn't play again.
     pub fn remember_in(&mut self, file: PathBuf) {
         if file.exists() {
             self.intro = false;
-            self.intro_shown = false;
         }
         self.seen_file = Some(file);
     }
 
     /// The intro playing over the Agent step, as a first launch shows it.
     pub fn first_launch(rows: Vec<AgentRow>) -> Onboarding {
-        Onboarding { active: true, intro: true, intro_shown: true, rows, ..Onboarding::default() }
+        Onboarding { active: true, intro: true, rows, ..Onboarding::default() }
     }
 
     /// The ready agent the Continue button names.
@@ -161,7 +156,7 @@ impl State {
         self.reload_composer();
     }
 
-    /// Begin, Skip, Enter or Escape on the intro: it remembers it played and fades to the Agent step.
+    /// Begin, Skip, Enter or Escape on the intro: it remembers it played and goes to the Agent step.
     pub fn onboarding_begin(&mut self) {
         if !self.onboarding.intro {
             return;
@@ -268,7 +263,7 @@ impl State {
 /// The window while onboarding is on: the steps over the faint sky, and the intro on top on a first launch.
 pub fn view(s: &State, look: Look, _cx: &mut Cx<State>) -> El {
     let steps = if s.onboarding.step == Step::Agent { agent::view(s, look) } else { project::view(s, look) };
-    rune::el()
+    let page = rune::el()
         .key("onboarding")
         .role("main")
         .label("Onboarding")
@@ -277,5 +272,6 @@ pub fn view(s: &State, look: Look, _cx: &mut Cx<State>) -> El {
         .fill(look.t.page)
         .child(sky::view(look, s.onboarding.step, s.window()))
         .child(sky::steps_column(s, look, steps))
-        .children(s.onboarding.intro.then(|| intro::view(s.window(), s.onboarding.still)))
+        .children(s.onboarding.intro.then(|| intro::view(s.window())));
+    crate::ui::motion::still(page)
 }

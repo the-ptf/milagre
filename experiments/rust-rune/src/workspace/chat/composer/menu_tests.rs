@@ -150,19 +150,15 @@ fn the_pointer_moves_the_selection_and_leaving_the_menu_keeps_it() {
 }
 
 #[test]
-fn the_highlight_slides_to_the_next_row_instead_of_jumping() {
+fn the_highlight_moves_to_the_next_row_at_once() {
     let (mut rt, _) = runtime(|_| {});
     type_text(&mut rt, "@src/");
-    let from = rect(&rt, "composer/menu/row/0")[1];
     let to = rect(&rt, "composer/menu/row/1")[1];
     assert_eq!(fill(&rt, super::menu_view::HIGHLIGHT), rt.state.look(true).t.hover2);
     assert_eq!(fill(&rt, "composer/menu/row/1"), Color::TRANSPARENT, "rows draw no fill of their own");
     rt.key(KeyEvent { key: Key::Down, mods: Mods::default() });
     rt.frame(0.0);
-    rt.frame(0.03);
-    let between = rect(&rt, super::menu_view::HIGHLIGHT)[1];
-    assert!(between > from && between < to, "{from} < {between} < {to}");
-    rt.frame(1.0);
+    assert_eq!(rect(&rt, super::menu_view::HIGHLIGHT)[1], to);
     assert_eq!(highlighted(&rt), [1]);
 }
 
@@ -241,7 +237,7 @@ fn the_at_menu_offers_paradise_and_the_browser() {
 }
 
 #[test]
-fn the_tray_rises_from_behind_the_card_which_turns_solid() {
+fn the_tray_sits_behind_the_card_which_turns_solid() {
     let (mut rt, _) = runtime(|_| {});
     let before = fill(&rt, "composer");
     type_text(&mut rt, "@src/");
