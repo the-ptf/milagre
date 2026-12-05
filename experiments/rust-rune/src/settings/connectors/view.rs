@@ -1,7 +1,7 @@
 //! The Connectors page: its title and Add connector, the Connectors / MCP servers switch, and the list of
 //! connectors with what needs you, what moved here and what can.
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 
 use super::copy::*;
 use super::fields::{chip, connector_tile, status, tile};
@@ -9,27 +9,16 @@ use super::{Connector, Model, Tab, catalog, tab};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::inline_error;
-use crate::settings::rows::{light, page_title, row_key};
+use crate::settings::rows::secondary;
+use crate::settings::rows::{light, list, page_title, row_key};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, Size, Variant};
+use crate::ui::button::{Button, Variant};
 use crate::ui::choice::{SegmentSize, segmented};
 use crate::ui::overlay::Layer;
 
-fn card(look: Look, rows: Vec<El>) -> El {
-    let t = look.t;
-    let mut c = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
-    for (i, r) in rows.into_iter().enumerate() {
-        if i > 0 {
-            c = c.child(el().h(1.0).w_full().fill(t.line));
-        }
-        c = c.child(r);
-    }
-    c
-}
-
-fn label(look: Look, words: &str) -> El {
+pub fn label(look: Look, words: &str) -> El {
     text(words).font(look.ui(weight(TEXT_12, MEDIUM))).color(look.t.ink3).px(4.0)
 }
 
@@ -102,9 +91,7 @@ fn needs_you_banner(look: Look, list: &[Connector]) -> Option<El> {
                     .wrap(),
             )
             .child(
-                Button::new("settings/connectors/review", "Review")
-                    .variant(Variant::Secondary)
-                    .size(Size::Sm)
+                secondary("settings/connectors/review", "Review")
                     .on_press(move |s: &mut State, _: &mut Tx| s.connectors_open(&id))
                     .build(look),
             ),
@@ -146,7 +133,7 @@ fn move_section(look: Look, model: &Model) -> Option<El> {
                     )
             })
             .collect();
-        col().w_full().gap(8.0).child(label(look, &format!("Move to Connectors · {}", model.movable.len()))).child(card(look, rows))
+        col().w_full().gap(8.0).child(label(look, &format!("Move to Connectors · {}", model.movable.len()))).child(list(look, rows))
     })
 }
 
@@ -227,16 +214,16 @@ fn connectors_list(look: Look, s: &State) -> El {
                 ),
         );
     }
-    if let Some(list) = &model.connectors {
-        body = body.children(needs_you_banner(look, list));
-        body = body.child(if list.is_empty() {
+    if let Some(connectors) = &model.connectors {
+        body = body.children(needs_you_banner(look, connectors));
+        body = body.child(if connectors.is_empty() {
             empty(look)
         } else {
             col()
                 .w_full()
                 .gap(8.0)
-                .child(label(look, &format!("Connected · {}", list.len())))
-                .child(card(look, list.iter().map(|c| connector_row(look, model, c)).collect()))
+                .child(label(look, &format!("Connected · {}", connectors.len())))
+                .child(list(look, connectors.iter().map(|c| connector_row(look, model, c)).collect()))
         });
     }
     let browse = row()

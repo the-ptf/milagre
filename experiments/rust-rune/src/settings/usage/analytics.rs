@@ -12,7 +12,8 @@ use super::report::{
 use crate::app::State;
 use crate::data::ChatId;
 use crate::icons::{self, IconSize};
-use crate::logic::usage::time::{DAY, HOUR, MINUTE, parse_iso_ms};
+use crate::logic::usage::time::parse_iso_ms;
+use crate::settings::projects::general::ago;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, TEXT_22, weight};
@@ -604,18 +605,4 @@ pub fn view(s: &State, look: Look) -> El {
         .w_full()
         .wrap(),
     )
-}
-
-/// `ago` (`main-sync.ts`): "just now", "5 min ago", "3 h ago", "2 d ago".
-pub fn ago(at: i64, now: i64) -> String {
-    let elapsed = now - at;
-    if elapsed < MINUTE {
-        "just now".into()
-    } else if elapsed < HOUR {
-        format!("{} min ago", elapsed / MINUTE)
-    } else if elapsed < DAY {
-        format!("{} h ago", elapsed / HOUR)
-    } else {
-        format!("{} d ago", elapsed / DAY)
-    }
 }

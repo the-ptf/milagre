@@ -17,29 +17,19 @@ use crate::app::{State, WINDOW_SIZE};
 use crate::data::LOCAL;
 use crate::logic::usage::time::{FixedZone, epoch_ms};
 use crate::platform::commands::Command;
+use crate::settings::testing::*;
 use crate::theme::Scheme;
 
 fn runtime(change: impl FnOnce(&mut State)) -> Runtime<State> {
     let mut state = State::fixture();
     state.open_settings(None);
     change(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
+    draw(state, false)
 }
 
 fn key(rt: &mut Runtime<State>, key: Key) {
     rt.key(KeyEvent { key, mods: Mods::default() });
     rt.frame(1.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
 }
 
 #[test]

@@ -41,6 +41,8 @@ pub mod worktrees;
 #[cfg(test)]
 mod follow_tests;
 #[cfg(test)]
+mod testing;
+#[cfg(test)]
 mod tests;
 
 use crate::workspace::CHROME_HEIGHT;
@@ -49,6 +51,7 @@ use rune::{Color, Cx, El, Key, KeyEvent, Transition, Tx, col, el, row, text, tex
 use crate::app::State;
 use crate::data::{LOCAL, Polled, Project, poll_once};
 use crate::icons::{self, IconSize};
+use crate::settings::rows::surfaces;
 use crate::theme::Look;
 use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_WINDOW};
@@ -183,10 +186,6 @@ impl Settings {
         self.angelo = false;
         self.surfaces.close();
     }
-}
-
-fn surfaces(s: &mut State) -> &mut Surfaces {
-    &mut s.settings.surfaces
 }
 
 fn query(s: &mut State) -> &mut TextEdit {

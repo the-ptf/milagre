@@ -10,22 +10,19 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::copy::model_copy::effort_copy;
 use crate::settings::rows::group;
+use crate::settings::rows::surfaces;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{IconButton, IconSide};
 use crate::ui::overlay::menu::menu;
-use crate::ui::overlay::{Layer, Spot, Surfaces};
+use crate::ui::overlay::{Layer, Spot};
 use crate::workspace::chat::composer::catalog::{self, CATALOG, ModelOption, PROVIDERS, provider_name};
 
 pub const FOOTER: &str = "A role with no model is off: the router never picks it.";
 
 fn field(role: &Value, key: &str) -> Option<String> {
     role.get(key).and_then(Value::as_str).filter(|value| !value.is_empty()).map(str::to_string)
-}
-
-fn surfaces(s: &mut State) -> &mut Surfaces {
-    &mut s.settings.surfaces
 }
 
 /// The models a role can pick: this computer's, or the catalog's while it reported none.

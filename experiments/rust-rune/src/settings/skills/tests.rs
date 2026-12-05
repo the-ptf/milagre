@@ -1,30 +1,16 @@
-use rune::{Env, Key, KeyEvent, Runtime};
+use rune::{Key, KeyEvent, Runtime};
 use serde_json::json;
 
 use super::*;
-use crate::app::WINDOW_SIZE;
 use crate::data::FixtureSource;
 use crate::data::fixture::NOW;
+use crate::settings::testing::*;
 
 fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     state.onboarding.active = false;
     state.settings.clock = Some(NOW);
-    state.open_settings(Some(Section::Skills));
-    state.settings.query.focused = false;
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.poll = crate::app::spec().poll;
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
+    draw(open(state, Section::Skills), true)
 }
 
 #[test]

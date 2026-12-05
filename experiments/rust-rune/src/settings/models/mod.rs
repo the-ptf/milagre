@@ -170,8 +170,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 
 /// The page as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
-    s.open_settings(Some(Section::Models));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Models);
 }
 
 /// The page with the thresholds close together and a running turn previewed.

@@ -1,24 +1,22 @@
-use rune::{Env, Runtime};
+use rune::Runtime;
 use serde_json::{Value, json};
 
 use super::map::{self, Direction, LineState};
 use super::model::{ComputerView, route_line, short_date};
 use super::resources::{format_disk, format_memory, gauges};
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::LOCAL;
 use crate::data::fixture::{ATLAS, FixtureSource, HARBOR, NOW};
 use crate::settings::Target;
 use crate::settings::nav::Section;
 use crate::settings::rows::row_key;
+use crate::settings::testing::*;
 
 fn runtime(fixture: &FixtureSource, change: impl FnOnce(&mut State)) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     state.settings.clock = Some(NOW);
     change(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.poll = crate::app::spec().poll;
-    rt.frame(0.0);
-    rt
+    draw(state, true)
 }
 
 fn this_mac(fixture: &FixtureSource) -> Runtime<State> {
@@ -31,15 +29,6 @@ fn computer(fixture: &FixtureSource, id: &str) -> Runtime<State> {
         s.open_settings(Some(Section::ThisMac));
         s.settings_go(Section::Computer, Target::Computer(id));
     })
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
 }
 
 #[test]

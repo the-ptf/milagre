@@ -9,6 +9,7 @@ use super::model::{MAX_LEASES, SimlockSettings, minutes_label};
 use super::phone::link;
 use crate::app::State;
 use crate::data::LOCAL;
+use crate::settings::rows::secondary;
 use crate::settings::rows::{check, select_w, setting};
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_LG, RADIUS_CONTROL};
@@ -242,9 +243,7 @@ fn form(look: Look, s: &State, settings: &SimlockSettings, layer: &mut Layer) ->
         note(token_words).spans(vec![code]),
         input(look, "settings/devices/simlock-token", "Agent token", &simlock.token, settings.token_hint(), true, token),
     );
-    let save = Button::new("settings/devices/simlock-save", "Save and check")
-        .variant(Variant::Secondary)
-        .size(Size::Sm)
+    let save = secondary("settings/devices/simlock-save", "Save and check")
         .disabled(s.settings_loading(CHECK) || s.settings_loading(SAVE))
         .on_press(|s: &mut State, _| s.simlock_connect());
     let forget = (settings.token_source.as_deref() == Some("settings")).then(|| {

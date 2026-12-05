@@ -10,12 +10,12 @@ use crate::app::State;
 use crate::data::LOCAL;
 use crate::icons::{self, IconSize};
 use crate::settings::nav::NAV_WIDTH;
+use crate::settings::rows::secondary;
 use crate::settings::rows::{check, check_when, group, group_with, page_title, row_key, setting};
 use crate::settings::{DIALOG_MARGIN, DIALOG_WIDTH, PAGE_WIDTH};
 use crate::theme::Look;
 use crate::theme::metrics::ROW_TWO_LINE;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, Size, Variant};
 use crate::ui::choice::{SegmentSize, segmented};
 use crate::ui::overlay::Layer;
 
@@ -88,10 +88,7 @@ fn others(look: Look, s: &State) -> El {
         |s, on| s.computers_set_driving(on),
     )];
     if driving {
-        let add = Button::new("settings/computers/add", "Add computer…")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
-            .on_press(|s: &mut State, _| s.computers_add());
+        let add = secondary("settings/computers/add", "Add computer…").on_press(|s: &mut State, _| s.computers_add());
         rows.push(setting(
             look,
             s,

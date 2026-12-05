@@ -347,8 +347,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 
 /// The page as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
-    s.open_settings(Some(Section::Mcp));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Mcp);
 }
 
 /// The Linear drawer open.

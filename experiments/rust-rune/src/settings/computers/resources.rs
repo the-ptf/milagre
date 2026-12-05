@@ -6,10 +6,10 @@ use serde_json::Value;
 
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::rows::secondary;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_INLINE;
 use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, Size, Variant};
 
 pub const BREAKDOWN_TITLE: &str = "What Milagre uses";
 pub const MEASURING: &str = "Measuring Milagre's folders";
@@ -250,9 +250,7 @@ fn breakdown(look: Look, gauge: Option<&Gauge>, cleanup: bool) -> El {
     let cell = col().w(0.0).grow(1.0).min_w(0.0).gap(6.0);
     let Some(gauge) = gauge else { return cell };
     let clean = cleanup.then(|| {
-        Button::new(format!("settings/computers/cleanup/{}", if gauge.memory { "memory" } else { "disk" }), CLEANUP_BUTTON)
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        secondary(format!("settings/computers/cleanup/{}", if gauge.memory { "memory" } else { "disk" }), CLEANUP_BUTTON)
             .on_press(|s: &mut State, tx| s.computers_clean_up(tx))
             .build(look)
     });

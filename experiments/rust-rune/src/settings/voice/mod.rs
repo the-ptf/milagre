@@ -12,14 +12,14 @@ use rune::{El, col, row, text};
 use serde_json::{Value, json};
 
 use super::nav::Section;
-use super::rows::{Opt, check, choice_group, light, row_key, select_opts, setting};
+use super::rows::{Opt, check, choice_group, light, list, row_key, select_opts, setting};
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::logic::keybindings::key_label_for;
 use crate::logic::keybindings::rules::primary_key_for;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
-use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CONTROL};
+use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_13, TEXT_14, weight};
 use crate::ui::button::DISABLED_OPACITY;
 use crate::ui::overlay::Layer;
@@ -220,18 +220,6 @@ pub fn shortcut_label(s: &State) -> Option<String> {
     key_label_for(key, super::keybindings::logic::IS_MAC)
 }
 
-fn card(look: Look, rows: Vec<El>) -> El {
-    let t = look.t;
-    let mut card = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
-    for (i, r) in rows.into_iter().enumerate() {
-        if i > 0 {
-            card = card.child(rune::el().h(1.0).w_full().fill(t.line));
-        }
-        card = card.child(r);
-    }
-    card
-}
-
 fn heading(look: Look, s: &State, title: &str) -> El {
     let t = look.t;
     let e = text(title).key(row_key(title)).font(look.ui(weight(TEXT_14, SEMIBOLD))).color(t.ink).px(4.0).role("heading").level(3);
@@ -318,7 +306,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let dictation = col()
         .w_full()
         .child(
-            card(
+            list(
                 look,
                 vec![
                     check(look, s, ENABLE, Some(ENABLE_HINT), store.dictation_enabled, |s, on| {
@@ -352,7 +340,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             |s, id| s.settings_change(|store| store.dictation_action = id.into()),
         ))
         .child(
-            card(
+            list(
                 look,
                 vec![
                     check(look, s, "Spoken symbols", Some(SYMBOLS_HINT), store.dictation_symbols, |s, on| {
@@ -369,12 +357,11 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
         .child(heading(look, s, "Speech model").mt(16.0))
         .child(super::rows::note(look, MODELS_HINT).px(4.0).mb(8.0))
         .child(models::list(s, look, layer))
-        .child(card(look, vec![setting(look, s, "Language", Some(&language_hint), language)]).mt(16.0));
+        .child(list(look, vec![setting(look, s, "Language", Some(&language_hint), language)]).mt(16.0));
     col().w_full().child(super::rows::page_title(look, "Voice")).child(choice_group(look, s, "Dictation", dictation))
 }
 
 /// The page as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
-    s.open_settings(Some(Section::Voice));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Voice);
 }

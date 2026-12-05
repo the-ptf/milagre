@@ -27,8 +27,8 @@ use super::nav::Section;
 use super::rows::{group, page_title, setting};
 use crate::app::State;
 use crate::data::LOCAL;
+use crate::settings::rows::secondary;
 use crate::theme::Look;
-use crate::ui::button::{Button, Size, Variant};
 use crate::ui::overlay::Layer;
 use model::{Baguette, PairedDevice, PhoneStatus, system_now};
 
@@ -177,7 +177,7 @@ impl State {
 }
 
 fn published_pages(look: Look, s: &State) -> El {
-    let manage = Button::new("settings/devices/published-pages", "Manage").variant(Variant::Secondary).size(Size::Sm).disabled(true);
+    let manage = secondary("settings/devices/published-pages", "Manage").disabled(true);
     setting(
         look,
         s,
@@ -198,8 +198,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 
 fn open(s: &mut State) {
     s.settings.clock = Some(crate::data::fixture::NOW);
-    s.open_settings(Some(Section::Devices));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Devices);
 }
 
 /// The page as its snapshot scene shows it: access on, the code showing, devices paired.

@@ -1,39 +1,23 @@
 //! Settings › Worktrees: the page's reads and writes, Babysit PRs, Clean up worktrees and Import, driven through the
 //! real view on the fixture's in-memory host.
 
-use rune::{Env, Key, KeyEvent, Runtime};
+use rune::{Key, KeyEvent, Runtime};
 use serde_json::json;
 
 use super::babysit::toggle_wake;
 use super::cleanup::{Idle, format_disk, selection_line};
 use super::import::{Selection, import_label, import_summary};
 use super::{MAIN_SYNC_TITLE, scene};
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::FixtureSource;
 use crate::settings::rows::row_key;
+use crate::settings::testing::*;
 
 fn runtime(fixture: &FixtureSource, change: impl FnOnce(&mut State)) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     scene(&mut state);
     change(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.poll = crate::app::spec().poll;
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
-
-fn focus(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Focus, None), "{key} takes focus");
-    rt.frame(1.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
+    draw(state, true)
 }
 
 #[test]

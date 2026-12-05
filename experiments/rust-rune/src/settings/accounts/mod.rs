@@ -139,8 +139,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 
 /// The page as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
-    s.open_settings(Some(Section::Accounts));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Accounts);
 }
 
 /// The page with an account being added: its sign-in code form open, and the Add account form for Codex.

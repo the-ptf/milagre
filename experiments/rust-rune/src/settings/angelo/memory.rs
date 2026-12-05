@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::model::{MEMORY_GROUPS, Note, memory_call, memory_running, notes_count, read_from, save};
 use crate::app::State;
 use crate::icons;
+use crate::settings::rows::secondary;
 use crate::settings::rows::{check, check_box, group, setting};
 use crate::theme::Look;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
@@ -135,9 +136,7 @@ pub fn page(look: Look, s: &State) -> El {
     } else {
         "Nothing read yet. It reads your agents' instructions and memories on this computer.".into()
     };
-    let read = Button::new("settings/angelo-memory-read", "Read again")
-        .variant(Variant::Secondary)
-        .size(Size::Sm)
+    let read = secondary("settings/angelo-memory-read", "Read again")
         .busy(memory_running(s, IMPORT))
         .disabled(busy(s))
         .on_press(|s: &mut State, _: &mut Tx| memory_call(s, IMPORT, json!([])))

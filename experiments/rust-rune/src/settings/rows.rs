@@ -14,7 +14,7 @@ use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, ROW_TWO_LINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
-use crate::ui::button::DISABLED_OPACITY;
+use crate::ui::button::{Button, DISABLED_OPACITY, Size, Variant};
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::Spot;
 use crate::ui::overlay::menu::menu;
@@ -64,6 +64,14 @@ pub fn group(look: Look, s: &State, title: Option<&str>, footer: Option<&str>, r
 
 /// [`group`] with a control at the label's right edge (`Group`'s `action`).
 pub fn group_with(look: Look, s: &State, title: Option<&str>, action: Option<El>, footer: Option<&str>, rows: Vec<El>) -> El {
+    let head = (title.is_some() || action.is_some()).then(|| {
+        row().mb(8.0).px(4.0).gap(16.0).center_y().justify_between().children(title.map(|title| label(look, s, title))).children(action)
+    });
+    col().mt(24.0).w_full().children(head).child(list(look, rows)).children(footer.map(|f| note(look, f).px(4.0).mt(8.0)))
+}
+
+/// `divide-y divide-line rounded-card border border-line bg-surface`: `rows` in one card.
+pub fn list(look: Look, rows: Vec<El>) -> El {
     let t = look.t;
     let mut card = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
     for (i, r) in rows.into_iter().enumerate() {
@@ -72,10 +80,7 @@ pub fn group_with(look: Look, s: &State, title: Option<&str>, action: Option<El>
         }
         card = card.child(r);
     }
-    let head = (title.is_some() || action.is_some()).then(|| {
-        row().mb(8.0).px(4.0).gap(16.0).center_y().justify_between().children(title.map(|title| label(look, s, title))).children(action)
-    });
-    col().mt(24.0).w_full().children(head).child(card).children(footer.map(|f| note(look, f).px(4.0).mt(8.0)))
+    card
 }
 
 /// A group of choice cards under a label.
@@ -248,8 +253,14 @@ pub fn cards(
     grid
 }
 
-fn surfaces(s: &mut State) -> &mut crate::ui::overlay::Surfaces {
+/// The open menus and popovers of the Settings window.
+pub fn surfaces(s: &mut State) -> &mut crate::ui::overlay::Surfaces {
     &mut s.settings.surfaces
+}
+
+/// A small secondary button (`Button variant="secondary" size="sm"`).
+pub fn secondary(key: impl Into<String>, label: impl Into<String>) -> Button {
+    Button::new(key, label).variant(Variant::Secondary).size(Size::Sm)
 }
 
 /// A select of `options`, `selected` ticked, opening in the settings layer with a 240-wide panel.

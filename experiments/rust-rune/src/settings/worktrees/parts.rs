@@ -13,13 +13,6 @@ use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::choice::Check;
 
-/// Now, in ms since the epoch: the clock Settings was given, else the system's.
-pub fn now(s: &State) -> i64 {
-    s.settings
-        .clock
-        .unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))
-}
-
 /// `at` on the wall clock of the zone Settings was given, else the system's.
 pub fn local(s: &State, at: i64) -> LocalTime {
     match s.settings.zone {
@@ -46,11 +39,6 @@ pub fn tri_box(look: Look, state: Check) -> El {
             .child(el().size(8.0, 2.0).radius(1.0).fill(t.on_ink)),
         state => crate::settings::rows::check_box(look, state == Check::On),
     }
-}
-
-/// `SECONDARY_BUTTON` in a row's control spot.
-pub fn secondary(key: &str, label: &str, disabled: bool) -> Button {
-    Button::new(key, label).variant(Variant::Secondary).size(Size::Sm).disabled(disabled)
 }
 
 /// `DANGER_BUTTON` in a row's control spot: red text on a faint red fill inside a red line.

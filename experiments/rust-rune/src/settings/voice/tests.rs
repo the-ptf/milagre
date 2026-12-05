@@ -1,28 +1,18 @@
-use rune::{Env, Runtime};
+use rune::Runtime;
 
 use super::models::{detail, megabytes};
 use super::{SPEECH_MODELS, shortcut_label, speech_model};
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::settings::nav::Section;
 use crate::settings::rows::row_key;
 use crate::settings::store::SettingsStore;
+use crate::settings::testing::*;
 
 fn runtime(change: impl FnOnce(&mut State)) -> Runtime<State> {
     let mut state = State::fixture();
     state.open_settings(Some(Section::Voice));
     change(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
+    draw(state, false)
 }
 
 #[test]

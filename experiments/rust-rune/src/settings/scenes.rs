@@ -6,7 +6,8 @@ use super::Target;
 use super::nav::Section;
 use crate::app::State;
 
-fn open(s: &mut State, section: Section) {
+/// Settings open on `section` with its search field unfocused, as every scene starts.
+pub fn open(s: &mut State, section: Section) {
     s.open_settings(Some(section));
     s.settings.query.focused = false;
 }

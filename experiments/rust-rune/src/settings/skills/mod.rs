@@ -287,8 +287,7 @@ pub fn local(model: &Model) -> bool {
 
 /// The page as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
-    s.open_settings(Some(Section::Skills));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Skills);
 }
 
 /// One skill open, as its snapshot scene shows it.

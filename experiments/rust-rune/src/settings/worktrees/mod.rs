@@ -17,11 +17,11 @@ use super::nav::Section;
 use super::rows::{check, group, page_title, setting};
 use crate::app::State;
 use crate::data::LOCAL;
+pub use crate::settings::browser::now;
+use crate::settings::rows::secondary;
 use crate::theme::Look;
 use crate::theme::typography::TEXT_12;
 use crate::ui::overlay::Layer;
-pub use parts::now;
-use parts::secondary;
 
 pub const MAIN_SYNC_TITLE: &str = "Sync source branch before new Worktrees";
 pub const MAIN_SYNC_HINT: &str = "Fast-forwards the source branch from its remote. Skipped when it has local changes or commits.";
@@ -116,18 +116,14 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
         s,
         import::IMPORT_TITLE,
         Some(import::IMPORT_INTRO),
-        secondary("settings/worktrees/import", "Import…", false)
-            .on_press(|s: &mut State, _: &mut Tx| s.worktrees_open_import())
-            .build(look),
+        secondary("settings/worktrees/import", "Import…").on_press(|s: &mut State, _: &mut Tx| s.worktrees_open_import()).build(look),
     );
     let review = setting(
         look,
         s,
         cleanup::CLEANUP_TITLE,
         Some(cleanup::CLEANUP_INTRO),
-        secondary("settings/worktrees/cleanup", "Review", false)
-            .on_press(|s: &mut State, _: &mut Tx| s.worktrees_open_cleanup())
-            .build(look),
+        secondary("settings/worktrees/cleanup", "Review").on_press(|s: &mut State, _: &mut Tx| s.worktrees_open_cleanup()).build(look),
     );
     let review = with_error(
         review,
@@ -153,8 +149,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 }
 
 fn open(s: &mut State) {
-    s.open_settings(Some(Section::Worktrees));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Worktrees);
     s.settings.clock = Some(crate::data::fixture::NOW);
 }
 

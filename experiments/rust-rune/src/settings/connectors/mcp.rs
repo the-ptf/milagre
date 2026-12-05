@@ -1,19 +1,22 @@
 //! The MCP servers tab (`McpSettings.tsx`, `mcp.ts`): the servers each account's own config, Projects and plugins
 //! load, grouped as main groups them, with a switch per account and sign-in for the ones that need it.
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 use serde_json::{Value, json};
 
 use super::copy::*;
 use super::fields::toggle;
+use super::view::label;
 use super::{Account, request, str_of};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::inline_error;
+use crate::settings::rows::list;
+use crate::settings::rows::secondary;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
+use crate::ui::button::{Button, IconButton, IconSide, Size};
 use crate::workspace::chat::composer::catalog::provider_name;
 
 /// One server as one account reports it (`McpServerReport`).
@@ -307,30 +310,12 @@ impl State {
     }
 }
 
-fn card(look: Look, rows: Vec<El>) -> El {
-    let t = look.t;
-    let mut c = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
-    for (i, r) in rows.into_iter().enumerate() {
-        if i > 0 {
-            c = c.child(el().h(1.0).w_full().fill(t.line));
-        }
-        c = c.child(r);
-    }
-    c
-}
-
-fn label(look: Look, words: &str) -> El {
-    text(words).font(look.ui(weight(TEXT_12, MEDIUM))).color(look.t.ink3).px(4.0)
-}
-
 fn sign_in_row(look: Look, model: &Model, r: &Row) -> El {
     let t = look.t;
     let busy = model.signing_in.contains(&r.name);
     let (row_c, name) = (r.clone(), r.name.clone());
     let action = if busy {
-        Button::new(format!("settings/mcp/cancel/{}", r.name), "Cancel")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        secondary(format!("settings/mcp/cancel/{}", r.name), "Cancel")
             .on_press(move |s: &mut State, _: &mut Tx| s.mcp_cancel_sign_in(&name))
             .build(look)
     } else {
@@ -469,7 +454,7 @@ pub fn view(look: Look, s: &State) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(label(look, &format!("{MCP_NEEDS_SIGN_IN} · {}", own.len())))
-                .child(card(look, own.iter().map(|r| sign_in_row(look, model, r)).collect())),
+                .child(list(look, own.iter().map(|r| sign_in_row(look, model, r)).collect())),
         );
     }
     if !user.is_empty() {
@@ -478,7 +463,7 @@ pub fn view(look: Look, s: &State) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(label(look, &format!("{MCP_YOUR_SERVERS} · {}", user.len())))
-                .child(card(look, user.iter().map(|r| server_row(look, model, r)).collect())),
+                .child(list(look, user.iter().map(|r| server_row(look, model, r)).collect())),
         );
     }
     if outside_count > 0 {
@@ -519,7 +504,7 @@ pub fn view(look: Look, s: &State) -> El {
                         .w_full()
                         .gap(6.0)
                         .child(text(source).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink3))
-                        .child(card(look, attn.into_iter().chain(rows.iter().map(|r| server_row(look, model, r))).collect())),
+                        .child(list(look, attn.into_iter().chain(rows.iter().map(|r| server_row(look, model, r))).collect())),
                 );
             }
             boxed = boxed.child(inner);

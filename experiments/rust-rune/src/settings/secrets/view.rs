@@ -6,13 +6,15 @@ use super::copy::*;
 use super::{Dialog, Model, Secret};
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::browser::now;
 use crate::settings::browser::parts::{inline_error, mono};
-use crate::settings::browser::{ago, now};
+use crate::settings::projects::general::ago;
+use crate::settings::rows::secondary;
 use crate::settings::rows::{check_box_when, group_with, page_title, row_key};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_10, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, IconButton, Size, Variant};
+use crate::ui::button::{Button, IconButton, Size};
 use crate::ui::overlay::Layer;
 
 fn badge(look: Look, label: &str) -> El {
@@ -126,9 +128,7 @@ fn actions(look: Look, unlocked: bool, import: (&str, fn(&mut Tx)), add: (&str, 
         .gap(8.0)
         .child(
             el().key(row_key(import_label)).child(
-                Button::new(format!("settings/secrets/import/{import_label}"), import_label)
-                    .variant(Variant::Secondary)
-                    .size(Size::Sm)
+                secondary(format!("settings/secrets/import/{import_label}"), import_label)
                     .disabled(!unlocked)
                     .on_press(move |_: &mut State, tx: &mut Tx| pick(tx))
                     .build(look),

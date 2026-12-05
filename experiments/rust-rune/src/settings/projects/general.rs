@@ -10,9 +10,10 @@ use super::Model;
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::logic::identity::project_list::project_initial;
+use crate::settings::rows::secondary;
 use crate::settings::rows::{check, group, row_key, select, setting};
 use crate::settings::worktrees::MAIN_SYNC_TITLE;
-use crate::settings::worktrees::parts::{danger, secondary};
+use crate::settings::worktrees::parts::danger;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, weight};
@@ -273,12 +274,14 @@ fn icon_row(look: Look, s: &State, model: &Model) -> El {
                 .child(text(ICON_HINT).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap()),
         )
         .child(
-            secondary("settings/project/icon-choose", "Choose image", s.settings_loading(ICON))
+            secondary("settings/project/icon-choose", "Choose image")
+                .disabled(s.settings_loading(ICON))
                 .on_press(|s: &mut State, tx: &mut Tx| s.project_choose_icon(tx))
                 .build(look),
         )
         .child(
-            secondary("settings/project/icon-reset", "Reset", s.settings_loading(ICON))
+            secondary("settings/project/icon-reset", "Reset")
+                .disabled(s.settings_loading(ICON))
                 .on_press(|s: &mut State, _: &mut Tx| s.project_reset_icon())
                 .build(look),
         );

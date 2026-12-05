@@ -10,6 +10,7 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::identity::capabilities::provider_capabilities;
 use crate::logic::usage::limit::account_type;
+use crate::settings::rows::secondary;
 use crate::settings::rows::{light, row_key};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
@@ -187,9 +188,7 @@ fn account_actions(look: Look, group: &Group, account: &Account, remote: Option<
     let base = format!("settings/accounts/{}/{}", group.provider, account.id);
     let (p, a) = (group.provider.clone(), account.id.clone());
     let first = if account.state == AccountState::SigningIn {
-        Button::new(format!("{base}/cancel"), "Cancel")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        secondary(format!("{base}/cancel"), "Cancel")
             .on_press(move |s: &mut State, _: &mut Tx| s.accounts_act("cancel", &p, &a))
             .build(look)
     } else {
@@ -338,9 +337,7 @@ fn add_form(look: Look, s: &State, provider: &str, remote: Option<&str>) -> El {
                         .build(look),
                 )
                 .child(
-                    Button::new(format!("{base}/add-cancel"), "Cancel")
-                        .variant(Variant::Secondary)
-                        .size(Size::Sm)
+                    secondary(format!("{base}/add-cancel"), "Cancel")
                         .on_press(|s: &mut State, _: &mut Tx| s.settings.pages.accounts.adding = None)
                         .build(look),
                 ),
@@ -354,9 +351,7 @@ fn provider_card(look: Look, s: &State, group: &Group, first_add: bool, remote: 
     let p = group.provider.clone();
     let add = addable.then(|| {
         let key = if first_add { row_key("Add account") } else { format!("settings/accounts/{}/add", group.provider) };
-        let b = Button::new(key, "Add account")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        let b = secondary(key, "Add account")
             .disabled(signing_in)
             .on_press(move |s: &mut State, _: &mut Tx| {
                 s.settings.pages.accounts.adding = Some(p.clone());
@@ -415,11 +410,7 @@ pub fn view(s: &State, look: Look) -> El {
         Some(name) => format!("Choose {name}'s default for each provider."),
         None => "Choose the computer default for each provider.".into(),
     };
-    let refresh = Button::new("settings/accounts/refresh", "Refresh")
-        .variant(Variant::Secondary)
-        .size(Size::Sm)
-        .on_press(|s: &mut State, _: &mut Tx| s.accounts_list(true))
-        .build(look);
+    let refresh = secondary("settings/accounts/refresh", "Refresh").on_press(|s: &mut State, _: &mut Tx| s.accounts_list(true)).build(look);
     let mut list = col()
         .key("settings/accounts/list")
         .mt(24.0)

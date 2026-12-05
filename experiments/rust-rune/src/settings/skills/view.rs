@@ -7,21 +7,18 @@ use super::{
     skill_body,
 };
 use crate::app::State;
-use crate::settings::browser::parts::{empty_compact, inline_error, list, mono, pill, section_label};
+use crate::settings::browser::parts::{empty_compact, inline_error, mono, pill, section_label};
 use crate::settings::editors::pick;
+use crate::settings::rows::list;
+use crate::settings::rows::secondary;
 use crate::settings::rows::{page_title, select_w};
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
-use crate::ui::button::{Button, Size, Variant};
 use crate::ui::field::{FieldLook, FieldSize, field};
 use crate::ui::overlay::Layer;
 
 const FILTER_WIDTH: f32 = 160.0;
-
-fn secondary(key: impl Into<String>, label: impl Into<String>) -> Button {
-    Button::new(key, label).variant(Variant::Secondary).size(Size::Sm)
-}
 
 fn skill_row(look: Look, i: usize, skill: &Skill, hidden: usize) -> El {
     let t = look.t;

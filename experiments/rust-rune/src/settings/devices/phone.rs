@@ -8,6 +8,7 @@ use super::qr;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::about::{PRIVACY_URL, SUPPORT_URL};
+use crate::settings::rows::secondary;
 use crate::settings::rows::{check, group, row_key, select, setting};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, ROW_TWO_LINE};
@@ -107,11 +108,7 @@ fn window_line(look: Look, page: &super::Model) -> Option<El> {
         "Pairing is closed to new devices.".into()
     };
     let again = (!open).then(|| {
-        Button::new(row_key("Allow pairing again"), "Allow pairing again")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
-            .on_press(|s: &mut State, _| s.devices_allow_pairing())
-            .build(look)
+        secondary(row_key("Allow pairing again"), "Allow pairing again").on_press(|s: &mut State, _| s.devices_allow_pairing()).build(look)
     });
     Some(
         row()
@@ -146,9 +143,7 @@ fn pairing(look: Look, s: &State, status: &PhoneStatus, layer: &mut Layer) -> El
             picker,
         ));
     }
-    let copy = Button::new(row_key("Copy link"), if page.copied { "Copied" } else { "Copy link" })
-        .variant(Variant::Secondary)
-        .size(Size::Sm)
+    let copy = secondary(row_key("Copy link"), if page.copied { "Copied" } else { "Copy link" })
         .on_press(|s: &mut State, tx| s.devices_copy_link(tx));
     let scan = col()
         .key(row_key("Scan with the Milagre app"))
@@ -216,9 +211,7 @@ fn device_row(look: Look, s: &State, device: &PairedDevice) -> El {
     });
     let line = if asking { device.remove_question() } else { device.seen_line(page.now) };
     let action = if asking {
-        let cancel = Button::new(format!("settings/devices/cancel/{}", device.key), "Cancel")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        let cancel = secondary(format!("settings/devices/cancel/{}", device.key), "Cancel")
             .on_press(|s: &mut State, _| s.settings.pages.devices.confirming = None);
         let confirm = Button::new(format!("settings/devices/remove-confirm/{}", device.key), "Remove")
             .variant(Variant::Danger)
@@ -292,9 +285,7 @@ fn reset(look: Look, s: &State, status: &PhoneStatus) -> El {
         "Make a new code. Devices that already paired pair again."
     };
     let control = if confirming {
-        let cancel = Button::new("settings/devices/reset-cancel", "Cancel")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        let cancel = secondary("settings/devices/reset-cancel", "Cancel")
             .on_press(|s: &mut State, _| s.settings.pages.devices.confirm_reset = false);
         let confirm = Button::new("settings/devices/reset-confirm", "Reset and disconnect")
             .variant(Variant::Danger)
@@ -302,9 +293,7 @@ fn reset(look: Look, s: &State, status: &PhoneStatus) -> El {
             .on_press(|s: &mut State, _| s.devices_reset());
         row().gap(8.0).child(cancel.build(look)).child(confirm.build(look))
     } else {
-        Button::new("settings/devices/reset", "Reset access")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        secondary("settings/devices/reset", "Reset access")
             .disabled(status.state == "starting")
             .on_press(|s: &mut State, _| s.settings.pages.devices.confirm_reset = true)
             .build(look)
