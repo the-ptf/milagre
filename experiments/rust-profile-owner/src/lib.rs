@@ -59,7 +59,7 @@ pub struct Options {
     pub cwd: Option<PathBuf>,
 }
 
-const USAGE: &str = "profile-owner serve --data-dir /absolute/path --app-version VERSION [--chats-home /absolute/path] [--worktree-root /absolute/path] [--cwd /absolute/path]\n\nServes an isolated Milagre data directory (one inside a MILAGRE-ISOLATED-COPY folder) at the Node daemon's socket, reads and file-backed settings. Stops on daemon:stop, end of stdin, SIGTERM or SIGINT.";
+const USAGE: &str = "profile-owner serve --data-dir /absolute/path --app-version VERSION [--chats-home /absolute/path] [--worktree-root /absolute/path] [--cwd /absolute/path] [--phone-lan HOST:PORT]\n\nServes an isolated Milagre data directory (one inside a MILAGRE-ISOLATED-COPY folder) at the Node daemon's socket, reads and file-backed settings. Stops on daemon:stop, end of stdin, SIGTERM or SIGINT.";
 
 /// Parses `serve` arguments (`--name value` or `--name=value`). `Ok(None)` is `--help`.
 pub fn parse_args(args: &[String]) -> Result<Option<Options>, String> {
