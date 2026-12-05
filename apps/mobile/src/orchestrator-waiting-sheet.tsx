@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
 import {
@@ -20,6 +20,7 @@ import { ComposerQuestion } from "./composer-question";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { openTaskChat, taskChatKey, taskHost } from "./orchestrator-actions";
+import { answerKey, sentAnswers } from "./orchestrator-answers";
 import { columnItems, projectName, type BoardItem } from "./orchestrator-board";
 import type { OrchestratorStore } from "./orchestrator-store";
 import { Approval } from "./questions";
@@ -28,7 +29,7 @@ import { useTheme } from "./theme";
 import { CircleButton, ErrorNotice, IconButton, PillButton, SheetHeader, useSheetBottomInset } from "./ui";
 import { useOrchestrator } from "./use-orchestrator";
 import { useOrchestratorClient, type OrchestratorHost } from "./use-orchestrator-client";
-import { useOrchestratorBoard } from "./use-orchestrator-board";
+import { useAnswers, useOrchestratorBoard } from "./use-orchestrator-board";
 import { routableProjects, useOrchestratorProjects } from "./use-orchestrator-lists";
 
 const CAUGHT_UP_MS = 1100;
@@ -36,8 +37,6 @@ const NO_TASKS: OrchestratorTask[] = [];
 
 type Projects = readonly { path: string; name?: string }[];
 type Act = (run: () => Promise<unknown>) => void;
-
-export const sentId = (item: BoardItem) => `${item.task.id}:${item.ask ? item.ask.request.requestId : item.kind}`;
 
 function kindIcon(item: BoardItem) {
   if (item.kind === "needs-project") return Folder01Icon;
@@ -189,47 +188,35 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
   const { snapshot, store } = useOrchestrator(home.client);
   const listed = useOrchestratorProjects(home.client);
   const { items } = useOrchestratorBoard(snapshot?.settings.enabled ? snapshot.tasks : NO_TASKS, home.hostId);
-  const [sent, setSent] = useState<ReadonlySet<string>>(() => new Set());
+  const sending = useAnswers();
   const [focus, setFocus] = useState<string | null>(focusId);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const pending = useRef(false);
-  const shown = columnItems(items, "needs").filter((item) => !sent.has(sentId(item)));
+  const shown = columnItems(items, "needs");
   const at = Math.max(
     0,
     shown.findIndex((entry) => entry.task.id === focus),
   );
   const item = shown[at];
+  const key = item ? answerKey(item) : "";
+  const busy = sending.marks.has(key);
+  const shownError = error || sending.errors.get(key) || "";
   const ready = Boolean(snapshot);
+  const unsent = [...sending.marks.values()].some((mark) => mark.state === "sending");
   useEffect(() => {
-    if (item || !ready) return;
+    if (item || !ready || unsent) return;
     const timer = setTimeout(() => router.back(), CAUGHT_UP_MS);
     return () => clearTimeout(timer);
-  }, [item, ready]);
+  }, [item, ready, unsent]);
   const move = (by: number) => {
     setFocus(shown[(at + by + shown.length) % shown.length]?.task.id ?? null);
     setError("");
   };
   const act: Act = (run) => {
-    if (pending.current || !item) return;
-    const id = sentId(item);
+    if (busy || !item) return;
     const rest = shown.filter((entry) => entry !== item);
-    const next = rest[Math.min(at, rest.length - 1)]?.task.id ?? null;
-    pending.current = true;
-    setBusy(true);
+    setFocus(rest[Math.min(at, rest.length - 1)]?.task.id ?? null);
     setError("");
-    void (async () => {
-      try {
-        if ((await run()) === false) throw new Error("This is no longer waiting.");
-        setSent((previous) => new Set(previous).add(id));
-        setFocus(next);
-      } catch (failure) {
-        setError((failure as Error).message || "Couldn't send your answer.");
-      } finally {
-        pending.current = false;
-        setBusy(false);
-      }
-    })();
+    void sentAnswers.send(key, run).then((failure) => failure && setFocus(item.task.id));
   };
   const projects = routableProjects(listed, home.recent);
   const title = !item ? (snapshot?.settings.name ?? "Angelo") : shown.length === 1 ? "Needs you" : `${shown.length} waiting`;
@@ -253,8 +240,8 @@ export function OrchestratorWaitingSheet({ focusId = null }: { focusId?: string 
               </>
             )}
           </View>
-          <Body key={sentId(item)} item={item} projects={projects} store={store} busy={busy} act={act} />
-          {error ? <ErrorNotice message={error} /> : null}
+          <Body key={key} item={item} projects={projects} store={store} busy={busy} act={act} />
+          {shownError ? <ErrorNotice message={shownError} /> : null}
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space.md }}>
             <Text numberOfLines={1} style={{ flex: 1, color: colors.ink3, fontSize: type.footnote, lineHeight: lineHeight.footnote }}>
               {item.task.projectPath ? projectName(item.task.projectPath, projects) : "No Project yet"}
