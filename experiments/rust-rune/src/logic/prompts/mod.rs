@@ -1,5 +1,5 @@
 //! Prompt logic after `packages/shared/src/prompt-skills.mjs`, `prompt-parts.mjs` and `prompt-mentions.mjs`:
-//! slash skills, `@` file, Chat and computer mentions, `[Image #N]` tokens, quotes and the prompt title. Pure
+//! slash skills, `@` file, Chat, computer and Project mentions, `[Image #N]` tokens, quotes and the prompt title. Pure
 //! functions over strings.
 //!
 //! **Offsets are UTF-8 byte offsets** into the prompt (what a Rust composer string model uses), where the

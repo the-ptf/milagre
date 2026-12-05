@@ -146,6 +146,7 @@ impl Known<'_> {
                 images: Images::Count(self.images),
                 chats: &chats,
                 computers: &computers,
+                projects: &|_| false,
             },
         )
     }
@@ -154,7 +155,7 @@ impl Known<'_> {
     /// file's last segment, the Chat's title or "Chat", the computer's name, "Image #N") and the pill id.
     pub fn chip(&self, part: &PromptPart) -> Option<(String, String)> {
         let (kind, label) = match part {
-            PromptPart::Text { .. } => return None,
+            PromptPart::Text { .. } | PromptPart::Project { .. } => return None,
             PromptPart::Skill { name, .. } => (ChipKind::Skill, skill_label(name)),
             PromptPart::File { path, .. } => {
                 (ChipKind::File, path.rsplit('/').find(|segment| !segment.is_empty()).unwrap_or(path).to_owned())

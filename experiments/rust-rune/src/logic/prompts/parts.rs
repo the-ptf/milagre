@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::skills::{SkillPart, prompt_skill_parts};
 use super::text::{
-    MAX_SAFE_INTEGER, is_chat_path, is_trailing_punctuation, parse_number, prose_prompt, scan_prefixed, strip_trailing_punctuation,
+    MAX_SAFE_INTEGER, is_chat_path, is_named_path, is_trailing_punctuation, parse_number, prose_prompt, scan_prefixed,
+    strip_trailing_punctuation,
 };
 use crate::data::Provider;
 use crate::logic::copy::js;
@@ -150,9 +151,9 @@ pub fn split_quotes(body: &str) -> SplitQuotes {
 // ---- Mention formats ----
 
 /// `formatFileMention`: `@path`, or `@"path"` when the path has whitespace or a quote, reads as a Chat reference,
-/// or starts with `computer:`.
+/// or starts with `computer:` or `project:`.
 pub fn format_file_mention(path: &str) -> String {
-    if path.chars().any(|c| js::is_space(c) || c == '"') || is_chat_path(path) || path.starts_with("computer:") {
+    if path.chars().any(|c| js::is_space(c) || c == '"') || is_chat_path(path) || is_named_path(path) {
         format!("@\"{path}\"")
     } else {
         format!("@{path}")
@@ -166,9 +167,18 @@ pub fn format_chat_mention(id: u64) -> String {
 
 /// `formatComputerMention`: a reference to a computer by its name, quoted when it has whitespace.
 pub fn format_computer_mention(name: &str) -> String {
+    format_named_mention("computer", name)
+}
+
+/// `formatProjectMention`: a reference to a Project by its path, quoted when it has whitespace.
+pub fn format_project_mention(path: &str) -> String {
+    format_named_mention("project", path)
+}
+
+fn format_named_mention(prefix: &str, name: &str) -> String {
     let clean: String = name.chars().filter(|c| *c != '"' && *c != '\n').collect();
     let clean = js::trim(&clean);
-    if clean.chars().any(js::is_space) { format!("@computer:\"{clean}\"") } else { format!("@computer:{clean}") }
+    if clean.chars().any(js::is_space) { format!("@{prefix}:\"{clean}\"") } else { format!("@{prefix}:{clean}") }
 }
 
 /// `formatImageMention`: `[Image #1]` inline token for a 1-based attached image index.
@@ -238,21 +248,25 @@ pub fn chat_mention_tokens(prompt: &str) -> Vec<ChatToken> {
     tokens
 }
 
-/// A computer reference in prose.
+/// A computer or Project reference in prose.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ComputerToken {
+pub struct NamedToken {
     pub name: String,
     pub start: usize,
     pub end: usize,
 }
 
-/// `computerMentionTokens`: computer references in prose, complete tokens only (never code). Names keep the case
-/// they were written in.
-pub fn computer_mention_tokens(prompt: &str) -> Vec<ComputerToken> {
+/// A computer reference in prose.
+pub type ComputerToken = NamedToken;
+
+/// `namedMentionTokens`: `@prefix:name` or `@prefix:"a name"` references in prose, complete tokens only (never
+/// code). Names keep the case they were written in.
+fn named_mention_tokens(prompt: &str, prefix: &str) -> Vec<NamedToken> {
+    let mark = format!("@{prefix}:");
     let prose = prose_prompt(prompt);
     let matches = scan_prefixed(&prose, |text, at| {
-        let rest = text.get(at..)?.strip_prefix("@computer:")?;
-        let after = at + "@computer:".len();
+        let rest = text.get(at..)?.strip_prefix(mark.as_str())?;
+        let after = at + mark.len();
         if let Some(quoted) = rest.strip_prefix('"') {
             let inner = quoted.find(['"', '\n'])?;
             if inner > 0 && quoted[inner..].starts_with('"') {
@@ -266,20 +280,36 @@ pub fn computer_mention_tokens(prompt: &str) -> Vec<ComputerToken> {
     let mut tokens = Vec::new();
     for (index, group, end) in matches {
         let start = index + group;
-        let body = &prose[start + "@computer:".len()..end];
+        let body = &prose[start + mark.len()..end];
         if let Some(quoted) = body.strip_prefix('"') {
             let name = js::trim(&quoted[..quoted.len() - 1]);
             if !name.is_empty() {
-                tokens.push(ComputerToken { name: name.to_string(), start, end });
+                tokens.push(NamedToken { name: name.to_string(), start, end });
             }
             continue;
         }
         let name = strip_trailing_punctuation(body);
         if !name.is_empty() {
-            tokens.push(ComputerToken { name: name.to_string(), start, end: start + "@computer:".len() + name.len() });
+            tokens.push(NamedToken { name: name.to_string(), start, end: start + mark.len() + name.len() });
         }
     }
     tokens
+}
+
+/// `computerMentionTokens`: computer references in prose, complete tokens only (never code). Names keep the case
+/// they were written in.
+pub fn computer_mention_tokens(prompt: &str) -> Vec<ComputerToken> {
+    named_mention_tokens(prompt, "computer")
+}
+
+/// `projectMentionTokens`: Project references in prose, complete tokens only (never code).
+pub fn project_mention_tokens(prompt: &str) -> Vec<NamedToken> {
+    named_mention_tokens(prompt, "project")
+}
+
+/// `projectMentionLabel`: what a Project mention reads as, the folder of a path or a typed name as written.
+pub fn project_mention_label(name: &str) -> &str {
+    name.rsplit('/').find(|segment| !segment.is_empty()).unwrap_or(name)
 }
 
 /// Which attached images a prompt may name: a count (`[Image #1]` to `[Image #n]`) or a predicate on the 1-based index.
@@ -457,7 +487,7 @@ fn file_tokens(prompt: &str, files: &dyn Fn(&str) -> bool) -> Vec<FileToken> {
             }
             continue;
         }
-        if is_chat_path(body) || body.starts_with("computer:") {
+        if is_chat_path(body) || is_named_path(body) {
             continue;
         }
         let path = if files(body) { body } else { strip_trailing_punctuation(body) };
@@ -476,6 +506,7 @@ pub enum PromptPart {
     File { text: String, path: String },
     Chat { text: String, id: u64, start: usize },
     Computer { text: String, name: String },
+    Project { text: String, name: String },
     Image { text: String, index: u64 },
 }
 
@@ -487,25 +518,28 @@ impl PromptPart {
             | PromptPart::File { text, .. }
             | PromptPart::Chat { text, .. }
             | PromptPart::Computer { text, .. }
+            | PromptPart::Project { text, .. }
             | PromptPart::Image { text, .. } => text,
         }
     }
 }
 
-/// `promptParts`'s options. `files`, `chats` and `computers` say which mentions exist; `images` which `[Image #N]`
-/// tokens have an image behind them.
+/// `promptParts`'s options. `files`, `chats`, `computers` and `projects` say which mentions exist; `images` which
+/// `[Image #N]` tokens have an image behind them.
+#[derive(Clone, Copy)]
 pub struct PromptPartsOptions<'a> {
     pub skills: &'a [&'a str],
     pub files: &'a dyn Fn(&str) -> bool,
     pub images: Images<'a>,
     pub chats: &'a dyn Fn(u64) -> bool,
     pub computers: &'a dyn Fn(&str) -> bool,
+    pub projects: &'a dyn Fn(&str) -> bool,
 }
 
 impl<'a> PromptPartsOptions<'a> {
-    /// Skills and files only, no images, Chats or computers (the TypeScript defaults).
+    /// Skills and files only, no images, Chats, computers or Projects (the TypeScript defaults).
     pub fn new(skills: &'a [&'a str], files: &'a dyn Fn(&str) -> bool) -> Self {
-        Self { skills, files, images: Images::Count(0), chats: &|_| false, computers: &|_| false }
+        Self { skills, files, images: Images::Count(0), chats: &|_| false, computers: &|_| false, projects: &|_| false }
     }
 }
 
@@ -514,6 +548,7 @@ enum MarkKind {
     Skill(String),
     Chat(u64),
     Computer(String),
+    Project(String),
     File(String),
     Image(u64),
 }
@@ -525,8 +560,14 @@ struct Mark {
     kind: MarkKind,
 }
 
-/// `promptParts`: split a prompt into text, skill, Chat, computer, file and image parts. Skills win over Chats,
-/// those over computers, files and images, wherever two tokens overlap.
+/// `sentPromptParts`: [`prompt_parts`] for a sent prompt or a typed answer, where every computer and Project mention
+/// shows as a chip even when the viewer can't resolve its name.
+pub fn sent_prompt_parts(prompt: &str, options: &PromptPartsOptions<'_>) -> Vec<PromptPart> {
+    prompt_parts(prompt, &PromptPartsOptions { computers: &|_| true, projects: &|_| true, ..*options })
+}
+
+/// `promptParts`: split a prompt into text, skill, Chat, computer, Project, file and image parts. Skills win over
+/// Chats, those over computers, Projects, files and images, wherever two tokens overlap.
 pub fn prompt_parts(prompt: &str, options: &PromptPartsOptions<'_>) -> Vec<PromptPart> {
     let mut marks: Vec<Mark> = Vec::new();
     let overlaps = |marks: &[Mark], start: usize, end: usize| marks.iter().any(|mark| start < mark.end && end > mark.start);
@@ -546,6 +587,11 @@ pub fn prompt_parts(prompt: &str, options: &PromptPartsOptions<'_>) -> Vec<Promp
     for token in computer_mention_tokens(prompt) {
         if (options.computers)(&token.name) && !overlaps(&marks, token.start, token.end) {
             marks.push(Mark { start: token.start, end: token.end, kind: MarkKind::Computer(token.name) });
+        }
+    }
+    for token in project_mention_tokens(prompt) {
+        if (options.projects)(&token.name) && !overlaps(&marks, token.start, token.end) {
+            marks.push(Mark { start: token.start, end: token.end, kind: MarkKind::Project(token.name) });
         }
     }
     for token in file_tokens(prompt, options.files) {
@@ -571,6 +617,7 @@ pub fn prompt_parts(prompt: &str, options: &PromptPartsOptions<'_>) -> Vec<Promp
             MarkKind::File(path) => PromptPart::File { text, path },
             MarkKind::Chat(id) => PromptPart::Chat { text, id, start: mark.start },
             MarkKind::Computer(name) => PromptPart::Computer { text, name },
+            MarkKind::Project(name) => PromptPart::Project { text, name },
             MarkKind::Image(index) => PromptPart::Image { text, index },
         });
         end = mark.end;
@@ -625,277 +672,5 @@ pub fn prompt_image_blocks<T: Clone>(prompt: &str, images: &[T]) -> Vec<ImageBlo
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn kinds(parts: &[PromptPart]) -> Vec<&'static str> {
-        parts
-            .iter()
-            .map(|part| match part {
-                PromptPart::Text { .. } => "text",
-                PromptPart::Skill { .. } => "skill",
-                PromptPart::File { .. } => "file",
-                PromptPart::Chat { .. } => "chat",
-                PromptPart::Computer { .. } => "computer",
-                PromptPart::Image { .. } => "image",
-            })
-            .collect()
-    }
-
-    fn joined(parts: &[PromptPart]) -> String {
-        parts.iter().map(PromptPart::text).collect()
-    }
-
-    fn plain(skills: &'static [&'static str], files: &'static dyn Fn(&str) -> bool) -> PromptPartsOptions<'static> {
-        PromptPartsOptions::new(skills, files)
-    }
-
-    #[test]
-    fn splits_skills_files_and_images_out_of_prose_and_keeps_the_text_verbatim() {
-        let prompt = "Use /frontend-design to fix @src/surface.test.ts like [Image #1] and [Image #2] now";
-        let files = |path: &str| path == "src/surface.test.ts";
-        let options = PromptPartsOptions { images: Images::Count(2), ..PromptPartsOptions::new(&["frontend-design"], &files) };
-        let parts = prompt_parts(prompt, &options);
-        assert_eq!(kinds(&parts), vec!["text", "skill", "text", "file", "text", "image", "text", "image", "text"]);
-        assert_eq!(parts[1], PromptPart::Skill { text: "/frontend-design".into(), name: "frontend-design".into() });
-        assert_eq!(parts[3], PromptPart::File { text: "@src/surface.test.ts".into(), path: "src/surface.test.ts".into() });
-        assert_eq!(parts[5], PromptPart::Image { text: "[Image #1]".into(), index: 1 });
-        assert_eq!(parts[7], PromptPart::Image { text: "[Image #2]".into(), index: 2 });
-        assert_eq!(joined(&parts), prompt);
-    }
-
-    #[test]
-    fn out_of_range_or_code_fenced_image_tokens_stay_plain_text() {
-        let prompt = "See `[Image #1]` and [Image #3] while [Image #2] is attached";
-        let options = PromptPartsOptions { images: Images::Count(2), ..plain(&[], &|_| false) };
-        let parts = prompt_parts(prompt, &options);
-        let shape: Vec<String> = parts
-            .iter()
-            .map(|part| match part {
-                PromptPart::Image { index, .. } => format!("image:{index}"),
-                other => other.text().to_string(),
-            })
-            .collect();
-        assert_eq!(shape, vec!["See `[Image #1]` and [Image #3] while ", "image:2", " is attached"]);
-    }
-
-    #[test]
-    fn prompt_image_blocks_interleave_text_and_images_in_reading_order_and_append_unreferenced_images() {
-        let images = ["img-1", "img-2", "img-3"];
-        let blocks = prompt_image_blocks("[Image #1] first, then [Image #3] after", &images);
-        assert_eq!(
-            blocks,
-            vec![
-                ImageBlock::Image { index: 1, image: "img-1" },
-                ImageBlock::Text(" first, then ".into()),
-                ImageBlock::Image { index: 3, image: "img-3" },
-                ImageBlock::Text(" after".into()),
-                ImageBlock::Image { index: 2, image: "img-2" },
-            ]
-        );
-    }
-
-    #[test]
-    fn prompt_image_blocks_fall_back_to_text_followed_by_all_images_when_none_are_referenced() {
-        let blocks = prompt_image_blocks("Compare these two screenshots", &["a", "b"]);
-        assert_eq!(
-            blocks,
-            vec![
-                ImageBlock::Text("Compare these two screenshots".into()),
-                ImageBlock::Image { index: 1, image: "a" },
-                ImageBlock::Image { index: 2, image: "b" }
-            ]
-        );
-        assert_eq!(prompt_image_blocks::<&str>("x", &[]), vec![ImageBlock::Text("x".into())]);
-    }
-
-    #[test]
-    fn quoted_paths_keep_spaces_and_trailing_punctuation_stays_text() {
-        let prompt = "see @\"my app/a b.ts\".";
-        let parts = prompt_parts(prompt, &plain(&[], &|_| true));
-        let file = parts.iter().find_map(|part| if let PromptPart::File { path, .. } = part { Some(path.as_str()) } else { None });
-        assert_eq!(file, Some("my app/a b.ts"));
-        assert_eq!(parts.last().map(PromptPart::text), Some("."));
-        assert_eq!(joined(&parts), prompt);
-    }
-
-    #[test]
-    fn mid_word_at_and_unknown_files_never_parse() {
-        let parts = prompt_parts("email me@host.com and @team", &plain(&[], &|_| true));
-        assert!(parts.iter().all(|part| matches!(part, PromptPart::Text { .. }) || part.text() == "@team"));
-        let parts = prompt_parts("email me@host.com and @team", &plain(&[], &|path| path != "team"));
-        assert!(parts.iter().all(|part| matches!(part, PromptPart::Text { .. })));
-        // Trailing punctuation is tried off when the full token is not a file.
-        let parts = prompt_parts("see @a.ts, ok", &plain(&[], &|path| path == "a.ts"));
-        assert_eq!(parts[1], PromptPart::File { text: "@a.ts".into(), path: "a.ts".into() });
-        assert_eq!(parts[2].text(), ", ok");
-    }
-
-    #[test]
-    fn code_spans_are_text() {
-        let parts = prompt_parts("`@src/a.ts`", &plain(&[], &|_| true));
-        assert!(parts.iter().all(|part| matches!(part, PromptPart::Text { .. })));
-    }
-
-    #[test]
-    fn format_file_mention_quotes_paths_with_spaces() {
-        assert_eq!(format_file_mention("a b.ts"), "@\"a b.ts\"");
-        assert_eq!(format_file_mention("a.ts"), "@a.ts");
-        assert_eq!(format_file_mention("chat:12"), "@\"chat:12\"");
-        assert_eq!(format_file_mention("computer:notes"), "@\"computer:notes\"");
-        assert_eq!(format_file_mention("say\"hi"), "@\"say\"hi\"");
-    }
-
-    #[test]
-    fn skill_label_title_cases_the_slug() {
-        assert_eq!(skill_label("frontend-design"), "Frontend Design");
-        assert_eq!(skill_label("plugin:review-code"), "Review Code");
-        assert_eq!(skill_label("a_b.c d"), "A B C D");
-        assert_eq!(skill_label("élan-vital"), "Élan Vital");
-        assert_eq!(skill_label(""), "");
-    }
-
-    #[test]
-    fn only_image_mentions_is_true_only_when_the_prompt_is_just_its_attached_images() {
-        let count = |n: usize| Images::Count(n);
-        assert!(only_image_mentions("[Image #1]", Some(&count(1))));
-        assert!(only_image_mentions(" [Image #1]\n[Image #2] ", Some(&count(2))));
-        assert!(!only_image_mentions("[Image #1] look at this", Some(&count(1))));
-        assert!(!only_image_mentions("[Image #2]", Some(&count(1))));
-        assert!(!only_image_mentions("[Image #1]", Some(&count(0))));
-        assert!(!only_image_mentions("", Some(&count(1))));
-        assert!(!only_image_mentions("[Image #1]", None));
-    }
-
-    #[test]
-    fn prompt_title_drops_attached_image_tokens_and_names_an_image_only_line() {
-        let count = |n: usize| Images::Count(n);
-        assert_eq!(prompt_title("[Image #1]", Some(&count(1))), "Image");
-        assert_eq!(prompt_title("[Image #1] [Image #2]", Some(&count(2))), "2 images");
-        assert_eq!(prompt_title("[Image #1] [Image #1]", Some(&count(2))), "Image");
-        assert_eq!(prompt_title("look at [Image #1]  please", Some(&count(1))), "look at please");
-        assert_eq!(prompt_title("[Image #2] only", Some(&count(1))), "[Image #2] only");
-        assert_eq!(prompt_title("[Image #2]", Some(&count(1))), "[Image #2]");
-        assert_eq!(prompt_title("[Image #4]", None), "Image");
-        assert_eq!(prompt_title("Fix the login", Some(&count(0))), "Fix the login");
-        assert_eq!(prompt_title("", Some(&count(1))), "");
-        let valid = |index: u64| index == 3;
-        assert_eq!(prompt_title("[Image #3] and [Image #4]", Some(&Images::Valid(&valid))), "and [Image #4]");
-    }
-
-    #[test]
-    fn chat_mentions_preserve_text_take_precedence_over_files_and_use_complete_safe_tokens_in_prose() {
-        let prompt = "Read @chat:12, then @chat:12 and @chat:7. `@chat:8` \n```\n@chat:9\n```\n@chat:0 @chat:01 @chat:9007199254740992 @chat:12/foo @chat:12-other @chat:12.5";
-        let ids: Vec<u64> = chat_mention_tokens(prompt).iter().map(|token| token.id).collect();
-        assert_eq!(ids, vec![12, 12, 7]);
-        let chats = |id: u64| id == 12;
-        let parts = prompt_parts(prompt, &PromptPartsOptions { chats: &chats, ..plain(&[], &|_| false) });
-        let found: Vec<u64> =
-            parts.iter().filter_map(|part| if let PromptPart::Chat { id, .. } = part { Some(*id) } else { None }).collect();
-        assert_eq!(found, vec![12, 12]);
-        assert_eq!(joined(&parts), prompt);
-        assert_eq!(format_chat_mention(12), "@chat:12");
-        assert_eq!(prompt_parts("@chat:12", &plain(&[], &|_| true)), vec![PromptPart::Text { text: "@chat:12".into() }]);
-        let all = |_: u64| true;
-        assert_eq!(
-            prompt_parts("@\"chat:12\"", &PromptPartsOptions { chats: &all, ..plain(&[], &|_| true) }),
-            vec![PromptPart::File { text: "@\"chat:12\"".into(), path: "chat:12".into() }]
-        );
-    }
-
-    #[test]
-    fn chat_scanner_shields_complete_filenames_and_quoted_paths_even_when_a_chat_id_exists() {
-        let all = |_: u64| true;
-        for token in ["@chat:12.txt", "@chat:12.5", "@chat:12-other", "@\"notes @chat:12 plan.txt\""] {
-            assert_eq!(chat_mention_tokens(token), vec![], "{token}");
-            let parts = prompt_parts(token, &PromptPartsOptions { chats: &all, ..plain(&[], &|_| true) });
-            assert!(matches!(parts[0], PromptPart::File { .. }), "{token}");
-            assert_eq!(joined(&parts), token);
-        }
-        for path in ["chat:12", "chat:12!", "chat:12."] {
-            assert_eq!(format_file_mention(path), format!("@\"{path}\""));
-            assert_eq!(chat_mention_tokens(&format_file_mention(path)), vec![]);
-        }
-        let ids: Vec<u64> = chat_mention_tokens("See @chat:12). Then @chat:5!").iter().map(|token| token.id).collect();
-        assert_eq!(ids, vec![12, 5]);
-    }
-
-    #[test]
-    fn computer_mentions_plain_and_quoted_names_trailing_punctuation_never_code_or_a_file() {
-        let prompt = "Run it on @computer:Lisbon, and @computer:\"MacBook Air\". `@computer:Code` @computer:";
-        let tokens: Vec<(String, String)> =
-            computer_mention_tokens(prompt).iter().map(|t| (t.name.clone(), prompt[t.start..t.end].to_string())).collect();
-        assert_eq!(
-            tokens,
-            vec![
-                ("Lisbon".to_string(), "@computer:Lisbon".to_string()),
-                ("MacBook Air".to_string(), "@computer:\"MacBook Air\"".to_string())
-            ]
-        );
-        let computers = |name: &str| name == "Lisbon";
-        let parts = prompt_parts(prompt, &PromptPartsOptions { computers: &computers, ..plain(&[], &|_| true) });
-        let others: Vec<&PromptPart> = parts.iter().filter(|part| !matches!(part, PromptPart::Text { .. })).collect();
-        assert_eq!(others, vec![&PromptPart::Computer { text: "@computer:Lisbon".into(), name: "Lisbon".into() }]);
-        assert_eq!(joined(&parts), prompt);
-        assert_eq!(format_computer_mention("Lisbon"), "@computer:Lisbon");
-        assert_eq!(format_computer_mention("Alex \"Big\" MacBook"), "@computer:\"Alex Big MacBook\"");
-        assert_eq!(format_computer_mention(" Lisbon\n"), "@computer:Lisbon");
-        assert_eq!(format_file_mention("computer:notes"), "@\"computer:notes\"");
-    }
-
-    #[test]
-    fn a_quote_is_a_blockquote_on_every_line_with_bare_marks_on_blank_lines() {
-        assert_eq!(quote_markdown("Name: Nora\r\nURL  \n"), "> Name: Nora\n> URL");
-        assert_eq!(quote_markdown("\na\n\n  b"), "> a\n>\n>   b");
-        assert_eq!(quote_markdown("  \n"), "");
-    }
-
-    #[test]
-    fn quotes_go_before_the_typed_text_a_blank_line_apart_and_a_quote_only_message_has_no_trailing_text() {
-        assert_eq!(quoted_message::<&str>(&[], "as typed  "), "as typed  ");
-        assert_eq!(quoted_message(&["one", "two\n\nlines"], "Why?"), "> one\n\n> two\n>\n> lines\n\nWhy?");
-        assert_eq!(quoted_message(&["only"], "  "), "> only");
-        assert_eq!(quoted_message(&["  "], "text"), "text");
-    }
-
-    #[test]
-    fn leading_quotes_split_back_out_of_a_sent_message() {
-        let split =
-            |quotes: &[&str], text: &str| SplitQuotes { quotes: quotes.iter().map(|q| q.to_string()).collect(), text: text.to_string() };
-        let body = quoted_message(&["one", "two\n\nlines"], "Why?\n> not a quote");
-        assert_eq!(split_quotes(&body), split(&["one", "two\n\nlines"], "Why?\n> not a quote"));
-        assert_eq!(split_quotes("> only\n>more"), split(&["only\nmore"], ""));
-        assert_eq!(split_quotes("> a\n\n\n> b\nquestion"), split(&["a", "b"], "question"));
-        assert_eq!(split_quotes("no quote\n> later"), split(&[], "no quote\n> later"));
-        assert_eq!(split_quotes("\n> after a blank line"), split(&[], "\n> after a blank line"));
-        assert_eq!(split_quotes(">\n\nempty quote"), split(&[], ">\n\nempty quote"));
-        assert_eq!(split_quotes("    > code"), split(&[], "    > code"));
-        assert_eq!(split_quotes("> a\r\nrest"), split(&["a"], "rest"));
-    }
-
-    #[test]
-    fn a_quote_chip_keeps_its_passage_and_source_and_an_empty_passage_makes_none() {
-        let first = composer_quote("\n  indented\nline  \n", Some("Claude reply")).unwrap();
-        let second = composer_quote("again", None).unwrap();
-        assert_eq!(first.text, "  indented\nline");
-        assert_eq!(first.source.as_deref(), Some("Claude reply"));
-        assert_eq!(second.source, None);
-        assert_ne!(first.id, second.id);
-        assert_eq!(composer_quote(" \n", None), None);
-        assert_eq!(quote_source(QuoteFrom::User, Some(Provider::Codex)), "Your message");
-        assert_eq!(quote_source(QuoteFrom::Assistant, Some(Provider::Codex)), "Codex reply");
-        assert_eq!(quote_source(QuoteFrom::Assistant, None), "Claude reply");
-        let keys: Vec<String> = quote_keys(&["a", "b", "a"]).into_iter().map(|(key, _)| key).collect();
-        assert_eq!(keys, vec!["1:a", "1:b", "2:a"]);
-        assert_eq!(format_image_mention(1), "[Image #1]");
-        assert_eq!(image_label(1), "Image #1");
-    }
-
-    #[test]
-    fn image_tokens_reject_leading_zeros_and_unclosed_brackets() {
-        let found = |text: &str| image_token_matches(text).into_iter().collect::<Vec<_>>();
-        assert_eq!(found("[Image #01] [Image #1"), vec![]);
-        assert_eq!(found("a [Image #12]b"), vec![(2, 13, 12)]);
-        assert_eq!(found("[Image #[Image #2]"), vec![(8, 18, 2)]);
-    }
-}
+#[path = "parts_tests.rs"]
+mod tests;

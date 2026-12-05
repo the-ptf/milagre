@@ -272,9 +272,43 @@ pub fn matching_mention_computers(computers: &[MentionComputer], query: &str) ->
     matching
 }
 
+/// `menuSelection`: the row the `/` or `@` menu shows selected and picks, by its key: the row the user moved to,
+/// wherever later results put it, or the first row when there is none or it is gone.
+pub fn menu_selection<K: AsRef<str>>(keys: &[K], selected: Option<&str>) -> usize {
+    selected.and_then(|selected| keys.iter().position(|key| key.as_ref() == selected)).unwrap_or(0)
+}
+
+/// `stepMenuSelection`: the key of the row an arrow key selects, the next or previous one, wrapping at both ends.
+pub fn step_menu_selection<K: AsRef<str>>(keys: &[K], selected: Option<&str>, down: bool) -> Option<String> {
+    if keys.is_empty() {
+        return None;
+    }
+    let len = keys.len();
+    let at = menu_selection(keys, selected);
+    Some(keys[if down { (at + 1) % len } else { (at + len - 1) % len }].as_ref().to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn arrow_keys_move_the_menu_selection_and_wrap_at_both_ends() {
+        let rows = ["a", "b", "c"];
+        assert_eq!(step_menu_selection(&rows, None, true).as_deref(), Some("b"));
+        assert_eq!(step_menu_selection(&rows, Some("c"), true).as_deref(), Some("a"));
+        assert_eq!(step_menu_selection(&rows, None, false).as_deref(), Some("c"));
+        assert_eq!(step_menu_selection(&rows, Some("gone"), true).as_deref(), Some("b"), "a selection whose row left steps from the first");
+        assert_eq!(step_menu_selection::<&str>(&[], Some("a"), true), None);
+    }
+
+    #[test]
+    fn the_menu_keeps_the_row_the_user_chose_wherever_new_results_put_it() {
+        assert_eq!(menu_selection(&["a", "b"], Some("b")), 1);
+        assert_eq!(menu_selection(&["file", "a", "b"], Some("b")), 2, "a file arriving above keeps the chosen row");
+        assert_eq!(menu_selection(&["a"], Some("b")), 0, "a row that left falls back to the first");
+        assert_eq!(menu_selection::<&str>(&[], Some("a")), 0);
+    }
 
     fn count(n: usize) -> Images<'static> {
         Images::Count(n)

@@ -17,6 +17,7 @@ pub mod dictation;
 mod editor;
 pub mod footer;
 mod menu;
+mod menu_view;
 mod new_chat;
 mod picker;
 pub mod prompt;
@@ -25,6 +26,8 @@ pub mod scenes;
 pub mod send;
 mod sent;
 
+#[cfg(test)]
+mod menu_tests;
 #[cfg(test)]
 mod sent_tests;
 #[cfg(test)]
@@ -36,7 +39,7 @@ use rune::{El, TextEdit, col};
 
 pub use attachments::Attachment;
 pub use editor::INPUT;
-pub use menu::{MenuRow, MenuState, Pick};
+pub use menu::{MenuRow, MenuScope, MenuState, Pick};
 pub use new_chat::{NewChat, NewChatProject};
 pub use prompt::{History, Known, MenuKind, PromptToken};
 pub use send::{SendAction, SendState};
@@ -393,6 +396,31 @@ impl Composer {
         Some((token, rows))
     }
 
+    /// What the open menu's selection belongs to: the token's kind and query and the Project it searches.
+    pub fn menu_scope(&self, token: &PromptToken) -> MenuScope {
+        let project = match (&self.new_chat, &self.chat) {
+            (Some(tray), _) => tray.chosen().map(|project| format!("{}:{}", project.computer, project.path)).unwrap_or_default(),
+            (None, Some(chat)) => chat.scope.0.to_string(),
+            (None, None) => String::new(),
+        };
+        (token.kind, token.query.clone(), project)
+    }
+
+    /// Holds the open menu's selection on its row, or starts a new scope at the first row.
+    pub fn follow_menu(&mut self) {
+        let open = self.open_menu().map(|(token, rows)| (self.menu_scope(&token), rows));
+        match open {
+            Some((scope, rows)) => self.menu.follow(Some(scope), &rows),
+            None => self.menu.follow(None, &[]),
+        }
+    }
+
+    /// The open menu's selected row, by its index in the rows.
+    pub fn menu_selected(&self) -> Option<usize> {
+        let (token, rows) = self.open_menu()?;
+        Some(self.menu.selected(Some(&self.menu_scope(&token)), &rows))
+    }
+
     pub(crate) fn queued_id(&mut self) -> Arc<str> {
         self.next_queued += 1;
         format!("local-{}", self.next_queued).into()
@@ -414,6 +442,7 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .max_w(column)
         .mb(COMPOSER_BOTTOM)
         .children((!c.queued.is_empty()).then(|| queue::view(s, look)))
+        .children(menu_view::tray(s, look, menu_view::Tray::Docked))
         .child(editor::card(s, look, layer))
         .children(footer::note(s, look))
 }
