@@ -1,4 +1,4 @@
-//! No sockets, live profiles, credentials, or production service ownership. Synthetic policy records use a new marked temporary directory only. See README for integration gates.
+//! No sockets or production service ownership. Policy records live in a new marked temporary directory, or in the Node daemon's own pairing files of a data directory the caller names (`node_profile`). See README for integration gates.
 #![forbid(unsafe_code)]
 pub mod admission;
 pub mod budget;
@@ -9,6 +9,8 @@ pub mod host_proof;
 #[allow(dead_code)]
 mod http_claim;
 pub mod http_dispatch;
+#[cfg(unix)]
+pub mod node_profile;
 pub mod peer;
 pub mod phone;
 pub mod policy;

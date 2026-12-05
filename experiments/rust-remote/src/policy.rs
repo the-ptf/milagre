@@ -43,6 +43,9 @@ pub enum PolicyError {
     #[cfg(unix)]
     #[error(transparent)]
     PersistentStore(#[from] crate::synthetic_store::StoreFault),
+    #[cfg(unix)]
+    #[error(transparent)]
+    Profile(#[from] crate::node_profile::ProfileError),
 }
 pub type Result<T> = std::result::Result<T, PolicyError>;
 #[derive(Clone, Copy)]
@@ -186,8 +189,34 @@ enum RecordStore {
     Temporary(TemporaryRecords),
     #[cfg(unix)]
     Persistent(Box<persistent::RestartRecords>),
+    /// The Node daemon's own `devices.json`, identity and token (`node_profile`).
+    #[cfg(unix)]
+    Node(Box<crate::node_profile::PhoneProfile>),
     #[cfg(unix)]
     Closed,
+}
+/// Node's view of a device key: listed devices are known (first listing's kind), else a removal time, floored so
+/// `at < opened` against an integer window start answers as Node's float comparison does.
+#[cfg(unix)]
+fn node_records(devices: &crate::node_profile::Devices) -> BTreeMap<String, Record> {
+    use crate::node_profile::Kind;
+    let mut records = BTreeMap::new();
+    for (key, at) in devices.removed() {
+        let at = if at.is_nan() || at <= 0.0 {
+            0
+        } else {
+            at.floor().min(u64::MAX as f64) as u64
+        };
+        records.insert(key.to_owned(), Record::Removed { at });
+    }
+    for device in devices.list().iter().rev() {
+        let kind = match device.kind {
+            Kind::Phone => DeviceKind::Phone,
+            Kind::Computer => DeviceKind::Desktop,
+        };
+        records.insert(device.key.clone(), Record::Active { kind });
+    }
+    records
 }
 impl RecordStore {
     fn commit(&mut self, records: &BTreeMap<String, Record>) -> Result<()> {
@@ -196,8 +225,50 @@ impl RecordStore {
             #[cfg(unix)]
             Self::Persistent(s) => s.commit_records(records).map_err(Into::into),
             #[cfg(unix)]
-            Self::Closed => Err(PolicyError::Denied),
+            Self::Node(_) | Self::Closed => Err(PolicyError::Denied),
         }
+    }
+    /// Records a new pairing and returns the records to hold afterwards. Node's store adds the device itself
+    /// (evicting its oldest beyond 32), so its records are read back from it.
+    fn pair(
+        &mut self,
+        records: &BTreeMap<String, Record>,
+        device: &channel::Device,
+        now: u64,
+    ) -> Result<BTreeMap<String, Record>> {
+        #[cfg(unix)]
+        if let Self::Node(profile) = self {
+            let kind = match device.kind {
+                DeviceKind::Phone => crate::node_profile::Kind::Phone,
+                DeviceKind::Desktop => crate::node_profile::Kind::Computer,
+            };
+            profile
+                .devices
+                .add(&device.key, kind, device.name.as_deref(), now as f64)?;
+            return Ok(node_records(&profile.devices));
+        }
+        let mut next = records.clone();
+        next.insert(device.key.clone(), Record::Active { kind: device.kind });
+        self.commit(&next)?;
+        Ok(next)
+    }
+    fn unpair(
+        &mut self,
+        records: &BTreeMap<String, Record>,
+        key: &str,
+        now: u64,
+    ) -> Result<BTreeMap<String, Record>> {
+        #[cfg(unix)]
+        if let Self::Node(profile) = self {
+            if !profile.devices.remove(key, now as f64)? {
+                return Err(PolicyError::Denied);
+            }
+            return Ok(node_records(&profile.devices));
+        }
+        let mut next = records.clone();
+        next.insert(key.to_owned(), Record::Removed { at: now });
+        self.commit(&next)?;
+        Ok(next)
     }
     fn capacity(&self, records: &BTreeMap<String, Record>, key: &str, max: usize) -> bool {
         match self {
@@ -211,6 +282,8 @@ impl RecordStore {
                     < max
                     && (records.contains_key(key) || records.len() < s.history_limit())
             }
+            #[cfg(unix)]
+            Self::Node(_) => true,
             #[cfg(unix)]
             Self::Closed => false,
         }
@@ -364,7 +437,17 @@ impl Session {
     }
 }
 
-/// Synthetic-only authority backed by its own newly created temporary records.
+struct Parts {
+    host: SecretKey,
+    token: String,
+    desktop: DesktopAccess,
+    limits: Limits,
+    global: GlobalBudget,
+    records: BTreeMap<String, Record>,
+    storage: RecordStore,
+}
+/// Authority over device records: its own newly created temporary records (`create_synthetic`), or the Node
+/// daemon's real pairing store in a data directory (`open_node_profile`).
 /// All methods require exclusive access. Approval methods are trusted owner events,
 /// not network messages. A future service must authenticate their caller separately.
 pub struct TemporaryAuthority {
@@ -415,11 +498,71 @@ impl TemporaryAuthority {
         if token.is_empty() || token.len() > 1024 || !limits.valid() {
             return Err(PolicyError::Limited);
         }
-        let mut instance = [0; 16];
-        rng.fill_bytes(&mut instance);
         let mut storage = TemporaryRecords::create(rng)?;
         let records = BTreeMap::new();
         storage.commit(&records)?;
+        Self::assemble(
+            Parts {
+                host,
+                token,
+                desktop,
+                limits,
+                global,
+                records,
+                storage: RecordStore::Temporary(storage),
+            },
+            rng,
+        )
+    }
+    /// Serves the pairings the Node daemon keeps in `dir` (see `node_profile`): its box key, its token, and its
+    /// `devices.json`, which this authority then writes as Node does. Refused, writing nothing, when phone access is
+    /// off or the device store is unreadable; a missing identity is created as Node's `readIdentity` does. Times
+    /// passed to this authority are wall-clock epoch milliseconds, as Node stores them; keep them non-decreasing.
+    /// The pairing window starts closed, as after a Node restart.
+    #[cfg(unix)]
+    pub fn open_node_profile(
+        dir: &Path,
+        desktop: DesktopAccess,
+        limits: Limits,
+        rng: &mut (impl RngCore + CryptoRng),
+    ) -> Result<Self> {
+        if !limits.valid() {
+            return Err(PolicyError::Limited);
+        }
+        let profile = crate::node_profile::PhoneProfile::open(dir, rng)?;
+        Self::assemble(
+            Parts {
+                host: profile.identity.box_secret(),
+                token: profile.token.clone(),
+                desktop,
+                limits,
+                global: GlobalBudget::new(GLOBAL_BYTES)?,
+                records: node_records(&profile.devices),
+                storage: RecordStore::Node(Box::new(profile)),
+            },
+            rng,
+        )
+    }
+    /// The Node profile this authority serves, when opened with `open_node_profile`.
+    #[cfg(unix)]
+    pub fn node_profile(&self) -> Option<&crate::node_profile::PhoneProfile> {
+        match &self.storage {
+            RecordStore::Node(profile) => Some(profile),
+            _ => None,
+        }
+    }
+    fn assemble(parts: Parts, rng: &mut (impl RngCore + CryptoRng)) -> Result<Self> {
+        let Parts {
+            host,
+            token,
+            desktop,
+            limits,
+            global,
+            records,
+            storage,
+        } = parts;
+        let mut instance = [0; 16];
+        rng.fill_bytes(&mut instance);
         Ok(Self {
             revocations: Arc::new(RwLock::new(Revocations::default())),
             instance,
@@ -432,7 +575,7 @@ impl TemporaryAuthority {
             desktop,
             retired: false,
             records,
-            storage: RecordStore::Temporary(storage),
+            storage,
             binding: None,
             grant: Grant {
                 generation: 0,
@@ -693,11 +836,12 @@ impl TemporaryAuthority {
         registry.close_device(key);
         // Invalidate in-memory access first, fail closed if disk cannot be updated.
         self.pending.retain(|_, p| p.accepted.device().key != key);
-        self.records
-            .insert(key.to_owned(), Record::Removed { at: now });
-        if let Err(e) = self.storage.commit(&self.records) {
-            self.retire();
-            return Err(e);
+        match self.storage.unpair(&self.records, key, now) {
+            Ok(next) => self.records = next,
+            Err(e) => {
+                self.retire();
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -736,15 +880,15 @@ impl TemporaryAuthority {
             {
                 return Err(PolicyError::Limited);
             }
-            let mut next = self.records.clone();
-            next.insert(d.key.clone(), Record::Active { kind: d.kind });
             // Ambiguous IO failure retires the model; it cannot retry after a rename
             // that succeeded but a directory sync that failed.
-            if let Err(e) = self.storage.commit(&next) {
-                self.retire();
-                return Err(e);
+            match self.storage.pair(&self.records, d, self.last_time) {
+                Ok(next) => self.records = next,
+                Err(e) => {
+                    self.retire();
+                    return Err(e);
+                }
             }
-            self.records = next;
             (StoredDevice::New, Persistence::Committed)
         } else {
             match p.record {
@@ -790,6 +934,15 @@ impl TemporaryAuthority {
                 && self.records.get(&key) == Some(&Record::Active { kind })
                 && (!new || (p.grant == self.grant.generation && final_now < self.grant.until))
         })?;
+        #[cfg(unix)]
+        if let (RecordStore::Node(profile), false) = (&mut self.storage, new) {
+            // Node's known-device refresh (`phones.seen`), best effort as there.
+            let _ = profile.devices.seen(
+                &authorized.device.key,
+                authorized.device.name.as_deref(),
+                self.last_time as f64,
+            );
+        }
         let epoch = self
             .revocations
             .read()

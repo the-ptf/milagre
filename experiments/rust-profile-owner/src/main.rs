@@ -43,6 +43,13 @@ fn main() {
             std::process::exit(1);
         }
     };
+    let (args, phone_lan) = match milagre_profile_owner::phone_lan::take_argument(args) {
+        Ok(taken) => taken,
+        Err(error) => {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+    };
     let options = match milagre_profile_owner::parse_args(&args) {
         Ok(Some(options)) => options,
         Ok(None) => {
@@ -70,6 +77,21 @@ fn main() {
             std::process::exit(1);
         }
     };
+    if let Some(bind) = phone_lan {
+        match owner.start_phone_lan(bind) {
+            Ok((address, host_id)) => {
+                eprintln!("Phones on the local network: {address} (host {host_id})")
+            }
+            Err(error) => {
+                eprintln!("{error}");
+                let _ = owner.server.shutdown();
+                if let Err(error) = owner.finish() {
+                    eprintln!("{error}");
+                }
+                std::process::exit(1);
+            }
+        }
+    }
     println!("{}", owner.ready_line());
     let _ = io::stdout().flush();
     let stopping = Arc::downgrade(&owner.server);

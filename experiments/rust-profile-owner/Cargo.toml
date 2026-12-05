@@ -28,6 +28,9 @@ base64 = "0.22"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 sha2 = "0.10"
 hex = "0.4"
+milagre-remote = { path = "../rust-remote" }
+rand_core = { version = "0.6", features = ["getrandom"] }
+tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 [dev-dependencies]
 milagre-daemon-client = { path = "../rust-daemon-client", features = ["installed-owner"] }
