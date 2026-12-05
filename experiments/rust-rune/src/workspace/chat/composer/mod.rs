@@ -450,21 +450,11 @@ impl Composer {
 
 /// The composer under the transcript, `column` wide at most; its menus and pickers go into `layer`.
 ///
-/// While it draws nothing over the window (no menu, picker, hover card or dictation notice), it is a zone: a sidebar
-/// change or a streaming reply leaves it as it was. With something over the window it builds each time, since a zone
-/// it reused would leave what it put in `layer` out.
+/// It is a zone, with what it draws over the window (a menu, the picker, the context card, a dictation notice): a
+/// sidebar change or a streaming reply leaves it as it was and puts the same overlays back.
 pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
-    let quiet = !s.surfaces.any_open() && !s.composer.context_card && s.dictation.state.error.is_none();
-    if !quiet {
-        return dock(s, look, column, layer);
-    }
     let inputs = (look.stamp(), column.to_bits(), s.window().map(f32::to_bits));
-    crate::ui::zone::zone("composer/dock", inputs, || {
-        let mut over = Layer::new();
-        let dock = dock(s, look, column, &mut over);
-        debug_assert!(over.is_empty(), "a quiet composer draws nothing over the window");
-        dock
-    })
+    crate::ui::zone::zone_over("composer/dock", inputs, &s.overlays, layer, |over| dock(s, look, column, over))
 }
 
 fn dock(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {

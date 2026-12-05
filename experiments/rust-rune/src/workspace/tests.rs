@@ -429,6 +429,32 @@ fn layout_moving_the_composer_leaves_it_as_it_was() {
 }
 
 #[test]
+fn the_composer_keeps_what_it_draws_over_the_window_through_a_streamed_token() {
+    use crate::workspace::chat::composer::{dictation, scenes};
+    type Open = fn(&mut State);
+    let cases: [(Open, &str); 3] = [
+        (scenes::picker, "composer/picker/model/0"),
+        (scenes::context_card, "composer/context-body"),
+        (dictation::scenes::permission, "composer/dictation/open-settings"),
+    ];
+    for (open, over) in cases {
+        let mut rt = polled();
+        rt.update(|s, _| open(s));
+        settle(&mut rt);
+        assert!(rt.find(over).is_some(), "{over} is drawn");
+        let composer = crate::ui::zone::builds("composer/dock");
+        for (i, clock) in [2.6, 2.616, 2.632].into_iter().enumerate() {
+            model_event(&mut rt, clock, |m| {
+                let run = m.chat.thread.run.as_mut().expect("the fixture's run");
+                run.text = format!("{} word{i}", run.text).into();
+            });
+            assert!(rt.find(over).is_some(), "{over} stays drawn");
+        }
+        assert_eq!(crate::ui::zone::builds("composer/dock"), composer, "the composer is kept with {over} open");
+    }
+}
+
+#[test]
 fn another_chats_status_builds_the_sidebar_but_neither_the_transcript_nor_the_composer() {
     let mut rt = polled();
     rt.update(|s, _| s.toggle_sidebar());

@@ -69,6 +69,8 @@ pub struct State {
     pub dictation: Tracked<crate::workspace::chat::composer::dictation::DictationState>,
     /// Which menu, picker or hover card is open.
     pub surfaces: Tracked<Surfaces>,
+    /// What the zones that draw over the window put there when they last built (`ui::zone`).
+    pub overlays: crate::ui::zone::Overlays,
     /// The sidebar's data, choices and what it has open (`workspace::sidebar`).
     pub sidebar: Tracked<workspace::sidebar::SidebarState>,
     /// The Chat column: folds, answers, pills, find and quotes.
@@ -153,6 +155,7 @@ impl State {
             composer_anchors: Default::default(),
             dictation: Tracked::new(Default::default()),
             surfaces: Tracked::new(Surfaces::default()),
+            overlays: Default::default(),
             sidebar: Tracked::new(sidebar),
             chat_column: Tracked::new(Default::default()),
             browser: Tracked::new(Default::default()),

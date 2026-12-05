@@ -8,9 +8,13 @@
 //! Debug builds build a reused zone again and compare. Tests fail on any difference, so a zone that reads state it
 //! doesn't track fails the test that changes that state.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::hash::Hash;
 
 use rune::El;
+
+use crate::ui::overlay::Layer;
 
 #[cfg(test)]
 thread_local! {
@@ -31,6 +35,32 @@ pub fn zone(id: &'static str, inputs: impl Hash, build: impl FnOnce() -> El) -> 
     {
         let warnings = rune::memo::region_warnings();
         assert!(warnings.is_empty(), "{}", warnings.join("\n"));
+    }
+    el
+}
+
+/// What each zone that draws over the window put in the frame's overlay layer when it last built, by id.
+#[derive(Default)]
+pub struct Overlays(RefCell<HashMap<&'static str, Layer>>);
+
+/// [`zone`] for a subtree that also puts menus, pickers or hover cards in `layer`: a reused zone puts there again what
+/// its last build did, so it stays a zone while they show.
+#[cfg_attr(debug_assertions, track_caller)]
+pub fn zone_over(id: &'static str, inputs: impl Hash, overlays: &Overlays, layer: &mut Layer, build: impl FnOnce(&mut Layer) -> El) -> El {
+    let mut built = None;
+    let el = zone(id, inputs, || {
+        let mut over = Layer::new();
+        let el = build(&mut over);
+        built = Some(over);
+        el
+    });
+    let mut kept = overlays.0.borrow_mut();
+    match built {
+        Some(over) => {
+            layer.extend(over.iter().cloned());
+            kept.insert(id, over);
+        }
+        None => layer.extend(kept.get(id).into_iter().flatten().cloned()),
     }
     el
 }
