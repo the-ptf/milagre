@@ -523,6 +523,7 @@ fn scroll(s: &State, column: f32, foot: f32) -> El {
         .w_full()
         .max_w(column)
         .selection_group(true)
+        .selection_copy(crate::markdown::without_chip_pads)
         .on_selection_change(crate::workspace::chat::find::on_selection)
         .growth(GrowthSpec::default())
         .virtual_rows(

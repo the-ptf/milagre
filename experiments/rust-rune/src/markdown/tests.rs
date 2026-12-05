@@ -186,3 +186,62 @@ fn each_token_of_a_long_reply_builds_only_the_block_being_written() {
     assert_eq!(tall, [1; 10], "the block being written, not the forty before it");
     assert_eq!(builds_per_token(400), tall, "a reply ten times longer builds as much per token");
 }
+
+fn drawn_height(source: &'static str) -> f32 {
+    let view = |source: &&'static str, _: &mut rune::Cx<&'static str>| {
+        let look = crate::test_support::dark_look();
+        rune::col().w(600.0).child(rune_kit::Markdown::new(*source).render(&style::markdown_style(look)).key("md"))
+    };
+    let mut rt = Runtime::new(source, view, (700.0, 900.0), Env::new(true, 2.0));
+    rt.set_font_families(crate::theme::typography::SYSTEM_UI, crate::theme::typography::SYSTEM_MONO);
+    rt.frame(0.0);
+    rt.presented("md").expect("drawn").0[3]
+}
+
+#[test]
+fn a_file_chip_copies_without_the_room_around_its_code() {
+    let mut rt = runtime("kinds", false);
+    let drawn = drag(&mut rt, "chat/item/1", "chat/item/1");
+    assert!(drawn.contains("\u{202f}\u{202f}src/lib.rs:7"), "{drawn:?}");
+    let clipboard = rune::clipboard::memory();
+    rt.use_clipboard(&clipboard);
+    rt.key(rune::KeyEvent { key: rune::Key::Command('c'), mods: rune::Mods { cmd: true, ..rune::Mods::default() } });
+    rt.frame(0.1);
+    let copied = clipboard.text().expect("copied");
+    assert!(copied.contains("nested, with src/lib.rs:7"), "{copied:?}");
+    assert!(!copied.contains('\u{202f}'), "{copied:?}");
+}
+
+fn close(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.05
+}
+
+#[test]
+fn inline_code_and_file_chips_keep_the_chat_line_pitch() {
+    let line = style::body(crate::test_support::dark_look()).line_height;
+    for one_line in ["plain words", "plain `code` words", "`chip.rs` opens this line", "**bold `code` words**"] {
+        assert!(close(drawn_height(one_line), line), "{one_line:?}: {} against {line}", drawn_height(one_line));
+    }
+    let prose = "The relay now reconnects on its own, so a phone that sleeps through a deploy picks up where it left off; ";
+    let with_code = drawn_height(Box::leak(format!("{prose}`session:closed` ends it, and `reconnect()` waits a second.").into_boxed_str()));
+    let without = drawn_height(Box::leak(format!("{prose}session:closed ends it, and reconnect() waits a second.").into_boxed_str()));
+    assert!(close(with_code, without), "{with_code} against {without}");
+}
+
+#[test]
+fn table_rows_are_22_points_with_or_without_code() {
+    let two = drawn_height("| A | B |\n| - | - |\n| a | b |");
+    let row = drawn_height("| A | B |\n| - | - |\n| a | b |\n| c | d |") - two;
+    assert!((row - 22.19).abs() < 0.3, "a row is {row}");
+    assert!(close(drawn_height("| A `x` | B |\n| - | - |\n| a | b |"), two), "code in the header");
+    assert!(close(drawn_height("| A | B |\n| - | - |\n| a `x` | b |"), two), "code in a cell");
+}
+
+#[test]
+fn list_items_are_a_line_and_two_fifths_of_an_em_apart() {
+    let line = style::body(crate::test_support::dark_look()).line_height;
+    for list in ["- one\n- two\n- three", "1. one\n2. two\n3. three", "- [ ] one\n- [x] two\n- [ ] three"] {
+        let pitch = (drawn_height(list) - line) / 2.0;
+        assert!(close(pitch, 25.2), "{list:?}: {pitch}");
+    }
+}

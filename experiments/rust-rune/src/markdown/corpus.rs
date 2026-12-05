@@ -68,6 +68,59 @@ Euler: $e^{i\pi} + 1 = 0$
 
 That's all."#;
 
+/// Headings at every level, wrapped prose with inline code (one chip opening a line), a quote and a rule.
+pub const BLOCKS: &str = r#"# Release notes
+
+The relay now reconnects on its own, so a phone that sleeps through a deploy picks up where it left off; `session:closed` still ends the pairing, and `reconnect()` waits a second before each retry so a busy host has room to answer.
+
+`chip.rs` opens this line, and the text after it runs on long enough to wrap onto a second line below the first.
+
+## Second level
+
+Text under the second level.
+
+### Third level
+
+Text under the third level.
+
+#### Fourth level
+
+Text under the fourth level.
+
+> A quote that runs long enough to wrap onto a second line, with `code` inside it so its pitch shows too.
+
+---
+
+The last line, with a [link](https://example.com)."#;
+
+/// Bullets, nested bullets, numbers past nine, nested numbers and tasks.
+pub const LISTS: &str = r#"Bullets:
+
+- First bullet
+- Second bullet with `code` in it
+  - Nested bullet
+    - Deeper bullet
+- Third bullet
+
+Numbers:
+
+1. One
+2. Two, with `npm test` in it
+   1. Nested one
+   2. Nested two
+3. Three
+
+Tasks:
+
+- [ ] An open task
+- [x] A finished task
+
+Ten steps:
+
+8. Eight
+9. Nine
+10. Ten"#;
+
 const FLOWCHART: &str = "```mermaid
 flowchart LR
   A[Message] --> B{Fence?}
@@ -170,6 +223,16 @@ pub fn kinds(s: &mut State) {
     show(s, "kinds", false);
 }
 
+/// Scene `md-blocks`: headings, wrapped prose with inline code, a quote and a rule.
+pub fn blocks(s: &mut State) {
+    show(s, "blocks", false);
+}
+
+/// Scene `md-lists`: bullets, numbers and tasks, nested.
+pub fn lists(s: &mut State) {
+    show(s, "lists", false);
+}
+
 /// Scene `md-diagrams`: four diagrams that draw and two that do not.
 pub fn diagrams(s: &mut State) {
     show(s, "diagrams", false);
@@ -200,11 +263,13 @@ fn reply(intro: &str, blocks: &[&str]) -> TranscriptItem {
     TranscriptItem::Assistant(text)
 }
 
-/// The transcript of a scene: `rich`, `kinds`, `diagrams`, `genui`, `prompts` or `streaming`.
+/// The transcript of a scene: `rich`, `kinds`, `blocks`, `lists`, `diagrams`, `genui`, `prompts` or `streaming`.
 pub fn transcript(kind: &str) -> Vec<TranscriptItem> {
     let ask = |text: &str| TranscriptItem::User(text.to_string());
     match kind {
         "kinds" => vec![ask("Show me every kind of text."), TranscriptItem::Assistant(KINDS.into())],
+        "blocks" => vec![ask("Show me every kind of block."), TranscriptItem::Assistant(BLOCKS.into())],
+        "lists" => vec![ask("Show me every kind of list."), TranscriptItem::Assistant(LISTS.into())],
         "diagrams" => vec![
             ask("Draw how a reply is routed."),
             reply("Each fence picks its renderer:", &[FLOWCHART]),
