@@ -336,7 +336,7 @@ function DraftComposer(props: DraftComposerProps) {
       style={{
         backgroundColor: start ? colors.surface : "transparent",
         borderWidth: 1,
-        borderColor: start ? colors.line : ultracodeOn ? colors.line : "transparent",
+        borderColor: start ? colors.lineStrong : ultracodeOn ? colors.line : "transparent",
         borderRadius: radius.composer,
         borderCurve: "continuous",
         paddingTop: 8,
@@ -568,9 +568,16 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
           <>
             {asking && !chat?.readOnlyReason && <ProviderSetupNotice provider={props.controls.model.provider} />}
             <SettleDrag actions={props.settle}>
-              <ComposerTray start={props.start} target={props.trayTarget}>
-                {props.tray}
-                <OfflineTray target={props.trayTarget} chip={!props.start} />
+              <ComposerTray
+                start={props.start}
+                target={props.trayTarget}
+                ledge={
+                  <>
+                    {props.tray}
+                    <OfflineTray target={props.trayTarget} chip={!props.start} />
+                  </>
+                }
+              >
                 {inComposer ? (
                   <QuestionInComposer {...props} question={inComposer} />
                 ) : (

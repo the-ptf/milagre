@@ -16,7 +16,7 @@ import type { Subagent } from "../model";
 import { PortTrack } from "./agents/PortTrack";
 import { TaskTrack } from "./agents/TaskTrack";
 import { useMemo, useRef, useState } from "react";
-import type { DragEvent } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { loopbackOnlyPorts } from "@milagre/shared/loopback-url";
 import { runStatusLabel } from "@milagre/shared/tool-activity";
 import { LoopbackPortsContext } from "../lib/ports";
@@ -67,8 +67,23 @@ import { sideQuestionsBlocked, useSideQuestions } from "./composer/use-side-ques
 const EMPTY_SUBAGENTS: Subagent[] = [];
 
 function composerFrameClass(project: boolean, offline: boolean) {
-  if (!project && !offline) return "";
-  return `rounded-window border bg-inset p-1.5 pt-1 ${project ? "border-line" : "border-line-strong"}`;
+  if (project || !offline) return "";
+  return "rounded-window border border-line-strong bg-inset p-1.5 pt-1";
+}
+
+function composerSlotClass(placement: "docked" | "centered" | "hidden", tucked: boolean) {
+  if (placement === "hidden") return "hidden";
+  return tucked ? "relative -mt-3.5" : undefined;
+}
+
+function NewChatLedge({ shown, offline, children }: { shown: boolean; offline: ReactNode; children: ReactNode }) {
+  if (!shown) return offline;
+  return (
+    <div data-new-chat-ledge className="mx-4 rounded-t-window border border-b-0 border-line bg-inset pt-1 pb-4.5">
+      {children}
+      {offline}
+    </div>
+  );
 }
 
 function useLiveSteps(given: ChatComposerProps["streamingSteps"], streamingKey: string | undefined, statusLabel: string | undefined) {
@@ -552,7 +567,7 @@ export function ChatComposer({
                 data-offline-composer={(!projectNewChat && offlineTray) || undefined}
                 className={composerFrameClass(projectNewChat, Boolean(offlineTray))}
               >
-                {projectNewChat && (
+                <NewChatLedge shown={projectNewChat} offline={offlineTray}>
                   <NewChatHeader
                     worktrees={worktrees}
                     selectedWorktreeId={selectedWorktreeId}
@@ -570,9 +585,8 @@ export function ChatComposer({
                     currentKey={newChatProjectKey}
                     onComputerChange={changeComputer}
                   />
-                )}
+                </NewChatLedge>
                 {linkNewChat && <LinkNewChatHeader linearActive={linearActive} onStartFromIssue={onStartFromIssue} />}
-                {offlineTray}
                 {queue && !isNewChat && (
                   <QueuedMessages
                     {...queue}
@@ -595,7 +609,7 @@ export function ChatComposer({
                   />
                 )}
                 {!isNewChat && editFlow.card}
-                <div className={trayPlacement === "hidden" ? "hidden" : undefined}>
+                <div className={composerSlotClass(trayPlacement, projectNewChat)}>
                   <DraftPromptComposer
                     store={store}
                     question={question}

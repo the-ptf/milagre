@@ -10,8 +10,8 @@ import { tap } from "./primitives/tap";
 import { lineHeight, radius, space, type } from "./design-tokens";
 import { pressStyle } from "./primitives/press-style";
 
-const trayPadding = space.sm;
-const startTrayRadius = radius.composer + trayPadding;
+const offlineTrayRadius = radius.composer + space.xs;
+const ledgeOverlap = space.xl;
 
 export type OfflineTrayTarget = { computerId: string; owner: string; sessionId: number | null; computerName: string; offline: boolean };
 
@@ -25,24 +25,54 @@ function useTray(target: OfflineTrayTarget) {
   return { snapshot, items, shown: target.offline || items.length > 0 || Boolean(snapshot.error) };
 }
 
-export function ComposerTray({ start, target, children }: { start: boolean; target: OfflineTrayTarget; children: ReactNode }) {
+export function ComposerTray({ start, target, ledge, children }: { start: boolean; target: OfflineTrayTarget; ledge: ReactNode; children: ReactNode }) {
   const { colors } = useTheme();
   const { shown } = useTray(target);
-  if (!start && !shown) return <View>{children}</View>;
+  if (start)
+    return (
+      <View>
+        <View
+          style={{
+            marginHorizontal: space.xl,
+            backgroundColor: colors.inset,
+            borderWidth: 1,
+            borderBottomWidth: 0,
+            borderColor: colors.line,
+            borderTopLeftRadius: radius.sheet,
+            borderTopRightRadius: radius.sheet,
+            borderCurve: "continuous",
+            paddingHorizontal: space.xs,
+            paddingTop: space.xxs,
+            paddingBottom: ledgeOverlap + space.xs,
+          }}
+        >
+          {ledge}
+        </View>
+        <View style={{ marginTop: -ledgeOverlap }}>{children}</View>
+      </View>
+    );
+  if (!shown)
+    return (
+      <View>
+        {ledge}
+        {children}
+      </View>
+    );
   return (
     <View
       style={{
         backgroundColor: colors.inset,
         borderWidth: 1,
-        borderColor: start ? colors.line : colors.lineStrong,
-        borderRadius: startTrayRadius,
+        borderColor: "transparent",
+        borderRadius: offlineTrayRadius,
         borderCurve: "continuous",
-        padding: trayPadding,
-        paddingTop: space.xs,
-        gap: space.xs,
-        boxShadow: start ? undefined : colors.shadowRaised,
+        padding: space.xs,
+        paddingTop: space.xxs,
+        gap: 2,
+        boxShadow: colors.shadowRaised,
       }}
     >
+      {ledge}
       {children}
     </View>
   );
