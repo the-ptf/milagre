@@ -16,7 +16,7 @@ fn open(s: &mut State, review: ReviewFixture) {
     super::show(s);
     *s.review = Review::new();
     s.review.prefs = Prefs::default();
-    let (key, project) = (s.model.chat.key.clone(), s.model.chat.project.clone());
+    let (key, project) = (s.model.chat.key.clone(), s.model.info.project.clone());
     let source = s.source.clone();
     s.review.retarget(source.as_ref(), &key, &project);
 }
@@ -142,7 +142,7 @@ pub fn diff_pr(s: &mut State) {
 
 fn git(s: &mut State, scenario: Scenario) {
     open(s, ReviewFixture { repo: FixtureRepo::new(scenario), ..ReviewFixture::default() });
-    std::rc::Rc::make_mut(&mut s.model).chat.running = false;
+    s.model.edit_chat(|chat| chat.running = false);
     crate::workspace::panel::pr::commit::open(s);
 }
 

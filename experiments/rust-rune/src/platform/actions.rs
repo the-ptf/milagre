@@ -107,7 +107,7 @@ impl State {
     /// Tells the notifier which Chats are unread, Project by Project, so the Dock badge counts them.
     pub fn sync_attention(&mut self, sink: &mut dyn Sink) {
         let mut scopes: Vec<&str> = Vec::new();
-        for row in &self.model.rows {
+        for row in self.model.rows.iter() {
             let scope = row.key.rsplit_once('#').map_or(row.key.as_str(), |(scope, _)| scope);
             if !scopes.contains(&scope) {
                 scopes.push(scope);

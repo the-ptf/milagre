@@ -73,7 +73,7 @@ fn handle(s: &State) -> El {
         .no_window_drag()
         .on_drag(move |s: &mut State, d: &mut rune::Drag, _: &mut Tx| {
             let from = *s.terminals.drag.get_or_insert(start);
-            let room = (s.composer.anchors.chat[3] + s.terminals.height) * 0.75;
+            let room = (s.composer_anchors.chat[3] + s.terminals.height) * 0.75;
             s.terminals.height = (from - d.dy).min(room.max(MIN_HEIGHT)).max(MIN_HEIGHT).round();
             if d.phase == Phase::Up {
                 s.terminals.drag = None;

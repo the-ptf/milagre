@@ -109,7 +109,7 @@ impl State {
     fn link_show(&mut self, model: anyhow::Result<ShellModel>) {
         if let Ok(model) = model {
             *self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
-            *self.model = std::rc::Rc::new(model);
+            self.model.set(model);
             self.reload_composer();
         }
         self.link_read_members();
@@ -246,7 +246,7 @@ fn follow(s: &mut State) -> bool {
     let Some(link) = s.link.open.as_mut().filter(|link| link.opened.link.id == opened.link.id) else { return false };
     link.opened = opened;
     if let Ok(model) = ShellModel::load_link(s.source.as_ref(), &link.opened, link.session) {
-        *s.model = std::rc::Rc::new(model);
+        s.model.set(model);
     }
     true
 }

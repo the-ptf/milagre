@@ -394,7 +394,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
             s.link_retarget();
         } else {
             let source = s.source.clone();
-            let project = s.model.chat.project.clone();
+            let project = s.model.info.project.clone();
             s.review.retarget(source.as_ref(), &open, &project);
         }
         changed = true;

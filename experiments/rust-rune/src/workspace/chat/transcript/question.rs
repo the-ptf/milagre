@@ -24,10 +24,12 @@ fn draft_key(request: &str, question: &str) -> String {
     format!("{request}/{question}")
 }
 
-/// The question the agent waits on, and how many more wait after it.
+/// The question the agent waits on, and how many more wait after it. Read from what the composer reads of the open
+/// Chat, so a streamed token leaves the composer as it was.
 pub fn asking(s: &State) -> Option<(&QuestionRequest, usize)> {
-    let run = s.model.chat.thread.run.as_ref()?;
-    let open: Vec<&QuestionRequest> = run.questions.iter().filter(|q| s.sent_answer(&q.request_id).is_none()).collect();
+    let inputs = &s.model.composer;
+    let sent = |id: &str| s.chat_column.sent.contains_key(id) || inputs.answered.contains_key(id);
+    let open: Vec<&QuestionRequest> = inputs.questions.iter().filter(|q| !sent(&q.request_id)).collect();
     open.first().map(|first| (*first, open.len() - 1))
 }
 

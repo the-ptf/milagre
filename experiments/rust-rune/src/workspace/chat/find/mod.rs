@@ -292,7 +292,7 @@ pub fn on_selection(s: &mut State, change: &SelectionChange, _tx: &mut Tx) {
 /// `quoteSource` for the row a quote came from: "Your message" or the provider's reply.
 fn source(s: &State, from: Option<&str>) -> Option<String> {
     let row: usize = from?.strip_prefix("chat/item/")?.split('/').next()?.parse().ok()?;
-    let provider = s.model.chat.thread.chat.as_ref().map(crate::data::Chat::provider);
+    let provider = s.model.info.record.as_ref().map(crate::data::Chat::provider);
     match s.model.chat.items.get(row)? {
         TranscriptItem::User(_) => Some(quote_source(QuoteFrom::User, provider)),
         TranscriptItem::Assistant(_) => Some(quote_source(QuoteFrom::Assistant, provider)),

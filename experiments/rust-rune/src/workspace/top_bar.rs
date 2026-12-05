@@ -55,7 +55,7 @@ pub fn title_left(s: &State) -> f32 {
 
 fn title(s: &State, look: Look, corner_width: f32) -> El {
     let t = look.t;
-    let chat = &s.model.chat;
+    let chat = &s.model.info;
     let shown = s.composer.new_chat.is_none();
     let left = title_left(s);
     let width = (chat_right(s) - TITLE_INSET - left).min(s.window()[0] - GUTTER - corner_width - BAR_GAP - left).max(0.0);

@@ -114,7 +114,7 @@ pub fn view(s: &State, look: Look) -> Option<El> {
                 .gap(BODY_PAD)
                 .clip_rounded(RADIUS_WINDOW)
                 .scroll(ScrollSpec::default())
-                .children(s.model.chat.details.iter().map(|d| section(s, look, d))),
+                .children(s.model.info.details.iter().map(|d| section(s, look, d))),
         );
     Some(with_shadows(card, shadow_glass(t)))
 }

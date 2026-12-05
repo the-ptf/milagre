@@ -5,12 +5,16 @@
 //! This first cut lists every visible scope's top-level Chats, pinned first, then most recent, with the mark
 //! `logic::marks` gives them, and reads the open Chat's last page of messages.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
-use rune::Color;
+use rune::{Color, Tracked};
 
 use crate::data::fixture::NOW;
-use crate::data::{AgentRun, ChatRuns, ComputerId, DataSource, Millis, Outcome, PageRequest, Project, Provider, ScopeState, now};
+use crate::data::{
+    AgentRun, Chat, ChatRuns, ComputerId, ContextUsage, DataSource, Millis, Outcome, PageRequest, PermissionMode, PermissionRequest,
+    Project, Provider, PullRequest, QuestionRequest, ScopeState, SentAnswer, now,
+};
 use crate::logic::identity::chats_home::CHATS_GROUP_LABEL;
 use crate::logic::identity::project_list::project_initial;
 use crate::logic::lists::chat_row::activity_ago;
@@ -71,6 +75,13 @@ pub struct DetailRow {
     pub warn: bool,
 }
 
+impl PartialEq for DetailRow {
+    fn eq(&self, other: &DetailRow) -> bool {
+        std::ptr::eq(self.icon, other.icon)
+            && (&self.label, &self.value, &self.full, self.warn) == (&other.label, &other.value, &other.full, other.warn)
+    }
+}
+
 impl DetailRow {
     fn plain(icon: &'static rune::Icon, label: impl Into<String>, value: impl Into<String>) -> DetailRow {
         DetailRow { icon, label: label.into(), value: value.into(), full: String::new(), warn: false }
@@ -102,7 +113,7 @@ pub fn elapsed(since: Millis, at: Millis) -> String {
     if minutes < 60 { format!("{minutes}m") } else { format!("{}h {}m", minutes / 60, minutes % 60) }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DetailSection {
     pub title: &'static str,
     pub rows: Vec<DetailRow>,
@@ -112,25 +123,172 @@ pub struct DetailSection {
     pub empty: Option<&'static str>,
 }
 
-/// The open Chat.
-#[derive(Clone, Debug, Default)]
+/// The open Chat's transcript.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OpenChat {
     pub key: String,
-    pub title: String,
-    pub project: String,
     pub items: Vec<TranscriptItem>,
     pub running: bool,
-    pub details: Vec<DetailSection>,
-    /// The page read, the live turn, the plan, agents and PRs the Chat column draws from.
+    /// The page read, the live turn and the Subchats the transcript draws from.
     pub thread: crate::workspace::chat::transcript::Thread,
 }
 
+/// What the top bar, Details and the pills show of the open Chat.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChatInfo {
+    pub title: String,
+    pub project: String,
+    pub details: Vec<DetailSection>,
+    /// The Chat as its scope's state holds it: its plan, agents and provider.
+    pub record: Option<Chat>,
+}
+
+/// What the composer reads of the open Chat: its model, permission and context window, the approvals and questions
+/// its turn waits on, and its PRs.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ComposerInputs {
+    pub model: Option<Arc<str>>,
+    pub permission: Option<PermissionMode>,
+    pub context: Option<ContextUsage>,
+    pub approvals: Vec<PermissionRequest>,
+    pub questions: Vec<QuestionRequest>,
+    /// What was sent for each question, by request id, until the agent takes it.
+    pub answered: BTreeMap<Arc<str>, SentAnswer>,
+    pub pull_requests: Vec<PullRequest>,
+}
+
+impl ComposerInputs {
+    pub fn of(info: &ChatInfo, chat: &OpenChat, pull_requests: Vec<PullRequest>) -> ComposerInputs {
+        let record = info.record.as_ref();
+        let run = chat.thread.run.as_ref();
+        let questions = run.map(|run| run.questions.clone()).unwrap_or_default();
+        let answered = run
+            .map(|run| {
+                let asked = |id: &Arc<str>| questions.iter().any(|question| question.request_id == *id);
+                run.answered.iter().filter(|(id, _)| asked(id)).map(|(id, answer)| (id.clone(), *answer)).collect()
+            })
+            .unwrap_or_default();
+        ComposerInputs {
+            model: record.and_then(|chat| chat.summary.as_ref()?.last_model.clone()),
+            permission: record.and_then(|chat| chat.permission_mode),
+            context: record.and_then(|chat| chat.context_usage),
+            approvals: run.map(|run| run.approvals.clone()).unwrap_or_default(),
+            questions,
+            answered,
+            pull_requests,
+        }
+    }
+}
+
+/// The shell's data as one read gives it.
 #[derive(Clone, Debug, Default)]
 pub struct ShellModel {
     pub rows: Vec<ChatRow>,
     pub done: usize,
     pub usage: Vec<UsageRow>,
     pub chat: OpenChat,
+    pub info: ChatInfo,
+    pub composer: ComposerInputs,
+}
+
+/// One part of the [`Model`]: read like its value, written only through the model, which writes it only when a read
+/// changed it.
+pub struct Part<T>(Tracked<T>);
+
+impl<T> std::ops::Deref for Part<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.0
+    }
+}
+
+impl<T: PartialEq> Part<T> {
+    fn write(&mut self, value: T) -> bool {
+        if *Tracked::untracked(&self.0) == value {
+            return false;
+        }
+        *self.0 = value;
+        true
+    }
+}
+
+/// The shell's data as the window holds it, each part in a cell of its own: the sidebar's rows and usage, the open
+/// Chat's transcript, what the composer reads and the rest. A zone reads only the parts it shows, and a new read
+/// writes only the parts it changed, so a streamed token leaves the sidebar and the composer as they were.
+pub struct Model {
+    pub rows: Part<Vec<ChatRow>>,
+    pub done: Part<usize>,
+    pub usage: Part<Vec<UsageRow>>,
+    pub chat: Part<OpenChat>,
+    pub info: Part<ChatInfo>,
+    pub composer: Part<ComposerInputs>,
+}
+
+impl Model {
+    pub fn new(model: ShellModel) -> Model {
+        Model {
+            rows: Part(Tracked::new(model.rows)),
+            done: Part(Tracked::new(model.done)),
+            usage: Part(Tracked::new(model.usage)),
+            chat: Part(Tracked::new(model.chat)),
+            info: Part(Tracked::new(model.info)),
+            composer: Part(Tracked::new(model.composer)),
+        }
+    }
+
+    /// Takes a new read, writing each part it changed; true when it changed any. The transcript keeps the clock it
+    /// was read at while nothing else in it changed.
+    pub fn set(&mut self, model: ShellModel) -> bool {
+        let ShellModel { rows, done, usage, mut chat, info, composer } = model;
+        let shown = Tracked::untracked(&self.chat.0);
+        let at = chat.thread.at;
+        chat.thread.at = shown.thread.at;
+        if *shown != chat {
+            chat.thread.at = at;
+        }
+        let mut changed = self.rows.write(rows);
+        changed |= self.done.write(done);
+        changed |= self.usage.write(usage);
+        changed |= self.chat.write(chat);
+        changed |= self.info.write(info);
+        changed | self.composer.write(composer)
+    }
+
+    /// Changes the open Chat's transcript in place, and what the composer reads of it.
+    pub fn edit_chat<R>(&mut self, edit: impl FnOnce(&mut OpenChat) -> R) -> R {
+        let out = edit(&mut self.chat.0);
+        self.follow_chat();
+        out
+    }
+
+    /// Changes what the top bar, Details and the pills show of the open Chat, and what the composer reads of it.
+    pub fn edit_info<R>(&mut self, edit: impl FnOnce(&mut ChatInfo) -> R) -> R {
+        let out = edit(&mut self.info.0);
+        self.follow_chat();
+        out
+    }
+
+    fn follow_chat(&mut self) {
+        let (info, chat) = (Tracked::untracked(&self.info.0), Tracked::untracked(&self.chat.0));
+        let composer = ComposerInputs::of(info, chat, Tracked::untracked(&self.composer.0).pull_requests.clone());
+        self.composer.write(composer);
+    }
+
+    /// The model as one read, for a change made to a copy and taken back with [`Model::set`].
+    pub fn snapshot(&self) -> ShellModel {
+        ShellModel {
+            rows: Tracked::untracked(&self.rows.0).clone(),
+            done: *Tracked::untracked(&self.done.0),
+            usage: Tracked::untracked(&self.usage.0).clone(),
+            chat: Tracked::untracked(&self.chat.0).clone(),
+            info: Tracked::untracked(&self.info.0).clone(),
+            composer: Tracked::untracked(&self.composer.0).clone(),
+        }
+    }
+
+    pub fn row(&self, key: &str) -> Option<&ChatRow> {
+        self.rows.iter().find(|row| row.key == key)
+    }
 }
 
 struct Scope {
@@ -205,14 +363,15 @@ impl ShellModel {
             (None, Some(key)) if rows.iter().any(|row| row.key == key) => Some(key.to_owned()),
             _ => rows.first().map(|row| row.key.clone()),
         };
-        let chat = match open_key {
+        let (chat, info, pull_requests) = match open_key {
             Some(key) => {
                 let found: Vec<ChatRow> = rows.iter().chain(unlisted.as_ref()).filter(|row| row.key == key).cloned().collect();
                 open_chat(source, &scopes, &found, &key, &runs, at)
             }
-            None => OpenChat::default(),
+            None => Default::default(),
         };
-        Ok(ShellModel { rows, done, usage, chat })
+        let composer = ComposerInputs::of(&info, &chat, pull_requests);
+        Ok(ShellModel { rows, done, usage, chat, info, composer })
     }
 
     /// [`ShellModel::load`] showing a Link's Chat `chat`, or a new one when `None`: the Link's name stands where a
@@ -227,15 +386,18 @@ impl ShellModel {
         let scope = Scope { computer: ComputerId::from(crate::data::LOCAL), project, state: opened.state.clone() };
         let id = chat.filter(|id| opened.state.chat(*id).is_some());
         let runs = now(source.chat_runs(ComputerId::from(crate::data::LOCAL))).unwrap_or_default();
-        model.chat = match id {
+        let (chat, mut info, pull_requests) = match id {
             Some(id) => {
                 let key = scope.project.scope().chat_key(id);
-                let mut chat = open_chat(source, std::slice::from_ref(&scope), &[], &key, &runs, NOW);
-                chat.project = opened.link.name.clone();
-                chat
+                open_chat(source, std::slice::from_ref(&scope), &[], &key, &runs, NOW)
             }
-            None => OpenChat::default(),
+            None => Default::default(),
         };
+        if id.is_some() {
+            info.project = opened.link.name.clone();
+        }
+        model.composer = ComposerInputs::of(&info, &chat, pull_requests);
+        (model.chat, model.info) = (chat, info);
         Ok(model)
     }
 
@@ -278,13 +440,20 @@ fn chat_row(scope: &Scope, chat: &crate::data::Chat, computers: &crate::data::Co
     }
 }
 
-fn open_chat(source: &dyn DataSource, scopes: &[Scope], rows: &[ChatRow], key: &str, runs: &ChatRuns, at: Millis) -> OpenChat {
+fn open_chat(
+    source: &dyn DataSource,
+    scopes: &[Scope],
+    rows: &[ChatRow],
+    key: &str,
+    runs: &ChatRuns,
+    at: Millis,
+) -> (OpenChat, ChatInfo, Vec<PullRequest>) {
     let row = rows.iter().find(|row| row.key == key);
     let found = scopes.iter().find_map(|scope| {
         let chat = scope.state.sessions.values().find(|chat| scope.project.scope().chat_key(chat.id) == key)?;
         Some((scope, chat))
     });
-    let Some((scope, chat)) = found else { return OpenChat::default() };
+    let Some((scope, chat)) = found else { return Default::default() };
     let page = now(source.chat_messages(scope.project.scope(), chat.id, PageRequest::OPEN)).unwrap_or_default();
     let (items, keys) = crate::workspace::chat::transcript::build::rows(&page.messages);
     let worktree = scope.state.worktree_of(chat);
@@ -312,19 +481,23 @@ fn open_chat(source: &dyn DataSource, scopes: &[Scope], rows: &[ChatRow], key: &
         DetailSection { title: "Environment", rows: environment, foldable: false, empty: None },
         DetailSection { title: "Background tasks", rows: tasks, foldable: true, empty: Some("Nothing running") },
     ];
-    OpenChat {
-        key: key.to_owned(),
+    let info = ChatInfo {
         title: row.map(|row| row.title.clone()).unwrap_or_else(|| chat.display_title(&page.messages)),
         project: row.map(|row| row.project.clone()).unwrap_or_default(),
-        items,
-        running: runs.get(key).is_some(),
         details,
-        thread: thread(source, scope, chat, page, keys, runs, at),
-    }
+        record: Some(chat.clone()),
+    };
+    let pull_requests = match (worktree, chat.summary.as_ref()) {
+        (Some(worktree), Some(summary)) => now(source.pull_requests(scope.project.scope()))
+            .map(|snapshot| snapshot.chat_pull_requests(&worktree.path, &summary.pull_requests))
+            .unwrap_or_default(),
+        _ => Vec::new(),
+    };
+    let open = OpenChat { key: key.to_owned(), items, running: runs.get(key).is_some(), thread: thread(scope, chat, page, keys, runs, at) };
+    (open, info, pull_requests)
 }
 
 fn thread(
-    source: &dyn DataSource,
     scope: &Scope,
     chat: &crate::data::Chat,
     page: crate::data::MessagePage,
@@ -333,12 +506,6 @@ fn thread(
     at: Millis,
 ) -> crate::workspace::chat::transcript::Thread {
     let key = scope.project.scope().chat_key(chat.id);
-    let pull_requests = match (scope.state.worktree_of(chat), chat.summary.as_ref()) {
-        (Some(worktree), Some(summary)) => now(source.pull_requests(scope.project.scope()))
-            .map(|snapshot| snapshot.chat_pull_requests(&worktree.path, &summary.pull_requests))
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    };
     crate::workspace::chat::transcript::Thread {
         scope: Some(scope.project.scope()),
         chat_id: chat.id,
@@ -347,9 +514,7 @@ fn thread(
         messages: page.messages,
         keys,
         run: runs.get(&key).cloned(),
-        chat: Some(chat.clone()),
         subchats: crate::workspace::chat::transcript::build::subchats(&scope.project.scope(), &scope.state, chat.id, runs),
-        pull_requests,
         at,
     }
 }

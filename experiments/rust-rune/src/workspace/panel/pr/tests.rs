@@ -1,5 +1,3 @@
-use std::rc::Rc;
-
 use rune::{Key, KeyEvent};
 
 use super::commit::{self, DIALOG_KEY, StepStatus};
@@ -225,13 +223,13 @@ fn a_hook_failure_shows_the_output_and_goes_to_the_agent() {
 #[test]
 fn the_buttons_wait_for_the_turn_and_a_commit_message() {
     let mut rt = runtime(scenes::git_dialog);
-    rt.update(|s, _| Rc::make_mut(&mut s.model).chat.running = true);
+    rt.update(|s, _| s.model.edit_chat(|chat| chat.running = true));
     step(&mut rt, 0.1);
     assert!(tree(&rt).contains(TURN_RUNNING));
     click(&mut rt, &key("primary"));
     assert!(rt.state.review.dialog.as_ref().is_some_and(|dialog| dialog.steps.is_empty()));
     rt.update(|s, _| {
-        Rc::make_mut(&mut s.model).chat.running = false;
+        s.model.edit_chat(|chat| chat.running = false);
         s.review.dialog.as_mut().expect("open").commit_message = rune::TextEdit::new("");
     });
     step(&mut rt, 0.2);

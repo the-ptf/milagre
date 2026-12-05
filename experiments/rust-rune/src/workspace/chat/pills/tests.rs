@@ -46,7 +46,7 @@ fn beside_the_browser_panel_the_agents_label_gives_way_inside_the_composer() {
 #[test]
 fn resolve_conflicts_asks_the_agent_with_the_skill_once() {
     let (mut rt, source) = runtime_with(|s| {
-        std::rc::Rc::make_mut(&mut s.model).chat.thread.run = None;
+        s.model.edit_chat(|chat| chat.thread.run = None);
         s.composer.running = false;
     });
     press(&mut rt, PR_PILL);

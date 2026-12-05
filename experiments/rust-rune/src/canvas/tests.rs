@@ -289,7 +289,7 @@ fn the_shared_conversation_on_a_card_opens_its_link_workspace() {
     press(&mut rt, &key);
     assert!(!rt.state.canvas.open);
     assert!(rt.state.link_shown());
-    assert_eq!(rt.state.model.chat.project, "Pairing");
+    assert_eq!(rt.state.model.info.project, "Pairing");
 }
 
 #[test]

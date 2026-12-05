@@ -2,7 +2,6 @@
 //! chrome (full-size content under transparent traffic lights).
 
 use std::cell::Cell;
-use std::rc::Rc;
 use std::sync::Arc;
 
 use rune::{App, AppSpec, Chrome, Cx, El, KeyEvent, MessageButton, MessageDialog, MessageResult, QuitReason, QuitResponse, Tracked, Tx};
@@ -43,7 +42,8 @@ pub struct State {
     pub auto_collapsed: Tracked<bool>,
     /// The Chat the card shows, by row key.
     pub open: Tracked<Option<String>>,
-    pub model: Tracked<Rc<ShellModel>>,
+    /// The daemon's data, in parts the zones read on their own.
+    pub model: workspace::model::Model,
     pub source: Arc<dyn DataSource>,
     /// Whether the last frame drew dark, for handlers, which don't see the system's scheme.
     pub drawn_dark: Cell<bool>,
@@ -62,10 +62,15 @@ pub struct State {
     pub settings: Tracked<crate::settings::Settings>,
     /// The open Chat's composer, or the new-Chat tray's.
     pub composer: Tracked<Composer>,
+    /// Where layout put the Chat card, the composer and the model chip: layout writes it, apart from the composer, so
+    /// a move rebuilds only what places itself by it.
+    pub composer_anchors: Tracked<crate::workspace::chat::composer::Anchors>,
     /// The composer's dictation: the take, its words in the draft, the microphone's states and the shortcut.
     pub dictation: Tracked<crate::workspace::chat::composer::dictation::DictationState>,
     /// Which menu, picker or hover card is open.
     pub surfaces: Tracked<Surfaces>,
+    /// What the zones that draw over the window put there when they last built (`ui::zone`).
+    pub overlays: crate::ui::zone::Overlays,
     /// The sidebar's data, choices and what it has open (`workspace::sidebar`).
     pub sidebar: Tracked<workspace::sidebar::SidebarState>,
     /// The Chat column: folds, answers, pills, find and quotes.
@@ -123,7 +128,7 @@ impl State {
     /// persisted.
     pub fn with_model(model: ShellModel, source: Arc<dyn DataSource>, open_families: &[String]) -> State {
         let sidebar = workspace::sidebar::SidebarState::load(Arc::clone(&source), open_families);
-        let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.chat.project);
+        let review = crate::workspace::panel::changes::Review::load(source.as_ref(), &model.chat.key, &model.info.project);
         let onboarding = crate::onboarding::Onboarding::read(source.as_ref());
         State {
             ap: Tracked::new(Appearance::default()),
@@ -136,7 +141,7 @@ impl State {
             details_folds: Tracked::new(Default::default()),
             auto_collapsed: Tracked::new(false),
             open: Tracked::new(Some(model.chat.key.clone()).filter(|key| !key.is_empty())),
-            model: Tracked::new(Rc::new(model)),
+            model: workspace::model::Model::new(model),
             source,
             drawn_dark: Cell::new(true),
             host: Tracked::new(crate::platform::Host::default()),
@@ -147,8 +152,10 @@ impl State {
             review: Tracked::new(review),
             settings: Tracked::new(crate::settings::Settings::default()),
             composer: Tracked::new(Composer::default()),
+            composer_anchors: Default::default(),
             dictation: Tracked::new(Default::default()),
             surfaces: Tracked::new(Surfaces::default()),
+            overlays: Default::default(),
             sidebar: Tracked::new(sidebar),
             chat_column: Tracked::new(Default::default()),
             browser: Tracked::new(Default::default()),
@@ -226,7 +233,7 @@ impl State {
         let at = self.sidebar_clock();
         if let Ok(model) = ShellModel::load_at(self.source.as_ref(), Some(key), at) {
             *self.open = Some(model.chat.key.clone()).filter(|key| !key.is_empty());
-            *self.model = Rc::new(model);
+            self.model.set(model);
             self.reload_composer();
         }
     }

@@ -1,4 +1,3 @@
-use std::rc::Rc;
 use std::sync::Arc;
 
 use rune::{Env, Key, KeyEvent, Runtime};
@@ -55,15 +54,16 @@ fn every_card() -> Vec<Card> {
 }
 
 fn without_run(s: &mut State) {
-    Rc::make_mut(&mut s.model).chat.thread.run = None;
+    s.model.edit_chat(|chat| chat.thread.run = None);
 }
 
 fn asking(questions: Vec<AgentQuestion>) -> impl FnOnce(&mut State) {
     move |s: &mut State| {
-        let model = Rc::make_mut(&mut s.model);
-        let run = model.chat.thread.run.as_mut().expect("a run");
-        run.approvals.clear();
-        run.questions.push(QuestionRequest { request_id: "question-9".into(), questions, ..QuestionRequest::default() });
+        s.model.edit_chat(|chat| {
+            let run = chat.thread.run.as_mut().expect("a run");
+            run.approvals.clear();
+            run.questions.push(QuestionRequest { request_id: "question-9".into(), questions, ..QuestionRequest::default() });
+        });
     }
 }
 
@@ -213,9 +213,11 @@ fn elapsed(rt: &Runtime<State>) -> String {
 #[test]
 fn the_run_clock_ticks_without_building_the_view_again() {
     let (mut rt, _) = runtime_with(|s| {
-        let run = Rc::make_mut(&mut s.model).chat.thread.run.as_mut().expect("the fixture's run");
-        run.steps.clear();
-        run.approvals.clear();
+        s.model.edit_chat(|chat| {
+            let run = chat.thread.run.as_mut().expect("the fixture's run");
+            run.steps.clear();
+            run.approvals.clear();
+        });
     });
     rt.frame(1.0);
     let (rebuilds, at) = (rt.stats.rebuilds, elapsed(&rt));
@@ -415,7 +417,7 @@ fn the_fold_opens_on_its_steps_and_a_step_on_its_details() {
 
 #[test]
 fn calls_after_the_text_move_into_the_run_indicator() {
-    let (mut rt, _) = runtime_with(|s| Rc::make_mut(&mut s.model).chat.thread.run.as_mut().expect("a run").approvals.clear());
+    let (mut rt, _) = runtime_with(|s| s.model.edit_chat(|chat| chat.thread.run.as_mut().expect("a run").approvals.clear()));
     assert!(rt.presented("chat/run/calls").is_some(), "the indicator names the running call");
     assert!(rt.presented("chat/fold/live.g/step/live-3").is_none(), "the transcript leaves it out");
     assert!(rt.presented("chat/fold/live.f/header").is_some(), "calls before the text stay");
@@ -618,18 +620,19 @@ fn a_narrow_chat_cuts_a_step_title_at_its_end_not_its_first_word() {
 fn a_typed_answer_shows_its_computer_and_project_mentions_as_chips() {
     let (rt, _) = runtime_with(|s| {
         without_run(s);
-        let model = Rc::make_mut(&mut s.model);
-        let thread = &mut model.chat.thread;
-        let mut answer = ChatMessage::text(1, thread.chat_id, Role::User, "On @computer:\"Build Box\".");
-        answer.answered = vec![AnsweredQuestion {
-            header: "Placement".into(),
-            question: "Where should the build run?".into(),
-            answers: vec!["On @computer:\"Build Box\" in @project:/srv/ferry-app.".into()],
-        }];
-        thread.messages = vec![answer];
-        let (items, keys) = rows(&thread.messages);
-        thread.keys = keys;
-        model.chat.items = items;
+        s.model.edit_chat(|chat| {
+            let thread = &mut chat.thread;
+            let mut answer = ChatMessage::text(1, thread.chat_id, Role::User, "On @computer:\"Build Box\".");
+            answer.answered = vec![AnsweredQuestion {
+                header: "Placement".into(),
+                question: "Where should the build run?".into(),
+                answers: vec!["On @computer:\"Build Box\" in @project:/srv/ferry-app.".into()],
+            }];
+            thread.messages = vec![answer];
+            let (items, keys) = rows(&thread.messages);
+            thread.keys = keys;
+            chat.items = items;
+        });
     });
     assert_eq!(
         element_text(&rt, "chat/card/m1.a/answer/0").as_deref(),
