@@ -21,6 +21,7 @@ use crate::data::review::DiffQuery;
 use crate::data::{ChatId, OpenLink, WorktreeBinding};
 use crate::logic::diff::git::DiffFilesResult;
 use crate::palette::commands::{Action, Glyph, Item};
+use crate::platform::commands::Command;
 use crate::workspace::ShellModel;
 use crate::workspace::panel::changes::load::Read;
 
@@ -70,12 +71,18 @@ pub struct Links {
     /// The open Link read again after a `link:state` push.
     refresh: Read<OpenLink>,
     pushes: u64,
+    /// The Chat the card showed before the Link took it: the loaded Project, which Angelo keeps when it opens from
+    /// the Link.
+    behind: Option<String>,
 }
 
 impl State {
     /// Opens the Link `id` at its Chat `session` (its latest when `None`), once `link:open` answers.
     pub fn open_link_workspace(&mut self, id: &str, session: Option<ChatId>) {
         let read = self.source.open_link(id.to_owned());
+        if self.link.open.is_none() && self.link.pending.is_none() {
+            self.link.behind = self.open.clone();
+        }
         self.link.pending = Some(session);
         self.link.read.start(read);
         self.link_landed();
@@ -124,7 +131,40 @@ impl State {
     pub fn leave_link(&mut self) {
         self.link.open = None;
         self.link.pending = None;
+        self.link.behind = None;
         self.canvas.focus = None;
+    }
+
+    /// Angelo from the Link (`openOrchestratorFromLink`): the Link closes on the Project loaded behind it, else on the
+    /// newest Project the sidebar shows; with neither, the Link stays. Answers whether Angelo may open.
+    pub fn leave_link_for_angelo(&mut self) -> bool {
+        if let Some(loaded) = self.link.behind.clone() {
+            self.show_chat(&loaded);
+            return true;
+        }
+        let Some(scope) = self.next_recent_project() else { return false };
+        let prefix = format!("{scope}#");
+        match self.sidebar.lists.entries.iter().filter_map(|entry| entry.row()).find(|row| row.key.starts_with(&prefix)) {
+            Some(row) => {
+                let key = row.key.clone();
+                self.show_chat(&key);
+            }
+            None => self.leave_link(),
+        }
+        true
+    }
+
+    /// The newest Project on this computer the sidebar shows (`nextRecentProject`), by scope.
+    fn next_recent_project(&self) -> Option<String> {
+        self.sidebar
+            .data
+            .scopes
+            .iter()
+            .map(|scope| &scope.project)
+            .find(|project| {
+                &*project.computer == crate::data::LOCAL && !project.hidden && project.kind == crate::data::ProjectKind::Project
+            })
+            .map(|project| project.scope().0.to_string())
     }
 
     /// A member's file in the Changes panel, or a member chosen for the diff: the Review reads its Worktree.
@@ -226,7 +266,8 @@ pub fn poll(s: &mut State, _tx: &mut Tx) -> bool {
     changed
 }
 
-/// The palette's rows in the Link workspace: New Chat, Link Projects…, Edit Link…, the Link's Chats and its Projects.
+/// The palette's rows in the Link workspace: New Chat, Link Projects…, Edit Link…, Angelo while it is on, the Link's
+/// Chats and its Projects (`linkCommands`).
 pub fn palette_items(s: &State) -> Option<Vec<Item>> {
     let link = s.link.open.as_ref().filter(|_| s.link_shown() || s.canvas.open)?;
     let mut items = vec![
@@ -234,6 +275,9 @@ pub fn palette_items(s: &State) -> Option<Vec<Item>> {
         Item::new("link/link", "Link Projects\u{2026}", "Actions", Glyph::Link, Action::Unported("link.add")),
         Item::new("link/edit-link", "Edit Link\u{2026}", "Actions", Glyph::Link, Action::Unported("link.edit")),
     ];
+    if s.angelo_enabled() {
+        items.push(Item::new("link/orchestrator", "Angelo", "Actions", Glyph::Orchestrator, Action::Command(Command::OpenOrchestrator)));
+    }
     items.extend(listed(&link.opened).into_iter().map(|chat| {
         Item::new(format!("link/chat/{}", chat.id), chat.display_title(&[]), "Chats", Glyph::Chat, Action::LinkPick(Some(chat.id)))
     }));

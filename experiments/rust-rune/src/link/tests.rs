@@ -136,3 +136,68 @@ fn a_link_state_push_reads_the_open_link_again() {
     assert_eq!(rt.state.link.open.as_ref().map(|link| link.opened.link.name.as_str()), Some("Pairing"));
     assert_eq!(rt.state.model.chat.title, "Pair on the checkout form");
 }
+
+fn newest_project(s: &State) -> String {
+    let scope = s.sidebar.data.scopes.iter().find(|scope| &*scope.project.computer == crate::data::LOCAL && !scope.project.hidden);
+    format!("{}#", scope.map(|scope| scope.project.scope().0.to_string()).expect("a Project"))
+}
+
+fn run_angelo(s: &mut State) {
+    let item =
+        crate::link::palette_items(s).and_then(|items| items.into_iter().find(|item| item.id == "link/orchestrator")).expect("Angelo");
+    s.palette_run(item, &mut Tx::default());
+}
+
+#[test]
+fn the_links_palette_offers_angelo_while_it_is_on() {
+    let mut s = State::fixture();
+    s.angelo.snapshot.enabled = true;
+    s.open_link_workspace(CHECKOUT, Some(1));
+    let items = crate::link::palette_items(&s).expect("in the Link");
+    let labels: Vec<_> = items.iter().map(|item| (item.group.as_str(), item.label.as_str())).collect();
+    assert_eq!(labels[3], ("Actions", "Angelo"), "{labels:?}");
+    s.angelo.snapshot.enabled = false;
+    let items = crate::link::palette_items(&s).expect("in the Link");
+    assert!(!items.iter().any(|item| item.id == "link/orchestrator"));
+}
+
+#[test]
+fn angelo_from_a_link_keeps_the_project_loaded_behind_it() {
+    let mut s = State::fixture();
+    s.angelo.snapshot.enabled = true;
+    let newest = newest_project(&s);
+    let key = s.model.rows.iter().map(|row| row.key.clone()).find(|key| !key.starts_with(&newest)).expect("a row in an older Project");
+    s.open_chat(&key);
+    s.open_link_workspace(PAIRING, Some(1));
+    assert!(s.link_shown());
+    run_angelo(&mut s);
+    assert!(s.angelo.open);
+    assert!(s.link.open.is_none(), "the Link closes");
+    assert_eq!(s.open.as_deref(), Some(key.as_str()), "on the Chat it covered");
+}
+
+#[test]
+fn angelo_from_a_link_with_nothing_behind_it_opens_the_newest_project() {
+    let mut s = State::fixture();
+    s.angelo.snapshot.enabled = true;
+    s.open = None;
+    s.open_link_workspace(PAIRING, Some(1));
+    run_angelo(&mut s);
+    assert!(s.angelo.open && s.link.open.is_none());
+    let newest = newest_project(&s);
+    assert!(s.open.as_deref().is_some_and(|open| open.starts_with(&newest)), "{:?} in {newest}", s.open);
+}
+
+#[test]
+fn angelo_from_a_link_with_no_project_to_land_on_stays_in_the_link() {
+    let mut s = State::fixture();
+    s.angelo.snapshot.enabled = true;
+    s.open = None;
+    for scope in &mut s.sidebar.data.scopes {
+        scope.project.hidden = true;
+    }
+    s.open_link_workspace(PAIRING, Some(1));
+    run_angelo(&mut s);
+    assert!(!s.angelo.open);
+    assert!(s.link_shown());
+}
