@@ -1,12 +1,16 @@
 //! The transcript: a virtual list that sticks to the bottom, holding Show earlier, every saved row, the running turn
 //! and a failed action's notice, in the desktop's chat column (704 wide, 12 in, 48 from the top). A message's parts
 //! sit 6 apart and messages 12. Only the rows on screen are built; each row keeps a key from its message, so a page
-//! loaded on top leaves the rows under the reader where they were. Sources: `ChatComposer.tsx` (the column),
-//! `transcript/MessageTranscript.tsx` and `transcript/MessageSection.tsx` in `apps/desktop/app/src/components/`.
+//! loaded on top leaves the rows under the reader where they were. The rows are planned once per build, and a saved
+//! message or reply is kept from the last build until something it reads changes. Sources: `ChatComposer.tsx` (the
+//! column), `transcript/MessageTranscript.tsx` and `transcript/MessageSection.tsx` in
+//! `apps/desktop/app/src/components/`.
 
 use std::borrow::Cow;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
 
-use rune::{El, GrowthSpec, ScrollSpec, col, el, row, text};
+use rune::{El, GrowthSpec, ScrollSpec, col, el, memo, row, text};
 
 use super::build::Thread;
 use super::live::{LiveRow, LiveTurn, live_row, live_rows, live_turn};
@@ -14,9 +18,9 @@ use super::state::{Then, act};
 use crate::app::State;
 use crate::data::{ChatAction, Role};
 use crate::icons::{self, IconSize};
-use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD};
 use crate::theme::typography::{REGULAR, TEXT_12, weight};
+use crate::theme::{Appearance, Look};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::spinner;
 use crate::workspace::chat::COMPOSER_GAP;
@@ -48,21 +52,57 @@ pub fn consistent(thread: &Thread, items: &[TranscriptItem]) -> bool {
     !thread.keys.is_empty() && thread.keys.len() == items.len()
 }
 
+/// The rows one build of the transcript draws, worked out once for the list's keys and every row it builds.
 struct Plan {
     earlier: bool,
     items: usize,
+    consistent: bool,
     turn: Option<LiveTurn>,
     live: Vec<LiveRow>,
     notice: bool,
+    /// The message whose Copy and Fork show.
+    active: Option<String>,
+    look: u64,
+}
+
+#[cfg(test)]
+thread_local! {
+    pub static PLANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub static SAVED_ROW_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl Plan {
     fn of(s: &State) -> Plan {
+        #[cfg(test)]
+        PLANS.with(|plans| plans.set(plans.get() + 1));
         let chat = &s.model.chat;
         let thread_rows = consistent(&chat.thread, &chat.items);
         let turn = if thread_rows { live_turn(s) } else { None };
         let live = live_rows(s, turn.as_ref());
-        Plan { earlier: thread_rows && chat.thread.has_more, items: chat.items.len(), turn, live, notice: s.chat_column.error.is_some() }
+        let look = Look::new(s.ap, s.drawn_dark.get());
+        Plan {
+            earlier: thread_rows && chat.thread.has_more,
+            items: chat.items.len(),
+            consistent: thread_rows,
+            turn,
+            live,
+            notice: s.chat_column.error.is_some(),
+            active: active_message(s),
+            look: hash_of(&(std::ptr::from_ref(look.t) as usize, format!("{:?}", Appearance { themes: None, ..look.ap }))),
+        }
+    }
+
+    /// Changes whenever a row's key does, so the list reads its keys again only then.
+    fn keys_version(&self, s: &State) -> u64 {
+        let thread = &s.model.chat.thread;
+        hash_of(&(
+            s.model.chat.key.as_str(),
+            self.earlier,
+            self.consistent.then_some(&thread.keys),
+            self.turn.as_ref().map(|turn| &turn.keys),
+            &self.live,
+            self.notice,
+        ))
     }
 
     fn len(&self) -> usize {
@@ -374,19 +414,20 @@ fn part_gap(above: Slot, below: Slot) -> f32 {
     rule.max(margin(above)).max(margin(below))
 }
 
-fn build_row(s: &State, look: Look, plan: &Plan, i: usize) -> El {
-    let row = plan.at(i);
-    let element = match row {
+fn hash_of(value: &impl Hash) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    value.hash(&mut hasher);
+    hasher.finish()
+}
+
+fn row_el(s: &State, look: Look, plan: &Plan, row: Row) -> El {
+    match row {
         Row::Earlier => earlier(s, look),
         Row::Item(ix) => {
             let stable = stable_key(s, ix).map_or_else(|| format!("i{ix}"), str::to_owned);
             let built = item_el(s, look, &format!("chat/item/{ix}"), &stable, &s.model.chat.items[ix], false);
             let built = crate::workspace::chat::find::highlight(s, look, ix, built);
-            if consistent(&s.model.chat.thread, &s.model.chat.items) {
-                with_footer(s, look, built, &s.model.chat.items, &s.model.chat.thread.keys, ix)
-            } else {
-                built
-            }
+            if plan.consistent { with_footer(s, look, built, &s.model.chat.items, &s.model.chat.thread.keys, ix) } else { built }
         }
         Row::Live(LiveRow::Item(ix)) => match plan.turn.as_ref() {
             Some(turn) => with_footer(s, look, live_row(s, look, LiveRow::Item(ix), turn), &turn.items, &turn.keys, ix),
@@ -394,7 +435,41 @@ fn build_row(s: &State, look: Look, plan: &Plan, i: usize) -> El {
         },
         Row::Live(live) => plan.turn.as_ref().map_or_else(el, |turn| live_row(s, look, live, turn)),
         Row::Notice => notice(s, look),
+    }
+}
+
+/// What a saved message or reply row reads, when it can be kept between builds: not while it streams, and not a
+/// prompt with attachments, folds or cards, which read more of the column's state.
+fn saved_version(s: &State, plan: &Plan, ix: usize, space: (f32, f32)) -> Option<u64> {
+    let (items, keys) = (&s.model.chat.items, &s.model.chat.thread.keys);
+    if !plan.consistent || crate::markdown::streaming_item(items, s.model.chat.running) == Some(ix) {
+        return None;
+    }
+    let stable = keys[ix].as_str();
+    let message = message_of(stable);
+    let body = match &items[ix] {
+        TranscriptItem::User(body) if !has_attachments(s, message) => body,
+        TranscriptItem::Assistant(body) => body,
+        _ => return None,
     };
+    let find = &s.chat_column.find;
+    Some(hash_of(&(
+        (s.model.chat.key.as_str(), ix, stable, body.as_str(), plan.look),
+        (space.0.to_bits(), space.1.to_bits(), plan.active.as_deref() == Some(message)),
+        (keys.get(ix + 1), answer_of(items, keys, message)),
+        crate::markdown::reply_reads(s),
+        (find.open, find.query.text.as_str(), find.current),
+    )))
+}
+
+fn has_attachments(s: &State, message: &str) -> bool {
+    message_id(message)
+        .and_then(|id| s.model.chat.thread.messages.iter().rev().find(|m| m.id == id))
+        .is_some_and(|m| !m.images.is_empty() || !m.files.is_empty())
+}
+
+fn build_row(s: &State, plan: &Plan, i: usize) -> El {
+    let row = plan.at(i);
     let message = row_message(s, plan, row);
     let next = (i + 1 < plan.len()).then(|| plan.at(i + 1));
     let same_next = next.is_some_and(|next| message.is_some() && row_message(s, plan, next) == message);
@@ -411,18 +486,33 @@ fn build_row(s: &State, look: Look, plan: &Plan, i: usize) -> El {
     } else {
         COLUMN_TOP
     };
-    let wrapper = col().w_full().pt(top).pb(gap).child(element);
-    match message {
-        Some(message) if message != "live" => wrapper.on_press(select(message)),
-        _ => wrapper,
+    let wrap = |element: El| {
+        let wrapper = col().w_full().pt(top).pb(gap).child(element);
+        match message.clone() {
+            Some(message) if message != "live" => wrapper.on_press(select(message)),
+            _ => wrapper,
+        }
+    };
+    let look = || Look::new(s.ap, s.drawn_dark.get());
+    if let Row::Item(ix) = row
+        && let Some(version) = saved_version(s, plan, ix, (top, gap))
+    {
+        return memo(row_key(s, plan, row), version, || {
+            #[cfg(test)]
+            SAVED_ROW_BUILDS.with(|builds| builds.set(builds.get() + 1));
+            wrap(row_el(s, look(), plan, row))
+        });
     }
+    wrap(row_el(s, look(), plan, row))
 }
 
 /// The scrolling transcript, `column` wide.
 pub fn transcript(s: &State, column: f32) -> El {
     s.chat_column.ticks.clear();
-    let plan = Plan::of(s);
+    let plan = Rc::new(Plan::of(s));
     let count = plan.len();
+    let version = plan.keys_version(s);
+    let keys = plan.clone();
     let list = col()
         .key("chat/column")
         .w_full()
@@ -433,16 +523,11 @@ pub fn transcript(s: &State, column: f32) -> El {
         .virtual_rows(
             count,
             ESTIMATED_ROW,
-            |s: &State, i| {
-                let plan = Plan::of(s);
-                row_key(s, &plan, plan.at(i)).into_owned().into()
-            },
-            move |s: &State, i| {
-                let plan = Plan::of(s);
-                let look = Look::new(s.ap, s.drawn_dark.get());
-                build_row(s, look, &plan, i)
-            },
-        );
+            move |s: &State, i| row_key(s, &keys, keys.at(i)).into_owned().into(),
+            move |s: &State, i| build_row(s, &plan, i),
+        )
+        .virtual_rows_version(version)
+        .virtual_overscan(0.5, 0.25);
     col()
         .key("chat/scroll")
         .grow(1.0)

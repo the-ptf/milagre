@@ -173,7 +173,7 @@ pub fn indicator(s: &State, look: Look, run: &AgentRun, steps: &[ChatStep]) -> E
 }
 
 /// The live rows after the saved ones, in order.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum LiveRow {
     /// A row of the running reply.
     Item(usize),

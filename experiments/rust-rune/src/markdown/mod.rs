@@ -172,6 +172,15 @@ pub fn poll(s: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed
 }
 
+fn runs_here(s: &State) -> bool {
+    s.open.as_deref().is_some_and(|chat| !s.sidebar.data.computers.is_read_only(crate::logic::identity::scopes::computer_of_key(chat)))
+}
+
+/// Everything a saved reply reads of the state besides its text, for a row kept until one of them changes.
+pub fn reply_reads(s: &State) -> impl Hash + '_ {
+    (s.markdown.copied.as_ref().map(|(key, _)| key.as_str()), &s.markdown.sources, runs_here(s), &s.terminals.run_error)
+}
+
 /// What every block of one message draws with.
 struct Ctx {
     look: Look,
@@ -192,10 +201,7 @@ impl Ctx {
         let prefix = format!("{key}#");
         let sources =
             s.markdown.sources.iter().filter_map(|id| id.strip_prefix(&prefix)).filter_map(|id| u64::from_str_radix(id, 16).ok()).collect();
-        let runs = runs
-            && s.open
-                .as_deref()
-                .is_some_and(|chat| !s.sidebar.data.computers.is_read_only(crate::logic::identity::scopes::computer_of_key(chat)));
+        let runs = runs && runs_here(s);
         Rc::new(Ctx {
             look,
             key: key.to_string(),

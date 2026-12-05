@@ -245,6 +245,26 @@ fn nothing_ticks_under_settings() {
     assert!(after >= before + 10, "the clock caught up once the transcript showed again: {before}s, then {after}s");
 }
 
+#[test]
+fn a_build_plans_its_rows_once_and_keeps_the_saved_ones() {
+    use super::view::{PLANS, SAVED_ROW_BUILDS};
+    let (mut rt, _) = runtime_with(|_| {});
+    rt.frame(1.0);
+    assert!(SAVED_ROW_BUILDS.get() > 0, "the saved messages on screen were built");
+    let rebuilds = rt.stats.rebuilds;
+    PLANS.set(0);
+    SAVED_ROW_BUILDS.set(0);
+    rt.update(|s, _| s.chat_column.live_calls_open = !s.chat_column.live_calls_open);
+    rt.frame(0.016);
+    let builds = rt.stats.rebuilds - rebuilds;
+    assert!(builds > 0, "the running turn built again");
+    assert_eq!(PLANS.get() as u64, builds, "one plan for the list's keys and every row of a build");
+    assert_eq!(SAVED_ROW_BUILDS.get(), 0, "the saved messages were kept");
+    rt.update(|s, _| s.markdown.copied = Some(("chat/item/0/b0/code/0".into(), f64::MAX)));
+    rt.frame(0.016);
+    assert!(SAVED_ROW_BUILDS.get() > 0, "a change a saved row reads builds it again");
+}
+
 fn seconds(elapsed: &str) -> u64 {
     elapsed
         .split(' ')
