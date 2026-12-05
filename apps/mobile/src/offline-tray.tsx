@@ -24,9 +24,21 @@ function useTray(target: OfflineTrayTarget) {
   return { snapshot, items, shown: target.offline || items.length > 0 || Boolean(snapshot.error) };
 }
 
-export function ComposerTray({ start, target, ledge, children }: { start: boolean; target: OfflineTrayTarget; ledge: ReactNode; children: ReactNode }) {
+export function ComposerTray({
+  start,
+  target,
+  queued,
+  ledge,
+  children,
+}: {
+  start: boolean;
+  target: OfflineTrayTarget;
+  queued: boolean;
+  ledge: ReactNode;
+  children: ReactNode;
+}) {
   const { colors } = useTheme();
-  const { shown } = useTray(target);
+  const shown = useTray(target).shown || queued;
   const overlap = start ? ledgeOverlap : 0;
   const ledgeStyle =
     start || shown

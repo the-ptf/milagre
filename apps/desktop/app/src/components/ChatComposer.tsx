@@ -12,7 +12,7 @@ import { SimulatorTrack } from "./agents/SimulatorTrack";
 import { useEvent } from "../lib/stable";
 import type { MessageDelivery } from "@milagre/shared/queued-messages";
 import { chatHistory } from "@milagre/shared/chat-history";
-import type { Subagent } from "../model";
+import type { QueuedMessage, Subagent } from "../model";
 import { PortTrack } from "./agents/PortTrack";
 import { TaskTrack } from "./agents/TaskTrack";
 import { useMemo, useRef, useState } from "react";
@@ -66,9 +66,14 @@ import { sideQuestionsBlocked, useSideQuestions } from "./composer/use-side-ques
 
 const EMPTY_SUBAGENTS: Subagent[] = [];
 
-function composerSlotClass(placement: "docked" | "centered" | "hidden", project: boolean, offline: ReactNode) {
+function composerSlotClass(placement: "docked" | "centered" | "hidden", ledge: boolean, queued: number) {
   if (placement === "hidden") return "hidden";
-  return project || offline ? "relative -mt-3.5" : undefined;
+  return ledge || queued > 0 ? "relative -mt-3.5" : undefined;
+}
+
+function visibleQueue(queue: ChatComposerProps["queue"], isNewChat: boolean) {
+  if (!queue || isNewChat) return [];
+  return queue.held ? queue.items : queue.items.filter((item) => !compactionContext(item));
 }
 
 function ComposerLedge({ children }: { children: ReactNode }) {
@@ -85,9 +90,27 @@ function NewChatLedge({ shown, offline, children }: { shown: boolean; offline: R
   );
 }
 
-function OfflineLedge({ project, tray }: { project: boolean; tray: ReactNode }) {
-  if (project || !tray) return null;
-  return <ComposerLedge>{tray}</ComposerLedge>;
+function ChatLedge({
+  queue,
+  items,
+  messages,
+  disabled,
+  tray,
+}: {
+  queue: ChatComposerProps["queue"];
+  items: QueuedMessage[];
+  messages: ChatComposerProps["messages"];
+  disabled: boolean;
+  tray: ReactNode;
+}) {
+  if (!items.length && !tray) return null;
+  const preparing = compactionContext(messages.findLast((message) => compactionContext(message)))?.status === "preparing";
+  return (
+    <ComposerLedge>
+      {queue && items.length > 0 && <QueuedMessages {...queue} canSteer={queue.canSteer && !preparing} items={items} disabled={disabled} />}
+      {tray}
+    </ComposerLedge>
+  );
 }
 
 function useLiveSteps(given: ChatComposerProps["streamingSteps"], streamingKey: string | undefined, statusLabel: string | undefined) {
@@ -209,6 +232,7 @@ export function ChatComposer({
   const root = useRef<HTMLDivElement>(null);
   const chatId = messages[0]?.session_id ?? "new";
   const isNewChat = messages.length === 0 && !loading && !loadError;
+  const queued = visibleQueue(queue, isNewChat);
   const { topBandRef, dockRef, captureLaunch } = useComposerLayout(isNewChat, root);
   const reviewPill = !isNewChat && !!pullRequestReview && pullRequestReview.count > 0 && pullRequestReview;
   const {
@@ -593,14 +617,6 @@ export function ChatComposer({
                   />
                 </NewChatLedge>
                 {linkNewChat && <LinkNewChatHeader linearActive={linearActive} onStartFromIssue={onStartFromIssue} />}
-                {queue && !isNewChat && (
-                  <QueuedMessages
-                    {...queue}
-                    canSteer={queue.canSteer && compactionContext(messages.findLast((message) => compactionContext(message)))?.status !== "preparing"}
-                    items={queue.held ? queue.items : queue.items.filter((item) => !compactionContext(item))}
-                    disabled={sendBlocked}
-                  />
-                )}
                 {review.view !== "closed" && !isNewChat && (
                   <UndoPanel
                     readOnly={readOnlyHistory}
@@ -612,8 +628,8 @@ export function ChatComposer({
                   />
                 )}
                 {!isNewChat && editFlow.card}
-                <OfflineLedge project={projectNewChat} tray={offlineTray} />
-                <div className={composerSlotClass(trayPlacement, projectNewChat, offlineTray)}>
+                <ChatLedge queue={queue} items={queued} messages={messages} disabled={sendBlocked} tray={!projectNewChat && offlineTray} />
+                <div className={composerSlotClass(trayPlacement, projectNewChat || Boolean(offlineTray), queued.length)}>
                   <DraftPromptComposer
                     store={store}
                     question={question}

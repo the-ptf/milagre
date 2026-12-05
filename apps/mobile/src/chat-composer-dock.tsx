@@ -511,6 +511,7 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
   const { client, project, chat, chatId, chatsHomeOpen, question, answering } = props;
   const asking = !question || answering;
   const inComposer = question && !answering && asksInComposer(question) ? question : undefined;
+  const queued = chat?.queued?.filter((item) => !compactionContext(item) || chat.queueHeld) ?? [];
   return (
     <View
       ref={onRoom}
@@ -532,17 +533,6 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
       {asking && (
         <DockChips {...props.chips} chat={chat} chatId={chatId} chatsHomeOpen={chatsHomeOpen} agentsPanel={props.agentsPanel} messages={props.messages} />
       )}
-      {chat?.queued?.length ? (
-        <QueuedMessages
-          items={chat.queued.filter((item) => !compactionContext(item) || chat.queueHeld)}
-          held={Boolean(chat.queueHeld)}
-          running={props.running}
-          canSteer={props.canSteer}
-          disabled={props.actionBusy}
-          onSendNow={props.onQueueSend}
-          onRemove={props.onQueueRemove}
-        />
-      ) : null}
       {props.waiting && <SubchatWaitingNote note={props.waiting} />}
       {props.approvals}
       {question && !asksInComposer(question) && (
@@ -571,9 +561,19 @@ export function ChatComposerDock({ onRoom, onHeight, column, padding, ...props }
               <ComposerTray
                 start={props.start}
                 target={props.trayTarget}
+                queued={queued.length > 0}
                 ledge={
                   <>
                     {props.tray}
+                    <QueuedMessages
+                      items={queued}
+                      held={Boolean(chat?.queueHeld)}
+                      running={props.running}
+                      canSteer={props.canSteer}
+                      disabled={props.actionBusy}
+                      onSendNow={props.onQueueSend}
+                      onRemove={props.onQueueRemove}
+                    />
                     <OfflineTray target={props.trayTarget} chip={!props.start} />
                   </>
                 }
