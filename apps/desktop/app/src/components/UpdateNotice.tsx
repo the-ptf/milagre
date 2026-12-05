@@ -307,8 +307,15 @@ function noticeTitle(app: UpdateState | null, single: ProviderUpdateItem | undef
   return pending ? `${pending} update${pending === 1 ? "" : "s"}` : "Everything is up to date";
 }
 
+const dismissedUpdateKey = "milagre.dismissed-update.v1";
+
+function readUpdatePresentation() {
+  const version = localStorage.getItem(dismissedUpdateKey) ?? "";
+  return { version, open: false, app: false, dismissed: !!version };
+}
+
 function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; providers: Providers; slot: HTMLElement | null }) {
-  const [presentation, setPresentation] = useState({ version: "", open: false, app: false, dismissed: false });
+  const [presentation, setPresentation] = useState(readUpdatePresentation);
   const [notesVersion, setNotesVersion] = useState<string | null>(null);
   const notesTrigger = useRef<HTMLButtonElement>(null);
   const [requestError, setRequestError] = useState("");
@@ -322,6 +329,7 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
   const status = state?.status;
   const ready = status === "downloaded";
   const installing = status === "installing";
+  const acting = installing || pending;
   const version = state?.version ?? "";
   if ((ready || (status === "error" && version)) && presentation.version !== version) {
     setPresentation({ version, open: true, app: true, dismissed: false });
@@ -334,19 +342,20 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
     !!state &&
     status !== "idle" &&
     status !== "unavailable" &&
-    (installing || !presentation.dismissed) &&
+    (installing || !presentation.dismissed || version !== presentation.version) &&
     (ready || installing || status === "downloading" || status === "error" || (open && presentation.app));
   const single = !appShown && items.length === 1 ? items[0] : undefined;
   const mode = items.length === 0 ? "app" : single ? "cli" : "list";
   const allDone = items.length > 0 && items.every((item) => item.status === "done");
   const close = (returnFocus = false) => {
-    if (installing || pending) return;
+    if (acting) return;
     refocus.current = returnFocus;
     setPresentation((previous) => ({ ...previous, open: false, app: false }));
   };
   const dismiss = () => {
-    if (installing || pending || cliBusy) return;
+    if (acting || cliBusy) return;
     setPresentation((previous) => ({ ...previous, open: false, app: false, dismissed: previous.dismissed || appShown }));
+    if (appShown) localStorage.setItem(dismissedUpdateKey, version);
     providers.dismiss();
     document.querySelector<HTMLButtonElement>("[data-update-settings]")?.focus();
   };
@@ -382,9 +391,9 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
   }, [open]);
   if (!appShown && !items.length) return null;
   const error = requestError || state?.error;
-  const busy = pending || installing || status === "downloading" || status === "checking";
+  const busy = acting || status === "downloading" || status === "checking";
   async function act() {
-    if (pending || installing) return;
+    if (acting) return;
     setPending(true);
     setRequestError("");
     try {
@@ -410,7 +419,7 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
       data-update-notice=""
       className={`no-drag text-ink ${slot ? "pointer-events-auto" : "fixed bottom-4 left-4 z-50"}`}
       onKeyDown={(event) => {
-        if (event.key === "Escape" && open && !installing && !pending) {
+        if (event.key === "Escape" && open && !acting) {
           event.stopPropagation();
           close(true);
         }
@@ -434,7 +443,7 @@ function UpdateNotice({ state, providers, slot }: { state: UpdateState | null; p
           <div className="flex items-center gap-3">
             {single ? <UpdateMark item={single} /> : <Icon icon={mode === "app" ? GiftIcon : Download04Icon} size={18} className="text-ink-2" />}
             <h2 className="flex-1 text-15 font-semibold">{title}</h2>
-            {!installing && !pending && !cliBusy && <IconButton label="Dismiss update" icon={Cancel01Icon} className="-mr-1" onClick={dismiss} />}
+            {!acting && !cliBusy && <IconButton label="Dismiss update" icon={Cancel01Icon} className="-mr-1" onClick={dismiss} />}
           </div>
           {mode === "app" && state && (
             <AppUpdateBody

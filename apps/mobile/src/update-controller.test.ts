@@ -227,9 +227,34 @@ test("a late check cannot hide or replace an update already being applied", asyn
   const pending = controller.check();
   controller.syncNative({ ...idle, isUpdatePending: true });
   const installing = controller.install();
+  assert.equal(controller.get().status, "restarting", "a tap is acknowledged before the check finishes");
   checking.resolve({ isAvailable: false, isRollBackToEmbedded: false });
   await Promise.all([pending, installing]);
   assert.equal(controller.get().status, "restarting");
+});
+
+test("reopening on the installed update ignores stale pending and available reports for its ID", async () => {
+  let id = "installed";
+  const controller = createUpdateController({
+    enabled: true,
+    runningUpdateId: id,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id } }),
+    fetch: async () => {
+      assert.notEqual(id, "installed");
+      return { isNew: true, isRollBackToEmbedded: false, manifest: { id } };
+    },
+    reload: async () => assert.fail("the current update must not restart"),
+  });
+  controller.syncNative({ ...idle, isUpdatePending: true });
+  assert.notEqual(controller.get().status, "ready", "wait for the identity of the pending update");
+  controller.syncNative({ ...idle, isUpdatePending: true, downloadedUpdate: { updateId: id } });
+  assert.equal(controller.get().status, "up-to-date");
+  await controller.check(true);
+  await controller.install();
+  id = "newer";
+  await controller.check(true);
+  assert.equal(controller.get().updateId, id);
+  assert.equal(controller.get().status, "ready");
 });
 
 test("supports rollback updates and does not offer reload when nothing was downloaded", async () => {

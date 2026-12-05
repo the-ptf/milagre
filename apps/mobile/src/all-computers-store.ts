@@ -544,7 +544,7 @@ export function createAllComputersStore(deps: StoreDeps) {
           entry.view = buildView(entry);
         }
         entries.set(host.id, entry);
-        if (!entry.copies.size && deps.disk) void hydrateList(deps.disk, entry, () => alive(entry, client), publish);
+        if (!entry.copies.size && deps.disk) void hydrateList(deps.disk, deps.applyProjects, entry, () => alive(entry, client), publish);
         changed = true;
       }
       publish();
@@ -615,11 +615,19 @@ function storeList(disk: StoreDeps["disk"], entry: Entry) {
   if (entry.loaded) disk?.writeList(entry.host, { projects: entry.projects, copies: [...entry.copies], home: entry.home });
 }
 
-async function hydrateList(disk: NonNullable<StoreDeps["disk"]>, entry: Entry, current: () => boolean, publish: (entry: Entry, fromDisk: boolean) => void) {
+async function hydrateList(
+  disk: NonNullable<StoreDeps["disk"]>,
+  applyProjects: StoreDeps["applyProjects"],
+  entry: Entry,
+  current: () => boolean,
+  publish: (entry: Entry, fromDisk: boolean) => void,
+) {
   const previous = entry.view;
   const kept = await disk.readList(entry.host).catch(() => null);
-  if (!kept || !current() || entry.projects !== previous.projects || entry.copies !== previous.copies) return;
-  if (!entry.loaded) entry.projects = kept.projects;
+  if (!kept || !current()) return;
+  const projects = entry.loaded ? entry.projects : await applyProjects(entry.id, kept.projects);
+  if (!current() || entry.projects !== previous.projects || entry.copies !== previous.copies) return;
+  if (!entry.loaded) entry.projects = projects;
   const known = new Set(entry.projects.map((project) => project.path));
   entry.home ??= kept.home;
   if (entry.home?.exists) known.add(entry.home.path);

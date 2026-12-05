@@ -1,9 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import { AppState, Image, View, Text } from "react-native";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from "react";
+import { AppState, Image, Modal, View, Text } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { router, useNavigationContainerRef } from "expo-router";
+import * as SecureStore from "expo-secure-store";
 import * as Updates from "expo-updates";
-import type { NavigationState, PartialState } from "expo-router/react-navigation";
 import { createUpdateController, watchUpdates, type UpdateState } from "./update-controller";
 import { lineHeight, radius, type } from "./design-tokens";
 import { SpinnerRing } from "./icons";
@@ -12,11 +11,9 @@ import { PillButton, useAnnounce } from "./ui";
 
 const AppUpdates = createContext<{
   state: UpdateState;
-  check: (force?: boolean) => Promise<void>;
   /** A check asked for from Settings: its row shows the outcome, so an update it finds opens no sheet. */
   checkHere: () => Promise<void>;
   install: () => Promise<void>;
-  dismiss: () => void;
 } | null>(null);
 export function useAppUpdates() {
   const updates = useContext(AppUpdates);
@@ -30,9 +27,10 @@ export function UpdateShell({ children }: { children: ReactNode }) {
     () =>
       createUpdateController({
         enabled: !__DEV__ && Updates.isEnabled,
+        runningUpdateId: Updates.updateId,
         check: Updates.checkForUpdateAsync,
         fetch: Updates.fetchUpdateAsync,
-        reload: Updates.reloadAsync,
+        reload: () => Updates.reloadAsync({ reloadScreenOptions: { spinner: { enabled: true } } }),
       }),
     [],
   );
@@ -57,66 +55,46 @@ export function UpdateShell({ children }: { children: ReactNode }) {
     [controller],
   );
   const { presented, dismiss, hold } = useUpdatePresentation(state);
-  const navigationRef = useNavigationContainerRef();
-  const pushed = useRef(false);
-  const showing = useRef(presented);
-  const defer = useCallback(() => {
-    showing.current = false;
-    dismiss();
-  }, [dismiss]);
-  useEffect(() => {
-    showing.current = presented;
-    if (!presented) {
-      pushed.current = false;
-      return;
-    }
-    const present = () => {
-      if (!showing.current) return;
-      const navigation = updateNavigator(navigationRef.getRootState());
-      if (!navigation?.key) return;
-      const sheetIndex = navigation.routes.findIndex((route) => route.name === "update-sheet");
-      if (sheetIndex >= 0) {
-        pushed.current = false;
-        if (sheetIndex !== navigation.index) {
-          const routes = [...navigation.routes.filter((_, index) => index !== sheetIndex), { name: "update-sheet" }];
-          navigationRef.dispatch({ type: "RESET", target: navigation.key, payload: { ...navigation, routes, index: routes.length - 1 } });
-        }
-      } else if (!pushed.current) {
-        pushed.current = true;
-        router.push("/update-sheet");
-      }
-    };
-    const unsubscribe = navigationRef.addListener("state", present);
-    present();
-    return unsubscribe;
-  }, [presented, navigationRef]);
   const checkHere = useCallback(() => {
     hold();
     return controller.check(true);
   }, [hold, controller]);
-  const value = useMemo(
-    () => ({ state, check: controller.check, checkHere, install: controller.install, dismiss: defer }),
-    [state, controller, checkHere, defer],
+  const value = useMemo(() => ({ state, checkHere, install: controller.install }), [state, checkHere, controller]);
+  return (
+    <AppUpdates.Provider value={value}>
+      {children}
+      {presented && (
+        <Modal
+          visible
+          presentationStyle="fullScreen"
+          animationType="fade"
+          onRequestClose={() => {
+            if (state.status !== "restarting") dismiss();
+          }}
+        >
+          <UpdateSheet state={state} onUpdate={() => void controller.install()} onRetry={() => void controller.check(true)} onDismiss={dismiss} />
+        </Modal>
+      )}
+    </AppUpdates.Provider>
   );
-  return <AppUpdates.Provider value={value}>{children}</AppUpdates.Provider>;
 }
 
-// Expo Router wraps the app stack in its generated root navigator.
-function updateNavigator(state: NavigationState | PartialState<NavigationState> | undefined): NavigationState | PartialState<NavigationState> | undefined {
-  if (!state) return;
-  if ("routeNames" in state && state.routeNames?.includes("update-sheet")) return state;
-  for (const route of state.routes) {
-    const navigator = updateNavigator(route.state);
-    if (navigator) return navigator;
-  }
-}
+const dismissedUpdateKey = "milagre.dismissed-update.v1";
 
 export function useUpdatePresentation(state: UpdateState) {
+  const [dismissedId, setDismissedId] = useState(() => {
+    try {
+      return SecureStore.getItem(dismissedUpdateKey);
+    } catch {
+      return null;
+    }
+  });
   const actionable = state.status === "ready" || state.status === "error";
+  const eligible = actionable && (!state.updateId || state.updateId !== dismissedId);
   const [presentation, setPresentation] = useState({
     status: state.status,
     updateId: state.updateId,
-    presented: actionable && AppState.currentState === "active",
+    presented: eligible && AppState.currentState === "active",
     dismissed: false,
     held: false,
   });
@@ -129,17 +107,23 @@ export function useUpdatePresentation(state: UpdateState) {
       updateId: state.updateId,
       dismissed,
       held: presentation.held && !settled,
-      presented: presentation.presented || (!dismissed && actionable && AppState.currentState === "active"),
+      presented: presentation.presented || (!dismissed && eligible && AppState.currentState === "active"),
     });
   }
-  const dismiss = useCallback(() => setPresentation((previous) => ({ ...previous, presented: false, dismissed: true })), []);
+  const dismiss = useCallback(() => {
+    setPresentation((previous) => ({ ...previous, presented: false, dismissed: true }));
+    if (state.updateId) {
+      setDismissedId(state.updateId);
+      void SecureStore.setItemAsync(dismissedUpdateKey, state.updateId).catch(() => {});
+    }
+  }, [state.updateId]);
   const hold = useCallback(() => setPresentation((previous) => ({ ...previous, held: true })), []);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
-      if (next === "active") setPresentation((previous) => ({ ...previous, presented: previous.presented || (!previous.dismissed && actionable) }));
+      if (next === "active") setPresentation((previous) => ({ ...previous, presented: previous.presented || (!previous.dismissed && eligible) }));
     });
     return () => subscription.remove();
-  }, [actionable]);
+  }, [eligible]);
   return { presented: presentation.presented, dismiss, hold };
 }
 
@@ -188,7 +172,7 @@ export function UpdateSheet({ state, onUpdate, onRetry, onDismiss }: { state: Up
   const retry = state.status === "error" || state.status === "check-error";
   useAnnounce(state.error ? `${title}. ${state.error}` : title);
   return (
-    <View style={{ flex: 1, paddingTop: insets.top + 48, paddingBottom: insets.bottom + 16, paddingHorizontal: 24 }}>
+    <View style={{ flex: 1, backgroundColor: colors.page, paddingTop: insets.top + 48, paddingBottom: insets.bottom + 16, paddingHorizontal: 24 }}>
       <View style={{ alignItems: "center", gap: 8 }}>
         <Text
           accessibilityRole="header"
@@ -218,7 +202,9 @@ export function UpdateSheet({ state, onUpdate, onRetry, onDismiss }: { state: Up
       <View style={{ flexDirection: "row", justifyContent: "center", gap: 12 }}>
         {state.status === "up-to-date" ? (
           <PillButton title="Done" onPress={onDismiss} style={{ flex: 1, maxWidth: 240 }} />
-        ) : state.status === "restarting" ? null : (
+        ) : state.status === "restarting" ? (
+          <PillButton title="Restarting…" disabled onPress={onUpdate} style={{ flex: 1, maxWidth: 240 }} />
+        ) : (
           <>
             <PillButton title="Not now" secondary onPress={onDismiss} />
             {state.status === "ready" || retry ? (

@@ -188,8 +188,7 @@ const NavigationBody = memo(function NavigationBody({
   const currentHostId = session.client?.url;
   const wide = useSplitLayout().widthClass === "wide";
   const beside = useBesideChat();
-  const [savedChatList] = useChatList();
-  const chatList = currentPath ? savedChatList : "grouped";
+  const [chatList] = useChatList();
   const [query, setQuery] = useState("");
   const searchQuery = useDeferredValue(query);
   const needle = searchQuery.trim().toLowerCase();
@@ -570,13 +569,14 @@ const NavigationBody = memo(function NavigationBody({
         <ProjectSearch onOpen={addProject} />
       </View>
     );
-  const emptyText = needle
-    ? "No Chats match your search."
-    : builds.length
-      ? "Add a project from your computer to start a Chat."
-      : session.hosts.length
-        ? "Every computer is hidden. Show one in Settings."
-        : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
+  const emptyText =
+    needle || builds.some((build) => build.projects.length)
+      ? "No matching Chats."
+      : builds.length
+        ? "Add a project from your computer to start a Chat."
+        : session.hosts.length
+          ? "Every computer is hidden. Show one in Settings."
+          : "Pair your computer. Open Settings → Phone & sharing in Milagre on your computer, then scan its pairing code.";
   return (
     <View style={[styles.screen, { backgroundColor: background }]}>
       <View

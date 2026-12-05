@@ -73,7 +73,9 @@ function Fixture() {
 function App() {
   const [sidebar, setSidebar] = useState(false);
   window.__showSidebar = () => { setSidebar(true); window.__sidebar(true); window.__chat(true); };
-  return <UpdateShell>{!sidebar && <button data-update-settings aria-label="Settings" className="fixed right-4 top-4" onClick={() => window.__chat(false)}>Settings<UpdateSettingsBadge /></button>}<Fixture /></UpdateShell>;
+  const [generation, remount] = useState(0);
+  window.__reopen = () => remount(n => n + 1);
+  return <UpdateShell key={generation}>{!sidebar && <button data-update-settings aria-label="Settings" className="fixed right-4 top-4" onClick={() => window.__chat(false)}>Settings<UpdateSettingsBadge /></button>}<Fixture /></UpdateShell>;
 }
 createRoot(document.getElementById("root")).render(<App />);
 `;
@@ -124,7 +126,8 @@ async function browserChecks() {
     assert.equal(await evaluate("document.activeElement.getAttribute('aria-label')"), "Settings");
     // Repeated download events must not undo dismissal.
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100 })");
-    await delay(100);
+    await evaluate("window.__reopen()");
+    await waitFor(`!!document.querySelector('[data-update-settings] [aria-label="Update available"]')`);
     assert.equal(await evaluate("!!document.querySelector('[role=dialog]')"), false);
     await screenshot("update-dismissed");
     // A dismissed update waits in Settings › About, which says what a restart does and installs on the first click.
