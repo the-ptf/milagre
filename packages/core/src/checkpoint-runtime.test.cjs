@@ -6,6 +6,7 @@ const path = require("node:path");
 const { execFileSync } = require("node:child_process");
 const { createRuntime } = require("./runtime.cjs");
 const { waitUntil } = require("./agents/test-helpers.cjs");
+const { turnPrompt } = require("./agents/handover.cjs");
 test("tasks capture once before execution; steering reuses the checkpoint; restore validates Chat and active Worktrees", async (t) => {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "checkpoint-runtime-")));
   const project = path.join(dir, "project");
@@ -79,7 +80,7 @@ test("tasks capture once before execution; steering reuses the checkpoint; resto
   assert.deepEqual(note.context, { kind: "checkpoint-restore", checkpointId: items[0].id, recoveryId: restored.recoveryId, restored: 1, kept: 0, redo: false });
 
   // The line is for the user; the agent hears about the undo with its next turn, once, and the user's bubble stays as typed.
-  assert.deepEqual(prompts, ["edit", "edit"]);
+  assert.deepEqual(prompts, ["edit", turnPrompt(undefined, "edit", true)]);
   await runtime.invoke("chat:send", [{ projectPath: project, sessionId: id, body: "carry on", provider: "codex", model: "test", permissionMode: "ask" }]);
   await waitUntil(() => started === 3);
   // (The fixture's Chat hands off between providers here, so a brief may lead the prompt.)

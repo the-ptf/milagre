@@ -406,6 +406,9 @@ type ChatReplyProps = {
   limitResumeAvailable?: boolean;
 };
 
+/** A finished reply in folded display; Full display keeps every text where it was said. */
+const settledReply = (run: AgentRun | undefined, display: string) => !run && display !== "full";
+
 export const ChatReply = memo(function ChatReply({
   chats = NO_MENTION_CHATS,
   message,
@@ -435,7 +438,8 @@ export const ChatReply = memo(function ChatReply({
   const openActivity = (stepId?: string) => onActivity(message ? String(message.id) : "run", stepId);
   const text = run?.text ?? message?.body ?? "";
   const allSteps = run?.steps ?? message?.steps ?? [];
-  const reply = replyActivity(text, allSteps, { settled: !run });
+  const [toolCallDisplay] = useToolCallDisplay();
+  const reply = replyActivity(text, allSteps, { settled: settledReply(run, toolCallDisplay) });
   const heartbeats = reply.heartbeats;
   const waitingIds = waitingStepIds(run?.approvals);
   const { feedback, commentReply, pageComments } = userCards(message, text);

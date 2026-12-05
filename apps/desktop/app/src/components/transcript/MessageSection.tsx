@@ -223,11 +223,12 @@ function ReplyContent({
   onFork?: () => void;
   onSettle?: (snoozeUntil?: number) => void;
 }) {
-  const { setup, activity, images, viewedImages, artifacts, heartbeats, desktop, answer, kept, answerAt } = replyActivity(body, steps, { settled: !streaming });
+  const { toolCallDisplay } = useSettings();
+  const settled = !streaming && toolCallDisplay !== "full";
+  const { setup, activity, images, viewedImages, artifacts, heartbeats, desktop, answer, kept, answerAt } = replyActivity(body, steps, { settled });
   const thought = !streaming || asking ? unspokenThought(body, steps) : "";
   const before = answer.trim() ? activity.slice(0, answerAt) : activity;
   const after = answer.trim() ? activity.slice(answerAt) : [];
-  const { toolCallDisplay } = useSettings();
   const loaderHolds = streaming && !asking && toolCallDisplay !== "full" && loaderActivity(body, steps, waitingStepIds).length > 0;
   return (
     <>

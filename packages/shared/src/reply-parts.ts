@@ -76,12 +76,22 @@ export function replyActivity(
   }
   const heartbeats = allSteps.filter(isHeartbeatCard);
   const desktop = allSteps.filter(isDesktopStep);
+  const isCard = (step: ChatStep) => step.kind === "image" || isArtifactCard(step) || isHeartbeatCard(step) || isDesktopStep(step);
   const parts = replyParts(
     body,
-    allSteps.filter((step) => step.kind !== "setup" && step.kind !== "image" && !isArtifactCard(step) && !isHeartbeatCard(step) && !isDesktopStep(step)),
+    allSteps.filter((step) => step.kind !== "setup" && !isCard(step)),
   );
   const answerIndex = parts.map((part) => part.type).lastIndexOf("text");
-  const keptIndex = settled ? signedOffAnswer(parts, answerIndex) : -1;
+  const keptIndex = settled
+    ? signedOffAnswer(
+        replyParts(
+          body,
+          allSteps.filter((step) => step.kind !== "setup"),
+        ),
+        parts,
+        answerIndex,
+      )
+    : -1;
   const activity = parts.flatMap((part, index): ActivityEntry[] => {
     if (index === answerIndex || index === keptIndex) return [];
     return part.type === "text" ? [part] : part.steps.map((step) => ({ type: "step", step }));
@@ -115,12 +125,12 @@ const isNarration = (text: string) =>
  * The answer a short sign-off followed, as T3 Code keeps it: walking back from the sign-off past thinking, a few
  * housekeeping calls and short lines, the first longer text, when it is half again as long and not narration.
  */
-function signedOffAnswer(parts: ReplyPart[], answerIndex: number): number {
+function signedOffAnswer(withCards: ReplyPart[], parts: ReplyPart[], answerIndex: number): number {
   const signOff = answerIndex === -1 ? "" : (parts[answerIndex] as { text: string }).text.trim();
   if (!signOff || !isThin(signOff)) return -1;
   let housekeeping = 0;
-  for (let index = answerIndex - 1; index >= 0; index -= 1) {
-    const part = parts[index]!;
+  for (let index = withCards.map((part) => part.type).lastIndexOf("text") - 1; index >= 0; index -= 1) {
+    const part = withCards[index]!;
     if (part.type === "steps") {
       for (const step of part.steps) {
         if (step.kind === "thinking") continue;
@@ -130,19 +140,24 @@ function signedOffAnswer(parts: ReplyPart[], answerIndex: number): number {
     }
     const text = part.text.trim();
     if (text.length < 180) continue;
-    return text.length >= signOff.length * 1.5 && !isNarration(text) ? index : -1;
+    if (text.length < signOff.length * 1.5 || isNarration(text)) return -1;
+    return parts.findLastIndex((other, at) => at < answerIndex && other.type === "text" && other.text === part.text);
   }
   return -1;
 }
 
 /**
  * The latest thought among the live calls, as T3 Code shows it above the running row: its first sentence after its
- * last heading (the row's title already shows that heading).
+ * last heading (the row's title shows that heading while the thought is the latest call), or the bare heading once
+ * other calls follow it.
  */
 export function liveThoughtLine(steps: ChatStep[]): string {
-  const detail = steps.findLast((step) => step.kind === "thinking" && step.detail?.trim())?.detail ?? "";
+  const at = steps.findLastIndex((step) => step.kind === "thinking" && step.detail?.trim());
+  const detail = steps[at]?.detail ?? "";
   const heading = [...detail.matchAll(/^(?:\*\*[^*\n]+\*\*|#{1,6}[ \t]+[^\n]+)[ \t]*$/gm)].at(-1);
-  const section = heading ? detail.slice(heading.index + heading[0].length) : detail;
+  const body = heading ? detail.slice(heading.index + heading[0].length) : detail;
+  if (heading && !body.trim() && at === steps.length - 1) return "";
+  const section = body.trim() ? body : detail;
   const text = section
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^[ \t]*(?:#{1,6}|[-*+]|\d+\.)[ \t]+/gm, "")

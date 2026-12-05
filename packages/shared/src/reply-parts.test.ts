@@ -409,6 +409,14 @@ test("the sign-off rule leaves work, narration, rich sign-offs and similar lengt
     "",
     "more than four housekeeping calls",
   );
+  const card = (id: string, offset: number): ChatStep => ({
+    ...step(id, offset),
+    kind: "artifact",
+    status: "done",
+    artifact: { id: "page", version: 1 } as ChatStep["artifact"],
+  });
+  assert.equal(settled(`${ANSWER}\n\nDone.`, [card("c", ANSWER.length), thought("t", ANSWER.length)]), "", "a card is work, though it renders apart");
+  assert.equal(settled(`${ANSWER}\n\nDone.`, [thought("t", ANSWER.length), card("c", ANSWER.length + 7)]), ANSWER, "a card after the sign-off does not count");
 });
 
 test("the live row shows the latest thought's first sentence, after its last heading", () => {
@@ -417,5 +425,6 @@ test("the live row shows the latest thought's first sentence, after its last hea
   assert.equal(liveThoughtLine([said("Old idea.", 0), said(`${ANSWER}`, 1)]), ANSWER.slice(0, ANSWER.indexOf(".") + 1));
   assert.equal(liveThoughtLine([said("**Comparing versions**\n\nThe daemon speaks `v3`. More later.", 0)]), "The daemon speaks v3.");
   assert.equal(liveThoughtLine([said("**Comparing versions**", 0)]), "", "the title already shows a bare heading");
+  assert.equal(liveThoughtLine([said("**Comparing versions**", 0), step("a", 0), step("b", 0)]), "Comparing versions", "calls after it take the title");
   assert.equal(liveThoughtLine([said("- see [the docs](https://x.y) for it", 0)]), "see the docs for it");
 });
