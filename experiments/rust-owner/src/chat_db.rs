@@ -442,6 +442,26 @@ impl ChatDb {
 const CHATS: &str = "session_id IN (SELECT value FROM json_each(?))";
 
 impl ChatDb {
+    /// readRows with `except`: every row but those of the Chats in `except` (rows without a Chat stay).
+    pub fn read_rows_except(&self, except: &BTreeSet<ChatId>) -> Result<Option<Vec<Row>>> {
+        if except.is_empty() {
+            return self.read_rows();
+        }
+        let list: Vec<ChatId> = except.iter().copied().collect();
+        self.with(
+            || None,
+            || Some(Vec::new()),
+            |connection| {
+                Self::payload_rows(
+                    connection,
+                    "SELECT session_id, position, payload FROM messages WHERE session_id IS NULL OR session_id NOT IN (SELECT value FROM json_each(?)) ORDER BY position, id",
+                    vec![chat_list(&list).into()],
+                )
+                .map(Some)
+            },
+        )
+    }
+
     /// storedTop: the highest message or Chat id chats.db holds, kept or dropped (`Math.floor`ed), or None without a
     /// chats.db. A read-only copy without the dropped tables counts them as empty, as Node's CREATE would leave them.
     pub fn stored_top(&self) -> Result<Option<f64>> {

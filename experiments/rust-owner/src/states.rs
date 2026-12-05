@@ -363,18 +363,33 @@ impl ProjectStates {
             return Ok(());
         }
         let mut owner = OwnedProject::open(&self.isolation, key, Some(self.stranded.clone()))?;
-        let (state, _) = match owner.load_shared() {
+        // A change that names no Chats loads every one back, so only a read that names them leaves the old ones on
+        // disk (their saved summaries stand) and sheds the rest here.
+        let shed = self.timing.lazy && chats.is_some();
+        let loaded = if shed {
+            owner.load_skipping(&mut |sessions| {
+                self.old_chats(key, sessions.as_object().unwrap_or(&Map::new()))
+            })
+        } else {
+            owner
+                .load_shared()
+                .map(|(state, read)| (state, read, BTreeSet::new()))
+        };
+        let (mut state, _, skipped) = match loaded {
             Ok(read) => read,
             Err(error) => {
                 owner.release()?;
                 return Err(error);
             }
         };
+        if !skipped.is_empty() && state.messages.is_some() {
+            let (_, store) = owner.cache();
+            state = message_store::open_unloaded(store, &state, &skipped);
+        }
         let mut state = Self::slim(&owner, state, None);
-        // compactProjectState on a read: every Chat's summary made from its messages (no activity stamped).
+        // compactProjectState on a read: every loaded Chat's summary made from its messages (no activity stamped).
         state = crate::chat_summaries::with_chat_summaries(state, None, self.now);
-        // A change that names no Chats loads every one back, so only a read that names them sheds the old ones here.
-        if self.timing.lazy && chats.is_some() {
+        if shed {
             state = self.shed_old(key, &mut owner, &state);
         }
         let slot = Slot {
@@ -468,32 +483,37 @@ impl ProjectStates {
 
     /// shedOld: a state just read, without the Chats whose last message is older than `idle_ms` and that aren't busy.
     fn shed_old(&self, key: &Path, owner: &mut OwnedProject, state: &ProjectState) -> ProjectState {
-        let mut old = BTreeSet::new();
-        if let Some(sessions) = state.sessions() {
-            for (id, session) in sessions {
-                let last = session
-                    .get("summary")
-                    .and_then(|summary| summary.get("lastAt"));
-                let last = last.and_then(|value| {
-                    chat_number(Some(value))
-                        .map(|n| n as f64)
-                        .or_else(|| value.as_f64())
-                });
-                let Some(chat) = chat_number(Some(&Value::String(id.clone()))) else {
-                    continue;
-                };
-                if last.is_some_and(|last| (self.now as f64) - last >= self.timing.idle_ms as f64)
-                    && !self.active(key, chat)
-                {
-                    old.insert(chat);
-                }
-            }
-        }
+        let old = state
+            .sessions()
+            .map(|sessions| self.old_chats(key, sessions))
+            .unwrap_or_default();
         if old.is_empty() || state.messages.is_none() {
             return state.clone();
         }
         let (_, store) = owner.cache();
         message_store::unload_chats(store, state, &old)
+    }
+
+    /// oldChats: the Chats of `sessions` whose last message is older than `idle_ms` and that aren't busy.
+    fn old_chats(&self, key: &Path, sessions: &Map<String, Value>) -> BTreeSet<ChatId> {
+        let mut old = BTreeSet::new();
+        for (id, session) in sessions {
+            let last = jsjson::to_number(
+                session
+                    .get("summary")
+                    .and_then(|summary| summary.get("lastAt")),
+            );
+            let Some(chat) = chat_number(Some(&Value::String(id.clone()))) else {
+                continue;
+            };
+            if last.is_finite()
+                && (self.now as f64) - last >= self.timing.idle_ms as f64
+                && !self.active(key, chat)
+            {
+                old.insert(chat);
+            }
+        }
+        old
     }
 
     fn touch(&mut self, key: &Path, chats: impl IntoIterator<Item = ChatId>) {

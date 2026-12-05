@@ -1009,12 +1009,27 @@ impl OwnedProject {
     /// readProjectState as the owner runs it, keeping the messages shared with the saved rows (as Node's are): a hot
     /// journal is rolled back, the detail sidecars compaction moved are written.
     pub fn load_shared(&mut self) -> Result<(ProjectState, ProjectStateRead)> {
+        let (state, read, _) = self.load_skipping(&mut |_| BTreeSet::new())?;
+        Ok((state, read))
+    }
+
+    /// [`Self::load_shared`] with readProjectState's `skipChats`: `skip(sessions)` names the Chats whose rows stay on
+    /// disk, returned beside the read for the caller to mark unloaded ([`crate::message_store::open_unloaded`]).
+    pub fn load_skipping(
+        &mut self,
+        skip: &mut dyn FnMut(&Value) -> BTreeSet<ChatId>,
+    ) -> Result<(ProjectState, ProjectStateRead, BTreeSet<ChatId>)> {
         self.verify_owned()?;
         self.messages.saved = None;
-        let read = ProjectRepository::read_project_state_uncompacted(&self.store)?;
+        self.messages.skipped.clear();
+        let (read, skipped) = self.store.read_project_state_skipping(skip)?;
         let mut state = ProjectState::from_value(&read.state);
         if read.storage == MessageStorage::ChatsDb {
-            let rows = self.store.chats().read_rows()?.unwrap_or_default();
+            let rows = self
+                .store
+                .chats()
+                .read_rows_except(&skipped)?
+                .unwrap_or_default();
             let mut saved = SavedMsgs::new();
             for (row, message) in rows.into_iter().zip(state.message_list().iter()) {
                 saved.insert(
@@ -1046,7 +1061,7 @@ impl OwnedProject {
             pending_detail_compaction: pending,
             pending_sidecars: Vec::new(),
         };
-        Ok((state, read))
+        Ok((state, read, skipped))
     }
 }
 

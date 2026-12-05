@@ -22,7 +22,7 @@ Module._resolveFilename = function (request, ...rest) {
   return resolve.call(this, request, ...rest);
 };
 const source = (name) => path.join(repo, "packages/core/src", name);
-const MODULES = ["project-states.cjs", "project-store.cjs", "message-store.cjs", "chat-db.cjs", "project-content.cjs", "chat-pages.cjs"].map(source);
+const MODULES = ["project-states.cjs", "project-store.cjs", "message-store.cjs", "chat-db.cjs", "project-content.cjs", "chat-pages.cjs", "chat-summaries.cjs"].map(source);
 const { snapshot, placeholders } = require("./writer-node.cjs");
 
 /** The runtime's modules, fresh: a crash forgets every per-process cache. */
