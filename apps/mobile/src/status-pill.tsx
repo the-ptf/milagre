@@ -108,6 +108,7 @@ export function StatusPill({
   count,
   total,
   suffix,
+  trailing,
   icon,
   leading,
   tone = "ink2",
@@ -126,6 +127,7 @@ export function StatusPill({
   total?: number;
   /** Text after the count, such as "%". */
   suffix?: string;
+  trailing?: string;
   icon?: IconData;
   leading?: ReactNode;
   tone?: Tone;
@@ -143,7 +145,7 @@ export function StatusPill({
   const kit = useKit();
   const ink = INK_TONES.has(tone) ? inkFor(colors, tone as Parameters<typeof inkFor>[1]) : colors[tone];
   const text: TextStyle = { color: ink, fontSize: FONT_SIZE, lineHeight: LINE_HEIGHT, fontVariant: ["tabular-nums"] };
-  const spoken = [label, count === undefined ? undefined : total === undefined ? `${count}${suffix ?? ""}` : `${count}/${total}`]
+  const spoken = [label, count === undefined ? undefined : total === undefined ? `${count}${suffix ?? ""}` : `${count}/${total}`, trailing]
     .filter((part) => part !== undefined)
     .join(" ");
   return (
@@ -196,6 +198,7 @@ export function StatusPill({
                       )}
                     </Animated.View>
                   )}
+                  {trailing && <Text style={text}>{trailing}</Text>}
                 </Animated.View>
               </Animated.View>
             </View>

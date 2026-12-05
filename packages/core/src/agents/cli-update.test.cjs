@@ -323,8 +323,9 @@ test("a Codex from a Homebrew cask updates only through Homebrew, never npm over
   assert.deepEqual(progress, [{ phase: "download", received: 0, total: 1000 }, { phase: "download", received: 400, total: 1000 }, "stopped"]);
 });
 
-test("a failed Homebrew update reports Homebrew's error line and the end of its output", async () => {
+test("a failed Homebrew update reports Homebrew's error line and its installer output", async () => {
   const commands = [];
+  const stdout = Array.from({ length: 12 }, (_, index) => `Download step ${index + 1}`).join("\n");
   const stderr = "==> Downloading codex\ncurl: (28) Operation timed out\nError: codex: Download failed\nWarning: something else";
   const result = await runCliUpdate("codex", {
     targetVersion: "0.171.0",
@@ -334,13 +335,13 @@ test("a failed Homebrew update reports Homebrew's error line and the end of its 
     release: async () => ({ version: "0.171.0", url: null }),
     execImpl: (cmd, _opts, callback) => {
       commands.push(cmd);
-      callback(Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { code: 1 }), "", stderr);
+      callback(Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { code: 1 }), stdout, stderr);
     },
   });
   assert.equal(commands.length, 1);
   assert.equal(result.ok, false);
   assert.equal(result.error, "Error: codex: Download failed");
-  assert.match(result.log, /Operation timed out/);
+  assert.equal(result.log, `${stdout}\n${stderr}`);
 });
 
 test("a Homebrew run that leaves the old version says so instead of naming npm", async () => {

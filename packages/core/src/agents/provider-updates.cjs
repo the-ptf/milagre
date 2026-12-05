@@ -54,4 +54,51 @@ function createProviderUpdates({
   };
 }
 
-module.exports = { createProviderUpdates, releaseVersion };
+function createCliUpdateQueue({ install, progress, changed }) {
+  const pending = new Map();
+  const failures = new Map();
+  let tail = Promise.resolve();
+  function add(provider, version) {
+    const existing = pending.get(provider);
+    if (existing) return existing.result;
+    failures.delete(provider);
+    const entry = { progress: undefined, result: null };
+    const report = (value) => {
+      entry.progress = value;
+      progress(provider, value);
+      changed();
+    };
+    entry.result = tail.then(async () => {
+      try {
+        report({ phase: "install" });
+        const result = await install(provider, version, report);
+        if (!result.ok) failures.set(provider, { version, error: result.error, log: result.log });
+        return result;
+      } catch (reason) {
+        const error = reason instanceof Error ? reason.message : String(reason);
+        failures.set(provider, { version, error });
+        return { ok: false, error };
+      } finally {
+        pending.delete(provider);
+        changed();
+      }
+    });
+    pending.set(provider, entry);
+    tail = entry.result.then(
+      () => {},
+      () => {},
+    );
+    changed();
+    return entry.result;
+  }
+  function snapshot(update) {
+    const entry = pending.get(update.provider);
+    const failure = failures.get(update.provider);
+    if (failure && failure.version === update.version) return { ...update, queueState: "failed", error: failure.error, log: failure.log };
+    if (!entry) return { ...update, queueState: "available" };
+    return { ...update, queueState: entry.progress ? "updating" : "queued", progress: entry.progress };
+  }
+  return { add, snapshot };
+}
+
+module.exports = { createProviderUpdates, createCliUpdateQueue, releaseVersion };

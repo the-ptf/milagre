@@ -54,6 +54,16 @@ test("beside an iPad's sidebar the panel keeps to the composer's column", () => 
   assert.equal(narrow.width, 760 - 2 * PLAN_PANEL.edge);
 });
 
+test("updates grow from the pill within a narrow pane and stop at 400 points on iPad", () => {
+  const wide = { x: 250, width: 600 };
+  const frame = (room: typeof wide, x: number) =>
+    planPanelFrame({ window: { width: 1024, height: 768 }, insets, pill: { ...pill, x }, room, content: 300, maxWidth: 400 }).to;
+  assert.equal(frame(wide, 280).width, 400);
+  assert.equal(frame(wide, 280).x, 280);
+  assert.equal(frame(wide, 700).x + 400, 850 - PLAN_PANEL.edge);
+  assert.equal(frame({ x: 500, width: 320 }, 520).width, 320 - 2 * PLAN_PANEL.edge);
+});
+
 test("the panel is never smaller than the pill it grows from", () => {
   const { to } = planPanelFrame({ window: { width: 40, height: 100 }, insets, pill, content: 0 });
   assert.ok(to.width >= pill.width);

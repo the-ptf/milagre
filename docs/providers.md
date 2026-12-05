@@ -93,6 +93,10 @@ Rejected: an Ollama provider of its own over Claude Code and Ollama's Anthropic-
 
 Every provider, Claude and Codex included, starts its process and loads a resumed session before it reads the prompt, and none of those calls has a limit of its own: Codex answers `thread/start` and `thread/resume` only after watching every skill folder, which a busy fseventsd has stretched past a minute and, in one report, most of an hour. `start-watch.cjs` bounds that wait for all of them. After 10 seconds the turn shows a step, "Waiting for Codex to load this conversation" (or "to start"), so a stuck start doesn't look like a turn that is working; after 5 minutes the turn fails with a notice to send again or start a new Chat, and the process is stopped. The saved session id is kept, since a slow computer isn't a missing session. Claude has no separate resume call, so its wait runs from the prompt to Claude Code's first message.
 
+## CLI updates
+
+Each computer runs one CLI installer at a time. Desktop and phone submit updates to the same host queue so closing the card or disconnecting a client lets queued installers finish. A retry joins an outstanding request for the same provider. Clients connected to an older host serialize their own requests while connected. The card shows byte counts when the installer reports a download size. Running Chats keep their current process.
+
 ## Accounts
 
 An Account is a saved provider sign-in on one computer. Each provider has a computer default. A Project or Named Link can pick an Account per provider or inherit the default; an omitted assignment inherits dynamically, an explicit `default` pins the connected CLI profile. Desktop and paired phones manage these host-local selections through the daemon.

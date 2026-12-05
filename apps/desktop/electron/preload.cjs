@@ -142,6 +142,20 @@ function backgroundAgentBridge(invoke) {
 /**
  * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
  * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
+ * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "getProviderUpdates" | "updateCli" | "onCliProgress" | "onProviderUpdatesChanged">}
+ */
+function cliUpdateBridge(invoke, listen) {
+  return {
+    getProviderUpdates: () => invoke("agent:provider-updates"),
+    updateCli: (provider, targetVersion) => invoke("agent:update-cli", provider, targetVersion),
+    onProviderUpdatesChanged: (callback) => listen("provider-updates:changed", () => callback()),
+    onCliProgress: (callback) => listen("agent:cli-progress", callback),
+  };
+}
+
+/**
+ * @param {(channel: string, ...args: any[]) => Promise<any>} invoke
+ * @param {(channel: string, callback: (payload: any) => void) => () => void} listen
  * @returns {Pick<import("../app/src/electron.d.ts").MilagreBridge, "listAccounts" | "accountAction" | "submitAccountCode" | "onAccountsChanged" | "connectors" | "secrets">}
  */
 function accountsBridge(invoke, listen) {
@@ -640,10 +654,8 @@ function makeBridge(invoke, listen, send) {
     assignProjectAccount: (scopeKey, provider, accountId) => invoke("accounts:assign", scopeKey, provider, accountId),
     getModels: (scopeKey) => invoke("agent:models", scopeKey),
     getCliStatus: (scopeKey) => invoke("agent:cli-status", scopeKey),
-    getProviderUpdates: () => invoke("agent:provider-updates"),
-    updateCli: (provider, targetVersion) => invoke("agent:update-cli", provider, targetVersion),
+    ...cliUpdateBridge(invoke, listen),
     ...backgroundAgentBridge(invoke),
-    onCliProgress: (callback) => listen("agent:cli-progress", callback),
     interruptAgent: (chatId) => invoke("agent:interrupt", chatId),
     respondToPermission: (chatId, requestId, decision) => invoke("agent:respond-permission", { chatId, requestId, decision }),
     answerQuestion: (chatId, requestId, answers, summary, images, suggestionId) =>
