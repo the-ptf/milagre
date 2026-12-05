@@ -12,7 +12,7 @@ indexmap = { version = "2", features = ["serde"] }
 crypto_box = { version = "0.9.1", default-features = false, features = ["alloc", "salsa20", "std", "rand_core"] }
 rand_core = { version = "0.6", features = ["getrandom"] }
 serde = { version = "1", features = ["derive"] }
-serde_json = { version = "1", features = ["preserve_order", "raw_value"] }
+serde_json = { version = "1", features = ["preserve_order", "raw_value", "float_roundtrip"] }
 subtle = "2.6"
 thiserror = "2"
 
