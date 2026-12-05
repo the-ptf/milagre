@@ -14,6 +14,7 @@ use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_13, weight};
+use crate::ui::motion::Press;
 
 /// The heading (`mx-2 h-8`), the toggle's left padding (`pl-2`) and its gap (`gap-1.5`).
 pub const SCOPE_ROW: f32 = 32.0;
@@ -147,7 +148,6 @@ fn button(look: Look, key: String, icon: &'static rune::Icon, label: String, tip
         .center()
         .radius(RADIUS_CONTROL)
         .hover(t.hover)
-        .press_scale(0.98)
         .hover_alone()
         .role("button")
         .label(label)
@@ -195,7 +195,7 @@ pub fn head(s: &State, look: Look, group: &GroupHead) -> El {
         .items_center()
         .radius(RADIUS_CONTROL)
         .hover(t.hover)
-        .press(t.hover2)
+        .press_now(t.hover2)
         .role("button")
         .label(format!("{} {}", if open { "Collapse" } else { "Expand" }, group.label))
         .expanded(open)

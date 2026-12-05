@@ -18,6 +18,7 @@ use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::field::entry;
+use crate::ui::motion::Press;
 
 const OPTIONS_MAX: f32 = 320.0;
 
@@ -163,7 +164,7 @@ fn option_row(look: Look, key: String, index: usize, option: &crate::data::Quest
         .radius(RADIUS_CONTROL)
         .fill(if on { t.hover2 } else { rune::Color::TRANSPARENT })
         .hover(t.hover)
-        .press(t.hover2)
+        .press_now(t.hover2)
         .role(if multi { "checkbox" } else { "radio" })
         .label(option.label.clone())
         .on_press(move |s: &mut State| pick(s, &label))
@@ -348,7 +349,7 @@ pub fn send_button(s: &State, look: Look, size: f32) -> Option<El> {
         .no_window_drag()
         .child(icons::glyph(&icons::ARROW_UP_02, IconSize::S16, t.on_ink));
     Some(if enabled {
-        button.press_scale(crate::ui::motion::PRESS_SCALE).hover_fill(t.ink.alpha(t.ink.a * 0.9)).on_press(advance)
+        button.hover_fill(t.ink.alpha(t.ink.a * 0.9)).on_press(advance)
     } else {
         button.opacity(crate::ui::button::DISABLED_OPACITY).disabled(true)
     })

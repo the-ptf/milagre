@@ -4,7 +4,7 @@
 //! sends `chat:btw-stop`; Dismiss, its button or Escape, hides that answer and stops it; Bring back quotes the answer
 //! into the prompt as "Side question" and dismisses it. The palette's Ask a side question shows a dismissed one again.
 
-use rune::{Anim, El, KeyEvent, Transition, Tx, col, row, text};
+use rune::{El, KeyEvent, Tx, col, row, text};
 use serde_json::{Value, json};
 
 use crate::app::State;
@@ -20,7 +20,6 @@ use crate::theme::elevation::{shadow_composer, with_shadows};
 use crate::theme::metrics::{RADIUS_INLINE, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
-use crate::ui::motion::{BASE, EASE_ENTER, curve};
 use crate::workspace::panel::changes::kit::mono;
 
 /// The overlay's key (`data-btw-overlay`).
@@ -272,8 +271,6 @@ pub fn overlay(s: &State, look: Look) -> Option<El> {
         .fill(t.surface)
         .clip_rounded(RADIUS_WINDOW)
         .child(header(look, state))
-        .child(body(s, look, state).key(BODY).max_h(height - HEADER).scroll(rune::ScrollSpec::default()))
-        .transition(Transition::offset(0.0, 4.0))
-        .transition_motion(curve(BASE, EASE_ENTER, look.ap.motion), Anim::INSTANT);
+        .child(body(s, look, state).key(BODY).max_h(height - HEADER).scroll(rune::ScrollSpec::default()));
     Some(with_shadows(card, shadow_composer(t)))
 }

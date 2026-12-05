@@ -1,10 +1,10 @@
 //! The `@` and `/` menu's panel (`composer/PromptMenu.tsx`, `PromptMenuFrame` and `.prompt-menu-frame` in
-//! `styles.css`): a tray that rises from behind the composer, 20 in from its sides, its top corners at the window
+//! `styles.css`): a tray behind the composer, 20 in from its sides, its top corners at the window
 //! radius and its foot tucked 14 under the card, which turns solid while it shows. In an open Chat it docks over the
 //! card; in the new-Chat tray it sits in the flow above the tray and pushes it down. One line per row (name, muted
-//! description, source) and one highlight that slides to the selected row (`data-prompt-menu-highlight`).
+//! description, source) and one highlight on the selected row (`data-prompt-menu-highlight`).
 
-use rune::{Anim, Color, El, Icon, Transition, Tx, col, el, row, text};
+use rune::{Color, El, Icon, Tx, col, el, row, text};
 
 use super::menu::{MenuRow, PARADISE_MENTION, Pick};
 use super::prompt::MenuKind;
@@ -16,7 +16,6 @@ use crate::theme::colors::color;
 use crate::theme::elevation::{shadow_raised, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
-use crate::ui::motion::{BASE, EASE_ENTER, SLOW, curve};
 
 /// The list's key, which the selection scrolls inside.
 pub const LIST: &str = "composer/menu/list";
@@ -32,8 +31,6 @@ const DOCKED_MAX: (f32, f32) = (288.0, 0.35);
 const CENTERED_MAX: (f32, f32) = (192.0, 0.28);
 /// `--scroll-fade-size: 48px` on the tray's list.
 const SCROLL_FADE: f32 = 48.0;
-/// `prompt-tray-rise`: the panel rises 48 into place.
-const RISE: f32 = 48.0;
 /// A row's `gap-2.5` and the share of it a name may take before it truncates (`max-w-[60%]`).
 const ROW_GAP: f32 = 10.0;
 const ROW_PAD: f32 = 8.0;
@@ -115,14 +112,13 @@ fn row_view(look: Look, i: usize, menu_row: &MenuRow, current: bool, mentions: b
         .children(menu_row.source.clone().map(|source| text(source).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).nowrap()))
 }
 
-/// The selected row's highlight: `top` and `height` move on `180ms var(--ease-enter)`, as main's span does.
+/// The selected row's highlight, as main's span draws it.
 fn highlight(look: Look, selected: usize) -> El {
     el().key(HIGHLIGHT)
         .pin(Some(0.0), Some(selected as f32 * CONTROL_MD), Some(0.0), None)
         .h(CONTROL_MD)
         .radius(RADIUS_CONTROL)
         .fill(look.t.hover2)
-        .frame_motion(curve(BASE, EASE_ENTER, look.ap.motion))
 }
 
 /// What the list says with no rows: skills still loading for `/`, else that nothing matches.
@@ -177,9 +173,7 @@ fn panel(s: &State, look: Look, tray: Tray) -> Option<El> {
         .pb(PANEL_FOOT)
         .corners([RADIUS_WINDOW, RADIUS_WINDOW, 0.0, 0.0])
         .fill(t.surface)
-        .child(list)
-        .transition(Transition::offset(0.0, RISE))
-        .transition_motion(curve(SLOW, EASE_ENTER, look.ap.motion), Anim::INSTANT);
+        .child(list);
     Some(with_shadows(panel, shadow_raised(t)))
 }
 

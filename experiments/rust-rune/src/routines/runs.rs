@@ -19,6 +19,7 @@ use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
+use crate::ui::motion::Press as _;
 use crate::ui::spinner;
 
 /// The days shown at first, and how many more Show earlier days adds.
@@ -146,15 +147,17 @@ fn line(look: Look, icon: El, shown: Line) -> El {
         e = e.fill(t.hover2);
     }
     if let Some(press) = shown.press {
-        e = e.role("button").focusable(true).no_window_drag().hover(t.hover).press(t.hover2).on_press(move |s: &mut State| match &press {
-            Press::Chat(key) => s.open_run_chat(key),
-            Press::Flow(run) => s.flow_open_run(run),
-            Press::Fold(key) => {
-                if !s.routines.expanded.remove(key) {
-                    s.routines.expanded.insert(key.clone());
+        e = e.role("button").focusable(true).no_window_drag().hover(t.hover).press_now(t.hover2).on_press(
+            move |s: &mut State| match &press {
+                Press::Chat(key) => s.open_run_chat(key),
+                Press::Flow(run) => s.flow_open_run(run),
+                Press::Fold(key) => {
+                    if !s.routines.expanded.remove(key) {
+                        s.routines.expanded.insert(key.clone());
+                    }
                 }
-            }
-        });
+            },
+        );
         if let Some(open) = shown.expanded {
             e = e.expanded(open);
         }

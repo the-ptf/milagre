@@ -22,6 +22,7 @@ use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
 use crate::ui::field::entry;
+use crate::ui::motion::Press;
 use crate::ui::scroll::scroll_area;
 use crate::workspace::chat::transcript::approval::{always_allow_label, approval_kind, approval_note, parameter_list};
 use crate::workspace::chat::transcript::state::{Then, act};
@@ -421,7 +422,7 @@ fn option_row(look: Look, at: &str, index: usize, label: &str, description: Opti
         .radius(RADIUS_CONTROL)
         .fill(if on { t.hover2 } else { rune::Color::TRANSPARENT })
         .hover(t.hover)
-        .press(t.hover2)
+        .press_now(t.hover2)
         .role(if multi { "checkbox" } else { "radio" })
         .label(label.to_string())
         .opacity(if disabled { 0.5 } else { 1.0 })

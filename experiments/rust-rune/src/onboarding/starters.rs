@@ -1,7 +1,7 @@
 //! `FirstChatStarters`: above the first Chat's composer after onboarding opened a Project, three things to start
 //! with; picking one sends its prompt.
 
-use rune::{Beat, Easing, El, Icon, Sequence, TextEdit, Tx, col, row, text};
+use rune::{El, Icon, TextEdit, Tx, col, row, text};
 
 use super::first_chat_starters;
 use crate::app::State;
@@ -9,8 +9,6 @@ use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
 use crate::theme::typography::{REGULAR, TEXT_13, TEXT_17, weight};
-
-const FADE_UP: &[Beat] = &[Beat::new(0.0).opacity(0.0).translate(0.0, 8.0), Beat::new(0.3).easing(Easing::ENTER)];
 
 fn glyph(id: &str) -> &'static Icon {
     match id {
@@ -64,14 +62,15 @@ pub fn view(s: &State, look: Look) -> Option<El> {
         .w_full()
         .gap(8.0)
         .children(first_chat_starters(name).into_iter().map(|(id, label, prompt)| starter(look, id, label, prompt)));
-    let starters = col()
-        .key("first-chat")
-        .role("region")
-        .label("What should we make first?")
-        .w_full()
-        .gap(12.0)
-        .px(4.0)
-        .child(text("What should we make first?").role("heading").font(look.ui(TEXT_17)).color(t.ink))
-        .child(list);
-    Some(if s.onboarding.still { starters } else { starters.sequence(Sequence::new(FADE_UP)) })
+    Some(
+        col()
+            .key("first-chat")
+            .role("region")
+            .label("What should we make first?")
+            .w_full()
+            .gap(12.0)
+            .px(4.0)
+            .child(text("What should we make first?").role("heading").font(look.ui(TEXT_17)).color(t.ink))
+            .child(list),
+    )
 }

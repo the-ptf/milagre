@@ -7,7 +7,7 @@
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rune::{Latest, Tx, Waker};
+use rune::{Latest, Waker};
 
 use super::driver::Live;
 use super::source::LiveSource;
@@ -148,14 +148,13 @@ pub fn setup(s: &mut State, waker: Waker) {
 }
 
 /// `AppSpec::poll`: takes a rebuilt model.
-pub fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
+pub fn poll(s: &mut State) -> bool {
     let booted = s.boot.waiting && s.live.as_ref().is_some_and(|shell| !shell.booting());
     let lists = s.live.as_mut().is_some_and(LiveShell::lists_moved);
     let models = s.live.as_mut().is_some_and(LiveShell::models_moved);
     if booted {
         let first = s.live.as_mut().map(LiveShell::first_model).unwrap_or_default();
         land(s, first);
-        tx.animated();
         s.boot_done();
         return true;
     }
