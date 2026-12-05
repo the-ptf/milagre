@@ -271,6 +271,14 @@ impl Reducer {
         self.notice.is_none() && !(self.applied && self.recent_read)
     }
 
+    /// This computer's `agent:models`; [`crate::data::MODELS`] moves when the lists changed.
+    pub fn set_models(&mut self, models: crate::data::AgentModels) {
+        if models != self.models {
+            self.models = models;
+            self.topics.bump(crate::data::MODELS);
+        }
+    }
+
     /// Marks a change made outside the event stream (usage, computers, a notice).
     pub fn touch(&mut self) {
         self.version += 1;

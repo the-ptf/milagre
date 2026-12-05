@@ -21,6 +21,8 @@ pub struct LiveShell {
     seen: u64,
     /// The store's [`super::store::Reducer::lists`] the sidebar last read.
     lists: u64,
+    /// The store's [`crate::data::MODELS`] version the composer last read.
+    models: u64,
     open: Option<String>,
     rebuild: Latest<ShellModel>,
 }
@@ -46,6 +48,7 @@ impl LiveShell {
             source,
             seen: live.store.version(),
             lists: live.store.read(|reducer| reducer.lists),
+            models: live.store.read(|reducer| reducer.topics.version(crate::data::MODELS)),
             open: Some(model.chat.key.clone()).filter(|key| !key.is_empty()),
             rebuild: Latest::default(),
         };
@@ -58,7 +61,7 @@ impl LiveShell {
         let publisher = live.clone();
         crate::platform::webview::cdp::set_publisher(Box::new(move |publication| super::browser::publish(publisher.as_ref(), publication)));
         let source = LiveSource::new(live.clone());
-        LiveShell { source, seen: 0, lists: 0, open: None, rebuild: Latest::default() }
+        LiveShell { source, seen: 0, lists: 0, models: 0, open: None, rebuild: Latest::default() }
     }
 
     /// The model the splash gives way to, built now from what the store holds.
@@ -77,6 +80,12 @@ impl LiveShell {
     pub fn lists_moved(&mut self) -> bool {
         let lists = self.live().store.read(|reducer| reducer.lists);
         std::mem::replace(&mut self.lists, lists) != lists
+    }
+
+    /// True once when this computer's model lists changed since the composer last read them.
+    pub fn models_moved(&mut self) -> bool {
+        let models = self.live().store.read(|reducer| reducer.topics.version(crate::data::MODELS));
+        std::mem::replace(&mut self.models, models) != models
     }
 
     pub fn live(&self) -> &Arc<Live> {
@@ -142,6 +151,7 @@ pub fn setup(s: &mut State, waker: Waker) {
 pub fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     let booted = s.boot.waiting && s.live.as_ref().is_some_and(|shell| !shell.booting());
     let lists = s.live.as_mut().is_some_and(LiveShell::lists_moved);
+    let models = s.live.as_mut().is_some_and(LiveShell::models_moved);
     if booted {
         let first = s.live.as_mut().map(LiveShell::first_model).unwrap_or_default();
         land(s, first);
@@ -155,7 +165,10 @@ pub fn poll(s: &mut State, _: f64, tx: &mut Tx) -> bool {
     if lists && !s.boot.waiting {
         s.sidebar_read_again();
     }
-    landed || lists
+    if models && !s.boot.waiting {
+        s.composer_models_again();
+    }
+    landed || lists || models
 }
 
 fn land(s: &mut State, model: ShellModel) -> bool {

@@ -389,6 +389,10 @@ impl DataSource for LiveSource {
         then(self.composer(Action::RemoveQueued { scope, chat, id }), |_| Ok(()))
     }
 
+    fn read_models_again(&self) {
+        self.live.follow(Follow::Models);
+    }
+
     fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels> {
         let computer = scope.computer();
         if computer == LOCAL {

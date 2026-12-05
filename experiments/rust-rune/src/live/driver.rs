@@ -470,7 +470,7 @@ impl Driver {
                 reducer.recent = recent;
             }
             if let Some(models) = refreshed.models {
-                reducer.models = models;
+                reducer.set_models(models);
             }
             if let Some(usage) = refreshed.usage {
                 reducer.usage = usage;

@@ -238,6 +238,10 @@ pub trait DataSource: Send + Sync + 'static {
     /// `agent:models [scope]` → `AgentModels`: each provider's reported models on the scope's computer.
     fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels>;
 
+    /// Reads this computer's `agent:models` again (main's `PROVIDERS_UPDATED`, after a CLI update installs);
+    /// [`MODELS`] moves when it lands. Sources whose lists don't change do nothing.
+    fn read_models_again(&self) {}
+
     /// One write to the host, as [`Write::method`] names its daemon method: the composer's [`Write::Composer`]
     /// (`/compact`, the PR pill, `/btw`, Restore Chat), the sidebar's [`Write::Host`], the Chat column's
     /// [`Write::Chat`], a PR's [`Write::Pr`] and the commit dialog's [`Write::Repo`], answered with what the column
@@ -376,6 +380,10 @@ pub trait DataSource: Send + Sync + 'static {
 /// The [`DataSource::topic`] that moves when the settings the host keeps (follow-ups, Done retention, device notes,
 /// Auto update) have been read into [`DataSource::read_settings`].
 pub const HOST_SETTINGS: &str = "settings:host";
+
+/// The [`DataSource::topic`] that moves when this computer's `agent:models` lands again: the window read it after its
+/// first frame, or after a CLI update ([`DataSource::read_models_again`]).
+pub const MODELS: &str = "agent:models";
 
 fn not_read<T: Send + 'static>(method: &str, cwd: &str, what: impl std::fmt::Display) -> DataFuture<T> {
     ready(Err(anyhow::anyhow!("This window doesn't run {method} ({cwd} {what}).")))

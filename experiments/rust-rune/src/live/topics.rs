@@ -19,6 +19,8 @@ use crate::data::panel::PanelAsks;
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Follow {
     Usage,
+    /// This computer's `agent:models`, after a CLI update.
+    Models,
     /// The paired computers, from the snapshot the push carried.
     Computers,
     /// A paired computer's scope, by its key here (`<computer>|<path>`: the host names a paired computer's pushes

@@ -148,3 +148,17 @@ fn the_hosts_browser_panel_asks_are_kept_in_order_with_a_paired_computers_closes
     );
     assert_eq!(reducer.topics.asks.after(1).len(), 1);
 }
+
+#[test]
+fn models_that_land_again_move_their_topic_only_when_the_lists_changed() {
+    let mut reducer = reducer();
+    let opus =
+        |name: &str| vec![("claude".into(), vec![crate::data::ReportedModel { id: name.into(), name: name.into(), ..Default::default() }])];
+    land(&mut reducer, Landed::Models(opus("Opus 5.5")));
+    assert_eq!(reducer.topics.version(crate::data::MODELS), 1);
+    land(&mut reducer, Landed::Models(opus("Opus 5.5")));
+    assert_eq!(reducer.topics.version(crate::data::MODELS), 1, "the 30-second refresh read the same lists");
+    land(&mut reducer, Landed::Models(opus("Opus 6")));
+    assert_eq!(reducer.topics.version(crate::data::MODELS), 2);
+    assert_eq!(&*reducer.models[0].1[0].name, "Opus 6");
+}

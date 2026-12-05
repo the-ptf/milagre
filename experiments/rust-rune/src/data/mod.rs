@@ -73,6 +73,6 @@ pub use provider::Provider;
 pub use runs::*;
 pub use send::*;
 pub use settings::{MemorySettings, SettingsMap};
-pub use source::{DataFuture, DataSource, HOST_SETTINGS, Polled, block_on, now, poll_once, ready, repo_step, then};
+pub use source::{DataFuture, DataSource, HOST_SETTINGS, MODELS, Polled, block_on, now, poll_once, ready, repo_step, then};
 pub use usage::*;
 pub use write::*;

@@ -257,6 +257,12 @@ pub(crate) fn ready_now<T>(future: DataFuture<T>) -> Option<anyhow::Result<T>> {
     }
 }
 
+/// What the picker offers on the scope's computer.
+pub fn models_of(source: &dyn DataSource, scope: &ScopeKey) -> Arc<[catalog::ModelOption]> {
+    let reports = ready_now(source.models(scope.clone())).and_then(Result::ok).unwrap_or_default();
+    catalog::merge(&reports).into()
+}
+
 impl Composer {
     /// The composer of the Chat `key`, read from `source`: its provider, model, permission, context and queue, the
     /// Project's files and skills, the Chats and computers `@` names, and the Chat's draft. History carries over.
@@ -373,8 +379,7 @@ impl Composer {
 
     /// The scope's computer's reported models over the catalog (`mergeModels`).
     pub fn read_models(&mut self, source: &dyn DataSource, scope: &ScopeKey) {
-        let reports = ready_now(source.models(scope.clone())).and_then(Result::ok).unwrap_or_default();
-        self.models = catalog::merge(&reports).into();
+        self.models = models_of(source, scope);
     }
 
     /// `promptPlaceholder`, or Claude's predicted follow-up while the prompt is empty and nothing runs.
