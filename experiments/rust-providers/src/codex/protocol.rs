@@ -177,6 +177,7 @@ pub mod methods {
     pub const THREAD_READ: &str = "thread/read";
     pub const THREAD_TURNS_LIST: &str = "thread/turns/list";
     pub const TURN_START: &str = "turn/start";
+    pub const THREAD_COMPACT_START: &str = "thread/compact/start";
     pub const TURN_STEER: &str = "turn/steer";
     pub const TURN_INTERRUPT: &str = "turn/interrupt";
     // Client -> Codex notifications.

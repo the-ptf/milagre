@@ -1,5 +1,6 @@
 //! `pi-rpc.cjs`: Pi in RPC mode, one JSON record per line on stdin and stdout, split on LF only, and `killTree` from
 //! `process-tree.cjs` for stopping it with its process group.
+use crate::acp::process::{escaped_descendants, signal_descendants, Descendant};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -39,6 +40,23 @@ pub enum RpcInput {
 }
 
 pub type Deliver = Arc<dyn Fn(RpcInput) + Send + Sync>;
+
+/// Kills the process group of a Pi whose reader was dropped unreaped, as when its session thread panicked.
+struct Orphan {
+    pid: i32,
+    reaped: Arc<AtomicBool>,
+}
+
+impl Drop for Orphan {
+    fn drop(&mut self) {
+        if !self.reaped.load(Ordering::SeqCst) {
+            unsafe {
+                libc::kill(-self.pid, libc::SIGKILL);
+                libc::kill(self.pid, libc::SIGKILL);
+            }
+        }
+    }
+}
 
 /// One Pi process.
 pub struct Rpc {
@@ -202,7 +220,14 @@ impl Rpc {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let flag = reaped.clone();
+        let orphan = pid
+            .and_then(|pid| i32::try_from(pid).ok())
+            .map(|pid| Orphan {
+                pid,
+                reaped: reaped.clone(),
+            });
         tokio::spawn(async move {
+            let _orphan = orphan;
             let tail = Arc::new(Mutex::new(String::new()));
             let errors = stderr.map(|stderr| tokio::spawn(read_stderr(stderr, tail.clone())));
             if let Some(stdout) = stdout {
@@ -271,16 +296,21 @@ impl Rpc {
         Ok(())
     }
 
-    /// `close()`: `killTree` on the process group, SIGTERM then SIGKILL after the grace. The handle finishes once the
-    /// group is gone.
-    pub fn close(&mut self) -> JoinHandle<()> {
+    /// `close({ descendants })`: `killTree` on the process group, SIGTERM then SIGKILL after the grace, with
+    /// `descendants` also every process below Pi that left its group. The handle finishes once they are gone.
+    pub fn close(&mut self, descendants: bool) -> JoinHandle<()> {
         let pid = self.pid;
         let reaped = self.reaped.clone();
         tokio::spawn(async move {
             let Some(pid) = pid.and_then(|pid| i32::try_from(pid).ok()) else {
                 return;
             };
-            kill_tree(pid, &reaped).await;
+            let others = if descendants {
+                escaped_descendants(pid as u32).await
+            } else {
+                Vec::new()
+            };
+            kill_tree(pid, &reaped, &others).await;
         })
     }
 }
@@ -289,7 +319,28 @@ fn group_alive(pid: i32) -> bool {
     unsafe { libc::kill(-pid, 0) == 0 }
 }
 
-fn send(pid: i32, signal: i32, reaped: &AtomicBool) {
+fn alive(pid: i32) -> bool {
+    unsafe { libc::kill(pid, 0) == 0 }
+}
+
+fn leader(others: &[Descendant], entry: &Descendant) -> bool {
+    others
+        .iter()
+        .any(|other| other.pid == entry.pgid && other.pgid == other.pid)
+}
+
+fn others_alive(others: &[Descendant]) -> bool {
+    others.iter().any(|entry| {
+        if leader(others, entry) {
+            group_alive(entry.pgid)
+        } else {
+            alive(entry.pid)
+        }
+    })
+}
+
+fn send(pid: i32, signal: i32, reaped: &AtomicBool, others: &[Descendant]) {
+    signal_descendants(others, signal);
     if unsafe { libc::kill(-pid, signal) } == 0 {
         return;
     }
@@ -305,10 +356,14 @@ fn send(pid: i32, signal: i32, reaped: &AtomicBool) {
     }
 }
 
-async fn wait_gone(pid: i32, reaped: &AtomicBool, within: Duration) -> bool {
+fn tree_alive(pid: i32, reaped: &AtomicBool, others: &[Descendant]) -> bool {
+    group_alive(pid) || !reaped.load(Ordering::SeqCst) || others_alive(others)
+}
+
+async fn wait_gone(pid: i32, reaped: &AtomicBool, others: &[Descendant], within: Duration) -> bool {
     let deadline = tokio::time::Instant::now() + within;
     loop {
-        if !group_alive(pid) && reaped.load(Ordering::SeqCst) {
+        if !tree_alive(pid, reaped, others) {
             return true;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -318,14 +373,14 @@ async fn wait_gone(pid: i32, reaped: &AtomicBool, within: Duration) -> bool {
     }
 }
 
-async fn kill_tree(pid: i32, reaped: &AtomicBool) {
-    if !group_alive(pid) && reaped.load(Ordering::SeqCst) {
+async fn kill_tree(pid: i32, reaped: &AtomicBool, others: &[Descendant]) {
+    if !tree_alive(pid, reaped, others) {
         return;
     }
-    send(pid, libc::SIGTERM, reaped);
-    if wait_gone(pid, reaped, KILL_GRACE).await {
+    send(pid, libc::SIGTERM, reaped, others);
+    if wait_gone(pid, reaped, others, KILL_GRACE).await {
         return;
     }
-    send(pid, libc::SIGKILL, reaped);
-    wait_gone(pid, reaped, KILL_GRACE).await;
+    send(pid, libc::SIGKILL, reaped, others);
+    wait_gone(pid, reaped, others, KILL_GRACE).await;
 }

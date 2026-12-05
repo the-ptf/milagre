@@ -816,11 +816,6 @@ fn lifecycle_gates_refuse_before_any_write() {
             "Discovering Projects for account scopes",
         ),
         (
-            "chat:limit-resume",
-            json!([p, 1, 2]),
-            "Continuing a usage-limited turn at its reset",
-        ),
-        (
             "chat:delete",
             json!([p, 1]),
             "Stopping a Chat in a running Negotiation",

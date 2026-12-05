@@ -5,14 +5,18 @@ use super::js::{self, str_of};
 use super::lease::Lease;
 use super::permissions::{Access, Escalation};
 use super::server::Signal;
-use super::start::{self, Catalog, Liveness, Progress, StartError};
+use super::start::{Catalog, Liveness, Progress, StartError};
 use super::Config;
-use crate::adapter::{Command, Commands, Sink};
+use crate::adapter::{Command, Commands, Idle, Retry, Sink};
 use crate::messages::{crash_message, failed_with, missing_cli_message};
 use crate::pending::{PendingPermissions, PendingQuestions};
-use milagre_owner_store::chat_host::{ProviderError, ProviderErrorKind, TurnId};
+use milagre_owner_store::chat_host::TurnId;
 use serde_json::{json, Map, Value};
-use std::{collections::HashSet, sync::Arc, time::Duration};
+use std::{
+    collections::{HashSet, VecDeque},
+    sync::Arc,
+    time::Duration,
+};
 use tokio::{sync::mpsc, time::Instant};
 
 pub(super) const PROVIDER: &str = "opencode";
@@ -112,10 +116,8 @@ pub(super) struct Session {
     pub(super) internal_receiver: Option<mpsc::UnboundedReceiver<Internal>>,
     pub(super) progress: mpsc::UnboundedSender<(u64, Progress)>,
     pub(super) progress_receiver: Option<mpsc::UnboundedReceiver<(u64, Progress)>>,
-}
-
-pub(super) fn closed_error() -> ProviderError {
-    ProviderError::new(ProviderErrorKind::Unavailable, start::SESSION_CLOSED)
+    pub(super) idle: std::sync::Mutex<Idle>,
+    pub(super) retry: Retry,
 }
 
 fn strings(value: Option<&Value>) -> Vec<String> {
@@ -156,6 +158,7 @@ impl Session {
         };
         let (internal, internal_receiver) = mpsc::unbounded_channel();
         let (progress, progress_receiver) = mpsc::unbounded_channel();
+        let idle = std::sync::Mutex::new(Idle::new(config.idle));
         Session {
             config,
             sink,
@@ -193,11 +196,29 @@ impl Session {
             internal_receiver: Some(internal_receiver),
             progress,
             progress_receiver: Some(progress_receiver),
+            idle,
+            retry: Vec::new(),
         }
     }
 
     pub fn emit(&self, event: Value) {
+        self.idle().saw(&event, self.turn_active);
         self.sink.agent(self.turn, event);
+    }
+
+    pub(super) fn idle(&self) -> std::sync::MutexGuard<'_, Idle> {
+        self.idle
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    /// A start that resolved cancelled.
+    pub(super) fn cancelled_start(&self, turn: TurnId) {
+        self.idle().cancelled(self.turn_active);
+        self.sink.started(
+            turn,
+            json!({ "turnId": null, "steered": false, "cancelled": true }),
+        );
     }
 
     /// `this.call(method, path, body, { query })` in the background; the answer is ignored.
@@ -224,9 +245,16 @@ impl Session {
         });
     }
 
-    /// Runs the session until `Close`, its own close or the end of `commands`.
-    pub async fn run(mut self, first: Command, mut commands: Commands) {
-        self.command(first);
+    /// Runs the session until `Close`, its own close or the end of `commands`; gives back the commands and the turns
+    /// it couldn't take.
+    pub async fn run(
+        mut self,
+        queued: VecDeque<Command>,
+        mut commands: Commands,
+    ) -> (Commands, Retry) {
+        for command in queued {
+            self.command(command);
+        }
         let mut internal = self
             .internal_receiver
             .take()
@@ -244,6 +272,7 @@ impl Session {
                 .unwrap_or(far);
             let interrupt_at = self.interrupt_at.unwrap_or(far);
             let wake_at = self.wake_at.unwrap_or(far);
+            let idle_at = self.idle().deadline().map(Instant::from_std);
             let signals = async {
                 match self.subscription.as_mut() {
                     Some((_, receiver)) => receiver.recv().await,
@@ -274,31 +303,38 @@ impl Session {
                     self.settle("session.execution.succeeded", None);
                 }
                 _ = tokio::time::sleep_until(watch_at), if self.watch.is_some() => self.watch_tick(),
+                _ = tokio::time::sleep_until(idle_at.unwrap_or(far)), if idle_at.is_some() => {
+                    self.close().await;
+                    break;
+                }
             }
             if self.closed {
                 break;
             }
             self.resume_waiters();
         }
-        self.drain(commands);
+        self.drain();
+        (commands, std::mem::take(&mut self.retry))
     }
 
-    /// Commands queued behind the session's end: their turns can't start here.
-    fn drain(&mut self, mut commands: Commands) {
+    /// The messages that waited for a turn of this session, which closed: each starts on the next session unless a
+    /// Stop came after it.
+    fn drain(&mut self) {
         for waiter in std::mem::take(&mut self.waiters) {
-            self.sink.start_failed(waiter.turn, closed_error());
-        }
-        commands.close();
-        while let Ok(command) = commands.try_recv() {
-            if let Command::Start { turn, .. } = command {
-                self.sink.start_failed(turn, closed_error());
+            if waiter.stops.is_some_and(|stops| stops != self.stops) {
+                self.cancelled_start(waiter.turn);
+            } else {
+                self.retry.push((waiter.turn, waiter.request));
             }
         }
     }
 
     fn command(&mut self, command: Command) {
         match command {
-            Command::Start { turn, request } => self.start_turn(turn, request),
+            Command::Start { turn, request } => {
+                self.idle().starting();
+                self.start_turn(turn, request)
+            }
             Command::Interrupt { .. } => self.interrupt(),
             Command::Permission {
                 request_id,
@@ -324,7 +360,7 @@ impl Session {
 
     pub(super) fn start_turn(&mut self, turn: TurnId, request: Value) {
         if self.closed {
-            self.sink.start_failed(turn, closed_error());
+            self.retry.push((turn, request));
             return;
         }
         if self.turn_active {

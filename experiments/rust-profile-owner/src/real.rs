@@ -18,6 +18,7 @@ use milagre_owner_store::{chat_host::Provider, Isolation};
 pub use milagre_rust_runtime::agent_providers::AgentLaunch;
 pub use milagre_rust_runtime::profile_providers::Launch;
 use milagre_rust_runtime::{
+    agent_models::{ModelCatalog, ModelLaunches},
     agent_providers::{self, Vendor},
     profile_providers::{self, Check},
 };
@@ -271,6 +272,7 @@ fn agent(launch: Launch) -> (AgentLaunch, Option<PathBuf>) {
 
 fn compose(
     real: RealProviders,
+    catalog: &ModelCatalog,
     app_version: String,
     isolation: &Isolation,
     data_lock: &DataLock,
@@ -310,7 +312,7 @@ fn compose(
             lifetime.clone(),
             owned(data_lock),
         );
-        let servers = agent_providers::OpenCodeServers::default();
+        let servers = catalog.opencode_servers();
         providers.push(tldr_router("opencode", isolation, &drains, move |tldr| {
             agent_providers::opencode(
                 &launch,
@@ -328,7 +330,7 @@ fn compose(
             lifetime.clone(),
             owned(data_lock),
         );
-        let models = agent_providers::pi_models();
+        let models = catalog.pi_models();
         providers.push(tldr_router("pi", isolation, &drains, move |tldr| {
             agent_providers::pi(
                 &launch,
@@ -349,11 +351,12 @@ fn compose(
         let Some((launch, profile)) = launch else {
             continue;
         };
-        let (skills, lifetime, check, version) = (
+        let (skills, lifetime, check, version, report) = (
             real.skills_directory.clone(),
             lifetime.clone(),
             owned(data_lock),
             app_version.clone(),
+            catalog.antigravity_report(),
         );
         providers.push(tldr_router(
             vendor.provider(),
@@ -367,6 +370,7 @@ fn compose(
                     &skills,
                     tldr,
                     &version,
+                    Some(report.clone()),
                     lifetime.clone(),
                     check.clone(),
                 )
@@ -401,12 +405,26 @@ fn compose(
 /// the CLIs `real` names.
 pub fn start_with_real_providers(options: &Options, real: RealProviders) -> Result<Owner, String> {
     let version = options.app_version.clone();
-    crate::start_composed(
+    let catalog = Arc::new(ModelCatalog::new(ModelLaunches {
+        claude: real.claude.clone(),
+        codex: real.codex.clone(),
+        opencode: real.opencode.clone(),
+        pi: real.pi.clone(),
+        antigravity: real.antigravity.clone(),
+        kiro: real.kiro.clone(),
+        grok: real.grok.clone(),
+        client_version: version.clone(),
+    }));
+    let shared = catalog.clone();
+    crate::start_with_models(
         options,
         Box::new(move |isolation, data_lock, drains| {
-            Ok(compose(real, version, isolation, data_lock, drains))
+            Ok(compose(
+                real, &shared, version, isolation, data_lock, drains,
+            ))
         }),
         Arc::new(crate::accounts::NoIdentities),
+        Arc::new(move || catalog.read()),
     )
 }
 

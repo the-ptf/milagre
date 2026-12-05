@@ -224,6 +224,20 @@ fn main() {
                 out.notify("turn/started", json!({ "threadId": thread, "turn": { "id": current.turn, "status": "inProgress" } }));
                 turn = start_turn(&scenario, &out, current);
             }
+            "thread/compact/start" => {
+                let thread = params.get("threadId").and_then(Value::as_str).unwrap_or_default().to_string();
+                let current = Turn { thread: thread.clone(), turn: "turn-compact".into(), waiting: None };
+                let item = json!({ "type": "contextCompaction", "id": "compact-item-1" });
+                out.reply(&id, json!({}));
+                out.notify("turn/started", json!({ "threadId": thread, "turn": { "id": current.turn, "status": "inProgress" } }));
+                out.notify("item/started", json!({ "threadId": thread, "turnId": current.turn, "item": item }));
+                out.notify(
+                    "thread/tokenUsage/updated",
+                    json!({ "threadId": thread, "turnId": current.turn, "tokenUsage": { "total": {}, "last": { "totalTokens": 36110 }, "modelContextWindow": 258400 } }),
+                );
+                out.notify("item/completed", json!({ "threadId": thread, "turnId": current.turn, "item": item }));
+                complete(&out, &current, "completed");
+            }
             "turn/steer" if scenario == "steer-late" => {
                 // The turn ended just before the steer arrived.
                 out.error(&id, -32600, "no active turn to steer");

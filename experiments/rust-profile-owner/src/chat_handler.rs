@@ -186,6 +186,12 @@ impl Profile {
         self.publish_chat_notices_with(core, |channel, payload| {
             publication.emit(channel, payload)
         })?;
+        if core.limits.observing() {
+            self.observe_limits(core);
+            self.publish_chat_notices_with(core, |channel, payload| {
+                publication.emit(channel, payload)
+            })?;
+        }
         if core.naming.is_empty() {
             return Ok(());
         }
@@ -231,6 +237,7 @@ impl Profile {
                     if let Some(seq) = seq {
                         core.run_seq = core.run_seq.max(seq);
                     }
+                    self.note_limit(core, &chat, &event);
                 }
                 Notice::Broadcast { project } | Notice::ProjectReady { project } => {
                     if core.host.require_project_ready(&project).is_err() {
@@ -318,6 +325,7 @@ impl Profile {
                 for error in core.host.tick(now_ms()) {
                     eprintln!("profile ChatHost tick: {error}");
                 }
+                owner.sweep_limits(&mut core);
                 Self::forget_captures();
                 owner.refresh_due_diffs(&mut core, now_ms());
                 owner.publish_chat_notices(&mut core, publication)

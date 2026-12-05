@@ -18,6 +18,9 @@
 //!   unless it is the open one, archive finished subagents and move the queue on.
 //! - **Answers.** `agent:respond-permission` and `agent:answer-question` through the provider, settled asynchronously.
 //! - **Cancel.** `agent:interrupt` asks the provider to stop the running turn; its `turn-cancelled` ends it.
+//! - **Usage limits.** A turn a usage limit ended is recorded as `limitTurn`; [`ChatHost::schedule_limit_resume`],
+//!   [`ChatHost::run_limit_resume`] and [`ChatHost::cancel_limit_resume`] continue it at its reset, and any newer
+//!   message invalidates a continuation not yet sent.
 //!
 //! Safer than Node where Node can lose a turn: every provider event names the [`TurnId`] whose session sent it, and
 //! one of another turn, an older session or a closed Project is dropped; Projects must be named by their states key;
@@ -26,7 +29,8 @@
 //!
 //! Explicit gates (refused with [`gate`] errors, never approximated): steering a running turn (admission and save are
 //! ported behind [`SteeringMode`], whose `Recorded` mode is for conformance and calls no provider), provider handoffs,
-//! compaction, usage-limit continuations and account routing, Routines' messages, wake turns, `canStart`, images
+//! compaction, account switches after a usage limit and queue releases (`limitSwitchToken`, `queueReleaseToken`),
+//! Routines' messages, wake turns, a request's own `canStart`, images
 //! outside the explicit bounded adapter capability,
 //! handover briefs, Send now that would steer, answers that need unported policy (secrets, bug reports, setup reviews,
 //! images, Subchat cards), a turn the agent started by itself, quitting or closing a Project with turns running unless
@@ -53,9 +57,13 @@ use crate::transcripts::{
     JobId, JobOutcome, StagedTranscript, TranscriptJob, TranscriptJobs, TranscriptSource,
 };
 
+mod limit_resume;
 #[cfg(feature = "routine-execution-fixture")]
 mod routine_fixture;
 mod runtime_hooks;
+pub use limit_resume::{
+    date_ms, eligible_limit_turn, LimitMode, LimitToken, DAY_MS, RESET_ALLOWANCE_MS, RESET_PROMPT,
+};
 #[cfg(feature = "routine-execution-fixture")]
 pub use routine_fixture::{
     quiet_summary as routine_quiet_summary, routine_reply_text, RoutineFixtureError,
@@ -63,8 +71,11 @@ pub use routine_fixture::{
 pub use runtime_hooks::{
     title_from_reply, BeforeSend, BeforeTask, TitleAsk, TitleWork, TurnEnded, TITLE_SYSTEM,
 };
+#[derive(Clone)]
 enum SendAdmission {
     Ordinary,
+    /// A usage-limit continuation the host sends itself ([`ChatHost::run_limit_resume`]).
+    LimitResume(LimitToken),
     #[cfg(feature = "routine-execution-fixture")]
     RoutineFixture,
 }
@@ -517,6 +528,11 @@ pub trait Provider: Send {
     fn failed(&self) -> bool {
         false
     }
+    /// Whether a session of `chat` is still open here; one that closed itself (an idle close) leaves its adapter
+    /// free for an owner of several adapters to drop.
+    fn holds_session(&mut self, _chat: &str) -> bool {
+        true
+    }
 }
 
 /// A refused feature: what isn't ported, said as such.
@@ -559,6 +575,8 @@ pub struct MockState {
     pub start_results: std::collections::VecDeque<Value>,
     /// What [`Provider::failed`] reports.
     pub failed: bool,
+    /// Chats whose session closed itself: [`Provider::holds_session`] is false for them.
+    pub released: Vec<String>,
 }
 
 impl MockState {
@@ -769,6 +787,15 @@ impl Provider for MockProvider {
     }
     fn failed(&self) -> bool {
         self.state.lock().unwrap().failed
+    }
+    fn holds_session(&mut self, chat: &str) -> bool {
+        !self
+            .state
+            .lock()
+            .unwrap()
+            .released
+            .iter()
+            .any(|released| released == chat)
     }
     fn take_events(&mut self) -> Vec<ProviderEvent> {
         std::mem::take(&mut self.state.lock().unwrap().events)
@@ -1194,6 +1221,8 @@ pub struct ChatHost {
     pub(crate) turn_ended: Option<TurnEnded>,
     /// Notes waiting for the Chat's turn to end (Node's `notes`).
     notes: HashMap<String, Vec<Value>>,
+    /// Each Chat's continuation generation (Node's `limitResumeGenerations`): a token of an older one is invalid.
+    limit_generations: HashMap<String, u64>,
 }
 
 impl ChatHost {
@@ -1270,6 +1299,7 @@ impl ChatHost {
             before_task: None,
             turn_ended: None,
             notes: HashMap::new(),
+            limit_generations: HashMap::new(),
         }
     }
 
@@ -1423,7 +1453,7 @@ impl ChatHost {
     // ---- sending -------------------------------------------------------------------------------------------
 
     /// The requests this checkpoint refuses rather than approximates.
-    fn gates(request: &Value, admission: SendAdmission) -> Result<()> {
+    fn gates(request: &Value, admission: &SendAdmission) -> Result<()> {
         let context_kind = field(request, "context")
             .and_then(|context| context.get("kind"))
             .and_then(Value::as_str);
@@ -1438,6 +1468,7 @@ impl ChatHost {
         {
             return Err(gate("A Routine's message"));
         }
+        let continuation = matches!(admission, SendAdmission::LimitResume(_));
         for key in [
             "limitResumeId",
             "limitSwitchToken",
@@ -1445,6 +1476,9 @@ impl ChatHost {
             "expectedAccountId",
             "canStart",
         ] {
+            if continuation && matches!(key, "limitResumeId" | "expectedAccountId") {
+                continue;
+            }
             if present(request, key) {
                 return Err(gate("Usage-limit continuations and account routing"));
             }
@@ -1643,7 +1677,7 @@ impl ChatHost {
             }
             None => request,
         };
-        Self::gates(request, admission)?;
+        Self::gates(request, &admission)?;
         let project_text = request
             .get("projectPath")
             .and_then(Value::as_str)
@@ -1760,6 +1794,11 @@ impl ChatHost {
         let running_turns: HashSet<String> = self.active.keys().cloned().collect();
         let mut steering = false;
         let mut run_provider = provider.clone();
+        let continuation = match &admission {
+            SendAdmission::LimitResume(token) => Some(self.continuation(request, token)),
+            _ => None,
+        };
+        let mut invalidate: Option<String> = None;
         let ids = &mut self.ids;
         let project_key = project_text.clone();
 
@@ -1802,6 +1841,9 @@ impl ChatHost {
                     return Err(StoreError::Invalid(
                         "That chat is no longer in the project.".into(),
                     ));
+                }
+                if let Some(continuation) = &continuation {
+                    continuation.check(latest, session.as_ref(), now)?;
                 }
                 if session
                     .as_ref()
@@ -1853,6 +1895,9 @@ impl ChatHost {
                     return Err(gate("A handed-over Chat's first message (its brief)"));
                 }
                 let chat = chat_key(&project_key, &session_id_value);
+                if continuation.is_none() {
+                    invalidate = Some(chat.clone());
+                }
                 let before_queue = session.clone();
                 if let Some(id) = &from_queue {
                     let has = session
@@ -2177,6 +2222,9 @@ impl ChatHost {
                     .with_messages(list);
                 Ok(Some(next))
             });
+        if let Some(chat) = invalidate {
+            self.invalidate_limit_resume(&chat);
+        }
         if let Some((chat, ..)) = &target {
             if staged.is_some() && saving.is_ok() && !steering {
                 self.starting.insert(chat.clone(), provider.clone());
@@ -2185,7 +2233,7 @@ impl ChatHost {
         if needs_store {
             // Nothing was staged: open the store, then send again (it is open now, so this happens once).
             self.open_transcripts()?;
-            return self.send(request);
+            return self.send_admitted(request, admission);
         }
         saving?;
         if let Some(session) = duplicate {
@@ -3317,7 +3365,6 @@ impl ChatHost {
         let mut added: Vec<MsgRef> = Vec::new();
         let visible = self.open_chat.as_deref() == Some(chat) || self.focused_chats.contains(chat);
         let turn = self.turns.get(chat).cloned();
-        let mut limit_gap = false;
         let kind = event
             .get("type")
             .and_then(Value::as_str)
@@ -3378,6 +3425,7 @@ impl ChatHost {
                 } else {
                     next
                 };
+                let limit_source = (kind == "turn-failed").then(|| next.clone());
                 let recorded = if is_turn_end(&event) {
                     runtime_hooks::with_notes(
                         &agent_runs::archive_finished_subagents(&next, session_id),
@@ -3387,15 +3435,17 @@ impl ChatHost {
                 } else {
                     next
                 };
-                if event.get("type").and_then(Value::as_str) == Some("turn-failed")
-                    && event
-                        .get("limit")
-                        .and_then(|limit| limit.get("accountId"))
-                        .is_some()
-                    && turn.is_some()
-                {
-                    limit_gap = true;
-                }
+                let recorded = match &limit_source {
+                    Some(source) => limit_resume::record_limit_turn(
+                        source,
+                        recorded,
+                        session_id,
+                        &event,
+                        turn.as_ref(),
+                        now,
+                    ),
+                    None => recorded,
+                };
                 let before: HashSet<String> =
                     state.message_list().iter().map(|m| m.key()).collect();
                 added = recorded
@@ -3500,12 +3550,6 @@ impl ChatHost {
             seq: Some(self.seq),
             with_state: changed && kind != "subagent-update",
         });
-        if limit_gap {
-            self.notice(Notice::Gap {
-                chat: chat.into(),
-                what: "usage-limit continuation (limitTurn)".into(),
-            });
-        }
         for message in &added {
             if message
                 .get("body")

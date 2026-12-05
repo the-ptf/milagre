@@ -1056,6 +1056,8 @@ impl Worker {
                 );
                 settings.effort = start.request["effort"].as_str().map(str::to_owned);
                 settings.permission_mode = Some(permission_mode(&start.request));
+                settings.compact =
+                    start.request["prompt"].as_str().map(str::trim) == Some("/compact");
                 let sent = settle(
                     session.send(settings),
                     &mut close,

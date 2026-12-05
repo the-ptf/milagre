@@ -128,6 +128,14 @@ pub trait Handler: Send + Sync + 'static {
     fn view_changed(&self, _context: &ClientContext) -> RpcResult {
         Ok(Value::Null)
     }
+    /// After `daemon:focus` with `focused: true` (daemon-methods.cjs `runtime.focused(view)`), once the view changed.
+    fn focused(&self, _context: &ClientContext) -> RpcResult {
+        Ok(Value::Null)
+    }
+    /// After `chat:set-open` (daemon-methods.cjs `runtime.chatOpened`), once the view changed.
+    fn chat_opened(&self, _context: &ClientContext) -> RpcResult {
+        Ok(Value::Null)
+    }
     /// Accepted commands have completed before this runs. Failure leaves the listener available for another stop.
     fn shutdown(&self) -> RpcResult {
         Ok(Value::Null)
@@ -1152,12 +1160,16 @@ impl Client {
                     .ok_or_else(|| RpcError::new("COMMAND_FAILED", "Expected a focused boolean"))?;
                 self.view.lock().unwrap().focused = focused;
                 inner.handler.view_changed(&context)?;
+                if focused {
+                    inner.handler.focused(&context)?;
+                }
                 Value::Null
             }
             "chat:set-open" => {
                 self.view.lock().unwrap().chat_id =
                     args.first().and_then(Value::as_str).map(str::to_string);
                 inner.handler.view_changed(&context)?;
+                inner.handler.chat_opened(&context)?;
                 Value::Null
             }
             "project:current" if context.view().project_path.is_some() => inner.handler.invoke(

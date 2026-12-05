@@ -2,9 +2,11 @@
 //! config, on [`milagre_acp`]'s transport and event mapper. One [`AcpDriver`] runs every Chat of one agent; each
 //! Chat's session is one generation of the [`Adapter`].
 mod ask;
+pub mod discovery;
 pub mod models;
 pub mod permission;
-mod process;
+pub(crate) mod process;
+pub mod profiles;
 mod session;
 mod start;
 pub mod vendor;
@@ -48,6 +50,10 @@ pub struct AcpConfig {
     pub command_risk: Option<CommandRisk>,
     /// The platform whose launch details apply.
     pub platform: Platform,
+    /// SessionManager's idle close after a turn ends.
+    pub idle: Duration,
+    /// Where an Antigravity session records the models it offered, for the model list.
+    pub antigravity_report: Option<discovery::AntigravityReport>,
 }
 
 impl AcpConfig {
@@ -66,6 +72,8 @@ impl AcpConfig {
             writes_remote: None,
             command_risk: None,
             platform: Platform::current(),
+            idle: crate::adapter::IDLE_AFTER,
+            antigravity_report: None,
         }
     }
 }
@@ -92,7 +100,12 @@ impl Driver for AcpDriver {
     }
 
     fn run(self: Arc<Self>, commands: Commands, sink: Sink) -> SessionFuture {
-        Box::pin(session::run(self, commands, sink))
+        Box::pin(async move {
+            crate::adapter::sessions(commands, &sink, |queued, commands| {
+                session::run(self.clone(), sink.clone(), queued, commands)
+            })
+            .await
+        })
     }
 }
 

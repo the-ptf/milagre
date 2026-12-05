@@ -55,11 +55,23 @@ pub type Drains = Arc<Mutex<Vec<Stopped>>>;
 
 const DRAIN_TIMEOUT: Duration = Duration::from_secs(10);
 
+#[cfg(feature = "chat-fixture")]
+static CLOCK_SHIFT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Runs this process's clock `ms` ahead of the system's, for a differential that lets time pass.
+#[cfg(feature = "chat-fixture")]
+pub fn shift_clock(ms: i64) {
+    CLOCK_SHIFT.store(ms, std::sync::atomic::Ordering::SeqCst);
+}
+
 pub(crate) fn now_ms() -> i64 {
-    SystemTime::now()
+    let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|time| time.as_millis() as i64)
-        .unwrap_or(0)
+        .unwrap_or(0);
+    #[cfg(feature = "chat-fixture")]
+    let now = now + CLOCK_SHIFT.load(std::sync::atomic::Ordering::SeqCst);
+    now
 }
 
 fn failed(message: impl Into<String>) -> RpcError {
@@ -134,6 +146,7 @@ pub(crate) struct Core {
     settled: answers::Settled,
     /// Projects whose first read refreshed their Worktrees' diff line counts (runtime.cjs `readOnce`).
     diffs_read: HashSet<PathBuf>,
+    limits: limits::Limits,
 }
 
 /// The owner of one isolated data directory's reads and file-backed settings.
@@ -154,7 +167,12 @@ pub struct Profile {
     turn_defaults: Arc<Mutex<crate::turn_defaults::TurnDefaults>>,
     checkpoints: Arc<crate::checkpoint_queue::Queue>,
     diffs: diffs::Diffs,
+    agent_models: std::sync::OnceLock<AgentModels>,
+    advisor_records: crate::settings::Files,
 }
+
+/// What answers `agent:models` (models.cjs `createModelCache`); it may block while the CLIs answer.
+pub(crate) type AgentModels = Arc<dyn Fn() -> Value + Send + Sync>;
 
 impl Profile {
     pub fn new(
@@ -193,20 +211,27 @@ impl Profile {
                 .map_err(store)
         }));
         let images = crate::image::Images::new(isolation.root())?;
-        let mut defaults = crate::settings::Files::new(&data_dir)?;
-        let defaults_lock = data_lock.clone();
-        defaults.set_owner_check(Arc::new(move || {
-            locked(&defaults_lock)
-                .as_ref()
-                .ok_or_else(|| {
-                    RpcError::new("OWNERSHIP_LOST", "The data directory's lock was released")
-                })?
-                .verify()
-                .map_err(store)
-        }));
+        let owned_files = || -> Result<crate::settings::Files, String> {
+            let mut files = crate::settings::Files::new(&data_dir)?;
+            let lock = data_lock.clone();
+            files.set_owner_check(Arc::new(move || {
+                locked(&lock)
+                    .as_ref()
+                    .ok_or_else(|| {
+                        RpcError::new("OWNERSHIP_LOST", "The data directory's lock was released")
+                    })?
+                    .verify()
+                    .map_err(store)
+            }));
+            Ok(files)
+        };
+        let defaults = owned_files()?;
+        let advisor_records = owned_files()?;
         Ok(Self {
             titles: Default::default(),
             diffs: Default::default(),
+            agent_models: Default::default(),
+            advisor_records,
             checkpoints: checkpoint_handler::new_store(&data_dir),
             turn_defaults: Arc::new(Mutex::new(crate::turn_defaults::TurnDefaults::new(
                 defaults,
@@ -244,6 +269,7 @@ impl Profile {
                 replay: Default::default(),
                 settled: Default::default(),
                 diffs_read: HashSet::new(),
+                limits: limits::Limits::default(),
             }),
         })
     }
@@ -834,7 +860,11 @@ impl Handler for Profile {
             ])
             .map(|method| method.to_string())
             .collect();
+        if self.agent_models.get().is_some() {
+            methods.push("agent:models".into());
+        }
         if locked(&self.core).chats_enabled {
+            methods.push("worktree:refresh-diffs".into());
             methods.extend(
                 crate::chats::METHODS
                     .iter()
@@ -858,8 +888,36 @@ impl Handler for Profile {
             Ok(Value::Null)
         })
     }
+    fn focused(&self, context: &ClientContext) -> RpcResult {
+        context.events.transaction(|publication| {
+            let mut core = locked(&self.core);
+            if core.closed {
+                return Ok(Value::Null);
+            }
+            let view = context.view();
+            self.refresh_diffs_on_focus(&mut core, view.project_path.as_deref());
+            self.read_open_chat(&mut core, view.chat_id.as_deref(), publication)
+        })
+    }
+    fn chat_opened(&self, context: &ClientContext) -> RpcResult {
+        context.events.transaction(|publication| {
+            let mut core = locked(&self.core);
+            if core.closed {
+                return Ok(Value::Null);
+            }
+            let chat = context.view().chat_id;
+            self.refresh_diffs_on_chat_open(&mut core, chat.as_deref());
+            self.read_open_chat(&mut core, chat.as_deref(), publication)
+        })
+    }
     fn invoke(&self, method: &str, args: &[Value], context: &ClientContext) -> RpcResult {
+        if let Some(models) = self.agent_models.get().filter(|_| method == "agent:models") {
+            return self.list_agent_models(models.clone(), args.first());
+        }
         let chats = locked(&self.core).chats_enabled;
+        if chats && method == "worktree:refresh-diffs" {
+            return self.refresh_diffs_command(args);
+        }
         if chats && checkpoint_handler::METHODS.contains(&method) {
             return self.checkpoint_invoke(method, args, context);
         }
@@ -912,6 +970,86 @@ impl Handler for Profile {
 }
 
 impl Profile {
+    pub(crate) fn set_agent_models(&self, models: AgentModels) {
+        let _ = self.agent_models.set(models);
+    }
+
+    /// chat-lifecycle.cjs `readOpenChat`: the opened Chat of a Project open here is no longer unread.
+    fn read_open_chat(
+        &self,
+        core: &mut Core,
+        chat: Option<&str>,
+        publication: &milagre_owner_wire::Publication<'_>,
+    ) -> RpcResult {
+        let Some(chat) = chat else {
+            return Ok(Value::Null);
+        };
+        let project = PathBuf::from(milagre_owner_store::agent_runs::project_of_key(chat));
+        if !core.chats_enabled || !core.host.states.has(&project) {
+            return Ok(Value::Null);
+        }
+        if !core.host.is_project_ready(&project)
+            && self
+                .admit_chat_project(core, &project.to_string_lossy())
+                .is_err()
+        {
+            return Ok(Value::Null);
+        }
+        let session = milagre_owner_store::agent_runs::session_of_key(chat);
+        let (_, changed) = core
+            .host
+            .states
+            .update(&project, Some(&[]), true, |latest| {
+                session.and_then(|session| {
+                    milagre_owner_store::agent_runs::patch_read(latest, session)
+                })
+            })
+            .map_err(store)?;
+        if changed {
+            core.notices
+                .push_back(milagre_owner_store::chat_host::Notice::Broadcast { project });
+        }
+        self.publish_chat_notices(core, publication)?;
+        self.reconcile_advisors(chat);
+        Ok(Value::Null)
+    }
+
+    /// advisors.cjs `reconcile(chatId)` for a Chat without advisor records: advisor-store.cjs `update` saves its empty
+    /// list. A Chat with records keeps them as they are.
+    fn reconcile_advisors(&self, chat: &str) {
+        use sha2::Digest;
+        let leaf = format!(
+            "{}.json",
+            hex::encode(sha2::Sha256::digest(chat.as_bytes()))
+        );
+        let empty = match std::fs::read(self.data_dir.join("advisors").join(&leaf)) {
+            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
+            Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+                .is_ok_and(|records| records.as_array().is_some_and(Vec::is_empty)),
+        };
+        if empty {
+            let _ = self
+                .advisor_records
+                .write(&format!("advisors/{leaf}"), b"[]", true);
+        }
+    }
+
+    /// chat-lifecycle.cjs `agent:models`: an optional account scope must still exist; the lists are read without the
+    /// profile lock, since a CLI can take seconds to answer.
+    fn list_agent_models(&self, models: AgentModels, scope: Option<&Value>) -> RpcResult {
+        self.check_owned()?;
+        {
+            let mut core = locked(&self.core);
+            if core.closed {
+                return Err(RpcError::new("CLOSING", "The daemon is closing"));
+            }
+            if let Some(scope) = scope.filter(|s| !s.is_null() && !jsjson::is_undefined(s)) {
+                self.account_scope(&mut core, Some(scope))?;
+            }
+        }
+        Ok(models())
+    }
+
     fn command(
         &self,
         method: &str,
@@ -1096,6 +1234,8 @@ mod checkpoint_handler;
 mod diffs;
 #[path = "lifecycle.rs"]
 mod lifecycle;
+#[path = "limits.rs"]
+mod limits;
 #[path = "titles.rs"]
 mod titles;
 pub use titles::{TitleModel, TitleSignal};

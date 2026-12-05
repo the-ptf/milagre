@@ -1046,6 +1046,14 @@ pub fn patch_unread(state: &ProjectState, session: i64) -> ProjectState {
     with_session(state, session, current)
 }
 
+/// project-edits.mjs `patchSession(state, session, { unread: false })`: `None` when the Chat isn't there or has no
+/// `unread` to drop.
+pub fn patch_read(state: &ProjectState, session: i64) -> Option<ProjectState> {
+    let mut current = session_map(state, session)?;
+    current.remove("unread")?;
+    Some(with_session(state, session, current))
+}
+
 /// archiveFinishedSubagents with `keepAdvisors`.
 pub fn archive_finished_subagents(state: &ProjectState, session: i64) -> ProjectState {
     let Some(mut current) = session_map(state, session) else {

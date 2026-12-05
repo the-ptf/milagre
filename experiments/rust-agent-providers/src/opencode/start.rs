@@ -30,7 +30,7 @@ const ALLOWED: [&str; 12] = [
     "todoread",
 ];
 const INSTRUCTIONS_KEY: &str = "milagre";
-pub const SESSION_CLOSED: &str = "The agent session closed before this message was sent.";
+pub use crate::adapter::SESSION_CLOSED;
 
 /// `sessionRules(milagre, analysisOnly)` for a session without Milagre's own MCP server.
 pub fn session_rules() -> Value {

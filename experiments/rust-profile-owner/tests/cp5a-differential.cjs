@@ -224,6 +224,23 @@ function scenario(alpha) {
     { idle: true },
     { diffed: true },
     list(1),
+    { write: { "refresh.txt": "one\ntwo\n" } },
+    { call: ["worktree:refresh-diffs", [alpha, [1, "1", 1.5, 9]]] },
+    { state: true },
+    { call: ["worktree:refresh-diffs", [path.join(alpha, "nope"), [1]]] },
+    { call: ["worktree:refresh-diffs", [alpha, "1"]] },
+    { call: ["worktree:refresh-diffs", [alpha]] },
+    { write: { "focus.txt": "f\n" } },
+    { call: ["daemon:focus", [{ focused: true }]], quiet: true },
+    { diffed: true },
+    { write: { "opened.txt": "o\n" } },
+    { call: ["chat:set-open", [chat(1)]], quiet: true },
+    { pause: 1500 },
+    { state: true },
+    { pause: 5000 },
+    { call: ["chat:set-open", [chat(1)]], quiet: true },
+    { diffed: true },
+    { call: ["chat:set-open", [null]], quiet: true },
     ...turn(3, "Name this chat after the release notes", "cm-4"),
     ...turn(4, "INVALID title wanted", "cm-5"),
     { titled: true },
@@ -324,6 +341,10 @@ async function run(layout, client, emit) {
         const queued = state.sessions[step.queueStarted]?.queued ?? [];
         return queued.length === 0 && Boolean((await client.call("chat:runs", [])).runs?.[chatId]);
       }, "a queued message never started");
+      continue;
+    }
+    if (step.pause) {
+      await new Promise((resolve) => setTimeout(resolve, step.pause));
       continue;
     }
     if (step.titled) {

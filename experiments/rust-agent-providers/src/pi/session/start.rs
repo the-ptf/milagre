@@ -69,7 +69,7 @@ impl Core {
             state.process.take()
         };
         if let Some(mut process) = process {
-            let _ = process.rpc.close().await;
+            let _ = process.rpc.close(false).await;
         }
     }
 
@@ -140,7 +140,8 @@ impl Core {
             env: self.env.clone(),
         };
         let source = self.config.models.clone();
-        let listed = tokio::task::spawn_blocking(move || source(&query))
+        let cancel = self.cancel();
+        let listed = tokio::task::spawn_blocking(move || source(&query, &cancel))
             .await
             .map_err(|error| error.to_string())??;
         if let Some(model) = &model {

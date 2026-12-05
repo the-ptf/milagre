@@ -4,7 +4,7 @@
 
 use milagre_owner_store::{chat_host::MockProvider, Isolation};
 use milagre_profile_owner::{
-    accounts::Identities, policy::owner_policy, reconcile, start_with_fixture, Options,
+    accounts::Identities, policy::owner_policy, reconcile, shift_clock, start_with_fixture, Options,
 };
 use serde_json::{json, Value};
 use std::{
@@ -143,14 +143,38 @@ fn lifecycle_and_accounts_match_node_and_node_reopens_the_profile() {
         .spawn()
         .unwrap();
     let mut input = child.stdin.take().unwrap();
+    let mut ended = std::collections::HashMap::new();
     for line in BufReader::new(child.stdout.take().unwrap()).lines() {
         let line = line.unwrap();
         if let Some(emitted) = line.strip_prefix("EMIT ") {
             let emitted: Value = serde_json::from_str(emitted).unwrap();
-            claude.emit(
-                emitted["chatId"].as_str().unwrap(),
-                emitted["event"].clone(),
-            );
+            let chat = emitted["chatId"].as_str().unwrap();
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while claude.current(chat).is_none() || claude.current(chat) == ended.get(chat).copied()
+            {
+                if std::time::Instant::now() > deadline {
+                    let started: Vec<Value> = claude
+                        .state
+                        .lock()
+                        .unwrap()
+                        .turns
+                        .iter()
+                        .map(|t| json!([t["chatId"], t["prompt"]]))
+                        .collect();
+                    panic!("no running turn for {chat}: {started:?}");
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            if matches!(
+                emitted["event"]["type"].as_str(),
+                Some("turn-completed" | "turn-failed" | "turn-cancelled")
+            ) {
+                ended.insert(chat.to_string(), claude.current(chat).unwrap());
+            }
+            claude.emit(chat, emitted["event"].clone());
+            writeln!(input, "OK").unwrap();
+        } else if let Some(ms) = line.strip_prefix("CLOCK ") {
+            shift_clock(ms.parse().unwrap());
             writeln!(input, "OK").unwrap();
         } else if line == "DONE" {
             break;
@@ -158,6 +182,7 @@ fn lifecycle_and_accounts_match_node_and_node_reopens_the_profile() {
     }
     drop(input);
     assert!(child.wait().unwrap().success());
+    shift_clock(0);
     done.store(true, Ordering::Relaxed);
     canceller.join().unwrap();
     let closed = claude.state.lock().unwrap().closed.clone();

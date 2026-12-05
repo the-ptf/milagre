@@ -9,6 +9,7 @@ use super::super::tools::{
 };
 use super::{Answer, Core, Reply, RpcError, STATS_TIMEOUT, STOPPED_MESSAGE};
 use crate::messages::{crash_message, failed_with};
+use crate::opencode::permissions::Escalation;
 use crate::pending::Added;
 use serde_json::{json, Map, Value};
 use std::rc::Rc;
@@ -115,6 +116,16 @@ impl Core {
             Some("message_update") if state.cancel_requested => return,
             _ => {}
         }
+        let spent = event.get("type") == Some(&json!("tool_execution_start"))
+            && state.escalation.as_mut().is_some_and(Escalation::called);
+        if spent {
+            drop(state);
+            if self.begin_interrupt() {
+                let core = self.clone();
+                self.spawn(async move { core.send_abort().await });
+            }
+            state = self.state.borrow_mut();
+        }
         let mapped = state.turn.map(event, self.skills.as_ref());
         drop(state);
         for event in mapped {
@@ -210,8 +221,31 @@ impl Core {
             .cloned()
             .unwrap_or_else(|| json!({}));
         let tool = as_claude_tool(&name, &input, &cwd);
+        let refused = self
+            .state
+            .borrow()
+            .escalation
+            .as_ref()
+            .map(|escalation| escalation.denial(&tool.name, &tool.input));
+        if let Some(refused) = refused {
+            let decision = if refused.is_some() { "deny" } else { "allow" };
+            self.decide(&id, decision, refused);
+            return;
+        }
         let request_id = format!("{process_count}:{}", js_string(Some(&id)));
         let mut card = claude_request(&tool.name, &tool.input, &request_id, call.get("toolCallId"));
+        let guard = self.state.borrow().guard.clone();
+        if let Some(guard) = guard.filter(|_| card.get("kind") == Some(&json!("command"))) {
+            let command = js_string(card.get("command"));
+            let reason = match self.config.commands.as_ref() {
+                Some(policy) => policy.babysit_denial(&command, &guard),
+                None => Some(crate::opencode::permissions::UNCHECKED_BABYSIT.to_owned()),
+            };
+            if let Some(reason) = reason {
+                self.decide(&id, "deny", Some(&reason));
+                return;
+            }
+        }
         let (kind, files) = access_request(&tool.name, &tool.input, &card);
         if let Some((decision, message)) =
             access_answer(&kind, &files, &cwd, self.config.skills.as_deref(), &[])

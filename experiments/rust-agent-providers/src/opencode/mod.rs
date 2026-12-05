@@ -14,7 +14,7 @@ pub mod start;
 mod starting;
 pub mod steps;
 
-use crate::adapter::{Adapter, Check, Command, Commands, Driver, SessionFuture, Sink};
+use crate::adapter::{sessions, Adapter, Check, Command, Commands, Driver, SessionFuture, Sink};
 use lease::Servers;
 pub use permissions::{BabysitCheck, Policy, RiskCheck};
 use serde_json::Value;
@@ -47,6 +47,8 @@ pub struct Config {
     pub start_slow: Duration,
     pub start_limit: Duration,
     pub catalog_wait: CatalogWait,
+    /// SessionManager's idle close after a turn ends.
+    pub idle: Duration,
 }
 
 impl Config {
@@ -70,7 +72,18 @@ impl Config {
             start_slow: Duration::from_secs(10),
             start_limit: Duration::from_secs(5 * 60),
             catalog_wait: CatalogWait::default(),
+            idle: crate::adapter::IDLE_AFTER,
         }
+    }
+
+    /// `listOpenCodeModels` on one of `servers`: the Go and Zen models OpenCode offers, `None` when it isn't there
+    /// or lists neither.
+    pub async fn list_models(&self) -> Option<Vec<Value>> {
+        let launch = self.launch()?;
+        let lease = self.servers.lease(&launch).await.ok()?;
+        let catalog = start::read_catalog(&lease.server, "", self.catalog_wait).await;
+        lease.release();
+        models::list_from_catalog(&Value::Array(catalog.ok()?))
     }
 
     pub(crate) fn launch(&self) -> Option<Launch> {
@@ -97,16 +110,7 @@ impl OpenCodeDriver {
         &self.config
     }
 
-    /// `listOpenCodeModels`: the Go and Zen models OpenCode offers here, `None` when it isn't there or lists neither.
-    pub async fn list_models(&self) -> Option<Vec<Value>> {
-        let launch = self.config.launch()?;
-        let lease = self.config.servers.lease(&launch).await.ok()?;
-        let catalog = start::read_catalog(&lease.server, "", self.config.catalog_wait).await;
-        lease.release();
-        models::list_from_catalog(&Value::Array(catalog.ok()?))
-    }
-
-    /// `stopOpenCodeServers`: stops the shared servers, for an owner shutting down.
+    /// Stops the shared servers, for an owner shutting down.
     pub async fn stop_servers(&self) {
         self.config.servers.stop_all().await;
     }
@@ -117,15 +121,21 @@ impl Driver for OpenCodeDriver {
         session::PROVIDER
     }
 
-    fn run(self: Arc<Self>, mut commands: Commands, sink: Sink) -> SessionFuture {
+    fn run(self: Arc<Self>, commands: Commands, sink: Sink) -> SessionFuture {
         let config = self.config.clone();
         Box::pin(async move {
-            let Some(Command::Start { turn, request }) = commands.recv().await else {
-                return;
-            };
-            session::Session::new(config, sink, turn, &request)
-                .run(Command::Start { turn, request }, commands)
-                .await;
+            sessions(commands, &sink, |queued, commands| {
+                let (config, sink) = (config.clone(), sink.clone());
+                async move {
+                    let Some(Command::Start { turn, request }) = queued.front() else {
+                        return (commands, Vec::new());
+                    };
+                    session::Session::new(config, sink, *turn, request)
+                        .run(queued, commands)
+                        .await
+                }
+            })
+            .await
         })
     }
 }

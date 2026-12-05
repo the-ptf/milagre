@@ -450,3 +450,76 @@ pub fn block_on<T>(future: impl std::future::Future<Output = T>) -> T {
         .unwrap()
         .block_on(future)
 }
+
+pub fn fake_opencode(dir: &Path) -> PathBuf {
+    let output = std::process::Command::new("/usr/bin/which")
+        .arg("node")
+        .output()
+        .unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join("opencode");
+    let server =
+        repo().join("experiments/rust-agent-providers/tests/fixtures/opencode/fake-opencode.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nexport FAKE_OPENCODE_LOG='{}'\nexec '{}' '{}' \"$@\"\n",
+            dir.join("opencode.log").display(),
+            node.display(),
+            server.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    program
+}
+
+pub fn fake_pi(dir: &Path) -> PathBuf {
+    let output = std::process::Command::new("/usr/bin/which")
+        .arg("node")
+        .output()
+        .unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join("pi");
+    let agent = repo().join("packages/core/src/agents/fixtures/fake-pi-agent.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\necho \"$@\" >> '{}'\nexport FAKE_SCENARIO=plain\nexec '{}' '{}' \"$@\"\n",
+            dir.join("pi.log").display(),
+            node.display(),
+            agent.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    program
+}
+
+pub fn fake_acp(dir: &Path, vendor: &str) -> PathBuf {
+    let output = std::process::Command::new("/usr/bin/which")
+        .arg("node")
+        .output()
+        .unwrap();
+    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
+        .canonicalize()
+        .unwrap();
+    let program = dir.join(vendor);
+    let agent = repo().join("experiments/rust-agent-providers/tests/fixtures/acp/fake-agent.cjs");
+    fs::write(
+        &program,
+        format!(
+            "#!/bin/sh\nenv | grep -E '^(GEMINI_HOME|GROK_HOME|HOME)=' | sort >> '{log}'\necho \"$@\" >> '{log}'\nexport FAKE_VENDOR={vendor}\nexec '{}' '{}' \"$@\"\n",
+            node.display(),
+            agent.display(),
+            log = dir.join(format!("{vendor}.log")).display(),
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+    program
+}

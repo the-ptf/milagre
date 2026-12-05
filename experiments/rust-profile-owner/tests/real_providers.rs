@@ -14,7 +14,10 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use support::{alive, block_on, descendants, fake_codex, repo, Layout, Running, Script};
+use support::{
+    alive, block_on, descendants, fake_acp, fake_codex, fake_opencode, fake_pi, repo, Layout,
+    Running, Script,
+};
 
 fn launch_file(dir: &Path, codex: &Path) -> PathBuf {
     let home = dir.join("home");
@@ -220,35 +223,6 @@ fn an_interrupted_turn_is_cancelled_and_its_process_reaped_at_stop() {
     }
 }
 
-fn fake_opencode(dir: &Path) -> PathBuf {
-    let output = std::process::Command::new("/usr/bin/which")
-        .arg("node")
-        .output()
-        .unwrap();
-    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
-        .canonicalize()
-        .unwrap();
-    let program = dir.join("opencode");
-    let server =
-        repo().join("experiments/rust-agent-providers/tests/fixtures/opencode/fake-opencode.cjs");
-    fs::write(
-        &program,
-        format!(
-            "#!/bin/sh\nexport FAKE_OPENCODE_LOG='{}'\nexec '{}' '{}' \"$@\"\n",
-            dir.join("opencode.log").display(),
-            node.display(),
-            server.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(
-        &program,
-        std::os::unix::fs::PermissionsExt::from_mode(0o700),
-    )
-    .unwrap();
-    program
-}
-
 #[test]
 fn opencode_turns_run_through_the_shared_server_and_stop_with_the_owner() {
     let (_temp, layout, tools) = fresh();
@@ -313,34 +287,6 @@ fn opencode_turns_run_through_the_shared_server_and_stop_with_the_owner() {
     assert_eq!(log.matches("\"method\":\"START\"").count(), 1, "{log}");
 }
 
-fn fake_pi(dir: &Path) -> PathBuf {
-    let output = std::process::Command::new("/usr/bin/which")
-        .arg("node")
-        .output()
-        .unwrap();
-    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
-        .canonicalize()
-        .unwrap();
-    let program = dir.join("pi");
-    let agent = repo().join("packages/core/src/agents/fixtures/fake-pi-agent.cjs");
-    fs::write(
-        &program,
-        format!(
-            "#!/bin/sh\necho \"$@\" >> '{}'\nexport FAKE_SCENARIO=plain\nexec '{}' '{}' \"$@\"\n",
-            dir.join("pi.log").display(),
-            node.display(),
-            agent.display()
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(
-        &program,
-        std::os::unix::fs::PermissionsExt::from_mode(0o700),
-    )
-    .unwrap();
-    program
-}
-
 #[test]
 fn pi_turns_run_from_the_owned_profile_and_stop_with_the_owner() {
     let (_temp, layout, tools) = fresh();
@@ -402,34 +348,6 @@ fn pi_turns_run_from_the_owned_profile_and_stop_with_the_owner() {
             .any(|line| line.contains("--provider openrouter --model z-ai/glm-4.6")),
         "{log}"
     );
-}
-
-fn fake_acp(dir: &Path, vendor: &str) -> PathBuf {
-    let output = std::process::Command::new("/usr/bin/which")
-        .arg("node")
-        .output()
-        .unwrap();
-    let node = PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
-        .canonicalize()
-        .unwrap();
-    let program = dir.join(vendor);
-    let agent = repo().join("experiments/rust-agent-providers/tests/fixtures/acp/fake-agent.cjs");
-    fs::write(
-        &program,
-        format!(
-            "#!/bin/sh\nenv | grep -E '^(GEMINI_HOME|GROK_HOME|HOME)=' | sort >> '{log}'\necho \"$@\" >> '{log}'\nexport FAKE_VENDOR={vendor}\nexec '{}' '{}' \"$@\"\n",
-            node.display(),
-            agent.display(),
-            log = dir.join(format!("{vendor}.log")).display(),
-        ),
-    )
-    .unwrap();
-    fs::set_permissions(
-        &program,
-        std::os::unix::fs::PermissionsExt::from_mode(0o700),
-    )
-    .unwrap();
-    program
 }
 
 #[test]

@@ -20,7 +20,7 @@ Module._resolveFilename = function (request, ...rest) {
 
 const agents = path.join(root, "packages/core/src/agents");
 const { OpenCodeSession } = require(path.join(agents, "opencode-session.cjs"));
-const { stopOpenCodeServers } = require(path.join(agents, "opencode-server.cjs"));
+const { leaseOpenCodeServer } = require(path.join(agents, "opencode-server.cjs"));
 const { sessionInstructions } = require(path.join(agents, "events.cjs"));
 
 const scenario = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
@@ -31,6 +31,73 @@ let session = null;
 let instructions = null;
 
 const WAIT_MS = 20_000;
+let idleTimer = null;
+let closing = Promise.resolve();
+const servers = new Set();
+
+async function lease(options) {
+  const leased = await leaseOpenCodeServer(options);
+  servers.add(leased.server);
+  return leased;
+}
+
+async function stopOpenCodeServers() {
+  await Promise.all([...servers].map((server) => server.stop().catch(() => {})));
+}
+
+// SessionManager's idle close, when the scenario sets idleMs.
+function scheduleIdle() {
+  clearTimeout(idleTimer);
+  if (!scenario.idleMs) return;
+  const idle = session;
+  idleTimer = setTimeout(() => {
+    closing = closing.then(() => (session === idle ? idle.close() : undefined));
+  }, scenario.idleMs);
+}
+
+function forward(owner, event) {
+  events.push(event);
+  if (owner !== session) return;
+  if (event.type === "turn-started") clearTimeout(idleTimer);
+  if (["turn-completed", "turn-cancelled", "turn-failed"].includes(event.type)) scheduleIdle();
+}
+
+function make(request) {
+  const made = new OpenCodeSession({
+    cwd: request.cwd,
+    resumeId: request.resumeId,
+    command: scenario.command,
+    env: scenario.env,
+    emit: (event) => forward(made, event),
+    lease,
+    workspaceRoots: request.workspaceRoots,
+    readOnlyRoots: request.readOnlyRoots,
+    ...(scenario.interruptGraceMs ? { interruptGraceMs: scenario.interruptGraceMs } : {}),
+  });
+  return made;
+}
+
+async function begin(request) {
+  clearTimeout(idleTimer);
+  const result = await session.startTurn(request);
+  if (result?.cancelled && !session.turnActive) scheduleIdle();
+  return result;
+}
+
+// SessionManager.startTurn: a closed session is replaced, and a start it refused as closed is retried once.
+async function start(request) {
+  if (scenario.idleMs) await closing;
+  if (!session || (scenario.idleMs && session.closed)) session = make(request);
+  instructions ??= sessionInstructions(session);
+  try {
+    return await begin(request);
+  } catch (error) {
+    if (!scenario.idleMs || !error.sessionClosed) throw error;
+    await closing;
+    session = make(request);
+    return begin(request);
+  }
+}
 
 async function until(check, what) {
   const deadline = Date.now() + WAIT_MS;
@@ -47,20 +114,7 @@ async function run() {
   for (const step of scenario.steps) {
     if (step.do === "start") {
       const request = { chatId: scenario.chatId, cwd: scenario.cwd, ...step.request };
-      if (!session) {
-        session = new OpenCodeSession({
-          cwd: request.cwd,
-          resumeId: request.resumeId,
-          command: scenario.command,
-          env: scenario.env,
-          emit: (event) => events.push(event),
-          workspaceRoots: request.workspaceRoots,
-          readOnlyRoots: request.readOnlyRoots,
-          ...(scenario.interruptGraceMs ? { interruptGraceMs: scenario.interruptGraceMs } : {}),
-        });
-        instructions = sessionInstructions(session);
-      }
-      session.startTurn(request).then(
+      start(request).then(
         (result) => started.push({ turn: step.turn, result }),
         (error) => started.push({ turn: step.turn, error: error.message }),
       );
@@ -80,8 +134,15 @@ async function run() {
       void session.interrupt();
     } else if (step.do === "close") {
       await session.close();
+    } else if (step.do === "sleep") {
+      await new Promise((resolve) => setTimeout(resolve, step.ms));
+    } else if (step.do === "released") {
+      await until(() => session.closed, "the idle close");
+      await closing;
     } else throw new Error(`Unknown step ${step.do}`);
   }
+  clearTimeout(idleTimer);
+  await closing;
 }
 
 run()

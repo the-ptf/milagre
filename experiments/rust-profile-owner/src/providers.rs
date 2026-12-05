@@ -237,10 +237,25 @@ impl Router {
             .ok_or_else(|| refused("This Chat has no agent session."))
     }
 
-    /// Room for one more adapter: drop one no Chat uses, or refuse.
+    /// Room for one more adapter: drop one no Chat uses, or refuse. A Chat whose session closed itself (the idle
+    /// close) no longer uses its adapter.
     fn make_room(&mut self) -> Result<(), ProviderError> {
         if self.adapters.len() + self.making.len() < ADAPTERS {
             return Ok(());
+        }
+        let held: Vec<(String, String)> = self
+            .chats
+            .iter()
+            .map(|(chat, (key, _))| (chat.clone(), key.clone()))
+            .collect();
+        for (chat, key) in held {
+            if self
+                .adapters
+                .get_mut(&key)
+                .is_some_and(|adapter| !adapter.holds_session(&chat))
+            {
+                self.chats.remove(&chat);
+            }
         }
         let idle = self
             .adapters
@@ -537,7 +552,14 @@ mod tests {
         let mocks = made.mocks.lock().unwrap().clone();
         assert_eq!(mocks.len(), 2);
         assert_eq!(made.drains.lock().unwrap().len(), 2);
-        let (a, b) = (&mocks[0].1, &mocks[1].1);
+        let made_for = |cwd: &str| {
+            &mocks
+                .iter()
+                .find(|(request, _)| request["cwd"] == cwd)
+                .unwrap()
+                .1
+        };
+        let (a, b) = (made_for("/a"), made_for("/b"));
         assert_eq!(a.state.lock().unwrap().turns.len(), 2);
         assert_eq!(b.state.lock().unwrap().turns.len(), 1);
 
@@ -695,6 +717,43 @@ mod tests {
         };
         assert!(shut_down("/f0"));
         assert!(!shut_down("/f1"));
+    }
+
+    #[test]
+    fn an_adapter_whose_sessions_closed_themselves_makes_room() {
+        let (mut router, made) = router("claude", claude_key);
+        for index in 0..ADAPTERS {
+            let folder = format!("/f{index}");
+            router
+                .start_turn(
+                    TurnId(index as u64 + 1),
+                    &turn(&format!("{folder}#1"), &folder, "m"),
+                )
+                .unwrap();
+        }
+        settled(&mut router);
+        let mocks = made.mocks.lock().unwrap().clone();
+        let mock_of = |cwd: &str| {
+            mocks
+                .iter()
+                .find(|(request, _)| request["cwd"] == cwd)
+                .unwrap()
+                .1
+                .clone()
+        };
+        mock_of("/f3")
+            .state
+            .lock()
+            .unwrap()
+            .released
+            .push("/f3#1".into());
+        router
+            .start_turn(TurnId(20), &turn("/g#1", "/g", "m"))
+            .unwrap();
+        settled(&mut router);
+        assert!(mock_of("/f3").state.lock().unwrap().shut_down);
+        assert!(!mock_of("/f2").state.lock().unwrap().shut_down);
+        assert_eq!(made.mocks.lock().unwrap().len(), ADAPTERS + 1);
     }
 
     #[test]

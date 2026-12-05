@@ -16,7 +16,7 @@ use milagre_owner_store::{
 };
 use serde_json::Value;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     future::Future,
     pin::Pin,
     sync::{
@@ -60,7 +60,181 @@ pub enum Command {
     Close,
 }
 
-pub type Commands = mpsc::UnboundedReceiver<Command>;
+/// One generation's commands, in the order the host sent them. The generation ends only through [`Commands::end`],
+/// which never drops a Start the host already handed over.
+pub struct Commands {
+    receiver: mpsc::UnboundedReceiver<Command>,
+    gate: Arc<Mutex<()>>,
+    closed: bool,
+}
+
+impl Commands {
+    pub async fn recv(&mut self) -> Option<Command> {
+        let command = self.receiver.recv().await;
+        self.saw(command)
+    }
+
+    pub fn try_recv(&mut self) -> Option<Command> {
+        let command = self.receiver.try_recv().ok();
+        self.saw(command)
+    }
+
+    /// The next command already sent, or, when none is, the end of the generation: later turns go to a new one.
+    pub fn end(&mut self) -> Option<Command> {
+        let next = {
+            let _gate = self
+                .gate
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            let next = self.receiver.try_recv().ok();
+            if next.is_none() {
+                self.receiver.close();
+            }
+            next
+        };
+        self.saw(next)
+    }
+
+    fn saw(&mut self, command: Option<Command>) -> Option<Command> {
+        self.closed |= matches!(command, Some(Command::Close));
+        command
+    }
+}
+
+/// The turns a session couldn't take because it closed first (Node's `sessionClosed`), for the next session.
+pub type Retry = Vec<(TurnId, Value)>;
+
+/// The message of Node's `sessionClosedError`.
+pub const SESSION_CLOSED: &str = "The agent session closed before this message was sent.";
+
+fn session_closed() -> ProviderError {
+    ProviderError::new(ProviderErrorKind::Unavailable, SESSION_CLOSED)
+}
+
+/// SessionManager's session loop for one generation: `session` runs one provider session from its queued commands
+/// (the first a Start) and gives back the commands and the turns it couldn't take; a new session takes those once,
+/// as Node retries a `sessionClosed` start once, and any Start that arrives while one ends. The generation ends once a
+/// session leaves nothing and no Start is queued, or the host closed the Chat.
+pub async fn sessions<F, Run>(mut commands: Commands, sink: &Sink, mut session: F)
+where
+    F: FnMut(VecDeque<Command>, Commands) -> Run,
+    Run: Future<Output = (Commands, Retry)>,
+{
+    let mut queued: VecDeque<Command> = VecDeque::new();
+    let mut retried: HashSet<TurnId> = HashSet::new();
+    loop {
+        while queued.is_empty() {
+            match commands.recv().await {
+                Some(start @ Command::Start { .. }) => queued.push_back(start),
+                Some(Command::Permission { receipt, .. } | Command::Question { receipt, .. }) => {
+                    receipt.settle_bool(false)
+                }
+                Some(Command::Interrupt { .. }) => {}
+                Some(Command::Close) | None => return,
+            }
+        }
+        let (back, retry) = session(std::mem::take(&mut queued), commands).await;
+        commands = back;
+        for (turn, request) in retry {
+            if commands.closed || !retried.insert(turn) {
+                sink.start_failed(turn, session_closed());
+            } else {
+                queued.push_back(Command::Start { turn, request });
+            }
+        }
+        while queued.is_empty() || commands.closed {
+            match commands.end() {
+                Some(start @ Command::Start { .. }) => queued.push_back(start),
+                Some(Command::Permission { receipt, .. } | Command::Question { receipt, .. }) => {
+                    receipt.settle_bool(false)
+                }
+                Some(Command::Interrupt { .. } | Command::Close) => {}
+                None => {
+                    for command in queued {
+                        if let Command::Start { turn, .. } = command {
+                            sink.start_failed(turn, session_closed());
+                        }
+                    }
+                    return;
+                }
+            }
+        }
+    }
+}
+
+/// SessionManager's idle close: a session closes `after` its last turn ended, unless a turn starts or a subagent
+/// still runs.
+#[derive(Debug)]
+pub struct Idle {
+    after: Duration,
+    at: Option<Instant>,
+    children: HashSet<String>,
+}
+
+impl Idle {
+    pub fn new(after: Duration) -> Self {
+        Idle {
+            after,
+            at: None,
+            children: HashSet::new(),
+        }
+    }
+
+    /// When the session closes, if nothing starts first.
+    pub fn deadline(&self) -> Option<Instant> {
+        self.at
+    }
+
+    /// A Start reached the session (`clearTimeout(entry.idleTimer)`).
+    pub fn starting(&mut self) {
+        self.at = None;
+    }
+
+    /// `forward(event)`'s timer rules, with whether the session's turn is still active.
+    pub fn saw(&mut self, event: &Value, turn_active: bool) {
+        match event.get("type").and_then(Value::as_str) {
+            Some("subagent-update") => {
+                let id = crate::opencode::js::string(
+                    event.get("agent").and_then(|agent| agent.get("id")),
+                );
+                let status = event
+                    .get("agent")
+                    .and_then(|agent| agent.get("status"))
+                    .and_then(Value::as_str);
+                if matches!(status, Some("initializing" | "running" | "waiting")) {
+                    self.children.insert(id);
+                    self.at = None;
+                } else {
+                    self.children.remove(&id);
+                    if !turn_active {
+                        self.schedule();
+                    }
+                }
+            }
+            Some("turn-started") => self.at = None,
+            Some("turn-completed" | "turn-cancelled" | "turn-failed") => self.schedule(),
+            _ => {}
+        }
+    }
+
+    /// A start that resolved cancelled with no turn running schedules the close too.
+    pub fn cancelled(&mut self, turn_active: bool) {
+        if !turn_active {
+            self.schedule();
+        }
+    }
+
+    fn schedule(&mut self) {
+        self.at = None;
+        if self.children.is_empty() {
+            self.at = Some(Instant::now() + self.after);
+        }
+    }
+}
+
+/// SessionManager's `IDLE_MS`.
+pub const IDLE_AFTER: Duration = Duration::from_secs(10 * 60);
+
 pub type SessionFuture = Pin<Box<dyn Future<Output = ()> + Send + 'static>>;
 
 /// One provider's session logic.
@@ -219,6 +393,20 @@ struct Entry {
     first: TurnId,
     latest: Arc<AtomicU64>,
     commands: mpsc::UnboundedSender<Command>,
+    gate: Arc<Mutex<()>>,
+}
+
+impl Entry {
+    /// Hands `command` over unless the generation ended; never while it is deciding to end.
+    fn send(&self, command: Command) -> Result<(), Box<Command>> {
+        let _gate = self
+            .gate
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        self.commands
+            .send(command)
+            .map_err(|refused| Box::new(refused.0))
+    }
 }
 
 /// Waits for an adapter's sessions; outlives the adapter.
@@ -327,6 +515,12 @@ impl<D: Driver> Adapter<D> {
 
     fn spawn(&mut self, chat: String, turn: TurnId, request: Value) {
         let (commands, receiver) = mpsc::unbounded_channel();
+        let gate = Arc::new(Mutex::new(()));
+        let receiver = Commands {
+            receiver,
+            gate: gate.clone(),
+            closed: false,
+        };
         let generation = self.next_generation;
         self.next_generation += 1;
         let latest = Arc::new(AtomicU64::new(turn.0));
@@ -375,6 +569,7 @@ impl<D: Driver> Adapter<D> {
                 first: turn,
                 latest,
                 commands,
+                gate,
             },
         );
     }
@@ -391,10 +586,9 @@ impl<D: Driver> Adapter<D> {
             shared: self.shared.clone(),
         };
         let entry = self.entry(chat, turn).ok_or_else(ended)?;
-        if let Err(mpsc::error::SendError(command)) =
-            entry.commands.send(command(sink.receipt(answer)))
-        {
-            if let Command::Permission { receipt, .. } | Command::Question { receipt, .. } = command
+        if let Err(command) = entry.send(command(sink.receipt(answer))) {
+            if let Command::Permission { receipt, .. } | Command::Question { receipt, .. } =
+                *command
             {
                 receipt.forget();
             }
@@ -429,7 +623,7 @@ impl<D: Driver> Provider for Adapter<D> {
                 turn,
                 request: request.0.clone(),
             };
-            if entry.commands.send(start).is_ok() {
+            if entry.send(start).is_ok() {
                 entry.latest.store(turn.0, Ordering::SeqCst);
                 return Ok(());
             }
@@ -445,10 +639,7 @@ impl<D: Driver> Provider for Adapter<D> {
 
     fn interrupt(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
         let entry = self.entry(chat, turn).ok_or_else(ended)?;
-        entry
-            .commands
-            .send(Command::Interrupt { turn })
-            .map_err(|_| ended())
+        entry.send(Command::Interrupt { turn }).map_err(|_| ended())
     }
 
     fn respond_permission(
@@ -491,7 +682,7 @@ impl<D: Driver> Provider for Adapter<D> {
             .is_some_and(|entry| turn >= entry.first)
         {
             if let Some(entry) = self.chats.remove(chat) {
-                let _ = entry.commands.send(Command::Close);
+                let _ = entry.send(Command::Close);
             }
         }
         Ok(())
@@ -500,7 +691,7 @@ impl<D: Driver> Provider for Adapter<D> {
     fn shutdown(&mut self) {
         self.closed = true;
         for (_, entry) in self.chats.drain() {
-            let _ = entry.commands.send(Command::Close);
+            let _ = entry.send(Command::Close);
         }
     }
 
@@ -516,6 +707,13 @@ impl<D: Driver> Provider for Adapter<D> {
 
     fn failed(&self) -> bool {
         self.shared.overflowed.load(Ordering::SeqCst)
+    }
+
+    fn holds_session(&mut self, chat: &str) -> bool {
+        self.reap();
+        self.chats
+            .get(chat)
+            .is_some_and(|entry| !entry.commands.is_closed())
     }
 }
 
@@ -566,6 +764,119 @@ mod tests {
                 }
             })
         }
+    }
+
+    /// One session per run of turns through [`sessions`]: "hold" keeps its session busy until `release`, "refuse"
+    /// hands its turn back as if the session had closed first; each event names the session that sent it.
+    #[derive(Default)]
+    struct Serial {
+        count: AtomicU64,
+        release: Arc<tokio::sync::Notify>,
+    }
+
+    impl Driver for Serial {
+        fn name(&self) -> &'static str {
+            "pi"
+        }
+
+        fn run(self: Arc<Self>, commands: Commands, sink: Sink) -> SessionFuture {
+            Box::pin(async move {
+                sessions(commands, &sink, |mut queued, mut commands| {
+                    let (driver, sink) = (self.clone(), sink.clone());
+                    async move {
+                        let session = driver.count.fetch_add(1, Ordering::SeqCst) + 1;
+                        loop {
+                            let command = match queued.pop_front() {
+                                Some(command) => command,
+                                None => match commands.recv().await {
+                                    Some(command) => command,
+                                    None => return (commands, Vec::new()),
+                                },
+                            };
+                            let Command::Start { turn, request } = command else {
+                                return (commands, Vec::new());
+                            };
+                            if request["prompt"] == "refuse" {
+                                return (commands, vec![(turn, request)]);
+                            }
+                            sink.started(turn, json!({ "session": session }));
+                            if request["prompt"] == "hold" {
+                                driver.release.notified().await;
+                                return (commands, Vec::new());
+                            }
+                        }
+                    }
+                })
+                .await
+            })
+        }
+    }
+
+    fn sessions_of(events: &[ProviderEvent]) -> Vec<(u64, Value)> {
+        events
+            .iter()
+            .map(|event| match event {
+                ProviderEvent::Started { turn, result, .. } => {
+                    (turn.0, result.0["session"].clone())
+                }
+                ProviderEvent::StartFailed { turn, error, .. } => (turn.0, json!(error.message)),
+                other => panic!("unexpected {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_start_sent_while_a_session_ends_runs_on_the_next_one() {
+        let driver = Serial::default();
+        let release = driver.release.clone();
+        let mut adapter = Adapter::new(driver, None, None);
+        let send = |adapter: &mut Adapter<Serial>, turn: u64, prompt: &str| {
+            adapter
+                .start_turn(
+                    TurnId(turn),
+                    &RawJson(json!({ "chatId": "a", "prompt": prompt })),
+                )
+                .unwrap()
+        };
+        send(&mut adapter, 1, "hold");
+        let first = serial_events(&mut adapter, 1);
+        send(&mut adapter, 2, "next");
+        release.notify_one();
+        let second = serial_events(&mut adapter, 1);
+        send(&mut adapter, 3, "more");
+        let third = serial_events(&mut adapter, 1);
+        assert_eq!(
+            sessions_of(&[first, second, third].concat()),
+            [(1, json!(1)), (2, json!(2)), (3, json!(2))]
+        );
+        assert!(adapter.holds_session("a"));
+    }
+
+    #[test]
+    fn a_turn_two_sessions_refuse_fails_as_closed() {
+        let mut adapter = Adapter::new(Serial::default(), None, None);
+        adapter
+            .start_turn(
+                TurnId(1),
+                &RawJson(json!({ "chatId": "a", "prompt": "refuse" })),
+            )
+            .unwrap();
+        assert_eq!(
+            sessions_of(&serial_events(&mut adapter, 1)),
+            [(1, json!(SESSION_CLOSED))]
+        );
+        assert!(adapter.monitor().wait_stopped(Duration::from_secs(5)));
+        assert!(!adapter.holds_session("a"));
+    }
+
+    fn serial_events(adapter: &mut Adapter<Serial>, count: usize) -> Vec<ProviderEvent> {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut events = Vec::new();
+        while events.len() < count && Instant::now() < deadline {
+            events.extend(adapter.take_events());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        events
     }
 
     fn start(adapter: &mut Adapter<Echo>, turn: u64, chat: &str, prompt: &str) {

@@ -26,19 +26,64 @@ const configs = {
 
 const records = [];
 const starts = [];
-const session = new AcpSession({
-  cwd: scenario.cwd,
-  resumeId: scenario.resumeId ?? undefined,
-  command: scenario.command,
-  args: scenario.args,
-  env: scenario.env,
-  emit: (event) => records.push({ event: JSON.parse(JSON.stringify(event)) }),
-  workspaceRoots: scenario.workspaceRoots ?? undefined,
-  readOnlyRoots: scenario.readOnlyRoots ?? [],
-  clientVersion: "0.0.0",
-  interruptGraceMs: scenario.graceMs,
-  config: configs[scenario.provider](),
-});
+let idleTimer = null;
+let closing = Promise.resolve();
+
+// SessionManager's idle close, when the scenario sets idleMs.
+function scheduleIdle() {
+  clearTimeout(idleTimer);
+  if (!scenario.idleMs) return;
+  const idle = session;
+  idleTimer = setTimeout(() => {
+    closing = closing.then(() => (session === idle ? idle.close() : undefined));
+  }, scenario.idleMs);
+}
+
+function make() {
+  const made = new AcpSession({
+    cwd: scenario.cwd,
+    resumeId: scenario.resumeId ?? undefined,
+    command: scenario.command,
+    args: scenario.args,
+    env: scenario.env,
+    emit: (event) => {
+      records.push({ event: JSON.parse(JSON.stringify(event)) });
+      if (made !== session) return;
+      if (event.type === "turn-started") clearTimeout(idleTimer);
+      if (["turn-completed", "turn-cancelled", "turn-failed"].includes(event.type)) scheduleIdle();
+    },
+    workspaceRoots: scenario.workspaceRoots ?? undefined,
+    readOnlyRoots: scenario.readOnlyRoots ?? [],
+    clientVersion: "0.0.0",
+    interruptGraceMs: scenario.graceMs,
+    config: configs[scenario.provider](),
+  });
+  return made;
+}
+
+let session = make();
+
+async function begin(request) {
+  clearTimeout(idleTimer);
+  const result = await session.startTurn(request);
+  if (result?.cancelled && !session.turnActive) scheduleIdle();
+  return result;
+}
+
+// SessionManager.startTurn: a closed session is replaced, and a start it refused as closed is retried once.
+async function startTurn(request) {
+  if (!scenario.idleMs) return session.startTurn(request);
+  await closing;
+  if (session.closed) session = make();
+  try {
+    return await begin(request);
+  } catch (error) {
+    if (!error.sessionClosed) throw error;
+    await closing;
+    session = make();
+    return begin(request);
+  }
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const count = (type) => records.filter((record) => (type === "started" ? record.started : record.event?.type === type)).length;
@@ -55,7 +100,7 @@ async function until(predicate, what) {
 async function main() {
   for (const step of scenario.steps) {
     if (step.start) {
-      const started = session.startTurn(step.start).then(
+      const started = startTurn(step.start).then(
         (started) => records.push({ started }),
         (error) => records.push({ startFailed: error.message }),
       );
@@ -68,8 +113,15 @@ async function main() {
       records.push({ answered: session.answerQuestion(latest("question-request").requestId, step.answer) });
     } else if (step.interrupt) {
       await session.interrupt();
+    } else if (step.sleep) {
+      await sleep(step.sleep);
+    } else if (step.released) {
+      await until(() => session.closed, "the idle close");
+      await closing;
     }
   }
+  clearTimeout(idleTimer);
+  await closing;
   await session.close();
   await until(() => !session.rpc || session.rpc.exited, "the agent to exit");
   await Promise.all(starts);
