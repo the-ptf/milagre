@@ -360,18 +360,22 @@ fn enter_in_the_picker_search_takes_the_first_row() {
 
 #[test]
 fn the_picker_sits_over_the_chip_and_stays_inside_the_chat_card() {
-    let mut s = State::on_fixture(FixtureSource::new());
-    s.composer.anchors = Anchors {
+    let s = State::on_fixture(FixtureSource::new());
+    let mut anchors = Anchors {
         chat: [305.0, 46.0, 810.0, 854.0],
         card: [442.0, 757.0, 536.0, 124.0],
         model_chip: [750.0, 842.0, 115.0, 28.0],
         ..Anchors::default()
     };
-    assert_eq!(super::picker::place(&s.composer), Some((527.0, 365.0, 380.0)), "too wide for the composer: kept 8 inside the Chat card");
-    s.composer.anchors.card = [250.0, 757.0, 760.0, 124.0];
-    assert_eq!(super::picker::place(&s.composer), Some((285.0, 365.0, 380.0)), "right-aligned to the chip over a wide composer");
-    s.composer.anchors.card[1] = 300.0;
-    assert_eq!(super::picker::place(&s.composer), Some((285.0, 48.0, 240.0)), "shortened to stay 48 below the window's top");
+    assert_eq!(
+        super::picker::place(&s.composer, &anchors),
+        Some((527.0, 365.0, 380.0)),
+        "too wide for the composer: kept 8 inside the Chat card"
+    );
+    anchors.card = [250.0, 757.0, 760.0, 124.0];
+    assert_eq!(super::picker::place(&s.composer, &anchors), Some((285.0, 365.0, 380.0)), "right-aligned to the chip over a wide composer");
+    anchors.card[1] = 300.0;
+    assert_eq!(super::picker::place(&s.composer, &anchors), Some((285.0, 48.0, 240.0)), "shortened to stay 48 below the window's top");
 }
 
 #[test]
@@ -660,7 +664,7 @@ fn undo_panel_bottom(queued: bool) -> (f32, f32) {
         rt.frame(0.016);
     }
     let panel = rt.presented("pills/undo/panel").expect("the Undo panel").0;
-    (panel[1] + panel[3], rt.state.composer.anchors.dock[3])
+    (panel[1] + panel[3], rt.state.composer_anchors.dock[3])
 }
 
 #[test]

@@ -31,8 +31,8 @@ pub fn overlays(s: &State, look: Look, cx: &rune::Cx<State>) -> Option<El> {
 /// How far above the Chat card's foot a pill's panel ends: over the pill row, which sits on the composer as layout
 /// measured it (its rest height and bottom gap before the first layout).
 fn panel_bottom(s: &State) -> f32 {
-    let [_, chat_y, _, chat_h] = s.composer.anchors.chat;
-    let [_, dock_y, _, dock_h] = s.composer.anchors.dock;
+    let [_, chat_y, _, chat_h] = s.composer_anchors.chat;
+    let [_, dock_y, _, dock_h] = s.composer_anchors.dock;
     let composer = if chat_h > 0.0 && dock_h > 0.0 { chat_y + chat_h - dock_y } else { COMPOSER_HEIGHT + composer::COMPOSER_BOTTOM };
     composer + pills::ROW_HEIGHT + pills::ROW_GAP + PANEL_LIFT
 }

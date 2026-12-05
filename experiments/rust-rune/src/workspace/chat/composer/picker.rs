@@ -10,7 +10,7 @@ use rune::{Color, El, Icon, Tx, col, el, row, text, text_input};
 use rune_kit::{Menu, MenuItem, Placement, popover, scrim_tx};
 
 use super::bar::{MODEL_CHIP, mode};
-use super::{Composer, catalog};
+use super::{Anchors, Composer, catalog};
 use crate::app::State;
 use crate::data::PermissionMode;
 use crate::icons::{self, IconSize};
@@ -401,13 +401,13 @@ fn card(s: &State, look: Look, height: f32, layer: &mut Layer) -> El {
 /// Where the card goes and how high it is, in window points (`anchorTo`). It is right-aligned to the chip, else
 /// left-aligned to it. A card that fits the composer stays over the composer; a wider one stays inside the Chat card,
 /// 8 from its edges. Its bottom sits 12 above the composer and its top at least 48 below the window's top.
-pub(super) fn place(c: &Composer) -> Option<(f32, f32, f32)> {
-    let [rx, ry, rw, _] = c.anchors.card;
-    let [bx, _, bw, _] = c.anchors.model_chip;
+pub(super) fn place(c: &Composer, anchors: &Anchors) -> Option<(f32, f32, f32)> {
+    let [rx, ry, rw, _] = anchors.card;
+    let [bx, _, bw, _] = anchors.model_chip;
     if rw <= 0.0 || bw <= 0.0 {
         return None;
     }
-    let [kx, _, kw, _] = if c.anchors.chat[2] > 0.0 { c.anchors.chat } else { c.anchors.card };
+    let [kx, _, kw, _] = if anchors.chat[2] > 0.0 { anchors.chat } else { anchors.card };
     let width = if has_settings(c) { WIDE } else { NARROW };
     let min = kx + EDGE - rx;
     let max = kx + kw - EDGE - rx - width;
@@ -437,7 +437,7 @@ pub fn view(s: &State, look: Look, chip: El, layer: &mut Layer) -> El {
     }
     layer.push(scrim_tx(format!("{MODEL_CHIP}-scrim"), |s: &mut State, _: &mut Tx| s.surfaces.close()));
     let mut menus = Layer::new();
-    match place(&s.composer) {
+    match place(&s.composer, &s.composer_anchors) {
         Some((x, y, height)) => layer.push(card(s, look, height, &mut menus).absolute(x, y)),
         None => {
             let surface = card(s, look, HEIGHT, &mut menus);

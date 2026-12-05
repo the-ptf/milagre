@@ -120,7 +120,7 @@ fn panel(s: &State, look: Look, tray: Tray) -> Option<El> {
     let c = &s.composer;
     let (token, rows) = c.open_menu()?;
     let t = look.t;
-    let card = c.anchors.card[2];
+    let card = s.composer_anchors.card[2];
     let width = match tray {
         Tray::Docked => card,
         Tray::Centered => card + 2.0 * super::new_chat::TRAY_PAD,

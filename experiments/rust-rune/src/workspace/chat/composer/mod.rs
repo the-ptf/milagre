@@ -97,7 +97,11 @@ impl Anchors {
     /// from these, so while none is open the view doesn't build again for them.
     pub fn keep(pick: fn(&mut Anchors) -> &mut [f32; 4]) -> impl Fn(&mut State, [f32; 4], &mut rune::Tx) + 'static {
         move |s: &mut State, rect: [f32; 4], tx: &mut rune::Tx| {
-            *pick(&mut s.composer.anchors) = rect;
+            let mut anchors = *rune::Tracked::untracked(&s.composer_anchors);
+            *pick(&mut anchors) = rect;
+            if anchors != *rune::Tracked::untracked(&s.composer_anchors) {
+                *s.composer_anchors = anchors;
+            }
             let shown = s.chat_column.pills.open.is_some() || s.surfaces.is_open(bar::MODEL_CHIP) || s.composer.open_menu().is_some();
             if !shown {
                 tx.live_only();
@@ -185,7 +189,6 @@ pub struct Composer {
     /// The queue entry of the `/compact` that waits.
     compact_id: Option<Arc<str>>,
     pub block: Option<Block>,
-    pub anchors: Anchors,
     /// The open Chat's PRs (`chatPullRequests`), which the PR pill reads.
     pub prs: Vec<crate::data::PullRequest>,
     /// `dismissedBlockers`: the PR blockers whose pill was used, kept across Chats like the history.
@@ -236,7 +239,6 @@ impl Default for Composer {
             compact_queued: false,
             compact_id: None,
             block: None,
-            anchors: Anchors::default(),
             prs: Vec::new(),
             pr_dismissed: Vec::new(),
             models: catalog::CATALOG.to_vec().into(),

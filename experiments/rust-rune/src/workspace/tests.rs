@@ -416,6 +416,19 @@ fn a_streamed_token_builds_the_transcript_but_neither_the_sidebar_nor_the_compos
 }
 
 #[test]
+fn layout_moving_the_composer_leaves_it_as_it_was() {
+    let mut rt = polled();
+    rt.update(|s, _| s.toggle_sidebar());
+    settle(&mut rt);
+    let composer = crate::ui::zone::builds("composer/dock");
+    model_event(&mut rt, 2.6, |m| {
+        let run = m.chat.thread.run.as_mut().expect("the fixture's run");
+        run.text = format!("{} word", run.text).into();
+    });
+    assert_eq!(crate::ui::zone::builds("composer/dock"), composer, "the composer is kept after the sidebar moved it");
+}
+
+#[test]
 fn another_chats_status_builds_the_sidebar_but_neither_the_transcript_nor_the_composer() {
     let mut rt = polled();
     rt.update(|s, _| s.toggle_sidebar());
