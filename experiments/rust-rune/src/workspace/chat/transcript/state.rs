@@ -165,6 +165,9 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     if column.chat != s.model.chat.key {
         *column = ColumnState { chat: s.model.chat.key.clone(), ..ColumnState::default() };
         changed = true;
+        if tx.focused().is_some_and(|key| key.starts_with("composer/") && key != crate::workspace::chat::composer::INPUT) {
+            tx.blur();
+        }
     }
     if column.opened.is_none() {
         column.opened = Some(clock);

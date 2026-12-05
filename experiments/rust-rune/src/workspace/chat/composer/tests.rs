@@ -672,6 +672,24 @@ fn new_chat_clears_the_title_the_selected_row_and_the_changes_panel() {
 }
 
 #[test]
+fn another_chat_leaves_the_model_chip_unfocused() {
+    let (mut rt, _) = runtime(|_| {});
+    rt.poll = crate::app::spec().poll;
+    let chip = format!("{}-chip", super::bar::MODEL_CHIP);
+    let focused = |rt: &Runtime<State>| rt.elements().into_iter().any(|e| e.key.as_deref() == Some(chip.as_str()) && e.focused);
+    let key = chip.clone();
+    rt.update(move |_, tx| tx.focus(key.clone(), true));
+    rt.frame(0.0);
+    assert!(focused(&rt), "the chip takes focus");
+    let open = rt.state.model.chat.key.clone();
+    let other = rt.state.model.rows.iter().find(|row| row.key != open).expect("another Chat").key.clone();
+    rt.update(move |s, _| s.open_chat(&other));
+    rt.frame(0.016);
+    rt.frame(0.016);
+    assert!(!focused(&rt), "the chip keeps focus in the other Chat");
+}
+
+#[test]
 fn the_tray_picks_isolation_and_closes_back_to_the_chat() {
     let (mut rt, _) = runtime(|s| s.composer_open_new_chat());
     rt.update(|s, _| {
