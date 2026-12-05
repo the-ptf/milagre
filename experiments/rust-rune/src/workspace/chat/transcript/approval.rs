@@ -228,6 +228,12 @@ fn details_toggle(look: Look, key: &str, request: &PermissionRequest, open: bool
         .child(icons::glyph(if open { &icons::ARROW_UP_01 } else { &icons::ARROW_DOWN_01 }, IconSize::S12, t.ink3))
 }
 
+/// `approvalParameters` as a grid, for an approval answered outside its transcript; nothing when it has none.
+pub fn parameter_list(look: Look, request: &PermissionRequest) -> Option<El> {
+    let params = parameters(request, &request.title);
+    (!params.is_empty()).then(|| parameter_grid(look, &params))
+}
+
 fn parameter_grid(look: Look, params: &[(&str, &str, Value)]) -> El {
     let t = look.t;
     col().w_full().gap(12.0).children(params.iter().map(|(_, label, v)| {

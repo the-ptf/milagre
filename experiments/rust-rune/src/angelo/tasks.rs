@@ -130,6 +130,8 @@ pub struct Card {
     pub run: bool,
     pub state: Option<SubchatKind>,
     pub pull_request: Option<PullRequest>,
+    /// What its Chat waits on the owner for, unless autopilot answers it (`ask`).
+    pub ask: Option<super::queue::Ask>,
     pub in_sidebar: bool,
     /// On Done, the time left before its Chat is archived ("21:14").
     pub countdown: Option<String>,
@@ -341,6 +343,7 @@ impl State {
             run: false,
             state: None,
             pull_request: None,
+            ask: None,
             in_sidebar: false,
             countdown: None,
         };
@@ -417,6 +420,7 @@ impl State {
                 state.kind
             }),
             pull_request,
+            ask: if autopilot.is_some() { None } else { run.and_then(super::queue::pending_ask) },
             in_sidebar: chat.is_some_and(|chat| !chat.orchestrator.as_ref().is_some_and(|mark| mark.hidden)),
             countdown,
             ..card(Kind::Chat, column, detail)

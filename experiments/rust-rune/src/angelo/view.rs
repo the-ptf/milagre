@@ -22,7 +22,7 @@ const COLUMN: f32 = 680.0;
 fn composer(s: &State, look: Look, large: bool) -> El {
     let t = look.t;
     let name = &s.angelo.snapshot.name;
-    let input = entry(look, &s.angelo.draft, look.ui(weight(TEXT_13, REGULAR)), format!("Ask {name} to do something…"))
+    let input = entry(look, &s.angelo.draft, look.ui(weight(TEXT_13, REGULAR)), s.angelo_placeholder())
         .key(INPUT)
         .label(format!("Message {name}"))
         .w_full()
@@ -47,6 +47,7 @@ fn composer(s: &State, look: Look, large: bool) -> El {
         .py(12.0)
         .radius(RADIUS_WINDOW)
         .fill(t.surface)
+        .children(super::queue::view(s, look))
         .child(input);
     with_shadows(box_, shadow_card(t))
 }

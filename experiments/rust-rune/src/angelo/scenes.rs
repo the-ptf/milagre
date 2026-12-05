@@ -1,5 +1,6 @@
 //! Angelo's snapshot scenes: the empty thread, one with a sent message and its task, the board with a task in every
-//! column, a card's Move or delete menu, and the Routines tab.
+//! column, a card's Move or delete menu, the Routines tab, a task's Chat beside the page, and the answer queue above
+//! the box on Angelo's own question, a Project pick with its context and a task Chat's approval.
 
 use serde_json::json;
 
@@ -58,4 +59,29 @@ pub fn pane_reroute(s: &mut State) {
     pane(s);
     s.angelo.rerouting = true;
     s.surfaces.open("angelo/pane/menu");
+}
+
+fn queue_on(s: &mut State, id: Option<&str>) {
+    s.angelo.clock = Some(NOW);
+    s.show_angelo();
+    s.angelo_send("Review today's PRs");
+    let id = id
+        .map(str::to_string)
+        .or_else(|| s.angelo_cards().into_iter().find(|card| matches!(card.ask, Some(super::queue::Ask::Approval(_)))).map(|card| card.id));
+    if let Some(id) = id {
+        s.angelo_queue_focus(&id);
+    }
+}
+
+pub fn queue(s: &mut State) {
+    queue_on(s, Some("t-ask"));
+}
+
+pub fn queue_project(s: &mut State) {
+    queue_on(s, Some("t-project"));
+    s.angelo.queue.context = true;
+}
+
+pub fn queue_approval(s: &mut State) {
+    queue_on(s, None);
 }

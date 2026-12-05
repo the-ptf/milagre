@@ -164,7 +164,7 @@ fn task_row(look: Look, card: &Card, now: crate::data::Millis) -> El {
                 .child(text(computer.clone()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink2)),
         );
     }
-    let key = card.key.clone();
+    let (key, chat, id) = (card.key.clone(), card.kind == super::tasks::Kind::Chat, card.id.clone());
     row()
         .key(format!("angelo/task/{}", card.id))
         .role("button")
@@ -176,10 +176,9 @@ fn task_row(look: Look, card: &Card, now: crate::data::Millis) -> El {
         .center_y()
         .radius(RADIUS_CONTROL)
         .hover_fill(t.hover)
-        .on_press(move |s: &mut State| {
-            if let Some(key) = &key {
-                s.angelo_open_task(key);
-            }
+        .on_press(move |s: &mut State| match &key {
+            Some(key) if chat => s.angelo_open_task(key),
+            _ => s.angelo_queue_focus(&id),
         })
         .child(super::cards::status_mark(look, &card.mark))
         .child(

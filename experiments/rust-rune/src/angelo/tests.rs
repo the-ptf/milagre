@@ -39,6 +39,7 @@ fn the_box_sends_to_angelo_and_the_thread_shows_it() {
     let mut rt = runtime(&fixture);
     run(&mut rt, "orchestrator");
     rt.update(|s, _| {
+        s.angelo_queue_hide();
         s.angelo.draft = TextEdit::new("What's running?");
         s.angelo_submit();
     });

@@ -11,6 +11,7 @@ pub mod board;
 pub mod cards;
 pub mod header;
 pub mod pane;
+pub mod queue;
 pub mod scenes;
 pub mod side;
 pub mod snapshot;
@@ -21,6 +22,8 @@ pub mod view;
 mod board_tests;
 #[cfg(test)]
 mod pane_tests;
+#[cfg(test)]
+mod queue_tests;
 #[cfg(test)]
 mod side_tests;
 #[cfg(test)]
@@ -77,6 +80,8 @@ pub struct Angelo {
     pub accounts: Vec<(String, String)>,
     /// The accounts were asked for, once (`accountsRead`).
     pub accounts_asked: bool,
+    /// Above the box: the tasks waiting on the owner, one at a time (`useAnswerQueue`).
+    pub queue: queue::Queue,
 }
 
 /// The header's View tabs (`View`).
@@ -212,8 +217,11 @@ impl State {
         });
     }
 
-    /// The box's Enter.
+    /// The box's Enter: the typed answer to the question shown above it, else a new message.
     pub fn angelo_submit(&mut self) {
+        if self.angelo_typed_answer() {
+            return;
+        }
         let text = std::mem::take(&mut self.angelo.draft.text);
         self.angelo.draft = TextEdit::default();
         self.angelo.draft.focused = true;
