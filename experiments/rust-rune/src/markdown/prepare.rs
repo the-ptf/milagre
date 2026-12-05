@@ -18,6 +18,9 @@ use crate::logic::files::github_markdown::github_html_to_markdown;
 
 /// The link scheme a file chip's destination carries: `milagre-chip:` and the code's text, percent-escaped.
 pub const CHIP_SCHEME: &str = "milagre-chip:";
+/// The room a file chip's label keeps either side of its code, as the kit pads inline code outside a link (its
+/// `PAD`): code inside a link gets none, and a background's own pad draws past the text column at a line's start.
+pub const CHIP_PAD: &str = "\u{202f}\u{202f}";
 /// The info string of a diagram fence in the block still being written: a code block until it closes.
 pub const MERMAID_LIVE: &str = "mermaid-live";
 /// The info string of a diagram showing its Source.
@@ -266,7 +269,8 @@ pub fn prepare(text: &str, reading: &Reading<'_>) -> String {
                 fence = Some((range.start, info.trim().to_string(), String::new()));
             }
             Event::Code(code) if links == 0 && file_link_target(&code).is_some() => {
-                edits.push((range.clone(), format!("[{}](<{CHIP_SCHEME}{}>)", &text[range], escape_destination(&code))));
+                edits
+                    .push((range.clone(), format!("[{CHIP_PAD}{}{CHIP_PAD}](<{CHIP_SCHEME}{}>)", &text[range], escape_destination(&code))));
             }
             Event::InlineHtml(tag) => edits.push((range, if reading.html { inline_tag(&tag) } else { as_text(&tag) })),
             Event::Html(html) => edits.push((range, if reading.html { block_text(&html) } else { as_text(&html) })),
@@ -288,7 +292,10 @@ mod tests {
 
     #[test]
     fn inline_code_naming_a_file_becomes_a_chip_link_outside_links() {
-        assert_eq!(read("See `src/main.rs:12` now", false, false, false), "See [`src/main.rs:12`](<milagre-chip:src/main.rs:12>) now");
+        assert_eq!(
+            read("See `src/main.rs:12` now", false, false, false),
+            "See [\u{202f}\u{202f}`src/main.rs:12`\u{202f}\u{202f}](<milagre-chip:src/main.rs:12>) now"
+        );
         assert_eq!(read("Run `npm test` now", false, false, false), "Run `npm test` now", "not a file");
         assert_eq!(read("[`src/a.ts`](https://x.dev)", false, false, false), "[`src/a.ts`](https://x.dev)", "already a link");
     }

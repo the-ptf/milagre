@@ -164,6 +164,8 @@ pub const SCENES: &[Scene] = &[
     ("gallery-dock", gallery::scene_dock),
     ("md", crate::markdown::corpus::rich),
     ("md-kinds", crate::markdown::corpus::kinds),
+    ("md-blocks", crate::markdown::corpus::blocks),
+    ("md-lists", crate::markdown::corpus::lists),
     ("md-diagrams", crate::markdown::corpus::diagrams),
     ("md-genui", crate::markdown::corpus::genui),
     ("md-prompts", crate::markdown::corpus::prompts),
