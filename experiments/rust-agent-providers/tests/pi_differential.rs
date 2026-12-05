@@ -17,14 +17,8 @@ use std::{
 };
 
 const CHAT: &str = "chat-pi-differential";
-const TIMINGS: [&str; 6] = [
-    "startedAt",
-    "endedAt",
-    "durationMs",
-    "ttftMs",
-    "outputTps",
-    "prefillTps",
-];
+const TIMINGS: [&str; 4] = ["startedAt", "endedAt", "durationMs", "ttftMs"];
+const RATES_PAST_A_100_MS_WINDOW: [&str; 2] = ["outputTps", "prefillTps"];
 const HOSTED: &str = "pi:openrouter/z-ai/glm-4.6";
 const LOCAL: &str = "ollama:qwen3:8b";
 
@@ -373,6 +367,7 @@ fn run_rust(setup: &Setup, steps: &Value) -> Value {
 fn normalize(value: &mut Value, ids: &Regex) {
     match value {
         Value::Object(map) => {
+            map.retain(|key, _| !RATES_PAST_A_100_MS_WINDOW.contains(&key.as_str()));
             for (key, value) in map.iter_mut() {
                 if TIMINGS.contains(&key.as_str()) && value.is_number() {
                     *value = json!("<n>");
