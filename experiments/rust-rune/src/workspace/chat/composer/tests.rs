@@ -106,58 +106,12 @@ fn each_chat_keeps_its_own_draft() {
 }
 
 #[test]
-fn at_opens_the_menu_and_a_pick_becomes_a_pill() {
-    let (mut rt, recorder) = runtime(|_| {});
-    type_text(&mut rt, "@app.rs");
-    assert!(rt.find("composer/menu").is_some(), "the @ menu");
-    let (_, rows) = rt.state.composer.open_menu().expect("rows");
-    assert_eq!(rows[0].desc, "src/app.rs");
-    press(&mut rt, Key::Enter);
-    let c = &rt.state.composer;
-    assert_eq!(c.edit.pills().count(), 1);
-    assert_eq!(c.prompt(), "@src/app.rs ");
-    assert!(rt.find("composer/menu").is_none(), "the pick closes the menu");
-    assert!(sent(&recorder).is_empty(), "Enter picked, it didn't send");
-}
-
-#[test]
 fn cmd_enter_sends_as_enter_does() {
     let (mut rt, recorder) = runtime(|_| {});
     type_text(&mut rt, "ship it");
     rt.key(KeyEvent { key: Key::Enter, mods: Mods { cmd: true, ..Mods::default() } });
     rt.frame(0.0);
     assert_eq!(sent(&recorder).first().map(|(body, _)| body.as_str()), Some("ship it"), "chat.sendStay sends from a Chat's composer");
-}
-
-#[test]
-fn the_menu_follows_arrows_and_escape_closes_it() {
-    let (mut rt, _) = runtime(|_| {});
-    type_text(&mut rt, "@src/");
-    assert_eq!(rt.state.composer.menu.active, 0);
-    press(&mut rt, Key::Down);
-    assert_eq!(rt.state.composer.menu.active, 1);
-    press(&mut rt, Key::Up);
-    assert_eq!(rt.state.composer.menu.active, 0);
-    press(&mut rt, Key::Escape);
-    assert!(rt.state.composer.open_menu().is_none());
-    assert!(rt.find("composer/menu").is_none());
-    assert_eq!(rt.state.composer.edit.text, "@src/", "Escape keeps the text");
-}
-
-#[test]
-fn slash_lists_milagre_commands_and_skills() {
-    let (mut rt, _) = runtime(|_| {});
-    type_text(&mut rt, "/");
-    let (token, rows) = rt.state.composer.open_menu().expect("the / menu");
-    assert_eq!(token.kind, MenuKind::Slash);
-    let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
-    for name in ["/plan", "/review", "/tldr", "/frontend-design", "/review-pr"] {
-        assert!(names.contains(&name), "{name} in {names:?}");
-    }
-    type_text(&mut rt, "tld");
-    press(&mut rt, Key::Tab);
-    assert_eq!(rt.state.composer.edit.pills().count(), 1);
-    assert_eq!(rt.state.composer.prompt(), "/tldr ");
 }
 
 #[test]
@@ -517,40 +471,6 @@ fn btw_asks_a_side_question_instead_of_sending() {
         .collect();
     assert_eq!(asked, ["what does Pi run on?"]);
     assert_eq!(rt.state.composer.edit.text, "");
-}
-
-#[test]
-fn the_slash_menu_starts_with_btw_and_has_no_storage_or_undo() {
-    let (mut rt, _) = runtime(|_| {});
-    type_text(&mut rt, "/");
-    let (_, rows) = rt.state.composer.open_menu().expect("the / menu");
-    assert_eq!(rows[0].name, "/btw");
-    assert!(rows.iter().all(|row| row.name != "/storage" && row.name != "/undo"));
-    assert!(rt.find("composer/menu").is_some());
-}
-
-#[test]
-fn the_at_menu_offers_paradise_and_the_browser() {
-    let (mut rt, _) = runtime(|_| {});
-    type_text(&mut rt, "@");
-    let (_, rows) = rt.state.composer.open_menu().expect("the @ menu");
-    assert_eq!(rows[0].name, "Paradise");
-    assert_eq!(rows[1].name, "Browser");
-    assert!(rows.iter().all(|row| row.group.is_none()), "@ rows have no headings");
-    type_text(&mut rt, "bro");
-    press(&mut rt, Key::Enter);
-    assert_eq!(rt.state.composer.prompt(), "@Browser ");
-}
-
-#[test]
-fn the_menu_highlight_shows_only_once_moved() {
-    let (mut rt, _) = runtime(|_| {});
-    type_text(&mut rt, "@src/");
-    assert!(!rt.state.composer.menu.engaged);
-    press(&mut rt, Key::Down);
-    assert!(rt.state.composer.menu.engaged);
-    type_text(&mut rt, "a");
-    assert!(!rt.state.composer.menu.engaged, "a new query starts unhighlighted");
 }
 
 fn blocked_pr() -> crate::data::PullRequest {

@@ -343,16 +343,18 @@ fn release_notes(look: Look, version: &str, layer: &mut Layer) {
     dialog(look, spec, body, vec![close.build(look)], |s: &mut State, _: &mut Tx| s.update_notes(false), layer);
 }
 
-/// The notice over the composer, the update pill or card, and the release notes.
+/// The notice over the composer, the update pill or card (not while the composer's `@` or `/` tray covers its place), and
+/// the release notes.
 pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
     let t = look.t;
     if let Some((words, _)) = &s.notices.notice {
         layer.extend(notice(s, look, words));
     }
     let update = s.host.updates.state();
-    if s.notices.shown(update) {
+    let at = slot(s, look);
+    let under_menu = at.is_some() && s.composer.open_menu().is_some();
+    if s.notices.shown(update) && !under_menu {
         let open = s.notices.open(update);
-        let at = slot(s, look);
         if open && !update.installing() {
             layer.push(rune_kit::scrim_tx("update/scrim", |s: &mut State, _: &mut Tx| s.update_close()));
         }

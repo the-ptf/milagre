@@ -7,7 +7,7 @@
 
 use rune::{Color, El, Shadow, auto_grow, col, text, text_input};
 
-use super::{COMPOSER_PAD, COMPOSER_RADIUS, attachments, bar, menu, prompt};
+use super::{COMPOSER_PAD, COMPOSER_RADIUS, attachments, bar, prompt};
 use crate::app::State;
 use crate::logic::prompts::mentions::PROMPT_PLACEHOLDER;
 use crate::theme::elevation::{BLUR_CHIP, with_shadows};
@@ -76,13 +76,17 @@ fn sized(field: El) -> El {
     col().w_full().padding(EDITOR_PAD).child(grow)
 }
 
-/// The card, and its menu in `layer`.
+/// The card; solid while the `@` or `/` tray rises from behind it.
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let c = &s.composer;
-    menu::layer(s, look, layer);
-    let (border, fill) =
-        if c.ultracode { (t.purple.alpha(0.55), t.surface.mix(t.purple, 0.12).alpha(0.80)) } else { (t.line, t.surface.alpha(0.76)) };
+    let (border, fill) = if c.ultracode {
+        (t.purple.alpha(0.55), t.surface.mix(t.purple, 0.12).alpha(0.80))
+    } else if c.open_menu().is_some() {
+        (t.line, t.surface)
+    } else {
+        (t.line, t.surface.alpha(0.76))
+    };
     let surface = col()
         .key(CARD)
         .role("group")

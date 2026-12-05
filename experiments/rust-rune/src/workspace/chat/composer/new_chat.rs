@@ -9,6 +9,7 @@ use std::sync::Arc;
 use rune::{El, col, row, text};
 
 use super::editor;
+use super::menu_view::{Tray, tray};
 use crate::app::State;
 use crate::data::{ComputerId, DataSource, Isolation, LOCAL, ProjectKind};
 use crate::icons;
@@ -20,7 +21,7 @@ use crate::ui::overlay::{Access, Layer, Spot};
 
 /// DESIGN.md "Radius": the desktop new-Chat tray is 20.
 pub const TRAY_RADIUS: f32 = 20.0;
-const TRAY_PAD: f32 = 6.0;
+pub(super) const TRAY_PAD: f32 = 6.0;
 const HEADING_GAP: f32 = 24.0;
 pub const PROJECT: &str = "new-chat/project";
 pub const COMPUTER: &str = "new-chat/computer";
@@ -185,7 +186,7 @@ fn chips(s: &State, tray: &NewChat, look: Look, layer: &mut Layer) -> El {
 /// The heading and tray, centred in the card.
 pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
     let t = look.t;
-    let Some(tray) = &s.composer.new_chat else { return col() };
+    let Some(new_chat) = &s.composer.new_chat else { return col() };
     col()
         .key("new-chat")
         .grow(1.0)
@@ -194,21 +195,22 @@ pub fn view(s: &State, look: Look, column: f32, layer: &mut Layer) -> El {
         .justify_center()
         .gap(HEADING_GAP)
         .px(24.0)
-        .child(heading(s, tray, look, layer))
+        .child(heading(s, new_chat, look, layer))
         .children(crate::onboarding::starters::view(s, look).map(|starters| starters.max_w(column)))
         .child(
-            col()
-                .key("new-chat/tray")
-                .role("group")
-                .label("New Chat")
-                .w_full()
-                .max_w(column)
-                .padding(TRAY_PAD)
-                .gap(6.0)
-                .radius(TRAY_RADIUS)
-                .border(1.0, t.line)
-                .fill(t.inset)
-                .child(editor::card(s, look, layer))
-                .child(chips(s, tray, look, layer)),
+            col().w_full().max_w(column).children(tray(s, look, Tray::Centered)).child(
+                col()
+                    .key("new-chat/tray")
+                    .role("group")
+                    .label("New Chat")
+                    .w_full()
+                    .padding(TRAY_PAD)
+                    .gap(6.0)
+                    .radius(TRAY_RADIUS)
+                    .border(1.0, t.line)
+                    .fill(t.inset)
+                    .child(editor::card(s, look, layer))
+                    .child(chips(s, new_chat, look, layer)),
+            ),
         )
 }

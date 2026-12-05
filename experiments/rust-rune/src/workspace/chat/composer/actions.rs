@@ -63,7 +63,7 @@ impl State {
         }
         let (edit, known) = c.edit_known();
         prompt::rechip(edit, known);
-        c.menu.follow(token.as_ref());
+        c.follow_menu();
         if !c.history.shows(&c.prompt()) {
             c.history.reset();
         }
@@ -88,14 +88,18 @@ impl State {
         if let Some((token, rows)) = self.composer.open_menu() {
             match &key.key {
                 Key::Up | Key::Down if plain && !rows.is_empty() => {
-                    self.composer.menu.follow(Some(&token));
-                    self.composer.menu.step(key.key == Key::Down, rows.len());
+                    let scope = self.composer.menu_scope(&token);
+                    let at = self.composer.menu.step(scope, &rows, key.key == Key::Down);
+                    if at == 0 {
+                        tx.scroll_to_y(super::menu_view::LIST, 0.0);
+                    } else {
+                        tx.scroll_into_view_in(super::menu_view::LIST, format!("composer/menu/row/{at}"));
+                    }
                     return true;
                 }
                 Key::Enter | Key::Tab if plain && !rows.is_empty() => {
-                    self.composer.menu.follow(Some(&token));
-                    let active = self.composer.menu.active.min(rows.len() - 1);
-                    self.composer_pick(active);
+                    let selected = self.composer.menu.selected(Some(&self.composer.menu_scope(&token)), &rows);
+                    self.composer_pick(selected);
                     return true;
                 }
                 Key::Escape => {
@@ -213,9 +217,15 @@ impl State {
         let Some(row) = rows.get(i) else { return };
         let (edit, known) = c.edit_known();
         prompt::insert_mention(edit, &token, &row.pick.mention(), known);
-        c.menu.active = 0;
-        let after = prompt::prompt_token(&c.edit);
-        c.menu.follow(after.as_ref());
+        c.follow_menu();
+    }
+
+    /// The pointer moved onto the open menu's row `i`.
+    pub fn composer_select(&mut self, i: usize) {
+        let c = &mut self.composer;
+        let Some((token, rows)) = c.open_menu() else { return };
+        let scope = c.menu_scope(&token);
+        c.menu.select(scope, &rows, i);
     }
 
     /// Quote (`addQuotes`): the passages join the draft's quotes and their `[Quote #N]` chips go on a new line at
