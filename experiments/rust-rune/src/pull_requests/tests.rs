@@ -270,3 +270,52 @@ fn a_paired_computer_coming_back_online_has_its_list_read_again() {
     rt.frame(2.0);
     assert_eq!(reads(), 1, "only once it comes back");
 }
+
+#[test]
+fn every_author_on_the_page_gets_their_picture_from_the_source() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::list);
+    rt.frame(1.0);
+    let authors: Vec<String> = rt.state.pull_requests_shown().iter().filter_map(|row| row.author.clone()).collect();
+    assert!(!authors.is_empty());
+    for author in &authors {
+        let picture = rt.state.pull_requests.avatars.picture(author).unwrap_or_else(|| panic!("{author} has no picture"));
+        assert_eq!(picture.size(), (40, 40));
+    }
+    assert_eq!(rt.state.pull_requests.avatars.loading(), 0);
+}
+
+#[test]
+fn the_panel_draws_the_authors_and_reviewers_pictures() {
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::pane);
+    rt.frame(1.0);
+    let pr = rt.state.review.pr.detail.ok().expect("the PR is read").clone();
+    assert!(rt.state.pull_requests.avatars.picture(&pr.author).is_some(), "{}", pr.author);
+    for reviewer in pr.reviewers.iter().filter(|reviewer| !reviewer.team) {
+        assert!(rt.state.pull_requests.avatars.picture(&reviewer.login).is_some(), "{}", reviewer.login);
+    }
+}
+
+#[test]
+fn bots_and_teams_keep_their_initials_without_asking_github() {
+    use super::avatars::{identicon, valid};
+    assert!(valid("mira-okafor") && valid("a1"));
+    for login in ["dependabot[bot]", "-lead", "trail-", "acme/platform", "", "a-very-long-login-that-github-would-never-accept"] {
+        assert!(!valid(login), "{login}");
+    }
+    let fixture = FixtureSource::new();
+    let mut rt = runtime(&fixture, scenes::list);
+    rt.update(|s, _| {
+        if let Some(list) = s.pull_requests.lists.values_mut().find_map(|listing| listing.list.as_mut()) {
+            list.items[0].author = Some("dependabot[bot]".into());
+        }
+    });
+    rt.frame(1.0);
+    assert!(rt.state.pull_requests.avatars.failed("dependabot[bot]"));
+    assert!(rt.state.pull_requests.avatars.picture("dependabot[bot]").is_none());
+    let (one, again, other) = (identicon("mira-okafor"), identicon("mira-okafor"), identicon("theo-lund"));
+    assert!(one.fits());
+    assert_eq!(one, again, "a login draws the same identicon every time");
+    assert_ne!(one, other);
+}

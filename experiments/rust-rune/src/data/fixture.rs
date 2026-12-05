@@ -1245,6 +1245,10 @@ impl DataSource for FixtureSource {
         ready(Ok(self.models.lock().map(|held| held.0.clone()).unwrap_or_default()))
     }
 
+    fn avatar(&self, login: Arc<str>) -> DataFuture<Option<Picture>> {
+        ready(Ok(Some(crate::pull_requests::avatars::identicon(&login))))
+    }
+
     fn read_models_again(&self) {
         if let Ok(mut held) = self.models.lock()
             && let Some(next) = held.1.take()

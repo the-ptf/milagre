@@ -12,6 +12,7 @@
 //! paired computer comes back online.
 //! The sort, filters and computer persist in `pull-requests.json` under main's `milagre.pullRequests`.
 
+pub mod avatars;
 pub mod findings;
 pub mod menus;
 pub mod pane;
@@ -82,6 +83,8 @@ pub struct PullRequests {
     pub reviews_seen: u64,
     /// The computers that were on and reachable at the last look, once the page has looked.
     pub online: Option<HashSet<String>>,
+    /// GitHub avatars of the authors, reviewers and commenters drawn, by login.
+    pub avatars: avatars::Avatars,
     /// The Chat's PR pane, kept while the page's panel borrows it.
     pub saved_pane: Option<PrPane>,
     /// "Now" for ages, set by scenes and tests; the system clock otherwise.
@@ -343,10 +346,11 @@ impl State {
 
 /// `AppSpec::poll`: the minute's read while the page shows.
 pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
+    let faces = avatars::poll(s);
     if !s.pull_requests.open {
-        return false;
+        return faces;
     }
-    let moved = findings::follow(s) | s.pull_requests_follow_computers();
+    let moved = faces | findings::follow(s) | s.pull_requests_follow_computers();
     let Some(read_at) = s.pull_requests.read_at else {
         s.pull_requests.read_at = Some(clock);
         tx.wake_at(clock + POLL_SECONDS);

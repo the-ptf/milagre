@@ -393,6 +393,10 @@ impl DataSource for LiveSource {
         self.live.follow(Follow::Models);
     }
 
+    fn avatar(&self, login: Arc<str>) -> DataFuture<Option<crate::data::Picture>> {
+        super::calls::started(Box::pin(async move { crate::pull_requests::avatars::fetch(&login) }))
+    }
+
     fn models(&self, scope: ScopeKey) -> DataFuture<AgentModels> {
         let computer = scope.computer();
         if computer == LOCAL {

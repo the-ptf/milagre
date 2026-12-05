@@ -34,6 +34,21 @@ use super::{ChatId, ChatRuns, ComputerId, ComputersSnapshot, MessagePage, OpenPr
 use super::{NewChatRequest, OutgoingMessage, ScopeKey, Skill, StateRead, UsageSnapshot};
 use crate::logic::diff::git::{DiffFileResult, DiffFilesResult, GitHistory};
 
+/// A picture as 8-bit RGBA, decoded off the window's thread.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+impl Picture {
+    /// Whether its bytes are its size, four to a pixel, and it isn't empty.
+    pub fn fits(&self) -> bool {
+        self.width > 0 && self.height > 0 && self.rgba.len() as u64 == u64::from(self.width) * u64::from(self.height) * 4
+    }
+}
+
 /// A boxed `Send` future of a daemon call's result.
 pub type DataFuture<T> = Pin<Box<dyn Future<Output = anyhow::Result<T>> + Send + 'static>>;
 
@@ -241,6 +256,13 @@ pub trait DataSource: Send + Sync + 'static {
     /// Reads this computer's `agent:models` again (main's `PROVIDERS_UPDATED`, after a CLI update installs);
     /// [`MODELS`] moves when it lands. Sources whose lists don't change do nothing.
     fn read_models_again(&self) {}
+
+    /// A GitHub user's avatar (`https://github.com/<login>.png?size=40`), for the Pull requests page and the PR panel;
+    /// `None` when there is none to show. Sources that don't reach GitHub have none.
+    fn avatar(&self, login: Arc<str>) -> DataFuture<Option<Picture>> {
+        let _ = login;
+        ready(Ok(None))
+    }
 
     /// One write to the host, as [`Write::method`] names its daemon method: the composer's [`Write::Composer`]
     /// (`/compact`, the PR pill, `/btw`, Restore Chat), the sidebar's [`Write::Host`], the Chat column's

@@ -16,8 +16,8 @@ use crate::theme::metrics::RADIUS_CHIP;
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13};
 use crate::ui::overlay::popover::hover_card;
 use crate::ui::overlay::{Layer, Spot};
-use crate::workspace::panel::changes::kit::{avatar, counts, ic, spinner_ring, ui};
-use crate::workspace::panel::pr::rules::{age, initials};
+use crate::workspace::panel::changes::kit::{counts, ic, spinner_ring, ui};
+use crate::workspace::panel::pr::rules::age;
 
 /// What a row shows besides its PR.
 pub struct RowLook {
@@ -211,7 +211,7 @@ fn dot(look: Look) -> El {
     text("·").font(ui(look, TEXT_12, REGULAR)).color(look.t.ink3).a11y_hidden()
 }
 
-fn where_line(look: Look, pr: &PrRow, spec: &RowLook) -> El {
+fn where_line(s: &State, look: Look, pr: &PrRow, spec: &RowLook) -> El {
     let computer = spec.computer.as_ref();
     let t = look.t;
     let small = ui(look, TEXT_12, REGULAR);
@@ -219,7 +219,7 @@ fn where_line(look: Look, pr: &PrRow, spec: &RowLook) -> El {
     if let Some(author) = &pr.author {
         line = line
             .child(dot(look))
-            .child(avatar(look, &initials(author), 16.0))
+            .child(super::avatars::face(s, look, author, 16.0))
             .child(text(author.clone()).font(small).color(t.ink3).truncate().shrink());
     }
     if let Some(findings) = spec.findings.as_ref().filter(|findings| findings.open > 0) {
@@ -287,7 +287,7 @@ pub fn view(s: &State, look: Look, pr: &PrRow, spec: RowLook, layer: &mut Layer)
         .label(format!("{} #{}", pr.title, pr.number))
         .on_press(move |s: &mut State| s.pull_request_select(&url))
         .child(el().a11y_hidden().child(ic(icon, 16.0, color)).help(state))
-        .child(col().grow(1.0).shrink().gap(2.0).child(title).child(where_line(look, pr, &spec)))
+        .child(col().grow(1.0).shrink().gap(2.0).child(title).child(where_line(s, look, pr, &spec)))
         .child(trailing);
     line = if spec.selected { line.fill(t.hover2).current(Current::True) } else { line.hover_fill(t.hover) };
     if pr.offline {

@@ -14,6 +14,7 @@ pub fn pin(s: &mut State) {
     s.pull_requests.now = Some(crate::data::fixture::NOW);
     s.angelo_read();
     s.open_pull_requests();
+    super::avatars::poll(s);
 }
 
 pub fn list(s: &mut State) {
@@ -23,6 +24,7 @@ pub fn list(s: &mut State) {
 pub fn pane(s: &mut State) {
     pin(s);
     s.pull_request_select(LIVE_ACTIVITY);
+    super::avatars::poll(s);
 }
 
 /// The review agent on: findings on the rows, and the Live Activity PR's report open in the panel.
@@ -31,6 +33,7 @@ pub fn findings(s: &mut State) {
     pin(s);
     s.pull_request_select(LIVE_ACTIVITY);
     s.pull_requests.report_shown.open = true;
+    super::avatars::poll(s);
 }
 
 pub fn filters(s: &mut State) {
