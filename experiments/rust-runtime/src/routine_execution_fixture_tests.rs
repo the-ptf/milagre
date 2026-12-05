@@ -119,13 +119,15 @@ impl Harness {
         let mut steps = vec![
             json!({"expect":{"subtype":"initialize"}}),
             json!({"reply":{}}),
+            json!({"expect":{"subtype":"get_context_usage"}}),
+            json!({"reply":{}}),
             json!({"expect":{"subtype":"set_max_thinking_tokens"}}),
             json!({"reply":{}}),
             json!({"expect":{"type":"user"}}),
             json!({"emit":{"type":"system","subtype":"init","session_id":"schedule-native-session"}}),
         ];
         if !stop {
-            steps[4]["expect"]["fields"] = json!({"/message/content/0/text":"Check isolated schedule\n\nIf nothing needs doing, reply starting with \"(pass)\" and a short reason."});
+            steps[6]["expect"]["fields"] = json!({"/message/content/0/text":"Check isolated schedule\n\nIf nothing needs doing, reply starting with \"(pass)\" and a short reason."});
         }
         if stop {
             steps.extend([

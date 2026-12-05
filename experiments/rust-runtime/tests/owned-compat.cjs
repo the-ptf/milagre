@@ -141,11 +141,9 @@ async function run() {
   assert.ok(!status.capabilities.includes("state-patches-v1"));
   assert.ok(!status.capabilities.includes("desktop-v1"));
   await assert.rejects(runtime.openProject(oracleRoot), { code: "ISOLATED_SCOPE_ONLY" });
-  let inboxError;
   const scopes = [];
   const { inboxSnapshot } = await import("../../../packages/shared/src/attention.mjs");
   let observedLazyChats = 0;
-  // Compare valid inboxes first, then admit alpha and require whole-inbox refusal.
   for (const name of ["legacy", "surrogates", "large", "alpha"]) {
     const { source, oracle } = copies.get(name);
     stage = `${name} owned state and lazy message reads`;
@@ -153,8 +151,8 @@ async function run() {
     const current = await states.get(oracle);
     const whole = wholeState(current);
     if (name === "alpha") {
-      assert.equal(whole.sessions[1].summary.count, 7, "production compaction repairs the sparse seed summary");
-      assert.equal(whole.sessions[1].summary.titleLine, "Fix the needle in the parser");
+      assert.deepEqual([...unloadedChats(current)], [1, 2, 3, 7, 10], "production open leaves the idle Chats' rows on disk");
+      assert.deepEqual(whole.sessions[1].summary, { lastAt: 1794225600000 }, "an unloaded Chat keeps its sparse seed summary");
     }
     assert.deepEqual(open, normalize({ path: source, name, git: false, state: whole }));
     const lock = path.join(source, ".milagre/runtime.lock/owner.json");
@@ -209,30 +207,26 @@ async function run() {
     assert.deepEqual(reread.state, normalize(wholeState(await states.get(oracle))));
     assert.equal(reread.version, 1);
     assert.equal((await runtime.invoke("state:read", [source])).version, 1);
-    if (name === "alpha") {
-      // Production summaries expose unread Chat 7's malformed object body. Node refuses the whole inbox.
-      await assert.rejects(states.inboxState(oracle), (error) => {
-        assert.equal(error.name, "TypeError");
-        assert.equal(error.message, "body?.slice is not a function");
-        inboxError = error.message;
-        return true;
-      });
-    } else {
-      scopes.push({ path: source, name, state: await states.inboxState(oracle) });
-      assert.deepEqual(await runtime.invoke("chat:inbox"), normalize(inboxSnapshot(scopes)));
-    }
+    scopes.push({ path: source, name, state: await states.inboxState(oracle) });
+    assert.deepEqual(await runtime.invoke("chat:inbox"), normalize(inboxSnapshot(scopes)));
   }
   assert.ok(observedLazyChats > 0);
-  assert.equal(inboxError, "body?.slice is not a function");
-  await assert.rejects(runtime.invoke("chat:inbox"), { code: "COMMAND_FAILED", message: inboxError });
   const inboxWire = await raw(metadata.socket);
   try {
-    // Exact wire shape excludes a partial result or paged capture from valid scopes.
-    assert.deepEqual(await inboxWire.call("inbox-refusal", "chat:inbox", [], true), {
-      v: 1,
-      id: "inbox-refusal",
-      error: { code: "COMMAND_FAILED", message: inboxError },
-    });
+    const reply = await inboxWire.call("inbox-whole", "chat:inbox", [], true);
+    assert.equal(reply.id, "inbox-whole");
+    assert.equal(reply.error, undefined);
+    let result = reply.result;
+    if (reply.pages) {
+      const fragments = [];
+      for (let n = 0; n < reply.pages.pageCount; n++) {
+        const page = await inboxWire.call("inbox-whole", "daemon:result-page", [reply.pages.pageId, n]);
+        assert.equal(page.id, "inbox-whole");
+        fragments.push(page.result);
+      }
+      result = JSON.parse(fragments.join(""));
+    }
+    assert.deepEqual(result, normalize(inboxSnapshot(scopes)));
   } finally {
     inboxWire.socket.destroy();
   }

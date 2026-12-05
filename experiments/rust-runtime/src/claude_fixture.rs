@@ -1564,6 +1564,8 @@ mod configured_tests {
             { "expect_launch": { "absent": ["--no-session-persistence"], "env": { "CAPTURED_SETTING": "selected-once" }, "files": { "--append-system-prompt-file": expected_prompt } } },
             { "expect": { "subtype": "initialize", "fields": { "/request/agents": expected_agents, "/request/promptSuggestions": false } } },
             { "reply": {} },
+            { "expect": { "subtype": "get_context_usage" } },
+            { "reply": {} },
             { "expect": { "subtype": "set_max_thinking_tokens" } },
             { "reply": {} },
             { "expect": { "type": "user", "fields": { "/message/content": [{ "type": "text", "text": "configured turn" }] } } },
@@ -2187,6 +2189,8 @@ fn images_script(release: &Path) -> Result<Value, Box<dyn std::error::Error>> {
     let mut steps = vec![
         json!({"expect":{"subtype":"initialize"}}),
         json!({"reply":{}}),
+        json!({"expect":{"subtype":"get_context_usage"}}),
+        json!({"reply":{}}),
         json!({"expect":{"subtype":"set_max_thinking_tokens"}}),
         json!({"reply":{}}),
     ];
@@ -2217,6 +2221,8 @@ fn script_for(scenario: Scenario, queue_release: &Path) -> Value {
         return json!(steps);
     }
     steps.extend([
+        json!({"reply":{}}),
+        json!({"expect":{"subtype":"get_context_usage"}}),
         json!({"reply":{}}),
         json!({"expect":{"subtype":"set_max_thinking_tokens"}}),
         json!({"reply":{}}),
