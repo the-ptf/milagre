@@ -186,6 +186,12 @@ impl Profile {
                             core.limits.saved.insert(path.clone(), pending);
                         }
                     }
+                    Err(milagre_owner_store::StoreError::Io {
+                        code: Some("ENOENT"),
+                        ..
+                    }) => {
+                        core.limits.saved.remove(&path);
+                    }
                     Err(error) => {
                         eprintln!(
                             "Milagre couldn't read usage-limit continuations in {}: {error}",
