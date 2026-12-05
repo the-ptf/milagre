@@ -178,6 +178,18 @@ fn the_new_tab_lists_launches_and_changes_takes_its_place() {
 }
 
 #[test]
+fn browser_from_the_new_tab_opens_a_page_tab_in_front() {
+    let mut rt = runtime(scenes::family);
+    press(&mut rt, "tabs/new");
+    let browser = launches(&rt.state).iter().position(|launch| *launch == Launch::Browser).unwrap();
+    press(&mut rt, &format!("tabs/new-tab/{browser}"));
+    assert!(!ids(&rt).iter().any(|id| id.starts_with("new:")));
+    assert_eq!(ids(&rt).iter().filter(|id| id.starts_with("browser:")).count(), 2);
+    assert!(front(&rt).is_some_and(|id| id.starts_with("browser:")) && front(&rt) != Some(page_tab(&rt)));
+    assert!(rt.state.dock.is_open(PanelKind::Browser));
+}
+
+#[test]
 fn arrows_and_enter_launch_from_the_new_tab() {
     let mut rt = runtime(scenes::family);
     press(&mut rt, "tabs/new");

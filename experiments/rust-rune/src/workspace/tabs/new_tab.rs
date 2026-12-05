@@ -93,12 +93,7 @@ impl State {
         match launch {
             Launch::NewChat => self.composer_new_chat(tx),
             Launch::Terminal => *self.terminal_open = true,
-            Launch::Browser => {
-                self.open_browser();
-                if let Some(key) = (*self.open).clone() {
-                    self.browser.tabs.add_blank(&key);
-                }
-            }
+            Launch::Browser => self.tabs_new_page(),
             Launch::Paradise => self.open_dock(crate::workspace::dock::PanelKind::Artifacts),
             Launch::Changes | Launch::PullRequest(_) => {}
         }
