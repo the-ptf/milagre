@@ -6,9 +6,20 @@ import { designInterFonts, DESIGN_INTER_WEIGHTS } from "../../../packages/shared
 import { DESIGN_EXTRA_CHARACTERS } from "../../../packages/shared/src/design-font-characters.mjs";
 import { DESIGN_FONT_CATALOG, designCatalogFontLoaders } from "../../../packages/shared/src/design-font-catalog.mjs";
 import { designIcons } from "../../../packages/shared/src/design-icons.mjs";
-import { DESIGN_CONTROLLER_SCRIPT } from "../../../packages/shared/src/design-controller-script.mjs";
+import { DESIGN_SF_SYMBOL_LUCIDE } from "../../../packages/shared/src/design-symbols.mjs";
 const sources = {};
-for (const file of ["design.mjs", "design-layout.mjs", "design-fonts.mjs", "design-render-limits.mjs", "design-controller-script.mjs"]) {
+for (const file of [
+  "design.mjs",
+  "design-layout.mjs",
+  "design-fonts.mjs",
+  "design-render-limits.mjs",
+  "design-local-fonts.mjs",
+  "design-symbols.mjs",
+  "design-path.mjs",
+  "design-tokens.mjs",
+  "design-modes.mjs",
+  "design-svg.mjs",
+]) {
   sources[file] = createHash("sha256")
     .update(await readFile(new URL("../../../packages/shared/src/" + file, import.meta.url)))
     .digest("hex");
@@ -26,6 +37,6 @@ process.stdout.write(
     extra: DESIGN_EXTRA_CHARACTERS,
     catalog,
     icons: designIcons,
-    controller: DESIGN_CONTROLLER_SCRIPT,
+    symbols: DESIGN_SF_SYMBOL_LUCIDE,
   }),
 );

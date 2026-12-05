@@ -75,6 +75,9 @@ fn call(store: &mut ArtifactStore, method: &str, args: &Value, root: &Path) -> R
         "comments" => store.comments(args),
         "addComments" => store.add_comments(args),
         "resolveComment" => store.resolve_comment(args),
+        "replyComment" => store.reply_comment(args, args["from"].as_str().unwrap_or("agent")),
+        "updateComment" => store.update_comment(args),
+        "deleteComment" => store.delete_comment(args),
         _ => Err(Error::new("Unknown fixture method")),
     }
 }
@@ -172,6 +175,6 @@ fn node_generated_saved_files_and_operations_match_rust() {
             .as_array()
             .unwrap()
             .len(),
-        2
+        4
     );
 }

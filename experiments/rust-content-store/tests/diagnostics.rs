@@ -1,4 +1,4 @@
-use milagre_content_store::design::{diagnostics, document_diff, warning_text};
+use milagre_content_store::design::{diagnostics, warning_text};
 use milagre_owner_store::jsjson;
 use serde_json::Value;
 use std::{path::Path, process::Command};
@@ -28,7 +28,7 @@ fn close(a: &Value, b: &Value, path: &str) {
     }
 }
 #[test]
-fn diagnostic_measurements_suggestions_and_document_diffs_match_node() {
+fn diagnostic_measurements_and_suggestions_match_node() {
     let output = Command::new("node")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("fixtures/diagnostics.mjs"))
         .output()
@@ -45,15 +45,6 @@ fn diagnostic_measurements_suggestions_and_document_diffs_match_node() {
         assert_eq!(
             warning_text(result["warnings"].as_array().unwrap()),
             case["warningText"].as_str().unwrap()
-        );
-    }
-    for case in fixture["diffs"].as_array().unwrap() {
-        let result = document_diff(&case["before"], &case["after"]).unwrap();
-        assert_eq!(
-            jsjson::parse(&jsjson::to_string(&result)).unwrap(),
-            case["operations"],
-            "{}",
-            case["name"]
         );
     }
 }

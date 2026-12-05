@@ -147,7 +147,13 @@ impl Svg<'_> {
                 Some(node),
             )?);
         }
-        Ok(self.take(format!("<text {} font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\" text-anchor=\"{anchor}\" xml:space=\"preserve\" style=\"font-kerning:none;font-variant-ligatures:none;font-feature-settings:&quot;calt&quot; 0\">",self.color("fill",node.get("fill"),render::fill(node)),xml(&render::family(node)),n(size),n(weight)),Some(node))?+&spans+&self.take("</text>".into(),Some(node))?)
+        let tracking = number(node, "letterSpacing", 0.0);
+        let tracking = if tracking != 0.0 {
+            format!(" letter-spacing=\"{}\"", n(tracking))
+        } else {
+            String::new()
+        };
+        Ok(self.take(format!("<text {} font-family=\"{}\" font-size=\"{}\" font-weight=\"{}\"{tracking} text-anchor=\"{anchor}\" xml:space=\"preserve\" style=\"font-kerning:none;font-variant-ligatures:none;font-feature-settings:&quot;calt&quot; 0\">",self.color("fill",node.get("fill"),render::fill(node)),xml(&render::family(node)),n(size),n(weight)),Some(node))?+&spans+&self.take("</text>".into(),Some(node))?)
     }
     fn clipped(
         &mut self,
@@ -190,6 +196,28 @@ impl Svg<'_> {
             {
                 continue;
             }
+            if node["type"] == "path" {
+                let geometry = path::geometry(&node, bounds.width, bounds.height);
+                let stroke_color = node
+                    .get("stroke")
+                    .or_else(|| node.get("fill").filter(|_| geometry.arc));
+                let stroke = if path::stroked(&node) {
+                    format!(
+                        " {} {}",
+                        self.color("stroke", stroke_color, "#202720"),
+                        path::stroke_shape(&node, &geometry)
+                    )
+                } else {
+                    String::new()
+                };
+                let fill = if geometry.arc {
+                    "fill=\"none\"".to_owned()
+                } else {
+                    self.color("fill", node.get("fill"), render::fill(&node))
+                };
+                result.push_str(&self.take(format!("<g id=\"layer-{}\" opacity=\"{}\"><title>{}</title><svg x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" viewBox=\"{}\" preserveAspectRatio=\"xMidYMid meet\" overflow=\"hidden\"><path d=\"{}\" {fill}{stroke}/></svg></g>",xml(&id),n(number(&node,"opacity",1.0)),xml(node["name"].as_str().unwrap_or(&id)),n(bounds.x),n(bounds.y),n(bounds.width),n(bounds.height),geometry.view_box,xml(&geometry.d)),Some(&node))?);
+                continue;
+            }
             if node["type"] == "icon" {
                 let (color, opacity) = colors::paint(&render::color(
                     self.document,
@@ -197,7 +225,9 @@ impl Svg<'_> {
                     render::fill(&node),
                 ))
                 .unwrap_or(("none".into(), 1.0));
-                result.push_str(&self.take(format!("<g id=\"layer-{}\" opacity=\"{}\"><title>{}</title><svg x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" viewBox=\"0 0 24 24\" preserveAspectRatio=\"xMidYMid meet\" fill=\"none\" stroke=\"{}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" color=\"{}\">{}</svg></g>",xml(&id),n(number(&node,"opacity",1.0)*opacity),xml(node["name"].as_str().unwrap_or(&id)),n(bounds.x),n(bounds.y),n(bounds.width),n(bounds.height),xml(&color),n(number(&node,"strokeWidth",2.0)),xml(&color),data()["icons"][sid(&node,"icon")].as_str().unwrap()),Some(&node))?);
+                let (icon, filled, stroke_width) = symbols::lucide_icon(&node);
+                let color = xml(&color);
+                result.push_str(&self.take(format!("<g id=\"layer-{}\" opacity=\"{}\"><title>{}</title><svg x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" viewBox=\"0 0 24 24\" preserveAspectRatio=\"xMidYMid meet\" fill=\"{}\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\" color=\"{color}\">{icon}</svg></g>",xml(&id),n(number(&node,"opacity",1.0)*opacity),xml(node["name"].as_str().unwrap_or(&id)),n(bounds.x),n(bounds.y),n(bounds.width),n(bounds.height),if filled {color.as_str()} else {"none"},n(stroke_width)),Some(&node))?);
                 continue;
             }
             let clip = format!("clip-{index}");
@@ -281,7 +311,10 @@ impl Svg<'_> {
 }
 /// Standalone SVG. Fonts embed by default; agent exports disable them explicitly.
 pub fn render_svg(input: &Value, options: &Value) -> Result<String> {
-    let document = validate_document(input)?;
+    let document = tokens::document_for_mode(
+        &validate_document(input)?,
+        options["mode"].as_str().unwrap_or("light"),
+    );
     let mut renderer = Svg {
         bounds: layout(&document)?,
         document: &document,

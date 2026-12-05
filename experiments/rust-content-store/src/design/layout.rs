@@ -16,25 +16,60 @@ pub(super) fn number(node: &Value, field: &str, default: f64) -> f64 {
 pub(super) fn round(value: f64) -> f64 {
     (value * 1000.0 + 0.5).floor() / 1000.0
 }
+/// `designFontSubstitute`: the family a computer without Apple's fonts draws instead.
+pub fn font_substitute(family: &str) -> Option<&'static str> {
+    static PATTERNS: OnceLock<[(regex::Regex, &str); 3]> = OnceLock::new();
+    let first = trim(family.split(',').next().unwrap_or(""));
+    let first = first.strip_prefix(['"', '\'']).unwrap_or(first);
+    let first = first.strip_suffix(['"', '\'']).unwrap_or(first);
+    PATTERNS
+        .get_or_init(|| {
+            [
+                (
+                    regex::Regex::new(r"(?i-u)^sf mono\b").unwrap(),
+                    "Courier New",
+                ),
+                (
+                    regex::Regex::new(r"(?i-u)^new york\b").unwrap(),
+                    "Source Serif 4",
+                ),
+                (
+                    regex::Regex::new(r"(?i-u)^(?:sf\b|san francisco\b|\.sf\b)").unwrap(),
+                    "Inter",
+                ),
+            ]
+        })
+        .iter()
+        .find(|(pattern, _)| pattern.is_match(first))
+        .map(|(_, substitute)| *substitute)
+}
+/// `designSubstitutedFamily`: an Apple family this renderer lacks swapped for its substitute.
+pub fn substituted(family: &str) -> String {
+    match font_substitute(family) {
+        None => family.to_owned(),
+        Some(substitute) => match family.split_once(',') {
+            Some((_, rest)) => format!("{substitute},{rest}"),
+            None => substitute.to_owned(),
+        },
+    }
+}
 pub(super) fn inter(node: &Value) -> bool {
-    node["fontFamily"]
-        .as_str()
-        .unwrap_or("Inter, Arial, sans-serif")
-        .split(',')
-        .next()
-        .unwrap()
-        .trim()
-        .eq_ignore_ascii_case("inter")
+    substituted(
+        node["fontFamily"]
+            .as_str()
+            .unwrap_or("Inter, Arial, sans-serif"),
+    )
+    .split(',')
+    .next()
+    .unwrap()
+    .trim()
+    .eq_ignore_ascii_case("inter")
 }
 pub(super) fn catalog(node: &Value) -> Option<&'static Value> {
-    data()["catalog"].get(
-        node["fontFamily"]
-            .as_str()?
-            .split(',')
-            .next()?
-            .trim()
-            .to_lowercase(),
-    )
+    let family = node["fontFamily"]
+        .as_str()
+        .filter(|family| !family.is_empty())?;
+    data()["catalog"].get(substituted(family).split(',').next()?.trim().to_lowercase())
 }
 pub(super) fn nearest(weights: &[f64], requested: f64) -> f64 {
     weights
@@ -99,10 +134,11 @@ pub fn text_layout(node: &Value, width: f64) -> TextLayout {
         .collect::<Vec<_>>();
     static MARKS: OnceLock<regex::Regex> = OnceLock::new();
     let marks = MARKS.get_or_init(|| regex::Regex::new(r"\p{M}").unwrap());
+    let tracking = number(node, "letterSpacing", 0.0);
     let mut cache = BTreeMap::<String, f64>::new();
     let mut advance = |character: &str| -> f64 {
         if let Some(value) = cache.get(character) {
-            return *value;
+            return *value + tracking;
         }
         let first = character.chars().next();
         let extra = if character.chars().count() == 1 {
@@ -139,7 +175,7 @@ pub fn text_layout(node: &Value, width: f64) -> TextLayout {
             }
         };
         cache.insert(character.to_owned(), value);
-        value
+        value + tracking
     };
     let source = utf8(node["text"].as_str().unwrap_or(""))
         .replace("\r\n", "\n")

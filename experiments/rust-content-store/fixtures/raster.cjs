@@ -1,4 +1,6 @@
 // Actual Node WASM renderer, isolated worker only. No files/profiles/servers touched.
+// The host's installed fonts and SF Symbols stay out: Rust draws what a computer without them draws.
+process.env.MILAGRE_DESIGN_SYSTEM_FONTS = "0";
 const { renderDesignPng, resizeImagePng, imageSize, designRasterTesting } = require("../../../packages/core/src/design-raster.cjs");
 const { createHash } = require("node:crypto");
 async function main() {
@@ -27,6 +29,23 @@ async function main() {
       document: document([{ id: "image", type: "image", width: 100, height: 100, src: "https://example.invalid/never-fetch.png", fill: "red" }]),
     },
     { name: "crop-invalid", document: document([text]), crop: { x: 0, y: 0, width: 0, height: 1 } },
+    { name: "watch-face", document: document([{ ...text, width: 140, height: 80, fontSize: 14 }], { width: 162, height: 197 }) },
+    { name: "island", document: document([], { width: 36, height: 16, background: "#000000" }) },
+    { name: "crop-small", document: document([text]), crop: { x: 20, y: 20, width: 120, height: 40 } },
+    {
+      name: "paths-tokens-symbols",
+      document: document(
+        [
+          { id: "ring", type: "path", x: 10, y: 10, width: 90, height: 90, arc: { start: -30, sweep: 240 }, fill: "$accent", strokeWidth: 9, strokeCap: "round" },
+          { id: "glyph", type: "path", x: 120, y: 10, width: 48, height: 48, viewBox: [0, 0, 24, 24], path: "M4 12h16M12 4v16", stroke: "$ink/0.5", strokeWidth: 2.5, strokeDash: [4, 2] },
+          { id: "blob", type: "path", x: 190, y: 10, width: 90, height: 60, path: "M0 0 L90 0 L45 60 Z", fill: "color-mix(in srgb, $accent 40%, white)" },
+          { id: "heart", type: "icon", x: 20, y: 130, width: 40, height: 40, icon: "sf:heart.fill", fill: "$accent" },
+          { id: "gear", type: "icon", x: 80, y: 130, width: 40, height: 40, icon: "sf:gearshape", fill: "$ink" },
+          { ...text, id: "tracked", x: 130, y: 120, width: 160, height: 80, text: "SF Pro tracked", fontFamily: "SF Pro", letterSpacing: 2, fill: "$ink" },
+        ],
+        { tokens: { ink: { light: "#24273a", dark: "#cad3f5" }, accent: "#ed8796" } },
+      ),
+    },
   ];
   for (const font of Object.values(DESIGN_FONT_CATALOG))
     cases.push({ name: `font-${font.family}`, document: document([{ ...text, fontFamily: font.family }]) });

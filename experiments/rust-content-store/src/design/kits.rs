@@ -49,6 +49,63 @@ pub fn validate_kit(input: &Value) -> Result<Value> {
     }
     Ok(kit)
 }
+/// `DECISION`: a design system decision, its summary and optional reason trimmed. A rejected one fails with Zod's
+/// issue list as its message.
+pub fn validate_decision(input: &Value) -> Result<Value> {
+    fn received(value: Option<&Value>) -> &'static str {
+        match value {
+            None => "undefined",
+            Some(Value::Null) => "null",
+            Some(Value::Bool(_)) => "boolean",
+            Some(Value::Number(_)) => "number",
+            Some(Value::String(_)) => "string",
+            Some(Value::Array(_)) => "array",
+            Some(Value::Object(_)) => "object",
+        }
+    }
+    let invalid = |expected: &str, value: Option<&Value>, path: Value| json!({"expected":expected,"code":"invalid_type","path":path,"message":format!("Invalid input: expected {expected}, received {}", received(value))});
+    let mut issues = Vec::new();
+    let mut output = serde_json::Map::new();
+    match input.as_object() {
+        None => issues.push(invalid("object", Some(input), json!([]))),
+        Some(fields) => {
+            for (field, required, limit) in [("summary", true, 300), ("reason", false, 600)] {
+                match fields.get(field) {
+                    None if !required => {}
+                    Some(Value::String(text)) => {
+                        let text = trim(text);
+                        let length = text.encode_utf16().count();
+                        if required && length < 1 {
+                            issues.push(json!({"origin":"string","code":"too_small","minimum":1,"inclusive":true,"path":[field],"message":"Too small: expected string to have >=1 characters"}));
+                        } else if length > limit {
+                            issues.push(json!({"origin":"string","code":"too_big","maximum":limit,"inclusive":true,"path":[field],"message":format!("Too big: expected string to have <={limit} characters")}));
+                        }
+                        output.insert(field.into(), json!(text));
+                    }
+                    value => issues.push(invalid("string", value, json!([field]))),
+                }
+            }
+            let unknown = fields
+                .keys()
+                .filter(|key| !["summary", "reason"].contains(&key.as_str()))
+                .collect::<Vec<_>>();
+            if !unknown.is_empty() {
+                let names = unknown
+                    .iter()
+                    .map(|key| jsjson::to_string(&json!(key)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let noun = if unknown.len() == 1 { "key" } else { "keys" };
+                issues.push(json!({"code":"unrecognized_keys","keys":unknown,"path":[],"message":format!("Unrecognized {noun}: {names}")}));
+            }
+        }
+    }
+    if issues.is_empty() {
+        Ok(Value::Object(output))
+    } else {
+        Err(error(store::pretty_json(&json!(issues), 0)))
+    }
+}
 pub struct AuthorizedKits<'a> {
     store: &'a mut DesignKits,
     previous: ActiveCheck,
@@ -147,7 +204,7 @@ impl DesignKits {
         };
         Ok((folder, id, name))
     }
-    fn history(folder: Option<&Dir>, id: &str) -> Result<Vec<Value>> {
+    fn versions(folder: Option<&Dir>, id: &str) -> Result<Vec<Value>> {
         let Some(folder) = folder else {
             return Ok(Vec::new());
         };
@@ -164,7 +221,7 @@ impl DesignKits {
     }
     pub fn read(&mut self, request: &Value) -> Result<Value> {
         let (folder, id, _) = self.scope(request, false)?;
-        let all = Self::history(folder.as_ref(), &id)?;
+        let all = Self::versions(folder.as_ref(), &id)?;
         let found = match request.get("version") {
             Some(version) => all
                 .iter()
@@ -185,10 +242,64 @@ impl DesignKits {
         }
         Ok(Value::Null)
     }
+    fn decisions_folder(&self, project: &str, create: bool) -> Result<Option<Dir>> {
+        let decisions = match self.root.child("decisions", create) {
+            Ok(dir) => dir,
+            Err(error) if error.missing() && !create => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        match decisions.child(project, create) {
+            Ok(dir) => Ok(Some(dir)),
+            Err(error) if error.missing() && !create => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+    /// `history`: every saved version of a kit with when it was saved and the decision it records.
+    pub fn history(&mut self, request: &Value) -> Result<Value> {
+        let (folder, id, project) = self.scope(request, false)?;
+        let log = Self::versions(self.decisions_folder(&project, false)?.as_ref(), &id)?;
+        Ok(Value::Array(
+            Self::versions(folder.as_ref(), &id)?
+                .iter()
+                .map(|kit| {
+                    let mut entry = json!({"version":kit["version"],"title":kit["title"]});
+                    if let Some(record) = log
+                        .iter()
+                        .rev()
+                        .find(|record| jsjson::strict_equals(&record["version"], &kit["version"]))
+                    {
+                        for field in ["savedAt", "decision"] {
+                            if jsjson::truthy(record.get(field)) {
+                                entry[field] = record[field].clone();
+                            }
+                        }
+                    }
+                    entry
+                })
+                .collect(),
+        ))
+    }
+    /// `recordDecision`: logs when `version` was saved, replacing an earlier record of it, with its decision.
+    pub fn record_decision(&mut self, request: &Value, saved_at: u64) -> Result<()> {
+        let (_, id, project) = self.scope(request, false)?;
+        let mut record = json!({"version":request["version"],"savedAt":saved_at});
+        if jsjson::truthy(request.get("decision")) {
+            record["decision"] = validate_decision(&request["decision"])?;
+        }
+        let folder = self.decisions_folder(&project, true)?.unwrap();
+        let mut log = Self::versions(Some(&folder), &id)?;
+        log.retain(|entry| !jsjson::strict_equals(&entry["version"], &request["version"]));
+        log.push(record);
+        folder.atomic(
+            &format!("{id}.json"),
+            jsjson::to_string(&json!(log)).as_bytes(),
+            || (self.active)(),
+        )
+    }
     pub fn save(&mut self, request: &Value) -> Result<Value> {
         (self.active)()?;
         let (folder, id, project) = self.scope(request, false)?;
-        let mut all = Self::history(folder.as_ref(), &id)?;
+        let mut all = Self::versions(folder.as_ref(), &id)?;
         let actual = all
             .last()
             .map(|kit| kit["version"].clone())

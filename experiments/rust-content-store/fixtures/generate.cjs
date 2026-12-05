@@ -173,6 +173,27 @@ async function tree(storeDirectory, inline) {
     ["get", { id: "../outside" }],
     ["addComments", { comments: [{ id: "00000003", design: { id: "split", version: 99 }, text: "Future" }] }],
     ["addComments", { comments: [{ id: "00000003", design: { id: "split", version: 3 }, text: "Bad layer", nodeId: "1invalid" }] }],
+    [
+      "addComments",
+      {
+        comments: [
+          { id: "00000004", design: { id: "split", version: 3 }, text: "Area", x: 0.75, y: 0.5, w: 0.5, h: 0.123456, quote: "  the\n  highlighted\ttext  " },
+          { id: "00000005", design: { id: "split", version: 3 }, text: "Zero area", x: 0.1, y: 0.1, w: 0, h: 0.2, quote: "   " },
+        ],
+      },
+    ],
+    ["replyComment", { id: "00000004", text: "  On it  " }],
+    ["replyComment", { id: "00000004", text: "   " }],
+    ["replyComment", { id: "99999999", text: "Nobody" }],
+    ["resolveComment", { id: "00000004", note: "Done" }],
+    ["replyComment", { id: "00000004", text: "Not quite", from: "user" }],
+    ["updateComment", { id: "00000004", text: "  Area, edited  ", resolved: true }],
+    ["updateComment", { id: "00000004", text: " " }],
+    ["updateComment", { id: "00000004", resolved: false }],
+    ["deleteComment", { id: "00000005" }],
+    ["deleteComment", { id: "00000005" }],
+    ["resolveComment", { id: "00000005", note: "Gone" }],
+    ["comments", {}],
   ];
   const outputs = [];
   let inline;
@@ -184,7 +205,7 @@ async function tree(storeDirectory, inline) {
       const result =
         method === "artifactRead"
           ? JSON.parse(await readTool.run(substitute(args)))
-          : await api[method]({ chatId: CHAT, ...substitute(args) }, { roots: [worktree] });
+          : await api[method]({ chatId: CHAT, ...substitute(args) }, { roots: [worktree], ...(args.from ? { from: args.from } : {}) });
       if (method === "render") inline = result.id;
       outputs.push({ result });
     } catch (error) {

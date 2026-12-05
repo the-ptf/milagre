@@ -1,4 +1,4 @@
-use milagre_content_store::design::{layout, render_html, render_html_with_options};
+use milagre_content_store::design::{layout, render_html};
 use milagre_owner_store::jsjson;
 use serde_json::{json, Value};
 use std::{path::Path, process::Command};
@@ -39,9 +39,7 @@ fn native_layout_and_html_match_production_saved_previews() {
             "Geometry mismatch: {}",
             case["name"]
         );
-        let html =
-            render_html_with_options(&case["document"], case.get("options").unwrap_or(&json!({})))
-                .unwrap();
+        let html = render_html(&case["document"]).unwrap();
         let expected = case["html"].as_str().unwrap();
         let expected = String::from_utf16_lossy(&jsjson::to_utf16(expected));
         if html != expected {
@@ -62,7 +60,7 @@ fn native_layout_and_html_match_production_saved_previews() {
     }
 }
 #[test]
-fn renderer_data_tracks_existing_fonts_icons_and_controller() {
+fn renderer_data_tracks_existing_fonts_icons_and_symbols() {
     let expected: Value = serde_json::from_slice(&oracle("render-data.mjs")).unwrap();
     let actual: Value =
         serde_json::from_str(include_str!("../src/design/render-data.json")).unwrap();
@@ -72,15 +70,11 @@ fn renderer_data_tracks_existing_fonts_icons_and_controller() {
     );
 }
 #[test]
-fn interactive_preview_preserves_sandbox_controller_and_escapes_source() {
+fn saved_preview_escapes_source_without_scripts_or_selection() {
     let document = json!({"schemaVersion":1,"width":390,"height":844,"nodes":[{"id":"text","type":"text","width":300,"height":40,"text":"</script><script>parent.pwned=true</script>"}]});
-    let html =
-        render_html_with_options(&document, &json!({"interactive":true,"selectedId":"text"}))
-            .unwrap();
-    assert!(html.contains("id=\"design-resize\""));
-    assert!(html.contains("\\u003c/script\\u003e"));
-    assert!(!html.contains("<script>parent.pwned=true</script>"));
+    let html = render_html(&document).unwrap();
+    assert!(html.contains("&lt;/script&gt;&lt;script&gt;parent.pwned=true&lt;/"));
+    assert!(!html.contains("<script"));
+    assert!(!html.contains("design-selection"));
     assert!(html.contains("data-design-node=\"text\""));
-    let static_html = render_html(&document).unwrap();
-    assert!(!static_html.contains("<script"));
 }

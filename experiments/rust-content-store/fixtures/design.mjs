@@ -1,4 +1,6 @@
 // The real shared Design engine is the oracle. No render mocks or live profiles.
+// The host's installed fonts and SF Symbols stay out: Rust draws what a computer without them draws.
+process.env.MILAGRE_DESIGN_SYSTEM_FONTS = "0";
 import { createHash } from "node:crypto";
 import { readFile, access, mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -9,6 +11,7 @@ import {
   designDocumentSchema,
   designOperationSchema,
   validateDesignDocument,
+  validateDesignKit,
   applyDesignOperations,
   validateDesignConsistency,
   loadDesignFonts,
@@ -16,7 +19,7 @@ import {
 } from "../../../packages/shared/src/design.mjs";
 import { designIcons } from "../../../packages/shared/src/design-icons.mjs";
 import { namedColors } from "../../../packages/shared/src/design-color-names.mjs";
-import { designEditIntentSchema } from "../../../packages/shared/src/design-intent.mjs";
+import { designEditIntentSchema } from "../../../packages/shared/src/design-schemas.mjs";
 const require = createRequire(import.meta.url);
 const { createChatArtifacts } = require("../../../packages/core/src/chat-artifacts.cjs");
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -29,6 +32,13 @@ const sourceFiles = [
   "design-icons.mjs",
   "design-paint.mjs",
   "design-intent.mjs",
+  "design-schemas.mjs",
+  "design-tokens.mjs",
+  "design-modes.mjs",
+  "design-path.mjs",
+  "design-symbols.mjs",
+  "design-local-fonts.mjs",
+  "design-font-family.mjs",
 ];
 const clone = (value) => JSON.parse(JSON.stringify(value));
 async function contract() {
@@ -315,17 +325,136 @@ function fixtures() {
     textIds: ["label"],
   });
   addIntent("component style preserved", component, [{ op: "update", id: "label", patch: { fontSize: 18 } }], { mode: "text-only", textIds: ["label"] });
+  featureCases(add);
   return cases;
+}
+function featureCases(add) {
+  add("kitFrozen kept", { ...styled, kitFrozen: true });
+  add("kitFrozen toggled", styled, [{ op: "document", patch: { kitFrozen: true } }]);
+  add("kitFrozen without kit", { ...base, kitFrozen: true });
+  const glyph = {
+    id: "glyph",
+    type: "path",
+    width: 24,
+    height: 24,
+    path: "M4 12h16M12 4v16",
+    viewBox: [0, 0, 24, 24],
+    stroke: "#202720",
+    strokeWidth: 2,
+    strokeCap: "round",
+    strokeJoin: "round",
+    strokeDash: [4, 2],
+  };
+  add("path layer", { ...base, nodes: [glyph] });
+  add("path arc ring", {
+    ...base,
+    nodes: [{ id: "ring", type: "path", width: 40, height: 40, arc: { start: -90, sweep: 270 }, stroke: "teal", strokeWidth: 4 }],
+  });
+  add("path bad data", { ...base, nodes: [{ ...glyph, path: "M4 12 Q" }] });
+  add("path viewBox zero width", { ...base, nodes: [{ ...glyph, viewBox: [0, 0, 0, 24] }] });
+  add("path viewBox short", { ...base, nodes: [{ ...glyph, viewBox: [0, 0, 24] }] });
+  add("path both arc and path", { ...base, nodes: [{ ...glyph, arc: { sweep: 90 } }] });
+  add("path dash on frame", { ...base, nodes: [{ id: "box", type: "frame", width: 10, height: 10, strokeDash: [2, 2] }] });
+  add("path update", { ...base, nodes: [glyph] }, [{ op: "update", id: "glyph", patch: { path: "M0 0L24 24", strokeDash: [1] } }]);
+  const moded = {
+    ...base,
+    tokens: {
+      paper: { light: "#fff", dark: "#111", contrast: "#000" },
+      ink: { light: "#202720", dark: "#eee" },
+      line: "$ink/0.4",
+      mix: "color-mix(in srgb, $paper 40%, $ink)",
+    },
+    background: "$paper",
+    nodes: [{ ...base.nodes[1], parentId: undefined, fill: "$ink/0.5", stroke: "color-mix(in srgb, $ink 20%, transparent)" }],
+  };
+  add("tokens with modes", moded);
+  add("token alpha on missing token", { ...moded, background: "$missing/0.5" });
+  add("token mode needs light", { ...moded, tokens: { paper: { dark: "#111" } } });
+  add("token cycle", { ...base, tokens: { a: "$b", b: "$a" }, background: "$a" });
+  add("token alpha out of range", { ...moded, background: "$paper/1.5" });
+  add("color-mix bad space", { ...moded, background: "color-mix(in lab, $paper 40%, $ink)" });
+  const tracked = {
+    ...base,
+    kit: { ...clone(kit), tracking: { tight: -0.4 }, opacity: { muted: 0.6 }, textStyles: { heading: { ...kit.textStyles.heading, letterSpacing: 0.5 } } },
+    nodes: [
+      { id: "frame", type: "frame", width: 200, height: 100, bindings: { opacity: "muted" } },
+      { id: "label", parentId: "frame", type: "text", width: 180, height: 30, text: "Tracked", textStyle: "heading", bindings: { letterSpacing: "tight" } },
+    ],
+  };
+  add("kit tracking and opacity", tracked);
+  add("kit tracking missing token", tracked, [{ op: "update", id: "label", patch: { bindings: { letterSpacing: "loose" } } }]);
+  add("kit opacity local edit detaches", tracked, [{ op: "update", id: "frame", patch: { opacity: 0.3 } }]);
+  add("strict tracking drift", { ...tracked, consistency: { mode: "strict" } }, [{ op: "update", id: "label", patch: { letterSpacing: 2 } }], {
+    consistency: true,
+  });
+  add("letterSpacing bounds", { ...base, nodes: [{ ...base.nodes[1], parentId: undefined, letterSpacing: 101 }] });
+  add("sf symbol icon", { ...base, nodes: [{ id: "symbol", type: "icon", width: 24, height: 24, icon: "sf:heart.fill", fill: "red" }] });
+  add("sf symbol unknown", { ...base, nodes: [{ id: "symbol", type: "icon", width: 24, height: 24, icon: "sf:not.a.symbol" }] });
+  add("sf symbol named with a dot", { ...base, nodes: [{ id: "symbol", type: "icon", width: 24, height: 24, icon: "sf.heart.fill" }] });
+  add("small screen accepted", { ...base, width: 16, height: 16, nodes: [] });
+  add("watch screen", { ...base, width: 162, height: 197, nodes: [] });
+  add("screen too small", { ...base, width: 15, height: 16, nodes: [] });
+  add("screen too large", { ...base, width: 3841, height: 844, nodes: [] });
 }
 async function render(document) {
   await loadDesignFonts(document);
   return designHtml(document);
 }
+const kit2 = {
+  ...clone(kit),
+  version: 2,
+  colors: { paper: "#fff", ink: "#101410", accent: "teal" },
+  textStyles: { heading: { fontFamily: "Inter", fontSize: 22, fontWeight: 650, lineHeight: 1.3 } },
+};
+const pill = [
+  { id: "pill", type: "frame", width: 120, height: 32, component: true, fill: "$tint", radius: 16, layout: "horizontal", padding: 8, align: "center" },
+  { id: "pill-label", type: "text", parentId: "pill", width: 100, height: 20, text: "Chip", textStyle: "label", fill: "$ink" },
+];
+const chips = {
+  id: "chips",
+  version: 1,
+  title: "Chips",
+  colors: { ink: "#202720", tint: "#eeeeff" },
+  textStyles: { label: { fontFamily: "Inter", fontSize: 14, fontWeight: 500, lineHeight: 1.35 } },
+  spacing: { pad: 8 },
+  radii: { pill: 16 },
+  components: { pill },
+};
+const chips2 = {
+  ...clone(chips),
+  version: 2,
+  colors: { ink: "#101010", tint: "#ddffee" },
+  components: {
+    pill: [
+      { ...pill[0], width: 140, radius: 18 },
+      { ...pill[1], text: "Chip v2" },
+    ],
+  },
+};
+const pills = {
+  schemaVersion: 1,
+  width: 390,
+  height: 844,
+  background: "#fff",
+  kit: clone(chips),
+  nodes: [
+    { ...clone(pill[0]), x: 20, y: 40 },
+    clone(pill[1]),
+    { id: "caption", type: "text", x: 20, y: 100, width: 200, height: 24, text: "Below the chip", fill: "$ink" },
+  ],
+};
+const localPills = clone(pills);
+localPills.nodes[1].text = "My own chip";
+const proto =
+  '<!doctype html><html><body><main data-screen-label="Home"><h1>Hello watch</h1><script src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script></main></body></html>';
 async function storeFixture(root) {
   await access(path.join(root, "MILAGRE-ISOLATED-COPY"));
   const directory = path.join(root, "node-design-store");
   await mkdir(directory);
   const chat = "/fixture#7";
+  const saved = ({ id, version, ...data }) => validateDesignKit({ ...data, id, version });
+  const kits = { brand: [kit, kit2].map(saved), chips: [chips, chips2].map(saved) };
+  let published = false;
   const now = Date.now;
   let tick = 1000;
   Date.now = () => tick;
@@ -334,7 +463,12 @@ async function storeFixture(root) {
     validateChat: async (id) => {
       if (id !== chat) throw Error("Unknown fixture Chat.");
     },
-    readKit: async () => clone(kit),
+    readKit: async ({ id, version }) => {
+      const history = (published ? kits : { brand: kits.brand.slice(0, 1), chips: kits.chips.slice(0, 1) })[id] ?? [];
+      const found = version === undefined ? history.at(-1) : history.find((item) => item.version === version);
+      if (!found) throw Error("No such kit version.");
+      return clone(found);
+    },
   });
   await loadDesignFonts(styled);
   const fontCss = designHtml(validateDesignDocument(styled)).match(/<style>(@font-face[\s\S]*?)<\/style>/)[1];
@@ -377,11 +511,81 @@ async function storeFixture(root) {
     ["get", { id: "screen", version: 1, fonts: { have: [fontKey] } }],
     ["exportDesign", { id: "screen", version: 1, format: "json" }],
     ["exportDesign", { id: "screen", version: 1, format: "svg" }],
+    ["showDesign", { id: "frozen", title: "Frozen", document: { ...styled, kitFrozen: true } }],
+    ["showDesign", { id: "pills", title: "Pills", document: pills }],
+    ["showDesign", { id: "pills-local", title: "Local pill", document: localPills }],
+    ["showDesign", { id: "proto", title: "Prototype", group: "Watch", html: proto, width: 162, height: 197 }],
+    [
+      "showDesign",
+      {
+        id: "proto-bad",
+        title: "Bad scripts",
+        html: '<script src="https://unpkg.com/react/umd/react.js"></script><script src="/local.js"></script><SCRIPT type=module SRC=https://evil.example/x.js></SCRIPT><script>import("https://esm.sh/lodash"); import("https://esm.sh/lodash")</script>',
+        width: 390,
+        height: 844,
+      },
+    ],
+    ["showDesign", { id: "proto-size", title: "No size", html: "<p>Sized?</p>" }],
+    ["showDesign", { id: "proto-empty", title: "Empty", html: "   ", width: 390, height: 844 }],
+    ["showDesign", { id: "proto-tiny", title: "Tiny", html: "<p>Tiny</p>", width: 15, height: 5000 }],
+    ["showDesign", { id: "proto", title: "Kind", expectedVersion: 1, document: base }],
+    ["apply", { id: "proto", expectedVersion: 1, edits: [{ find: "Hello", replace: "Hi" }] }],
+    ["apply", { id: "proto", expectedVersion: 2, operations: [{ op: "delete", id: "card" }] }],
+    ["apply", { id: "proto", expectedVersion: 2, edits: [{ find: "zzz", replace: "y" }] }],
+    ["apply", { id: "proto", expectedVersion: 2, edits: [{ find: "<", replace: "[" }] }],
+    [
+      "apply",
+      {
+        id: "proto",
+        expectedVersion: 2,
+        edits: [
+          { find: "<", replace: "<", all: true },
+          { find: "", replace: "x" },
+        ],
+      },
+    ],
+    ["apply", { id: "proto", expectedVersion: 2, edits: [] }],
+    ["apply", { id: "screen", expectedVersion: 3, edits: [{ find: "a", replace: "b" }] }],
+    ["showDesign", { id: "proto-copy", title: "Copy", from: { id: "proto" }, edits: [{ find: "Hi", replace: "Hey" }] }],
+    ["showDesign", { id: "proto-copy", title: "Copy", expectedVersion: 1, from: { id: "proto", version: 1 }, width: 200 }],
+    ["showDesign", { id: "bad-mix", title: "Mix", from: { id: "proto" }, html: "<p>x</p>" }],
+    ["showDesign", { id: "bad-mix", title: "Mix", edits: [{ find: "a", replace: "b" }] }],
+    ["showDesign", { id: "bad-mix", title: "Mix", html: "<p>a</p>", document: base }],
+    ["showDesign", { id: "bad-mix", title: "Mix", from: { id: "proto" }, operations: [{ op: "delete", id: "card" }] }],
+    ["showDesign", { id: "layer-edits", title: "Edits", from: { id: "screen" }, edits: [{ find: "a", replace: "b" }] }],
+    ["exportDesign", { id: "proto", format: "html" }],
+    ["exportDesign", { id: "proto", format: "json" }],
+    ["exportDesign", { id: "screen", format: "png" }],
+    ["get", { id: "proto" }],
+    ["get", { id: "proto", version: 1, fonts: { have: [] } }],
+    ["list", {}],
+    ["publishKits", {}],
+    ["get", { id: "variant" }],
+    ["get", { id: "variant" }],
+    ["get", { id: "variant", version: 1, fonts: { have: [] } }],
+    ["get", { id: "frozen" }],
+    ["get", { id: "pills" }],
+    ["get", { id: "pills-local" }],
+    ["get", { id: "strict" }],
+    ["list", { format: "design" }],
+    ["apply", { id: "variant", expectedVersion: 1, operations: [{ op: "update", id: "title", patch: { text: "Followed edit" } }] }],
+    ["showDesign", { id: "pills-copy", title: "Pills copy", from: { id: "pills" } }],
+    ["exportDesign", { id: "pills", format: "json" }],
+    ["deleteDesign", { id: "pills-local" }],
+    ["deleteDesign", { id: "pills-local" }],
+    ["deleteDesign", { id: "missing" }],
+    ["showDesign", { id: "pills-local", title: "Again", document: base }],
+    ["list", { format: "design" }],
   ];
   const outputs = [];
   for (let index = 0; index < actions.length; index++) {
     tick = 1000 + 100 * index;
     const [method, args] = actions[index];
+    if (method === "publishKits") {
+      published = true;
+      outputs.push({ result: null });
+      continue;
+    }
     try {
       outputs.push({ result: await api[method]({ chatId: chat, ...args }) });
     } catch (error) {
@@ -413,7 +617,7 @@ async function storeFixture(root) {
   }
   await visit(directory);
   Date.now = now;
-  return { chat, kit, actions, outputs, files };
+  return { chat, kit, kits, actions, outputs, files };
 }
 const mode = process.argv[2] ?? "fixtures";
 let value;

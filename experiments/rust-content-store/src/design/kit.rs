@@ -28,18 +28,20 @@ pub fn resolve(document: &mut Value) -> Result<()> {
             }
             let kit = kit.as_ref().unwrap();
             let style=kit["textStyles"].get(name).ok_or_else(||Error::at(format!("Text style \"{name}\" does not exist in kit \"{}\". Choose a name from kit.textStyles.",sid(kit,"id")),&[json!("nodes"),json!(index),json!("textStyle")]))?;
-            for field in ["fontFamily", "fontSize", "fontWeight", "lineHeight"] {
+            for field in [
+                "fontFamily",
+                "fontSize",
+                "fontWeight",
+                "lineHeight",
+                "letterSpacing",
+            ] {
                 remove(node, field);
             }
             merge(node, style);
         }
         if let Some(bindings) = node.get("bindings").cloned() {
             for (field, token) in object(&bindings) {
-                let values = &kit.as_ref().unwrap()[if field == "radius" {
-                    "radii"
-                } else {
-                    "spacing"
-                }];
+                let values = &kit.as_ref().unwrap()[group(field)];
                 let name = token.as_str().unwrap();
                 let value = values.get(name).ok_or_else(|| {
                     Error::at(
@@ -65,16 +67,19 @@ pub fn resolve(document: &mut Value) -> Result<()> {
     }
     Ok(())
 }
-fn typography(node: &Value) -> Value {
-    json!({"fontFamily":node["fontFamily"].as_str().unwrap_or("Inter, Arial, sans-serif").split(',').map(|part|trim(part).to_lowercase()).collect::<Vec<_>>().join(","),"fontSize":node.get("fontSize").unwrap_or(&json!(16)),"fontWeight":node.get("fontWeight").unwrap_or(&json!(400)),"lineHeight":node.get("lineHeight").unwrap_or(&json!(1.35))})
-}
-fn fill(node: &Value) -> &str {
-    match node["type"].as_str().unwrap() {
-        "text" | "icon" => "#202720",
-        "frame" => "transparent",
-        "image" if yes(node, "src") => "transparent",
-        _ => "#d8ded8",
+fn group(field: &str) -> &'static str {
+    match field {
+        "radius" => "radii",
+        "letterSpacing" => "tracking",
+        "opacity" => "opacity",
+        _ => "spacing",
     }
+}
+fn typography(node: &Value) -> Value {
+    json!({"fontFamily":node["fontFamily"].as_str().unwrap_or("Inter, Arial, sans-serif").split(',').map(|part|trim(part).to_lowercase()).collect::<Vec<_>>().join(","),"fontSize":node.get("fontSize").unwrap_or(&json!(16)),"fontWeight":node.get("fontWeight").unwrap_or(&json!(400)),"lineHeight":node.get("lineHeight").unwrap_or(&json!(1.35)),"letterSpacing":node.get("letterSpacing").unwrap_or(&json!(0))})
+}
+fn color_key(value: Option<String>) -> Option<(String, f64)> {
+    colors::key(&value?)
 }
 pub(super) fn equivalent(a: &Value, b: &Value) -> bool {
     match (a, b) {
@@ -160,35 +165,57 @@ pub(super) fn warnings(document: &Value) -> Vec<Value> {
         warnings.push(json!({"id":node_id,"field":field,"actual":value,"path":path,"kind":if exception.is_some(){"kit-exception"}else{"kit-drift"},"message":if let Some(exception)=exception {format!("{message} Exception: {}",exception["reason"].as_str().unwrap())}else{message}}));
     };
     let label = format!("{} v{}", sid(kit, "id"), jsjson::to_string(&kit["version"]));
-    for (name, expected) in object(&kit["colors"]) {
-        let value = document["tokens"].get(name).unwrap_or(expected);
-        if colors::key(value.as_str().unwrap()) != colors::key(expected.as_str().unwrap()) {
+    let kit_colors = &kit["colors"];
+    let mut merged = kit_colors.clone();
+    if let Some(tokens) = document.get("tokens") {
+        merge(&mut merged, tokens);
+    }
+    let token_key = |tokens: &Value, name: &str| {
+        tokens::MODES.map(|mode| {
+            color_key(tokens::resolve(
+                Some(tokens),
+                &json!(format!("${name}")),
+                mode,
+            ))
+        })
+    };
+    for name in object(kit_colors).keys() {
+        if token_key(&merged, name) != token_key(kit_colors, name) {
             add(
                 "$document",
                 &format!("tokens.{name}"),
-                value.clone(),
+                document["tokens"].get(name).cloned().unwrap_or(Value::Null),
                 format!("Color token \"{name}\" overrides kit {label}. Restore the kit color."),
             );
         }
     }
-    let palette = object(&kit["colors"])
-        .values()
-        .map(|value| colors::key(value.as_str().unwrap()).unwrap())
+    let palette = object(kit_colors)
+        .keys()
+        .map(|name| {
+            color_key(tokens::resolve(
+                Some(kit_colors),
+                &json!(format!("${name}")),
+                "light",
+            ))
+        })
         .collect::<Vec<_>>();
     let resolved = |value: &str| {
-        if let Some(name) = value.strip_prefix('$') {
-            sid(&document["tokens"], name)
-        } else {
-            value.to_owned()
-        }
+        tokens::resolve(document.get("tokens"), &json!(value), "light")
+            .unwrap_or_else(|| value.to_owned())
     };
     let outside = |value: &str| {
+        let references = tokens::references(&json!(value));
+        if !references.is_empty() {
+            return !palette.is_empty()
+                && !references.iter().all(|name| kit_colors.get(name).is_some());
+        }
         let value = resolved(value);
-        let paint = colors::key(&value);
+        let paint = colors::paint(&value);
         !palette.is_empty()
-            && paint.is_some_and(|paint| {
-                paint.0 != "none" && paint.1 != 0.0 && !palette.contains(&paint)
-            })
+            && !value.is_empty()
+            && paint.as_ref().is_none_or(|paint| paint.0 != "none")
+            && paint.as_ref().is_none_or(|paint| paint.1 != 0.0)
+            && !palette.contains(&colors::key(&value))
     };
     let background = document["background"].as_str().unwrap_or("#ffffff");
     if outside(background) {
@@ -227,7 +254,7 @@ pub(super) fn warnings(document: &Value) -> Vec<Value> {
         for field in ["fill", "stroke"] {
             let value = node[field]
                 .as_str()
-                .or_else(|| (field == "fill").then(|| fill(node)));
+                .or_else(|| (field == "fill").then(|| render::fill(node)));
             if let Some(value) = value.filter(|value| outside(value)) {
                 add(
                     &id,
@@ -237,21 +264,28 @@ pub(super) fn warnings(document: &Value) -> Vec<Value> {
                 );
             }
         }
-        for field in ["gap", "padding", "radius", "minWidth", "minHeight"] {
+        for field in [
+            "gap",
+            "padding",
+            "radius",
+            "minWidth",
+            "minHeight",
+            "letterSpacing",
+            "opacity",
+        ] {
             if ["minWidth", "minHeight"].contains(&field) && !yes(&node["bindings"], field) {
+                continue;
+            }
+            if field == "letterSpacing" && node["type"] == "text" {
                 continue;
             }
             let Some(value) = node.get(field) else {
                 continue;
             };
-            let values = object(
-                &kit[if field == "radius" {
-                    "radii"
-                } else {
-                    "spacing"
-                }],
-            );
+            let empty = Map::new();
+            let values = kit[group(field)].as_object().unwrap_or(&empty);
             if value.as_f64() != Some(0.0)
+                && !(field == "opacity" && value.as_f64() == Some(1.0))
                 && !values.is_empty()
                 && !values.values().any(|item| equivalent(item, value))
             {

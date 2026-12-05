@@ -17,6 +17,7 @@ use std::{
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
+pub use validation::trim;
 use validation::*;
 
 pub type Validator = Arc<dyn Fn(&str) -> Result<()> + Send + Sync>;
@@ -301,7 +302,7 @@ impl ArtifactStore {
         let mut result = summary(meta, entry);
         result["latest"] = last(meta)["version"].clone();
         result["html"] = json!(jsjson::js_string(&String::from_utf8_lossy(&html)));
-        if format_of(entry) == "design" {
+        if format_of(entry) == "design" && !interactive_of(entry) {
             result["document"] = read_json(
                 &directory,
                 &format!("v{version}.design.json"),
@@ -321,19 +322,34 @@ impl ArtifactStore {
         Ok(result)
     }
     pub fn list(&mut self, request: &Value) -> Result<Value> {
+        self.list_with(request, None)
+    }
+    /// With the Project's kits, each design names the kit version its screen follows.
+    pub fn list_with(
+        &mut self,
+        request: &Value,
+        read_kit: Option<&design::KitReader<'_>>,
+    ) -> Result<Value> {
         let folder = self.chat(request, false)?;
         validation::format(request.get("format"))?;
         let Some(folder) = folder else {
             return Ok(json!([]));
         };
-        Ok(Value::Array(
-            self.active_artifacts(&folder, request["format"].as_str())?
-                .iter()
-                .map(|meta| summary(meta, last(meta)))
-                .collect(),
-        ))
+        let metas = self.active_artifacts(&folder, request["format"].as_str())?;
+        Ok(Value::Array(match read_kit {
+            Some(read_kit) => self.follow_entries(
+                &metas,
+                request["chatId"].as_str().unwrap_or_default(),
+                read_kit,
+            ),
+            None => metas.iter().map(|meta| summary(meta, last(meta))).collect(),
+        }))
     }
     pub fn get(&mut self, request: &Value) -> Result<Value> {
+        self.get_with(request, None)
+    }
+    /// With the Project's kits and a renderer, the latest version of a layer design follows its kit's newest version.
+    pub fn get_with(&mut self, request: &Value, live: Option<design::Live<'_>>) -> Result<Value> {
         let folder = self
             .chat(request, false)?
             .ok_or_else(|| Error::new("This design is no longer available."))?;
@@ -362,6 +378,15 @@ impl ArtifactStore {
             &meta,
             if html { None } else { request.get("version") },
         )?;
+        let current = match live {
+            Some(live) => self.follow(
+                &folder,
+                current,
+                request["chatId"].as_str().unwrap_or_default(),
+                live,
+            )?,
+            None => current,
+        };
         Ok(design::font_cache::transfer(
             current,
             &request["fonts"]["have"],
@@ -860,12 +885,30 @@ fn read_json(dir: &Dir, name: &str, limit: usize) -> Result<Value> {
 }
 fn summary(meta: &Value, entry: &Value) -> Value {
     let mut value = json!({"id":meta["id"],"title":entry["title"],"version":entry["version"],"versions":if format_of(entry)=="html"{1}else{meta["versions"].as_array().map_or(0,Vec::len)},"width":if entry["width"].is_null(){json!(1280)}else{entry["width"].clone()},"height":if entry["height"].is_null(){json!(800)}else{entry["height"].clone()},"format":format_of(entry)});
-    for key in ["inline", "group", "kit", "consistency"] {
+    if interactive_of(entry) {
+        value["interactive"] = json!(true);
+    }
+    for key in [
+        "inline",
+        "group",
+        "kit",
+        "kitFrozen",
+        "kitFollowed",
+        "consistency",
+    ] {
         if jsjson::truthy(entry.get(key)) {
-            value[key] = if key == "inline" {
-                json!(true)
-            } else {
-                entry[key].clone()
+            value[key] = match key {
+                "inline" | "kitFrozen" => json!(true),
+                "kit" => {
+                    let mut kit = json!({});
+                    for field in ["id", "version", "title"] {
+                        if let Some(part) = entry["kit"].get(field) {
+                            kit[field] = part.clone();
+                        }
+                    }
+                    kit
+                }
+                _ => entry[key].clone(),
             };
         }
     }

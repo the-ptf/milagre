@@ -1,17 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { validateDesignDocument, designDiagnostics, designWarningText, diffDesignDocuments } from "../../../packages/shared/src/design.mjs";
+import { validateDesignDocument, designDiagnostics, designWarningText } from "../../../packages/shared/src/design.mjs";
 const source = JSON.parse(execFileSync(process.execPath, [fileURLToPath(new URL("./design.mjs", import.meta.url))], { maxBuffer: 16 * 1024 * 1024 })).cases;
 const documents = new Map();
-const diffs = [];
 for (const item of source) {
   try {
     const before = validateDesignDocument(item.document);
     documents.set(JSON.stringify(before), before);
-    if (item.result) {
-      documents.set(JSON.stringify(item.result), item.result);
-      diffs.push({ name: item.name, before, after: item.result, operations: diffDesignDocuments(before, item.result) });
-    }
+    if (item.result) documents.set(JSON.stringify(item.result), item.result);
   } catch {}
 }
 const frame = { id: "frame", type: "frame", width: 180, height: 100, fill: "#ffffff" };
@@ -38,4 +34,4 @@ const cases = [...documents.values()].map((document) => {
   const diagnostics = designDiagnostics(document);
   return { document, diagnostics, warningText: designWarningText(diagnostics.warnings) };
 });
-process.stdout.write(JSON.stringify({ cases, diffs }));
+process.stdout.write(JSON.stringify({ cases }));

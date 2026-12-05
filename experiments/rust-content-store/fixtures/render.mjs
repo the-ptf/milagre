@@ -93,21 +93,92 @@ documents.push({
   name: "render-byte-budget",
   nodes: Array.from({ length: 8 }, (_, index) => text("huge" + index, null, "W".repeat(20000), { width: 1, height: 16000, fontSize: 1, lineHeight: 0.5 })),
 });
-documents.push({
-  name: "interactive-layer-order",
-  options: { interactive: true, selectedId: "child" },
-  nodes: [text("child", "parent", "Select this layer"), frame("parent", null), text("last", null, "Later", { y: 300 })],
-});
+documents.push(
+  {
+    name: "paths",
+    nodes: [
+      { id: "blob", type: "path", width: 120, height: 80, path: "M0 0 L120 0 L60 80 Z", fill: "#3a7" },
+      {
+        id: "glyph",
+        type: "path",
+        y: 100,
+        width: 48,
+        height: 48,
+        viewBox: [0, 0, 24, 24],
+        path: "M4 12h16M12 4v16",
+        stroke: "#123",
+        strokeWidth: 2.5,
+        strokeCap: "round",
+        strokeJoin: "round",
+        strokeDash: [4, 2],
+      },
+      { id: "ring", type: "path", x: 150, width: 90, height: 90, arc: { start: -30, sweep: 240 }, fill: "#e33", strokeWidth: 9, strokeCap: "round", opacity: 0.8 },
+      { id: "full", type: "path", x: 150, y: 120, width: 60, height: 40, arc: { sweep: 360 }, stroke: "#00f" },
+      { id: "plain", type: "path", y: 200, width: 30, height: 30, path: "M0 0h30v30z" },
+    ],
+  },
+  {
+    name: "mode-tokens",
+    tokens: { ink: { light: "#101010", dark: "#f0f0f0" }, accent: { light: "#3366ff", dark: "#88aaff", contrast: "#0000cc" }, surface: "#fafafa" },
+    background: "$surface",
+    nodes: [
+      frame("card", null, { fill: "$accent/0.5", stroke: "$ink", strokeWidth: 2, radius: 8 }),
+      text("label", "card", "Mode aware", { fill: "$ink", x: 10, y: 10 }),
+      { id: "mix", type: "rectangle", y: 260, width: 60, height: 60, fill: "color-mix(in srgb, $accent 40%, $ink)" },
+      { id: "glyph", type: "icon", y: 340, width: 24, height: 24, icon: "star", fill: "$accent" },
+    ],
+  },
+  {
+    name: "single-mode-tokens",
+    tokens: { brand: "#ff8800", dim: "#00000080" },
+    nodes: [
+      { id: "box", type: "rectangle", width: 80, height: 80, fill: "$brand/40%" },
+      { id: "mixed", type: "rectangle", x: 100, width: 80, height: 80, fill: "color-mix(in srgb, $brand 25%, white)" },
+      { id: "dim", type: "rectangle", x: 200, width: 80, height: 80, fill: "$dim" },
+    ],
+  },
+  {
+    name: "letter-spacing",
+    nodes: [
+      text("wide", null, "WIDE TRACKING", { letterSpacing: 3.5, widthMode: "hug", heightMode: "hug" }),
+      text("tight", null, "tight tracking wraps sooner than you think", { letterSpacing: -0.6, y: 60, width: 140, heightMode: "hug" }),
+    ],
+  },
+  {
+    name: "sf-symbols",
+    nodes: [
+      { id: "heart", type: "icon", width: 24, height: 24, icon: "sf:heart.fill", fill: "#e33" },
+      { id: "gear", type: "icon", x: 40, width: 24, height: 24, icon: "sf:gearshape", strokeWidth: 1.5 },
+      { id: "unknown", type: "icon", x: 80, width: 24, height: 24, icon: "sf:made.up.symbol" },
+      { id: "lucide", type: "icon", x: 120, width: 24, height: 24, icon: "chevron-left", strokeWidth: 3 },
+    ],
+  },
+  {
+    name: "apple-families",
+    nodes: [
+      text("pro", null, "SF Pro becomes Inter", { fontFamily: "SF Pro", fontWeight: 590, heightMode: "hug" }),
+      text("mono", null, "SF Mono becomes Courier", { fontFamily: "SF Mono, monospace", y: 80, heightMode: "hug" }),
+      text("serif", null, "New York becomes Source Serif", { fontFamily: "New York", y: 160, heightMode: "hug", fontSize: 20 }),
+      text("rounded", null, "Rounded", { fontFamily: "SF Pro Rounded", y: 240, widthMode: "hug", heightMode: "hug" }),
+    ],
+  },
+);
 const cases = [];
 for (const fixture of documents) {
-  const document = validateDesignDocument({ schemaVersion: 1, width: 390, height: 844, background: "#fafafa", nodes: fixture.nodes });
+  const document = validateDesignDocument({
+    schemaVersion: 1,
+    width: 390,
+    height: 844,
+    background: fixture.background ?? "#fafafa",
+    ...(fixture.tokens ? { tokens: fixture.tokens } : {}),
+    nodes: fixture.nodes,
+  });
   await loadDesignFonts(document);
   try {
     cases.push({
       name: fixture.name,
       document,
-      options: fixture.options,
-      html: designHtml(document, fixture.options),
+      html: designHtml(document),
       bounds: Object.fromEntries(designLayout(document)),
     });
   } catch (error) {

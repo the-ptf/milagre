@@ -20,7 +20,8 @@ sources.push({
 const cases = [];
 for (const source of sources) {
   await loadDesignFonts(source.document);
-  for (const options of [{ embedFonts: false }, { embedFonts: true, onCanvasOnly: true }]) {
+  const modes = source.document.tokens ? [{ embedFonts: false, mode: "dark" }, { embedFonts: false, mode: "contrast" }] : [];
+  for (const options of [{ embedFonts: false }, { embedFonts: true, onCanvasOnly: true }, ...modes]) {
     try {
       cases.push({ name: source.name, document: source.document, options, svg: designSvg(source.document, options) });
     } catch (error) {
