@@ -6,10 +6,11 @@ use serde_json::Value;
 
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::rows::secondary;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_INLINE;
-use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, Size, Variant};
+use crate::theme::typography::{SEMIBOLD, TEXT_12, TEXT_13, weight};
 
 pub const BREAKDOWN_TITLE: &str = "What Milagre uses";
 pub const MEASURING: &str = "Measuring Milagre's folders";
@@ -239,7 +240,7 @@ fn meter(look: Look, gauge: &Gauge, open: bool) -> El {
                 } else {
                     t.ink
                 }))
-                .child(text(gauge.of.clone()).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).grow(1.0).min_w(0.0).truncate())
+                .child(text(gauge.of.clone()).hint12(look).grow(1.0).min_w(0.0).truncate())
                 .children(busy),
         )
         .child(bar(look, gauge, open))
@@ -250,16 +251,12 @@ fn breakdown(look: Look, gauge: Option<&Gauge>, cleanup: bool) -> El {
     let cell = col().w(0.0).grow(1.0).min_w(0.0).gap(6.0);
     let Some(gauge) = gauge else { return cell };
     let clean = cleanup.then(|| {
-        Button::new(format!("settings/computers/cleanup/{}", if gauge.memory { "memory" } else { "disk" }), CLEANUP_BUTTON)
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        secondary(format!("settings/computers/cleanup/{}", if gauge.memory { "memory" } else { "disk" }), CLEANUP_BUTTON)
             .on_press(|s: &mut State, tx| s.computers_clean_up(tx))
             .build(look)
     });
     if gauge.measuring {
-        return cell
-            .child(text(format!("{MEASURING}…")).font(look.ui(TEXT_12)).color(t.ink3))
-            .children(clean.map(|b| row().mt(4.0).child(b)));
+        return cell.child(text(format!("{MEASURING}…")).meta12(look)).children(clean.map(|b| row().mt(4.0).child(b)));
     }
     let list = gauge.parts.iter().enumerate().map(|(i, part)| {
         row()
@@ -352,7 +349,7 @@ pub fn resource_row(look: Look, s: &State, computer: &ResourceComputer, read: Op
         };
         let row = line(computer)
             .child(who(look, computer, None))
-            .child(text(said).font(look.ui(TEXT_12)).color(t.ink3).grow(1.0).min_w(0.0).truncate())
+            .child(text(said).meta12(look).grow(1.0).min_w(0.0).truncate())
             .child(el().w(14.0));
         return if computer.online { row } else { row.opacity(0.7) };
     }

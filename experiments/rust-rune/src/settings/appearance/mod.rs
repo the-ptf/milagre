@@ -17,9 +17,10 @@ use rune::{El, Key, KeyEvent, TextEdit, Tx, col, el, row, text, text_input};
 
 use super::rows::{Opt, check, group, page_title, row_key, select, select_opts, setting};
 use crate::app::State;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
 use crate::ui::choice::{SegmentSize, segmented};
 use crate::ui::overlay::Layer;
 use model::{
@@ -154,12 +155,7 @@ fn tile(look: Look, s: &State, id: &'static str, label: String, name: &str, deta
         .border(if on { 2.0 } else { 1.0 }, if on { t.ink } else { t.line })
         .no_window_drag()
         .child(swatch)
-        .child(
-            col()
-                .min_w(0.0)
-                .child(text(name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate())
-                .child(text(detail).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).truncate()),
-        )
+        .child(col().min_w(0.0).child(text(name).medium13(look).truncate()).child(text(detail).hint12(look).truncate()))
         .on_press(move |s: &mut State| s.change_appearance(|a| a.choose_theme(id)))
 }
 

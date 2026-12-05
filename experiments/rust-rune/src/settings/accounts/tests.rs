@@ -1,39 +1,20 @@
 //! Settings › Accounts: a computer's accounts, adding and signing in, the Computer menu, the usage limit switches and
 //! the Project account switch.
 
-use rune::{Env, Runtime, TextEdit};
+use rune::{Runtime, TextEdit};
 use serde_json::json;
 
 use super::code_key;
 use super::model::AccountState;
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::fixture::{ATLAS, HARBOR};
 use crate::data::{FixtureSource, LOCAL};
 use crate::settings::nav::Section;
 use crate::settings::rows::row_key;
+use crate::settings::testing::*;
 
 fn runtime(fixture: &FixtureSource) -> Runtime<State> {
-    let mut state = State::on_fixture(fixture.clone());
-    state.open_settings(Some(Section::Accounts));
-    state.settings.query.focused = false;
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.poll = crate::app::spec().poll;
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
-
-fn redraw(rt: &mut Runtime<State>) {
-    rt.invalidate();
-    rt.frame(0.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
+    draw(open(State::on_fixture(fixture.clone()), Section::Accounts), true)
 }
 
 fn args(fixture: &FixtureSource, method: &str) -> Vec<serde_json::Value> {

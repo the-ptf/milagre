@@ -13,10 +13,6 @@ pub fn parse(hex: &str) -> Option<Rgb> {
     Some(Rgb { r: n(0)?, g: n(2)?, b: n(4)?, alpha })
 }
 
-pub fn is_hex(value: &str) -> bool {
-    parse(value).is_some()
-}
-
 /// A strict `#rrggbb` seed (the custom theme editor's format).
 pub fn is_seed(value: &str) -> bool {
     value.len() == 7 && parse(value).is_some()
@@ -160,38 +156,4 @@ pub fn readable_on(color: &str, toward: &str, backgrounds: &[String], ratio: f64
 /// The better of white and `page` as text on `background`.
 pub fn on_color(background: &str, page: &str) -> String {
     if contrast_ratio("#ffffff", background) >= contrast_ratio(page, background) { "#ffffff".to_string() } else { page.to_string() }
-}
-
-/// HSV (hue 0..360, saturation and value 0..1) of a `#rrggbb` colour, for the colour picker.
-pub fn hex_to_hsv(hex: &str) -> (f64, f64, f64) {
-    let Rgb { r, g, b, .. } = parse_or_black(hex);
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let d = max - min;
-    let h = if d == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * (((g - b) / d) % 6.0)
-    } else if max == g {
-        60.0 * ((b - r) / d + 2.0)
-    } else {
-        60.0 * ((r - g) / d + 4.0)
-    };
-    (if h < 0.0 { h + 360.0 } else { h }, if max == 0.0 { 0.0 } else { d / max }, max)
-}
-
-pub fn hsv_to_hex(h: f64, s: f64, v: f64) -> String {
-    let c = v * s;
-    let hp = (h.rem_euclid(360.0)) / 60.0;
-    let x = c * (1.0 - (hp % 2.0 - 1.0).abs());
-    let (r, g, b) = match hp as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let m = v - c;
-    format!("#{}{}{}", byte(r + m), byte(g + m), byte(b + m))
 }

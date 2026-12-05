@@ -7,10 +7,11 @@ use super::model::{ComputerView, seen_ago};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::devices::model::PairedDevice;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_card, shadow_raised, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, RADIUS_WINDOW};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, TEXT_11, TEXT_12, weight};
 
 pub const HEIGHT: f32 = 440.0;
 pub const EMPTY: &str = "No phones or other computers yet. Pair one in Phone & sharing, or add a computer below.";
@@ -346,13 +347,13 @@ fn tile(look: Look, kind: Kind, state: Option<LineState>, hub: bool) -> El {
 }
 
 fn names(look: Look, name: &str, detail: &str) -> El {
-    let t = look.t;
+    let _t = look.t;
     col()
         .grow(1.0)
         .min_w(0.0)
         .gap(2.0)
-        .child(text(name.to_string()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate())
-        .child(text(detail.to_string()).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).truncate())
+        .child(text(name.to_string()).medium13(look).truncate())
+        .child(text(detail.to_string()).hint11(look).truncate())
 }
 
 fn dot_tile() -> Pixels {
@@ -554,7 +555,7 @@ pub fn view(look: Look, s: &State, hub_name: &str, hub_label: &str, machines: &[
     let overlay = if machines.is_empty() {
         el().absolute(0.0, HEIGHT - 80.0)
             .w_full()
-            .child(text(EMPTY).key("settings/computers/map/empty").font(look.ui(TEXT_12)).color(t.ink3).align(rune::Align::Center).w_full())
+            .child(text(EMPTY).key("settings/computers/map/empty").meta12(look).align(rune::Align::Center).w_full())
     } else {
         el().absolute(12.0, 12.0).child(search(look, &page.query))
     };

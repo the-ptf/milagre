@@ -7,21 +7,17 @@ use super::{
     skill_body,
 };
 use crate::app::State;
-use crate::settings::browser::parts::{empty_compact, inline_error, list, mono, pill, section_label};
+use crate::settings::browser::parts::{empty_compact, inline_error, mono, pill, section_label};
 use crate::settings::editors::pick;
-use crate::settings::rows::{page_title, select_w};
+use crate::settings::rows::{list, page_title, secondary, select_w};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, TEXT_15, weight};
-use crate::ui::button::{Button, Size, Variant};
+use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_11, TEXT_15, weight};
 use crate::ui::field::{FieldLook, FieldSize, field};
 use crate::ui::overlay::Layer;
 
 const FILTER_WIDTH: f32 = 160.0;
-
-fn secondary(key: impl Into<String>, label: impl Into<String>) -> Button {
-    Button::new(key, label).variant(Variant::Secondary).size(Size::Sm)
-}
 
 fn skill_row(look: Look, i: usize, skill: &Skill, hidden: usize) -> El {
     let t = look.t;
@@ -30,7 +26,7 @@ fn skill_row(look: Look, i: usize, skill: &Skill, hidden: usize) -> El {
         .gap(8.0)
         .center_y()
         .min_w(0.0)
-        .child(text(format!("/{}", skill.name)).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).min_w(0.0).truncate())
+        .child(text(format!("/{}", skill.name)).medium13(look).min_w(0.0).truncate())
         .child(pill(look, &provider_label(&skill.provider)))
         .children((hidden > 0).then(|| text(others(hidden)).font(look.ui(weight(TEXT_11, REGULAR))).color(t.orange_ink).nowrap()));
     col()
@@ -46,7 +42,7 @@ fn skill_row(look: Look, i: usize, skill: &Skill, hidden: usize) -> El {
         .hover(t.hover)
         .on_press(move |s: &mut State| s.skills_open(&path))
         .child(head)
-        .child(text(&skill.description).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().truncate())
+        .child(text(&skill.description).body12(look).w_full().truncate())
         .children(
             (!skill.path.is_empty()).then(|| text(shorten_home(&skill.path)).font(mono(look, 11.0)).color(t.ink3).w_full().truncate()),
         )
@@ -74,18 +70,13 @@ fn filters(look: Look, s: &State, model: &Model, layer: &mut Layer) -> El {
 }
 
 fn catalog(look: Look, s: &State, model: &Model, layer: &mut Layer) -> El {
-    let t = look.t;
+    let _t = look.t;
     let loading = s.settings_loading(super::LIST);
     let reload = secondary("settings/skills/reload", if loading { "Reloading…" } else { "Reload" })
         .disabled(loading)
         .on_press(|s: &mut State, _: &mut Tx| super::load(s))
         .build(look);
-    let intro = row()
-        .w_full()
-        .gap(24.0)
-        .justify_between()
-        .child(text(INTRO).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).max_w(430.0).wrap())
-        .child(reload);
+    let intro = row().w_full().gap(24.0).justify_between().child(text(INTRO).quiet13(look).max_w(430.0).wrap()).child(reload);
     let mut body = col().w_full().mt(24.0).gap(20.0).key("settings/skills/list").child(intro).child(filters(look, s, model, layer));
     let groups = model.groups();
     let mut at = 0;
@@ -109,11 +100,7 @@ fn catalog(look: Look, s: &State, model: &Model, layer: &mut Layer) -> El {
         body = body.child(empty_compact(look, "settings/skills/empty", EMPTY));
     }
     if !model.warnings.is_empty() {
-        let rows = model
-            .warnings
-            .iter()
-            .map(|w| text(shorten_home(w)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().wrap().px(16.0).py(8.0))
-            .collect();
+        let rows = model.warnings.iter().map(|w| text(shorten_home(w)).body12(look).w_full().wrap().px(16.0).py(8.0)).collect();
         body = body.child(
             col()
                 .key("settings/skills/warnings")
@@ -178,7 +165,7 @@ fn detail(look: Look, s: &State, model: &Model, skill: &Skill) -> El {
         .padding(16.0)
         .gap(12.0)
         .child(head)
-        .child(text(&skill.description).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).w_full().wrap())
+        .child(text(&skill.description).body13(look).w_full().wrap())
         .children(
             (!skill.path.is_empty()).then(|| text(shorten_home(&skill.path)).font(mono(look, 11.0)).color(t.ink3).w_full().wrap_anywhere()),
         )
@@ -201,7 +188,7 @@ fn detail(look: Look, s: &State, model: &Model, skill: &Skill) -> El {
                             .gap(8.0)
                             .center_y()
                             .child(pill(look, &provider_label(&item.provider)))
-                            .child(text(scope_label(&item.scope)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2)),
+                            .child(text(scope_label(&item.scope)).body12(look)),
                     )
                     .child(text(shorten_home(&item.path)).font(mono(look, 11.0)).color(t.ink3).w_full().wrap_anywhere())
             })
@@ -211,7 +198,7 @@ fn detail(look: Look, s: &State, model: &Model, skill: &Skill) -> El {
         );
     }
     let content = match &model.content {
-        None => text("Reading SKILL.md…").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).role("status"),
+        None => text("Reading SKILL.md…").quiet13(look).role("status"),
         Some(Err(error)) => inline_error(look, &format!("Couldn't read this skill: {error}"), 13.0),
         Some(Ok(file)) => crate::markdown::pull_request_text(s, look, "settings/skills/body", &skill_body(file)),
     };
@@ -222,8 +209,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let model = &s.settings.pages.skills;
     let page = col().w_full().child(page_title(look, "Skills"));
     if model.project.is_none() {
-        return page
-            .child(text(NO_PROJECT).font(look.ui(weight(TEXT_13, REGULAR))).color(look.t.ink3).mt(24.0).key("settings/skills/none"));
+        return page.child(text(NO_PROJECT).quiet13(look).mt(24.0).key("settings/skills/none"));
     }
     match model.selected() {
         Some(skill) => page.child(detail(look, s, model, skill)),

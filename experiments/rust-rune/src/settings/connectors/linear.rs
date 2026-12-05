@@ -9,9 +9,9 @@ use super::request;
 use crate::app::State;
 use crate::settings::browser::parts::inline_error;
 use crate::settings::rows::{check_box, light, row_key};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::ROW_TWO_LINE;
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
 
 /// One connected workspace.
@@ -157,7 +157,7 @@ impl State {
 }
 
 fn line(look: Look, s: &State, title: &str, key_title: &str, description: Option<&str>, control: El) -> El {
-    let t = look.t;
+    let _t = look.t;
     let r = row()
         .key(row_key(key_title))
         .role("group")
@@ -173,8 +173,8 @@ fn line(look: Look, s: &State, title: &str, key_title: &str, description: Option
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).w_full().wrap())
-                .children(description.map(|d| text(d).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())),
+                .child(text(title).medium13(look).w_full().wrap())
+                .children(description.map(|d| text(d).hint12(look).w_full().wrap())),
         )
         .child(control);
     light(s, key_title, r)

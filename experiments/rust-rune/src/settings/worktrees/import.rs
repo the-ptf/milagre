@@ -8,6 +8,7 @@ use super::cleanup::row_date;
 use super::parts::tri_box;
 use crate::app::State;
 use crate::data::LOCAL;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
@@ -368,9 +369,9 @@ fn line(
                         .color(t.ink)
                         .truncate(),
                 )
-                .child(text(detail).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap()),
+                .child(text(detail).meta12(look).w_full().wrap()),
         )
-        .children(date.map(|d| text(d).font(look.ui(TEXT_12)).color(t.ink3).nowrap()));
+        .children(date.map(|d| text(d).meta12(look).nowrap()));
     r = match state {
         Check::Mixed => r.checked_mixed(),
         state => r.checked(state == Check::On),
@@ -462,14 +463,14 @@ fn result_view(look: Look, open: &Import, result: &Value) -> El {
                         .px(8.0)
                         .py(6.0)
                         .child(text(title.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate())
-                        .child(text(why.clone()).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap()),
+                        .child(text(why.clone()).meta12(look).w_full().wrap()),
                 )
             },
         );
         c = c.child(text("Didn't come over").font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink3).role("heading").level(3)).child(items);
     }
     if result["chats"].as_u64().unwrap_or(0) > 0 {
-        c = c.child(text("Your imported Chats are in the sidebar.").font(look.ui(TEXT_12)).color(t.ink3));
+        c = c.child(text("Your imported Chats are in the sidebar.").meta12(look));
     }
     c
 }
@@ -486,7 +487,7 @@ fn centered(look: Look, key: &str, words: &str) -> El {
 /// The dialog, while open.
 pub fn modal(look: Look, st: &State, layer: &mut Layer) {
     let Some(open) = &st.settings.pages.worktrees.import else { return };
-    let t = look.t;
+    let _t = look.t;
     let found = found_sources(open.scan.as_ref());
     let description = open.result.as_ref().map_or_else(|| import_intro(open.scan.as_ref()), import_summary);
     let mut body = col().w_full().gap(12.0);
@@ -497,7 +498,7 @@ pub fn modal(look: Look, st: &State, layer: &mut Layer) {
         } else {
             error.clone()
         };
-        body = body.child(text(words).font(look.ui(TEXT_12)).color(t.red_ink).role("alert").w_full().wrap());
+        body = body.child(text(words).error12(look).role("alert").w_full().wrap());
     }
     body = match (&open.result, &open.scan) {
         (Some(result), _) => body.child(result_view(look, open, result)),

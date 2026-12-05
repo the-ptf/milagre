@@ -3,7 +3,7 @@
 
 use rune::{El, col};
 
-use super::rows::{check, group, page_title, select, setting, setting_dot, value};
+use super::rows::{flag, group, page_title, select, setting, setting_dot, store_flag, value};
 use crate::app::State;
 use crate::platform::updates::{AppUpdate, AppVersion, ReleaseChannel, UpdateStatus};
 use crate::theme::Look;
@@ -123,9 +123,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             setting(look, s, "Version", None, value(look, &AppVersion::current().display())),
             setting(look, s, "Release channel", Some(channel_hint(store.release_channel)), channel_select),
             updates,
-            check(look, s, AUTO_UPDATE, Some(AUTO_UPDATE_HINT), store.auto_update, |s, on| {
-                s.settings_change(|store| store.auto_update = on)
-            }),
+            flag(look, s, &store_flag!(AUTO_UPDATE, AUTO_UPDATE_HINT, auto_update)),
             setting(look, s, "Runtime", None, value(look, "Rune")),
             setting(look, s, "License", None, value(look, "MIT")),
             link(look, s, "Privacy policy", PRIVACY_URL),

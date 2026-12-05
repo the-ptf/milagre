@@ -6,19 +6,13 @@ use rune::{El, TextEdit, TextStyle, Tx, el, row, text, text_input};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::usage::time::{FixedZone, LocalTime, SystemZone, local_time};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL, RADIUS_INLINE};
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{REGULAR, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::choice::Check;
-
-/// Now, in ms since the epoch: the clock Settings was given, else the system's.
-pub fn now(s: &State) -> i64 {
-    s.settings
-        .clock
-        .unwrap_or_else(|| std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64))
-}
 
 /// `at` on the wall clock of the zone Settings was given, else the system's.
 pub fn local(s: &State, at: i64) -> LocalTime {
@@ -46,11 +40,6 @@ pub fn tri_box(look: Look, state: Check) -> El {
             .child(el().size(8.0, 2.0).radius(1.0).fill(t.on_ink)),
         state => crate::settings::rows::check_box(look, state == Check::On),
     }
-}
-
-/// `SECONDARY_BUTTON` in a row's control spot.
-pub fn secondary(key: &str, label: &str, disabled: bool) -> Button {
-    Button::new(key, label).variant(Variant::Secondary).size(Size::Sm).disabled(disabled)
 }
 
 /// `DANGER_BUTTON` in a row's control spot: red text on a faint red fill inside a red line.
@@ -81,7 +70,7 @@ pub fn disabled_select(look: Look, key: &str, label: &str, value: &str) -> El {
         .radius(RADIUS_CONTROL)
         .fill(t.surface)
         .opacity(0.4)
-        .child(text(value.to_string()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).nowrap())
+        .child(text(value.to_string()).medium13(look).nowrap())
         .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
     with_shadows(trigger, shadow_btn(t))
 }
@@ -100,14 +89,14 @@ pub fn save_mark(look: Look, key: &str, state: SaveState) -> Option<El> {
     let t = look.t;
     match state {
         SaveState::Idle => None,
-        SaveState::Error => Some(text("Not saved").key(key).font(look.ui(TEXT_12)).color(t.red_ink).role("alert")),
+        SaveState::Error => Some(text("Not saved").key(key).error12(look).role("alert")),
         SaveState::Saved => Some(
             row()
                 .key(key)
                 .gap(4.0)
                 .center_y()
                 .child(icons::glyph(&icons::TICK_02, IconSize::S12, t.ink3))
-                .child(text("Saved").font(look.ui(TEXT_12)).color(t.ink3)),
+                .child(text("Saved").meta12(look)),
         ),
     }
 }

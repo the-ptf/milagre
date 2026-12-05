@@ -8,13 +8,15 @@ use rune::{El, Tx, col, el, row, text};
 use rune_kit::{Menu, MenuItem};
 
 use super::search::fold;
+use super::store::SettingsStore;
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, ROW_TWO_LINE};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
-use crate::ui::button::DISABLED_OPACITY;
+use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_12, TEXT_13, TEXT_22, weight};
+use crate::ui::button::{Button, DISABLED_OPACITY, Size, Variant};
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::Spot;
 use crate::ui::overlay::menu::menu;
@@ -47,7 +49,7 @@ pub fn page_title(look: Look, title: &str) -> El {
 
 /// A muted paragraph under a title or a group.
 pub fn note(look: Look, words: &str) -> El {
-    text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).w_full().wrap()
+    text(words).hint12(look).w_full().wrap()
 }
 
 fn label(look: Look, s: &State, title: &str) -> El {
@@ -64,6 +66,14 @@ pub fn group(look: Look, s: &State, title: Option<&str>, footer: Option<&str>, r
 
 /// [`group`] with a control at the label's right edge (`Group`'s `action`).
 pub fn group_with(look: Look, s: &State, title: Option<&str>, action: Option<El>, footer: Option<&str>, rows: Vec<El>) -> El {
+    let head = (title.is_some() || action.is_some()).then(|| {
+        row().mb(8.0).px(4.0).gap(16.0).center_y().justify_between().children(title.map(|title| label(look, s, title))).children(action)
+    });
+    col().mt(24.0).w_full().children(head).child(list(look, rows)).children(footer.map(|f| note(look, f).px(4.0).mt(8.0)))
+}
+
+/// `divide-y divide-line rounded-card border border-line bg-surface`: `rows` in one card.
+pub fn list(look: Look, rows: Vec<El>) -> El {
     let t = look.t;
     let mut card = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
     for (i, r) in rows.into_iter().enumerate() {
@@ -72,10 +82,7 @@ pub fn group_with(look: Look, s: &State, title: Option<&str>, action: Option<El>
         }
         card = card.child(r);
     }
-    let head = (title.is_some() || action.is_some()).then(|| {
-        row().mb(8.0).px(4.0).gap(16.0).center_y().justify_between().children(title.map(|title| label(look, s, title))).children(action)
-    });
-    col().mt(24.0).w_full().children(head).child(card).children(footer.map(|f| note(look, f).px(4.0).mt(8.0)))
+    card
 }
 
 /// A group of choice cards under a label.
@@ -85,41 +92,22 @@ pub fn choice_group(look: Look, s: &State, title: &str, cards: El) -> El {
 
 /// A row: its label and description on the left, `control` on the right.
 pub fn setting(look: Look, s: &State, title: &str, description: Option<&str>, control: El) -> El {
-    let t = look.t;
-    let mut r = row()
-        .key(row_key(title))
-        .role("group")
-        .label(title)
-        .min_h(ROW_TWO_LINE)
-        .w_full()
-        .px(16.0)
-        .py(8.0)
-        .gap(24.0)
-        .center_y()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).w_full().wrap())
-                .children(description.map(|d| text(d).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())),
-        )
-        .child(control);
-    if let Some(d) = description {
-        r = r.description(d);
-    }
-    light(s, title, r)
+    let head = text(title).medium13(look).w_full().wrap();
+    let r = setting_with(look, title, head, description, control);
+    light(s, title, if let Some(d) = description { r.description(d) } else { r })
 }
 
 /// [`setting`] with an accent dot after its title (`UpdateLabel`).
 pub fn setting_dot(look: Look, s: &State, title: &str, description: Option<&str>, control: El) -> El {
     let t = look.t;
-    let title_row = row()
-        .gap(8.0)
-        .center_y()
-        .child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-        .child(el().size(6.0, 6.0).radius(3.0).fill(t.accent).a11y_hidden());
-    let r = row()
+    let head =
+        row().gap(8.0).center_y().child(text(title).medium13(look)).child(el().size(6.0, 6.0).radius(3.0).fill(t.accent).a11y_hidden());
+    light(s, title, setting_with(look, title, head, description, control))
+}
+
+fn setting_with(look: Look, title: &str, head: El, description: Option<&str>, control: El) -> El {
+    let words = col().grow(1.0).min_w(0.0).gap(2.0).child(head).children(description.map(|d| text(d).hint12(look).w_full().wrap()));
+    row()
         .key(row_key(title))
         .role("group")
         .label(title)
@@ -129,16 +117,8 @@ pub fn setting_dot(look: Look, s: &State, title: &str, description: Option<&str>
         .py(8.0)
         .gap(24.0)
         .center_y()
-        .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(title_row)
-                .children(description.map(|d| text(d).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())),
-        )
-        .child(control);
-    light(s, title, r)
+        .child(words)
+        .child(control)
 }
 
 /// The 16px box of a checkbox, ticked when `on`.
@@ -177,6 +157,33 @@ pub fn check_when(
         return row.disabled(true);
     }
     row.focusable(true).hover(t.hover).on_press(move |s: &mut State| toggle(s, !on))
+}
+
+/// A checkbox row over a store flag: its title, its description, and how it reads and writes the flag.
+pub struct Flag {
+    pub title: &'static str,
+    pub hint: &'static str,
+    pub get: fn(&SettingsStore) -> bool,
+    pub set: fn(&mut SettingsStore, bool),
+}
+
+/// The [`Flag`] titled `title` over the store field `field`.
+macro_rules! store_flag {
+    ($title:expr, $hint:expr, $field:ident) => {
+        $crate::settings::rows::Flag { title: $title, hint: $hint, get: |store| store.$field, set: |store, on| store.$field = on }
+    };
+}
+pub(crate) use store_flag;
+
+/// The checkbox row of `flag`; a press saves it.
+pub fn flag(look: Look, s: &State, flag: &Flag) -> El {
+    let set = flag.set;
+    check(look, s, flag.title, Some(flag.hint), (flag.get)(&s.settings.store), move |s, on| s.settings_change(|store| set(store, on)))
+}
+
+/// The checkbox rows of `flags`.
+pub fn flags(look: Look, s: &State, flags: &[Flag]) -> Vec<El> {
+    flags.iter().map(|f| flag(look, s, f)).collect()
 }
 
 /// One choice card: `label` and `description`, chosen when `on`.
@@ -228,10 +235,10 @@ pub fn cards(
                     row()
                         .gap(8.0)
                         .center_y()
-                        .child(text(card.label).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).grow(1.0).truncate())
+                        .child(text(card.label).strong13(look).grow(1.0).truncate())
                         .children(on.then(|| icons::glyph(&icons::TICK_02, IconSize::S14, t.ink))),
                 )
-                .child(text(card.description).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap())
+                .child(text(card.description).meta12(look).w_full().wrap())
                 .on_press(move |s: &mut State| pick(s, &id));
             if lit(s, card.label) {
                 c = light(s, card.label, c);
@@ -248,8 +255,14 @@ pub fn cards(
     grid
 }
 
-fn surfaces(s: &mut State) -> &mut crate::ui::overlay::Surfaces {
+/// The open menus and popovers of the Settings window.
+pub fn surfaces(s: &mut State) -> &mut crate::ui::overlay::Surfaces {
     &mut s.settings.surfaces
+}
+
+/// A small secondary button (`Button variant="secondary" size="sm"`).
+pub fn secondary(key: impl Into<String>, label: impl Into<String>) -> Button {
+    Button::new(key, label).variant(Variant::Secondary).size(Size::Sm)
 }
 
 /// A select of `options`, `selected` ticked, opening in the settings layer with a 240-wide panel.
@@ -331,7 +344,7 @@ pub fn select_opts(
             .center_y()
             .radius(RADIUS_CONTROL)
             .no_window_drag()
-            .child(text(value).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).min_w(0.0).truncate())
+            .child(text(value).medium13(look).min_w(0.0).truncate())
             .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
         let trigger = if open { trigger.fill(t.hover2) } else { trigger.fill(t.surface).hover(t.hover) };
         with_shadows(trigger, shadow_btn(t))

@@ -259,8 +259,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 /// The Plan usage tab as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
     s.settings.pages.usage = Model::default();
-    s.open_settings(Some(Section::Usage));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Usage);
 }
 
 /// The Analytics tab over the past 30 days, by cost.

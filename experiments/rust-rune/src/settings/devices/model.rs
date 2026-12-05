@@ -4,6 +4,8 @@
 
 use serde_json::Value;
 
+use crate::settings::projects::general::ago;
+
 /// `this Mac` on a Mac, `this computer` elsewhere (`thisComputer` in `shortcut-hints.ts`).
 pub fn this_computer() -> &'static str {
     if cfg!(target_os = "macos") { "this Mac" } else { "this computer" }
@@ -17,23 +19,6 @@ pub fn this_computer_title() -> &'static str {
 /// Now, in ms since the epoch.
 pub fn system_now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
-}
-
-/// `ago` in `main-sync.ts`.
-pub fn ago(at: i64, now: i64) -> String {
-    const MINUTE: i64 = 60_000;
-    const HOUR: i64 = 60 * MINUTE;
-    const DAY: i64 = 24 * HOUR;
-    let elapsed = now - at;
-    if elapsed < MINUTE {
-        "just now".into()
-    } else if elapsed < HOUR {
-        format!("{} min ago", elapsed / MINUTE)
-    } else if elapsed < DAY {
-        format!("{} h ago", elapsed / HOUR)
-    } else {
-        format!("{} d ago", elapsed / DAY)
-    }
 }
 
 /// The host a URL names, with its port when `keep_port` (`new URL(url).host` or `.hostname`).

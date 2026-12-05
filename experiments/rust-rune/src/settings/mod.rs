@@ -34,13 +34,15 @@ pub mod secrets;
 pub mod skills;
 pub mod snooze;
 pub mod store;
-pub mod stubs;
+pub mod styles;
 pub mod usage;
 pub mod voice;
 pub mod worktrees;
 
 #[cfg(test)]
 mod follow_tests;
+#[cfg(test)]
+mod testing;
 #[cfg(test)]
 mod tests;
 
@@ -50,10 +52,12 @@ use rune::{Color, Cx, El, Key, KeyEvent, Transition, Tx, col, el, row, text, tex
 use crate::app::State;
 use crate::data::{LOCAL, Polled, Project, poll_once};
 use crate::icons::{self, IconSize};
+use crate::settings::rows::surfaces;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_WINDOW};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_13, weight};
 use crate::ui::motion::{SWAP, spring};
 use crate::ui::overlay::{self, Layer, Surfaces};
 use crate::ui::scroll::scroll_area;
@@ -184,10 +188,6 @@ impl Settings {
         self.angelo = false;
         self.surfaces.close();
     }
-}
-
-fn surfaces(s: &mut State) -> &mut Surfaces {
-    &mut s.settings.surfaces
 }
 
 fn query(s: &mut State) -> &mut TextEdit {
@@ -484,29 +484,27 @@ fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(Stri
         .color(t.ink2)
         .nowrap()
         .truncate();
-    let row = row()
-        .key(format!("settings/hit/{index}"))
-        .role("button")
-        .label(hit.entry.title.clone())
-        .description(trail.clone())
-        .focusable(true)
-        .mx(8.0)
-        .px(8.0)
-        .py(6.0)
-        .gap(6.0)
-        .center_y()
-        .radius(RADIUS_CONTROL)
-        .press(t.hover2)
-        .no_window_drag()
-        .child(el().w(20.0).h(20.0).center().child(hit_glyph(look, &hit.entry, computers)))
-        .child(
-            col().grow(1.0).min_w(0.0).child(title).children(
-                (trail != hit.entry.title)
-                    .then(|| text(trail).key(format!("settings/hit/{index}/trail")).font(look.ui(TEXT_12)).color(t.ink3).truncate()),
-            ),
-        )
-        .on_hover(move |s: &mut State| s.settings.pointer = (s.settings.query.text.clone(), index))
-        .on_press_tx(move |s: &mut State, tx: &mut Tx| s.settings_jump(&entry, tx));
+    let row =
+        row()
+            .key(format!("settings/hit/{index}"))
+            .role("button")
+            .label(hit.entry.title.clone())
+            .description(trail.clone())
+            .focusable(true)
+            .mx(8.0)
+            .px(8.0)
+            .py(6.0)
+            .gap(6.0)
+            .center_y()
+            .radius(RADIUS_CONTROL)
+            .press(t.hover2)
+            .no_window_drag()
+            .child(el().w(20.0).h(20.0).center().child(hit_glyph(look, &hit.entry, computers)))
+            .child(col().grow(1.0).min_w(0.0).child(title).children(
+                (trail != hit.entry.title).then(|| text(trail).key(format!("settings/hit/{index}/trail")).meta12(look).truncate()),
+            ))
+            .on_hover(move |s: &mut State| s.settings.pointer = (s.settings.query.text.clone(), index))
+            .on_press_tx(move |s: &mut State, tx: &mut Tx| s.settings_jump(&entry, tx));
     if active { row.fill(t.hover2).current(rune::Current::True) } else { row }
 }
 
@@ -574,7 +572,7 @@ fn page_body(s: &State, look: Look, layer: &mut Layer) -> El {
 }
 
 fn content(s: &State, look: Look, layer: &mut Layer) -> El {
-    let t = look.t;
+    let _t = look.t;
     if s.settings.section == Section::Usage {
         return col().key("settings/page/usage").grow(1.0).min_w(0.0).h_full().child(usage::page(s, look, layer));
     }
@@ -586,12 +584,7 @@ fn content(s: &State, look: Look, layer: &mut Layer) -> El {
         .pt(32.0)
         .pb(40.0)
         .child(page_body(s, look, layer))
-        .children(
-            s.settings
-                .error
-                .as_ref()
-                .map(|error| text(error.clone()).font(look.ui(TEXT_12)).color(t.red_ink).mt(16.0).role("alert").wrap()),
-        );
+        .children(s.settings.error.as_ref().map(|error| text(error.clone()).error12(look).mt(16.0).role("alert").wrap()));
     let centred = row().w_full().justify_center().child(page);
     scroll_area(look, "settings/content", centred, 0.0).grow(1.0).min_w(0.0).h_full()
 }

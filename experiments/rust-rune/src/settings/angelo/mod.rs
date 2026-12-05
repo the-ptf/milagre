@@ -18,9 +18,10 @@ use super::nav::Section;
 use super::rows::{Opt, check, group, select_opts, setting};
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, TEXT_22, weight};
+use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, TEXT_22, weight};
 use crate::ui::button::{DISABLED_OPACITY, IconButton};
 use crate::ui::overlay::Layer;
 use crate::workspace::chat::composer::catalog::{self, PROVIDERS, provider_name};
@@ -81,7 +82,7 @@ fn header(look: Look, s: &State) -> El {
                 .min_w(0.0)
                 .gap(2.0)
                 .child(text(angelo.str("name").to_string()).font(look.ui(weight(TEXT_15, SEMIBOLD))).color(t.ink))
-                .child(text(HEADER_HINT).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap()),
+                .child(text(HEADER_HINT).hint12(look).w_full().wrap()),
         )
         .child(toggle)
 }
@@ -153,7 +154,7 @@ fn delay_field(look: Look, s: &State) -> El {
         .fill(t.field)
         .border(1.0, t.line_strong)
         .child(input)
-        .child(text("s").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3))
+        .child(text("s").quiet13(look))
 }
 
 fn options<T>(list: &[T], label: impl Fn(&T) -> String) -> Vec<Opt> {
@@ -359,7 +360,7 @@ fn autopilot(look: Look, s: &State, layer: &mut Layer) -> El {
             .gap(8.0)
             .items_start()
             .child(icons::glyph(&icons::SHIELD_ALERT, IconSize::S14, t.orange).mt(1.0))
-            .child(text(VETO_WARNING).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).grow(1.0).min_w(0.0).wrap())
+            .child(text(VETO_WARNING).hint12(look).grow(1.0).min_w(0.0).wrap())
     });
     group(look, s, Some("Autopilot"), None, rows).children(warning)
 }
@@ -441,7 +442,7 @@ fn computers(look: Look, s: &State, layer: &mut Layer) -> Option<El> {
                 .radius(RADIUS_CONTROL)
                 .fill(t.surface)
                 .border(1.0, t.line)
-                .child(text(COMPUTER_PREFERENCES[index].1).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink))
+                .child(text(COMPUTER_PREFERENCES[index].1).regular13(look))
                 .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3))
                 .disabled(true)
         };
@@ -461,8 +462,8 @@ fn computers(look: Look, s: &State, layer: &mut Layer) -> Option<El> {
                         .grow(1.0)
                         .min_w(0.0)
                         .gap(2.0)
-                        .child(text(computer.name.clone()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                        .child(text(computer_line(computer)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
+                        .child(text(computer.name.clone()).medium13(look))
+                        .child(text(computer_line(computer)).hint12(look)),
                 )
                 .child(control),
         );
@@ -508,7 +509,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let on = angelo.enabled();
     page = page.child(header(look, s));
     if !on {
-        page = page.child(text(OFF_NOTE).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).px(4.0).pt(12.0));
+        page = page.child(text(OFF_NOTE).hint12(look).px(4.0).pt(12.0));
     }
     let options = col()
         .key("settings/angelo-options")
@@ -529,8 +530,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 
 /// The page as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
-    s.open_settings(Some(Section::Experimental));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Experimental);
     s.settings_open_angelo();
 }
 

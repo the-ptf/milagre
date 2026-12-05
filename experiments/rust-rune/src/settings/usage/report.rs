@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
-use crate::logic::usage::time::{civil_from_days, days_from_civil};
+use crate::logic::usage::time::days_from_civil;
 
 /// `TOKEN_USAGE_RANGES`: value, label and the toolbar's short label.
 pub const RANGES: [(&str, &str, &str); 4] =
@@ -420,11 +420,4 @@ pub fn chat_meta(chat: &Chat, now: f64) -> String {
         "outside" => format!("Outside Milagre · {when}"),
         _ => when,
     }
-}
-
-/// A day key `n` days after `key`.
-pub fn day_after(key: &str, n: i64) -> String {
-    let Some((y, m, d, _)) = civil(key) else { return key.to_string() };
-    let (y, m, d) = civil_from_days(days_from_civil(y, m, d) + n);
-    format!("{y:04}-{m:02}-{d:02}")
 }

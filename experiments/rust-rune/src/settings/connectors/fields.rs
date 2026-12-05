@@ -8,6 +8,7 @@ use super::catalog::state_line;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::rows::check_box;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
@@ -133,7 +134,7 @@ pub fn secret(
 
 /// A muted line under a field.
 pub fn hint(look: Look, words: &str) -> El {
-    text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).w_full().wrap()
+    text(words).hint12(look).w_full().wrap()
 }
 
 /// A checkbox the whole box of which takes the press.

@@ -66,16 +66,6 @@ static INDEX: LazyLock<Index> = LazyLock::new(|| {
     Index { keywords, rows }
 });
 
-/// The rows of `settings-index.ts` on `page`.
-pub fn rows_of(page: Section) -> impl Iterator<Item = &'static Entry> {
-    INDEX.rows.iter().filter(move |row| row.page == page)
-}
-
-/// How many rows the index holds.
-pub fn row_count() -> usize {
-    INDEX.rows.len()
-}
-
 /// Everything search looks through: the pages, then paired computers (`(id, name)`), recent Projects
 /// (`(path, name)`), then the rows.
 pub fn entries(this_mac: &str, computers: &[(String, String)], projects: &[(String, String)]) -> Vec<Entry> {

@@ -9,11 +9,11 @@ use rune::{El, Tx, col};
 use serde_json::{Value, json};
 
 use super::nav::Section;
-use super::rows::{group, page_title, row_key, select, setting};
+use super::projects::general::ago;
+use super::rows::{group, page_title, row_key, secondary, select, setting};
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::theme::Look;
-use crate::ui::button::{Button, Size, Variant};
 use crate::ui::overlay::Layer;
 
 pub const LINKS_TITLE: &str = "Links";
@@ -39,23 +39,6 @@ pub fn sign_out_hint(computer: Option<&str>) -> String {
     match computer {
         Some(name) => format!("Signs the Browser panel pages of {name}'s Chats out of every site, and clears their cookies and site data."),
         None => "Signs the Browser panel pages of this Mac's Chats out of every site, and clears their cookies and site data.".to_string(),
-    }
-}
-
-/// `ago` in `main-sync.ts`: "just now", "5 min ago", "3 h ago", "2 d ago".
-pub fn ago(at: i64, now: i64) -> String {
-    const MINUTE: i64 = 60_000;
-    const HOUR: i64 = 60 * MINUTE;
-    const DAY: i64 = 24 * HOUR;
-    let elapsed = now - at;
-    if elapsed < MINUTE {
-        "just now".to_string()
-    } else if elapsed < HOUR {
-        format!("{} min ago", elapsed / MINUTE)
-    } else if elapsed < DAY {
-        format!("{} h ago", elapsed / HOUR)
-    } else {
-        format!("{} d ago", elapsed / DAY)
     }
 }
 
@@ -196,9 +179,7 @@ fn sign_out_row(look: Look, s: &State, first: bool, computer: &str, name: &str, 
         _ => hint,
     };
     let id = computer.to_string();
-    let button = Button::new(format!("settings/browser/sign-out/{computer}"), label)
-        .variant(Variant::Secondary)
-        .size(Size::Sm)
+    let button = secondary(format!("settings/browser/sign-out/{computer}"), label)
         .disabled(state == SignOut::Busy)
         .on_press(move |s: &mut State, _: &mut Tx| s.browser_sign_out(&id))
         .build(look);
@@ -216,16 +197,11 @@ fn sign_ins(look: Look, s: &State) -> El {
 }
 
 fn imported(look: Look, s: &State) -> El {
-    let import =
-        Button::new("settings/browser/import", SIGN_IN_IMPORT_BUTTON).variant(Variant::Secondary).size(Size::Sm).disabled(true).build(look);
+    let import = secondary("settings/browser/import", SIGN_IN_IMPORT_BUTTON).disabled(true).build(look);
     let mut rows = vec![setting(look, s, SIGN_IN_IMPORT_ROW, Some(SIGN_IN_IMPORT_INTRO), import)];
     let at = now(s);
     for (i, entry) in s.settings.pages.browser.imported.iter().enumerate() {
-        let forget = Button::new(format!("settings/browser/forget/{i}"), SIGN_OUT)
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
-            .disabled(true)
-            .build(look);
+        let forget = secondary(format!("settings/browser/forget/{i}"), SIGN_OUT).disabled(true).build(look);
         let line = format!("{} · {}", entry.from, ago(entry.at, at));
         rows.push(setting(look, s, &entry.site, Some(&line), forget).key(format!("settings/browser/imported/{i}")));
     }
@@ -243,6 +219,5 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 /// The page as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
     s.settings.clock = Some(crate::data::fixture::NOW);
-    s.open_settings(Some(Section::Browser));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Browser);
 }

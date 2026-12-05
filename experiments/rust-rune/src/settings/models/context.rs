@@ -11,6 +11,7 @@ use super::super::nav::NAV_WIDTH;
 use super::super::rows::{Opt, check_box, light, row_key, select_opts};
 use crate::app::State;
 use crate::icons::{self, IconSize};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::colors::color;
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CONTROL};
@@ -85,8 +86,6 @@ pub enum Handle {
 }
 
 impl Handle {
-    pub const BOTH: [Handle; 2] = [Handle::Button, Handle::Auto];
-
     fn key(self) -> &'static str {
         match self {
             Handle::Button => "buttonThreshold",
@@ -223,7 +222,7 @@ fn preview(s: &State, look: Look) -> El {
         .radius(RADIUS_CARD)
         .border(1.0, t.line)
         .fill(t.surface)
-        .child(text("Message the agent…").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).grow(1.0).min_w(0.0).truncate())
+        .child(text("Message the agent…").quiet13(look).grow(1.0).min_w(0.0).truncate())
         .children(chip)
         .child(
             el().key("settings/context/send")
@@ -239,9 +238,7 @@ fn preview(s: &State, look: Look) -> El {
         .padding(16.0)
         .gap(12.0)
         .fill(t.hover.alpha(t.hover.a * 0.4))
-        .child(
-            row().justify_between().center_y().child(text("Preview").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)).child(choices),
-        )
+        .child(row().justify_between().center_y().child(text("Preview").hint12(look)).child(choices))
         .child(composer)
 }
 
@@ -250,8 +247,8 @@ fn words(look: Look, title: &str, description: &str) -> El {
         .grow(1.0)
         .min_w(0.0)
         .gap(4.0)
-        .child(text(title).font(look.ui(weight(TEXT_13, REGULAR))).color(look.t.ink).w_full().wrap())
-        .child(text(description).font(look.ui(weight(TEXT_12, REGULAR))).color(look.t.ink3).w_full().wrap())
+        .child(text(title).regular13(look).w_full().wrap())
+        .child(text(description).hint12(look).w_full().wrap())
 }
 
 fn divided(look: Look, s: &State, title: &str) -> El {
@@ -400,7 +397,7 @@ fn stepper(look: Look, s: &State, handle: Handle, value: Values, disabled: bool)
             .center()
             .no_window_drag()
             .hover(t.hover)
-            .child(text(sign).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink));
+            .child(text(sign).regular13(look));
         let patch = json!({ handle.key(): value.of(handle) + by });
         enable(b, disabled, Some(Box::new(move |e: El| e.on_press(move |s: &mut State| s.context_save(patch.clone())))))
     };
@@ -465,7 +462,7 @@ fn thresholds(look: Look, s: &State, value: Values, shown: Values, disabled: boo
         .w_full()
         .padding(16.0)
         .border_sides([1.0, 0.0, 0.0, 0.0], t.line)
-        .child(text(title).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink))
+        .child(text(title).regular13(look))
         .child(
             text("Drag either marker or enter a percentage. Auto compact waits for the reply to finish.")
                 .font(look.ui(weight(TEXT_12, REGULAR)))
@@ -488,7 +485,7 @@ fn thresholds(look: Look, s: &State, value: Values, shown: Values, disabled: boo
                 .gap(12.0)
                 .w_full()
                 .justify_between()
-                .child(text("Auto compact stays at least 5% above the button.").font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3))
+                .child(text("Auto compact stays at least 5% above the button.").hint11(look))
                 .child(reset),
         );
     light(s, title, block)

@@ -1,7 +1,7 @@
 //! Settings › a Project: its reads and writes driven through the real view on the fixture's in-memory host, and the
 //! branch, sync and file lines as main writes them.
 
-use rune::{Env, Key, KeyEvent, Runtime};
+use rune::{Key, KeyEvent, Runtime};
 use serde_json::json;
 
 use super::branch_policy::{Policy, branch_slug, check, format_policy_branch, insert_token, valid_branch_name};
@@ -9,38 +9,22 @@ use super::files::preview_sentence;
 use super::general::{icon_data_url, sync_line};
 use super::validation::normalize;
 use super::{scene, scene_repository};
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::FixtureSource;
 use crate::data::fixture::NOW;
 use crate::settings::rows::row_key;
+use crate::settings::testing::*;
 
 fn runtime(fixture: &FixtureSource, setup: fn(&mut State)) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     setup(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.poll = crate::app::spec().poll;
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
-
-fn focus(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Focus, None), "{key} takes focus");
-    rt.frame(1.0);
+    draw(state, true)
 }
 
 fn type_in(rt: &mut Runtime<State>, key: &str, words: &str) {
     focus(rt, key);
     rt.key(KeyEvent::from(Key::Text(words.into())));
     rt.frame(1.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
 }
 
 #[test]

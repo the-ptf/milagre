@@ -14,7 +14,7 @@ use crate::settings::Target;
 use crate::settings::about::{AUTO_UPDATE, AUTO_UPDATE_HINT, install_note, update_description};
 use crate::settings::devices::model::this_computer;
 use crate::settings::nav::Section;
-use crate::settings::rows::{check, group, page_title, setting};
+use crate::settings::rows::{check, group, page_title, secondary, setting};
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{TEXT_11, TEXT_13};
@@ -259,9 +259,7 @@ fn remove(look: Look, s: &State, computer: &ComputerView, page: &Model) -> El {
         row()
             .gap(8.0)
             .child(
-                Button::new("settings/computers/remove-cancel", "Cancel")
-                    .variant(Variant::Secondary)
-                    .size(Size::Sm)
+                secondary("settings/computers/remove-cancel", "Cancel")
                     .disabled(s.settings_loading(REMOVE))
                     .on_press(|s: &mut State, _| s.settings.pages.computers.confirm_remove = false)
                     .build(look),

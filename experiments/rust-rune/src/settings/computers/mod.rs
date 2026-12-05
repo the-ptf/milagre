@@ -378,8 +378,7 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
 
 fn open(s: &mut State, section: Section) {
     s.settings.clock = Some(crate::data::fixture::NOW);
-    s.open_settings(Some(section));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, section);
 }
 
 /// This Mac's page as its snapshot scene shows it: the map.

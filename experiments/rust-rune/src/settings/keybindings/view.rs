@@ -18,6 +18,7 @@ use crate::logic::keybindings::KEYBINDING_COMMANDS;
 use crate::logic::keybindings::catalog::{CommandGroup, KeybindingCommand};
 use crate::logic::keybindings::rules::{RuleDraft, is_default};
 use crate::settings::rows::{Opt, check, group, light, page_title, row_key, select_menu};
+use crate::settings::styles::Styled;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CARD, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_13, weight};
@@ -118,7 +119,7 @@ fn recording(look: Look, keys: &Keys, title: &str) -> El {
         .clip_rounded(RADIUS_CONTROL)
         .child(listener)
         .child(text("Press keys…").font(look.ui(weight(TEXT_12, REGULAR))).color(t.accent_ink).nowrap())
-        .child(text("Esc cancels").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap())
+        .child(text("Esc cancels").hint12(look).nowrap())
 }
 
 fn pending_box(look: Look, keys: &Keys) -> El {
@@ -143,7 +144,7 @@ fn pending_box(look: Look, keys: &Keys) -> El {
         .justify_between()
         .radius(RADIUS_CONTROL)
         .fill(t.field)
-        .child(text(pending_message(pending)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).grow(1.0).min_w(0.0).wrap())
+        .child(text(pending_message(pending)).body12(look).grow(1.0).min_w(0.0).wrap())
         .child(row().gap(4.0).child(cancel.build(look)).children(replace.map(|b| b.build(look))))
 }
 
@@ -194,8 +195,7 @@ fn when_field(look: Look, s: &State, command: &'static str, index: usize, rule: 
     let message = if check.invalid {
         Some(text(WHEN_INVALID).role("alert").font(look.ui(weight(TEXT_12, REGULAR))).color(t.red_ink).mt(4.0).wrap())
     } else {
-        (!check.unknown.is_empty())
-            .then(|| text(unknown_message(&check.unknown)).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).mt(4.0).wrap())
+        (!check.unknown.is_empty()).then(|| text(unknown_message(&check.unknown)).hint11(look).mt(4.0).wrap())
     };
     row()
         .gap(8.0)
@@ -275,7 +275,7 @@ fn command_row(look: Look, s: &State, command: &'static KeybindingCommand) -> El
             col()
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text(command.title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
+                .child(text(command.title).medium13(look))
                 .child(text(command.id).font(mono(look, weight(TEXT_11, REGULAR))).color(t.ink3).truncate()),
         )
         .child(controls(look, s, command, &mine));
@@ -327,7 +327,7 @@ fn scope(look: Look, s: &State, layer: &mut Layer) -> El {
             .fill(if open { t.hover2 } else { rune::Color::TRANSPARENT })
             .hover(t.hover)
             .no_window_drag()
-            .child(text(value).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
+            .child(text(value).medium13(look))
             .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3))
     };
     select_menu(look, s, "settings/kb/scope", "Computers", options, selected, 260.0, layer, trigger, move |s: &mut State, i, _| {
@@ -399,7 +399,7 @@ fn search_row(look: Look, s: &State, layer: &mut Layer) -> El {
             .border(1.0, t.line_strong)
             .no_window_drag()
             .child(icons::glyph(&icons::PLUS_SIGN, IconSize::S14, t.ink2))
-            .child(text("Add keybinding").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
+            .child(text("Add keybinding").medium13(look))
             .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink3));
         if open { trigger } else { trigger.hover(t.hover) }
     };
@@ -430,7 +430,7 @@ fn notice(look: Look, key: String, body: El) -> El {
 fn notices(look: Look, s: &State) -> Vec<El> {
     let t = look.t;
     let keys = &s.settings.keys;
-    let words = |w: String| text(w).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().wrap();
+    let words = |w: String| text(w).body12(look).w_full().wrap();
     let mut out = Vec::new();
     if let Some(error) = &keys.read_error {
         out.push(notice(
@@ -453,7 +453,7 @@ fn notices(look: Look, s: &State) -> Vec<El> {
 }
 
 fn reset_all(look: Look, s: &State) -> El {
-    let t = look.t;
+    let _t = look.t;
     let keys = &s.settings.keys;
     let line =
         row().key(row_key("Reset all to defaults")).mt(24.0).px(4.0).w_full().gap(8.0).center_y().justify_end().radius(RADIUS_CONTROL);
@@ -461,7 +461,7 @@ fn reset_all(look: Look, s: &State) -> El {
     if keys.confirm_reset {
         let every = keys.computer == ALL && s.settings_computers().iter().any(|(_, _, online)| *online);
         return line
-            .child(text(reset_all_prompt(every)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2))
+            .child(text(reset_all_prompt(every)).body12(look))
             .child(
                 Button::new("settings/kb/reset-all-cancel", "Cancel")
                     .variant(Variant::Ghost)
@@ -496,15 +496,8 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
     let mut page = col()
         .w_full()
         .child(page_title(look, "Keybindings"))
-        .child(
-            row()
-                .mt(4.0)
-                .gap(4.0)
-                .center_y()
-                .child(text("Applying to").font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2))
-                .child(scope(look, s, layer)),
-        )
-        .child(text(intro).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).mt(4.0).w_full().wrap())
+        .child(row().mt(4.0).gap(4.0).center_y().child(text("Applying to").body13(look)).child(scope(look, s, layer)))
+        .child(text(intro).hint12(look).mt(4.0).w_full().wrap())
         .child(search_row(look, s, layer))
         .children(notices(look, s));
     let mut shown = 0;

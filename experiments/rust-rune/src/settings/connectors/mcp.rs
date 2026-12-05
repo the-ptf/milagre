@@ -1,19 +1,22 @@
 //! The MCP servers tab (`McpSettings.tsx`, `mcp.ts`): the servers each account's own config, Projects and plugins
 //! load, grouped as main groups them, with a switch per account and sign-in for the ones that need it.
 
-use rune::{El, Tx, col, el, row, text};
+use rune::{El, Tx, col, row, text};
 use serde_json::{Value, json};
 
 use super::copy::*;
 use super::fields::toggle;
+use super::view::label;
 use super::{Account, request, str_of};
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::browser::parts::inline_error;
+use crate::settings::rows::{list, secondary};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CARD;
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, IconButton, IconSide, Size, Variant};
+use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, weight};
+use crate::ui::button::{Button, IconButton, IconSide, Size};
 use crate::workspace::chat::composer::catalog::provider_name;
 
 /// One server as one account reports it (`McpServerReport`).
@@ -307,30 +310,12 @@ impl State {
     }
 }
 
-fn card(look: Look, rows: Vec<El>) -> El {
-    let t = look.t;
-    let mut c = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD);
-    for (i, r) in rows.into_iter().enumerate() {
-        if i > 0 {
-            c = c.child(el().h(1.0).w_full().fill(t.line));
-        }
-        c = c.child(r);
-    }
-    c
-}
-
-fn label(look: Look, words: &str) -> El {
-    text(words).font(look.ui(weight(TEXT_12, MEDIUM))).color(look.t.ink3).px(4.0)
-}
-
 fn sign_in_row(look: Look, model: &Model, r: &Row) -> El {
     let t = look.t;
     let busy = model.signing_in.contains(&r.name);
     let (row_c, name) = (r.clone(), r.name.clone());
     let action = if busy {
-        Button::new(format!("settings/mcp/cancel/{}", r.name), "Cancel")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        secondary(format!("settings/mcp/cancel/{}", r.name), "Cancel")
             .on_press(move |s: &mut State, _: &mut Tx| s.mcp_cancel_sign_in(&name))
             .build(look)
     } else {
@@ -348,17 +333,12 @@ fn sign_in_row(look: Look, model: &Model, r: &Row) -> El {
         .gap(12.0)
         .center_y()
         .child(
-            col()
-                .grow(1.0)
-                .min_w(0.0)
-                .gap(2.0)
-                .child(text(&r.name).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).truncate())
-                .child(
-                    text(if busy { SIGNING_IN.to_string() } else { transport_line(r) })
-                        .font(look.ui(weight(TEXT_12, REGULAR)))
-                        .color(t.ink3)
-                        .truncate(),
-                ),
+            col().grow(1.0).min_w(0.0).gap(2.0).child(text(&r.name).strong13(look).truncate()).child(
+                text(if busy { SIGNING_IN.to_string() } else { transport_line(r) })
+                    .font(look.ui(weight(TEXT_12, REGULAR)))
+                    .color(t.ink3)
+                    .truncate(),
+            ),
         )
         .child(action)
 }
@@ -390,10 +370,10 @@ fn server_row(look: Look, model: &Model, r: &Row) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text(&r.name).font(look.ui(weight(TEXT_13, SEMIBOLD))).color(t.ink).truncate())
-                .child(text(transport_line(r)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).truncate()),
+                .child(text(&r.name).strong13(look).truncate())
+                .child(text(transport_line(r)).hint12(look).truncate()),
         )
-        .child(text(summary(r)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).nowrap())
+        .child(text(summary(r)).hint12(look).nowrap())
         .child(icons::glyph(if open { &icons::ARROW_DOWN_01 } else { &icons::ARROW_RIGHT_01 }, IconSize::S16, t.ink4));
     let chips = open.then(|| {
         col().w_full().px(16.0).pb(10.0).children(r.chips.iter().map(|(account, s)| {
@@ -405,16 +385,12 @@ fn server_row(look: Look, model: &Model, r: &Row) -> El {
                 .gap(12.0)
                 .center_y()
                 .child(
-                    col()
-                        .grow(1.0)
-                        .min_w(0.0)
-                        .child(text(super::catalog::account_name(account)).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).truncate())
-                        .child(
-                            text(chip_line(account, s))
-                                .font(look.ui(weight(TEXT_12, REGULAR)))
-                                .color(if s.state == "failed" { t.red_ink } else { t.ink3 })
-                                .truncate(),
-                        ),
+                    col().grow(1.0).min_w(0.0).child(text(super::catalog::account_name(account)).regular13(look).truncate()).child(
+                        text(chip_line(account, s))
+                            .font(look.ui(weight(TEXT_12, REGULAR)))
+                            .color(if s.state == "failed" { t.red_ink } else { t.ink3 })
+                            .truncate(),
+                    ),
                 )
                 .child(toggle(
                     look,
@@ -469,7 +445,7 @@ pub fn view(look: Look, s: &State) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(label(look, &format!("{MCP_NEEDS_SIGN_IN} · {}", own.len())))
-                .child(card(look, own.iter().map(|r| sign_in_row(look, model, r)).collect())),
+                .child(list(look, own.iter().map(|r| sign_in_row(look, model, r)).collect())),
         );
     }
     if !user.is_empty() {
@@ -478,7 +454,7 @@ pub fn view(look: Look, s: &State) -> El {
                 .w_full()
                 .gap(8.0)
                 .child(label(look, &format!("{MCP_YOUR_SERVERS} · {}", user.len())))
-                .child(card(look, user.iter().map(|r| server_row(look, model, r)).collect())),
+                .child(list(look, user.iter().map(|r| server_row(look, model, r)).collect())),
         );
     }
     if outside_count > 0 {
@@ -497,17 +473,11 @@ pub fn view(look: Look, s: &State) -> El {
             .center_y()
             .hover(t.hover)
             .on_press(move |s: &mut State| s.settings.pages.connectors.mcp.other_open = !open)
-            .child(text(format!("{MCP_OUTSIDE} · {outside_count}")).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).grow(1.0))
+            .child(text(format!("{MCP_OUTSIDE} · {outside_count}")).medium13(look).grow(1.0))
             .child(icons::glyph(if open { &icons::ARROW_DOWN_01 } else { &icons::ARROW_RIGHT_01 }, IconSize::S16, t.ink4));
         let mut boxed = col().w_full().radius(RADIUS_CARD).border(1.0, t.line).fill(t.surface).clip_rounded(RADIUS_CARD).child(header);
         if open {
-            let mut inner = col()
-                .w_full()
-                .px(16.0)
-                .pt(12.0)
-                .pb(16.0)
-                .gap(12.0)
-                .child(text(MCP_OUTSIDE_NOTE).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink2).w_full().wrap());
+            let mut inner = col().w_full().px(16.0).pt(12.0).pb(16.0).gap(12.0).child(text(MCP_OUTSIDE_NOTE).body12(look).w_full().wrap());
             for (source, rows) in &other {
                 let attn: Vec<El> = outside_attention
                     .iter()
@@ -519,7 +489,7 @@ pub fn view(look: Look, s: &State) -> El {
                         .w_full()
                         .gap(6.0)
                         .child(text(source).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink3))
-                        .child(card(look, attn.into_iter().chain(rows.iter().map(|r| server_row(look, model, r))).collect())),
+                        .child(list(look, attn.into_iter().chain(rows.iter().map(|r| server_row(look, model, r))).collect())),
                 );
             }
             boxed = boxed.child(inner);
@@ -538,8 +508,8 @@ pub fn view(look: Look, s: &State) -> El {
                 .radius(RADIUS_CARD)
                 .border(1.0, t.line)
                 .fill(t.surface)
-                .child(text(MCP_EMPTY_TITLE).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                .child(text(MCP_EMPTY_BODY).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3)),
+                .child(text(MCP_EMPTY_TITLE).medium13(look))
+                .child(text(MCP_EMPTY_BODY).hint12(look)),
         );
     }
     col()
@@ -552,7 +522,7 @@ pub fn view(look: Look, s: &State) -> El {
                 .gap(16.0)
                 .center_y()
                 .justify_between()
-                .child(text(intro).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).grow(1.0).min_w(0.0).wrap())
+                .child(text(intro).body13(look).grow(1.0).min_w(0.0).wrap())
                 .child(refresh),
         )
         .child(body)

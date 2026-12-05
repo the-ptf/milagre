@@ -268,8 +268,7 @@ pub fn load(s: &mut State) {
 /// The page as its snapshot scene shows it.
 pub fn scene(s: &mut State) {
     s.settings.clock = Some(crate::data::fixture::NOW);
-    s.open_settings(Some(Section::Secrets));
-    s.settings.query.focused = false;
+    crate::settings::scenes::open(s, Section::Secrets);
 }
 
 /// Add secret open, with a name typed and the value masked.

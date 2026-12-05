@@ -8,10 +8,11 @@ use super::qr;
 use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::settings::about::{PRIVACY_URL, SUPPORT_URL};
-use crate::settings::rows::{check, group, row_key, select, setting};
+use crate::settings::rows::{check, group, row_key, secondary, select, setting};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL, ROW_TWO_LINE};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{REGULAR, SEMIBOLD, TEXT_10, TEXT_12, weight};
 use crate::ui::button::{Button, Size, Variant};
 use crate::ui::overlay::Layer;
 
@@ -99,7 +100,7 @@ fn code(look: Look, link: Option<&str>) -> El {
 }
 
 fn window_line(look: Look, page: &super::Model) -> Option<El> {
-    let t = look.t;
+    let _t = look.t;
     let (open, minutes) = pairing_window(page.status.as_ref(), page.now)?;
     let words = if open {
         format!("New devices can pair for {minutes} more {}", if minutes == 1 { "minute" } else { "minutes" })
@@ -107,11 +108,7 @@ fn window_line(look: Look, page: &super::Model) -> Option<El> {
         "Pairing is closed to new devices.".into()
     };
     let again = (!open).then(|| {
-        Button::new(row_key("Allow pairing again"), "Allow pairing again")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
-            .on_press(|s: &mut State, _| s.devices_allow_pairing())
-            .build(look)
+        secondary(row_key("Allow pairing again"), "Allow pairing again").on_press(|s: &mut State, _| s.devices_allow_pairing()).build(look)
     });
     Some(
         row()
@@ -119,7 +116,7 @@ fn window_line(look: Look, page: &super::Model) -> Option<El> {
             .gap(12.0)
             .center_y()
             .wrap()
-            .child(text(words).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).role("status"))
+            .child(text(words).hint12(look).role("status"))
             .children(again),
     )
 }
@@ -146,20 +143,11 @@ fn pairing(look: Look, s: &State, status: &PhoneStatus, layer: &mut Layer) -> El
             picker,
         ));
     }
-    let copy = Button::new(row_key("Copy link"), if page.copied { "Copied" } else { "Copy link" })
-        .variant(Variant::Secondary)
-        .size(Size::Sm)
+    let copy = secondary(row_key("Copy link"), if page.copied { "Copied" } else { "Copy link" })
         .on_press(|s: &mut State, tx| s.devices_copy_link(tx));
-    let scan = col()
-        .key(row_key("Scan with the Milagre app"))
-        .gap(2.0)
-        .child(text("Scan with the Milagre app").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-        .child(
-            text("Open the app on your phone and point its camera at this code.")
-                .font(look.ui(weight(TEXT_12, REGULAR)))
-                .color(t.ink3)
-                .wrap(),
-        );
+    let scan = col().key(row_key("Scan with the Milagre app")).gap(2.0).child(text("Scan with the Milagre app").medium13(look)).child(
+        text("Open the app on your phone and point its camera at this code.").font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).wrap(),
+    );
     let words = col()
         .grow(1.0)
         .min_w(0.0)
@@ -216,9 +204,7 @@ fn device_row(look: Look, s: &State, device: &PairedDevice) -> El {
     });
     let line = if asking { device.remove_question() } else { device.seen_line(page.now) };
     let action = if asking {
-        let cancel = Button::new(format!("settings/devices/cancel/{}", device.key), "Cancel")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        let cancel = secondary(format!("settings/devices/cancel/{}", device.key), "Cancel")
             .on_press(|s: &mut State, _| s.settings.pages.devices.confirming = None);
         let confirm = Button::new(format!("settings/devices/remove-confirm/{}", device.key), "Remove")
             .variant(Variant::Danger)
@@ -248,14 +234,7 @@ fn device_row(look: Look, s: &State, device: &PairedDevice) -> El {
                 .grow(1.0)
                 .min_w(0.0)
                 .gap(2.0)
-                .child(
-                    row()
-                        .gap(6.0)
-                        .center_y()
-                        .min_w(0.0)
-                        .child(text(device.name()).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).truncate())
-                        .children(new),
-                )
+                .child(row().gap(6.0).center_y().min_w(0.0).child(text(device.name()).medium13(look).truncate()).children(new))
                 .child(
                     text(line)
                         .key(format!("settings/devices/line/{}", device.key))
@@ -292,9 +271,7 @@ fn reset(look: Look, s: &State, status: &PhoneStatus) -> El {
         "Make a new code. Devices that already paired pair again."
     };
     let control = if confirming {
-        let cancel = Button::new("settings/devices/reset-cancel", "Cancel")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        let cancel = secondary("settings/devices/reset-cancel", "Cancel")
             .on_press(|s: &mut State, _| s.settings.pages.devices.confirm_reset = false);
         let confirm = Button::new("settings/devices/reset-confirm", "Reset and disconnect")
             .variant(Variant::Danger)
@@ -302,9 +279,7 @@ fn reset(look: Look, s: &State, status: &PhoneStatus) -> El {
             .on_press(|s: &mut State, _| s.devices_reset());
         row().gap(8.0).child(cancel.build(look)).child(confirm.build(look))
     } else {
-        Button::new("settings/devices/reset", "Reset access")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
+        secondary("settings/devices/reset", "Reset access")
             .disabled(status.state == "starting")
             .on_press(|s: &mut State, _| s.settings.pages.devices.confirm_reset = true)
             .build(look)
@@ -314,10 +289,10 @@ fn reset(look: Look, s: &State, status: &PhoneStatus) -> El {
 
 /// Every device access group, in main's order.
 pub fn groups(look: Look, s: &State, layer: &mut Layer) -> Vec<El> {
-    let t = look.t;
+    let _t = look.t;
     let page = &s.settings.pages.devices;
     let intro = format!("Phones and other computers that can see and drive {}'s chats, and what you share.", model::this_computer());
-    let mut out = vec![text(intro).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2).mt(4.0).w_full().wrap(), access(look, s)];
+    let mut out = vec![text(intro).body13(look).mt(4.0).w_full().wrap(), access(look, s)];
     if let Some(status) = page.status.as_ref().filter(|status| status.showing_code()) {
         out.push(pairing(look, s, status, layer));
     }

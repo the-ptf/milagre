@@ -9,6 +9,7 @@ use crate::app::State;
 use crate::icons::{self, IconSize};
 use crate::logic::identity::capabilities::provider_capabilities;
 use crate::settings::rows::{Opt, check, group, row_key, select_menu, select_opts};
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
@@ -72,7 +73,7 @@ fn retry(look: Look, key: &str, press: impl Fn(&mut State) + 'static) -> El {
 }
 
 fn scope_row(s: &State, look: Look, layer: &mut Layer) -> El {
-    let t = look.t;
+    let _t = look.t;
     let page = &s.settings.pages.accounts;
     let mut scopes: Vec<&Scope> = page.scopes.iter().flatten().collect();
     scopes.sort_by_key(|scope| scope.link);
@@ -115,8 +116,8 @@ fn scope_row(s: &State, look: Look, layer: &mut Layer) -> El {
             col()
                 .min_w(0.0)
                 .gap(2.0)
-                .child(text("Project or Link").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                .children(note.map(|note| text(note).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).wrap())),
+                .child(text("Project or Link").medium13(look))
+                .children(note.map(|note| text(note).hint12(look).wrap())),
         )
         .child(menu)
 }
@@ -172,7 +173,7 @@ fn account_trigger(look: Look, key: String, label: String, words: String, chip: 
             .center_y()
             .radius(RADIUS_CONTROL)
             .no_window_drag()
-            .child(text(words).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink).min_w(0.0).truncate())
+            .child(text(words).medium13(look).min_w(0.0).truncate())
             .children(chip.then(|| {
                 el().radius(RADIUS_CHIP)
                     .fill(t.field)
@@ -241,7 +242,7 @@ fn provider_row(s: &State, look: Look, layer: &mut Layer, group: &ScopeGroup, si
     let message = effective
         .filter(|_| !missing)
         .and_then(|account| account.message.clone())
-        .map(|message| text(message).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).pl(28.0).role("status").wrap());
+        .map(|message| text(message).hint12(look).pl(28.0).role("status").wrap());
     col()
         .key(format!("{key}/row"))
         .px(16.0)
@@ -262,7 +263,7 @@ fn provider_row(s: &State, look: Look, layer: &mut Layer, group: &ScopeGroup, si
                         .level(3)
                         .label(name)
                         .child(logo(&group.provider, 18.0, t.ink))
-                        .child(text(name).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink)),
+                        .child(text(name).medium13(look)),
                 )
                 .child(menu),
         )
@@ -324,11 +325,9 @@ pub fn view(s: &State, look: Look, layer: &mut Layer) -> El {
         .fill(t.surface)
         .child(scope_row(s, look, layer))
         .children(rows(s, look, layer));
-    col().w_full().mt(12.0).child(text(INTRO).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).wrap()).child(
-        col()
-            .mt(24.0)
-            .w_full()
-            .child(card)
-            .child(text(FOOTNOTE).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).mt(8.0).px(4.0).w_full().wrap()),
-    )
+    col()
+        .w_full()
+        .mt(12.0)
+        .child(text(INTRO).quiet13(look).wrap())
+        .child(col().mt(24.0).w_full().child(card).child(text(FOOTNOTE).hint12(look).mt(8.0).px(4.0).w_full().wrap()))
 }

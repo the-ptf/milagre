@@ -1,11 +1,12 @@
-use rune::{Env, Runtime, TextEdit};
+use rune::{Runtime, TextEdit};
 use serde_json::{Value, json};
 
 use super::super::nav::Section;
 use super::super::rows::row_key;
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::LOCAL;
 use crate::data::fixture::{FixtureSource, NOW};
+use crate::settings::testing::*;
 
 const MINUTE: i64 = 60_000;
 
@@ -13,19 +14,7 @@ fn runtime(fixture: &FixtureSource, clock: i64) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     state.settings.clock = Some(clock);
     state.open_settings(Some(Section::Devices));
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.poll = crate::app::spec().poll;
-    rt.frame(0.0);
-    rt
-}
-
-fn press(rt: &mut Runtime<State>, key: &str) {
-    assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
-    rt.frame(1.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
+    draw(state, true)
 }
 
 fn index_titles(page: &str) -> Vec<String> {

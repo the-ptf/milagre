@@ -10,12 +10,12 @@ use crate::app::State;
 use crate::data::LOCAL;
 use crate::icons::{self, IconSize};
 use crate::settings::nav::NAV_WIDTH;
-use crate::settings::rows::{check, check_when, group, group_with, page_title, row_key, setting};
+use crate::settings::rows::{check, check_when, group, group_with, page_title, row_key, secondary, setting};
+use crate::settings::styles::Styled;
 use crate::settings::{DIALOG_MARGIN, DIALOG_WIDTH, PAGE_WIDTH};
 use crate::theme::Look;
 use crate::theme::metrics::ROW_TWO_LINE;
-use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
-use crate::ui::button::{Button, Size, Variant};
+use crate::theme::typography::{REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::choice::{SegmentSize, segmented};
 use crate::ui::overlay::Layer;
 
@@ -88,10 +88,7 @@ fn others(look: Look, s: &State) -> El {
         |s, on| s.computers_set_driving(on),
     )];
     if driving {
-        let add = Button::new("settings/computers/add", "Add computer…")
-            .variant(Variant::Secondary)
-            .size(Size::Sm)
-            .on_press(|s: &mut State, _| s.computers_add());
+        let add = secondary("settings/computers/add", "Add computer…").on_press(|s: &mut State, _| s.computers_add());
         rows.push(setting(
             look,
             s,
@@ -144,7 +141,7 @@ fn computer_use_row(look: Look, s: &State) -> Option<El> {
             .hover(t.hover)
             .on_press(|s: &mut State| s.computer_use_open(true))
             .child(
-                col().grow(1.0).min_w(0.0).gap(2.0).child(text("Computer use").font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink)).child(
+                col().grow(1.0).min_w(0.0).gap(2.0).child(text("Computer use").medium13(look)).child(
                     text("Agents see and operate apps on this computer, asking before each new app.")
                         .font(look.ui(weight(TEXT_12, REGULAR)))
                         .color(t.ink3)

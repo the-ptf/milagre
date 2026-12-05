@@ -9,6 +9,7 @@ use super::{Connector, Model, catalog};
 use crate::app::State;
 use crate::icons;
 use crate::settings::browser::parts::mono;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, weight};
@@ -109,7 +110,7 @@ fn needs_you(look: Look, model: &Model, c: &Connector) -> Option<El> {
 }
 
 fn mailboxes(look: Look, c: &Connector) -> El {
-    let t = look.t;
+    let _t = look.t;
     col()
         .key("settings/connectors/mailboxes")
         .w_full()
@@ -127,8 +128,8 @@ fn mailboxes(look: Look, c: &Connector) -> El {
                     col()
                         .grow(1.0)
                         .min_w(0.0)
-                        .child(text(&m.address).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).truncate())
-                        .child(text(format!("{}:{}", m.host, m.port)).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).truncate()),
+                        .child(text(&m.address).regular13(look).truncate())
+                        .child(text(format!("{}:{}", m.host, m.port)).hint12(look).truncate()),
                 )
                 .child(
                     Button::new(format!("settings/connectors/forget/{}", m.address), "Forget")
@@ -150,7 +151,7 @@ fn access(look: Look, model: &Model, c: &Connector) -> El {
     let t = look.t;
     let mut out = col().w_full().gap(8.0).child(section(look, ACCESS_TITLE));
     if model.accounts.is_empty() {
-        out = out.child(text(ACCESS_NONE).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap());
+        out = out.child(text(ACCESS_NONE).hint12(look).w_full().wrap());
     } else {
         let groups = c.groups();
         let several = groups.len() > 1;
@@ -170,7 +171,7 @@ fn access(look: Look, model: &Model, c: &Connector) -> El {
                         .min_h(36.0)
                         .gap(12.0)
                         .center_y()
-                        .child(text(&label).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).grow(1.0).min_w(0.0).truncate())
+                        .child(text(&label).regular13(look).grow(1.0).min_w(0.0).truncate())
                         .child(toggle(
                             look,
                             format!("settings/connectors/access/{key}"),
@@ -183,7 +184,7 @@ fn access(look: Look, model: &Model, c: &Connector) -> El {
             out = out.child(card);
         }
     }
-    out.child(text(ACCESS_NOTE).font(look.ui(weight(TEXT_12, REGULAR))).color(t.ink3).w_full().wrap())
+    out.child(text(ACCESS_NOTE).hint12(look).w_full().wrap())
 }
 
 fn for_agents(look: Look, c: &Connector) -> El {
@@ -193,10 +194,10 @@ fn for_agents(look: Look, c: &Connector) -> El {
         .w_full()
         .flex_wrap()
         .center_y()
-        .child(text(lead).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink2))
+        .child(text(lead).body13(look))
         .child(text(format!("{}…", catalog::tool_prefix(c))).font(mono(look, 12.0)).color(t.ink2).px(4.0).radius(4.0).fill(t.field));
     if !c.built_in() {
-        words = words.child(text(format!(" · {}", catalog::subtitle(c))).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink3).truncate());
+        words = words.child(text(format!(" · {}", catalog::subtitle(c))).quiet13(look).truncate());
     }
     col().w_full().gap(4.0).child(section(look, FOR_AGENTS)).child(words)
 }

@@ -1,36 +1,25 @@
 //! Settings › Usage: plan usage, the analytics report and the shared token-usage rules.
 
-use rune::{Env, Runtime};
+use rune::Runtime;
 use serde_json::json;
 
 use super::report::{Day, Metric, calendar_levels, calendar_summary, calendar_weeks, day_label, format_share, format_tokens, format_usd};
 use super::{Tab, scene};
-use crate::app::{State, WINDOW_SIZE};
+use crate::app::State;
 use crate::data::fixture::{ATLAS, HARBOR};
 use crate::data::{FixtureSource, LOCAL};
 use crate::settings::rows::row_key;
+use crate::settings::testing::*;
 
 fn runtime(fixture: &FixtureSource) -> Runtime<State> {
     let mut state = State::on_fixture(fixture.clone());
     scene(&mut state);
-    let mut rt = Runtime::new(state, crate::workspace::view, WINDOW_SIZE, Env::new(true, 2.0));
-    rt.poll = crate::app::spec().poll;
-    rt.frame(0.0);
-    rt
+    draw(state, true)
 }
 
 fn press(rt: &mut Runtime<State>, key: &str) {
     assert!(rt.accessibility_action(key, rune::accesskit::Action::Click, None), "{key} takes a click");
     rt.frame(0.0);
-}
-
-fn redraw(rt: &mut Runtime<State>) {
-    rt.invalidate();
-    rt.frame(0.0);
-}
-
-fn tree(rt: &Runtime<State>) -> String {
-    format!("{:?}", rt.accessibility_tree())
 }
 
 #[test]

@@ -4,7 +4,7 @@
 use rune::{El, col};
 
 use super::editors::pick;
-use super::rows::{Card, cards, check, choice_group, group, page_title, select, select_w, setting, value};
+use super::rows::{Card, cards, choice_group, flag, group, page_title, select, select_w, setting, store_flag, value};
 use super::snooze::{DURATIONS, duration_label};
 use crate::app::State;
 use crate::theme::Look;
@@ -105,13 +105,5 @@ pub fn page(s: &State, look: Look, layer: &mut Layer) -> El {
             vec![setting(look, s, "Snooze for", Some("How long a Chat's Snooze button puts it away"), snooze_for)],
         ))
         .child(super::snooze::group(look, s, layer))
-        .child(group(
-            look,
-            s,
-            Some("System"),
-            None,
-            vec![check(look, s, KEEP_AWAKE, Some(KEEP_AWAKE_HINT), store.keep_awake, |s, on| {
-                s.settings_change(|store| store.keep_awake = on);
-            })],
-        ))
+        .child(group(look, s, Some("System"), None, vec![flag(look, s, &store_flag!(KEEP_AWAKE, KEEP_AWAKE_HINT, keep_awake))]))
 }

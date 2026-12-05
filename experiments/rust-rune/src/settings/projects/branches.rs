@@ -10,10 +10,10 @@ use super::branch_policy::{self as policy, Policy};
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::settings::rows::{check_box, group, group_with, row_key, setting};
+use crate::settings::styles::Styled;
 use crate::settings::worktrees::parts::{Field, field, mono12};
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_LG, CONTROL_XS, RADIUS_CHIP};
-use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, Size, Variant};
 
 /// What the group shows: what the host keeps and the draft being edited.
@@ -159,7 +159,7 @@ fn describe(branches: &Branches, field: &str, hint: &'static str) -> &'static st
 }
 
 fn error_line(look: Look, key: &str, words: &str) -> El {
-    text(words.to_string()).key(key.to_string()).font(look.ui(TEXT_12)).color(look.t.red_ink).role("alert").w_full().wrap()
+    text(words.to_string()).key(key.to_string()).error12(look).role("alert").w_full().wrap()
 }
 
 fn token_button(look: Look, token: &'static str) -> El {
@@ -203,7 +203,7 @@ fn template_block(look: Look, branches: &Branches, check: &policy::Check) -> El 
         row()
             .gap(8.0)
             .min_w(0.0)
-            .child(text(policy::EXAMPLE).font(look.ui(TEXT_12)).color(t.ink3))
+            .child(text(policy::EXAMPLE).meta12(look))
             .child(text(check.preview.clone()).key("settings/project/branch-preview").font(mono12(look)).color(t.ink).wrap())
     } else {
         error_line(look, "settings/project/branch-template-error", &check.template)
@@ -220,8 +220,8 @@ fn template_block(look: Look, branches: &Branches, check: &policy::Check) -> El 
             col()
                 .w_full()
                 .gap(2.0)
-                .child(text(policy::TEMPLATE_LABEL).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink))
-                .child(text(describe(branches, "template", policy::TEMPLATE_HINT)).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap()),
+                .child(text(policy::TEMPLATE_LABEL).medium13(look))
+                .child(text(describe(branches, "template", policy::TEMPLATE_HINT)).meta12(look).w_full().wrap()),
         )
         .child(field(
             look,
@@ -267,11 +267,11 @@ fn short_field(look: Look, branches: &Branches, key: &'static str, label: &'stat
 
 /// The Branches group: "Loading…" or the read error until the host answers.
 pub fn view(look: Look, s: &State) -> El {
-    let t = look.t;
+    let _t = look.t;
     let branches = &s.settings.pages.projects.branches;
     if branches.saved.is_none() {
         let body = if branches.error.is_empty() {
-            text("Loading…").font(look.ui(TEXT_12)).color(t.ink3)
+            text("Loading…").meta12(look)
         } else {
             error_line(look, "settings/project/branches-error", &branches.error)
         };
@@ -326,9 +326,13 @@ pub fn view(look: Look, s: &State) -> El {
         .px(16.0)
         .py(12.0)
         .gap(8.0)
-        .child(col().w_full().gap(2.0).child(text(policy::INSTRUCTIONS_LABEL).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink)).child(
-            text(describe(branches, "instructions", policy::INSTRUCTIONS_HINT)).font(look.ui(TEXT_12)).color(t.ink3).w_full().wrap(),
-        ))
+        .child(
+            col()
+                .w_full()
+                .gap(2.0)
+                .child(text(policy::INSTRUCTIONS_LABEL).medium13(look))
+                .child(text(describe(branches, "instructions", policy::INSTRUCTIONS_HINT)).meta12(look).w_full().wrap()),
+        )
         .child(field(
             look,
             spec,

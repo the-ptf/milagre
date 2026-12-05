@@ -12,11 +12,13 @@ use super::{ModelState, SPEECH_MODELS, SpeechModel};
 use crate::app::State;
 use crate::data::LOCAL;
 use crate::icons::{self, IconSize};
+use crate::settings::rows::surfaces;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
-use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, weight};
 use crate::ui::overlay::menu::menu;
-use crate::ui::overlay::{Layer, Spot, Surfaces};
+use crate::ui::overlay::{Layer, Spot};
 
 const TABULAR: &str = "'tnum' 1";
 
@@ -33,10 +35,6 @@ pub fn detail(model: &SpeechModel, state: Option<&ModelState>, selected: bool) -
         Some(ModelState { ready: true, .. }) => format!("{} · {size} MB · Downloaded", model.purpose),
         _ => format!("{} · {size} MB{}", model.purpose, if selected { " · Downloads on your next take" } else { "" }),
     }
-}
-
-fn surfaces(s: &mut State) -> &mut Surfaces {
-    &mut s.settings.surfaces
 }
 
 /// Starts `method` for model `id` and reads the download states now and again when it answers.
@@ -60,12 +58,7 @@ fn dots(look: Look, label: &str, value: u8) -> El {
     for dot in 1..=3 {
         marks = marks.child(el().size(6.0, 6.0).radius(3.0).fill(if dot <= value { t.ink2 } else { t.line_strong }));
     }
-    row()
-        .gap(6.0)
-        .center_y()
-        .label(format!("{label} {value} of 3"))
-        .child(text(label).font(look.ui(weight(TEXT_11, REGULAR))).color(t.ink3).a11y_hidden())
-        .child(marks)
+    row().gap(6.0).center_y().label(format!("{label} {value} of 3")).child(text(label).hint11(look).a11y_hidden()).child(marks)
 }
 
 /// The download ring's track and filled arc on a 24-unit grid, quantised to 2% (icons are static, so each step is

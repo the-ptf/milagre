@@ -9,9 +9,10 @@ use serde_json::{Value, json};
 use super::parts::{local, plural, tri_box};
 use crate::app::State;
 use crate::data::LOCAL;
+use crate::settings::styles::Styled;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
-use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
+use crate::theme::typography::{TEXT_12, TEXT_13};
 use crate::ui::button::{Button, Variant};
 use crate::ui::choice::{Check, SegmentSize, segmented};
 use crate::ui::overlay::Layer;
@@ -326,7 +327,7 @@ fn group_card(look: Look, key: &str, title: &str, list: &[Idle], selected: &BTre
         _ => Check::Mixed,
     };
     let paths: Vec<String> = list.iter().map(|item| item.path.clone()).collect();
-    let mut name = row().gap(6.0).center_y().child(text(title).font(look.ui(weight(TEXT_13, MEDIUM))).color(t.ink));
+    let mut name = row().gap(6.0).center_y().child(text(title).medium13(look));
     if dot {
         name = name.child(el().size(6.0, 6.0).radius(3.0).fill(t.orange).a11y_hidden());
     }
@@ -345,7 +346,7 @@ fn group_card(look: Look, key: &str, title: &str, list: &[Idle], selected: &BTre
         .border(1.0, if state == Check::Off { t.line } else { t.line_strong })
         .no_window_drag()
         .child(tri_box(look, state))
-        .child(col().min_w(0.0).child(name).child(text(group_line(list)).font(look.ui(TEXT_12)).color(t.ink3).truncate()));
+        .child(col().min_w(0.0).child(name).child(text(group_line(list)).meta12(look).truncate()));
     card = match state {
         Check::Mixed => card.checked_mixed(),
         state => card.checked(state == Check::On),
@@ -386,7 +387,7 @@ fn item_row(look: Look, s: &State, item: &Idle, on: bool, now: i64) -> El {
                 .child(text(item.title.clone()).font(look.ui(TEXT_13)).color(t.ink).truncate())
                 .child(text(detail).font(look.ui(TEXT_12)).color(if item.saved() { t.ink3 } else { t.orange_ink }).truncate()),
         )
-        .child(text(row_date(s, item.last_at, now)).font(look.ui(TEXT_12)).color(t.ink3).nowrap())
+        .child(text(row_date(s, item.last_at, now)).meta12(look).nowrap())
         .child(row().w(64.0).justify_end().child(text(row_size(item)).font(look.ui(TEXT_12)).color(t.ink2).nowrap()))
         .on_press(move |s: &mut State| s.worktrees_cleanup_toggle(std::slice::from_ref(&path), !on))
 }
@@ -412,7 +413,7 @@ fn body(look: Look, s: &State, dialog: &Cleanup) -> El {
         } else {
             format!("Couldn't list the worktrees: {error}")
         };
-        return c.child(text(words).font(look.ui(TEXT_12)).color(t.red_ink).role("alert").w_full().wrap());
+        return c.child(text(words).error12(look).role("alert").w_full().wrap());
     }
     if dialog.list.is_none() {
         return c.child(centered(look, "settings/cleanup/loading", "Checking worktrees…".into()));
@@ -450,7 +451,7 @@ pub fn modal(look: Look, s: &State, layer: &mut Layer) {
     let spec = DialogSpec { key: "settings/cleanup", title: CLEANUP_TITLE, description: Some(CLEANUP_INTRO), width: 600.0, bar: true };
     let buttons = match open.progress {
         Some(done) => vec![
-            text(progress_line(done, open.total)).key("settings/cleanup/status").font(look.ui(TEXT_12)).color(look.t.ink3),
+            text(progress_line(done, open.total)).key("settings/cleanup/status").meta12(look),
             Button::new("settings/cleanup/stop", if open.stopping { "Stopping…" } else { "Stop" })
                 .variant(Variant::Ghost)
                 .disabled(open.stopping)
