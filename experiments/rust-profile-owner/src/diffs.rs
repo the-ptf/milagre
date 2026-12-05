@@ -1,5 +1,6 @@
 //! diff-refresh.cjs `DiffRefresher` and diffstat.cjs `readDiffStat`: each Worktree's `diff` line counts, read off the
-//! profile lock 1.2 s after a Chat's last file-changing step or turn end, and on a Project's first read.
+//! profile lock 1.2 s after a Chat's last file-changing step or turn end, on a Project's first read, when a client
+//! focuses a Project or opens a Chat (at most once per five seconds each), and on `worktree:refresh-diffs`.
 use super::*;
 use crate::checkpoints::git;
 use milagre_owner_store::{
@@ -9,6 +10,7 @@ use milagre_owner_store::{
 use std::sync::{atomic::AtomicBool, atomic::Ordering, Condvar};
 
 const EDIT_DEBOUNCE_MS: i64 = 1200;
+const FOCUS_THROTTLE_MS: i64 = 5000;
 const READS: usize = 4;
 const BASE_TTL: Duration = Duration::from_secs(5 * 60);
 const UNTRACKED_FILE_LIMIT: usize = 500;
@@ -50,6 +52,7 @@ pub(crate) struct Diffs {
     freed: Condvar,
     bases: Mutex<HashMap<(String, String), Base>>,
     untracked: Mutex<HashMap<String, HashMap<String, Counted>>>,
+    last_focus: Mutex<HashMap<String, i64>>,
     closed: AtomicBool,
 }
 
@@ -110,6 +113,17 @@ impl Diffs {
             schedule.due.remove(chat);
         }
         due
+    }
+
+    /// `lastFocus`: whether `key` (a Project, or a Project and Worktree) last refreshed five seconds or more before
+    /// `now`, marking it refreshed now when it did.
+    fn claim_focus(&self, key: &str, now: i64) -> bool {
+        let mut last = locked(&self.last_focus);
+        if last.get(key).is_some_and(|at| now - at < FOCUS_THROTTLE_MS) {
+            return false;
+        }
+        last.insert(key.to_owned(), now);
+        true
     }
 
     pub(crate) fn close(&self) {
@@ -407,9 +421,11 @@ fn created_from(cwd: &str) -> Option<String> {
 }
 
 /// diff-refresh.cjs `worktreesWithChats`: the Worktrees of the Chats still shown that have messages.
-fn worktrees_with_chats(state: &Value) -> Vec<String> {
-    let sessions: Vec<&Value> = state["sessions"]
-        .as_object()
+fn worktrees_with_chats<'a>(
+    all: Option<&Map<String, Value>>,
+    messages: impl IntoIterator<Item = &'a Value>,
+) -> Vec<String> {
+    let sessions: Vec<&Value> = all
         .into_iter()
         .flat_map(|sessions| sessions.values())
         .filter(|session| {
@@ -444,10 +460,12 @@ fn worktrees_with_chats(state: &Value) -> Vec<String> {
         .iter()
         .map(|session| jsjson::property_key(session.get("id")))
         .collect();
-    for message in state["messages"].as_array().into_iter().flatten() {
+    for message in messages {
         let session = jsjson::property_key(message.get("session_id"));
         if open.contains(&session) {
-            add(state["sessions"][session.as_str()].get("worktree_id"));
+            add(all
+                .and_then(|all| all.get(&session))
+                .and_then(|chat| chat.get("worktree_id")));
         }
     }
     ids
@@ -525,26 +543,124 @@ impl Profile {
         if !core.chats_enabled || !core.diffs_read.insert(PathBuf::from(path)) {
             return;
         }
-        let worktrees = worktrees_with_chats(state)
-            .into_iter()
-            .map(|id| {
-                let worktree = state["worktrees"].get(&id).cloned().unwrap_or(Value::Null);
-                (id, worktree)
-            })
-            .collect();
-        self.refresh_diffs(Job {
-            project: PathBuf::from(path),
-            worktrees,
-        });
+        let ids = worktrees_with_chats(
+            state["sessions"].as_object(),
+            state["messages"].as_array().into_iter().flatten(),
+        );
+        self.refresh_shown_worktrees(path, state["worktrees"].as_object(), ids);
     }
 
-    fn refresh_diffs(&self, job: Job) {
-        let (Some(owner), Some(events)) = (self.titles.owner.get(), self.titles.events.get())
-        else {
+    /// `refresh(projectPath)` without ids: the Worktrees with Chats, each marked refreshed for `refreshOpened`.
+    fn refresh_shown_worktrees(
+        &self,
+        path: &str,
+        worktrees: Option<&Map<String, Value>>,
+        ids: Vec<String>,
+    ) {
+        let now = now_ms();
+        for id in &ids {
+            locked(&self.diffs.last_focus).insert(format!("{path}\0{id}"), now);
+        }
+        self.refresh_diffs(job(path, worktrees, ids));
+    }
+
+    /// runtime.cjs `focused(view)`, diff-refresh.cjs `focused`: the focused client's Project, once per five seconds.
+    pub(super) fn refresh_diffs_on_focus(&self, core: &mut Core, path: Option<&str>) {
+        let Some(path) = path else {
             return;
         };
+        let project = PathBuf::from(path);
+        if !core.chats_enabled
+            || self.diffs.closed.load(Ordering::SeqCst)
+            || !core.host.states.has(&project)
+            || !self.diffs.claim_focus(path, now_ms())
+        {
+            return;
+        }
+        let Ok(state) = core.host.states.get(&project) else {
+            return;
+        };
+        let ids = worktrees_with_chats(
+            state.sessions(),
+            state.message_list().iter().map(|message| message.value()),
+        );
+        let worktrees = state.rest.get("worktrees").and_then(Value::as_object);
+        self.refresh_shown_worktrees(path, worktrees, ids);
+    }
+
+    /// runtime.cjs `chatOpened`, diff-refresh.cjs `focusedChat`: the opened Chat's Worktree, once per five seconds.
+    pub(super) fn refresh_diffs_on_chat_open(&self, core: &mut Core, chat: Option<&str>) {
+        let Some(chat) = chat else {
+            return;
+        };
+        let path = project_of_key(chat);
+        let project = PathBuf::from(path);
+        if !core.chats_enabled
+            || self.diffs.closed.load(Ordering::SeqCst)
+            || !core.host.states.has(&project)
+        {
+            return;
+        }
+        let Ok(state) = core.host.states.get(&project) else {
+            return;
+        };
+        let Some(id) = session_of_key(chat).and_then(|session| {
+            state
+                .sessions()?
+                .get(&session.to_string())?
+                .get("worktree_id")
+        }) else {
+            return;
+        };
+        let id = jsjson::property_key(Some(id));
+        if !self.diffs.claim_focus(&format!("{path}\0{id}"), now_ms()) {
+            return;
+        }
+        let worktrees = state.rest.get("worktrees").and_then(Value::as_object);
+        self.refresh_diffs(job(path, worktrees, vec![id]));
+    }
+
+    /// worktrees.cjs `worktree:refresh-diffs`: the named Worktrees of a Project open here, answered once the counts
+    /// are in. Ids that aren't integers are left out; anything else that isn't a Project open here and a list of ids
+    /// does nothing.
+    pub(super) fn refresh_diffs_command(&self, args: &[Value]) -> RpcResult {
+        let waiting = {
+            let mut core = locked(&self.core);
+            let (Some(path), Some(ids)) = (
+                args.first().and_then(Value::as_str),
+                args.get(1).and_then(Value::as_array),
+            ) else {
+                return Ok(Value::Null);
+            };
+            let project = PathBuf::from(path);
+            if core.closed || !core.host.states.has(&project) {
+                return Ok(Value::Null);
+            }
+            let ids = ids
+                .iter()
+                .filter(|id| {
+                    id.as_f64()
+                        .is_some_and(|id| id.is_finite() && id.fract() == 0.0)
+                })
+                .map(|id| jsjson::property_key(Some(id)))
+                .collect();
+            let state = core.host.states.get(&project).map_err(store)?;
+            let worktrees = state.rest.get("worktrees").and_then(Value::as_object);
+            self.refresh_diffs(job(path, worktrees, ids))
+        };
+        if let Some(refresh) = waiting {
+            let _ = refresh.join();
+        }
+        Ok(Value::Null)
+    }
+
+    fn refresh_diffs(&self, job: Job) -> Option<std::thread::JoinHandle<()>> {
+        let (Some(owner), Some(events)) = (self.titles.owner.get(), self.titles.events.get())
+        else {
+            return None;
+        };
         let (owner, events) = (owner.clone(), events.clone());
-        std::thread::spawn(move || {
+        Some(std::thread::spawn(move || {
             let Some(profile) = owner.upgrade() else {
                 return;
             };
@@ -582,7 +698,23 @@ impl Profile {
                 }
                 profile.publish_chat_notices(&mut core, publication)
             });
-        });
+        }))
+    }
+}
+
+fn job(path: &str, worktrees: Option<&Map<String, Value>>, ids: Vec<String>) -> Job {
+    Job {
+        project: PathBuf::from(path),
+        worktrees: ids
+            .into_iter()
+            .map(|id| {
+                let worktree = worktrees
+                    .and_then(|worktrees| worktrees.get(&id))
+                    .cloned()
+                    .unwrap_or(Value::Null);
+                (id, worktree)
+            })
+            .collect(),
     }
 }
 
@@ -646,6 +778,13 @@ mod tests {
         assert_eq!(file_line_count(dir.path()), 0);
     }
 
+    fn listed(state: &Value) -> Vec<String> {
+        worktrees_with_chats(
+            state["sessions"].as_object(),
+            state["messages"].as_array().into_iter().flatten(),
+        )
+    }
+
     #[test]
     fn worktrees_with_chats_skip_archived_and_hidden_chats() {
         let state = json!({
@@ -657,11 +796,11 @@ mod tests {
             },
             "messages": [],
         });
-        assert_eq!(worktrees_with_chats(&state), vec!["1".to_string()]);
+        assert_eq!(listed(&state), vec!["1".to_string()]);
         let state = json!({
             "sessions": {"1": {"id": 1, "worktree_id": 1}, "2": {"id": 2, "worktree_id": 2}},
             "messages": [{"session_id": 2}, {"session_id": 2}, {"session_id": 9}],
         });
-        assert_eq!(worktrees_with_chats(&state), vec!["2".to_string()]);
+        assert_eq!(listed(&state), vec!["2".to_string()]);
     }
 }
