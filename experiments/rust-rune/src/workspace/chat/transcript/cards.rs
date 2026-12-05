@@ -38,15 +38,6 @@ fn divider_icon(kind: DividerKind) -> &'static rune::Icon {
     }
 }
 
-fn provider_logo(provider: crate::data::Provider) -> &'static rune::Icon {
-    match provider {
-        crate::data::Provider::Claude => &icons::LOGO_CLAUDE,
-        crate::data::Provider::Codex => &icons::LOGO_CODEX,
-        crate::data::Provider::Antigravity => &icons::LOGO_ANTIGRAVITY,
-        crate::data::Provider::Kiro => &icons::LOGO_KIRO,
-    }
-}
-
 fn part(look: Look, piece: &DividerPart) -> El {
     let t = look.t;
     let base = look.ui(weight(TEXT_12, REGULAR));
@@ -56,7 +47,7 @@ fn part(look: Look, piece: &DividerPart) -> El {
         DividerPart::Strong(words) => text(words.clone()).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink2).nowrap().truncate().shrink(),
         DividerPart::Mono(words) => text(words.clone()).font(mono).color(t.ink3).nowrap(),
         DividerPart::Warn(words) => text(words.clone()).font(base).color(t.orange_ink).nowrap(),
-        DividerPart::Logo(provider) => rune::icon(provider_logo(*provider), 12.0),
+        DividerPart::Logo(provider) => crate::workspace::chat::composer::catalog::logo(provider.id(), 12.0, t.ink3),
         DividerPart::Spinner => crate::ui::spinner(t, 12.0),
     }
 }

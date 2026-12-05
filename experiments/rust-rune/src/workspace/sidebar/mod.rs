@@ -55,7 +55,6 @@ pub use self::state::{RowStyle, SidebarState};
 use self::list::Entry;
 use crate::app::State;
 use crate::data::Provider;
-use crate::icons;
 use crate::theme::Look;
 use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
@@ -155,15 +154,6 @@ fn list(s: &State, look: Look) -> El {
     )
 }
 
-fn provider_logo(provider: Provider) -> &'static rune::Icon {
-    match provider {
-        Provider::Claude => &icons::LOGO_CLAUDE,
-        Provider::Codex => &icons::LOGO_CODEX,
-        Provider::Antigravity => &icons::LOGO_ANTIGRAVITY,
-        Provider::Kiro => &icons::LOGO_KIRO,
-    }
-}
-
 fn meter(look: Look, label: &str, used: f32, width: f32) -> El {
     let t = look.t;
     let fill = if used >= 95.0 {
@@ -203,7 +193,7 @@ fn usage_row(look: Look, provider: Provider, windows: &[(String, f32)]) -> El {
         .h(USAGE_ROW)
         .px(12.0)
         .items_center()
-        .child(rune::icon(provider_logo(provider), 16.0))
+        .child(crate::workspace::chat::composer::catalog::logo(provider.id(), 16.0, t.ink2))
         .child(text(provider.name()).font(look.sidebar(TEXT_13)).color(t.ink2).ml(4.0).grow(1.0))
         .child(row().gap(METER_GAP).children(meters))
 }

@@ -4,25 +4,29 @@
 use super::color::{Rgba, hex};
 use crate::logic::identity::providers::{provider_from_id, provider_id, provider_name};
 
-/// `ModelProvider`: `"codex" | "claude" | "antigravity" | "kiro"`.
+/// `ModelProvider`: `"codex" | "claude" | "antigravity" | "kiro" | "grok" | "opencode" | "pi"`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Provider {
     Codex,
     Claude,
     Antigravity,
     Kiro,
+    Grok,
+    OpenCode,
+    Pi,
 }
 
 impl Provider {
     /// Picker order, the order every list of providers uses (`PROVIDERS` in `providers.mjs`).
-    pub const ALL: [Provider; 4] = [Provider::Codex, Provider::Claude, Provider::Antigravity, Provider::Kiro];
+    pub const ALL: [Provider; 7] =
+        [Provider::Codex, Provider::Claude, Provider::Antigravity, Provider::Kiro, Provider::Grok, Provider::OpenCode, Provider::Pi];
 
     /// The id the wire uses (`"claude"`).
     pub fn id(self) -> &'static str {
         provider_id(self)
     }
 
-    /// The provider an id names; `None` for one this build does not know.
+    /// The provider an id names (`currentProvider`: Ollama's Chats are Pi's); `None` for one this build does not know.
     pub fn from_id(id: &str) -> Option<Provider> {
         provider_from_id(id)
     }
@@ -39,13 +43,15 @@ impl Provider {
     }
 
     /// The provider's identity colour (DESIGN.md: identity colours keep their meaning everywhere): the
-    /// mark's fill, or the middle of its gradient.
-    pub fn brand_color(self) -> Rgba {
+    /// mark's fill, or the middle of its gradient. Grok, OpenCode and Pi have none: their marks take the text's
+    /// colour (`ProviderLogoMarks` fills them with `currentColor`).
+    pub fn brand_color(self) -> Option<Rgba> {
         match self {
-            Provider::Claude => hex("#d97757"),
-            Provider::Codex => hex("#7a9dff"),
-            Provider::Antigravity => hex("#3186ff"),
-            Provider::Kiro => hex("#9046ff"),
+            Provider::Claude => Some(hex("#d97757")),
+            Provider::Codex => Some(hex("#7a9dff")),
+            Provider::Antigravity => Some(hex("#3186ff")),
+            Provider::Kiro => Some(hex("#9046ff")),
+            Provider::Grok | Provider::OpenCode | Provider::Pi => None,
         }
     }
 }

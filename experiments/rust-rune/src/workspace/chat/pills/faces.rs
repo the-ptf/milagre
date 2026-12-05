@@ -8,6 +8,7 @@ use crate::app::State;
 use crate::data::Provider;
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
+use crate::workspace::chat::composer::catalog::logo;
 use crate::workspace::chat::transcript::SubchatTone;
 
 /// The collapsed pill's faces: 18 px, `-ml-1.5` apart, at most three.
@@ -18,15 +19,6 @@ const PILL_MAX: usize = 3;
 pub const ROW_FACE: f32 = 28.0;
 const MARK: f32 = 14.0;
 const MARK_DOT: f32 = 10.0;
-
-fn logo(provider: Provider) -> &'static rune::Icon {
-    match provider {
-        Provider::Claude => &icons::LOGO_CLAUDE,
-        Provider::Codex => &icons::LOGO_CODEX,
-        Provider::Antigravity => &icons::LOGO_ANTIGRAVITY,
-        Provider::Kiro => &icons::LOGO_KIRO,
-    }
-}
 
 fn chat_provider(s: &State) -> Provider {
     s.model.info.record.as_ref().map_or(Provider::Claude, crate::data::Chat::provider)
@@ -45,7 +37,7 @@ pub fn face(s: &State, look: Look, entry: &AgentEntry, size: f32, ring: bool) ->
         let edge = if entry.tone == SubchatTone::NeedsYou { t.orange } else { t.surface };
         base = base.box_shadow(rune::Shadow { x: 0.0, y: 0.0, blur: 0.0, spread: 2.0, color: edge, inset: false });
     }
-    base.child(rune::icon(logo(entry.provider.unwrap_or_else(|| chat_provider(s))), size * 0.58))
+    base.child(logo(entry.provider.unwrap_or_else(|| chat_provider(s)).id(), size * 0.58, t.ink))
 }
 
 /// The pill's faces: what is still live, loudest first; none once everything ended.

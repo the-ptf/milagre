@@ -291,6 +291,9 @@ impl FixtureData {
                 0 | 5 => Provider::Codex,
                 7 => Provider::Antigravity,
                 11 => Provider::Kiro,
+                3 => Provider::Grok,
+                9 => Provider::OpenCode,
+                12 => Provider::Pi,
                 _ => Provider::Claude,
             };
             specs.push(Spec {
@@ -634,6 +637,9 @@ fn model_of(provider: Provider) -> &'static str {
         Provider::Codex => "gpt-5.5-codex",
         Provider::Antigravity => "gemini-3-pro",
         Provider::Kiro => "kiro-auto",
+        Provider::Grok => "grok:grok-4.7",
+        Provider::OpenCode => "opencode:opencode/big-pickle",
+        Provider::Pi => "pi:ollama/qwen3",
     }
 }
 

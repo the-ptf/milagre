@@ -88,6 +88,13 @@ fn plan_usage(computer: &str) -> anyhow::Result<Value> {
                 vec![],
                 Some("Kiro doesn't report usage."),
             ),
+            entry(
+                "grok",
+                account("default", "Grok Build", "work@example.com", true),
+                "ok",
+                vec![window("week", "Weekly limit", "wk", 27.0, 5 * DAY)],
+                None,
+            ),
         ]
     } else if computer == HARBOR {
         vec![entry(

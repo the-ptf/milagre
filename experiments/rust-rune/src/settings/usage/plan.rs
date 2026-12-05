@@ -21,7 +21,7 @@ use crate::ui::overlay::Layer;
 use crate::workspace::chat::composer::catalog::{logo, provider_name};
 
 /// Picker order (`PROVIDER_ORDER`).
-const ORDER: [&str; 4] = ["codex", "claude", "antigravity", "kiro"];
+const ORDER: [&str; 7] = crate::logic::identity::providers::PROVIDERS;
 pub const EMPTY: &str = "No connected accounts. Sign in to a provider in Accounts to see its plan usage.";
 pub const REFRESH_FAILED: &str = "Couldn't refresh account usage. Try again.";
 

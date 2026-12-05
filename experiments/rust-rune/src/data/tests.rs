@@ -22,10 +22,12 @@ fn chat_titled<'a>(data: &'a FixtureData, title: &str) -> (&'a fixture::FixtureS
 #[test]
 fn providers_follow_the_picker_order_and_read_unknown_as_claude() {
     assert_eq!(Provider::ALL.map(Provider::id), PROVIDERS);
-    assert_eq!(Provider::ALL.map(Provider::name), ["Codex", "Claude", "Antigravity", "Kiro"]);
+    assert_eq!(Provider::ALL.map(Provider::name), ["Codex", "Claude", "Antigravity", "Kiro", "Grok", "OpenCode", "Pi"]);
     assert_eq!(Provider::of_session(None), Provider::Claude);
     assert_eq!(Provider::of_session(Some("gemini")), Provider::Claude);
     assert_eq!(Provider::of_session(Some("kiro")), Provider::Kiro);
+    assert_eq!(Provider::of_session(Some("grok")), Provider::Grok);
+    assert_eq!(Provider::of_session(Some("ollama")), Provider::Pi);
 }
 
 #[test]
@@ -179,7 +181,7 @@ fn the_source_answers_every_call() {
     let usage = now(source.cached_usage(LOCAL.into())).unwrap();
     let report = usage.report();
     let shown: Vec<Provider> = visible_providers(&report).iter().map(|usage| usage.provider).collect();
-    assert_eq!(shown, [Provider::Claude, Provider::Codex, Provider::Antigravity], "Kiro has no numbers");
+    assert_eq!(shown, [Provider::Claude, Provider::Codex, Provider::Antigravity, Provider::Grok], "Kiro has no numbers");
     assert_eq!(usage.providers[0].status, UsageStatus::Error);
     assert!(usage.providers[0].message.is_some());
     assert_eq!(usage_tone(usage.providers[1].windows[0].used_percent), UsageTone::Warning);
@@ -217,7 +219,8 @@ fn chat_pages_count_turns_back_from_the_end() {
 
 #[test]
 fn colours_stay_css_srgb_and_round_trip_through_hex() {
-    assert_eq!(Provider::Claude.brand_color().to_hex(), "#d97757ff");
+    assert_eq!(Provider::Claude.brand_color().map(Rgba::to_hex).as_deref(), Some("#d97757ff"));
+    assert_eq!(Provider::OpenCode.brand_color(), None, "OpenCode's mark takes the text's colour");
     assert_eq!(hex("#2b4fd680").to_hex(), "#2b4fd680");
     let data = FixtureData::new();
     let tiles: Vec<String> = data.scopes.iter().filter_map(|scope| scope.project.tile.map(Rgba::to_hex)).collect();
