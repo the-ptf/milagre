@@ -49,6 +49,8 @@ struct Handle {
     /// events.
     left: Arc<Mutex<Vec<ProviderEvent>>>,
     asks: asks::Shared,
+    /// A turn that names no permission mode keeps the session's (every provider but Claude and Codex).
+    keeps_mode: bool,
 }
 
 /// Every registered provider's session handle, by provider name.
@@ -57,7 +59,6 @@ pub struct Sessions {
     providers: Vec<Handle>,
     notes: Notes,
     gates: Gates,
-    asks: asks::Shared,
 }
 
 impl Sessions {
@@ -70,7 +71,8 @@ impl Sessions {
             notes: self.notes.clone(),
             waiting: Arc::default(),
             left: Arc::default(),
-            asks: self.asks.clone(),
+            asks: Arc::default(),
+            keeps_mode: !matches!(name.as_str(), "claude" | "codex"),
         };
         self.providers.push(handle.clone());
         Box::new(Closable {
@@ -115,17 +117,20 @@ impl Sessions {
 
     /// The live session holding the Chat and the turn it ran last.
     fn holding(&self, chat: &str) -> Option<(&Handle, TurnId)> {
-        self.providers.iter().find_map(|handle| {
-            let turn = *locked(&handle.latest).get(chat)?;
-            Some((handle, turn))
-        })
+        self.providers
+            .iter()
+            .filter_map(|handle| {
+                let turn = *locked(&handle.latest).get(chat)?;
+                Some((handle, turn))
+            })
+            .max_by_key(|(_, turn)| *turn)
     }
 
     /// session-manager.cjs permissionMode(chat, null): the live session's permission mode.
     pub fn mode(&self, chat: &str) -> Option<String> {
         let chat = outbound(chat);
-        self.holding(&chat)?;
-        asks::locked(&self.asks).mode(&chat)
+        let (handle, _) = self.holding(&chat)?;
+        asks::locked(&handle.asks).mode(&chat)
     }
 
     /// session-manager.cjs askApproval: the card waits in the Chat's live session; with none it closes at once.
@@ -134,7 +139,7 @@ impl Sessions {
         let Some((handle, turn)) = self.holding(&chat) else {
             return Asked::Decided("cancelled".into());
         };
-        let (asked, event) = asks::locked(&self.asks).ask(&chat, turn, request);
+        let (asked, event) = asks::locked(&handle.asks).ask(&chat, turn, request);
         handle.tell(event);
         asked
     }
@@ -143,14 +148,16 @@ impl Sessions {
     pub fn resolve(&self, chat: &str, id: &str, decision: &str) -> Option<bool> {
         let chat = outbound(chat);
         let (handle, turn) = self.holding(&chat)?;
-        let event = asks::locked(&self.asks).resolve(&chat, turn, id, decision)?;
+        let event = asks::locked(&handle.asks).resolve(&chat, turn, id, decision)?;
         handle.tell(Some(event));
         Some(true)
     }
 
     /// What a closed card came to, once.
     pub fn decided(&self, id: &str) -> Option<String> {
-        asks::locked(&self.asks).take(id)
+        self.providers
+            .iter()
+            .find_map(|handle| asks::locked(&handle.asks).take(id))
     }
 
     /// Ends the Chat's session in every provider that ran a turn for it. Returns whether any was ended.
@@ -235,6 +242,9 @@ impl Handle {
         if let Some(chat) = request.0.get("chatId").and_then(Value::as_str) {
             locked(&self.latest).insert(chat.to_owned(), turn);
             let mode = request.0.get("permissionMode").and_then(Value::as_str);
+            if mode.is_none() && self.keeps_mode {
+                return;
+            }
             let events = asks::locked(&self.asks).set_mode(chat, turn, mode);
             locked(&self.left).extend(events);
         }
@@ -266,7 +276,12 @@ impl Handle {
                 | ProviderEvent::Exited { chat, turn, .. } => Some((chat.clone(), *turn)),
                 _ => None,
             };
-            if let Some((chat, turn)) = ended {
+            let current = |(chat, turn): &(String, TurnId)| {
+                locked(&self.latest)
+                    .get(chat)
+                    .is_none_or(|known| known == turn)
+            };
+            if let Some((chat, turn)) = ended.filter(current) {
                 out.extend(asks::locked(&self.asks).close(&chat, turn, "cancelled"));
             }
             out.push(event);
@@ -410,11 +425,14 @@ impl Provider for Closable {
     }
     fn close_chat(&mut self, chat: &str, turn: TurnId) -> Result<(), ProviderError> {
         let mut latest = locked(&self.handle.latest);
+        let current = latest.get(chat).is_none_or(|known| *known == turn);
         if latest.get(chat) == Some(&turn) {
             latest.remove(chat);
         }
         drop(latest);
-        self.handle.forget(chat, turn);
+        if current {
+            self.handle.forget(chat, turn);
+        }
         self.handle.drop_waiting(chat, turn);
         locked(&self.handle.inner).close_chat(chat, turn)
     }

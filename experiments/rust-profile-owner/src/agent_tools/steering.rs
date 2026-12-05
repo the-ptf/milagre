@@ -225,7 +225,11 @@ impl Profile {
                 .find(|item| item["requestId"] == request)
                 .cloned()
         };
-        let (approval, question) = (find("approvals"), find("questions"));
+        let found = Self::once(core, format!("waiting\0{chat}\0{request}"), |_| {
+            Ok(json!([find("approvals"), find("questions")]))
+        })?;
+        let kept = |index: usize| Some(found[index].clone()).filter(|item| !item.is_null());
+        let (approval, question) = (kept(0), kept(1));
         if approval.is_none() && question.is_none() {
             return Err(
                 "Nothing with that requestId is waiting in this Chat. chat_read lists what is."

@@ -1,5 +1,5 @@
 // The Node side of the CP5d agent tool differential (tests/cp5d_differential.rs drives it): the approval cards a
-// Chat's agent raises in its caller's Chat, and the steering and Worktree tools behind them, on the CP5c fixture.
+// Chat's agent raises in its caller's Chat, chat_set_mode, chat_respond and chat_start, on the CP5c fixture.
 // Same commands as cp5b-differential.cjs.
 const path = require("node:path");
 const base = require("./cp5b-differential.cjs");
@@ -207,7 +207,7 @@ function starting({ alpha }) {
     { finish: "deny" },
     begin(1, "s-11", { chatId: chat(9), prompt: "  Ship it  " }),
     start("allow", 1, "s-12", { chatId: chat(9), prompt: "Ship it", files: [file] }),
-    card("allow"),
+    card("allow-for-chat"),
     { finish: "allow" },
     { emit: [9, { type: "session-started", nativeId: "native-9" }] },
     { emit: [9, { type: "turn-completed" }] },

@@ -25,14 +25,8 @@ pub(crate) struct Replay {
     answers: Vec<(String, Value)>,
     used: Vec<bool>,
     wait: Option<(String, Wait)>,
-}
-
-fn card_key(request: &Value) -> String {
-    format!(
-        "card\0{}\0{}",
-        jsjson::to_string(&request["title"]),
-        jsjson::to_string(&request["detail"])
-    )
+    /// The cards this run raised so far: a card is known by its place among them.
+    cards: usize,
 }
 
 /// A run of a command: its result, what it waits on, and what it and the runs before it got.
@@ -58,6 +52,7 @@ impl Profile {
                     used: vec![false; answers.len()],
                     answers: std::mem::take(&mut answers),
                     wait: None,
+                    cards: 0,
                 };
                 let result = self.agent_command(&mut core, method, args, publication);
                 let replay = std::mem::take(&mut core.replay);
@@ -147,7 +142,8 @@ impl Profile {
 
     /// session-manager.cjs askApproval through the caller's session: the decision, or the card to wait on.
     pub(super) fn approve(&self, core: &mut Core, chat: &str, request: Value) -> Tool<String> {
-        let key = card_key(&request);
+        let key = format!("card\0{}", core.replay.cards);
+        core.replay.cards += 1;
         if let Some(decision) = Self::replayed(core, &key) {
             return Ok(decision.as_str().unwrap_or_default().to_owned());
         }
@@ -176,7 +172,10 @@ impl Profile {
     pub(super) fn confirm(&self, core: &mut Core, chat: &str, request: Value) -> Tool<()> {
         let title = request["title"].as_str().unwrap_or_default();
         let action = title.strip_suffix('?').unwrap_or(title).to_owned();
-        if core.sessions.mode(chat).is_none() {
+        let key = format!("card\0{}", core.replay.cards);
+        let replayed = (0..core.replay.answers.len())
+            .any(|index| !core.replay.used[index] && core.replay.answers[index].0 == key);
+        if !replayed && core.sessions.mode(chat).is_none() {
             return Err(format!("PERMISSION_APPROVAL_REQUIRED: {action} needs the user's approval on a card in the calling Chat, which has no running agent to show it. Nobody declined. Run the calling Chat in a mode that allows this (Full permission does), or do it in Milagre.").into());
         }
         match self.approve(core, chat, request)?.as_str() {

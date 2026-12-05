@@ -944,9 +944,6 @@ impl Profile {
                 }
             }
         }
-        if core.chats_enabled && agent_tools::METHODS.contains(&method) {
-            return self.agent_command(core, method, args, publication);
-        }
         if core.chats_enabled && crate::chats::METHODS.contains(&method) {
             return self.chat_command(core, method, args, publication);
         }

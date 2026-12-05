@@ -533,9 +533,23 @@ or journalled twice. 21 tools served.
 
 **Evidence:** `tests/cp5d_differential.rs` + `cp5d-differential.cjs` (CP5c fixture, Node's `PendingPermissions`
 decorating the fake sessions): **83 cases (53 runs: 19 `chat_start`, 16 `chat_respond`, 8 `chat_set_mode`), 0
-differences** on three runs; CP5a (60), CP5b (136) and CP5c (76) still at 0. Strict Clippy on profile-owner
-(default, `chat-fixture`, `real-providers`), `cargo fmt --check`, `agent-tool-contract.cjs --check` clean.
-rust-owner untouched. The shared harness now only answers cards whose tool is `Milagre`.
+differences** on repeated runs; CP5a (60), CP5b (137, one more `command:describe`) and CP5c (77) still at 0.
+Strict Clippy on profile-owner (default, `chat-fixture`, `real-providers`), `cargo fmt --check`,
+`agent-tool-contract.cjs --check` clean. rust-owner untouched. The shared harness now only answers cards whose
+tool is `Milagre`.
+
+**Independent review:** a cold opus review found no P1 and six P2. Fixed: a `chat_start` re-run after its message
+was sent (waiting on the asked mode) no longer repeats its checks, so it can't add a wrong mid-turn note, refuse an
+ancestor or raise a second card, and a target whose mode changed while the card waited fails with Node's "Chat
+permission mode changed" text; cards are replayed by their place in the command, not by title, so a Chat renamed
+while a card waits isn't asked twice; a caller whose session closed while its card waited gets `APPROVAL_CANCELLED`,
+not `PERMISSION_APPROVAL_REQUIRED`; a `chat_respond` re-run keeps the approval or question it first found, so one
+answered elsewhere meanwhile gives `accepted: false` as in Node; cards and modes are kept per provider session and
+only the current turn's end or close cancels them (a handoff no longer wipes the new session's); ACP, OpenCode and
+Pi keep their mode across a turn that names none. P3 fixed: Node's `provider_capabilities` for the mid-turn note,
+a dead agent-tools branch removed, `allow-for-chat` on a confirm card covered. Not taken: one shared scope card per
+caller and Project for concurrent requests, Node's ENOENT text for a vanished Worktree root, image reads under the
+profile lock, and the Subchat answer sender (part of the unported Subchat follow-up).
 
 **Left after CP5d:**
 

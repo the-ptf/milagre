@@ -2,11 +2,6 @@
 use super::*;
 use base64::Engine;
 
-/// provider-capabilities.mjs `steer`.
-fn steers(provider: &str) -> bool {
-    matches!(provider, "claude" | "codex" | "opencode" | "pi")
-}
-
 /// local-mcp-host.cjs IMAGE_MIME.
 fn image_mime(file: &Path) -> Option<&'static str> {
     let extension = file.extension()?.to_string_lossy().to_lowercase();
@@ -106,6 +101,9 @@ impl Profile {
         operation: &str,
         publication: &Publication<'_>,
     ) -> Tool<Value> {
+        if let Some(sent) = Self::replayed(core, &format!("send\0{operation}")) {
+            return self.started_chat(core, input, &sent);
+        }
         let project = input["projectPath"].as_str().unwrap_or_default();
         let chat = input["chatId"].as_str().unwrap_or_default();
         let (state, target, session) = self.tool_chat(core, input, publication)?;
@@ -139,6 +137,9 @@ impl Profile {
             },
         };
         let prompt = input["prompt"].as_str().unwrap_or_default();
+        let first = Self::once(core, format!("start-mode\0{operation}"), |_| {
+            Ok(json!(mode))
+        })?;
         self.check_mode(core, caller, &session, &mode, Some(prompt), asked.is_some())?;
         let worktree = &state["worktrees"][jsjson::property_key(session.get("worktree_id"))];
         let root = present(session.get("workspacePath"))
@@ -158,11 +159,12 @@ impl Profile {
             (attached, pictures(&root, &images)?)
         };
         let waits = core.host.runs().contains_key(chat)
-            && !steers(
+            && !milagre_owner_store::chat_host::provider_capabilities(Some(
                 text_of(&session["provider"])
                     .as_deref()
                     .unwrap_or(&provider),
-            );
+            ))
+            .steer;
         let sender = self.caller_name(core, caller, publication);
         let from = sender
             .as_ref()
@@ -191,19 +193,27 @@ impl Profile {
         if let Some(effort) = effort {
             request.insert("effort".into(), effort);
         }
-        let sent = Self::once(core, format!("send\0{operation}"), |core| {
-            core.host.compact_window = core.settings.compact_window();
-            self.admit_chat_project(core, project)?;
-            let sent = core.host.send(&Value::Object(request)).map_err(store);
-            self.publish_chat_notices(core, publication)?;
-            Ok(sent?.session_id)
-        })?;
-        if let Some(asked) = asked {
-            self.change_mode(core, chat, asked)?;
+        if first != json!(mode) {
+            return Err("Chat permission mode changed; inspect the Chat before retrying".into());
         }
-        let chat = format!("{project}#{}", jsjson::property_key(Some(&sent)));
+        core.host.compact_window = core.settings.compact_window();
+        self.admit_chat_project(core, project)?;
+        let sent = core.host.send(&Value::Object(request)).map_err(store);
+        self.publish_chat_notices(core, publication)?;
+        let sent = json!({"sessionId": sent?.session_id, "waits": waits});
+        Self::remember(core, format!("send\0{operation}"), sent.clone());
+        self.started_chat(core, input, &sent)
+    }
+
+    /// What chat_start answers once its message is sent, after setting the mode it asked for.
+    fn started_chat(&self, core: &mut Core, input: &Value, sent: &Value) -> Tool<Value> {
+        let project = input["projectPath"].as_str().unwrap_or_default();
+        if let Some(asked) = present(input.get("permissionMode")).and_then(Value::as_str) {
+            self.change_mode(core, input["chatId"].as_str().unwrap_or_default(), asked)?;
+        }
+        let chat = format!("{project}#{}", jsjson::property_key(sent.get("sessionId")));
         let mut result = json!({"chatId": chat, "accepted": true});
-        if waits {
+        if sent["waits"] == json!(true) {
             result["note"] = json!("This Chat's agent can't take a message mid-turn: it starts this one after its running turn ends.");
         }
         Ok(result)
