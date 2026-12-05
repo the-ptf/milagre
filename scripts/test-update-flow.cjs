@@ -101,11 +101,22 @@ async function browserChecks() {
     await evaluate(`${button("Downloading update · 42%")}.click()`);
     await waitFor("!!document.querySelector('[role=progressbar]')");
     await screenshot("update-downloading");
+    await evaluate(`for (const method of ['getItem', 'setItem']) {
+      const original = Storage.prototype[method];
+      Storage.prototype[method] = function(key, ...args) {
+        if (window.__storageBlocked && key === 'milagre.dismissed-update.v1') throw new Error('Storage unavailable');
+        return original.call(this, key, ...args);
+      };
+    }
+    window.__storageBlocked = true`);
     await evaluate(`document.querySelector('[aria-label="Dismiss update"]').click()`);
     await waitFor("!document.querySelector('[data-update-notice]')");
     await evaluate("window.__update({ ...window.__state, status: 'downloaded', progress: 100 })");
     await waitFor("document.body.innerText.includes('Milagre 1.2.3-beta.1 is ready to install')");
     assert.equal(await evaluate("!!document.querySelector('[data-update-notice]')"), false);
+    await evaluate("window.__reopen()");
+    await waitFor("document.querySelector('[role=dialog]')?.innerText.includes('1.2.3-beta.1')");
+    await evaluate("window.__storageBlocked = false");
     await evaluate("window.__update({ status: 'downloaded', version: '1.2.3', progress: 100 })");
     await waitFor("!!document.querySelector('[aria-label=\"Update available\"]')");
     assert.match(await evaluate("document.body.innerText"), /stop running agents/);

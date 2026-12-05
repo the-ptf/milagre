@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createUpdateController, watchUpdates, type NativeUpdateState } from "./update-controller.ts";
+import { createUpdateController, undatedRollbackId, watchUpdates, type NativeUpdateState } from "./update-controller.ts";
 
 const idle: NativeUpdateState = { isStartupProcedureRunning: false, isChecking: false, isDownloading: false, isUpdatePending: false };
 
@@ -234,16 +234,20 @@ test("a late check cannot hide or replace an update already being applied", asyn
 });
 
 test("reopening on the installed update ignores stale pending and available reports for its ID", async () => {
-  let id = "installed";
+  let id = "installed",
+    downloads = 0,
+    reloads = 0;
   const controller = createUpdateController({
     enabled: true,
     runningUpdateId: id,
     check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id } }),
     fetch: async () => {
-      assert.notEqual(id, "installed");
+      downloads++;
       return { isNew: true, isRollBackToEmbedded: false, manifest: { id } };
     },
-    reload: async () => assert.fail("the current update must not restart"),
+    reload: async () => {
+      reloads++;
+    },
   });
   controller.syncNative({ ...idle, isUpdatePending: true });
   assert.notEqual(controller.get().status, "ready", "wait for the identity of the pending update");
@@ -251,6 +255,8 @@ test("reopening on the installed update ignores stale pending and available repo
   assert.equal(controller.get().status, "up-to-date");
   await controller.check(true);
   await controller.install();
+  assert.equal(downloads, 0);
+  assert.equal(reloads, 0);
   id = "newer";
   await controller.check(true);
   assert.equal(controller.get().updateId, id);
@@ -277,7 +283,8 @@ test("rollback dismissal keys survive reopening and distinguish later directives
   });
   const first = controllerFor();
   await first.check();
-  assert.notEqual(first.get().status, "ready", "wait for the directive date before offering dismissal");
+  assert.equal(first.get().status, "ready");
+  assert.equal(first.get().updateId, undatedRollbackId);
   first.syncNative(pending(1000));
   assert.equal(first.get().status, "ready");
   const dismissed = first.get().updateId;
@@ -301,6 +308,23 @@ test("rollback dismissal keys survive reopening and distinguish later directives
   embedded.syncNative(pending(2000));
   await embedded.check();
   assert.equal(embedded.get().status, "up-to-date");
+});
+
+test("a rollback discovered during fetch can install without its native date", async () => {
+  let reloads = 0;
+  const controller = createUpdateController({
+    enabled: true,
+    check: async () => ({ isAvailable: true, isRollBackToEmbedded: false, manifest: { id: "replaced" } }),
+    fetch: async () => ({ isNew: false, isRollBackToEmbedded: true }),
+    reload: async () => {
+      reloads++;
+    },
+  });
+  await controller.check();
+  assert.equal(controller.get().status, "ready");
+  assert.equal(controller.get().updateId, undatedRollbackId);
+  await controller.install();
+  assert.equal(reloads, 1);
 });
 
 test("does not offer reload when nothing was downloaded", async () => {
