@@ -279,3 +279,79 @@ fn a_page_title_names_its_tab() {
     step(&mut rt);
     assert!(crate::test_support::tree(&rt).contains("Rune docs"));
 }
+
+fn launch_from_new_tab(rt: &mut Runtime<State>, launch: Launch) {
+    press(rt, "tabs/new");
+    let index = launches(&rt.state).iter().position(|candidate| *candidate == launch).unwrap();
+    press(rt, &format!("tabs/new-tab/{index}"));
+}
+
+#[test]
+fn terminal_launch_fills_the_chat_area_and_keeps_the_shell_when_closed() {
+    let mut rt = runtime(scenes::family);
+    launch_from_new_tab(&mut rt, Launch::Terminal);
+    let terminal = front(&rt).unwrap();
+    assert!(terminal.starts_with("terminal:"));
+    let stage = rt.presented("terminal/stage").unwrap().0;
+    assert_eq!(stage[1], crate::workspace::CHROME_HEIGHT);
+    assert!(stage[3] > 700.0);
+    rt.update(|s, _| s.tabs_set_beside(&terminal, true));
+    step(&mut rt);
+    assert!(rt.find("terminal/stage").is_none());
+    assert!(rt.find("terminal/resize").is_some());
+    press(&mut rt, &format!("tabs/close/{terminal}"));
+    assert!(rt.find("terminal/section").is_none());
+    assert_eq!(rt.state.terminals.sessions.len(), 1);
+}
+
+#[test]
+fn paradise_launch_replaces_new_and_takes_the_workspace() {
+    let mut rt = runtime(scenes::family);
+    launch_from_new_tab(&mut rt, Launch::Paradise);
+    let paradise = front(&rt).unwrap();
+    assert!(paradise.ends_with(":canvas"));
+    assert!(!ids(&rt).iter().any(|id| id.starts_with("new:")));
+    let stage = rt.presented("designs/expanded").unwrap().0;
+    assert_eq!(stage[0], crate::workspace::main_left(&rt.state));
+    assert_eq!(stage[2], crate::workspace::dock_room(&rt.state));
+    rt.update(|s, _| s.open_browser());
+    step(&mut rt);
+    assert!(rt.find("browser/tabs").is_none());
+    press(&mut rt, "designs/expand");
+    assert!(rt.find("designs/expanded").is_none());
+    assert!(rt.find("designs/header").is_some());
+    press(&mut rt, "designs/close");
+    assert!(!ids(&rt).contains(&paradise));
+    assert!(rt.find("designs/header").is_none());
+}
+
+#[test]
+fn new_chat_launch_selects_the_current_worktree() {
+    let mut rt = runtime(scenes::family);
+    let key = key_of(&rt.state, MAIN);
+    let (scope, id) = rt.state.sidebar.data.locate(&key).unwrap();
+    let scope = &rt.state.sidebar.data.scopes[scope];
+    let worktree = scope.state.worktree_of(scope.state.chat(id).unwrap()).unwrap();
+    let path = worktree.path.clone();
+    assert_ne!(path, scope.project.path);
+    launch_from_new_tab(&mut rt, Launch::NewChat);
+    assert!(rt.find("new-chat/tray").is_some());
+    assert_eq!(rt.state.composer.new_chat.as_ref().unwrap().chosen().unwrap().path, path);
+}
+
+#[test]
+fn undoing_done_from_a_tab_shows_back_in_its_tab_and_restores_it() {
+    let mut rt = runtime(scenes::lone_chat);
+    let chat = chat_tab(&rt.state, ALIGN);
+    press(&mut rt, &format!("tabs/close/{chat}"));
+    assert!(rt.accessibility_action("tabs/close-confirm", rune::accesskit::Action::Click, None));
+    rt.frame(1.0 / 60.0);
+    assert!(!ids(&rt).contains(&chat));
+    assert!(rt.find("sidebar/toast").is_some());
+    assert!(rt.a11y_json().contains("Moved to Done"));
+    assert!(rt.accessibility_action("sidebar/toast-undo", rune::accesskit::Action::Click, None));
+    rt.frame(1.0 / 60.0);
+    assert!(ids(&rt).contains(&chat));
+    assert!(rt.find("sidebar/toast").is_some());
+    assert!(rt.a11y_json().contains("Back in its tab"));
+}

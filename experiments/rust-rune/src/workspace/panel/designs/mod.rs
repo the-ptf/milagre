@@ -285,6 +285,15 @@ impl State {
         self.open_dock(PanelKind::Artifacts);
     }
 
+    pub fn designs_stage(&mut self, page: Page, expanded: bool) {
+        self.designs.expanded = expanded;
+        if self.designs.chat != *self.open {
+            self.designs_reset((*self.open).clone());
+            self.designs_load();
+        }
+        self.designs_page(page);
+    }
+
     fn designs_reset(&mut self, chat: Option<String>) {
         let expanded = self.designs.expanded;
         *self.designs = Designs { chat, expanded, ..Designs::default() };

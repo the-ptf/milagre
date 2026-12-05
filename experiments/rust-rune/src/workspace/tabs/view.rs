@@ -53,8 +53,7 @@ pub fn chat_title(s: &State, key: &str) -> String {
     s.sidebar.data.chat(key).map(|chat| chat.display_title(&[])).unwrap_or_default()
 }
 
-/// The shown set's page names by page id. The strip reads them before its zone: the Browser writes its state on every
-/// poll, which would build the strip again each frame.
+/// The shown set's page titles. The strip reads them before its zone so panel polling does not rebuild it.
 pub type PageNames = Vec<(String, String)>;
 
 pub fn page_names(s: &State) -> PageNames {
@@ -66,7 +65,11 @@ pub fn page_names(s: &State) -> PageNames {
     set.tabs
         .iter()
         .filter_map(|open| match &open.tab {
-            Tab::Browser { chat, page } => Some((page.clone(), name(*chat, page))),
+            Tab::Browser { chat, page } => Some((open.id(), name(*chat, page))),
+            Tab::Terminal { terminal, .. } => {
+                let title = s.terminals.sessions.get(terminal.as_str())?.info.title.to_string();
+                Some((open.id(), title))
+            }
             _ => None,
         })
         .collect()
@@ -83,19 +86,20 @@ pub struct Strip<'a> {
 
 /// A tab's name and icon (`pageLabel`, `pageIcon`).
 pub fn describe(s: &State, ws: &Workspace, pages: &PageNames, tab: &Tab) -> (String, &'static rune::Icon) {
+    let title = |fallback: &str| {
+        let id = tab.id();
+        pages.iter().find(|(key, _)| *key == id).map_or_else(|| fallback.into(), |(_, title)| title.clone())
+    };
     match tab {
         Tab::New { .. } => (NEW_TAB_LABEL.into(), &icons::PLUS_SIGN),
         Tab::Chat { chat } => (chat_title(s, &ws.chat_key(*chat)), &icons::BUBBLE_CHAT),
-        Tab::Browser { page, .. } => {
-            let found = pages.iter().find(|(id, _)| id == page).map(|(_, name)| name.clone());
-            (found.unwrap_or_else(|| "New page".to_owned()), &icons::GLOBE_02)
-        }
+        Tab::Browser { .. } => (title("New page"), &icons::GLOBE_02),
         Tab::Designs { page, .. } => match page.as_str() {
             "canvas" => ("Paradise".into(), &icons::PAINT_BOARD),
-            "library" => ("Design library".into(), &icons::LIBRARY),
+            page if page.starts_with("library:") => ("Design library".into(), &icons::LIBRARY),
             _ => ("Artifact".into(), &icons::FILE_01),
         },
-        Tab::Terminal { .. } => ("Terminal".into(), &icons::COMPUTER_TERMINAL_01),
+        Tab::Terminal { .. } => (title("Terminal"), &icons::COMPUTER_TERMINAL_01),
         Tab::Diff => ("Changes".into(), &icons::FILE_DIFF),
         Tab::Pr { number } => (format!("Pull request #{number}"), &icons::GIT_PULL_REQUEST),
     }

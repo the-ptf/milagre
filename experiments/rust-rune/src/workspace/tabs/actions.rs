@@ -10,7 +10,7 @@ use super::{Confirm, Drag};
 use crate::app::State;
 
 impl State {
-    fn tabs_edit(&mut self, change: impl FnOnce(&Workspace, &mut TabSet)) -> Option<Workspace> {
+    pub(super) fn tabs_edit(&mut self, change: impl FnOnce(&Workspace, &mut TabSet)) -> Option<Workspace> {
         let ws = self.tabs.current.clone()?;
         let mut set = self.tabs.set(&ws.key);
         change(&ws, &mut set);
@@ -41,7 +41,7 @@ impl State {
     fn tabs_show_front(&mut self, ws: &Workspace) {
         let set = self.tabs.set(&ws.key);
         let Some(front) = set.front() else {
-            self.composer_open_new_chat();
+            self.tabs_open_new_chat();
             return;
         };
         if let Some(chat) = front.tab.chat() {
@@ -111,7 +111,7 @@ impl State {
             let _ = crate::workspace::chat::composer::ready_now(self.source.interrupt(scope, chat));
         }
         self.tabs_close(id);
-        self.sidebar_done(key);
+        self.sidebar_done_from_tab(key);
     }
 
     /// Close other tabs: every tab but `id`, keeping the Chats that live only as tabs.
@@ -132,7 +132,7 @@ impl State {
     /// Show beside the Chat / Show on its own, for a page tab.
     pub fn tabs_set_beside(&mut self, id: &str, beside: bool) {
         self.tabs_edit(|_, set| set.set_beside(id, beside));
-        if self.tabs.staged.as_deref() == Some(id) {
+        if self.tabs.staged.as_deref() == Some(id) && id.starts_with("browser:") {
             self.browser.expanded = !beside;
         }
     }

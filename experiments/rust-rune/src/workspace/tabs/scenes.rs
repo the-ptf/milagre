@@ -93,3 +93,35 @@ pub fn close_main(s: &mut State) {
     let id = chat_tab(s, MAIN);
     s.tabs_request_close(&id);
 }
+
+pub fn terminal(s: &mut State) {
+    family(s);
+    crate::workspace::panel::terminal::open_new(s, None, None);
+    sync::update(s, 0.0);
+}
+
+pub fn paradise(s: &mut State) {
+    family(s);
+    s.tabs_open_designs(&crate::workspace::panel::designs::Page::Canvas);
+    sync::update(s, 0.0);
+}
+
+pub fn worktree_chat(s: &mut State) {
+    family(s);
+    s.tabs_open_new_chat();
+}
+
+pub fn lone_chat(s: &mut State) {
+    family(s);
+    let key = key_of(s, ALIGN);
+    s.sidebar.data.chat_mut(&key).unwrap().parent = None;
+    sync::update(s, 0.0);
+}
+
+pub fn back_in_tab(s: &mut State) {
+    lone_chat(s);
+    s.tabs_request_close(&chat_tab(s, ALIGN));
+    s.tabs_confirm_close();
+    s.sidebar_undo();
+    sync::update(s, 0.0);
+}

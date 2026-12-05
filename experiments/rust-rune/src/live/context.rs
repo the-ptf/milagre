@@ -52,6 +52,10 @@ impl Context for LiveContext<'_> {
         self.with_state(scope, |state| checkout_of(state, &folder))
     }
 
+    fn worktree_at(&self, computer: &str, folder: &str) -> Option<(String, WorktreeId)> {
+        self.store.read(|reducer| reducer.worktree_at(computer, folder))
+    }
+
     fn style(&self) -> Style {
         let concise = self.setting("claudeReplies").and_then(|value| value.as_str().map(|replies| replies != "normal"));
         let tldr = self.setting("tldrEnabled").and_then(|value| value.as_bool());

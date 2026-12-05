@@ -335,6 +335,17 @@ impl Reducer {
         self.remote.values().find_map(|remote| remote.states.get(scope).cloned())
     }
 
+    pub fn worktree_at(&self, computer: &str, folder: &str) -> Option<(String, crate::data::WorktreeId)> {
+        let in_scope = |scope: &String, state: &crate::data::ScopeState| {
+            state.worktrees.values().find(|worktree| worktree.path.as_ref() == folder).map(|worktree| (scope.clone(), worktree.id))
+        };
+        if computer == LOCAL {
+            self.projects.iter().find_map(|(scope, open)| in_scope(scope, open.state.as_ref()?))
+        } else {
+            self.remote.get(computer)?.states.iter().find_map(|(scope, read)| in_scope(scope, &read.state))
+        }
+    }
+
     pub fn runs_of(&self, computer: &str) -> ChatRuns {
         if computer == LOCAL { self.runs.clone() } else { self.remote.get(computer).map(|remote| remote.runs.clone()).unwrap_or_default() }
     }

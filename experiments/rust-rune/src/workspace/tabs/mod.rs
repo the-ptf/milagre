@@ -14,6 +14,7 @@ pub mod card;
 pub mod keys;
 pub mod new_tab;
 pub mod set;
+pub mod stage;
 pub mod sync;
 pub mod view;
 pub mod workspace;

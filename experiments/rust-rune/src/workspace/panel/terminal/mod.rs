@@ -37,7 +37,9 @@ use std::sync::mpsc::Receiver;
 use rune::Tx;
 use serde_json::{Map, Value};
 
-pub use view::drawer;
+pub use view::{drawer, full_stage};
+
+use crate::workspace::tabs::stage::terminal_stage;
 
 use self::client::{Session, call, landed};
 use self::emulator::Size;
@@ -226,9 +228,36 @@ pub fn open_new(s: &mut State, command: Option<String>, block: Option<String>) {
     }
 }
 
+pub fn show_or_open(s: &mut State) {
+    let active = s.terminals.chat(s.open.as_deref()).and_then(|entry| entry.active.clone());
+    if let Some(id) = active {
+        show(s, &id);
+    } else {
+        open_new(s, None, None);
+    }
+}
+
+pub fn stage(s: &mut State, id: &str) {
+    let Some(chat) = (*s.open).clone() else { return };
+    let focused = s.terminals.focused;
+    let entry = s.terminals.chats.entry(chat).or_default();
+    let id: Arc<str> = id.into();
+    if entry.active.as_ref() != Some(&id) || !focused {
+        entry.active = Some(id.clone());
+        s.terminals.focus_next = Some(id);
+    }
+}
+
+fn visible(s: &State) -> bool {
+    terminal_stage(s).is_some() || (*s.terminal_open && !crate::workspace::tabs::sync::strip_shown(s))
+}
+
 /// Shows Terminal `id` and gives it the keyboard.
 pub fn show(s: &mut State, id: &Arc<str>) {
     let Some(chat) = (*s.open).clone() else { return };
+    if s.tabs_open_terminal(&chat, id) {
+        return;
+    }
     let entry = s.terminals.chats.entry(chat).or_default();
     entry.active = Some(id.clone());
     entry.open = true;
@@ -325,6 +354,8 @@ fn apply_list(s: &mut State, chat: &str, terminals: Vec<TerminalInfo>) {
     if current && was && !entry.open {
         *s.terminal_open = false;
     }
+    let ids = entry.ids.clone();
+    s.tabs_keep_terminals(chat, |id| ids.iter().any(|known| known.as_ref() == id));
 }
 
 fn add(s: &mut State, info: TerminalInfo) {
@@ -335,6 +366,10 @@ fn add(s: &mut State, info: TerminalInfo) {
     if !entry.ids.contains(&id) {
         entry.ids.push(id.clone());
     }
+    if s.tabs_open_terminal(&chat, &id) {
+        return;
+    }
+    let entry = s.terminals.chats.entry(chat.clone()).or_default();
     entry.active = Some(id.clone());
     entry.open = true;
     if s.open.as_deref() == Some(chat.as_str()) {
@@ -357,6 +392,7 @@ fn remove(s: &mut State, chat: &str, id: &Arc<str>) {
     if s.open.as_deref() == Some(chat) {
         *s.terminal_open = entry.open;
     }
+    s.tabs_keep_terminals(chat, |known| known != id.as_ref());
 }
 
 fn land_opening(s: &mut State) -> bool {
@@ -453,7 +489,7 @@ fn shells(s: &mut State, clock: f64) -> (bool, Option<f64>) {
         shell_chosen(s, answer);
         changed = true;
     }
-    if !*s.terminal_open || s.open.is_none() {
+    if !visible(s) || s.open.is_none() {
         return (changed, None);
     }
     if s.terminals.profiles_read.is_none() && clock >= s.terminals.profiles_due {
@@ -473,8 +509,9 @@ fn shells(s: &mut State, clock: f64) -> (bool, Option<f64>) {
 }
 
 fn blink(s: &mut State, clock: f64) -> (bool, Option<f64>) {
+    let visible = visible(s);
     let t = &mut *s.terminals;
-    if !(t.focused && *s.terminal_open) {
+    if !(t.focused && visible) {
         let changed = !t.blink_on;
         t.blink_on = true;
         return (changed, None);
@@ -512,7 +549,7 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let (blinked, blink_due) = blink(s, clock);
     changed |= pumped || shells_changed || blinked;
     if let Some(id) = s.terminals.focus_next.clone()
-        && *s.terminal_open
+        && visible(s)
         && s.terminals.chat(s.open.as_deref()).and_then(|entry| entry.active.as_ref()) == Some(&id)
     {
         s.terminals.focus_next = None;

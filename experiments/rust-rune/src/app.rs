@@ -291,18 +291,31 @@ impl State {
 
     /// Opens a dock panel, closing others that no longer fit; an open one stays as it is.
     pub fn open_dock(&mut self, kind: PanelKind) {
+        if kind == PanelKind::Artifacts && self.tabs_open_designs(&workspace::panel::designs::Page::Canvas) {
+            return;
+        }
         let room = workspace::close_room(self);
         self.dock.open(kind, room);
     }
 
     /// A dock panel's corner toggle or shortcut.
     pub fn toggle_dock(&mut self, kind: PanelKind) {
+        if kind == PanelKind::Artifacts && workspace::tabs::stage::open_chat_id(self).is_some() {
+            if !self.tabs_close_designs() {
+                self.open_dock(kind);
+            }
+            return;
+        }
         let room = workspace::close_room(self);
         self.dock.toggle(kind, room);
     }
 
     pub fn toggle_terminal(&mut self) {
-        *self.terminal_open = !*self.terminal_open;
+        if workspace::tabs::stage::open_chat_id(self).is_some() {
+            workspace::panel::terminal::show_or_open(self);
+        } else {
+            *self.terminal_open = !*self.terminal_open;
+        }
     }
 
     /// ⌘⇧T: the other scheme from the one drawn.

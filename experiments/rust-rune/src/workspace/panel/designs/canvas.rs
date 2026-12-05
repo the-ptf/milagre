@@ -105,10 +105,10 @@ fn page_menu(s: &State, look: Look, layer: &mut Layer) -> El {
         |s: &mut State| &mut s.surfaces,
         move |s: &mut State, index, _| {
             if index == 0 {
-                s.designs_page(Page::Canvas);
+                s.designs_pick_page(Page::Canvas);
             } else if let Some(p) = s.designs.library.get(index - 1) {
                 let id = p.id.clone();
-                s.designs_page(Page::Library(id));
+                s.designs_pick_page(Page::Library(id));
             } else {
                 s.designs_page_show();
             }
@@ -140,15 +140,17 @@ pub fn header(s: &State, look: Look, layer: &mut Layer) -> El {
             )
             .size(IconSide::S24)
             .toggle(if expanded { Toggle::On } else { Toggle::Off })
-            .on_press(|s: &mut State, _| s.designs.expanded = !s.designs.expanded)
+            .on_press(|s: &mut State, _| s.designs_toggle_expanded())
             .build(look),
         )
         .child(
             IconButton::new("designs/close", &icons::CANCEL_01, "Close the Artifact panel")
                 .size(IconSide::S24)
                 .on_press(|s: &mut State, _| {
-                    s.designs.expanded = false;
-                    s.dock.close(PanelKind::Artifacts);
+                    if !s.tabs_close_designs() {
+                        s.designs.expanded = false;
+                        s.dock.close(PanelKind::Artifacts);
+                    }
                 })
                 .build(look),
         )
