@@ -107,6 +107,8 @@ pub struct State {
     pub pull_requests: Tracked<crate::pull_requests::PullRequests>,
     /// Angelo: what the window knows of it, and its page (`angelo`).
     pub angelo: Tracked<crate::angelo::Angelo>,
+    /// Workspace tabs: each Worktree's tab set and the strip's own state (`workspace::tabs`).
+    pub tabs: Tracked<crate::workspace::tabs::Tabs>,
 }
 
 impl State {
@@ -174,6 +176,7 @@ impl State {
             link: Tracked::new(Default::default()),
             pull_requests: Tracked::new(Default::default()),
             angelo: Tracked::new(Default::default()),
+            tabs: Tracked::new(Default::default()),
         }
         .with_composer()
     }
@@ -310,6 +313,8 @@ fn on_key(s: &mut State, key: &KeyEvent, tx: &mut Tx) -> bool {
         || workspace::panel::simulator::escape(s, key)
         || workspace::chat::pills::escape(s, key)
         || crate::canvas::escape_key(s, key, tx)
+        || crate::workspace::tabs::keys::on_key(s, key, tx)
+        || crate::workspace::tabs::new_tab::on_key(s, key, tx)
         || crate::platform::keys::route(s, key, tx)
 }
 
@@ -382,6 +387,7 @@ fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
     let timers = crate::ui::timers::poll(s, |s| &mut s.timers, clock, tx) | s.dialogs_land() | s.onboarding_land();
     let timers = s.palette_search_poll() | crate::dialogs::issues::poll(s) | timers;
     let timers = crate::pull_requests::poll(s, clock, tx) | crate::angelo::poll(s) | timers;
+    let timers = crate::workspace::tabs::sync::poll(s, clock, tx) | timers;
     crate::memory::poll(s, clock);
     gallery || markdown || column || live || sidebar || review || browser || terminals || canvas || timers
 }

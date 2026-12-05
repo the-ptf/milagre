@@ -184,10 +184,12 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         })
         .child(backdrop::view(look, s.window()))
         .child(if s.canvas.open { crate::canvas::view::view(s, look) } else { main(s, look, &mut layer) })
+        .children(tabs::new_tab::view(s, look))
         .children(sidebar_card::view(s, look))
         .children((!s.canvas.open && !page_shown(s)).then(|| details::view(s, look)).flatten())
         .children(panel::simulator::focus_card(s, look))
-        .child(top_bar::view(s, look));
+        .child(top_bar::view(s, look, &mut layer));
+    tabs::card::close_dialog(s, look, &mut layer);
     crate::canvas::chrome::overlays(s, look, &mut layer);
     layer.extend(sidebar::overlays(s, look));
     layer.extend(chat::overlays(s, look, cx));
