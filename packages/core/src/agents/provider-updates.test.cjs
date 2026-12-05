@@ -97,23 +97,60 @@ test("one computer serializes requests from multiple clients, joins duplicates a
       return { ok: true };
     },
   });
+  const snapshot = (offer) => queue.snapshot([offer]).find((row) => row.provider === offer.provider);
+  queue.snapshot([cli, codex]);
   const a = queue.add(cli.provider, cli.version);
   await started.promise;
   const b = queue.add(codex.provider, codex.version);
   assert.equal(queue.add(codex.provider, codex.version), b);
-  assert.equal(queue.snapshot(codex).queueState, "queued");
-  assert.equal(queue.snapshot(cli).progress.received, 15);
+  assert.equal(snapshot(codex).queueState, "queued");
+  assert.equal(snapshot(cli).progress.received, 15);
   assert.equal(calls.length, 1);
   first.resolve({ ok: false, error: "Download failed", log: "Timed out" });
   assert.equal((await a).ok, false);
   assert.equal((await b).ok, true);
-  assert.equal(queue.snapshot(cli).log, "Timed out");
-  assert.equal(queue.snapshot({ ...cli, version: "2.2.0" }).queueState, "available");
+  assert.equal(snapshot(cli).log, "Timed out");
+  assert.equal(snapshot({ ...cli, version: "2.2.0" }).queueState, "available");
   assert.equal((await queue.add(cli.provider, cli.version)).ok, true);
-  assert.equal(queue.snapshot(cli).queueState, "available");
+  assert.equal(snapshot(cli).queueState, "available");
   assert.deepEqual(calls, [
     [cli.provider, cli.version],
     [codex.provider, codex.version],
     [cli.provider, cli.version],
   ]);
+});
+
+test("a pending target stays visible until settled and a newer target gets its own installer", async () => {
+  const oldOffer = { provider: "codex", installedVersion: "1.0.0", version: "2.0.0" };
+  const newOffer = { ...oldOffer, version: "2.1.0" };
+  const first = Promise.withResolvers();
+  const second = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const nextStarted = Promise.withResolvers();
+  const queue = createCliUpdateQueue({
+    changed() {},
+    progress() {},
+    install(_provider, version) {
+      if (version === oldOffer.version) {
+        started.resolve();
+        return first.promise;
+      }
+      assert.equal(version, newOffer.version);
+      nextStarted.resolve();
+      return second.promise;
+    },
+  });
+  queue.snapshot([oldOffer]);
+  const early = queue.add(oldOffer.provider, oldOffer.version);
+  await started.promise;
+  assert.deepEqual(queue.snapshot([])[0], { ...oldOffer, queueState: "updating", progress: { phase: "install" } });
+  assert.equal(queue.snapshot([newOffer])[0].version, oldOffer.version);
+  const later = queue.add(newOffer.provider, newOffer.version);
+  assert.notEqual(early, later);
+  first.resolve({ ok: true });
+  await nextStarted.promise;
+  assert.deepEqual(queue.snapshot([])[0], { ...newOffer, queueState: "updating", progress: { phase: "install" } });
+  second.resolve({ ok: true });
+  await later;
+  assert.deepEqual(queue.snapshot([]), []);
 });

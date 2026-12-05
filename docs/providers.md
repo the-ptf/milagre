@@ -95,7 +95,7 @@ Every provider, Claude and Codex included, starts its process and loads a resume
 
 ## CLI updates
 
-Each computer runs one CLI installer at a time. Desktop and phone submit updates to the same host queue so closing the card or disconnecting a client lets queued installers finish. A retry joins an outstanding request for the same provider. Clients connected to an older host serialize their own requests while connected. The card shows byte counts when the installer reports a download size. Running Chats keep their current process.
+Each computer runs one CLI installer at a time. Desktop and phone submit updates to the same host queue so closing the card or disconnecting a client lets queued installers finish. A retry joins an outstanding request for the same provider and target version. Clients connected to an older host serialize their own requests while connected. The card shows byte counts when the installer reports a download size. Running Chats keep their current process.
 
 ## Accounts
 

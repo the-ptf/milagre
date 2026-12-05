@@ -622,7 +622,7 @@ function registerChatStatus({
       return { ...result, status: status[provider] };
     },
   });
-  commands.handle("agent:provider-updates", async () => (await providerUpdates()).map(queue.snapshot));
+  commands.handle("agent:provider-updates", async () => queue.snapshot(await providerUpdates()));
   commands.handle("agent:cli-status", async (_event, scope) => agentCliStatus(await validateAccountScope(scope, true)));
   commands.handle("agent:update-cli", async (_event, provider, targetVersion) => {
     if (!PROVIDERS.includes(provider)) throw new Error("Unknown provider.");
