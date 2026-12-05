@@ -552,7 +552,14 @@ mod tests {
         let mocks = made.mocks.lock().unwrap().clone();
         assert_eq!(mocks.len(), 2);
         assert_eq!(made.drains.lock().unwrap().len(), 2);
-        let (a, b) = (&mocks[0].1, &mocks[1].1);
+        let made_for = |cwd: &str| {
+            &mocks
+                .iter()
+                .find(|(request, _)| request["cwd"] == cwd)
+                .unwrap()
+                .1
+        };
+        let (a, b) = (made_for("/a"), made_for("/b"));
         assert_eq!(a.state.lock().unwrap().turns.len(), 2);
         assert_eq!(b.state.lock().unwrap().turns.len(), 1);
 
