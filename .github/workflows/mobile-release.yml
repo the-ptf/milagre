@@ -1,5 +1,6 @@
 # Builds a new native phone app from main on EAS and ships it: iOS to TestFlight, Android as the APK on the newest
-# GitHub release (the site's /download/android serves it from there). Every run waits for Victor's approval on the
+# GitHub release (the site's /download/android serves it from there) and as an app bundle on Google Play's internal
+# testing track, as a draft to promote in the Play Console. Every run waits for Victor's approval on the
 # mobile-release environment before anything builds. Ship JS-only changes with "Mobile OTA" instead.
 name: Mobile release
 on:
@@ -94,3 +95,25 @@ jobs:
           mv "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/$name"
           gh release upload "$tag" "$RUNNER_TEMP/$name" --clobber
           echo "Attached $name to $tag; /download/android serves it now." >> "$GITHUB_STEP_SUMMARY"
+      # Google Play takes an app bundle, not the APK. The play submit profile uses the Google service account key in
+      # the project's EAS credentials and leaves the release as a draft on the internal track.
+      - name: Build the Google Play app bundle
+        if: matrix.platform == 'android'
+        working-directory: apps/mobile
+        run: |
+          npx eas-cli@latest build --platform android --profile play --non-interactive --wait --json > "$RUNNER_TEMP/play.json"
+          node -e '
+            const fs = require("fs");
+            const [b] = JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP + "/play.json", "utf8"));
+            if (b?.status !== "FINISHED") { console.error(`EAS build ended ${b?.status}`); process.exit(1); }
+            const line = `play bundle ${b.appVersion} (${b.appBuildVersion}), EAS ${b.id.slice(0, 8)}, runtime ${b.runtime?.version}`;
+            console.log(line);
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, line + "\n");
+            fs.appendFileSync(process.env.GITHUB_ENV, `PLAY_BUILD_ID=${b.id}\nPLAY_VERSION=${b.appVersion} (${b.appBuildVersion})\n`);
+          '
+      - name: Submit to Google Play
+        if: matrix.platform == 'android'
+        working-directory: apps/mobile
+        run: |
+          npx eas-cli@latest submit --platform android --profile play --id "$PLAY_BUILD_ID" --non-interactive --wait
+          echo "Sent $PLAY_VERSION to Google Play's internal track as a draft; roll it out or promote it in the Play Console." >> "$GITHUB_STEP_SUMMARY"
