@@ -380,7 +380,7 @@ impl Profile {
             &relevant,
             &Value::Object(reach),
         )
-        .map_err(ToolError)?;
+        .map_err(ToolError::Failed)?;
         let mut found: Vec<Side> = Vec::new();
         for item in reached {
             let path = item["worktree_path"].as_str().unwrap_or_default();

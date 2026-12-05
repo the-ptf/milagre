@@ -520,6 +520,46 @@ Chats here) and lone surrogates after a cut.
 - Delegations: `delegate`, reports back, Subchats, Negotiations (`conclude_negotiation`), `delegation_detach`.
 - Items 2 and 5 of CP5b's list are covered in the section above; the CP5c differential still strips diff counts and `linked_git` channels.
 
+### CP5d: approval cards, chat_set_mode, chat_respond and chat_start on the profile owner (2026-12-04)
+
+Commits after `13dc2fc20`. Fake providers only; no real turn, no CLI login read.
+
+**Scope reached:** item 3 (approval cards for Projects outside a Chat's scope, Allow once, Always allow into
+`chat-grants.json`, deny, cancelled at the turn's end or an interrupt) and part of item 1 (`chat_set_mode`,
+`chat_respond`, `chat_start`). Cards follow Node's `PendingPermissions` per live session and reach the caller's
+Chat as `agent:event`s through the session's queue. A command waiting on a card, a mode change or an answer leaves
+the profile lock and runs again from its start once it settles, with what it already got, so nothing is asked, sent
+or journalled twice. 21 tools served.
+
+**Evidence:** `tests/cp5d_differential.rs` + `cp5d-differential.cjs` (CP5c fixture, Node's `PendingPermissions`
+decorating the fake sessions): **83 cases (53 runs: 19 `chat_start`, 16 `chat_respond`, 8 `chat_set_mode`), 0
+differences** on repeated runs; CP5a (60), CP5b (137, one more `command:describe`) and CP5c (77) still at 0.
+Strict Clippy on profile-owner (default, `chat-fixture`, `real-providers`), `cargo fmt --check`,
+`agent-tool-contract.cjs --check` clean. rust-owner untouched. The shared harness now only answers cards whose
+tool is `Milagre`.
+
+**Independent review:** a cold opus review found no P1 and six P2. Fixed: a `chat_start` re-run after its message
+was sent (waiting on the asked mode) no longer repeats its checks, so it can't add a wrong mid-turn note, refuse an
+ancestor or raise a second card, and a target whose mode changed while the card waited fails with Node's "Chat
+permission mode changed" text; cards are replayed by their place in the command, not by title, so a Chat renamed
+while a card waits isn't asked twice; a caller whose session closed while its card waited gets `APPROVAL_CANCELLED`,
+not `PERMISSION_APPROVAL_REQUIRED`; a `chat_respond` re-run keeps the approval or question it first found, so one
+answered elsewhere meanwhile gives `accepted: false` as in Node; cards and modes are kept per provider session and
+only the current turn's end or close cancels them (a handoff no longer wipes the new session's); ACP, OpenCode and
+Pi keep their mode across a turn that names none. P3 fixed: Node's `provider_capabilities` for the mid-turn note,
+a dead agent-tools branch removed, `allow-for-chat` on a confirm card covered. Not taken: one shared scope card per
+caller and Project for concurrent requests, Node's ENOENT text for a vanished Worktree root, image reads under the
+profile lock, and the Subchat answer sender (part of the unported Subchat follow-up).
+
+**Left after CP5d:**
+
+- MCP tools: `chat_edit`, `worktree_create/remove/link/unlink` (Link writes need the canvas Chat modes,
+  `linkAdded` notes and `canvas:links-changed`), designs, artifacts, `browser_list`; `agent:models` (so
+  `chat_start` validates no effort); Subchat suggestions and the answer follow-up; the HTTP MCP endpoint.
+- Lazy `project:state` on first admission (the differentials still read each Project first).
+- Links: shared Link Chats, Link roots, canvas Chat modes, the Worktree parts of `assertWritable`.
+- Delegations: `delegate`, reports back, Subchats, Negotiations (`conclude_negotiation`), `delegation_detach`.
+
 Local branch `poc/rust-tauri-local`, parent Chat `/Users/victor/Code/personal/milagre-ade#10904`. Nothing pushed. The migration is **not complete**: the ordinary installed Rust shell still needs the production Node owner; the separate Rust Preview owns its dedicated Rust backend. Keep the existing React UI and retained features. Only browser embedding, voice, floating inbox and decorative effects may be omitted.
 
 Never restart/replace the production host, take over live locks, launch a second live writer or change the native mobile fingerprint without explicit approval. Experimental ownership checks use separate dedicated roots or isolated copies. Real-provider evidence is stated explicitly below; other provider checks remain fake-process evidence. A passing library test is not a production cutover.

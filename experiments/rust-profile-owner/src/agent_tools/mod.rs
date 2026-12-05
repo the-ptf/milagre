@@ -26,24 +26,27 @@ fn contract() -> &'static Contract {
     })
 }
 
-/// A tool's failure: the text its caller gets with `isError`.
-struct ToolError(String);
+/// A tool's failure: the text its caller gets with `isError`, or the approval card it waits on.
+enum ToolError {
+    Failed(String),
+    Waits,
+}
 
 impl From<RpcError> for ToolError {
     fn from(error: RpcError) -> Self {
-        Self(error.message)
+        Self::Failed(error.message)
     }
 }
 
 impl From<String> for ToolError {
     fn from(message: String) -> Self {
-        Self(message)
+        Self::Failed(message)
     }
 }
 
 impl From<&str> for ToolError {
     fn from(message: &str) -> Self {
-        Self(message.into())
+        Self::Failed(message.into())
     }
 }
 
@@ -63,6 +66,9 @@ fn picked(source: &Value, fields: &[&str]) -> Map<String, Value> {
     out
 }
 
+#[path = "approvals.rs"]
+mod approvals;
+pub(crate) use approvals::Replay;
 #[path = "linked.rs"]
 mod linked;
 #[path = "management.rs"]
@@ -73,6 +79,10 @@ mod operations;
 mod progress;
 #[path = "scope.rs"]
 mod scope;
+#[path = "start.rs"]
+mod start;
+#[path = "steering.rs"]
+mod steering;
 use progress::*;
 
 impl Profile {
@@ -113,7 +123,7 @@ impl Profile {
         let outcome = match tools() {
             Err(error) => Err(ToolError::from(error)),
             Ok(tools) if !tools.iter().any(|tool| tool["name"] == name) => {
-                Err(ToolError(unavailable()))
+                Err(ToolError::Failed(unavailable()))
             }
             Ok(_) => {
                 let input = present(request.get("input"))
@@ -121,14 +131,15 @@ impl Profile {
                     .cloned()
                     .unwrap_or_else(|| json!({}));
                 milagre_tools::schema::parse(&contract().parsing[name], &input)
-                    .map_err(ToolError)
+                    .map_err(ToolError::Failed)
                     .and_then(|input| self.run_tool(core, &chat, name, &input, publication))
                     .and_then(|text| self.still_active(core, &path, id, name).map(|()| text))
             }
         };
         let (text, error) = match outcome {
             Ok(text) => (text, false),
-            Err(ToolError(text)) => (text, true),
+            Err(ToolError::Failed(text)) => (text, true),
+            Err(ToolError::Waits) => (String::new(), true),
         };
         Ok(json!({"text": text, "images": [], "isError": error}))
     }
@@ -366,6 +377,21 @@ impl Profile {
                 text(json!({"chatId": key, "stopped": running}))
             }
             "chat_update" => self.update_chat(core, input, publication),
+            "chat_set_mode" => text(self.set_chat_mode(core, chat, input, publication)?),
+            "chat_respond" => text(self.respond(core, chat, input, publication)?),
+            "chat_start" => {
+                let result = self.operation(
+                    core,
+                    chat,
+                    name,
+                    input,
+                    publication,
+                    |profile, core, operation| {
+                        profile.start_chat(core, chat, input, operation, publication)
+                    },
+                )?;
+                text(result)
+            }
             "chat_create" => {
                 let result = self.operation(
                     core,

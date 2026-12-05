@@ -319,6 +319,23 @@ pub fn mark_disconnected_subagents(mut state: Value, live: impl Fn(&str) -> bool
     state
 }
 
+/// Node's key order for a Chat whose summary was made on read: last, after what reconcile added.
+pub(crate) fn summaries_last(
+    mut state: Value,
+    unsummarized: &std::collections::HashSet<String>,
+) -> Value {
+    if let Some(Value::Object(sessions)) = state.get_mut("sessions") {
+        for id in unsummarized {
+            if let Some(Value::Object(session)) = sessions.get_mut(id) {
+                if let Some(summary) = session.shift_remove("summary") {
+                    session.insert("summary".into(), summary);
+                }
+            }
+        }
+    }
+    state
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
