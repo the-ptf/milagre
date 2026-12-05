@@ -775,7 +775,11 @@ impl Profile {
     }
 
     /// The account scopes (accounts-wiring accountScopes): registered Projects, then Links.
-    fn account_scope(&self, core: &mut Core, key: Option<&Value>) -> Result<String, RpcError> {
+    pub(super) fn account_scope(
+        &self,
+        core: &mut Core,
+        key: Option<&Value>,
+    ) -> Result<String, RpcError> {
         let key = match key {
             None | Some(Value::Null) => return Err(failed("Choose a Project or Link.")),
             Some(key) if jsjson::is_undefined(key) => {

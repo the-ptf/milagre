@@ -428,6 +428,83 @@ pub fn grok_models(options: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// `ANTIGRAVITY_FAMILY_COPY`: Milagre's description of a family, and whether it is recommended.
+const ANTIGRAVITY_FAMILY_COPY: [(&str, &str, bool); 5] = [
+    ("gemini-4-argon", "For complex work", true),
+    ("gemini-3.8-flash", "Fast", true),
+    ("gemini-3.1-pro", "For complex work (Enterprise)", false),
+    (
+        "gemini-3.7-flash",
+        "Previous generation fast model (Enterprise)",
+        false,
+    ),
+    ("gemini-3.6-flash", "Older fast model (Enterprise)", false),
+];
+
+/// models.cjs `sentence(text)`: trimmed, without a final period.
+pub fn sentence(text: &str) -> String {
+    let text = text.trim();
+    text.strip_suffix('.').unwrap_or(text).to_owned()
+}
+
+fn js_string(value: &Value) -> String {
+    match value {
+        Value::Null => String::new(),
+        Value::String(text) => text.clone(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::Number(_) => milagre_owner_store::jsjson::to_string(value),
+        Value::Array(items) => items.iter().map(js_string).collect::<Vec<_>>().join(","),
+        Value::Object(_) => "[object Object]".to_owned(),
+    }
+}
+
+/// models.cjs `antigravityModels(offered, current)`: the families Antigravity offers (its catalog when the session
+/// offered none) as Milagre's models.
+pub fn antigravity_models(offered: &Value, current: Option<&str>) -> Vec<Value> {
+    let valid = valid_options(offered);
+    let options = if valid.is_empty() {
+        antigravity_agent_options()
+    } else {
+        Value::Array(valid)
+    };
+    antigravity_families(&options, current)
+        .into_iter()
+        .map(|family| {
+            let id = family["id"].as_str().unwrap_or_default();
+            let copy = ANTIGRAVITY_FAMILY_COPY
+                .iter()
+                .find(|(family, _, _)| *family == id);
+            let efforts = family["efforts"].as_array().cloned().unwrap_or_default();
+            let first = &family["options"][0];
+            let own = if efforts.is_empty() {
+                js_string(&first["description"]).trim().to_owned()
+            } else {
+                String::new()
+            };
+            let description = match copy {
+                Some((_, text, _)) => (*text).to_owned(),
+                None if !own.is_empty() && first["value"].as_str() != Some(own.as_str()) => own,
+                None => String::new(),
+            };
+            let mut model = Map::new();
+            model.insert("id".into(), json!(id));
+            model.insert("name".into(), family["name"].clone());
+            model.insert("description".into(), json!(sentence(&description)));
+            model.insert(
+                "recommended".into(),
+                json!(copy.is_some_and(|(_, _, recommended)| *recommended)),
+            );
+            model.insert("efforts".into(), json!(efforts));
+            if truthy(&family["defaultEffort"]) {
+                model.insert("defaultEffort".into(), family["defaultEffort"].clone());
+            }
+            model.insert("ultracode".into(), json!(false));
+            model.insert("fastMode".into(), json!(false));
+            Value::Object(model)
+        })
+        .collect()
+}
+
 /// JavaScript truthiness.
 pub(crate) fn truthy(value: &Value) -> bool {
     match value {

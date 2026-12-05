@@ -152,7 +152,7 @@ pub fn opencode(
 /// The OpenCode servers every adapter of one owner shares, stopped once with the owner.
 #[derive(Clone, Default)]
 pub struct OpenCodeServers {
-    servers: Servers,
+    pub(crate) servers: Servers,
     stopped: Arc<AtomicBool>,
 }
 
@@ -176,20 +176,16 @@ impl OpenCodeServers {
     }
 }
 
-/// Antigravity, Kiro or Grok with TLDR on or off. `profile` is the folder Milagre owns for the agent: Antigravity's
+/// The session config of Antigravity, Kiro or Grok. `profile` is the folder Milagre owns for the agent: Antigravity's
 /// account folder (`GEMINI_HOME`) and Grok's profile (`GROK_HOME`), both already prepared by the app; Kiro has none
 /// and reads `~/.kiro` from `HOME`.
-#[allow(clippy::too_many_arguments)] // -- one launch capture plus the per-adapter choices, as `codex` takes them
-pub fn acp(
+pub fn acp_config(
     vendor: Vendor,
     launch: &AgentLaunch,
     profile: Option<&Path>,
-    skills_directory: &Path,
-    tldr_enabled: bool,
+    instructions: String,
     client_version: &str,
-    lifetime: Arc<dyn Send + Sync>,
-    check: Check,
-) -> Result<Adapter, String> {
+) -> Result<acp::AcpConfig, String> {
     let mut env = launch.env();
     let variable = match vendor {
         Vendor::Antigravity => Some("GEMINI_HOME"),
@@ -203,13 +199,11 @@ pub fn acp(
         (None, None) => {}
         _ => return Err(format!("{} has the wrong profile folder", vendor.name())),
     }
-    let skills = skills_directory.canonicalize().map_err(text)?;
     let mut config = acp::AcpConfig::new(
         Some(launch.program.to_string_lossy().into_owned()),
         env,
-        bundle(&skills)?.milagre_instructions(tldr_enabled, None, false),
+        instructions,
     );
-    config.skills_directory = Some(skills.to_string_lossy().into_owned());
     config.client_version = client_version.to_owned();
     if vendor == Vendor::Antigravity {
         config.temp_root = Some(
@@ -219,6 +213,28 @@ pub fn acp(
                 .join("milagre-antigravity"),
         );
     }
+    Ok(config)
+}
+
+/// Antigravity, Kiro or Grok with TLDR on or off, from [`acp_config`]. An Antigravity session records the models it
+/// offered in `report`.
+#[allow(clippy::too_many_arguments)] // -- one launch capture plus the per-adapter choices, as `codex` takes them
+pub fn acp(
+    vendor: Vendor,
+    launch: &AgentLaunch,
+    profile: Option<&Path>,
+    skills_directory: &Path,
+    tldr_enabled: bool,
+    client_version: &str,
+    report: Option<acp::discovery::AntigravityReport>,
+    lifetime: Arc<dyn Send + Sync>,
+    check: Check,
+) -> Result<Adapter, String> {
+    let skills = skills_directory.canonicalize().map_err(text)?;
+    let instructions = bundle(&skills)?.milagre_instructions(tldr_enabled, None, false);
+    let mut config = acp_config(vendor, launch, profile, instructions, client_version)?;
+    config.skills_directory = Some(skills.to_string_lossy().into_owned());
+    config.antigravity_report = report.filter(|_| vendor == Vendor::Antigravity);
     let adapter = acp::adapter(vendor, config, Some(check), Some(lifetime));
     let monitor = adapter.monitor();
     Ok(Adapter {

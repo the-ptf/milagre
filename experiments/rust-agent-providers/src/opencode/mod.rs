@@ -76,6 +76,16 @@ impl Config {
         }
     }
 
+    /// `listOpenCodeModels` on one of `servers`: the Go and Zen models OpenCode offers, `None` when it isn't there
+    /// or lists neither.
+    pub async fn list_models(&self) -> Option<Vec<Value>> {
+        let launch = self.launch()?;
+        let lease = self.servers.lease(&launch).await.ok()?;
+        let catalog = start::read_catalog(&lease.server, "", self.catalog_wait).await;
+        lease.release();
+        models::list_from_catalog(&Value::Array(catalog.ok()?))
+    }
+
     pub(crate) fn launch(&self) -> Option<Launch> {
         Some(Launch {
             program: self.program.clone()?,
@@ -98,15 +108,6 @@ pub struct OpenCodeDriver {
 impl OpenCodeDriver {
     pub fn config(&self) -> &Config {
         &self.config
-    }
-
-    /// `listOpenCodeModels`: the Go and Zen models OpenCode offers here, `None` when it isn't there or lists neither.
-    pub async fn list_models(&self) -> Option<Vec<Value>> {
-        let launch = self.config.launch()?;
-        let lease = self.config.servers.lease(&launch).await.ok()?;
-        let catalog = start::read_catalog(&lease.server, "", self.config.catalog_wait).await;
-        lease.release();
-        models::list_from_catalog(&Value::Array(catalog.ok()?))
     }
 
     /// `stopOpenCodeServers`: stops the shared servers, for an owner shutting down.

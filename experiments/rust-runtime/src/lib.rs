@@ -4,6 +4,8 @@
 pub mod acp_fixture;
 pub mod actor;
 #[cfg(feature = "profile-providers")]
+pub mod agent_models;
+#[cfg(feature = "profile-providers")]
 pub mod agent_providers;
 #[cfg(feature = "app-fixture")]
 mod app_content;

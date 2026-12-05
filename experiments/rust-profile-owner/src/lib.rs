@@ -283,6 +283,7 @@ pub fn start_with_title_model(
         Box::new(move |_, _, _| Ok(providers)),
         identities,
         Some(titles),
+        None,
     )
 }
 
@@ -299,7 +300,18 @@ pub(crate) fn start_composed(
     compose: Compose,
     identities: Arc<dyn accounts::Identities>,
 ) -> Result<Owner, String> {
-    start_titled(options, compose, identities, None)
+    start_titled(options, compose, identities, None, None)
+}
+
+/// [`start_composed`] whose `agent:models` is answered by `models`.
+#[cfg(feature = "real-providers")]
+pub(crate) fn start_with_models(
+    options: &Options,
+    compose: Compose,
+    identities: Arc<dyn accounts::Identities>,
+    models: handler::AgentModels,
+) -> Result<Owner, String> {
+    start_titled(options, compose, identities, None, Some(models))
 }
 
 fn start_titled(
@@ -307,6 +319,7 @@ fn start_titled(
     compose: Compose,
     identities: Arc<dyn accounts::Identities>,
     titles: Option<Arc<dyn TitleModel>>,
+    models: Option<handler::AgentModels>,
 ) -> Result<Owner, String> {
     let data_dir = std::fs::canonicalize(&options.data_dir).map_err(|error| {
         format!(
@@ -365,6 +378,9 @@ fn start_titled(
         let drains = profile.drains();
         if let Some(titles) = titles {
             profile.set_title_model(titles);
+        }
+        if let Some(models) = models {
+            profile.set_agent_models(models);
         }
         let providers = compose(&isolation, &data_lock, drains.clone())?;
         profile.register_providers(providers, identities);

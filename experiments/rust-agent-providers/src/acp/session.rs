@@ -257,6 +257,9 @@ impl Session {
         self.turn_active = true;
         self.cancel_requested = false;
         let result = self.begin_turn(&request).await;
+        if let Some(report) = &self.driver.config.antigravity_report {
+            report.record(self.state.field("models"), self.state.field("model"));
+        }
         self.sink.started(turn, result);
     }
 

@@ -177,7 +177,11 @@ pub struct Profile {
     turn_defaults: Arc<Mutex<crate::turn_defaults::TurnDefaults>>,
     checkpoints: Arc<crate::checkpoint_queue::Queue>,
     diffs: diffs::Diffs,
+    agent_models: std::sync::OnceLock<AgentModels>,
 }
+
+/// What answers `agent:models` (models.cjs `createModelCache`); it may block while the CLIs answer.
+pub(crate) type AgentModels = Arc<dyn Fn() -> Value + Send + Sync>;
 
 impl Profile {
     pub fn new(
@@ -230,6 +234,7 @@ impl Profile {
         Ok(Self {
             titles: Default::default(),
             diffs: Default::default(),
+            agent_models: Default::default(),
             checkpoints: checkpoint_handler::new_store(&data_dir),
             turn_defaults: Arc::new(Mutex::new(crate::turn_defaults::TurnDefaults::new(
                 defaults,
@@ -856,6 +861,9 @@ impl Handler for Profile {
             ])
             .map(|method| method.to_string())
             .collect();
+        if self.agent_models.get().is_some() {
+            methods.push("agent:models".into());
+        }
         if locked(&self.core).chats_enabled {
             methods.extend(
                 crate::chats::METHODS
@@ -880,6 +888,9 @@ impl Handler for Profile {
         })
     }
     fn invoke(&self, method: &str, args: &[Value], context: &ClientContext) -> RpcResult {
+        if let Some(models) = self.agent_models.get().filter(|_| method == "agent:models") {
+            return self.list_agent_models(models.clone(), args.first());
+        }
         let chats = locked(&self.core).chats_enabled;
         if chats && checkpoint_handler::METHODS.contains(&method) {
             return self.checkpoint_invoke(method, args, context);
@@ -929,6 +940,26 @@ impl Handler for Profile {
 }
 
 impl Profile {
+    pub(crate) fn set_agent_models(&self, models: AgentModels) {
+        let _ = self.agent_models.set(models);
+    }
+
+    /// chat-lifecycle.cjs `agent:models`: an optional account scope must still exist; the lists are read without the
+    /// profile lock, since a CLI can take seconds to answer.
+    fn list_agent_models(&self, models: AgentModels, scope: Option<&Value>) -> RpcResult {
+        self.check_owned()?;
+        {
+            let mut core = locked(&self.core);
+            if core.closed {
+                return Err(RpcError::new("CLOSING", "The daemon is closing"));
+            }
+            if let Some(scope) = scope.filter(|s| !s.is_null() && !jsjson::is_undefined(s)) {
+                self.account_scope(&mut core, Some(scope))?;
+            }
+        }
+        Ok(models())
+    }
+
     fn command(
         &self,
         method: &str,
