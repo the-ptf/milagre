@@ -6,7 +6,7 @@ import {
   GitPullRequestDraftIcon,
   GitPullRequestIcon,
   Tick02Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data.ts";
 
 export const PR_ICONS = {
   merged: GitMergeIcon,

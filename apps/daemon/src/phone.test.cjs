@@ -9,19 +9,13 @@ const { createDevices } = require("./devices.cjs");
 const { b64url } = require("@milagre/shared/relay-crypto");
 const { readIdentity } = require("./relay-identity.cjs");
 const { parsePairing } = require("@milagre/shared/pairing-link");
+const { pollUntil } = require("@milagre/core/agents/test-helpers");
 
 const PAIRING_WINDOW_MS = 10 * 60 * 1000;
 
 const ACCESS = { id: `${"a".repeat(32)}.access`, secret: "b".repeat(40) };
 
-async function waitFor(read) {
-  for (let i = 0; i < 400; i++) {
-    const value = await read();
-    if (value) return value;
-    await delay(5);
-  }
-  throw new Error("Timed out waiting for the phone");
-}
+const waitFor = (read) => pollUntil(read, { tries: 400, delayMs: 5, message: "Timed out waiting for the phone" });
 
 /** A bridge and tunnel that only record what the phone asks of them. */
 async function fixture(

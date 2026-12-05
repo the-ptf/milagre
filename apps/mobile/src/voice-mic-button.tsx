@@ -13,7 +13,7 @@ import Animated, {
   type SharedValue,
 } from "react-native-reanimated";
 import Svg, { Circle, Path } from "react-native-svg";
-import { Cancel01Icon, Mic01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Mic01Icon } from "./icon-data";
 import { withAlpha } from "@milagre/shared/themes";
 import { pressStyle } from "./primitives/press-style";
 import { Icon } from "./icons";

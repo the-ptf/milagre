@@ -1,11 +1,9 @@
 import { preferenceStorage as localStorage } from "../lib/preference-storage.ts";
-import { isTurnEnd } from "@milagre/shared/agent-runs";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { CoordinatorState, PullRequest } from "../model";
-import { chatInProject, sessionIdFromKey } from "../lib/agent-runs";
 import { pullRequestRefs, type PullRequestRef } from "../lib/chat-pull-requests";
 import { type PullRequestBlocker, updateBlockerDismissals } from "@milagre/shared/pr-blockers";
-import { bridgeForKey, onAnyAgentEvent } from "../lib/computer-bridge";
+import { bridgeForKey } from "../lib/computer-bridge";
 import { withChatPullRequests, withPullRequests } from "../lib/pull-request-answers";
 
 const DISMISSED_BLOCKERS = "milagre.dismissed-conflict-actions";
@@ -45,10 +43,6 @@ export function pollWhileActive(refresh: () => void, lastRefresh: () => number):
 
 const lastPullRequests = new Map<string, Record<string, PullRequest | null>>();
 const lastChatPullRequests = new Map<string, Record<string, Record<PullRequestRef, PullRequest | null>>>();
-const branchReadAt = new Map<string, number>();
-const chatReadAt = new Map<string, { at: number; refs: ReadonlySet<PullRequestRef> }>();
-const readKey = (projectPath: string, path: string) => `${projectPath}\n${path}`;
-const recent = (at: number | undefined) => at !== undefined && Date.now() - at < POLL_MS;
 
 type BranchSnapshot = { projectPath: string; prs: Record<string, PullRequest | null> };
 type ChatSnapshot = { projectPath: string; prs: Record<string, Record<PullRequestRef, PullRequest | null>> };
@@ -81,8 +75,6 @@ export function useWorktreePullRequests(projectPath: string, state: CoordinatorS
   }, [dismissedBlockers]);
   const dismissBlockerAction = (pr: PullRequest, blocker: PullRequestBlocker) =>
     setDismissedBlockers((current) => updateBlockerDismissals(current, pr, blocker));
-  const stateRef = useRef(state);
-  stateRef.current = state;
   const [snapshot, setSnapshot] = useState<BranchSnapshot>({ projectPath: "", prs: {} });
   const pathsKey = JSON.stringify(
     [
@@ -101,57 +93,6 @@ export function useWorktreePullRequests(projectPath: string, state: CoordinatorS
     ].sort(),
   );
 
-  const [legacyFor, setLegacyFor] = useState<string | null>(null);
-  const legacy = legacyFor === projectPath;
-
-  useEffect(() => {
-    if (!projectPath || !legacy) return;
-    const paths: string[] = JSON.parse(pathsKey);
-    let disposed = false;
-    let lastRefresh = 0;
-    const pending = new Set<string>();
-    const refresh = async (selected = paths) => {
-      lastRefresh = Date.now();
-      await Promise.all(
-        selected.map(async (path) => {
-          if (pending.has(path)) return;
-          pending.add(path);
-          try {
-            const pr = await bridgeForKey(projectPath)
-              .readPullRequest(path)
-              .catch(() => null);
-            if (!disposed) {
-              branchReadAt.set(readKey(projectPath, path), Date.now());
-              setDismissedBlockers((current) => updateBlockerDismissals(current, pr));
-              setSnapshot((current) => withBranchAnswers(current, projectPath, { [path]: pr }));
-            }
-          } finally {
-            pending.delete(path);
-          }
-        }),
-      );
-    };
-    const unread = paths.filter((path) => !recent(branchReadAt.get(readKey(projectPath, path))));
-    if (unread.length) void refresh(unread);
-    else lastRefresh = Date.now();
-    const stopPolling = pollWhileActive(
-      () => void refresh(),
-      () => lastRefresh,
-    );
-    const unsubscribe = onAnyAgentEvent(({ chatId, event }) => {
-      if (!chatInProject(projectPath, chatId) || !isTurnEnd(event)) return;
-      const current = stateRef.current;
-      const session = current?.sessions[sessionIdFromKey(chatId)];
-      const path = session && current?.worktrees[session.worktree_id]?.path;
-      if (path && paths.includes(path)) void refresh([path]);
-    });
-    return () => {
-      disposed = true;
-      stopPolling();
-      unsubscribe();
-    };
-  }, [projectPath, pathsKey, legacy]);
-
   const chatRefs = useMemo(() => {
     const byPath: Record<string, PullRequestRef[]> = {};
     for (const session of Object.values(state?.sessions ?? {})) {
@@ -167,55 +108,6 @@ export function useWorktreePullRequests(projectPath: string, state: CoordinatorS
   }, [state?.messages, state?.sessions, state?.worktrees]);
   const chatRefsKey = JSON.stringify(Object.entries(chatRefs).sort(([a], [b]) => a.localeCompare(b)));
   const [chatSnapshot, setChatSnapshot] = useState<ChatSnapshot>({ projectPath: "", prs: {} });
-  const chatSnapshotRef = useRef(chatSnapshot);
-  chatSnapshotRef.current = chatSnapshot;
-
-  useEffect(() => {
-    if (!projectPath || !legacy) return;
-    const entries: Array<[string, PullRequestRef[]]> = JSON.parse(chatRefsKey);
-    if (!entries.length) return;
-    let disposed = false;
-    let lastRefresh = 0;
-    const refresh = async (only?: string, fresh = false) => {
-      lastRefresh = Date.now();
-      const known = chatSnapshotRef.current.projectPath === projectPath ? chatSnapshotRef.current.prs : (lastChatPullRequests.get(projectPath) ?? {});
-      await Promise.all(
-        entries.map(async ([path, refs]) => {
-          if (only && path !== only) return;
-          // A merged PR stays merged; a pushed branch (push:) may get a new PR, so it's read again.
-          const selected = refs.filter((ref) => ref.startsWith("push:") || known[path]?.[ref]?.state !== "MERGED");
-          if (!selected.length) return;
-          const read = chatReadAt.get(readKey(projectPath, path));
-          if (fresh && read && recent(read.at) && selected.every((ref) => read.refs.has(ref))) return;
-          const prs = await bridgeForKey(projectPath)
-            .readPullRequests(path, selected)
-            .catch(() => selected.map(() => null));
-          if (disposed) return;
-          chatReadAt.set(readKey(projectPath, path), { at: Date.now(), refs: new Set(selected) });
-          setDismissedBlockers((current) => prs.reduce((next, pr) => updateBlockerDismissals(next, pr), current));
-          const answers = Object.fromEntries(selected.map((ref, index) => [ref, prs[index] ?? null]));
-          setChatSnapshot((current) => withChatAnswers(current, projectPath, { [path]: answers }));
-        }),
-      );
-    };
-    void refresh(undefined, true);
-    const stopPolling = pollWhileActive(
-      () => void refresh(),
-      () => lastRefresh,
-    );
-    const unsubscribe = onAnyAgentEvent(({ chatId, event }) => {
-      if (!chatInProject(projectPath, chatId) || !isTurnEnd(event)) return;
-      const current = stateRef.current;
-      const session = current?.sessions[sessionIdFromKey(chatId)];
-      const path = session && current?.worktrees[session.worktree_id]?.path;
-      if (path) void refresh(path);
-    });
-    return () => {
-      disposed = true;
-      stopPolling();
-      unsubscribe();
-    };
-  }, [projectPath, chatRefsKey, legacy]);
 
   useEffect(() => {
     if (!projectPath) return;
@@ -238,8 +130,7 @@ export function useWorktreePullRequests(projectPath: string, state: CoordinatorS
         setDismissedBlockers((current) => [...Object.values(found.worktrees), ...chatPrs].reduce((next, pr) => updateBlockerDismissals(next, pr), current));
         setSnapshot((current) => withBranchAnswers(current, projectPath, found.worktrees));
         setChatSnapshot((current) => withChatAnswers(current, projectPath, found.chats));
-      } catch (error) {
-        if (!disposed && error instanceof Error && /Unknown command/i.test(error.message)) setLegacyFor(projectPath);
+      } catch {
       } finally {
         reading = false;
         if (again && !disposed) {
@@ -248,7 +139,6 @@ export function useWorktreePullRequests(projectPath: string, state: CoordinatorS
         }
       }
     };
-    if (legacy) return;
     void read();
     const stopPolling = pollWhileActive(
       () => void read(),
@@ -263,7 +153,7 @@ export function useWorktreePullRequests(projectPath: string, state: CoordinatorS
       unsubscribe();
     };
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- a Worktree or Chat PR new to the Project is read again: the host polls only what it was asked for
-  }, [projectPath, pathsKey, chatRefsKey, legacy]);
+  }, [projectPath, pathsKey, chatRefsKey]);
 
   return {
     pullRequests: snapshot.projectPath === projectPath ? snapshot.prs : (lastPullRequests.get(projectPath) ?? NO_PRS),

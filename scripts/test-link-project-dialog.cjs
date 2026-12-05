@@ -2,9 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
-const { spawn } = require("node:child_process");
-const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, screenshotOf, waitForIn } = require("./electron-check.cjs");
 const preview = process.argv.includes("--preview");
 const names = ["rd-mobile-backend", "rd-mobile", "food-api", "food-web", "rd-food-merchant", "rd-food-apps", "shared-components", "notifications-service"];
 const projects = names.map((name) => ({
@@ -64,23 +62,9 @@ async function browserChecks() {
     show: preview,
     webPreferences: { backgroundThrottling: false },
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  const waitFor = async (source) => {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw Error("Timed out: " + source);
-  };
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    window.webContents.invalidate();
-    await delay(200);
-    await window.webContents.capturePage();
-    await delay(100);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
+  const screenshot = screenshotOf(window, { delayMs: 200, invalidate: true, warm: true });
   app.on("window-all-closed", () => app.quit());
   await window.loadURL(process.argv[2]);
   if (preview) {
@@ -196,53 +180,14 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const server = await createServer({
-    configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
-    cacheDir: path.resolve(__dirname, "../node_modules/.vite-link-dialog"),
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "link-dialog-fixture",
-        resolveId(id) {
-          if (id === "/__link-dialog.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__link-dialog.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__link-dialog") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root"></div><script type="module" src="/__link-dialog.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "link-dialog-fixture",
+    module: "/__link-dialog.tsx",
+    route: "/__link-dialog",
+    fixture,
+    vite: { configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"), cacheDir: path.resolve(__dirname, "../node_modules/.vite-link-dialog") },
+    args: [preview ? ["--preview"] : []],
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__link-dialog`, ...(preview ? ["--preview"] : [])], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  if (process.versions.electron) require("electron").app.exit(1);
-  else process.exitCode = 1;
-});
+runCheck(browserChecks, main, { exitApp: true });

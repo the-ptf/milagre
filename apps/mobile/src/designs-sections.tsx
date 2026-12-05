@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 import { SvgXml } from "react-native-svg";
 import { router } from "expo-router";
-import { BubbleChatIcon, PaintBoardIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon, PaintBoardIcon } from "./icon-data";
 import {
   DESIGNS_COPY,
   designDecisionLine,

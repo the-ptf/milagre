@@ -1,7 +1,7 @@
 import { radius } from "./design-tokens";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { Pressable, Text, View, type ViewInstance } from "react-native";
-import { Add01Icon, ArrowDown01Icon, ArrowRight01Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { Add01Icon, ArrowDown01Icon, ArrowRight01Icon, MoreHorizontalIcon } from "./icon-data";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { useAnimatedStyle, useSharedValue, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";

@@ -33,8 +33,11 @@ export interface HookStorage {
     delete(id: string): void;
     /** Oldest first. */
     list(): HookDeliveryEntry[];
+    /** The deliveries whole, oldest first, one query behind. */
+    [Symbol.iterator](): Iterator<HookDelivery>;
     size(): number;
     bytes(): number;
+    stats(hook: string): { stored: number; bytes: number; waiting: number; hookBytes: number };
   };
 }
 export interface HookDirectoryClient {
@@ -80,6 +83,13 @@ export function handleHookRequest(
   },
 ): Promise<Response>;
 export interface HookSql {
-  exec(query: string, ...bindings: unknown[]): { toArray(): Record<string, unknown>[]; one(): Record<string, unknown> };
+  exec(
+    query: string,
+    ...bindings: unknown[]
+  ): {
+    toArray(): Record<string, unknown>[];
+    one(): Record<string, unknown>;
+    [Symbol.iterator](): Iterator<Record<string, unknown>>;
+  };
 }
 export function sqlHookStorage(sql: HookSql): HookStorage;

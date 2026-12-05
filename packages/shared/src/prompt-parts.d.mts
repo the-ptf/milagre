@@ -20,6 +20,15 @@ export function promptParts(
     projects?: (name: string) => boolean;
   },
 ): PromptPart[];
+export function sentPromptParts(
+  prompt: string,
+  opts: {
+    skills: readonly string[];
+    files: (path: string) => boolean;
+    images?: number | ((index: number) => boolean);
+    chats?: (id: number) => boolean;
+  },
+): PromptPart[];
 export function promptImageBlocks<T>(prompt: string, images?: readonly T[]): PromptImageBlock<T>[];
 export function formatFileMention(path: string): string;
 export function formatImageMention(index: number): string;

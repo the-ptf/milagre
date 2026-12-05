@@ -1,4 +1,4 @@
-import { Redo02Icon, Undo02Icon } from "@hugeicons/core-free-icons";
+import { Redo02Icon, Undo02Icon } from "./icon-data";
 import type { CheckpointRestoreContext } from "@milagre/shared/model";
 import { checkpointRestoreAction, checkpointRestoreText } from "@milagre/shared/checkpoint-restore";
 import { PillButton } from "./primitives/pill-button";

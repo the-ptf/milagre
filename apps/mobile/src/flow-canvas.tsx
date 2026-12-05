@@ -4,7 +4,7 @@ import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import Animated, { Easing, useAnimatedProps, useAnimatedStyle, useSharedValue, withRepeat, withTiming, type SharedValue } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import Svg, { Path } from "react-native-svg";
-import { Add01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon } from "./icon-data";
 import type { FlowStep, FlowStepRun } from "@milagre/shared/model";
 import { layoutFlow, runPath, type FlowGraph, type FlowGraphEdge, type FlowPlace } from "@milagre/shared/routine-flow-graph";
 import { Icon } from "./icons";

@@ -1,5 +1,5 @@
 import { Text } from "react-native";
-import { ArrowShrink01Icon } from "@hugeicons/core-free-icons";
+import { ArrowShrink01Icon } from "./icon-data";
 import type { CompactionContext } from "@milagre/shared/model";
 import { compactionLabel, compactionText } from "@milagre/shared/compaction";
 import { lineHeight, type } from "./design-tokens";

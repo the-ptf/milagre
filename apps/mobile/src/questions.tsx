@@ -2,16 +2,7 @@ import { SecretQuestion } from "./secret-question";
 import { BugReportQuestion } from "./bug-report-question";
 import { useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, Text, TextInput, View } from "react-native";
-import {
-  ArrowLeft01Icon,
-  ArrowRight01Icon,
-  ArrowUp01Icon,
-  Cancel01Icon,
-  Image01Icon,
-  PencilEdit02Icon,
-  ShieldAlertIcon,
-  Tick02Icon,
-} from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, ArrowUp01Icon, Cancel01Icon, Image01Icon, PencilEdit02Icon, ShieldAlertIcon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, PermissionDecision, PermissionRequest, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { NEGOTIATION_ROUNDS } from "@milagre/shared/limits";
 import { NOTICE_SECONDS } from "@milagre/shared/voice-dictation";

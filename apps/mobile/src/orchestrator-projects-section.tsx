@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowRight01Icon, Search01Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, Search01Icon } from "./icon-data";
 import {
   COMPUTER_PREFERENCES,
   type ComputerPreference,

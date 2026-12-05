@@ -3,8 +3,9 @@ import { AppState } from "react-native";
 import { createAllComputersStore, type HostView, type ViewPolicy } from "./all-computers-store";
 import { listArchivedChats } from "./chat-list-archived";
 import { setChatPagesForeground, warmChatPages } from "./chat-pages";
+import { computerChatDisk } from "./computer-chat-disk";
 import { createClient } from "./client";
-import { savedChatDefaults, savedFoldedProjects, savedHiddenProjects, savedProjectOrder } from "./hosts-native";
+import { savedChatDefaults, savedFoldedProjects, savedHiddenProjects, savedProjectOrder, useChatDefaultsVersion } from "./hosts-native";
 import type { SavedHost } from "./hosts-store";
 import { newChatProjects, noProjectChoice, type NewChatProject, type NoProjectChoice } from "./new-chat-project";
 import type { Client, RecentProject } from "./client";
@@ -14,6 +15,7 @@ import { useSession } from "./session";
 export const allComputers = createAllComputersStore({
   createClient: (host) => createClient(host, fetch, 10000, relayRuntime),
   applyProjects: async (hostId, projects) => savedProjectOrder.apply(hostId, await savedHiddenProjects.apply(hostId, projects)),
+  disk: computerChatDisk,
   now: Date.now,
   random: Math.random,
   setTimer: (run, ms) => setTimeout(run, ms),
@@ -149,10 +151,14 @@ export function useNewChatProjects(read = false): NewChatProject[] {
 
 export function useNoProjectChoice(currentHostId: string | undefined): NoProjectChoice | undefined {
   const versions = useSyncExternalStore(allComputers.subscribe, allComputers.versions);
+  const defaultsVersion = useChatDefaultsVersion();
+  useEffect(() => {
+    void savedChatDefaults.loadLastComputer();
+  }, []);
   return useMemo(
     () => noProjectChoice(allComputers.views(), savedChatDefaults.readLastComputer(), currentHostId),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- versions changes exactly when a view does.
-    [versions, currentHostId],
+    [versions, currentHostId, defaultsVersion],
   );
 }
 

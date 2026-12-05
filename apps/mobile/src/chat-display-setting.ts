@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import { useSyncExternalStore } from "react";
+import { phoneSetting } from "./device-setting";
 import type { ChatList, CompactButtonDisplay, ToolCallDisplay } from "@milagre/shared/chat-display";
 import { speechModelFor, type DictationFixModel } from "@milagre/shared/dictation";
 import type { DictationActionPreference } from "@milagre/shared/voice-dictation";
@@ -25,37 +25,6 @@ import {
   saveExpandReasoning,
   saveToolCallDisplay,
 } from "./hosts-native";
-
-function phoneSetting<T>(initial: T, read: () => Promise<T>, save: (value: T) => Promise<void>) {
-  let value = initial;
-  let changed = false;
-  const listeners = new Set<() => void>();
-  void read().then((saved) => {
-    if (changed) return;
-    value = saved;
-    listeners.forEach((listener) => listener());
-  });
-  return function useSetting(): [T, (next: T) => void] {
-    const current = useSyncExternalStore(
-      (listener) => {
-        listeners.add(listener);
-        return () => {
-          listeners.delete(listener);
-        };
-      },
-      () => value,
-    );
-    return [
-      current,
-      (next) => {
-        changed = true;
-        value = next;
-        listeners.forEach((listener) => listener());
-        void save(next);
-      },
-    ];
-  };
-}
 
 export const useToolCallDisplay = phoneSetting<ToolCallDisplay>("compact", readToolCallDisplay, saveToolCallDisplay);
 

@@ -9,7 +9,7 @@ import {
   GitPullRequestIcon,
   Loading03Icon,
   Message01Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { pullRequestChecksLabel, pullRequestReviewBadge, type PullRequestRow } from "@milagre/shared/pull-request-list";
 import { Icon, type IconData, type Tone } from "./icons";
 import { Mascot } from "./mascot";

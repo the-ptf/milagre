@@ -6,7 +6,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React, { useState } from "react";
@@ -54,20 +54,14 @@ createRoot(document.getElementById("root")).render(<Fixture />);
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", require("node:fs").mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-chat-scroll-")));
+  tempProfile(app, "milagre-chat-scroll-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 800, height: 600, useContentSize: true, show: false, webPreferences: { backgroundThrottling: false } });
   window.webContents.on("console-message", (event) => {
     if (event.level === "error") console.error(event.message);
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let attempt = 0; attempt < 200; attempt++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  }
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
   const viewport = `document.querySelector('[aria-label="Conversation"]')`;
   const distance = `(() => { const v = ${viewport}; return Math.round(v.scrollHeight - v.clientHeight - v.scrollTop); })()`;
   const jumpButton = `!!document.querySelector('button[aria-label="Go to bottom"]')`;
@@ -168,48 +162,13 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "chat-scroll-return-fixture",
-        resolveId(id) {
-          if (id === "/__chat_scroll_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__chat_scroll_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__chat_scroll__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__chat_scroll_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "chat-scroll-return-fixture",
+    module: "/__chat_scroll_fixture.tsx",
+    route: "/__chat_scroll__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__chat_scroll__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
 
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

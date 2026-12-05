@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { ArrowDown01Icon, ArrowRight01Icon, CornerDownRightIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, ArrowRight01Icon, CornerDownRightIcon } from "./icon-data";
 import type { SubchatKind } from "@milagre/shared/subchat-states";
 import { radius, space, type } from "./design-tokens";
 import { Icon } from "./icons";

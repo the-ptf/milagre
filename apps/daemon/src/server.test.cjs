@@ -12,6 +12,7 @@ const { startDaemon } = require("./server.cjs");
 const { connect } = require("./client.cjs");
 const { MAX_FRAME_BYTES } = require("./protocol.cjs");
 const { applyStatePatch } = require("@milagre/shared/state-patch");
+const { pollUntil } = require("@milagre/core/agents/test-helpers");
 const { mergeTranscript } = require("@milagre/shared/subagent-transcript");
 
 const gitConfig = ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"];
@@ -76,14 +77,7 @@ function rawRequest(socket, request) {
   });
 }
 
-async function waitFor(read) {
-  for (let i = 0; i < 200; i++) {
-    const value = await read();
-    if (value) return value;
-    await delay(10);
-  }
-  throw new Error("Timed out waiting for daemon state");
-}
+const waitFor = (read) => pollUntil(read, { tries: 200, delayMs: 10, message: "Timed out waiting for daemon state" });
 async function fixture(t, { createSession, lazyMessages, ...options } = {}) {
   const fixtureOptions = { createSession };
   const directory = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-daemon-")));

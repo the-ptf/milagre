@@ -3,6 +3,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
 const { setTimeout: delay } = require("node:timers/promises");
+const { checkProcess, evaluateIn, tempProfile } = require("./electron-check.cjs");
 const fixture = `
 import React, { useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -16,7 +17,6 @@ const document = (version) => ({ schemaVersion: 1, width: 1440, height: 900, bac
   { id: "icon", type: "icon", width: 32, height: 32, x: 150, y: 150, icon: "check" }
 ] });
 window.milagre = {
-  readDesignsEnabled: async () => ({ enabled: true }), onDesignsEnabledChanged: () => () => {},
   artifacts: { get: async ({id, version = 1, chatId, fonts}) => {
     // The host splits the fonts off a layer design's page; the reader asked for them once.
     const font = '@font-face{font-family:"Fixture Face";src:local("Helvetica")}';
@@ -53,13 +53,13 @@ createRoot(window.document.getElementById("root")).render(<Fixture />);
 const frame = (id) => `document.querySelector('[data-slot=artifact-frame][data-artifact=${id}]')`;
 async function check() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-design-previews-")));
+  tempProfile(app, "milagre-design-previews-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 620, height: 800, show: false, webPreferences: { backgroundThrottling: false } });
   window.webContents.on("console-message", (details) => {
     if (details.level === "error") console.error(details.message);
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
 
   const waitFor = async (source) => {
     const deadline = Date.now() + 8000;
@@ -222,7 +222,6 @@ async function check() {
 }
 async function main() {
   const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
     server: { host: "127.0.0.1", port: 0, hmr: false, watch: null },
@@ -252,13 +251,7 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, `${server.resolvedUrls.local[0]}__previews__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__previews__`);
   } finally {
     await server.close();
   }

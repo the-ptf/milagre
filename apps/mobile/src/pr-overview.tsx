@@ -21,7 +21,7 @@ import {
   Tag01Icon,
   UserAdd01Icon,
   UserGroupIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { canMergeNow, checksProgress, mergeStatus, type MergeMethod, type PullRequestDetail } from "@milagre/shared/pull-request-review";
 import { ReviewFindings } from "./review-findings";
 import type { Client } from "./client";

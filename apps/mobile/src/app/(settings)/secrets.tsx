@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { Add01Icon, LockKeyIcon } from "@hugeicons/core-free-icons";
+import { Add01Icon, LockKeyIcon } from "../../icon-data";
 import { SECRETS_COPY } from "@milagre/shared/secrets";
 import { SettingsScroll } from "../../settings-find";
 import { ErrorNotice, Group, ListRow, useStyles } from "../../ui";

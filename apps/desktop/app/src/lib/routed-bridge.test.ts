@@ -135,6 +135,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/markdown/LinkMenu.tsx": ["revealFile"],
   // This Mac's own Projects and Links in the new-chat Project picker and computer chip; other computers' come through their bridges.
   "lib/project-copies.ts": ["listRecentProjects", "listNamedLinks"],
+  "lib/project-list.ts": ["listRecentProjects"],
   // Canvas Links are this Mac's own, like the canvas.
   "components/sidebar/SidebarLinks.tsx": ["onLinksChanged"],
   "components/LinkWorkspace.tsx": ["syncNotifications", "revealInFolder"],
@@ -197,7 +198,7 @@ const ALLOWED: Record<string, string[]> = {
   "components/agents/ViewedImages.tsx": ["showImageMenu"],
   "components/agents/UsageLimitCard.tsx": ["onAccountsChanged"],
   // Previews register bytes in this renderer's local Electron protocol, even for remote Chats.
-  "components/agents/ArtifactCanvas.tsx": ["createArtifactPreview", "releaseArtifactPreview"],
+  "components/agents/ArtifactFrame.tsx": ["createArtifactPreview", "releaseArtifactPreview"],
   "components/agents/HtmlReply.tsx": ["createArtifactPreview", "releaseArtifactPreview"],
   "components/motion/MediaLightbox.tsx": ["showImageMenu"],
   "lib/state-events.ts": ["onRuntimeSnapshot", "onProjectState", "onLinkState", "onAgentEvent", "onComputerEvent"],

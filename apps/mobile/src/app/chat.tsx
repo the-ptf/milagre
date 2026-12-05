@@ -1,3 +1,4 @@
+import { useRenderValues } from "../render-values";
 import { UI_COPY } from "@milagre/shared/model-copy";
 import { withReportPrompt } from "@milagre/shared/bug-report";
 import type { BranchPolicySettings } from "@milagre/shared/branch-policy";
@@ -5,7 +6,7 @@ import { chrome, lineHeight, type } from "../design-tokens";
 import { useCompactionFeedback } from "@milagre/shared/use-compaction-feedback";
 import { useContextSettings } from "../context-settings";
 import { canCompact, COMPACT_COMMAND, compactionContext, isCompaction } from "@milagre/shared/compaction";
-import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, Cancel01Icon, CleanIcon, LaptopIcon, Link04Icon } from "../icon-data";
 import { outbox, outboxAttachments, hasQueuedChat } from "../outbox";
 import { LINK_CHAT_WORKTREES_TEXT, isWorktreeLinked, linkDeletedElsewhereText } from "@milagre/shared/worktree-link";
 import { GenerativeUIProvider } from "../genui/GenerativeUI";
@@ -133,7 +134,7 @@ import { useLinear } from "../use-linear";
 import { useRoutines } from "../use-routines";
 import { useActivityClock } from "../chat-row-store";
 import { useWorktreeLinearIssues } from "../use-worktree-linear-issues";
-import { savedChatDefaults } from "../hosts-native";
+import { savedChatDefaults, useChatTarget } from "../hosts-native";
 import { showChoiceSheet } from "../choice-store";
 import { allComputers, chatsHomePath, useComputerViews, useNewChatProjects, useNoProjectChoice } from "../all-computers";
 import { isChatsHomeProject, JUST_CHAT_HEADING, NO_PROJECT_FOLDER, NO_PROJECT_LABEL, NO_PROJECT_LINE } from "@milagre/shared/chats-home";
@@ -174,6 +175,11 @@ const COMPACT_TRAY_ROW_WIDTH = 460;
 type ChatParams = Partial<Record<"id" | "worktreeId" | "projectPath" | "hostId" | "draft" | "prefill" | "dock" | "back", string>>;
 
 const NO_QUOTES: ComposerQuote[] = [];
+
+const computerMentions = (hostName: string, views: ReturnType<typeof useComputerViews>, host: string | undefined): MentionComputer[] => [
+  ...(hostName && !views.some((view) => view.hostId === host) ? [{ id: host ?? "this", name: hostName, online: true, self: true }] : []),
+  ...views.map((view) => ({ id: view.hostId, name: view.name, online: view.state === "online", self: view.hostId === host })),
+];
 
 export default function ChatScreen() {
   const { colors } = useTheme();
@@ -342,15 +348,12 @@ function ChatPane({
   const reachableHost = useReachableHost(session.client?.url);
   const targetProject = params.projectPath || session.snapshot?.project.path || "";
   const targetScope = JSON.stringify([targetHost, targetProject]);
-  const [targetChoice, setTargetChoice] = useState(() => ({ scope: targetScope, ...savedChatDefaults.readTarget(targetHost, targetProject) }));
-  const target = targetChoice.scope === targetScope ? targetChoice : { scope: targetScope, ...savedChatDefaults.readTarget(targetHost, targetProject) };
-  if (targetChoice.scope !== targetScope) setTargetChoice(target);
+  const target = useChatTarget(targetHost, targetProject, !params.id);
   const { isolation: pickedIsolation, baseBranch = "" } = target;
   const [explicitBase, setExplicitBase] = useState<{ scope: string; branch: string } | null>(null);
   const [projectGit, setProjectGit] = useState<{ client: Client; path: string; base: string } | null>(null);
   const chooseTarget = (patch: Partial<typeof target>) => {
     if (patch.baseBranch !== undefined) setExplicitBase({ scope: targetScope, branch: patch.baseBranch });
-    setTargetChoice({ ...target, ...patch });
     void savedChatDefaults.saveTarget(targetHost, targetProject, patch);
   };
   const [branchList, setBranchList] = useState<{ client: Client; path: string; items: string[]; error?: string } | null>(null);
@@ -438,26 +441,19 @@ function ChatPane({
       live = false;
     };
   }, [connected, projectPath, session.snapshot?.project.link, params.id]);
-  useEffect(readProjectGit, [readProjectGit]);
   useFocusEffect(readProjectGit);
   const mentionState = session.snapshot?.project.state;
   const mentionLink = session.snapshot?.project.link;
   const liveRun = useRunShape(params.id && projectPath ? `${projectPath}#${params.id}` : undefined);
   const { items: pages, select: openPage } = useArtifactShortcuts(session.client, projectPath, params.id);
   useVisibleRunChatKeys(session.client, params.id && projectPath ? [`${projectPath}#${params.id}`] : []);
-  const mentionKey = JSON.stringify(mentionState && !mentionLink ? chatMentionChoices(mentionState) : []);
-  const mentionChats = useMemo(() => JSON.parse(mentionKey) as ReturnType<typeof chatMentionChoices>, [mentionKey]);
-  const replyChatsKey = JSON.stringify(mentionChats.map(({ id, title, available }) => ({ id, title, available })));
-  const replyChats = useMemo(() => JSON.parse(replyChatsKey) as ReplyChat[], [replyChatsKey]);
+  const mentionChats = useRenderValues(useMemo(() => (mentionState && !mentionLink ? chatMentionChoices(mentionState) : []), [mentionState, mentionLink]));
+  const replyChats: ReplyChat[] = useRenderValues(useMemo(() => mentionChats.map(({ id, title, available }) => ({ id, title, available })), [mentionChats]));
   const computerViews = useComputerViews();
   const mentionHost = connected?.url;
-  const mentionComputerKey = JSON.stringify([
-    ...(session.hostName && !computerViews.some((view) => view.hostId === mentionHost)
-      ? [{ id: mentionHost ?? "this", name: session.hostName, online: true, self: true }]
-      : []),
-    ...computerViews.map((view) => ({ id: view.hostId, name: view.name, online: view.state === "online", self: view.hostId === mentionHost })),
-  ]);
-  const mentionComputers = useMemo(() => JSON.parse(mentionComputerKey) as MentionComputer[], [mentionComputerKey]);
+  const mentionComputers = useRenderValues(
+    useMemo(() => computerMentions(session.hostName, computerViews, mentionHost), [session.hostName, computerViews, mentionHost]),
+  );
   const { active: linearActive } = useLinear(connected);
   const { routines, enabled: routinesOn } = useRoutines(connected);
   const beating = routinesOn === true && routines.some((routine) => routine.enabled && routine.target.kind === "chat");
@@ -526,10 +522,8 @@ function ChatPane({
     pendingCanonicalId,
     scrollKey,
   });
-  const compactionFeedback = useCompactionFeedback(
-    messages.findLast((item) => compactionContext(item)),
-    scrollKey,
-  );
+  const lastCompaction = messages.findLast((item) => compactionContext(item));
+  const compactionFeedback = useCompactionFeedback(lastCompaction, scrollKey);
   const pageLoading = lean && Boolean(params.id) && historyPage.loading && !messages.length;
   const { prPath, prAction, rowPrs, pr, placeOf, prCwd, prChoices, prOpenThreads } = useChatPrs({
     session,
@@ -734,7 +728,7 @@ function ChatPane({
   useFocusEffect(
     useCallback(() => {
       if (designKey && params.id) sendDesign.current();
-    }, [designKey, params.id, session.designs.enabled]),
+    }, [designKey, params.id]),
   );
   useEffect(() => {
     if (!busy && !picking && designDeferred.current) sendDesign.current();
@@ -804,6 +798,8 @@ function ChatPane({
   );
   const openFamilyRef = useRef<(key: string) => void>(() => {});
   const onOpenFamilyChat = useCallback((key: string) => openFamilyRef.current(key), []);
+  const forkRef = useRef<((messageId: number) => void) | undefined>(undefined);
+  const forkFromMessage = useCallback((messageId: number) => forkRef.current?.(messageId), []);
   if (secondary && (!session.client || !session.snapshot || !targetMatches)) {
     return (
       <View style={[styles.screen, { alignItems: "center", justifyContent: "center", padding: 24 }]}>
@@ -849,7 +845,7 @@ function ChatPane({
   const offline = !!session.error || allComputers.viewOf?.(client.url)?.state === "offline";
   const chat = params.id ? project.state.sessions[Number(params.id)] : null;
   const chatId = `${project.path}#${params.id ?? `new:${params.worktreeId}`}`;
-  const forkFromMessage = messageForkAction({ client, projectPath: project.path, chat, offline, action, refresh: session.refresh, open: openOtherChat });
+  forkRef.current = messageForkAction({ client, projectPath: project.path, chat, offline, action, refresh: session.refresh, open: openOtherChat });
   const command = composerCommandHandler({
     chatId,
     setDrafts: composer.setDrafts,
@@ -937,7 +933,7 @@ function ChatPane({
   const quietContext = supportsCompact && contextSettings.autoCompact;
   const compactState = compactButtonState(compactButtonDisplay, contextUsage, supportsCompact, contextSettings.buttonThreshold, quietContext);
   const compactQueued = chat?.queued?.find((item) => compactionContext(item));
-  const compacting = compactionContext(messages.findLast((item) => compactionContext(item)))?.status === "preparing";
+  const compacting = compactionContext(lastCompaction)?.status === "preparing";
   const canSteer = !compacting && providerCapabilities(chat?.provider ?? actualProvider).steer;
   const delivery = followUpDelivery(contextSettings.followUps);
   const queuesFollowUp = delivery === "queue" || !canSteer;
@@ -1079,8 +1075,10 @@ function ChatPane({
         }
         const group = projectGroups[Number(id)];
         if (!group || group.copies.some(isOpenCopy)) return;
-        const copy = preferredCopy(group, group.origin ? savedChatDefaults.readOriginComputer(group.origin) : null, client.url);
-        void switchProject(copy.hostId, copy.path, otherCopies(group, copy, client.url));
+        void savedChatDefaults.loadOriginComputers().then(() => {
+          const copy = preferredCopy(group, group.origin ? savedChatDefaults.readOriginComputer(group.origin) : null, client.url);
+          void switchProject(copy.hostId, copy.path, otherCopies(group, copy, client.url));
+        });
       },
     });
   }
@@ -1196,7 +1194,7 @@ function ChatPane({
   sendDesign.current = () =>
     sendWaitingDesign(
       designKey,
-      session.designs.enabled === true,
+      true,
       { sending: designSending, deferred: designDeferred },
       (message) => send(message.text, false, undefined, undefined, false, message.images),
       () => sendDesign.current(),
@@ -2140,7 +2138,7 @@ function ChatPane({
                                   {issueRunDivider(message, merged)}
                                   <ChatRow
                                     message={message}
-                                    onFork={forkFromMessage}
+                                    onFork={forkRef.current ? forkFromMessage : undefined}
                                     {...messageActions(message)}
                                     chats={message.role === "user" ? replyChats : undefined}
                                     media={media}

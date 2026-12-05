@@ -1,4 +1,4 @@
-import { BubbleChatIcon } from "@hugeicons/core-free-icons";
+import { BubbleChatIcon } from "./icon-data.ts";
 import type { CanvasLink } from "@milagre/shared/chat-links";
 import type { Client } from "./client";
 import { REMOVE_LINK, createChatLink, linkChatKey, linkNoticeIsProblem, linkPickerItems, removeChatLink, type LinkChat } from "./chat-links";

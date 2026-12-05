@@ -7,17 +7,10 @@ const { execFileSync } = require("node:child_process");
 const { randomUUID } = require("node:crypto");
 const { createRuntime } = require("./runtime.cjs");
 const { scopeKey } = require("@milagre/shared/chat-scopes");
+const { pollUntil } = require("./agents/test-helpers.cjs");
 
 const command = `node -e "require('fs').writeFileSync('setup-marker','ran')"`;
-const delay = () => new Promise((resolve) => setTimeout(resolve, 10));
-async function until(read) {
-  for (let i = 0; i < 300; i++) {
-    const value = await read();
-    if (value) return value;
-    await delay();
-  }
-  assert.fail("The expected setup state did not arrive");
-}
+const until = (read) => pollUntil(read, { tries: 300, delayMs: 10, message: "The expected setup state did not arrive" });
 
 async function fixture(t) {
   const dir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-setup-review-")));

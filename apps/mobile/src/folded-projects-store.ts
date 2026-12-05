@@ -1,23 +1,8 @@
+import { keyFor, utf8Length, MAX_BYTES } from "./secure-store-keys.ts";
+
 type Storage = { getItemAsync: (key: string) => Promise<string | null>; setItemAsync: (key: string, value: string) => Promise<void> };
 const keyPrefix = "milagre.folded-projects.v1.";
-// As project-order-store: some iOS releases refused SecureStore values above about 2048 bytes.
-const MAX_BYTES = 1900;
 const NONE: ReadonlySet<string> = new Set();
-
-function utf8Length(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0)!;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-}
-
-function keyFor(hostId: string): string {
-  let hash = 0x811c9dc5;
-  for (let i = 0; i < hostId.length; i++) hash = Math.imul(hash ^ hostId.charCodeAt(i), 0x01000193) >>> 0;
-  return `${keyPrefix}${hash.toString(16)}`;
-}
 
 export function boundedFolded(hostId: string, paths: string[]): string[] {
   const kept: string[] = [];
@@ -47,7 +32,9 @@ export function createFoldedProjectsStore(storage: Storage) {
   const notify = () => listeners.forEach((listener) => listener());
   let pending = Promise.resolve();
   const save = (hostId: string, paths: ReadonlySet<string>) => {
-    pending = pending.then(() => storage.setItemAsync(keyFor(hostId), JSON.stringify({ h: hostId, f: boundedFolded(hostId, [...paths]) }))).catch(() => {});
+    pending = pending
+      .then(() => storage.setItemAsync(keyFor(keyPrefix, hostId), JSON.stringify({ h: hostId, f: boundedFolded(hostId, [...paths]) })))
+      .catch(() => {});
     return pending;
   };
   return {
@@ -64,7 +51,7 @@ export function createFoldedProjectsStore(storage: Storage) {
       let work = loading.get(hostId);
       if (!work) {
         work = storage
-          .getItemAsync(keyFor(hostId))
+          .getItemAsync(keyFor(keyPrefix, hostId))
           .catch(() => null)
           .then((raw) => {
             if (folded.has(hostId)) return undefined;

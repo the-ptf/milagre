@@ -3,7 +3,7 @@ import type { AgentCliStatus, PermissionMode } from "@milagre/shared/model";
 import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { appendQuoteMentions, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import type { Attachment } from "./attachments";
-import { readPermission, savedChatDefaults, savePermission } from "./hosts-native";
+import { readPermission, savedChatDefaults, savePermission, useChatDefaultsVersion } from "./hosts-native";
 import { createLinkOperations } from "./link-operations";
 import { defaultPreferences, type TurnPreferences } from "./turn-options";
 
@@ -25,7 +25,12 @@ export function ComposerProvider({ children, cliStatus }: { children: React.Reac
       if (saved) setPermission(saved);
     });
   }, []);
-  const [modelDefaults, setModelDefaults] = useState(() => savedChatDefaults.readModel());
+  const defaultsVersion = useChatDefaultsVersion();
+  useEffect(() => {
+    void savedChatDefaults.loadModel();
+  }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the version tracks synchronous reads of the hydrated store
+  const modelDefaults = useMemo(savedChatDefaults.readModel, [defaultsVersion]);
   // A saved default on an agent this computer doesn't have (Pi, picked on another computer) starts new Chats elsewhere.
   const defaults = useMemo(() => {
     const saved = { ...defaultPreferences, ...modelDefaults, permissionMode: permission };
@@ -33,8 +38,6 @@ export function ComposerProvider({ children, cliStatus }: { children: React.Reac
     return provider === saved.provider ? saved : { ...saved, provider, model: "", fastMode: false, ultracode: false };
   }, [modelDefaults, permission, cliStatus]);
   const setDefaultModel = useCallback((choice: TurnPreferences) => {
-    const { provider, model, effort, fastMode, ultracode } = choice;
-    setModelDefaults({ provider, model, effort, fastMode, ultracode });
     void savedChatDefaults.saveModel(choice);
   }, []);
   const setDefaultPermission = useCallback((mode: PermissionMode) => {

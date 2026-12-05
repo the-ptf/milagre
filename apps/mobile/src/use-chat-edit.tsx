@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard } from "react-native";
 import { composerQuote, quotedDraft, quotedMessage, type ComposerQuote } from "@milagre/shared/prompt-parts";
 import type { AgentSession, ChatMessage } from "@milagre/shared/model";
@@ -66,6 +66,11 @@ export function useChatEdit(
     flow.start(message, messages);
     setError("");
   };
+  const startLatest = useRef<(messageId: number) => void>(() => {});
+  useEffect(() => {
+    startLatest.current = start;
+  }, [start]);
+  const startEdit = useCallback((messageId: number) => startLatest.current(messageId), []);
   const cancel = () => {
     const kept = aside.current;
     aside.current = null;
@@ -126,7 +131,7 @@ export function useChatEdit(
     send,
     cancel,
     row: (message: ChatMessage, highlighted: boolean, chat: Pick<AgentSession, "readOnlyReason" | "archived"> | null | undefined, offline: boolean) => ({
-      onEdit: chat?.readOnlyReason || chat?.archived || offline ? undefined : start,
+      onEdit: chat?.readOnlyReason || chat?.archived || offline ? undefined : startEdit,
       highlighted: highlighted || message.id === editingId,
     }),
     dimmed: (message: ChatMessage) => (after.has(message.id) ? DIMMED : undefined),

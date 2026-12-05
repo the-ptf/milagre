@@ -141,7 +141,7 @@ import { buildCommands } from "./lib/app-commands";
 import { findSetting } from "./lib/settings-find";
 import { noteScopeOpening, prefetchChatMessages, useChatMessages } from "./lib/chat-messages";
 import { beginChatSwitch, markChatSwitch } from "./lib/chat-switch-timing";
-import { newChatProject, PROJECT_REMOVED, RECENT_PROJECTS_CHANGED, type RecentProject } from "./lib/project-list";
+import { newChatProject, nextRecentProject, PROJECT_REMOVED, RECENT_PROJECTS_CHANGED, type RecentProject } from "./lib/project-list";
 import { useHiddenProjects } from "./lib/hidden-projects";
 import { useProjectImages } from "./lib/project-images";
 import { createDraftStore, draftKey } from "./lib/draft-store";
@@ -174,7 +174,7 @@ import { openStorage } from "./lib/storage-open";
 
 const CanvasView = lazyView(() => import("./components/CanvasView").then((module) => module.CanvasView));
 const RoutinesPage = lazyView(() => import("./components/routines/RoutinesPage").then((module) => module.RoutinesPage));
-const LAZY_VIEWS = [DiffView, GitActionsDialog, SettingsNav, CommandPalette, MediaLightbox, PermissionCard, QuestionCard];
+const LAZY_VIEWS = [DiffView, GitActionsDialog, SettingsNav, CommandPalette, MediaLightbox, PermissionCard, QuestionCard, OrchestratorPage];
 
 function latestSessionId(state: CoordinatorState) {
   const sessions = Object.values(state.sessions).filter((session) => !session.archived);
@@ -770,7 +770,7 @@ function App() {
     runs: runStatuses,
     linkedWork,
     openLinkedChat: (key) => openLinkedChat(key),
-    openAlone: (key) => openAlone(key),
+    openAlone: (key) => openLinkedChat(key),
   });
   setKeyContext({ chatView: view === "chat", linkOpen: Boolean(selectedLink), gridShown: gridOn });
   const familySessionsRef = useRef<typeof familySessions>(undefined);
@@ -1400,14 +1400,9 @@ function App() {
     setSelectedWorktreeId(null);
     setOnboarding(false);
     if (!keepView) setView("chat");
-    void window.milagre
-      .listRecentProjects()
-      .then((list) => {
-        const next = list.find((entry) => !entry.hidden && entry.path !== removed);
-        if (next && navigation === projectNavigation.current && !projectRef.current) return switchProject(next.path, { keepView });
-        return undefined;
-      })
-      .catch(() => {});
+    void nextRecentProject(removed).then((path) =>
+      path && navigation === projectNavigation.current && !projectRef.current ? switchProject(path, { keepView }) : undefined,
+    );
   });
   useEffect(() => {
     window.addEventListener(PROJECT_REMOVED, onProjectRemoved);
@@ -1749,10 +1744,7 @@ function App() {
       diffComments.removeMany(sent.map((comment) => comment.id));
   }
 
-  const sendPrToChat = useEvent((text: string) => {
-    changes.closeDiff();
-    void executeSend(text, permissionMode, [], [], true);
-  });
+  const sendPrToChat = useEvent((text: string) => void executeSend(text, permissionMode, [], [], true));
   const openRowPullRequest = useEvent((item: { id: string; details?: { path?: string } }, pr: { number: number }) => {
     const path = item.details?.path;
     const session = state?.sessions[Number(item.id)];
@@ -1847,7 +1839,7 @@ function App() {
       changes,
       setView,
       openLinkedChat: (key) => openLinkedChat(key),
-      openAlone: (key) => openAlone(key),
+      openAlone: (key) => openLinkedChat(key),
       openFind,
       setFindOpen,
       openCommandPalette,
@@ -2039,7 +2031,10 @@ function App() {
     setSettingsOpen(true);
   });
   const openLinkedChat = useEvent((key: string) => void openCanvasChat(projectOfKey(key), sessionIdFromKey(key)));
-  const openAlone = useEvent((key: string) => openLinkedChat(key));
+  const stopAdvisor = useEvent((id: string) => controlAdvisor("stop", id));
+  const retryAdvisor = useEvent((id: string) => controlAdvisor("retry", id));
+  const openSidebarSettings = useEvent(() => (updatePending(update) ? openSettingsAt("about") : openSettings()));
+  const orchestratorRow = useMemo(() => <OrchestratorSidebarRow active={view === "orchestrator"} onShow={openOrchestrator} />, [view, openOrchestrator]);
   useProvideSubchatActions(agentRuns);
   const openRunChat = useEvent((key: string) => {
     runPaneReturn.current ??= project
@@ -2076,7 +2071,7 @@ function App() {
   }, [routineId, view]);
   const { sidebarUsage, sidebarUsageButton } = useSidebarUsage(usageInSidebar, usage, accountScope, accountScopeIsHome);
   const footerButtons = useFooterButtons(sidebarUsageButton, view === "pull-requests", openPullRequests);
-  const mentionKey = JSON.stringify(state && !isLinkScopeKey(project?.path ?? "") ? chatMentionChoices(state) : []);
+  const mentionKey = useMemo(() => JSON.stringify(state && !isLinkScopeKey(project?.path ?? "") ? chatMentionChoices(state) : []), [state, project?.path]);
   const mentionChats = useMemo(() => JSON.parse(mentionKey) as ReturnType<typeof chatMentionChoices>, [mentionKey]);
   const mentionContext = useMemo(
     () => ({ chats: mentionChats, project: project?.path ?? "", currentId: selectedSession?.id, onOpen: openLinkedChat }),
@@ -2155,15 +2150,19 @@ function App() {
     selectedLinkRef.current = null;
     setSelectedLink(null);
     setView("chat");
-    void window.milagre
-      .listRecentProjects()
-      .then((list) => {
-        const next = list.find((entry) => !entry.hidden);
-        if (!next || navigation !== projectNavigation.current || selectedLinkRef.current || next.path === projectRef.current?.path) return undefined;
-        return switchProject(next.path);
-      })
-      .catch(() => {});
+    void nextRecentProject().then((path) =>
+      path && navigation === projectNavigation.current && !selectedLinkRef.current && path !== projectRef.current?.path ? switchProject(path) : undefined,
+    );
     return true;
+  }
+  async function openOrchestratorFromLink() {
+    const [loaded, link, navigation] = [projectRef.current?.path, selectedLinkRef.current?.link.id, projectNavigation.current];
+    const path = loaded ?? (await nextRecentProject());
+    if (!path || !link || selectedLinkRef.current?.link.id !== link || navigation !== projectNavigation.current) return;
+    showView("orchestrator");
+    if (path !== loaded) return void switchProject(path, { keepView: true });
+    selectedLinkRef.current = null;
+    setSelectedLink(null);
   }
   async function linkEdited(link: NamedProjectLink) {
     window.dispatchEvent(new Event(RECENT_PROJECTS_CHANGED));
@@ -2285,6 +2284,7 @@ function App() {
       archivingChats={archivingChats}
       onArchiving={trackLinkArchive}
       scopeChatActions={scopeChatActions}
+      onOpenOrchestrator={() => void openOrchestratorFromLink()}
     />
   );
   const linkDialogs = (
@@ -2317,8 +2317,8 @@ function App() {
             recents={[]}
             onOpenProject={openProjectFromSidebar}
             onSwitchProject={switchProjectFromSidebar}
-            onSwitchLink={(id) => void selectLink(id)}
-            onEditLink={(id) => void editLink(id)}
+            onSwitchLink={switchLinkFromSidebar}
+            onEditLink={editLinkFromSidebar}
             onDeleteLink={deleteLinkFromSidebar}
             onAddComputer={openAddComputer}
             onOpenComputerSettings={openComputerSettings}
@@ -2467,7 +2467,7 @@ function App() {
                   chatActions={chatActions}
                   scopeChatActions={scopeChatActions}
                   onNewChat={startNewChatFromSidebar}
-                  onOpenSettings={() => (updatePending(update) ? openSettingsAt("about") : openSettings())}
+                  onOpenSettings={openSidebarSettings}
                   onOpenRoutines={openRoutines}
                   routinesActive={view === "routines"}
                   routinesUnread={unreadRunRoutineIds.size > 0}
@@ -2491,7 +2491,7 @@ function App() {
                   archivingChats={archivingChats}
                   onHoverChat={hoverChat}
                   onAskChat={askLinkedChat}
-                  orchestrator={<OrchestratorSidebarRow active={view === "orchestrator"} onShow={openOrchestrator} />}
+                  orchestrator={orchestratorRow}
                 />
               </PullRequestOpenContext.Provider>
             </div>
@@ -2523,7 +2523,7 @@ function App() {
                 messages={selectedSession ? (messagesBySession.get(selectedSession.id) ?? NO_MESSAGES) : NO_MESSAGES}
                 project={surfaces.settings ? surfaces.name : undefined}
                 corner={cornerButtons * CORNER_PITCH}
-                family={{ sessions: familySessions, work: linkedWork, onOpen: openAlone, onBeside: openBeside, onShowAll: showFamily }}
+                family={{ sessions: familySessions, work: linkedWork, onOpen: openLinkedChat, onBeside: openBeside, onShowAll: showFamily }}
                 tabs={{ state, worktree: selectedWorktree?.id, rows: chats, panels: panelButtons, onOpen: openChat, onStart: newChatInWorktree }}
               />
               <DesignLibraryView view={view} onShow={showView} />
@@ -2670,9 +2670,9 @@ function App() {
                         backgroundTasks={selectedSession?.backgroundTasks}
                         onArchiveFinishedSubagents={archiveFinishedChildren}
                         onArchiveSubagent={archiveChild}
-                        onStopAdvisor={(id) => controlAdvisor("stop", id)}
-                        onRetryAdvisor={(id) => controlAdvisor("retry", id)}
-                        agentsFamily={{ sessions: state?.sessions, work: linkedWork, onOpenChat: openAlone }}
+                        onStopAdvisor={stopAdvisor}
+                        onRetryAdvisor={retryAdvisor}
+                        agentsFamily={{ sessions: state?.sessions, work: linkedWork, onOpenChat: openLinkedChat }}
                         waitingForSubagents={run?.waitingForSubagents}
                         activity={selectedSession ? chatActivity(selectedSession, run) : undefined}
                         plan={selectedSession?.plan}
@@ -2713,7 +2713,7 @@ function App() {
                             ? queueControls(bridgeForKey(project.path), chatKey(project.path, selectedSession.id), selectedSession, Boolean(run), setNotice)
                             : undefined
                         }
-                        onOpenLinkedChat={openAlone}
+                        onOpenLinkedChat={openLinkedChat}
                         onOpenAccounts={openAccounts}
                         models={models}
                         cliStatus={cliStatus}
@@ -2814,7 +2814,7 @@ function App() {
                   ? { number: prNumber, state: prStateWord(selectedPullRequests.find((pr) => pr.number === prNumber)), onOpen: changes.showPullRequest }
                   : undefined
               }
-              onOpenChat={openAlone}
+              onOpenChat={openLinkedChat}
               onReveal={() => selectedSession && revealChat(selectedSession.id, openProjectPath())}
               chats={chats}
               chatActions={chatActions}

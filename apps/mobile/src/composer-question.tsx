@@ -1,6 +1,6 @@
 import { useRef, useState, type ComponentProps } from "react";
 import { Image, Pressable, ScrollView, Text, View } from "react-native";
-import { ArrowRight01Icon, ArrowUp01Icon, Attachment01Icon, Cancel01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { ArrowRight01Icon, ArrowUp01Icon, Attachment01Icon, Cancel01Icon, Tick02Icon } from "./icon-data";
 import type { AgentQuestion, QuestionAnswers, QuestionRequest } from "@milagre/shared/model";
 import { answerPlaceholder, QUESTION_COMPOSER_COPY as COPY } from "@milagre/shared/question-composer";
 import { takeActivityDraft } from "./activity-drafts";

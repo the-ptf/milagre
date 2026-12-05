@@ -484,7 +484,7 @@ const replies = {
   listRecentProjects: recent, listProjects: [], listNamedLinks: [], listBranches: ['main', 'feat/phone-reset'],
   getWorktreeRoots: [], getCachedUsage: {providers:[]}, readUsage: {providers:[]}, getAgentPorts: {},
   getUpdateState: {status:'idle'}, listSkills: {skills:[],warnings:[]}, listAgentPorts: [],
-  readDiffStats: {}, getDiffStats: {}, readDesignsEnabled: {enabled: true}, listEditors: [], getAppVersion: '1.0.0',
+  readDiffStats: {}, getDiffStats: {}, listEditors: [], getAppVersion: '1.0.0',
 };
 const prBridge = {
   detail: async () => ({ ok: true, pr: PR_DETAIL }),
@@ -517,8 +517,7 @@ window.milagre = new Proxy({}, {get(_, name) {
   if (name === 'readProject') return async (p) => others[p] ? { path: p, name: others[p].name, state: others[p].state } : p === project.path ? project : null;
   if (name === 'getProjectAccounts') return async (scopeKey) => ({ scopeKey, providers: [] });
   if (name === 'readPullRequest') return async (p) => pullFor(p);
-  if (name === 'readPullRequests') return async (_, paths) => paths.map(pullFor);
-  if (name === 'readPullRequestSnapshot') return async () => { throw new Error('Unknown command: pull-requests:snapshot'); };
+  if (name === 'readPullRequestSnapshot') return async () => ({ worktrees: Object.fromEntries(Object.values(project.state.worktrees).map((w) => [w.path, pullFor(w.path)])), chats: {}, pending: false });
   return async () => name in replies ? replies[name] : null;
 }});
 localStorage.setItem('milagre-settings', JSON.stringify({ theme, defaultPermissionMode: 'auto', notifyWhenWaiting: false, notifyOnCompletion: false, showDockBadge: false, showUsageInSidebar: false }));

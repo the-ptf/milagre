@@ -2,7 +2,7 @@ import { deletedLinkText, LINK_CHAT_WORKTREES_TEXT, LINK_UPDATE_WORKTREES_TEXT, 
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
-import { Cancel01Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Tick02Icon } from "../icon-data";
 import { lineHeight, radius, type } from "../design-tokens";
 import { scopeKey } from "@milagre/shared/chat-scopes";
 import type { NamedProjectLink } from "@milagre/shared/model";

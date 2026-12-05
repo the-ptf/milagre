@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Image, View } from "react-native";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "./icon-data";
 import { discardPastedImage, preparePastedImage, type PastedImage } from "./attachment-picker";
 import type { Attachment } from "./attachments";
 import { IconButton } from "./ui";

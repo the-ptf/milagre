@@ -4,7 +4,6 @@ export type LiveSignal =
   | "project"
   | "accounts"
   | "links"
-  | "designs"
   | "mcp"
   | "routines"
   | "usage"
@@ -21,7 +20,6 @@ export const isLiveSignal = (type: unknown): type is LiveSignal =>
   type === "project" ||
   type === "accounts" ||
   type === "links" ||
-  type === "designs" ||
   type === "mcp" ||
   type === "routines" ||
   type === "usage" ||
@@ -151,15 +149,14 @@ export type SyncOptions = {
   watchRuns?: (listener: () => void) => () => void;
   accounts?: () => void;
   links?: () => void;
-  designs?: () => void;
   pulls?: () => void;
   library?: () => void;
-  liveStatus?: (open: boolean) => void;
   onError: (error: Error) => void;
   active: () => boolean;
   watchActive: (listener: (active: boolean) => void) => () => void;
   pollDelay: () => number;
   timers?: Timers;
+  skipInitialPull?: boolean;
 };
 
 export function syncProject({
@@ -169,16 +166,16 @@ export function syncProject({
   watchRuns,
   accounts,
   links,
-  designs,
   pulls,
   library,
-  liveStatus,
   onError,
   active,
   watchActive,
   pollDelay,
   timers = defaultTimers,
+  skipInitialPull = false,
 }: SyncOptions) {
+  let skipFirstStatus = skipInitialPull;
   let stopped = false;
   let open = false;
   let live: Live | null = null;
@@ -245,7 +242,6 @@ export function syncProject({
         if (stopped) return;
         if (signal === "accounts") accounts?.();
         else if (signal === "links") links?.();
-        else if (signal === "designs") designs?.();
         else if (signal === "pulls") pulls?.();
         else if (signal === "library") library?.();
         else if (signal === "runs" || signal === "project") void pull(signal);
@@ -253,9 +249,9 @@ export function syncProject({
       onStatus: (next) => {
         if (stopped) return;
         open = next;
-        liveStatus?.(open);
         if (open) timers.clearTimeout(poll);
-        void pull("project");
+        if (!skipFirstStatus || !open) void pull("project");
+        skipFirstStatus = false;
         if (open) links?.();
         if (!open) schedule();
       },
@@ -273,7 +269,7 @@ export function syncProject({
     open = false;
   }
   if (active()) {
-    void pull("project");
+    if (!skipInitialPull) void pull("project");
     start();
     schedule();
   }
@@ -284,6 +280,7 @@ export function syncProject({
       return;
     }
     resumed = true;
+    skipFirstStatus = false;
     void pull("project");
     start();
     schedule();

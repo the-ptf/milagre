@@ -240,3 +240,25 @@ test("a hidden computer stays hidden across re-pairing and shows again when unhi
   await store.setHidden("https://missing.example.com", true);
   assert.equal((await store.list()).length, 2);
 });
+
+test("reopening an unchanged pairing and relearning the same routes skip SecureStore writes", async () => {
+  const driver = storage();
+  let writes = 0;
+  const store = createHostsStore(
+    {
+      ...driver,
+      async setItemAsync(key, value) {
+        writes++;
+        await driver.setItemAsync(key, value);
+      },
+    },
+    () => 10,
+  );
+  const info = { name: "Mac", address: "https://mac.example.com", token };
+  const saved = await store.save(info);
+  await store.learn(saved.id, lan);
+  assert.equal(writes, 2);
+  await store.save(info);
+  await store.learn(saved.id, { ...lan, learnedAt: 55 });
+  assert.equal(writes, 2);
+});

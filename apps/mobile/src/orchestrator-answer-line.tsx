@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon } from "./icon-data";
 import { lineHeight, space, type } from "./design-tokens";
 import { Icon } from "./icons";
 import { Mascot } from "./mascot";

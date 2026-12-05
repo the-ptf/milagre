@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, StyleSheet, Text, View } from "react-native";
 import { Stack, router, useFocusEffect } from "expo-router";
-import { Archive02Icon, MoreHorizontalIcon } from "@hugeicons/core-free-icons";
+import { Archive02Icon, MoreHorizontalIcon } from "../../icon-data";
 import { allComputers, useArchivedChats } from "../../all-computers";
 import { createOpenGuard } from "../../archived-open";
 import type { ArchivedChat } from "../../chat-list-archived";

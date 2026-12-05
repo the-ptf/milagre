@@ -2,12 +2,12 @@ import { radius, space } from "./design-tokens";
 import { ChatSwipeRow } from "./chat-swipe-row";
 import { type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
-import { GitBranchIcon, Link04Icon, MoreHorizontalIcon, PinIcon } from "@hugeicons/core-free-icons";
+import { GitBranchIcon, Link04Icon, MoreHorizontalIcon, PinIcon } from "./icon-data";
 import { chatMarkTone } from "@milagre/shared/chats";
 import type { PullRequest } from "@milagre/shared/model";
 import { CHATS_GROUP_LABEL, NO_PROJECT_LABEL } from "@milagre/shared/chats-home";
 import { chatsRowDetail } from "./chats-group";
-import { linkMenuSection, linkedAccessibilityLabel } from "./chat-links";
+import { linkedAccessibilityLabel } from "./chat-links";
 import { type ChatMark } from "./indicators";
 import { backgroundLabel } from "@milagre/shared/chat-activity";
 import { ChatMarkIcon } from "./status-indicators";
@@ -16,10 +16,7 @@ import { tap } from "./primitives/tap";
 import { DISABLED_OPACITY, PullDown } from "./ui";
 import { HoverView } from "./primitives/hover";
 import { ChatsHomeIcon, ProjectIcon } from "./project-icon";
-import { chatMenu } from "./chat-actions";
-import { isLinkScopeKey } from "@milagre/shared/chat-scopes";
-import { useSnoozePresets } from "./snooze-setting";
-import type { SnoozePreset } from "@milagre/shared/snooze";
+import { useNavigationChatMenu } from "./navigation-chat-menu";
 import { canOpenBeside } from "./split-chats";
 import { ArchivingOverlay } from "./archive-progress";
 import { ChatPullRequestChips, InlinePullRequestLinks } from "./chat-pull-request-chips";
@@ -46,27 +43,11 @@ const labels: Record<ChatMark, string> = {
   unread: "Unread",
 };
 
-type ChatRowContext = RowProps<"chat"> & { s: ReturnType<typeof useS>; colors: Palette; now: number; snoozePresets: SnoozePreset[] };
+type ChatRowContext = RowProps<"chat"> & { s: ReturnType<typeof useS>; colors: Palette; now: number };
 type ChatRowBase = ChatRowContext & RowView & RowActions;
 
 function chatRowSelection(ctx: ChatRowBase) {
-  const {
-    item,
-    copy,
-    currentHostId,
-    currentPath,
-    activeChatId,
-    openRoot,
-    wide,
-    beside,
-    links,
-    archivingChats,
-    archiveRequests,
-    worktreeForLinks,
-    doneHours,
-    snoozeMinutes,
-    snoozePresets,
-  } = ctx;
+  const { item, copy, currentHostId, currentPath, activeChatId, openRoot, wide, beside, archivingChats, archiveRequests, doneHours } = ctx;
   const offline = item.reach === "offline";
   const title = item.title;
   const besideRow = {
@@ -93,23 +74,6 @@ function chatRowSelection(ctx: ChatRowBase) {
   const selected = (currentHostId === item.hostId && currentPath === item.path && activeChatId === item.chat.id) || isBeside || standIn;
   const linked = item.linked ?? [];
   const doneable = doneHours[item.hostId] !== undefined;
-  const menu = chatMenu(
-    item.chat,
-    copy?.project.link ? { path: copy.project.state.worktrees[item.chat.worktree_id]?.path } : copy?.project.state.worktrees[item.chat.worktree_id],
-    item.hostId === currentHostId && !item.home
-      ? linkMenuSection({
-          available: links.available,
-          worktreePath: worktreeForLinks(item.path, item.prPath)?.worktree_path,
-          linked: linked.length,
-        })
-      : null,
-    offerBeside,
-    !item.home,
-    doneable,
-    snoozeMinutes,
-    snoozePresets,
-    !item.home && !isLinkScopeKey(item.path),
-  );
   const archiving =
     archivingChats.has(`${copy?.project.path ?? item.path}#${item.chat.id}`) &&
     (item.hostId === currentHostId || archiveRequests.has(`${item.hostId}|${item.path}#${item.chat.id}`));
@@ -123,7 +87,6 @@ function chatRowSelection(ctx: ChatRowBase) {
     selected,
     linked,
     doneable,
-    menu,
     archiving,
   };
 }
@@ -187,7 +150,6 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
     offline,
     selected,
     linked,
-    menu,
     archiving,
     diff,
     lastAt,
@@ -278,7 +240,6 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
   );
   const computerTag = grouped && item.shared ? <ComputerTag name={item.hostName} offline={offline} /> : null;
   const secondLine = !!computerTag || !!branchLine || !!diff || lastAt !== undefined || !!item.chat.pinned || !!linkedIcon || !!markWord;
-  const rowSections = item.pending || archiving ? [] : menu;
   const selectRowAction = (action: string) => {
     if (!item.pending && !archiving) void act(item, action);
   };
@@ -293,7 +254,6 @@ function chatRowPieces(ctx: ChatRowBase & ReturnType<typeof chatRowSelection> & 
     rowProjectIcon,
     computerTag,
     secondLine,
-    rowSections,
     selectRowAction,
   };
 }
@@ -304,14 +264,14 @@ function chatRowParts(ctx: ChatRowContext) {
   const look = { ...selection, ...chatRowLook(selection) };
   return { ...look, ...chatRowPieces(look) };
 }
-type ChatRowParts = ReturnType<typeof chatRowParts>;
+type ChatRowParts = ReturnType<typeof chatRowParts> & { menu: ReturnType<typeof useNavigationChatMenu> };
 
 export function NavigationChatRow(props: RowProps<"chat">) {
   const s = useS();
   const { colors } = useTheme();
   const now = useActivityClock(props.view.rowShow.lastActivity || !!props.item.home);
-  const [snoozePresets] = useSnoozePresets();
-  const parts = chatRowParts({ ...props, s, colors, now, snoozePresets });
+  const row = chatRowParts({ ...props, s, colors, now });
+  const parts = { ...row, menu: useNavigationChatMenu(row) };
   if (props.item.home && parts.chatList !== "list") return homeChatRow(parts);
   if (!parts.grouped) return inboxChatRow(parts);
   return groupedChatRow(parts);
@@ -372,11 +332,11 @@ function chatRowTitle(p: ChatRowParts, lines: number) {
 }
 
 function chatRowMore(p: ChatRowParts) {
-  const { item, s, act, title, menu, archiving } = p;
+  const { item, s, act, title, archiving } = p;
   return (
     !item.pending &&
     !archiving && (
-      <PullDown label={`Actions for ${title}`} title={title} sections={menu} onSelect={(action) => void act(item, action)}>
+      <PullDown sections={p.menu} label={`Actions for ${title}`} title={title} onSelect={(action) => void act(item, action)}>
         <View style={s.rowMore}>
           <Icon icon={MoreHorizontalIcon} tone="ink3" size={18} />
         </View>
@@ -386,7 +346,7 @@ function chatRowMore(p: ChatRowParts) {
 }
 
 function homeChatRow(p: ChatRowParts) {
-  const { item, s, offline, now, enter, title, markLabel, markWord, markColor, archiving, rowSections, selectRowAction } = p;
+  const { item, s, offline, now, enter, title, markLabel, markWord, markColor, archiving, selectRowAction } = p;
   const detail = chatsRowDetail(item.hostName + (offline ? ", offline" : ""), item.chat.summary?.lastAt, now);
   return chatRowFrame(
     p,
@@ -398,9 +358,9 @@ function homeChatRow(p: ChatRowParts) {
         importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
       >
         <PullDown
+          sections={p.menu}
           label={`${title}${item.chat.pinned ? ", pinned" : ""}, ${NO_PROJECT_LABEL}, ${detail}${markLabel ? `, ${markLabel}` : ""}`}
           title={title}
-          sections={rowSections}
           onSelect={selectRowAction}
           onPress={() => {
             if (!archiving) void enter(item.hostId, item.path, item.chat.id, item.pending);
@@ -458,7 +418,6 @@ function inboxChatRow(p: ChatRowParts) {
     openRow,
     archiving,
     rowProjectIcon,
-    rowSections,
     selectRowAction,
   } = p;
   const running = item.mark === "running" || item.mark === "background";
@@ -539,7 +498,7 @@ function inboxChatRow(p: ChatRowParts) {
     p,
     [s.inbox],
     <>
-      <PullDown label={inboxLabel} title={title} sections={rowSections} onSelect={selectRowAction} onPress={openRow} style={StyleSheet.absoluteFill} fill>
+      <PullDown sections={p.menu} label={inboxLabel} title={title} onSelect={selectRowAction} onPress={openRow} style={StyleSheet.absoluteFill} fill>
         <View style={{ flex: 1 }} />
       </PullDown>
       <View
@@ -628,7 +587,6 @@ function groupedChatRow(p: ChatRowParts) {
     title,
     computerTag,
     secondLine,
-    rowSections,
     selectRowAction,
   } = p;
   return chatRowFrame(
@@ -641,7 +599,7 @@ function groupedChatRow(p: ChatRowParts) {
         accessibilityElementsHidden={archiving}
         importantForAccessibility={archiving ? "no-hide-descendants" : "auto"}
       >
-        <PullDown label={label} title={title} sections={rowSections} onSelect={selectRowAction} onPress={openRow} style={{ flex: 1 }}>
+        <PullDown sections={p.menu} label={label} title={title} onSelect={selectRowAction} onPress={openRow} style={{ flex: 1 }}>
           <View
             style={[
               s.chatBody,

@@ -5,6 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { pathToFileURL } = require("node:url");
 const { setTimeout: delay } = require("node:timers/promises");
+const { evaluateIn } = require("./electron-check.cjs");
 
 const preload = `
 const { contextBridge, ipcRenderer } = require("electron");
@@ -30,7 +31,7 @@ async function electronChecks() {
     shell: () => selectedShell,
     environment: () => terminalEnvironment({ PATH: "/usr/bin:/bin", HOME: scratch, PS1: "$ " }),
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const messages = [];
   let follower = null;
   const call = (script) => void window.webContents.executeJavaScript(`${script};true;`);

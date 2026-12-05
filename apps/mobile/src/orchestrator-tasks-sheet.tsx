@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 import { router } from "expo-router";
-import { ArrowDown01Icon, Cancel01Icon, HourglassIcon, LaptopIcon } from "@hugeicons/core-free-icons";
+import { ArrowDown01Icon, Cancel01Icon, HourglassIcon, LaptopIcon } from "./icon-data";
 import type { BoardColumn, OrchestratorTask } from "@milagre/shared/orchestrator";
 import { DONE_PREVIEW } from "@milagre/shared/orchestrator-thread";
 import { lineHeight, radius, space, type } from "./design-tokens";

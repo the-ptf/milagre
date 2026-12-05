@@ -1,9 +1,7 @@
 // Real Electron rendering of the composer and simulator entry point. No simulator required.
 const assert = require("node:assert/strict");
-const path = require("node:path");
-const fs = require("node:fs");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, screenshotOf, tempProfile, waitForIn } = require("./electron-check.cjs");
 const fixture = `
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -142,7 +140,7 @@ createRoot(document.getElementById("root")).render(<><Fixture /><PanelToggles ri
 `;
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-simulator-ui-")));
+  tempProfile(app, "milagre-simulator-ui-");
   await app.whenReady();
   console.log("Electron ready");
   setTimeout(() => {
@@ -162,21 +160,10 @@ async function browserChecks() {
   });
   window.webContents.on("did-fail-load", (_e, code, message) => console.error("Page load failed", code, message));
   window.webContents.on("render-process-gone", (_e, details) => console.error("Renderer gone", details));
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  const waitFor = async (source) => {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(50);
-    }
-    throw Error("Timed out: " + source);
-  };
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate, { delayMs: 50 });
   const click = (selector) => evaluate("document.querySelector(" + JSON.stringify(selector) + ").click()");
-  const screenshot = async (name) => {
-    if (!process.env.MILAGRE_SCREENSHOT_DIR) return;
-    fs.mkdirSync(process.env.MILAGRE_SCREENSHOT_DIR, { recursive: true });
-    await delay(150);
-    fs.writeFileSync(path.join(process.env.MILAGRE_SCREENSHOT_DIR, name + ".png"), (await window.webContents.capturePage()).toPNG());
-  };
+  const screenshot = screenshotOf(window, { delayMs: 150 });
   try {
     console.log("Loading fixture");
     await window.loadURL(process.argv[2]);
@@ -541,48 +528,12 @@ async function browserChecks() {
   }
 }
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "simulator-fixture",
-        resolveId(id) {
-          if (id === "/__simulators_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__simulators_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (req, res, next) => {
-            if (req.url !== "/__simulators__") return next();
-            res.setHeader("Content-Type", "text/html");
-            res.end(
-              await server.transformIndexHtml(
-                req.url,
-                '<html><body><div id="root"></div><script type="module" src="/__simulators_fixture.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "simulator-fixture",
+    module: "/__simulators_fixture.tsx",
+    route: "/__simulators__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, server.resolvedUrls.local[0] + "__simulators__"], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

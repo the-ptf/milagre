@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { fixtureCheck, runCheck, tempProfile } = require("./electron-check.cjs");
 const fixture = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -27,7 +27,7 @@ window.mount();
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-provider-updates-")));
+  tempProfile(app, "milagre-provider-updates-");
   await app.whenReady();
   const win = new BrowserWindow({ width: 794, height: 400, show: false, webPreferences: { backgroundThrottling: false } });
   const run = (s) => win.webContents.executeJavaScript(s);
@@ -111,48 +111,14 @@ async function browserChecks() {
   }
 }
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "provider-updates-fixture",
-        resolveId: (id) => (id === "/__provider-updates.tsx" ? id : null),
-        load: (id) => (id === "/__provider-updates.tsx" ? fixture : null),
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (req, res, next) => {
-            if (req.url !== "/__provider-updates__") return next();
-            res.setHeader("Content-Type", "text/html");
-            res.end(
-              await server.transformIndexHtml(
-                req.url,
-                '<html><body><div id="root"></div><script type="module" src="/__provider-updates.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "provider-updates-fixture",
+    module: "/__provider-updates.tsx",
+    route: "/__provider-updates__",
+    fixture,
+    vite: { configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts") },
+    args: ["-ApplePersistenceIgnoreState", "YES"],
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, server.resolvedUrls.local[0] + "__provider-updates__", "-ApplePersistenceIgnoreState", "YES"], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

@@ -26,6 +26,7 @@ import { ShortcutKeys } from "../primitives/ShortcutKeys";
 import { Mascot } from "../orchestrator/Mascot";
 import { AUTOPILOT_TITLES } from "../../lib/orchestrator-names";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsNavRow } from "./settings-parts";
 import { MODEL_SEPARATOR as SEP, modelOptions, splitModel } from "./orchestrator-models";
 import { OrchestratorMemoryRow, OrchestratorMemorySettings } from "./OrchestratorMemorySettings";
 import { OrchestratorProjectsSettings } from "./OrchestratorProjectsSettings";
@@ -49,24 +50,15 @@ function useSave() {
 export function OrchestratorRow({ onOpen }: { onOpen: () => void }) {
   const { settings, loaded } = useOrchestrator();
   return (
-    <button
-      type="button"
+    <SettingsNavRow
       data-settings-row
       data-orchestrator-settings-row
-      onClick={onOpen}
-      className="flex min-h-12 w-full items-center justify-between gap-6 px-4 py-2 text-left transition-colors duration-fast hover:bg-hover"
-    >
-      <span className="grid min-w-0 gap-0.5">
-        <span className="text-13 font-medium text-ink">Angelo</span>
-        <span className="text-12 text-ink-3">{ORCHESTRATOR_DESCRIPTION}</span>
-      </span>
-      <span className="flex shrink-0 items-center gap-1 text-13 text-ink-2">
-        {loaded && (settings.enabled ? "On" : "Off")}
-        <span className="text-ink-3">
-          <Icon icon={ArrowRight01Icon} size={16} />
-        </span>
-      </span>
-    </button>
+      title="Angelo"
+      description={ORCHESTRATOR_DESCRIPTION}
+      status={loaded && (settings.enabled ? "On" : "Off")}
+      iconSize={16}
+      onOpen={onOpen}
+    />
   );
 }
 

@@ -1,7 +1,6 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const { parse } = require("yaml");
 const { BUNDLED_SKILLS_DIRECTORY } = require("./bundled-skills.cjs");
 const { promptSkillTokens, promptSkillParts } = require("@milagre/shared/prompt-skills");
 
@@ -24,6 +23,7 @@ function metadata(content, file) {
   const match = /^\uFEFF?---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
   let data = {};
   if (match) {
+    const { parse } = require("yaml");
     const fields = match[1]
       .split(/\r?\n(?=[^\s#])/)
       .filter((field) => /^(name|description):/.test(field))

@@ -17,7 +17,7 @@ import { useTheme } from "../theme";
 import { UpdateShell } from "../update-sheet";
 import { stackScreenOptions } from "../stack-options";
 import { SidePanelsHost, SidePanelsProvider, enterUnderPanel } from "../side-panels";
-import { TAB_SWITCH } from "../workspace-tabs-panel";
+import { TAB_SWITCH } from "../workspace-tabs-kinds";
 import { setConfirmPresenter } from "../confirm-store";
 import { setChoicePresenter } from "../choice-store";
 import { setPromptPresenter } from "../text-prompt";
@@ -196,7 +196,6 @@ export default function Layout() {
                                 contentStyle: { backgroundColor: "transparent" },
                               }}
                             />
-                            <Stack.Screen name="chat-details" options={{ title: "Rename Chat" }} />
                             <Stack.Screen name="changes" options={{ title: "Changes" }} />
                             <Stack.Screen name="file-preview" options={{ title: "File preview" }} />
                             <Stack.Screen name="diff" options={{ title: "Diff" }} />

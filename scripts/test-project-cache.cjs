@@ -1,9 +1,9 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { checkProcess, evaluateIn, runCheck, tempProfile } = require("./electron-check.cjs");
 
 const data = `
 const stateFor = (name) => ({ next_id: 4, projects: { 1: { id: 1, name } },
@@ -117,7 +117,7 @@ const stubs = {
   "./routes-native":
     'export const lanRoutes = { set() {}, forget() {}, checkAll() {}, subscribe: () => () => {}, kind: () => "remote", view: () => ({ current: () => null, subscribe: () => () => {} }) }; export const learnRoutes = async () => {};',
   "./hosts-native":
-    "window.savedHostList = []; export const savedHosts = { list: async () => window.savedHostList.slice(), save: async host => { window.savedHostList = [...window.savedHostList.filter(saved => saved.id !== host.address), { id: host.address, lastUsed: 1, ...host }]; } }; export const savedNavigation = { read: async () => null }; export const readPermission = async () => null; export const savePermission = async () => {}; export const savedChatDefaults = { readModel: () => null, saveModel: async () => {}, readLastProject: () => null, saveLastProject: async () => {} }; export const savedProjectOrder = { apply: async (_host, projects) => projects, save: async () => {} }; const noFolds = new Set(); export const savedHiddenProjects = { hidden: () => noFolds, apply: async (_host, projects) => projects, setHidden: async () => {} }; export const savedFoldedProjects = { subscribe: () => () => {}, folded: () => noFolds, loaded: () => true, load: async () => {}, toggle: async () => {} }; export const savedChatPins = { subscribe: () => () => {}, version: () => 0, pins: () => ({}), load: async () => {}, set: async () => {} };",
+    "window.savedHostList = []; export const savedHosts = { list: async () => window.savedHostList.slice(), save: async host => { window.savedHostList = [...window.savedHostList.filter(saved => saved.id !== host.address), { id: host.address, lastUsed: 1, ...host }]; } }; export const savedNavigation = { read: async () => null }; export const readPermission = async () => null; export const savePermission = async () => {}; export const savedChatDefaults = { subscribe: () => () => {}, version: () => 0, readModel: () => null, loadModel: async () => null, saveModel: async () => {}, readTarget: () => null, loadTarget: async () => null, saveTarget: async () => {}, readLastProject: () => null, loadLastProject: async () => null, saveLastProject: async () => {}, readLastComputer: () => null, loadLastComputer: async () => null, saveLastComputer: async () => {}, readOriginComputer: () => null, loadOriginComputers: async () => {}, saveOriginComputer: async () => {} }; export const useChatDefaultsVersion = () => 0; export const savedProjectOrder = { apply: async (_host, projects) => projects, save: async () => {} }; const noFolds = new Set(); export const savedHiddenProjects = { hidden: () => noFolds, load: async () => noFolds, apply: async (_host, projects) => projects, setHidden: async () => {} }; export const savedFoldedProjects = { subscribe: () => () => {}, folded: () => noFolds, loaded: () => true, load: async () => {}, toggle: async () => {} }; export const savedChatPins = { subscribe: () => () => {}, version: () => 0, pins: () => ({}), load: async () => {}, set: async () => {} };",
   "./live": "export const syncProject = () => () => {};",
   "./workspace-tabs-store": "export const useWorkspaceTabs = () => [false, () => {}]; export const tabSet = () => ({ tabs: [], active: null });",
   "./ui": ui,
@@ -131,6 +131,9 @@ const stubs = {
   "expo-router": "import { useEffect } from 'react'; export const useFocusEffect = effect => useEffect(effect, [effect]);",
   "expo-linking": "export const openURL = async () => {};",
   "expo-clipboard": "export const setStringAsync = async () => {};",
+  "expo-file-system":
+    "export class Directory { exists = false; create() {} } export class File { exists = false; async text() { return ''; } create() {} write() {} async move() {} } export const Paths = { document: '' };",
+  "expo-crypto": "export const CryptoDigestAlgorithm = { SHA256: 'SHA-256' }; export const digestStringAsync = async (_algorithm, value) => value;",
   "react-native-safe-area-context": "export const useSafeAreaInsets = () => ({ top: 0, bottom: 0 });",
   "react-native-gesture-handler":
     "const chain = () => new Proxy(() => chain(), { get: () => () => chain() }); export const Gesture = { Pan: chain, Tap: chain, Exclusive: () => chain() }; export const GestureDetector = ({ children }) => children;",
@@ -167,7 +170,7 @@ const stubs = {
 
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-project-cache-")));
+  tempProfile(app, "milagre-project-cache-");
   setTimeout(() => {
     console.error("Project cache check timed out");
     app.exit(1);
@@ -186,7 +189,7 @@ async function browserChecks() {
       console.error(event.message);
     }
   });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   async function waitFor(source) {
     for (let i = 0; i < 240; i++) {
       if (await evaluate(source)) return;
@@ -355,7 +358,6 @@ async function browserChecks() {
 
 async function main() {
   const { createServer, transformWithEsbuild } = await import("vite");
-  const { spawn } = require("node:child_process");
   const server = await createServer({
     configFile: path.resolve("apps/desktop/vite.config.ts"),
     server: { host: "127.0.0.1", port: 0 },
@@ -392,18 +394,9 @@ async function main() {
   });
   try {
     await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), server.resolvedUrls.local[0] + "__cache/"], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
+    process.exitCode = await checkProcess(__filename, `${server.resolvedUrls.local[0]}__cache/`);
   } finally {
     await server.close();
   }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

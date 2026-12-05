@@ -15,7 +15,6 @@
       ],
       "project": ["scripts/**"],
       "ignoreDependencies": ["expo", "expo-router", "vite", "app-builder-lib", "builder-util", "expo-device-hub"],
-      "ignore": ["scripts/fixtures/mobile-prompt-skills.tsx"],
       "electron-builder": false
     },
     "apps/desktop": {

@@ -1,6 +1,6 @@
 import { Text, View } from "react-native";
 import { Stack, router } from "expo-router";
-import { AiBrain01Icon, Clock01Icon, Folder01Icon, LaptopIcon } from "@hugeicons/core-free-icons";
+import { AiBrain01Icon, Clock01Icon, Folder01Icon, LaptopIcon } from "./icon-data";
 import { lineHeight, space, type } from "./design-tokens";
 import { Mascot } from "./mascot";
 import { useSession } from "./session";

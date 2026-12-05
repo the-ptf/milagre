@@ -84,4 +84,4 @@ class SubchatSuggestions {
   }
 }
 
-module.exports = { SubchatSuggestions };
+module.exports = { SubchatSuggestions, keyOf };

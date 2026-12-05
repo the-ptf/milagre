@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, View } from "react-native";
-import { ArrowUp01Icon, AudioWave01Icon } from "@hugeicons/core-free-icons";
+import { ArrowUp01Icon, AudioWave01Icon } from "./icon-data";
 import { ANGELO_COMMANDS, inkOnMascot } from "@milagre/shared/orchestrator";
 import { mentionedProject, type MentionComputer, type MentionProject } from "@milagre/shared/prompt-mentions";
 import { discardPastedImage } from "./attachment-picker";

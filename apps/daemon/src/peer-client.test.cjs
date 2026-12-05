@@ -5,6 +5,7 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { boxKeyPair, b64url, hostAccept } = require("@milagre/shared/relay-crypto");
 const { createFrameReader, createFrameWriter } = require("@milagre/shared/peer-frames");
 const { connectPeer, PeerError } = require("./peer-client.cjs");
+const { pollUntil } = require("@milagre/core/agents/test-helpers");
 
 const random = (n) => new Uint8Array(randomBytes(n));
 const TOKEN = "a".repeat(64);
@@ -12,13 +13,7 @@ const encoder = new TextEncoder();
 const STATUS = { version: "9.8.7", methods: ["project:recent"], capabilities: ["desktop-v1", "desktop-peer-v1"] };
 const echo = (frame) => ({ v: 1, id: frame.id, result: frame.method === "daemon:status" ? STATUS : { echo: frame.args } });
 
-async function until(check, label) {
-  for (let i = 0; i < 400; i++) {
-    if (check()) return;
-    await delay(5);
-  }
-  throw new Error(`Timed out waiting for ${label}`);
-}
+const until = (check, label) => pollUntil(check, { tries: 400, delayMs: 5, message: `Timed out waiting for ${label}` });
 
 /**
  * A Mac at the other end of an in-memory socket: it reads the hello with the real hostAccept, then answers each daemon

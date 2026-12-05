@@ -38,6 +38,7 @@ import { Select } from "../primitives/Select";
 import { SettingCheckbox } from "../primitives/Checkbox";
 import Tooltip from "../primitives/Tooltip";
 import { Group, Row } from "./SettingsGroup";
+import { SettingsNavRow } from "./settings-parts";
 
 type Save = (change: BabysitChange) => Promise<void>;
 
@@ -55,23 +56,14 @@ const options = (values: readonly number[], one: string, many: string) => values
 export function BabysitPrsRow({ onOpen }: { onOpen: () => void }) {
   const { settings } = useBabysitSettings();
   return (
-    <button
-      type="button"
+    <SettingsNavRow
       data-babysit-prs-row
-      onClick={onOpen}
-      className="flex min-h-12 w-full items-center justify-between gap-6 px-4 py-2 text-left transition-colors duration-fast hover:bg-hover"
-    >
-      <span className="grid min-w-0 gap-0.5">
-        <span className="text-13 font-medium text-ink">Babysit PRs</span>
-        <span className="text-12 text-ink-3">Watch every PR a Chat opens and fix review comments, failed checks and conflicts.</span>
-      </span>
-      <span className="flex shrink-0 items-center gap-1 text-13 text-ink-2">
-        {settings && (settings.enabled ? "On" : "Off")}
-        <span className="text-ink-3">
-          <Icon icon={ArrowRight01Icon} size={16} />
-        </span>
-      </span>
-    </button>
+      title="Babysit PRs"
+      description="Watch every PR a Chat opens and fix review comments, failed checks and conflicts."
+      status={settings && (settings.enabled ? "On" : "Off")}
+      iconSize={16}
+      onOpen={onOpen}
+    />
   );
 }
 

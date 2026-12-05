@@ -1,8 +1,8 @@
 import { permissionPresentation } from "@milagre/shared/model-copy";
 import { ContextSettings } from "../ContextSettings";
+import { PERMISSION_ICONS } from "../ModelPicker";
 import { SettingCheckbox } from "../primitives/Checkbox";
 import { PROVIDERS, providerName } from "@milagre/shared/providers";
-import { SecurityCheckIcon, Shield01Icon, ShieldAlertIcon } from "@hugeicons/core-free-icons";
 import { PERMISSION_MODES } from "../../model";
 import type { ModelOption, PermissionMode } from "../../model";
 import { providerForId, resolveModel } from "../../lib/models";
@@ -49,10 +49,7 @@ export function ModelsSettings({ models }: { models: ModelOption[] }) {
               description: mode.description,
               icon: (
                 <span className={`flex shrink-0 ${mode.id === "full" ? "text-orange-ink" : "text-ink-2"}`}>
-                  <Icon
-                    icon={{ shield: Shield01Icon, "security-check": SecurityCheckIcon, "shield-alert": ShieldAlertIcon }[permissionPresentation(mode.id).icon]}
-                    size={14}
-                  />
+                  <Icon icon={PERMISSION_ICONS[permissionPresentation(mode.id).icon]} size={14} />
                 </span>
               ),
             }))}

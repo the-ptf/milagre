@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Platform, View } from "react-native";
 import { Stack } from "expo-router";
-import { RefreshIcon } from "@hugeicons/core-free-icons";
+import { RefreshIcon } from "../../icon-data";
 import { HeaderButton, SectionLabel, Segmented } from "../../ui";
 import { SettingsScroll } from "../../settings-find";
 import { McpSection } from "../../mcp-section";

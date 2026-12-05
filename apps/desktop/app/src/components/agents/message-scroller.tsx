@@ -1,6 +1,6 @@
 import { useReducedMotion } from "motion/react";
 import { ArrowDown01Icon } from "@hugeicons/core-free-icons";
-import { type ComponentPropsWithRef, type Ref, createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentPropsWithRef, createContext, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { PreviewRail, type PreviewRailItem } from "../motion/PreviewRail";
 import { Icon } from "../primitives/Icon";
 import { messageNavigationIndices } from "@milagre/shared/message-navigation";
@@ -66,10 +66,6 @@ export interface MessageScrollerProps extends ComponentPropsWithRef<"div"> {
   navigationLabel?: string;
   viewportClassName?: string;
   contentClassName?: string;
-  railClassName?: string;
-  viewportRef?: Ref<HTMLElement>;
-  viewportProps?: Omit<ComponentPropsWithRef<"section">, "children" | "className" | "ref">;
-  contentProps?: Omit<ComponentPropsWithRef<"div">, "children" | "className" | "ref">;
   autoScrollKey?: string | number;
   onJumpToBottomChange?: (jump: (() => void) | null) => void;
   onAtEndChange?: (atEnd: boolean) => void;
@@ -122,10 +118,6 @@ export function MessageScroller({
   navigationLabel = "Message navigation",
   viewportClassName = "",
   contentClassName = "",
-  railClassName = "",
-  viewportRef: externalViewportRef,
-  viewportProps,
-  contentProps,
   className = "",
   children,
   autoScrollKey,
@@ -157,27 +149,6 @@ export function MessageScroller({
   const [railOverflowing, setRailOverflowing] = useState(false);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
   const [measuring, setMeasuring] = useState(true);
-  const {
-    onScroll: onViewportScroll,
-    onWheel: onViewportWheel,
-    onTouchStart: onViewportTouchStart,
-    onTouchMove: onViewportTouchMove,
-    onKeyDown: onViewportKeyDown,
-    ...restViewportProps
-  } = viewportProps ?? {};
-
-  const setViewportRef = useCallback(
-    (node: HTMLElement | null) => {
-      viewportRef.current = node;
-      if (typeof externalViewportRef === "function") {
-        externalViewportRef(node);
-      } else if (externalViewportRef) {
-        // oxlint-disable-next-line react/immutability -- React Compiler heuristic: the ref or handler is assigned or called after render, not during it
-        externalViewportRef.current = node;
-      }
-    },
-    [externalViewportRef],
-  );
 
   const setFollowing = useCallback(
     (next: boolean) => {
@@ -566,29 +537,21 @@ export function MessageScroller({
 
   const viewport = (
     <section
-      ref={setViewportRef}
+      ref={viewportRef}
       aria-label={label}
-      {...restViewportProps}
-      onScroll={(event) => {
-        handleScroll();
-        onViewportScroll?.(event);
-      }}
+      onScroll={handleScroll}
       onWheel={(event) => {
-        onViewportWheel?.(event);
         if (!event.defaultPrevented && !event.ctrlKey && Math.abs(event.deltaY) > Math.abs(event.deltaX)) manualScroll(event.deltaY, event.target);
       }}
       onTouchStart={(event) => {
         touchYRef.current = event.touches[0]?.clientY;
-        onViewportTouchStart?.(event);
       }}
       onTouchMove={(event) => {
-        onViewportTouchMove?.(event);
         const y = event.touches[0]?.clientY;
         if (!event.defaultPrevented && y !== undefined && touchYRef.current !== undefined) manualScroll(touchYRef.current - y, event.target);
         touchYRef.current = y;
       }}
       onKeyDown={(event) => {
-        onViewportKeyDown?.(event);
         if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
         if (
           event.target instanceof Element &&
@@ -613,7 +576,6 @@ export function MessageScroller({
         aria-busy={busy}
         data-measuring={measuring || undefined}
         className={contentClassName}
-        {...contentProps}
       >
         <MessageFollowContext value={followingRef}>{children}</MessageFollowContext>
       </div>
@@ -635,7 +597,7 @@ export function MessageScroller({
           previewContainerClassName="right-3 left-16"
           previewClassName="mr-1 w-64 max-w-full"
           // The ticks stay out of the gutter at rest and come in while the pointer is over the transcript (or a tick has focus).
-          railClassName={`transition-opacity duration-base ${railOverflowing ? "pointer-events-auto opacity-0 group-hover/scroller:opacity-100 focus-within:opacity-100" : "pointer-events-none opacity-0"} ${railClassName}`}
+          railClassName={`transition-opacity duration-base ${railOverflowing ? "pointer-events-auto opacity-0 group-hover/scroller:opacity-100 focus-within:opacity-100" : "pointer-events-none opacity-0"}`}
         >
           {viewport}
         </PreviewRail>

@@ -1,5 +1,5 @@
 import { Text } from "react-native";
-import { VolumeHighIcon } from "@hugeicons/core-free-icons";
+import { VolumeHighIcon } from "../icon-data";
 import { NOTIFICATION_CHIMES, parseNotificationChime } from "@milagre/shared/notification-chimes";
 import { Icon } from "../icons";
 import { playNotificationChime } from "../notification-chime-audio";

@@ -5,13 +5,10 @@ import { designCatalog, designDeleted, readDesignCatalog, subscribeDesignCatalog
 
 export { markDesignDeleted } from "./design-catalog";
 
-export function useArtifactCatalog(client: Client | null, chatId: string | undefined, refs: ArtifactRef[], enabled: boolean) {
+export function useArtifactCatalog(client: Client | null, chatId: string | undefined, refs: ArtifactRef[]) {
   const catalog = useSyncExternalStore(subscribeDesignCatalog, () => designCatalog(client, chatId));
-  const refsRevision = refs
-    .filter((ref) => enabled || !ref.format)
-    .map((ref) => `${ref.id}:${ref.version}`)
-    .join("|");
-  const revision = refsRevision ? `${enabled ? "designs-on" : "designs-off"}|${refsRevision}` : "";
+  const refsRevision = refs.map((ref) => `${ref.id}:${ref.version}`).join("|");
+  const revision = refsRevision ? `designs-on|${refsRevision}` : "";
   useEffect(() => {
     if (client && chatId && revision && !chatId.includes("#new:"))
       void readDesignCatalog(
@@ -19,12 +16,12 @@ export function useArtifactCatalog(client: Client | null, chatId: string | undef
         chatId,
         revision,
         refs.filter((ref) => !ref.format).map((ref) => ref.id),
-        enabled,
+        true,
         refs.filter((ref) => ref.format === "design").map((ref) => ref.id),
       );
   }, [client, chatId, revision]);
   return (ref: ArtifactRef): "design" | "html" | null => {
     const format = ref.format ?? catalog?.find((item) => item.id === ref.id)?.format ?? null;
-    return format === "html" ? "html" : enabled && format === "design" && !designDeleted(client, chatId, ref.id) ? "design" : null;
+    return format === "html" ? "html" : format === "design" && !designDeleted(client, chatId, ref.id) ? "design" : null;
   };
 }

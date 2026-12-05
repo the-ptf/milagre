@@ -27,7 +27,7 @@ import {
 } from "@milagre/shared/subchat-states";
 import { AgentsFooter, useAgentActions } from "./agent-actions";
 import { AgentStart, type AgentStartMode } from "./agent-start";
-import { Add01Icon } from "@hugeicons/core-free-icons";
+import { Add01Icon } from "./icon-data";
 import { IconButton } from "./ui";
 import { AgentSwipeRow } from "./agent-swipe-row";
 import { useDisplayNow } from "./display-clock";

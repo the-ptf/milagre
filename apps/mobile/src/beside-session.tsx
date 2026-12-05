@@ -11,7 +11,6 @@ import { visibleRunChats, watchVisibleRunChats } from "./visible-run-chats";
 import { relayRuntime } from "./relay-native";
 import { SessionScope, useMainSession, useRetireCaughtUp, type Session } from "./session";
 import { closeBeside, openBeside, type BesideChat } from "./split-chats";
-import { useDesigns } from "./use-designs";
 
 export function BesideSession({ chat, children }: { chat: BesideChat; children: React.ReactNode }) {
   const main = useMainSession();
@@ -128,10 +127,6 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
   }, [client, path, refreshProviders]);
   const ownProviders = providers.key === providerKey ? providers : null;
 
-  const ownDesigns = useDesigns(sameHost ? null : client, path);
-  const designs = sameHost ? main.designs : ownDesigns;
-  const { refresh: refreshDesigns, connectionChanged } = ownDesigns;
-
   useEffect(() => {
     if (!client || !path) return;
     const current = {};
@@ -143,7 +138,6 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
       runs: refreshRuns,
       watchRuns: (listener) => watchVisibleRunChats(client, path, listener),
       accounts: () => void refreshProviders(),
-      ...(sameHost ? {} : { designs: () => void refreshDesigns(), liveStatus: connectionChanged }),
       onError: (failure) => setError(failure.message),
       active: () => AppState.currentState === "active",
       watchActive: (listener) => {
@@ -156,7 +150,7 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
       if (run.current === current) run.current = null;
       stop();
     };
-  }, [client, path, sameHost, refresh, refreshRuns, refreshProviders, refreshDesigns, connectionChanged]);
+  }, [client, path, sameHost, refresh, refreshRuns, refreshProviders]);
 
   const expectActivity = useCallback(() => {
     busyUntil.current = Date.now() + 15000;
@@ -184,7 +178,6 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
             previewProject,
             rememberChat,
             hostName,
-            designs,
             models: ownProviders?.models ?? null,
             cliStatus: ownProviders?.status ?? null,
             providerError: ownProviders?.error ?? "",
@@ -204,7 +197,6 @@ function useProjectSession(main: Session, target: BesideChat | null): Session | 
       previewProject,
       rememberChat,
       hostName,
-      designs,
       ownProviders,
       refreshProviders,
       providerRevision,

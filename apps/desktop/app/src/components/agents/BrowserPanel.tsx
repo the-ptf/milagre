@@ -95,7 +95,8 @@ export function BrowserPanel({
   const tabsOn = useWorkspaceTabsOn();
   const stage = useStage();
   const staged = tabsOn && stage?.tab.kind === "browser" && stage.chatKey === chatKey ? stage : null;
-  const stagedPage = staged?.tab.kind === "browser" ? staged.tab.pageId : null;
+  const stagedId = staged?.tab.kind === "browser" ? staged.tab.pageId : null;
+  const stagedPage = chat.tabs.find((tab) => tab.id === stagedId)?.id;
   const shown = tabsOn ? !!stagedPage : chat.open;
   useEffect(() => {
     if (!tabsOn) return;

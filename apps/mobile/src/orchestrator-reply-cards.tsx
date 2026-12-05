@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
-import { Calendar03Icon, File01Icon, GitMergeIcon, GitPullRequestIcon, Link01Icon, Message01Icon, Ticket01Icon } from "@hugeicons/core-free-icons";
+import { Calendar03Icon, File01Icon, GitMergeIcon, GitPullRequestIcon, Link01Icon, Message01Icon, Ticket01Icon } from "./icon-data";
 import type { ReplyCard, ReplyCardKind, ReplySource } from "@milagre/shared/orchestrator-cards";
 import { allComputers } from "./all-computers";
 import type { Client } from "./client";

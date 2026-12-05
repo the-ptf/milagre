@@ -2,10 +2,9 @@
 // MILAGRE_SCREENSHOT_DIR saves images outside the repo.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
-const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 const long = "fix/a-very-long-branch-name-with-a-common-prefix-but-a-different-ending";
 const fixture = `
 import React, { useState } from 'react';
@@ -26,17 +25,11 @@ createRoot(document.getElementById('root')).render(<Fixture />);
 
 async function checks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(os.tmpdir(), "milagre-branch-picker-")));
+  tempProfile(app, "milagre-branch-picker-");
   await app.whenReady();
   const window = new BrowserWindow({ width: 900, height: 680, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
-  async function waitFor(source) {
-    for (let n = 0; n < 200; n++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error("Timed out: " + source);
-  }
+  const evaluate = evaluateIn(window);
+  const waitFor = waitForIn(evaluate);
   const click = (name) => evaluate(`[...document.querySelectorAll('button')].find(el => el.textContent.trim() === ${JSON.stringify(name)}).click()`);
   const type = (value) =>
     evaluate(
@@ -98,47 +91,14 @@ async function checks() {
   }
 }
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "branch-picker-fixture",
-        enforce: "pre",
-        resolveId(id) {
-          if (id === "/__branch_picker_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__branch_picker_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__branch_picker__") return next();
-            response.setHeader("Content-Type", "text/html");
-            response.end(
-              await server.transformIndexHtml(
-                request.url,
-                '<html><body><div id="root"></div><script type="module" src="/__branch_picker_fixture.tsx"></script></body></html>',
-              ),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "branch-picker-fixture",
+    module: "/__branch_picker_fixture.tsx",
+    route: "/__branch_picker__",
+    fixture,
+    enforce: "pre",
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, server.resolvedUrls.local[0] + "__branch_picker__"], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.once("error", reject);
-      child.once("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
 (process.versions.electron ? checks() : main()).catch((error) => {
   console.error(error);

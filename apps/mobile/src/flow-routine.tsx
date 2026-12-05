@@ -11,7 +11,7 @@ import {
   PauseCircleIcon,
   PencilEdit02Icon,
   TestTube01Icon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import { currentStep, flowChanges, flowProblems, needsAnswer, stepTitle } from "@milagre/shared/routine-flows";
 import { canRunNow, routineTimes, routineWhereText, triggerChipText } from "@milagre/shared/routines";
 import type { ModelProvider, RoutineRun } from "@milagre/shared/model";

@@ -111,7 +111,7 @@ test("the review demo seeds a project, runs only the demo agent, and confines th
   );
   const chatId = `${project}#${chat.id}`;
   for (let i = 0; ; i++) {
-    const runs = (await rpc("chat:runs")).body.result.runs;
+    const { runs } = await demo.client.call("chat:runs");
     const state = await demo.client.call("project:snapshot", [project]);
     if (!runs[chatId] && state.state.messages.at(-1).body.includes("scripted agent")) break;
     assert.ok(i < 200, "the demo agent answered");

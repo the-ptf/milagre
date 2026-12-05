@@ -21,6 +21,7 @@ const {
   loginMessage,
   mapCodexNotification,
   missingCliMessage,
+  sessionClosedError,
 } = require("./events.cjs");
 const {
   PendingPermissions,
@@ -122,8 +123,6 @@ const ACCOUNT_TIMEOUT_MS = 8000;
 const TOOL_ITEMS = new Set(["commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch", "imageView", "collabAgentToolCall"]);
 // thread/start and thread/resume have no limit of their own; watchStart bounds the whole start (see requestThread).
 const THREAD_TIMEOUT_MS = null;
-
-const sessionClosedError = () => Object.assign(new Error("The agent session closed before this message was sent."), { sessionClosed: true });
 
 async function readLatestChildTurn(rpc, threadId) {
   const { thread } = await rpc.request("thread/read", { threadId }, { timeoutMs: 5000 });

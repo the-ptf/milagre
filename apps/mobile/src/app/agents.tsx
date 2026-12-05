@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { usePageClose, usePageParams } from "../panel-page";
 import { PopoverFrame } from "../popover-frame";
-import { Archive02Icon, ArrowLeft01Icon, Cancel01Icon, RefreshIcon, SquareIcon, UserMultipleIcon } from "@hugeicons/core-free-icons";
+import { Archive02Icon, ArrowLeft01Icon, Cancel01Icon, RefreshIcon, SquareIcon, UserMultipleIcon } from "../icon-data";
 import { advisorAction, subagentActivityLabel } from "@milagre/shared/agent-activity";
 import { subagentFinished } from "@milagre/shared/project-edits";
 import type { ModelProvider, PermissionDecision, Subagent } from "@milagre/shared/model";

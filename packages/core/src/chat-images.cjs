@@ -2,15 +2,22 @@ const fs = require("node:fs/promises");
 const path = require("node:path");
 const { fileURLToPath } = require("node:url");
 const { createHash } = require("node:crypto");
-const MarkdownIt = require("markdown-it");
 const { MAX_ATTACHMENT_BYTES, IMAGE_ERRORS } = require("@milagre/shared/limits");
 const { chatInProject, sessionIdFromKey } = require("@milagre/shared/agent-runs");
 const { isWindowsPath } = require("@milagre/shared/file-link");
 const { storeImages } = require("./project-content.cjs");
-const markdown = new MarkdownIt({ html: false });
-const validate = markdown.validateLink.bind(markdown);
-markdown.validateLink = (value) => /^file:/i.test(value) || validate(value);
 const mimeTypes = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif" };
+
+let markdown;
+function markdownParser() {
+  if (!markdown) {
+    const MarkdownIt = require("markdown-it");
+    markdown = new MarkdownIt({ html: false });
+    const validate = markdown.validateLink.bind(markdown);
+    markdown.validateLink = (value) => /^file:/i.test(value) || validate(value);
+  }
+  return markdown;
+}
 
 async function queuedImages(images = []) {
   const read = await Promise.all(
@@ -46,7 +53,7 @@ function imagePaths(message, cwd, { includeViewed = true } = {}) {
       if (token.children) visit(token.children);
     }
   };
-  visit(markdown.parse(message.body || message.text || "", {}));
+  visit(markdownParser().parse(message.body || message.text || "", {}));
   for (const step of message.steps || [])
     if (step.kind === "image" && step.file && (includeViewed || step.imageOrigin !== "viewed")) {
       const file = localPath(step.file, cwd);

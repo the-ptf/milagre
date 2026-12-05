@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { CheckmarkCircle02Icon, Comment01Icon } from "@hugeicons/core-free-icons";
+import { CheckmarkCircle02Icon, Comment01Icon } from "./icon-data";
 import type { ParsedPageComment, SavedPageComment } from "@milagre/shared/page-comments";
 import { useSession } from "./session";
 import { useTheme } from "./theme";

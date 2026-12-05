@@ -1,7 +1,7 @@
 const fs = require("node:fs/promises");
 const os = require("node:os");
 const path = require("node:path");
-const { AcpRpc } = require("./acp-rpc.cjs");
+const { AcpRpc, acpInitializeParams } = require("./acp-rpc.cjs");
 const { antigravityAcp, makeTempDir } = require("./antigravity-acp.cjs");
 const { loginMessage } = require("./events.cjs");
 const { pickOption } = require("./acp-session.cjs");
@@ -88,15 +88,7 @@ function antigravityModel({
       else signal?.addEventListener("abort", abort, { once: true });
       rpc.start();
       const run = async () => {
-        await rpc.request(
-          "initialize",
-          {
-            protocolVersion: 1,
-            clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-            clientInfo: { name: "milagre", title: "Milagre", version: clientVersion },
-          },
-          { timeoutMs: INITIALIZE_TIMEOUT_MS },
-        );
+        await rpc.request("initialize", acpInitializeParams(clientVersion), { timeoutMs: INITIALIZE_TIMEOUT_MS });
         const session = await rpc.request("session/new", { cwd, mcpServers: [] }, { timeoutMs: REQUEST_TIMEOUT_MS });
         sessionId = session?.sessionId;
         const offered = {};

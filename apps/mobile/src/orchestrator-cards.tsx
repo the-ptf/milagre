@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Alert02Icon, CheckmarkCircle02Icon, GitMergeIcon, GitPullRequestIcon, HourglassIcon, Image01Icon } from "@hugeicons/core-free-icons";
+import { Alert02Icon, CheckmarkCircle02Icon, GitMergeIcon, GitPullRequestIcon, HourglassIcon, Image01Icon } from "./icon-data";
 import { roleById, type OrchestratorRole, type OrchestratorTask } from "@milagre/shared/orchestrator";
 import type { AgentModels } from "@milagre/shared/model";
 import { PR_TONE } from "@milagre/shared/pr-blockers";

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, waitForIn } = require("./electron-check.cjs");
 
 const fixture = `
 import React from "react";
@@ -85,16 +85,10 @@ async function browserChecks() {
   await app.whenReady();
   // The switch checks below read a panel's width on every frame. A window never shown keeps drawing on macOS only: under
   const window = new BrowserWindow({ width: 1600, height: 600, show: process.platform !== "darwin", webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   const mouse = (type, x, y, clickCount = 1) =>
     window.webContents.sendInputEvent({ type, x, y, button: "left", clickCount, modifiers: type === "mouseMove" ? ["leftButtonDown"] : [] });
-  async function waitFor(source) {
-    for (let i = 0; i < 200; i++) {
-      if (await evaluate(source)) return;
-      await delay(25);
-    }
-    throw new Error(`Timed out: ${source}`);
-  }
+  const waitFor = waitForIn(evaluate);
   const width = (selector) => evaluate(`Math.round(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width)`);
   const handle = (label) =>
     evaluate(
@@ -248,47 +242,12 @@ async function browserChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "panel-resize-fixture",
-        resolveId(id) {
-          if (id === "/__panel_resize_fixture.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__panel_resize_fixture.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__panel_resize__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__panel_resize_fixture.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "panel-resize-fixture",
+    module: "/__panel_resize_fixture.tsx",
+    route: "/__panel_resize__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__panel_resize__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

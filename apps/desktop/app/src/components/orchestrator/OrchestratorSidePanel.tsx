@@ -1,5 +1,5 @@
 import { type TaskCard } from "../../lib/orchestrator-board";
-import { usePanelWidth } from "../agents/panel-width";
+import type { usePanelWidth } from "../agents/panel-width";
 import { ResizeHandle } from "../primitives/ResizeHandle";
 import { ScrollArea } from "../primitives/ScrollArea";
 import { SIDE_CARD } from "./chat-pane-frame";
@@ -8,17 +8,18 @@ import type { CardEnv } from "./TaskCards";
 
 /** Beside the conversation: every task by column, in sections that fold. */
 export function OrchestratorSidePanel({
+  panel,
   cards,
   env,
   onOpen,
   onPick,
 }: {
+  panel: ReturnType<typeof usePanelWidth>;
   cards: readonly TaskCard[];
   env: CardEnv;
   onOpen: (key: string) => void;
   onPick: (card: TaskCard) => void;
 }) {
-  const panel = usePanelWidth("orchestratorSide");
   return (
     <aside
       data-orchestrator-side-panel

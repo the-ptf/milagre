@@ -32,22 +32,18 @@ async function main(args = process.argv.slice(2)) {
   const { values, positionals, flags } = parseCommandArgs(args);
   if (!positionals.length && flags.length) throw new Error(`Unknown flag: --${flags[0][0]}`);
   if (values.version) return process.stdout.write(`${version}\n`);
+  const dataDir = values["data-dir"] ?? process.env.MILAGRE_DATA_DIR ?? path.join(os.homedir(), ".milagre", "server");
   if (values.help || !positionals.length || positionals[0] === "help") {
     const topics = positionals[0] === "help" ? positionals.slice(1) : positionals;
     const topic = topics[0];
     if (topic && (topics.length > 1 || !Object.hasOwn(COMMANDS, topic))) {
-      const profile = values["data-dir"] ?? process.env.MILAGRE_DATA_DIR ?? path.join(os.homedir(), ".milagre", "server");
-      if (!path.isAbsolute(profile)) throw new Error(`Unknown command or invalid profile: ${topic}. --data-dir must be absolute.`);
-      if (!values.chat) {
-        const result = await require("./product-commands.cjs").productHelp(null, topics, values);
-        return process.stdout.write(typeof result === "string" ? result : JSON.stringify(result, null, 2) + "\n");
-      }
-      const client = await require("./client.cjs").connect({ dataDir: profile });
+      if (!path.isAbsolute(dataDir)) throw new Error(`Unknown command or invalid profile: ${topic}. --data-dir must be absolute.`);
+      const client = values.chat ? await require("./client.cjs").connect({ dataDir }) : null;
       try {
         const result = await require("./product-commands.cjs").productHelp(client, topics, values);
         return process.stdout.write(typeof result === "string" ? result : JSON.stringify(result, null, 2) + "\n");
       } finally {
-        client.close();
+        client?.close();
       }
     }
     return process.stdout.write(renderHelp(topic, { color: Boolean(process.stdout.isTTY && !("NO_COLOR" in process.env) && process.env.TERM !== "dumb") }));
@@ -70,7 +66,6 @@ async function main(args = process.argv.slice(2)) {
   if (values.chat && !productCommand && command !== "watch")
     throw new Error("--chat selects scoped command or watch operations. Use milagre command run NAME --chat CHAT.");
   if (!productCommand && flags.length) throw new Error(`Unknown flag: --${flags[0][0]}`);
-  const dataDir = values["data-dir"] ?? process.env.MILAGRE_DATA_DIR ?? path.join(os.homedir(), ".milagre", "server");
   if (!path.isAbsolute(dataDir)) throw new Error("--data-dir (or MILAGRE_DATA_DIR) must be an absolute path");
   if (command !== "serve" && (values.project || values["no-pair"])) throw new Error("--project and --no-pair are only supported by serve");
   if (!productCommand && !["request", "devices"].includes(command) && positionals.length !== 1) throw new Error(`Unexpected arguments for ${command}`);

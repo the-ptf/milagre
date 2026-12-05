@@ -548,8 +548,10 @@ test("a registered hook gets 202 through the edge with its headers, query and bo
 test("the SQL storage keeps order, counts, sums and BLOB bytes (node:sqlite standing in for the Durable Object)", async () => {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(":memory:");
+  const queries = [];
   const sql = {
     exec(query, ...bindings) {
+      queries.push(query);
       const statement = db.prepare(query);
       const values = bindings.map((value) => (value instanceof ArrayBuffer ? new Uint8Array(value) : value));
       const rows = /^\s*SELECT/i.test(query) ? statement.all(...values) : (statement.run(...values), []);
@@ -559,6 +561,7 @@ test("the SQL storage keeps order, counts, sums and BLOB bytes (node:sqlite stan
           if (rows.length !== 1) throw new Error("Expected one row");
           return rows[0];
         },
+        [Symbol.iterator]: () => rows[Symbol.iterator](),
       };
     },
   };
@@ -592,10 +595,15 @@ test("the SQL storage keeps order, counts, sums and BLOB bytes (node:sqlite stan
   assert.equal(storage.deliveries.get("late"), null);
   assert.equal(storage.deliveries.bytes(), 4);
   // The hook room runs on it as on memory.
-  const hooks = createHookRoom({ storage, directory: memoryHookDirectory(), roomId: "room-1", now: () => 30 });
-  await hooks.onFrame(HOOK_SET, setFrame([A]), () => true);
+  const hooks = createHookRoom({ storage, directory: memoryHookDirectory(), roomId: "room-1", now: () => 30, send: () => false });
+  await hooks.onFrame(HOOK_SET, setFrame([A]), () => false);
+  queries.length = 0;
   assert.equal((await hooks.receive(A, request("x"))).status, 202);
+  assert.equal(queries.length, 3, "the hook lookup, one stats read and the store");
   assert.equal(storage.deliveries.size(), 3);
+  queries.length = 0;
+  hooks.onHostReady(() => true);
+  assert.equal(queries.length, 1, "one read flushes every waiting delivery");
 });
 
 test("a released hook with an owner key goes back only to that key", async () => {

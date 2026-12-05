@@ -150,12 +150,7 @@ export function LinearIssuePicker({
       isEmpty={issues !== null && issueRows.length === 0}
       className={className}
       style={style}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.preventDefault();
-          onClose();
-        }
-      }}
+      onClose={onClose}
     >
       {issues === null && <IssueSkeleton />}
       {issueRows.map((issue) => (

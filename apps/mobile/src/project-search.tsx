@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { Download04Icon, Folder01Icon, GitBranchIcon, GitForkIcon, Search01Icon } from "@hugeicons/core-free-icons";
+import { Download04Icon, Folder01Icon, GitBranchIcon, GitForkIcon, Search01Icon } from "./icon-data";
 import { router } from "expo-router";
 import { IMPORT_TITLE } from "@milagre/shared/ade-import";
 import { useSession } from "./session";

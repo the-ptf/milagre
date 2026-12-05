@@ -13,6 +13,8 @@ test("base64 matches Buffer for every remainder length", () => {
 
 test("fromBase64 rejects non-base64 text", () => {
   assert.throws(() => fromBase64("ab$d"), /Not base64/);
+  assert.throws(() => fromBase64("abé="), /Not base64/);
+  assert.throws(() => fromBase64("a=b="), /Not base64/);
 });
 
 test("chunked body round trip (10 MB)", () => {

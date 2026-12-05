@@ -21,7 +21,10 @@ test("presence dots: green online, orange while connecting or checking, red refu
 });
 
 test("chat marks carry one label set and a solid ink4 idle dot", () => {
-  assert.deepEqual(chatMarkPresentation("question"), { icon: "bubble", tone: "accent", label: "Needs reply" });
+  assert.deepEqual(chatMarkPresentation("question"), { icon: "bubble", tone: "accent", label: "Asking you" });
+  assert.equal(chatMarkPresentation("waiting").label, "Waiting for you");
+  assert.equal(chatMarkPresentation("delegated").label, "Working on a Delegation");
+  assert.equal(chatMarkPresentation("background").label, "Working in the background");
   assert.deepEqual(chatMarkPresentation("interrupted"), { icon: "alert", tone: "orange", label: "Interrupted" });
   assert.deepEqual(chatMarkPresentation("idle"), { icon: "dot", tone: "ink4", label: "" });
 });

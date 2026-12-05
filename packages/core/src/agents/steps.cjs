@@ -1,5 +1,5 @@
 const path = require("node:path");
-const { capText, claudeEditDiff, codexChangesDiff, unwrapShell } = require("./permissions.cjs");
+const { capText, claudeEditDiff, codexChangesDiff, compact, unwrapShell } = require("./permissions.cjs");
 
 //   title   what it did, past tense, with code between backticks: "Ran `npm test`", "Edited `App.tsx`"
 //   detail  a command and its output ("$ npm test\n…"), a unified diff, or the tool's result text.
@@ -24,9 +24,8 @@ const filePath = (file) => (typeof file === "string" && file ? file : undefined)
 
 const fileName = (file) => (file ? code(path.basename(String(file))) : "a file");
 
-function compact(object) {
-  return Object.fromEntries(Object.entries(object).filter(([, value]) => value !== undefined));
-}
+const now = (state) => (state.now ?? Date.now)();
+const str = (value) => (typeof value === "string" ? value : "");
 
 function blocksText(content) {
   if (typeof content === "string") return content;
@@ -101,6 +100,22 @@ function thinkingEnd(id, durationMs, text) {
 function formatDuration(ms) {
   const seconds = Math.max(1, Math.round(ms / 1000));
   return seconds < 60 ? `${seconds}s` : `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+}
+
+function textDelta(state, value) {
+  const events = [];
+  if (state.hasText && state.textBreak) events.push({ type: "text-delta", messageId: state.turnId, text: "\n\n", startsMessage: true });
+  state.textBreak = false;
+  state.hasText = true;
+  events.push({ type: "text-delta", messageId: state.turnId, text: value });
+  return events;
+}
+
+function closeThinking(state) {
+  const thinking = state.thinking;
+  if (!thinking) return [];
+  state.thinking = null;
+  return [{ type: "step-completed", ...thinkingEnd(thinking.id, now(state) - thinking.startedAt, thinking.text) }];
 }
 
 function claudeStep(id, name, input = {}) {
@@ -315,9 +330,13 @@ function codexStepResult(item) {
 module.exports = {
   MAX_OUTPUT,
   capOutput,
+  closeThinking,
   code,
   formatDuration,
+  now,
   skillStep,
+  str,
+  textDelta,
   claudeStep,
   claudeStepResult,
   codexStep,

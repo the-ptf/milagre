@@ -6,15 +6,9 @@ const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { startDaemon } = require("./server.cjs");
 const { peerPolicy } = require("./peer-policy.cjs");
+const { pollUntil } = require("@milagre/core/agents/test-helpers");
 
-async function waitFor(read) {
-  for (let i = 0; i < 400; i++) {
-    const value = await read();
-    if (value) return value;
-    await delay(10);
-  }
-  throw new Error("Timed out");
-}
+const waitFor = (read) => pollUntil(read, { tries: 400, delayMs: 10, message: "Timed out" });
 
 async function daemonFixture(t, options = {}) {
   const dataDir = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "milagre-connections-")));

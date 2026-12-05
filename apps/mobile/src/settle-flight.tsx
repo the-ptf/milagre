@@ -12,7 +12,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { scheduleOnRN } from "react-native-worklets";
 import { router } from "expo-router";
-import { Tick02Icon } from "@hugeicons/core-free-icons";
+import { Tick02Icon } from "./icon-data";
 import { Icon } from "./icons";
 import { scaledTiming, useMotionScale } from "./motion";
 import { duration, easing, radius } from "./design-tokens";

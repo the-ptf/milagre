@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck, runCheck, tempProfile, waitForIn } = require("./electron-check.cjs");
 const fixture = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
@@ -19,17 +19,11 @@ createRoot(document.getElementById('root')).render(<div style={{display:'flex',h
 `;
 async function browserChecks() {
   const { app, BrowserWindow } = require("electron");
-  app.setPath("userData", fs.mkdtempSync(path.join(require("node:os").tmpdir(), "milagre-accounts-ui-")));
+  tempProfile(app, "milagre-accounts-ui-");
   await app.whenReady();
   const win = new BrowserWindow({ width: 1120, height: 850, show: false, webPreferences: { backgroundThrottling: false } });
-  const evaluate = (source) => win.webContents.executeJavaScript(source);
-  const waitFor = async (source) => {
-    for (let i = 0; i < 160; i++) {
-      if (await evaluate(source)) return;
-      await delay(50);
-    }
-    throw new Error("Timed out: " + source);
-  };
+  const evaluate = evaluateIn(win);
+  const waitFor = waitForIn(evaluate, { attempts: 160, delayMs: 50 });
   const click = (label) => evaluate(`([...document.querySelectorAll('button')].find(b=>b.textContent===${JSON.stringify(label)})).click()`);
   const shot = async (name) => {
     const dir = process.env.MILAGRE_SCREENSHOT_DIR;
@@ -90,45 +84,15 @@ async function browserChecks() {
   }
 }
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts"),
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "accounts-fixture",
-        resolveId: (id) => (id === "/__accounts.tsx" ? id : null),
-        load: (id) => (id === "/__accounts.tsx" ? fixture : null),
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (req, res, next) => {
-            if (req.url.split("?")[0] !== "/__accounts__") return next();
-            res.setHeader("Content-Type", "text/html");
-            res.end(
-              await server.transformIndexHtml(req.url, '<html><body><div id="root"></div><script type="module" src="/__accounts.tsx"></script></body></html>'),
-            );
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "accounts-fixture",
+    module: "/__accounts.tsx",
+    route: "/__accounts__",
+    fixture,
+    matchQuery: true,
+    vite: { configFile: path.resolve(__dirname, "../apps/desktop/vite.config.ts") },
+    args: ["-ApplePersistenceIgnoreState", "YES"],
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [__filename, server.resolvedUrls.local[0] + "__accounts__", "-ApplePersistenceIgnoreState", "YES"], {
-      env,
-      stdio: "inherit",
-    });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
-(process.versions.electron ? browserChecks() : main()).catch((error) => {
-  console.error(error);
-  process.exitCode = 1;
-});
+runCheck(browserChecks, main);

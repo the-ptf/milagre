@@ -6,7 +6,7 @@ import Animated, { cancelAnimation, ReduceMotion, useAnimatedStyle, useSharedVal
 import { scheduleOnRN } from "react-native-worklets";
 import * as SecureStore from "expo-secure-store";
 import { useKeepAwake } from "expo-keep-awake";
-import { ArrowLeft01Icon, Home01Icon, MinimizeScreenIcon, Refresh01Icon, Rotate01Icon, TouchInteraction01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, Home01Icon, MinimizeScreenIcon, Refresh01Icon, Rotate01Icon, TouchInteraction01Icon } from "./icon-data";
 import type { SimulatorConnectionState } from "@milagre/shared/simulator-receiver";
 import type { SimulatorCapability } from "@milagre/shared/simulator";
 import { createHandheldSpotStore, DEFAULT_HANDHELD_SPOT, handheldSpotPoint, landHandheldSpot } from "./handheld-spot";

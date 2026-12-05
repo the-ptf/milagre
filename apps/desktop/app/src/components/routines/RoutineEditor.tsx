@@ -34,6 +34,7 @@ import { Chip, PopoverChip, Segmented } from "./RoutineChips";
 import { timezones, useRoutineForm, type RoutineFormApi } from "./use-routine-form";
 import { routineIcon } from "./routine-icon";
 import { routineDeleteWarning, type RoutineWithRuns } from "../../lib/routines";
+import { useCopied } from "../../lib/use-copied";
 import { bridgeForKey } from "../../lib/computer-bridge";
 
 const FIELD = fieldClass();
@@ -330,14 +331,7 @@ function LinearRows({ form }: { form: RoutineFormApi }) {
 }
 
 export function HookUrl({ url, form, editing }: { url: string | null; form?: RoutineFormApi; editing: boolean }) {
-  const [copied, setCopied] = useState(false);
-  const copy = (value: string) => {
-    if (form) return form.copy(value);
-    void navigator.clipboard.writeText(value).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    });
-  };
+  const { copied, copy } = useCopied(url ?? "");
   const shownCopied = form ? form.copied : copied;
   return (
     <div data-routine-hook className="space-y-2 rounded-card border border-line bg-field px-3 py-2">
@@ -346,7 +340,7 @@ export function HookUrl({ url, form, editing }: { url: string | null; form?: Rou
           {url ?? (!editing ? "The URL appears after you create the Routine." : "Reading the URL…")}
         </span>
         {url && (
-          <Button variant="secondary" size={28} data-routine-hook-copy onClick={() => copy(url)}>
+          <Button variant="secondary" size={28} data-routine-hook-copy onClick={() => (form ? form.copy(url) : copy())}>
             <Icon icon={shownCopied ? Tick02Icon : Copy01Icon} size={14} />
             {shownCopied ? "Copied" : "Copy"}
           </Button>

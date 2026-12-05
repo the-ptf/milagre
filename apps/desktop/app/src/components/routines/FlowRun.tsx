@@ -22,6 +22,7 @@ import { autopilotPlan, failedStep, flattenSteps, flowRunText, needsAnswer, outp
 import { Select } from "../primitives/Select";
 import { SpinnerRing } from "../primitives/SpinnerRing";
 import type { RoutineWithRuns } from "../../lib/routines";
+import { useCopied } from "../../lib/use-copied";
 import { firstLine, flowStatusLook, runHeadline, runName, tookText, triggerRunText, triggerTitle } from "./flow-look";
 import { InspectorCard } from "./FlowInspector";
 
@@ -249,7 +250,7 @@ function ApprovalCard({ name, step, state, act }: { name: string; step: FlowStep
 }
 
 function ReceiptCard({ name, receipt, readers }: { name: string; receipt: FlowReceipt; readers: string[] }) {
-  const [copied, setCopied] = useState(false);
+  const { copied, copy } = useCopied(receipt.url ?? "");
   const url = receipt.url;
   const header = (
     <div className="flex items-center gap-2 bg-green-tint px-3 py-2 text-13 font-semibold text-green-ink">
@@ -291,16 +292,7 @@ function ReceiptCard({ name, receipt, readers }: { name: string; receipt: FlowRe
             <HugeiconsIcon icon={LinkSquare02Icon} size={14} strokeWidth={1.8} color="currentColor" />
             {receipt.kind === "pull-request" ? "Open on GitHub" : "Open on Linear"}
           </a>
-          <button
-            type="button"
-            className={secondaryButton}
-            onClick={() =>
-              void navigator.clipboard.writeText(url).then(() => {
-                setCopied(true);
-                setTimeout(() => setCopied(false), 1500);
-              })
-            }
-          >
+          <button type="button" className={secondaryButton} onClick={copy}>
             <HugeiconsIcon icon={copied ? Tick02Icon : Copy01Icon} size={14} strokeWidth={1.8} color="currentColor" />
             {copied ? "Copied" : "Copy link"}
           </button>

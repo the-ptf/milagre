@@ -1,9 +1,20 @@
+const { setTimeout: delay } = require("node:timers/promises");
+
 async function waitUntil(check, { timeoutMs = 3000, intervalMs = 10 } = {}) {
   const deadline = Date.now() + timeoutMs;
   while (!check()) {
     if (Date.now() > deadline) throw new Error("Timed out waiting for condition");
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
+}
+
+async function pollUntil(read, { tries, delayMs, message }) {
+  for (let i = 0; i < tries; i++) {
+    const value = await read();
+    if (value) return value;
+    await delay(delayMs);
+  }
+  throw new Error(message);
 }
 
 function waitForOutput(child, { timeoutMs = 30000 } = {}) {
@@ -43,4 +54,17 @@ function waitForOutput(child, { timeoutMs = 30000 } = {}) {
   });
 }
 
-module.exports = { waitUntil, waitForOutput };
+function fakeTurnSession(options, turns) {
+  return {
+    turnActive: false,
+    startTurn: async (request) => {
+      turns.push(request);
+      options.emit({ type: "turn-started", turnId: "turn" });
+      return { turnId: "turn" };
+    },
+    interrupt: async () => options.emit({ type: "turn-cancelled" }),
+    close: async () => {},
+  };
+}
+
+module.exports = { waitUntil, waitForOutput, pollUntil, fakeTurnSession };

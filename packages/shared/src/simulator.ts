@@ -156,6 +156,7 @@ export const SIMLOCK_DEVICE_PREFIX = "simlock:";
 
 /** iPhones on a cable, reached through the optional Baguette CLI, are listed with ids under this prefix. */
 export const BAGUETTE_DEVICE_PREFIX = "baguette:";
+export const BAGUETTE_URL = "https://github.com/tddworks/baguette";
 export const isCabledIPhone = (device: Pick<SimulatorDevice, "id">) => device.id.startsWith(BAGUETTE_DEVICE_PREFIX);
 /** Whether this computer found Baguette, which lists and streams its iPhones on a cable. Milagre doesn't install it. */
 export type BaguetteStatus = {

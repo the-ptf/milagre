@@ -13,7 +13,15 @@ import {
   PaintBoardIcon,
   Share08Icon,
 } from "@hugeicons/core-free-icons";
-import { artifactTab, libraryProject, type ArtifactComment, type DesignLibraryPage, type HtmlArtifact, type PageShareScope } from "@milagre/shared/artifact";
+import {
+  artifactTab,
+  libraryProject,
+  shareScopeKey,
+  type ArtifactComment,
+  type DesignLibraryPage,
+  type HtmlArtifact,
+  type PageShareScope,
+} from "@milagre/shared/artifact";
 import { PARADISE_NAME } from "@milagre/shared/prompt-parts";
 import type { ArtifactRef, ImageAttachment } from "../../model";
 import Tooltip from "../primitives/Tooltip";
@@ -33,7 +41,6 @@ import { COMMENT_KEY, useCommentKey } from "./comment-key";
 import { CanvasBody, PageBody, commentLabel } from "./ArtifactDockBodies";
 import { useDockFeedback, type DockFeedback, type DockPage } from "./dock-feedback";
 import { libraryDockPage, libraryPageId, libraryRefs } from "./design-library";
-import { shareScopeKey } from "../../lib/page-share-status";
 import { openDesignLibrary } from "../../lib/design-library-page";
 
 const OPEN_LIBRARY = "open-library";

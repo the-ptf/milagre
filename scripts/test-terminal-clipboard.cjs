@@ -6,7 +6,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
-const { useAsyncMiddleware } = require("./async-middleware.cjs");
+const { evaluateIn, fixtureCheck } = require("./electron-check.cjs");
 
 const CHAT = "/fixture#1";
 
@@ -89,7 +89,7 @@ async function electronChecks() {
   });
   for (const method of ["profiles", "setShell", "list", "open", "read", "input", "resize", "close"])
     ipcMain.handle(`terminal:${method}`, (_event, request) => terminals[method](request));
-  const evaluate = (source) => window.webContents.executeJavaScript(source);
+  const evaluate = evaluateIn(window);
   async function waitFor(check, what) {
     for (let attempt = 0; attempt < 400; attempt++) {
       if (await check()) return;
@@ -188,45 +188,13 @@ async function electronChecks() {
 }
 
 async function main() {
-  const { createServer } = await import("vite");
-  const { spawn } = require("node:child_process");
-  const server = await createServer({
-    server: { host: "127.0.0.1", port: 0 },
-    plugins: [
-      {
-        name: "terminal-clipboard-fixture",
-        resolveId(id) {
-          if (id === "/__terminal_clipboard.tsx") return id;
-        },
-        load(id) {
-          if (id === "/__terminal_clipboard.tsx") return fixture;
-        },
-        configureServer(server) {
-          useAsyncMiddleware(server.middlewares, async (request, response, next) => {
-            if (request.url !== "/__terminal_clipboard__") return next();
-            const html = await server.transformIndexHtml(
-              request.url,
-              '<html><body><div id="root"></div><script type="module" src="/__terminal_clipboard.tsx"></script></body></html>',
-            );
-            response.setHeader("Content-Type", "text/html");
-            response.end(html);
-          });
-        },
-      },
-    ],
+  await fixtureCheck({
+    entry: __filename,
+    name: "terminal-clipboard-fixture",
+    module: "/__terminal_clipboard.tsx",
+    route: "/__terminal_clipboard__",
+    fixture,
   });
-  try {
-    await server.listen();
-    const env = { ...process.env };
-    delete env.ELECTRON_RUN_AS_NODE;
-    const child = spawn(require("electron"), [path.resolve(__filename), `${server.resolvedUrls.local[0]}__terminal_clipboard__`], { env, stdio: "inherit" });
-    process.exitCode = await new Promise((resolve, reject) => {
-      child.on("error", reject);
-      child.on("exit", (code) => resolve(code ?? 1));
-    });
-  } finally {
-    await server.close();
-  }
 }
 
 (process.versions.electron ? electronChecks() : main()).catch((error) => {

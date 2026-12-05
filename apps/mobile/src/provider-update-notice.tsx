@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Pressable, Text, View, useWindowDimensions, type GestureResponderEvent } from "react-native";
 import * as Clipboard from "expo-clipboard";
-import { Cancel01Icon, CheckmarkCircle02Icon, Download04Icon, Tick02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, CheckmarkCircle02Icon, Download04Icon, Tick02Icon } from "./icon-data";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useProviderUpdates, type ProviderUpdateTransport } from "@milagre/shared/use-provider-updates";
 import { downloadPercent, installedLine, progressLine, updatePill, type ProviderUpdateItem } from "@milagre/shared/provider-update-view";

@@ -1,5 +1,5 @@
 import { Pressable, Text, View } from "react-native";
-import { Comment01Icon } from "@hugeicons/core-free-icons";
+import { Comment01Icon } from "./icon-data";
 import type { parseCommentReply } from "@milagre/shared/artifact";
 import { over } from "@milagre/shared/themes";
 import { openDesigns } from "./artifact";

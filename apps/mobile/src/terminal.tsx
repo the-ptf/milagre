@@ -9,7 +9,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { scaledTiming, useMotionScale } from "./motion";
 import { DomWebView, type DomWebViewRef } from "@expo/dom-webview";
 import { File, Paths } from "expo-file-system";
-import { Cancel01Icon, ClipboardPasteIcon, ComputerTerminal01Icon, KeyboardOffIcon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, ClipboardPasteIcon, ComputerTerminal01Icon, KeyboardOffIcon } from "./icon-data";
 import * as Clipboard from "expo-clipboard";
 import type { LinkChatSession } from "@milagre/shared/model";
 import type { TerminalInfo, TerminalList } from "@milagre/shared/terminal";
@@ -424,12 +424,10 @@ export function TerminalSheet({
               client={source}
               terminal={shown}
               onCtrlUsed={() => setCtrl(false)}
-              onInfo={(latest) =>
-                setTerminals(
-                  (current) =>
-                    current?.map((item) => (item.id === latest.id && (item.title !== latest.title || item.busy !== latest.busy) ? latest : item)) ?? current,
-                )
-              }
+              onInfo={(latest) => {
+                const differs = (item: TerminalInfo) => item.id === latest.id && (item.title !== latest.title || item.busy !== latest.busy);
+                setTerminals((current) => (current?.some(differs) ? current.map((item) => (differs(item) ? latest : item)) : current));
+              }}
               onEnded={() => {
                 setActive(null);
                 void refresh();

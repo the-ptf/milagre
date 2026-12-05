@@ -1,3 +1,5 @@
+import { providerName } from "./providers.mjs";
+
 export type McpProvider = "claude" | "codex" | "antigravity" | "kiro" | "grok" | "opencode" | "pi";
 export type McpChipState = "connected" | "failed" | "needs-sign-in" | "pending" | "disabled" | "unchecked";
 export type McpTransport = "command" | "url" | "connector";
@@ -44,16 +46,6 @@ export type McpChangedEvent = {
 };
 /** Header and env values leave the Mac as this; a save that sends it back keeps the stored value. */
 export const MCP_SECRET_MASK = "••••••";
-
-const PROVIDER_NAMES: Record<McpProvider, string> = {
-  claude: "Claude",
-  codex: "Codex",
-  antigravity: "Antigravity",
-  kiro: "Kiro",
-  grok: "Grok",
-  opencode: "OpenCode",
-  pi: "Pi",
-};
 
 function sourceOf(name: string, scope: McpScope): string {
   if (scope === "project") return "Project";
@@ -155,10 +147,10 @@ export function mcpTransportLine(row: Pick<McpRow, "transport" | "detail">): str
 
 export function mcpChipLine(chip: McpChip): string {
   if (chip.state === "failed") return chip.error ?? STATE_COPY.failed;
-  if (chip.state === "disabled" && chip.disabledBy === "provider") return `Off in ${PROVIDER_NAMES[chip.provider]}’s config`;
+  if (chip.state === "disabled" && chip.disabledBy === "provider") return `Off in ${providerName(chip.provider)}’s config`;
   if (chip.state !== "connected") return STATE_COPY[chip.state];
   const parts = [`Connected · ${chip.tools} tools`];
   if (chip.scope === "everywhere") parts.push("from Everywhere");
-  if (chip.shadowedBy) parts.push(`uses ${PROVIDER_NAMES[chip.shadowedBy]}’s own`);
+  if (chip.shadowedBy) parts.push(`uses ${providerName(chip.shadowedBy)}’s own`);
   return parts.join(" · ");
 }

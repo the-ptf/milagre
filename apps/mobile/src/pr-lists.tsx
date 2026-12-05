@@ -11,7 +11,7 @@ import {
   SparklesIcon,
   Tick02Icon,
   UserGroupIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import type {
   PullRequestCheck,
   PullRequestComment,

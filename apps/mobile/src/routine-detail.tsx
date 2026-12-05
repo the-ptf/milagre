@@ -11,7 +11,7 @@ import {
   Refresh01Icon,
   SecurityCheckIcon,
   SparklesIcon,
-} from "@hugeicons/core-free-icons";
+} from "./icon-data";
 import type { RoutineRun } from "@milagre/shared/model";
 import { PERMISSION_MODES } from "@milagre/shared/model-copy";
 import { projectOfKey, sessionIdFromKey } from "@milagre/shared/agent-runs";

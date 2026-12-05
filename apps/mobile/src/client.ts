@@ -69,6 +69,7 @@ const replaced = () => new Error("This computer was replaced.");
 const lost = () => Object.assign(new Error(LOST), { retry: "unknown" as const });
 const decoder = new TextDecoder();
 const BUSY_RETRY_DELAYS = [250, 500, 1000, 2000] as const;
+const LAN_HEAD_START_MS = 175;
 function pause(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     if (signal.aborted) return reject(lost());
@@ -122,11 +123,12 @@ function overRelay(
   signal: AbortSignal,
 ) {
   const deadline = new Promise<never>((_resolve, reject) => signal.addEventListener("abort", () => reject(lost()), { once: true }));
-  const answer = through.then((relayed) =>
-    relayed.request(method, route, headers, body).catch((error) => {
+  const answer = through.then((relayed) => {
+    if (signal.aborted) throw lost();
+    return relayed.request(method, route, headers, body).catch((error) => {
       throw (error as Error)?.name === "RelayTransportError" ? error : lost();
-    }),
-  );
+    });
+  });
   return Promise.race([deadline, answer]);
 }
 
@@ -173,6 +175,44 @@ const refusesPlain = (body: unknown, url: string) => {
   return carriesSecretValue(String(call?.method ?? ""), call?.args ?? []) && !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/.test(url);
 };
 
+function relayCarrier(relay: RelayLink | undefined, runtime: RelayRuntime | undefined, token: string, lanView: RouteView | undefined) {
+  let headStart: Promise<void> | undefined;
+  let finish: (() => void) | undefined;
+  let closed = false;
+  return {
+    current(): Promise<RelayTransport> | null {
+      const lan = lanView?.current();
+      if (lan) {
+        headStart ??= Promise.resolve();
+        return Promise.resolve(lan);
+      }
+      if (!relay) return null;
+      const remote = () => runtime!.transport({ relay, token });
+      if (!lanView) return remote();
+      headStart ??= new Promise<void>((resolve) => {
+        const unsubscribe = lanView.subscribe(() => {
+          if (lanView.current()) finish?.();
+        });
+        const timer = setTimeout(() => finish?.(), LAN_HEAD_START_MS);
+        finish = () => {
+          finish = undefined;
+          unsubscribe();
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      return headStart.then(() => {
+        if (closed) throw replaced();
+        return lanView.current() ?? remote();
+      });
+    },
+    close() {
+      closed = true;
+      finish?.();
+    },
+  };
+}
+
 export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, timeoutMs = 30000, runtime?: RelayRuntime) {
   const relay = host.relay ? validRelay(host.relay) : undefined;
   if (relay && !runtime) throw new Error("This app cannot reach a computer through the relay.");
@@ -217,11 +257,10 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
   const auth = { Authorization: `Bearer ${token}`, ...(access ? { "CF-Access-Client-Id": access.id, "CF-Access-Client-Secret": access.secret } : {}) };
   const lanView = runtime?.lan?.({ id: url, token });
   const lanNow = () => lanView?.current() ?? null;
-  const carrier = (): Promise<RelayTransport> | null => {
+  const transport = relayCarrier(relay, runtime, token, lanView);
+  const carrier = () => {
     if (retired) throw replaced();
-    const lan = lanNow();
-    if (lan) return Promise.resolve(lan);
-    return relay ? runtime!.transport({ relay, token }) : null;
+    return transport.current();
   };
 
   async function overHttp(route: string, headers: Record<string, string>, body: string | undefined, signal: AbortSignal): Promise<Answer> {
@@ -353,6 +392,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
     url,
     retire() {
       retired = true;
+      transport.close();
     },
     async recentScopes(): Promise<RecentProject[]> {
       const [recent, linked, registered] = await Promise.allSettled([

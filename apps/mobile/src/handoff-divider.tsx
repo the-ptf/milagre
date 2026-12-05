@@ -1,5 +1,5 @@
 import { Text } from "react-native";
-import { ArrowDataTransferHorizontalIcon } from "@hugeicons/core-free-icons";
+import { ArrowDataTransferHorizontalIcon } from "./icon-data";
 import type { HandoffContext } from "@milagre/shared/model";
 import { ProviderLogo, SpinnerRing } from "./icons";
 import { handoffSides } from "./handoff-sides";

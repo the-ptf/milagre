@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { Cancel01Icon, PencilEdit02Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, PencilEdit02Icon } from "./icon-data";
 import type { MessageEditFlow } from "@milagre/shared/use-message-edit";
 import { Icon } from "./icons";
 import { FileRow } from "./undo-panel";

@@ -738,17 +738,36 @@ test("a Cloudflare computer's live stream follows the LAN: the old stream closes
   assert.equal(listeners.size, 0, "closing the stream stops watching the route");
 });
 
-test("a relay computer's live stream reopens on the LAN, and back on the relay, closing each old one", async () => {
+test("a ready LAN route can carry the first request without opening the relay", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lan = fakeRelay(() => reply({ v: 1, result: "over-lan" }));
+  const relay = fakeRelay(() => reply({ v: 1, result: "over-relay" }));
+  const { view, listeners } = lanView(null);
+  const client = createClient(relayHost, fetch, 30000, { ...relay.runtime, lan: () => view });
+  const status = client.call("daemon:status");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(relay.opened, []);
+  view.switch(lan.transport);
+  assert.equal(await status, "over-lan");
+  assert.deepEqual(relay.opened, []);
+  assert.equal(listeners.size, 0);
+});
+
+test("a relay computer's live stream reopens on the LAN, and back on the relay, closing each old one", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
   const lan = fakeRelay(() => reply({ v: 1 }));
   const relay = fakeRelay(() => reply({ v: 1 }));
   const { view, listeners } = lanView(null);
   const client = createClient(relayHost, fetch, 30000, { ...relay.runtime, lan: () => view });
   const signals: string[] = [];
   const live = client.live("/p", { onSignal: (signal) => signals.push(signal), onStatus() {} });
-  await settle();
+  assert.equal(relay.lives.length, 0);
+  t.mock.timers.runAll();
+  await flush();
   assert.equal(relay.lives.length, 1);
   view.switch(lan.transport);
-  await settle();
+  await flush();
   assert.ok(relay.lives[0] !== undefined);
   assert.equal(relay.lives[0].closed, true);
   assert.equal(lan.lives.length, 1);
@@ -756,7 +775,7 @@ test("a relay computer's live stream reopens on the LAN, and back on the relay, 
   lan.lives[0].onData('{"type":"runs"}');
   assert.deepEqual(signals, ["runs"]);
   view.switch(null);
-  await settle();
+  await flush();
   assert.equal(lan.lives[0].closed, true);
   assert.equal(relay.lives.length, 2);
   assert.ok(relay.lives[1] !== undefined);

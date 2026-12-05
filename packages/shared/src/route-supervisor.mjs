@@ -2,18 +2,52 @@ export const PROBE_TIMEOUT = 2_500;
 /** An endpoint that answered its probe but would not open waits this long before it is tried again. */
 export const HOLD_MS = 5 * 60_000;
 const PRIMARY = { kind: "primary" };
+const PRIORITY_GRACE_MS = 75;
 
-/** Try reachable private routes in advertised order, then the saved fallback. Only handshake failures may fall back. */
-export async function connectDeviceRoutes({ primary, direct = [], probe, connect, stopped = () => false, final = () => false }) {
-  const endpoints = [...new Set(direct)];
-  const probes = endpoints.map((endpoint) =>
-    Promise.resolve()
+async function* reachableRoutes(endpoints, probe) {
+  const routes = [...new Set(endpoints)].map((endpoint) => {
+    const route = { endpoint, answered: undefined };
+    route.pending = Promise.resolve()
       .then(() => probe(endpoint))
-      .catch(() => false),
-  );
+      .catch(() => false)
+      .then((answered) => (route.answered = !!answered));
+    return route;
+  });
+  while (routes.length) {
+    let best = routes.findIndex((route) => route.answered);
+    const pending = routes.filter((route) => route.answered === undefined);
+    if (best < 0) {
+      if (!pending.length) return;
+      await Promise.race(pending.map((route) => route.pending));
+      continue;
+    }
+    if (routes.slice(0, best).some((route) => route.answered === undefined)) {
+      let timer;
+      try {
+        const grace = new Promise((resolve) => {
+          timer = setTimeout(() => resolve(false), PRIORITY_GRACE_MS);
+        });
+        for (;;) {
+          const preferred = routes.slice(0, best).filter((route) => route.answered === undefined);
+          if (!preferred.length || !(await Promise.race([grace, ...preferred.map((route) => route.pending.then(() => true))]))) break;
+          best = routes.findIndex((route) => route.answered);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+    const [selected] = routes.splice(
+      routes.findIndex((route) => route.answered),
+      1,
+    );
+    yield selected.endpoint;
+  }
+}
+
+/** Try reachable private routes with a short grace period for preferred addresses, then the saved fallback. */
+export async function connectDeviceRoutes({ primary, direct = [], probe, connect, stopped = () => false, final = () => false }) {
   let primaryFailure;
-  for (const [index, endpoint] of endpoints.entries()) {
-    if (!(await probes[index])) continue;
+  for await (const endpoint of reachableRoutes(direct, probe)) {
     if (stopped()) throw new Error("Connection cancelled");
     try {
       return { connection: await connect(endpoint), endpoint };
@@ -37,6 +71,7 @@ export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
   let active = PRIMARY;
   let walking = null;
   let closed = false;
+  let lastWorking;
   const held = new Map();
   const listeners = new Set();
 
@@ -82,9 +117,9 @@ export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
     }
     if (!route) return active;
     const candidates = route.endpoints.filter((endpoint) => (held.get(endpoint) ?? 0) <= now());
-    const probes = candidates.map((endpoint) => probe(endpoint, route.hostId).catch(() => false));
-    for (const [index, endpoint] of candidates.entries()) {
-      if (!(await probes[index]) || closed) continue;
+    if (lastWorking?.hostId === route.hostId && candidates.includes(lastWorking.endpoint)) candidates.unshift(lastWorking.endpoint);
+    for await (const endpoint of reachableRoutes(candidates, (address) => probe(address, route.hostId))) {
+      if (closed) return active;
       let opened;
       try {
         opened = await openLan(endpoint, route, () => {
@@ -98,6 +133,7 @@ export function createRouteSupervisor({ lan, probe, openLan, now = Date.now }) {
         closeQuietly(opened);
         return active;
       }
+      lastWorking = { hostId: route.hostId, endpoint };
       set({ kind: "lan", endpoint, transport: opened });
       return active;
     }

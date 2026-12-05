@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { usePageClose, usePageParams } from "../panel-page";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon } from "../icon-data";
 import { activitySummary, replyActivity } from "@milagre/shared/reply-parts";
 import type { ChatStep } from "@milagre/shared/model";
 import { waitingStepIds } from "@milagre/shared/tool-activity";
