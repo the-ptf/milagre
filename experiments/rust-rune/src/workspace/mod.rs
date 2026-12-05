@@ -114,21 +114,27 @@ fn main(s: &State, look: Look, layer: &mut Layer) -> El {
         return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(page);
     }
     let page = page_shown(s);
-    let terminal = *s.terminal_open && !page;
+    let stage = tabs::stage::terminal_stage(s);
+    let full_terminal = stage == Some(false);
+    let terminal = !page && (stage == Some(true) || (*s.terminal_open && !tabs::sync::strip_shown(s)));
     let chat = col()
         .key("main/chat")
         .h_full()
         .w(chat_area_width(s, room))
-        .pb(if terminal { GUTTER } else { 0.0 })
-        .child(panel::diff::card(s, look, layer).unwrap_or_else(|| {
-            if s.designs_page_open() {
-                panel::designs::page::view(s, look, layer)
-            } else if s.routines.open {
-                crate::routines::view(s, look, layer)
-            } else {
-                chat::card(s, look, layer)
-            }
-        }))
+        .pb(if terminal || full_terminal { GUTTER } else { 0.0 })
+        .child(if full_terminal {
+            panel::terminal::full_stage(s, look, layer)
+        } else {
+            panel::diff::card(s, look, layer).unwrap_or_else(|| {
+                if s.designs_page_open() {
+                    panel::designs::page::view(s, look, layer)
+                } else if s.routines.open {
+                    crate::routines::view(s, look, layer)
+                } else {
+                    chat::card(s, look, layer)
+                }
+            })
+        })
         .children(terminal.then(|| panel::terminal::drawer(s, look, layer)));
     if page {
         return row().key("main").absolute(left, CHROME_HEIGHT).w(room).h((s.window()[1] - CHROME_HEIGHT).max(0.0)).child(chat);

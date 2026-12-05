@@ -80,10 +80,10 @@ impl UndoBook {
     }
 
     /// Done as a step: ⌘Z reopens the Chat, ⇧⌘Z moves it to Done again.
-    pub fn done(&mut self, key: &str) {
+    pub fn done(&mut self, key: &str, undone_text: &str) {
         self.history.record(UndoAction {
             kind: Some(ToastKind::Done),
-            undone_text: Some("Back in Chats".into()),
+            undone_text: Some(undone_text.into()),
             redo: Some(self.queue_redo(Op::Done(key.into()))),
             ..UndoAction::new("Moved to Done", self.queue_op(Op::Reopen(key.into())))
         });

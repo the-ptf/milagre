@@ -365,9 +365,17 @@ impl State {
 
     /// Mark Done: the Chat leaves the list for the Done section; ⌘Z brings it back.
     pub fn sidebar_done(&mut self, key: &str) {
+        self.sidebar_done_with_toast(key, "Back in Chats");
+    }
+
+    pub fn sidebar_done_from_tab(&mut self, key: &str) {
+        self.sidebar_done_with_toast(key, "Back in its tab");
+    }
+
+    fn sidebar_done_with_toast(&mut self, key: &str, undone_text: &str) {
         self.sidebar.menu = None;
         self.sidebar_set_done(key, true);
-        self.sidebar.book.done(key);
+        self.sidebar.book.done(key, undone_text);
         self.sidebar_after_book();
     }
 

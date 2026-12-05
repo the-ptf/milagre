@@ -16,8 +16,8 @@ pub fn enabled(s: &State) -> bool {
     s.settings.store.workspace_tabs
         && s.open.is_some()
         && !s.canvas.open
-        && !s.pull_requests.open
-        && !s.angelo.open
+        && !crate::workspace::page_shown(s)
+        && !s.designs_page_open()
         && s.link.open.is_none()
 }
 
@@ -54,6 +54,10 @@ pub fn poll(s: &mut State, clock: f64, tx: &mut Tx) -> bool {
 pub fn update(s: &mut State, clock: f64) -> bool {
     if !enabled(s) {
         let mut changed = unstage_browser(s);
+        let previous = s.tabs.staged.clone();
+        if previous.as_deref().is_some_and(|id| id.starts_with("designs:")) {
+            super::stage::follow(s, previous.as_deref(), None);
+        }
         if s.tabs.current.is_some() || s.tabs.staged.is_some() {
             s.tabs.current = None;
             s.tabs.staged = None;
@@ -71,7 +75,7 @@ pub fn update(s: &mut State, clock: f64) -> bool {
     }
     let Some(ws) = found else { return changed };
     if drafting(s) {
-        return changed;
+        return follow(s, &ws) | changed;
     }
     let before = s.tabs.set(&ws.key);
     let mut next = before.clone();
@@ -154,6 +158,7 @@ fn follow(s: &mut State, ws: &Workspace) -> bool {
     }
     let previous = std::mem::replace(&mut s.tabs.staged, front_id);
     let was = previous.as_deref().unwrap_or_default();
+    super::stage::follow(s, previous.as_deref(), front.as_ref());
     let tab = front.map(|open| (open.tab, open.beside));
     let browser = matches!(tab, Some((Tab::Browser { .. }, _)));
     let review = matches!(tab, Some((Tab::Diff | Tab::Pr { .. }, _)));
@@ -189,11 +194,27 @@ fn follow(s: &mut State, ws: &Workspace) -> bool {
 /// opened under any other tab closes, since only a page tab shows it while the strip does.
 fn refollow(s: &mut State, ws: &Workspace, front: Option<&OpenTab>) -> bool {
     let docked = s.dock.is_open(PanelKind::Browser);
-    let target = match front.map(|open| &open.tab) {
+    let tab = front.map(|open| &open.tab);
+    if docked && strip_shown(s) && !matches!(tab, Some(Tab::Browser { .. })) {
+        s.close_browser();
+        return true;
+    }
+    let target = match tab {
         Some(Tab::Browser { chat, .. }) if !docked => Tab::Chat { chat: *chat },
         Some(Tab::Browser { .. }) => return false,
-        _ if docked && strip_shown(s) => {
-            s.close_browser();
+        Some(Tab::Terminal { terminal: id, .. })
+            if s.terminals.sessions.contains_key(id.as_str())
+                && s.terminals.chat(s.open.as_deref()).and_then(|entry| entry.active.as_deref()) != Some(id.as_str()) =>
+        {
+            crate::workspace::panel::terminal::stage(s, id);
+            return true;
+        }
+        Some(Tab::Designs { .. }) if s.dock.is_open(PanelKind::Artifacts) => {
+            let expanded = !front.expect("design tab").beside;
+            if s.designs.expanded == expanded {
+                return false;
+            }
+            s.designs.expanded = expanded;
             return true;
         }
         _ => return false,

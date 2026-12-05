@@ -51,6 +51,9 @@ pub trait Context: Send + Sync {
     fn worktree(&self, scope: &str, chat: ChatId) -> Option<WorktreeId>;
     /// The Worktree a new Chat in This checkout works in: the Project's own folder.
     fn checkout(&self, scope: &str) -> Option<WorktreeId>;
+    fn worktree_at(&self, _computer: &str, _folder: &str) -> Option<(String, WorktreeId)> {
+        None
+    }
     fn style(&self) -> Style;
     /// A turn streams in the Chat.
     fn running(&self, chat_key: &str) -> bool;
@@ -253,13 +256,15 @@ pub fn session_for_worktree(created: &Value) -> Option<(ChatId, WorktreeId)> {
 
 /// A new Chat's first message, in This checkout or a new Worktree; answers the new Chat's key when the host names it.
 pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -> DataFuture<Option<String>> {
-    let scope = ScopeKey::project(&request.computer, &request.project);
+    let selected = ScopeKey::project(&request.computer, &request.project);
+    let worktree = at.worktree_at(&request.computer, &request.project);
+    let scope = worktree.as_ref().map_or_else(|| selected.clone(), |(scope, _)| ScopeKey(scope.as_str().into()));
     let style = at.style();
     let message = request.message;
     let issue = request.github_issue;
     match (request.isolation, &issue) {
         (Isolation::Local, None) => {
-            let Some(worktree) = request.checkout.or_else(|| at.checkout(scope.as_str())) else {
+            let Some(worktree) = request.checkout.or(worktree.map(|(_, id)| id)).or_else(|| at.checkout(scope.as_str())) else {
                 return ready(Err(anyhow::anyhow!("{NOT_SENT}: {} isn't loaded yet.", request.project)));
             };
             let owner = scope.as_str().to_owned();

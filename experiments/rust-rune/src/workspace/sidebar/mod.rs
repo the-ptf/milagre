@@ -259,11 +259,11 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     let kit = crate::theme::kit(look);
     filters::overlay(s, &kit, &mut layer);
     new_menu::overlay(s, look, &mut layer);
+    let right = s.window()[0] - super::chat_right(s);
+    layer.extend(undo::toast(look, &s.sidebar.book, super::main_left(s), right));
     if !*s.sidebar_open {
         return layer;
     }
-    let right = s.window()[0] - super::chat_right(s);
-    layer.extend(undo::toast(look, &s.sidebar.book, super::main_left(s), right));
     menu::overlay(s, &kit, &mut layer);
     scope::overlay(s, &kit, &mut layer);
     link_popover::overlay(s, look, &kit, &mut layer);

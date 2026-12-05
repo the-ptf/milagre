@@ -25,6 +25,10 @@ impl Context for At {
         Some(1)
     }
 
+    fn worktree_at(&self, computer: &str, folder: &str) -> Option<(String, WorktreeId)> {
+        (computer == "studio" && folder == "/work/checkouts/feature").then(|| ("studio|/work/app".into(), 6))
+    }
+
     fn style(&self) -> Style {
         Style { concise: false, tldr: true }
     }
@@ -356,4 +360,23 @@ fn undo_inside_the_window_shows_the_chat_again_and_nothing_is_deleted() {
     task();
     assert_eq!(fake.methods(), ["chat:patch", "chat:patch"]);
     assert_eq!(fake.args("chat:patch"), json!(["/work/app", 7, { "archived": false }]));
+}
+
+#[test]
+fn a_new_chat_in_an_existing_worktree_uses_its_project_and_worktree_id() {
+    let fake = Fake::new();
+    fake.answer("chat:send", json!({ "sessionId": 11 }));
+    let request = NewChatRequest {
+        computer: "studio".into(),
+        project: "/work/checkouts/feature".into(),
+        isolation: Isolation::Local,
+        message: message("Start"),
+        github_issue: None,
+    };
+    let key = now(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
+    assert_eq!(key.as_deref(), Some("studio|/work/app#11"));
+    let body = fake.args("chat:send");
+    assert_eq!(body[0]["projectPath"], "studio|/work/app");
+    assert_eq!(body[0]["worktreeId"], 6);
+    assert!(body[0]["sessionId"].is_null());
 }

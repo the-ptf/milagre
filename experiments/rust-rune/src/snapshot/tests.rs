@@ -14,6 +14,14 @@ fn every_scene_draws_the_shell() {
             rt.frame(0.0);
             let keys: &[&str] = if name.starts_with("panel-diff") {
                 &["top-row", "diff-card"]
+            } else if *name == "workspace-tabs-terminal" {
+                &["top-row", "terminal/stage"]
+            } else if *name == "workspace-tabs-paradise" {
+                &["top-row", "designs/expanded"]
+            } else if *name == "workspace-tabs-worktree-chat" {
+                &["top-row", "new-chat/tray"]
+            } else if *name == "workspace-tabs-back-in-tab" {
+                &["top-row", "sidebar/toast"]
             } else if name.starts_with("onboarding") {
                 &["onboarding"]
             } else if name.starts_with("canvas") || *name == "link-canvas" {

@@ -13,6 +13,8 @@ use crate::theme::Look;
 use crate::theme::elevation::{shadow_card, with_shadows};
 use crate::theme::metrics::{RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
+use crate::workspace::chat::composer::NewChatProject;
+use crate::workspace::panel::terminal;
 use crate::workspace::{CHROME_HEIGHT, GUTTER, dock_room, main_left, shortcut};
 
 /// The list's width, padding and row height.
@@ -82,20 +84,51 @@ fn row_key(index: usize) -> String {
 }
 
 impl State {
+    pub(super) fn tabs_open_new_chat(&mut self) {
+        let checkout = self.open.as_deref().and_then(|key| {
+            let (at, id) = self.sidebar.data.locate(key)?;
+            let scope = &self.sidebar.data.scopes[at];
+            let worktree = scope.state.worktree_of(scope.state.chat(id)?)?;
+            (worktree.path != scope.project.path).then(|| NewChatProject {
+                computer: scope.project.scope().computer().into(),
+                path: worktree.path.clone(),
+                name: worktree.name.clone(),
+            })
+        });
+        self.composer_open_new_chat();
+        if let (Some(tray), Some(checkout)) = (&mut self.composer.new_chat, checkout) {
+            let index = tray.projects.iter().position(|p| p.computer == checkout.computer && p.path == checkout.path);
+            tray.project = index.unwrap_or_else(|| {
+                let at = tray.projects.len();
+                tray.projects.push(checkout);
+                at
+            });
+        }
+    }
+
     /// A launch picked on the New tab `id`.
     pub fn tabs_launch(&mut self, id: &str, launch: Launch, tx: &mut Tx) {
         match launch {
-            Launch::Changes => return self.tabs_replace(id, Tab::Diff),
-            Launch::PullRequest(number) => return self.tabs_replace(id, Tab::Pr { number: u64::from(number) }),
-            _ => {}
-        }
-        self.tabs_close(id);
-        match launch {
-            Launch::NewChat => self.composer_new_chat(tx),
-            Launch::Terminal => *self.terminal_open = true,
-            Launch::Browser => self.tabs_new_page(),
-            Launch::Paradise => self.open_dock(crate::workspace::dock::PanelKind::Artifacts),
-            Launch::Changes | Launch::PullRequest(_) => {}
+            Launch::Changes => self.tabs_replace(id, Tab::Diff),
+            Launch::PullRequest(number) => self.tabs_replace(id, Tab::Pr { number: u64::from(number) }),
+            Launch::Paradise => {
+                if let Some(chat) = super::stage::open_chat_id(self) {
+                    self.tabs_replace(id, Tab::Designs { chat, page: "canvas".into() });
+                }
+            }
+            Launch::Terminal => {
+                self.tabs_edit(|_, set| set.close(id));
+                terminal::show_or_open(self);
+            }
+            Launch::Browser => {
+                self.tabs_close(id);
+                self.tabs_new_page();
+            }
+            Launch::NewChat => {
+                self.tabs_edit(|_, set| set.close(id));
+                self.tabs_open_new_chat();
+                tx.focus(crate::workspace::chat::composer::INPUT, true);
+            }
         }
     }
 }
