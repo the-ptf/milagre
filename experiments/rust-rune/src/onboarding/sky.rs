@@ -1,7 +1,7 @@
 //! What the steps share: the faint sky behind them (`OnboardingSky`), the step header (`Steps`, `Header`), the
 //! inline error and the column that centres and scrolls them.
 
-use rune::{Beat, Color, Easing, El, Sequence, col, el, row, text};
+use rune::{Color, El, col, el, row, text};
 
 use super::Step;
 use crate::app::State;
@@ -10,8 +10,6 @@ use crate::theme::Look;
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_11, TEXT_13, TEXT_15, TEXT_26, weight};
 
 const STEPS: [&str; 3] = ["Agent", "Project", "First Chat"];
-const RISE: Easing = Easing::cubic(0.22, 1.0, 0.36, 1.0);
-const STEPS_ENTER: &[Beat] = &[Beat::new(0.0).opacity(0.0).translate(0.0, 12.0), Beat::new(0.7).easing(RISE)];
 
 /// A CSS colour: `hex` (`"#c6dcf4"`) at `alpha`.
 pub fn rgb(hex: &str, alpha: f32) -> Color {
@@ -107,16 +105,9 @@ pub fn inline_error(look: Look, error: Option<&str>) -> Option<El> {
     })
 }
 
-/// The steps' column, centred in the window and scrolling when it runs past it; it rises in after the intro.
+/// The steps' column, centred in the window and scrolling when it runs past it.
 pub fn steps_column(s: &State, look: Look, content: El) -> El {
-    let column = col()
-        .key(if s.onboarding.intro_shown { "onboarding/steps-after-intro" } else { "onboarding/steps-column" })
-        .w_full()
-        .items_center()
-        .px(32.0)
-        .py(56.0)
-        .child(content);
-    let column = if s.onboarding.intro_shown { column.sequence(Sequence::new(STEPS_ENTER).delay(0.35)) } else { column };
+    let column = col().key("onboarding/steps-column").w_full().items_center().px(32.0).py(56.0).child(content);
     el().absolute(0.0, 0.0).w(s.window()[0]).h(s.window()[1]).child(
         crate::ui::scroll::scroll_area(
             look,

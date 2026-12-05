@@ -61,7 +61,7 @@ fn the_intro_plays_once_and_remembers_it_played() {
     assert!(file.exists());
     let mut again = Onboarding::first_launch(Vec::new());
     again.remember_in(file.clone());
-    assert!(!again.intro && !again.intro_shown);
+    assert!(!again.intro);
     let _ = std::fs::remove_file(file);
 }
 
@@ -165,16 +165,12 @@ fn starters_name_the_project_and_home_paths_shorten() {
 }
 
 #[test]
-fn the_sky_is_the_same_every_launch_and_the_tail_points_back_up() {
+fn the_clouds_are_the_same_every_launch() {
     let mut a = intro::seeded(7);
     let mut b = intro::seeded(7);
     let first: Vec<f32> = (0..20).map(|_| a()).collect();
     assert_eq!(first, (0..20).map(|_| b()).collect::<Vec<f32>>());
     assert!(first.iter().all(|value| (0.0..1.0).contains(value)));
-    let window = [1240.0, 820.0];
-    let angle = intro::tail_angle(window);
-    assert!(angle < 0.0 && angle > -std::f32::consts::FRAC_PI_2);
-    assert!(((-angle).tan() - (0.62 * 820.0) / (0.34 * 1240.0)).abs() < 1e-3);
 }
 
 #[test]
@@ -199,7 +195,7 @@ fn install_and_sign_in_ask_the_host_and_a_refusal_shows_on_the_step() {
 }
 
 #[test]
-fn the_splash_covers_the_window_until_the_first_snapshot_lands_then_fades() {
+fn the_splash_covers_the_window_until_the_first_snapshot_lands_then_goes_at_once() {
     let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
     rt.update(|s, _| s.boot.waiting = true);
     rt.frame(0.0);
@@ -213,10 +209,8 @@ fn the_splash_covers_the_window_until_the_first_snapshot_lands_then_fades() {
         tx.animated();
         s.boot_done();
     });
-    rt.frame(0.05);
-    assert!(rt.presented("splash").is_some(), "the splash fades rather than cutting");
-    rt.frame(0.05 + crate::ui::splash::LEAVE as f64 + 0.1);
-    assert!(rt.presented("splash").is_none());
+    rt.frame(0.016);
+    assert!(rt.presented("splash").is_none(), "the splash goes in the frame the snapshot lands");
 }
 
 #[test]

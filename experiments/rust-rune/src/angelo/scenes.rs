@@ -88,9 +88,8 @@ pub fn queue_approval(s: &mut State) {
     queue_on(s, None);
 }
 
-/// Where the fixture's window lays out the sidebar row and its mascot.
+/// Where the fixture's window lays out the sidebar row.
 const ROW: [f32; 4] = [18.0, 50.0, 212.0, 32.0];
-const ROW_MASCOT: [f32; 4] = [26.0, 56.0, 20.0, 20.0];
 
 pub fn row_waiting(s: &mut State) {
     s.angelo.clock = Some(NOW);
@@ -107,27 +106,4 @@ pub fn quick(s: &mut State) {
     let mut quick = super::quick::Quick { edit: TextEdit::new("Bump the parser to 2.4 in orbit".to_string()), ..Default::default() };
     quick.edit.focused = true;
     s.angelo.quick = Some(quick);
-}
-
-fn review_flight_at(s: &mut State, at: f64) {
-    crate::pull_requests::scenes::pin(s);
-    s.angelo.flight = Some(super::flight::Flight {
-        id: "t-review".into(),
-        text: "#88 Plan picker for the onboarding flow".into(),
-        from: [264.0, 172.0, 320.0, super::flight::NOTE_HEIGHT],
-        bot: ROW_MASCOT,
-        rest: Some(ROW_MASCOT),
-        to: ROW,
-        started: 0.0,
-        now: at,
-        scale: 1.0,
-    });
-}
-
-pub fn review_flight(s: &mut State) {
-    review_flight_at(s, 1.1);
-}
-
-pub fn review_flight_land(s: &mut State) {
-    review_flight_at(s, 1.56);
 }

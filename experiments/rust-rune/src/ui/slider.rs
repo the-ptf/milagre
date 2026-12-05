@@ -1,5 +1,5 @@
 //! `RangeSlider`: a 32-high `field` track filled with ink at 15% up to the value, a 4px tick per step, and a 4 by
-//! 20 ink handle inset 10 from the ends that grows to 1.35 while dragged on the handle spring. Arrow keys step,
+//! 20 ink handle inset 10 from the ends that grows to 1.35 while dragged. Arrow keys step,
 //! Home and End go to the ends, and assistive technology reads and sets it as a slider.
 
 use std::rc::Rc;
@@ -8,7 +8,6 @@ use rune::{El, Phase, Tx, el, row};
 
 use crate::theme::Look;
 use crate::theme::metrics::{CONTROL_MD, RADIUS_CONTROL};
-use crate::ui::motion::{HANDLE, spring};
 
 /// The handle's distance from each end of the track.
 pub const HANDLE_INSET: f32 = 10.0;
@@ -96,7 +95,6 @@ pub fn range_slider<S: 'static>(
         .radius(2.0)
         .fill(t.ink)
         .scale(if dragging { HANDLE_GROWN } else { 1.0 })
-        .motion(spring(HANDLE, look.ap.motion))
         .a11y_hidden();
     let (drag, step, limit, set) = (change.clone(), change.clone(), change.clone(), change);
     track

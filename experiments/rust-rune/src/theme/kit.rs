@@ -2,8 +2,8 @@
 //! (Button, Switch, Select, Menu, Dialog, Tooltip, Toast, TextInput, Markdown, DiffView) draw in Milagre Blue
 //! without per-call styling. It starts from [`Kit::neutral`] for the fields Milagre has no token for.
 
-use rune::{Color, Shadow, TextStyle};
-use rune_kit::kit::{Elevation, Kit, Palette, Radius, StateColors, Type};
+use rune::{Anim, Color, Shadow, Spring, TextStyle};
+use rune_kit::kit::{Elevation, Kit, Motion, Palette, Radius, StateColors, Type};
 
 use super::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE, RADIUS_WINDOW};
 use super::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13};
@@ -114,6 +114,16 @@ pub fn kit(look: Look) -> Kit {
         ty: types(look),
         radius: Radius { xs: RADIUS_INLINE, sm: RADIUS_CHIP, md: RADIUS_CONTROL, lg: RADIUS_CARD, xl: RADIUS_WINDOW },
         elevation: elevations(t, base.elevation.clone()),
+        motion: STILL,
         ..base
     }
 }
+
+/// Kit controls change, open and fold at once: Milagre keeps motion for work in progress only.
+const STILL: Motion = Motion {
+    control: Spring::NONE,
+    overlay: Spring::NONE,
+    disclosure: Spring::NONE,
+    hover: Some((Anim::INSTANT, Anim::INSTANT)),
+    press: Some((Anim::INSTANT, Anim::INSTANT)),
+};

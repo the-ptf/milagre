@@ -25,7 +25,6 @@ use crate::theme::elevation::{painted, shadow_overlay, shadow_raised, with_shado
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::theme::{Look, kit};
-use crate::ui::motion::{SWAP, spring};
 
 /// The one transient surface open in a window (a popover, a menu, a select's list, a context menu), by key, with
 /// the point a context menu opened at, and what is typed in a searchable select's field ([`picker`]).
@@ -99,9 +98,11 @@ impl<'a> Spot<'a> {
 /// The overlay layer of a frame: what [`mount`] draws above the window.
 pub type Layer = Vec<El>;
 
-/// `base` with the frame's overlays above it, closing the open surface when the window loses focus.
+/// `base` with the frame's overlays above it, [`still`](crate::ui::motion::still), closing the open surface when the
+/// window loses focus.
 pub fn mount<S: 'static>(base: El, layer: Layer, access: Access<S>) -> El {
-    rune_kit::root(base, layer).on_window_focus(move |s: &mut S, focused: bool, _: &mut Tx| access(s).window_focus(focused))
+    crate::ui::motion::still(rune_kit::root(base, layer))
+        .on_window_focus(move |s: &mut S, focused: bool, _: &mut Tx| access(s).window_focus(focused))
 }
 
 /// rune-kit's tokens for menus, the select's list and hover cards: `surface` at `rounded-card`, 6 padding,
@@ -125,7 +126,6 @@ pub fn overlay_kit(look: Look) -> Kit {
     k.glyph.check_small = &icons::TICK_02;
     k.glyph.caret_right = &icons::ARROW_RIGHT_01;
     k.elevation.floating = painted(shadow_raised(t));
-    k.motion.overlay = spring(SWAP, look.ap.motion);
     k.popover_escape = true;
     k.metrics.popup_row = Some(PopupRowMetrics { height: 32.0, radius: RADIUS_INLINE });
     k.metrics.menu = Some(MenuMetrics { padding: 6.0, separator_above: 4.0, separator_below: 4.0, ..MenuMetrics::kit(&k) });

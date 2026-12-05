@@ -15,6 +15,7 @@ use crate::theme::elevation::{shadow_raised, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{IconButton, IconSide, Toggle};
+use crate::ui::motion::Press;
 use crate::ui::overlay::{Layer, overlay_kit};
 use crate::workspace::{CHROME_HEIGHT, GUTTER};
 
@@ -142,7 +143,7 @@ fn device_row(s: &State, look: Look, device: &Device) -> El {
     pick = if busy || !running {
         pick.disabled(true).opacity(0.6)
     } else {
-        pick.hover(t.hover2).press(t.hover2).focusable(true).on_press(move |s: &mut State| super::pick(s, picked.clone()))
+        pick.hover(t.hover2).press_now(t.hover2).focusable(true).on_press(move |s: &mut State| super::pick(s, picked.clone()))
     };
     let detach = (!attaching).then(|| {
         let leased = device.leased();
@@ -262,7 +263,7 @@ fn list_body(s: &State, look: Look) -> El {
                 .items_center()
                 .radius(RADIUS_CONTROL)
                 .hover(t.hover2)
-                .press(t.hover2)
+                .press_now(t.hover2)
                 .no_window_drag()
                 .role("button")
                 .label("Attach simulator")

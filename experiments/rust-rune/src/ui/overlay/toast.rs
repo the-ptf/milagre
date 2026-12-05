@@ -1,17 +1,16 @@
-//! `Toast`: up to three ink cards stacked at the window's bottom, each with a 2px line that runs out as it
-//! does: 3 seconds plain, 6 with a button, 8 for an error. Timers run on Rune's clock: [`Toasts::push`] asks to
+//! `Toast`: up to three ink cards stacked at the window's bottom, each staying 3 seconds plain, 6 with a button,
+//! 8 for an error. Timers run on Rune's clock: [`Toasts::push`] asks to
 //! wake when the toast is due and the app's `poll` calls [`Toasts::tick`].
 
 use std::rc::Rc;
 
-use rune::{Edge, El, Icon, Spring, SpringPair, Transition, Tx, col, el, row, text};
+use rune::{El, Icon, Tx, col, el, row, text};
 
 use crate::icons::{self, IconSize};
 use crate::theme::Look;
 use crate::theme::elevation::{shadow_overlay, with_shadows};
 use crate::theme::metrics::{CONTROL_SM, RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, SEMIBOLD, TEXT_11, TEXT_12, TEXT_13, weight};
-use crate::ui::motion::{SWAP, spring};
 
 /// What a toast says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -178,20 +177,6 @@ fn card<S: 'static>(look: Look, toast: &Toast, act: &Hear<S>, close: &Hear<S>) -
         .hover(t.on_ink.alpha(0.1))
         .child(icons::glyph(&icons::CANCEL_01, IconSize::S14, t.on_ink.alpha(0.7)))
         .on_press_tx(move |s: &mut S, tx: &mut Tx| close(s, id, tx));
-    let life = toast.kind.lifetime() as f32;
-    let timer = el()
-        .key(format!("toast/{id}/timer"))
-        .pin(Some(0.0), None, Some(0.0), Some(0.0))
-        .h(2.0)
-        .fill(t.on_ink.alpha(0.3))
-        .a11y_hidden()
-        .child(
-            el().key(format!("toast/{id}/spent"))
-                .w_full()
-                .h_full()
-                .fill(t.ink)
-                .transition(Transition::move_edge(Edge::Trailing).springs(SpringPair::new(Spring::new(life, 0.0), Spring::NONE))),
-        );
     let body = row()
         .key(format!("toast/{id}"))
         .role("status")
@@ -208,10 +193,7 @@ fn card<S: 'static>(look: Look, toast: &Toast, act: &Hear<S>, close: &Hear<S>) -
         .children(lead(look, toast))
         .child(words)
         .children(button)
-        .child(dismiss)
-        .child(timer)
-        .transition(Transition::move_edge(Edge::Bottom).combined(Transition::opacity()))
-        .token_motion(spring(SWAP, look.ap.motion));
+        .child(dismiss);
     with_shadows(body, shadow_overlay(t))
 }
 

@@ -13,6 +13,7 @@ use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RAD
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::DISABLED_OPACITY;
 use crate::ui::field::entry;
+use crate::ui::motion::Press;
 use crate::ui::overlay::popover::{GAP, trigger_key};
 use crate::ui::overlay::{Access, Layer, MENU_MAX_HEIGHT, Spot, overlay_kit, raised};
 
@@ -180,7 +181,7 @@ impl<'a> PickRow<'a> {
         if self.disabled {
             e.disabled(true).opacity(DISABLED_OPACITY)
         } else {
-            e.hover(t.hover2).press(t.hover2).focusable(true).on_press_tx(press)
+            e.hover(t.hover2).press_now(t.hover2).focusable(true).on_press_tx(press)
         }
     }
 }
