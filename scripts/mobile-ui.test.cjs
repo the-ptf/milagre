@@ -531,7 +531,13 @@ function load(file, modules, extra = "", cache = new Map(), reactCompiler = fals
       if (base === "new-chat-project" && !(id in modules)) return require("../apps/mobile/src/new-chat-project.ts");
       if (base === "project-icon" && !(id in modules)) return { ProjectIcon: "ProjectIcon", ProjectIcons: "ProjectIcons" };
       // The update chip and its card (provider-update-notice.tsx) read the computer's CLI updates; none in these screens.
-      if (base === "provider-update-notice" && !(id in modules)) return { ProviderUpdatePill: () => null, ProviderUpdatesProvider: ({ children }) => children };
+      if (base === "provider-update-notice" && !(id in modules))
+        return {
+          ProviderUpdatePill: () => null,
+          ProviderUpdatesProvider: ({ children }) => children,
+          ProviderUpdatePane: ({ children }) => children,
+          useUpdatePanelRoom: () => undefined,
+        };
       // The Chat header's slots and menus (chat-header-slots.ts) and the page ids they rank (artifact-pages.ts) are plain logic.
       if ((base === "chat-header-slots" || base === "artifact-pages") && !(id in modules)) return require(`../apps/mobile/src/${base}.ts`);
       // A phone-width window: no pinned sidebar and no reading column (split-context.tsx); the width helpers are pure.
@@ -19980,6 +19986,7 @@ test("the phone's update chip installs the advertised release on the connected c
     },
     "./icons": { Icon: "Icon", ProviderLogo: "ProviderLogo", SpinnerRing: "SpinnerRing" },
     "./progress-sweep": { ProgressSweep: "ProgressSweep" },
+    "./plan-pill": {},
     "./status-pill": { StatusPill: "StatusPill" },
     "./ui": { IconButton: "IconButton", InlineError: "InlineError", PillButton: "PillButton", ProgressBar: "ProgressBar", announce() {}, useAnnounce() {} },
     "./design-tokens": { lineHeight: {}, radius: {}, space: {}, type: {} },

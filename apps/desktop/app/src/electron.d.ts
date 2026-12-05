@@ -906,6 +906,7 @@ export type MilagreBridge = import("@milagre/shared/agents-pill").AgentStartBrid
   stopAdvisor: (chatId: string, id: string) => Promise<Subagent>;
   retryAdvisor: (chatId: string, id: string) => Promise<Subagent>;
   /** Where Antigravity's install stands while `updateCli("antigravity")` runs: download bytes, then extract, validate, done. */
+  onProviderUpdatesChanged: (callback: () => void) => () => void;
   onCliProgress: (callback: (progress: CliProgress) => void) => () => void;
   interruptAgent: (chatId: string) => Promise<void>;
   /** An agent event, with its project's new state when the event changed it, and its number once it's folded into the main process's runs (see getRuns). */

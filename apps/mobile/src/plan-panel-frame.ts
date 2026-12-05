@@ -21,6 +21,7 @@ export function planPanelFrame({
   pill,
   room = { x: 0, width: window.width },
   content,
+  maxWidth,
   keyboard = 0,
   origin = { x: 0, y: 0 },
 }: {
@@ -29,6 +30,7 @@ export function planPanelFrame({
   pill: Box;
   room?: { x: number; width: number };
   content: number;
+  maxWidth?: number;
   keyboard?: number;
   origin?: { x: number; y: number };
 }): { from: MorphRect; to: MorphRect } {
@@ -36,12 +38,18 @@ export function planPanelFrame({
   // An iPad's pinned sidebar or docked panel sits beside the column; the safe area still bounds a landscape phone's.
   const left = Math.max(room.x, insets.left) + PLAN_PANEL.edge;
   const right = Math.min(room.x + room.width, window.width - insets.right) - PLAN_PANEL.edge;
-  const width = Math.max(pill.width, right - left);
+  const width = Math.max(pill.width, Math.min(right - left, maxWidth ?? Infinity));
   const cap = Math.min(Math.round((window.height - keyboard) * PLAN_PANEL.share), bottom - insets.top - PLAN_PANEL.top);
   const height = Math.max(pill.height, Math.min(content, cap));
   return {
     from: { x: pill.x - origin.x, y: pill.y - origin.y, width: pill.width, height: pill.height, radius: pill.height / 2 },
-    to: { x: left - origin.x, y: bottom - height - origin.y, width, height, radius: PLAN_PANEL.radius },
+    to: {
+      x: (maxWidth ? Math.max(left, Math.min(pill.x, right - width)) : left) - origin.x,
+      y: bottom - height - origin.y,
+      width,
+      height,
+      radius: PLAN_PANEL.radius,
+    },
   };
 }
 

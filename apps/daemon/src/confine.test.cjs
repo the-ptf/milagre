@@ -962,7 +962,7 @@ test("provider update cards read and install through the phone bridge; confined 
   assert.notEqual(refused.status, 200);
   assert.equal(installed.length, 0);
   const normal = await fixture(t, { allowedRoot: false, runtime });
-  assert.deepEqual((await normal.rpc("agent:provider-updates")).body.result, updates);
+  assert.deepEqual((await normal.rpc("agent:provider-updates")).body.result, [{ ...updates[0], queueState: "available" }]);
   assert.equal((await normal.rpc("agent:update-cli", ["codex", "0.163.0"])).body.result.ok, true);
   assert.deepEqual(installed, [["codex", "0.163.0"]]);
   assert.notEqual((await normal.rpc("agent:update-cli", ["codex", "$(bad)"])).status, 200);

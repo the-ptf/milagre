@@ -95,7 +95,6 @@ const LONG_CALLS = new Set([
   "import:run",
   "link:send",
   "link:open",
-  "agent:update-cli",
   "pr:detail",
   "pr:diff-files",
   "pr:diff-file",
@@ -211,6 +210,17 @@ function relayCarrier(relay: RelayLink | undefined, runtime: RelayRuntime | unde
       finish?.();
     },
   };
+}
+
+function rpcDeadline(method: string, timeoutMs: number) {
+  if (method === "agent:update-cli") return Math.max(timeoutMs, 1_200_000);
+  if (method === "link:delete") return Math.max(timeoutMs, LINK_DELETE_MS);
+  if (method === "browser:page-url") return Math.max(timeoutMs, PAGE_URL_MS);
+  if (LONG_CALLS.has(method)) return Math.max(timeoutMs, 330_000);
+  if (DESIGN_SHARE_CALLS.has(method))
+    return Math.max(timeoutMs, method === "artifact:share-page" || method === "artifact:set-page-share-paused" ? 420_000 : 120_000);
+  if (MCP_CALLS.has(method)) return Math.max(timeoutMs, 45_000);
+  return timeoutMs;
 }
 
 export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, timeoutMs = 30000, runtime?: RelayRuntime) {
@@ -449,21 +459,7 @@ export function createClient(host: ClientHost, fetcher: typeof fetch = fetch, ti
       ),
     reuseUpload: (projectPath: string, id: string) => request<{ path: string; name: string; id: string } | null>("/attachments", { projectPath, reuse: id }),
     call: async <T>(method: string, args: unknown[] = []) => {
-      return request<T>(
-        "/rpc",
-        { v: 1, method, args },
-        method === "link:delete"
-          ? Math.max(timeoutMs, LINK_DELETE_MS)
-          : LONG_CALLS.has(method)
-            ? Math.max(timeoutMs, 330000)
-            : DESIGN_SHARE_CALLS.has(method)
-              ? Math.max(timeoutMs, method === "artifact:share-page" || method === "artifact:set-page-share-paused" ? 420000 : 120000)
-              : MCP_CALLS.has(method)
-                ? Math.max(timeoutMs, 45000)
-                : method === "browser:page-url"
-                  ? Math.max(timeoutMs, PAGE_URL_MS)
-                  : timeoutMs,
-      );
+      return request<T>("/rpc", { v: 1, method, args }, rpcDeadline(method, timeoutMs));
     },
     media,
     mediaFile: (projectPath: string, path: string) => relayImage(projectPath, path).then((source) => source.uri),
