@@ -419,7 +419,7 @@ Served on top of CP5c, 21 tools now (`chat_start`, `chat_set_mode`, `chat_respon
   runs the tool, Always allow writes `local-mcp/chat-grants.json`, deny and a cancelled card give Node's texts.
 - **Waiting off the lock.** A command that waits on a card, a permission-mode change or an answer leaves the
   profile lock and polls for it in 20 ms steps; once it settles the command runs again from its start with what it
-  already got (cards by title and detail, mode changes and answers by Chat, sends and journal entries by operation),
+  already got (cards by their place in the command, mode changes and answers by Chat, sends and journal entries by operation),
   so nothing is asked, sent or journalled twice.
 - **`chat_set_mode`** (local-mcp-host.cjs `setMode`, `checkMode`): no running agent, the ancestor rule, the card
   when the mode is more than the caller's, then `agent:set-permission-mode`.
@@ -445,7 +445,8 @@ switch; the states after each change. **0 differences** on repeated runs; CP5a, 
 differential runs Node with an empty catalog); suggesting an answer to a Subchat and the Subchat answer follow-up
 (`subchatEscalation`) aren't ported; `agent:answer-question` stays internal; two identical `chat_start` requests
 while the first waits on its card share nothing (the second reads the pending journal entry as uncertain, where
-Node hands it the first's result).
+Node hands it the first's result). Concurrent scope requests from one caller raise a card each (Node shares one), and image
+attachments are read under the profile lock.
 
 ## Checks
 
