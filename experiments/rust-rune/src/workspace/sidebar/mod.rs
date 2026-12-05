@@ -198,13 +198,26 @@ fn usage_row(look: Look, provider: Provider, windows: &[(String, f32)]) -> El {
         .child(row().gap(METER_GAP).children(meters))
 }
 
+/// The usage list's key; the footer's Plan usage button is `sidebar/usage`.
+pub const USAGE_LIST: &str = "sidebar/usage-list";
+
+/// Whether the sidebar shows plan usage as `shown` (`useSidebarUsage`): Show in sidebar's pick, once a provider has
+/// numbers.
+pub fn usage_shown(s: &State, shown: &str) -> bool {
+    let pick = match s.settings.store.sidebar_usage_pick() {
+        "compact" => "meters",
+        pick => pick,
+    };
+    pick == shown && s.model.usage.iter().any(|u| !u.windows.is_empty())
+}
+
 fn usage(s: &State, look: Look) -> Option<El> {
-    (s.settings.store.sidebar_usage_pick() != "off").then(|| usage_list(s, look))
+    usage_shown(s, "meters").then(|| usage_list(s, look))
 }
 
 fn usage_list(s: &State, look: Look) -> El {
     col()
-        .key("sidebar/usage")
+        .key(USAGE_LIST)
         .pt(8.0)
         .children(s.model.usage.iter().filter(|u| !u.windows.is_empty()).map(|u| usage_row(look, u.provider, &u.windows)))
 }

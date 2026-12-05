@@ -5,8 +5,8 @@ use super::new_menu::NEW_MENU;
 use super::tests::{Run, plain};
 use crate::platform::commands::Command;
 
-/// The footer's buttons in order, but Plan usage, whose key the usage list above it shares.
-const FOOTER: [&str; 4] = ["sidebar/new", "sidebar/filters", "sidebar/pull-requests", "sidebar/settings"];
+/// The footer's buttons in order.
+const FOOTER: [&str; 5] = ["sidebar/new", "sidebar/filters", "sidebar/usage", "sidebar/pull-requests", "sidebar/settings"];
 
 fn rect(run: &Run, key: &str) -> [f32; 4] {
     run.rt.presented(key).unwrap_or_else(|| panic!("{key} is not drawn")).0
@@ -97,4 +97,25 @@ fn the_rail_runs_the_footer_bottom_up_and_its_menus_open() {
     run.press("sidebar/new");
     let menu = rect(&run, &format!("{NEW_MENU}-menu"));
     assert!(menu[1] + menu[3] <= rect(&run, "sidebar/new")[1], "the + menu opens over the rail's +");
+}
+
+#[test]
+fn plan_usage_shows_as_the_button_or_the_meters_never_both() {
+    let mut run = Run::new();
+    assert!(run.shown("sidebar/usage"), "Show in sidebar starts on Button");
+    assert!(!run.shown(super::USAGE_LIST));
+    for (pick, button, meters) in [("meters", false, true), ("compact", false, true), ("off", false, false), ("button", true, false)] {
+        run.act(|s, _| s.settings.store.set_sidebar_usage(pick));
+        assert_eq!((run.shown("sidebar/usage"), run.shown(super::USAGE_LIST)), (button, meters), "{pick}");
+    }
+}
+
+#[test]
+fn the_usage_list_and_the_plan_usage_button_have_their_own_keys() {
+    let mut run = Run::new();
+    for pick in ["button", "meters"] {
+        run.act(|s, _| s.settings.store.set_sidebar_usage(pick));
+        let keyed = |key: &str| run.rt.elements().into_iter().filter(|e| !e.exiting && e.key.as_deref() == Some(key)).count();
+        assert_eq!((keyed("sidebar/usage"), keyed(super::USAGE_LIST)), if pick == "button" { (1, 0) } else { (0, 1) }, "{pick}");
+    }
 }

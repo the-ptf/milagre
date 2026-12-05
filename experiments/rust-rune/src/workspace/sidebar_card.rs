@@ -73,7 +73,7 @@ fn footer(s: &State, look: Look) -> El {
                 .items_center()
                 .child(sidebar::new_menu::button(s, look))
                 .child(sidebar::filters::button(s, look))
-                .child(plan_usage(s, look))
+                .children(sidebar::usage_shown(s, "button").then(|| plan_usage(s, look)))
                 .child(pull_requests(s, look)),
         )
         .child(settings(s, look))
@@ -135,7 +135,7 @@ fn rail(s: &State, look: Look) -> El {
         .py(FOOTER_PAD)
         .child(settings(s, look))
         .child(pull_requests(s, look))
-        .child(plan_usage(s, look))
+        .children(sidebar::usage_shown(s, "button").then(|| plan_usage(s, look)))
         .child(sidebar::filters::button(s, look))
         .child(sidebar::new_menu::button(s, look));
     col()
