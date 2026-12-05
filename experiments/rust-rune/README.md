@@ -27,12 +27,12 @@ the window (the Dock icon brings it back) and ⌘Q asks before quitting, as the 
 
 ## Snapshots
 
-Debug builds take Rune's headless flags; a release build needs `--features tooling`. Nothing opens a window:
+Debug builds take Rune's headless flags; a release build needs `--features tooling`. Nothing opens a window. The app draws with font smoothing off, as main's `-webkit-font-smoothing: antialiased` does, so snapshots pass `--font-smoothing off` to match:
 
 ```sh
 cargo run -- --list-scenes
-cargo run -- --snap /tmp/rune-shell-dark.png  --scene shell --theme dark  --size 1240x820 --scale 2
-cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size 1240x820 --scale 2
+cargo run -- --snap /tmp/rune-shell-dark.png  --scene shell --theme dark  --size 1240x820 --scale 2 --font-smoothing off
+cargo run -- --snap /tmp/rune-shell-light.png --scene shell --theme light --size 1240x820 --scale 2 --font-smoothing off
 ```
 
 | Scene               | State                                                          |

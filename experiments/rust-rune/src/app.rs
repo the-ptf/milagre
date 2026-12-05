@@ -346,6 +346,7 @@ pub fn run() {
     rune::prewarm_gpu();
     let app = App::new(spec())
         .chrome(Chrome { full_size_content: true, traffic_lights: Some(TRAFFIC_LIGHTS), drag_regions: true })
+        .font_smoothing(rune::FontSmoothing::Off)
         .keep_running()
         .on_rest(crate::memory::rest)
         .on_key_capture(dictation::shortcut::capture)
