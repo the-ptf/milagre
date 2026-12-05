@@ -304,7 +304,8 @@ fn bottom_pill(look: Look) -> El {
 }
 
 /// The pill row; empty when no pill applies. The PR pills sit at the left, the rest at the right, on the composer
-/// card's edges: `.chat-gutter`'s padding wins over the row's `px-3` and the composer wrap's `p-1.5`.
+/// card's edges: `.chat-gutter`'s padding wins over the row's `px-3` and the composer wrap's `p-1.5`. While the model
+/// picker is open the row keeps its place but doesn't show, as main's `invisible` does.
 pub fn row_view(s: &State, look: Look, column: f32) -> El {
     let left: Vec<El> = [pr_action_pill(s, look), review_pill(s, look)].into_iter().flatten().collect();
     let mut right: Vec<El> = [tasks_pill(s, look), simulators_pill(s, look), agents_pill(s, look)].into_iter().flatten().collect();
@@ -314,7 +315,9 @@ pub fn row_view(s: &State, look: Look, column: f32) -> El {
     if left.is_empty() && right.is_empty() {
         return el().key("pills").w_full().max_w(column);
     }
-    row().key("pills").w_full().max_w(column).gap(8.0).mb(ROW_GAP).items_center().children(left).child(el().grow(1.0)).children(right)
+    let pills =
+        row().key("pills").w_full().max_w(column).gap(8.0).mb(ROW_GAP).items_center().children(left).child(el().grow(1.0)).children(right);
+    if s.surfaces.is_open(crate::workspace::chat::composer::MODEL_CHIP) { pills.opacity(0.0).a11y_hidden() } else { pills }
 }
 
 /// The open panel and the stop confirm, over the card.

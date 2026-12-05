@@ -155,11 +155,28 @@ fn a_new_chat_in_this_checkout_names_no_chat_and_answers_the_one_the_host_made()
         isolation: Isolation::Local,
         message: message("Start"),
         github_issue: None,
+        checkout: None,
     };
     let key = now(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
     assert_eq!(key.as_deref(), Some("/work/app#11"));
     let body = fake.args("chat:send");
     assert_eq!((body[0]["sessionId"].clone(), body[0]["worktreeId"].as_u64()), (Value::Null, Some(1)));
+    let fake = Fake::new();
+    fake.answer("chat:send", json!({ "sessionId": 12 }));
+    let request = NewChatRequest { checkout: Some(7), message: message("Start"), ..request_in("/work/app") };
+    now(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
+    assert_eq!(fake.args("chat:send")[0]["worktreeId"].as_u64(), Some(7), "the checkout the branch chip picked");
+}
+
+fn request_in(project: &str) -> NewChatRequest {
+    NewChatRequest {
+        computer: "local".into(),
+        project: project.into(),
+        isolation: Isolation::Local,
+        message: message(""),
+        github_issue: None,
+        checkout: None,
+    }
 }
 
 #[test]
@@ -173,6 +190,7 @@ fn a_new_chat_in_a_new_worktree_creates_it_first_then_sends_to_the_chat_it_made(
         isolation: Isolation::Worktree,
         message: message("Add login"),
         github_issue: None,
+        checkout: None,
     };
     let key = block_on(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
     assert_eq!(key.as_deref(), Some("box|/srv/api#9"));
@@ -194,6 +212,7 @@ fn a_github_issue_starts_its_chat_in_a_new_worktree_named_after_it() {
         isolation: Isolation::Local,
         message: message("Work on GitHub issue alex/fieldnotes#224"),
         github_issue: Some(issue),
+        checkout: None,
     };
     let key = block_on(writes::start_chat(&calls(&fake), &AT, request)).unwrap();
     assert_eq!(key.as_deref(), Some("/work/app#9"));
@@ -219,6 +238,7 @@ fn a_failed_send_says_what_failed_in_mains_words() {
         isolation: Isolation::Worktree,
         message: message("Go"),
         github_issue: None,
+        checkout: None,
     };
     let error = block_on(writes::start_chat(&calls(&fake), &AT, request)).unwrap_err();
     assert_eq!(error.to_string(), "Could not create the worktree: No base branch.");

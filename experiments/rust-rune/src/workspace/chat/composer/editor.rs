@@ -1,16 +1,17 @@
-//! The composer surface (`PromptComposer.tsx`, `.promptbar-surface` in `styles.css`): a `surface` card at 76% over a
-//! chip blur, with a `line` border, radius 14, padding 12 and gap 8, holding the attachments, the image error and the
+//! The composer surface (`PromptComposer.tsx`, `.promptbar-surface` in `styles.css`): main's `surface` at 76% over a
+//! chip blur, drawn opaque as that glass reads over the page, solid `surface` while the `@` or
+//! `/` tray rises from behind it; a `line` border, radius 14, padding 12 and gap 8, holding the attachments, the image error and the
 //! grid of the prompt editor over the bar. The editor is a rune-edit [`text_input`] whose pills are the prompt's chips
 //! (`prompt.rs`); its keys run through [`State::composer_key`] before the editor sees them, its pastes through
 //! [`State::composer_paste`], and files dropped anywhere on the card attach. While the agent waits on a question its
 //! banner heads the card and its typed answer takes the prompt's place (`QuestionPromptComposer`).
 
-use rune::{Color, El, Shadow, auto_grow, col, text};
+use rune::{El, Shadow, auto_grow, col, text};
 
 use super::{COMPOSER_PAD, COMPOSER_RADIUS, attachments, bar, prompt};
 use crate::app::State;
 use crate::logic::prompts::mentions::PROMPT_PLACEHOLDER;
-use crate::theme::elevation::with_shadows;
+use crate::theme::elevation::{composite, glass_fill, ring, shadow_composer, with_shadows};
 use crate::theme::typography::{REGULAR, TEXT_12, resize, weight};
 use crate::theme::{Look, Theme};
 use crate::ui::field::entry;
@@ -26,23 +27,17 @@ const EDITOR_MIN: f32 = 68.0;
 const EDITOR_MAX: f32 = 100.0;
 const EDITOR_PAD: f32 = 8.0;
 const EDITOR_LINE: f32 = 20.0;
-
-fn drop(y: f32, blur: f32, color: Color) -> Shadow {
-    Shadow { x: 0.0, y, blur, spread: 0.0, color, inset: false }
-}
-
-fn ring(spread: f32, blur: f32, color: Color) -> Shadow {
-    Shadow { x: 0.0, y: 0.0, blur, spread, color, inset: false }
-}
+/// The card's `border`, which takes room in CSS and not in Rune: its padding adds it back.
+const BORDER: f32 = 1.0;
+/// `.promptbar-surface[data-ultracode]`: its purple-tinted surface at 80%.
+const ULTRACODE_ALPHA: f32 = 0.80;
 
 /// `.promptbar-surface`'s two drops, and the still glow `prefers-reduced-motion` gives Ultracode.
-fn shadows(t: &Theme, ultracode: bool) -> [Shadow; 2] {
+fn shadows(t: &Theme, ultracode: bool) -> Vec<Shadow> {
     if ultracode {
-        [ring(2.0, 0.0, t.purple.alpha(0.16)), ring(0.0, 8.0, t.purple.alpha(0.30))]
-    } else if t.is_dark() {
-        [drop(1.0, 2.0, Color::BLACK.alpha(0.24)), drop(3.0, 9.0, Color::BLACK.alpha(0.20))]
+        vec![ring(t.purple.alpha(0.16), 2.0), Shadow { x: 0.0, y: 0.0, blur: 8.0, spread: 0.0, color: t.purple.alpha(0.30), inset: false }]
     } else {
-        [drop(1.0, 2.0, t.ink.alpha(0.045)), drop(3.0, 9.0, t.ink.alpha(0.055))]
+        shadow_composer(t)
     }
 }
 
@@ -79,20 +74,27 @@ fn sized(field: El) -> El {
     col().w_full().padding(EDITOR_PAD).child(grow)
 }
 
-/// The card, solid so the transcript scrolling under it and the `@` or `/` tray rising from behind it stay hidden.
+/// The card, opaque so the transcript scrolling under it and the `@` or `/` tray rising from behind it stay hidden.
 pub fn card(s: &State, look: Look, layer: &mut Layer) -> El {
     let t = look.t;
     let c = &s.composer;
-    let (border, fill) = if c.ultracode { (t.purple.alpha(0.55), t.surface.mix(t.purple, 0.12)) } else { (t.line, t.surface) };
+    let under = t.page;
+    let (border, fill) = if c.ultracode {
+        (t.purple.alpha(0.55), composite(composite(t.purple, 0.12, t.surface), ULTRACODE_ALPHA, under))
+    } else if c.token().is_some() {
+        (t.line, t.surface)
+    } else {
+        (t.line, glass_fill(t, under))
+    };
     let surface = col()
         .key(CARD)
         .role("group")
         .label("Composer")
         .w_full()
-        .padding(COMPOSER_PAD)
+        .padding(COMPOSER_PAD + BORDER)
         .gap(8.0)
         .radius(COMPOSER_RADIUS)
-        .border(1.0, border)
+        .border(BORDER, border)
         .fill(fill)
         .on_layout_tx(super::Anchors::keep(|a| &mut a.card))
         .on_drop_files(|s: &mut State, paths, _| s.composer_attach(paths.to_vec()))

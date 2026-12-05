@@ -259,7 +259,7 @@ pub fn start_chat(commands: &Calls, at: &dyn Context, request: NewChatRequest) -
     let issue = request.github_issue;
     match (request.isolation, &issue) {
         (Isolation::Local, None) => {
-            let Some(worktree) = at.checkout(scope.as_str()) else {
+            let Some(worktree) = request.checkout.or_else(|| at.checkout(scope.as_str())) else {
                 return ready(Err(anyhow::anyhow!("{NOT_SENT}: {} isn't loaded yet.", request.project)));
             };
             let owner = scope.as_str().to_owned();

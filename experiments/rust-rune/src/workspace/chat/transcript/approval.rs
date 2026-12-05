@@ -242,6 +242,9 @@ fn parameter_grid(look: Look, params: &[(&str, &str, Value)]) -> El {
 }
 
 /// `InlineApproval`: `line` (a tool row or the fold's header) inside the approval card.
+/// The inline card's `border`, which takes room in CSS and none in Rune, so its padding grows by it.
+const BORDER: f32 = 1.0;
+
 pub fn inline(s: &State, look: Look, request: &PermissionRequest, title: &str, line: El) -> El {
     let t = look.t;
     let key = format!("chat/approval/{}", request.request_id);
@@ -264,10 +267,11 @@ pub fn inline(s: &State, look: Look, request: &PermissionRequest, title: &str, l
     col()
         .key(key.clone())
         .w_full()
-        .pt(6.0)
-        .pb(12.0)
+        .pt(6.0 + BORDER)
+        .pb(12.0 + BORDER)
+        .px(BORDER)
         .radius(RADIUS_CARD)
-        .border(1.0, t.line_strong)
+        .border(BORDER, t.line_strong)
         .fill(t.surface)
         .role("group")
         .label("Tool approval")

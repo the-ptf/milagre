@@ -347,6 +347,7 @@ pub fn live_run(mut run: AgentRun, now: Millis) -> AgentRun {
     build.duration_ms = Some(41_200);
     let mut test = step("live-3".into(), StepKind::Shell, &format!("Run `{LIVE_COMMAND}`"), StepStatus::Running);
     test.started_at = at(50);
+    test.input = Some(format!("{{ \"command\": \"{LIVE_COMMAND}\" }}").into());
     test.offset = Some(run.text.len());
     run.steps = vec![thinking, read, build, test];
     if let Some(approval) = run.approvals.first_mut() {

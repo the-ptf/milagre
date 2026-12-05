@@ -129,6 +129,21 @@ pub fn shadow_composer(t: &Theme) -> Vec<Shadow> {
     }
 }
 
+/// The glass's 76% (`color-mix(in oklab, var(--surface) 76%, transparent)`).
+pub const GLASS_ALPHA: f32 = 0.76;
+
+/// `top` at `alpha` over `under`, blended as the browser composites: in sRGB, not linear light.
+pub fn composite(top: Color, alpha: f32, under: Color) -> Color {
+    use rune::color::{srgb_decode, srgb_encode};
+    let m = |a: f32, b: f32| srgb_decode(srgb_encode(b) + (srgb_encode(a) - srgb_encode(b)) * alpha);
+    Color { r: m(top.r, under.r), g: m(top.g, under.g), b: m(top.b, under.b), a: 1.0 }
+}
+
+/// What a glass surface reads as over `under` with nothing behind it to blur: `surface` at 76% over it.
+pub fn glass_fill(t: &Theme, under: Color) -> Color {
+    composite(t.surface, GLASS_ALPHA, under)
+}
+
 /// `backdrop-blur-overlay`: the scrim behind a dialog, the palette or a viewer.
 pub const BLUR_OVERLAY: f32 = 3.0;
 /// `backdrop-blur-edge`: content scrolling under a window edge.

@@ -162,6 +162,13 @@ fn shadows_ring_and_drop_as_styles_css_does() {
 }
 
 #[test]
+fn the_glass_reads_as_main_composites_it_over_the_page() {
+    let hex = |c: rune::Color| c.hex();
+    assert_eq!(hex(elevation::glass_fill(Theme::dark(), Theme::dark().page)), "#151f2fff");
+    assert_eq!(hex(elevation::glass_fill(Theme::light(), Theme::light().page)), "#fcfeffff");
+}
+
+#[test]
 fn the_dot_grid_is_line_strong_in_light_and_line_in_dark() {
     assert_eq!(Theme::light().dots, Theme::light().line_strong);
     assert_eq!(Theme::dark().dots, Theme::dark().line);
