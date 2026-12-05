@@ -78,6 +78,27 @@ pub struct Choice<'a> {
     pub label: &'a str,
 }
 
+fn choice_rows<S: 'static>(mut m: Menu, key: &str, choices: &[Choice], selected: usize, access: Access<S>, on_select: &Pick<S>) -> Menu {
+    let mut group = None;
+    for (i, choice) in choices.iter().enumerate() {
+        if choice.group.is_some() && choice.group != group {
+            if group.is_some() {
+                m = m.separator();
+            }
+            m = m.group_label(choice.group.unwrap_or_default());
+        }
+        group = choice.group;
+        let pick = on_select.clone();
+        m = m.item(MenuItem::new(choice.label).key(format!("{key}/{i}")).checked(i == selected).on_select_tx(
+            move |s: &mut S, tx: &mut Tx| {
+                access(s).close();
+                pick(s, i, tx);
+            },
+        ));
+    }
+    m
+}
+
 /// `Select`: a 32-high field showing the chosen label and a chevron, opening a menu with the choice ticked.
 pub fn select<S: 'static>(
     look: Look,
@@ -108,26 +129,7 @@ pub fn select<S: 'static>(
         .child(text(value).font(look.ui(weight(TEXT_13, REGULAR))).color(t.ink).grow(1.0).truncate())
         .child(icons::glyph(&icons::UNFOLD_MORE, IconSize::S14, t.ink3));
     let on_select: Pick<S> = Rc::new(on_select);
-    let rows = |mut m: Menu| {
-        let mut group = None;
-        for (i, choice) in choices.iter().enumerate() {
-            if choice.group.is_some() && choice.group != group {
-                if group.is_some() {
-                    m = m.separator();
-                }
-                m = m.group_label(choice.group.unwrap_or_default());
-            }
-            group = choice.group;
-            let pick = on_select.clone();
-            m = m.item(MenuItem::new(choice.label).key(format!("{}/{i}", spot.key)).checked(i == selected).on_select_tx(
-                move |s: &mut S, tx: &mut Tx| {
-                    access(s).close();
-                    pick(s, i, tx);
-                },
-            ));
-        }
-        m
-    };
+    let rows = |m: Menu| choice_rows(m, spot.key, choices, selected, access, &on_select);
     menu(look, spot, trigger, rows, access, layer)
 }
 
@@ -159,25 +161,6 @@ pub fn select_text<S: 'static>(
         .child(value)
         .child(icons::glyph(&icons::UNFOLD_MORE, IconSize::S14, t.ink3));
     let on_select: Pick<S> = Rc::new(on_select);
-    let rows = |mut m: Menu| {
-        let mut group = None;
-        for (i, choice) in choices.iter().enumerate() {
-            if choice.group.is_some() && choice.group != group {
-                if group.is_some() {
-                    m = m.separator();
-                }
-                m = m.group_label(choice.group.unwrap_or_default());
-            }
-            group = choice.group;
-            let pick = on_select.clone();
-            m = m.item(MenuItem::new(choice.label).key(format!("{}/{i}", spot.key)).checked(i == selected).on_select_tx(
-                move |s: &mut S, tx: &mut Tx| {
-                    access(s).close();
-                    pick(s, i, tx);
-                },
-            ));
-        }
-        m.min_width(240.0)
-    };
+    let rows = |m: Menu| choice_rows(m, spot.key, choices, selected, access, &on_select).min_width(240.0);
     menu(look, spot, trigger, rows, access, layer)
 }

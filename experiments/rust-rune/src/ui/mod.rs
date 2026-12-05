@@ -22,6 +22,7 @@ pub mod scroll;
 pub mod slider;
 pub mod timers;
 pub mod zone;
+pub mod zoom;
 
 #[cfg(test)]
 mod tests;

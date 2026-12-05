@@ -15,6 +15,7 @@ use crate::theme::typography::{MEDIUM, REGULAR, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{IconButton, IconSide, Toggle};
 use crate::ui::overlay::menu::{Choice, select_text};
 use crate::ui::overlay::{Layer, Spot};
+use crate::ui::zoom::{divider, percent, pill};
 use crate::workspace::dock::{PanelKind, cards};
 use crate::workspace::{CHROME_HEIGHT, GUTTER, dock_room};
 
@@ -394,27 +395,6 @@ fn tool_button(look: Look, key: &str, words: Words, icon: &'static rune::Icon, p
     e
 }
 
-fn divider(look: Look) -> El {
-    el().mx(2.0).w(1.0).h(16.0).fill(look.t.line).a11y_hidden()
-}
-
-fn pill(look: Look, key: &str, label: &str, icon: &'static rune::Icon, enabled: bool) -> El {
-    let t = look.t;
-    row()
-        .key(key.to_owned())
-        .role("button")
-        .label(label.to_owned())
-        .help(label.to_owned())
-        .size(28.0, 28.0)
-        .radius(14.0)
-        .center()
-        .hover(t.hover)
-        .no_window_drag()
-        .disabled(!enabled)
-        .child(icons::glyph(icon, IconSize::S16, if enabled { t.ink3 } else { t.ink4 }).group_color(t.ink))
-        .hover_group()
-}
-
 /// `ZoomBar` with `CanvasTools` leading: Pointer, Hand, Comment, then the zoom.
 fn zoom_bar(s: &State, look: Look, view: View, size: (f32, f32)) -> El {
     let t = look.t;
@@ -464,7 +444,6 @@ fn zoom_bar(s: &State, look: Look, view: View, size: (f32, f32)) -> El {
             .disabled(s.composer.chat.is_none())
             .on_press(|s: &mut State| s.designs_toggle_comment())
         }));
-    let percent = format!("{}%", (view.scale * 100.0).round());
     let bar = row()
         .key("designs/zoom-bar")
         .gap(2.0)
@@ -478,20 +457,7 @@ fn zoom_bar(s: &State, look: Look, view: View, size: (f32, f32)) -> El {
             pill(look, "designs/zoom-out", "Zoom out", &icons::MINUS_SIGN, true)
                 .on_press(move |s: &mut State| s.designs_zoom_by(1.0 / board::ZOOM_STEP, size)),
         )
-        .child(
-            row()
-                .key("designs/zoom")
-                .role("button")
-                .label("Zoom to 100%")
-                .h(28.0)
-                .w(48.0)
-                .radius(14.0)
-                .center()
-                .hover(t.hover)
-                .no_window_drag()
-                .on_press(move |s: &mut State| s.designs_zoom_to(1.0, size))
-                .child(text(percent).font(look.ui(weight(TEXT_12, MEDIUM))).color(t.ink).nowrap()),
-        )
+        .child(percent(look, "designs/zoom", (view.scale * 100.0).round()).on_press(move |s: &mut State| s.designs_zoom_to(1.0, size)))
         .child(
             pill(look, "designs/zoom-in", "Zoom in", &icons::PLUS_SIGN, true)
                 .on_press(move |s: &mut State| s.designs_zoom_by(board::ZOOM_STEP, size)),
