@@ -8,19 +8,54 @@ const { createDecipheriv, pbkdf2Sync } = require("node:crypto");
 const MAX_SITES = 50;
 const CHROME_EPOCH_SECONDS = 11644473600;
 const MAC_EPOCH_SECONDS = 978307200;
-const SAME_SITE = { "-1": "unspecified", 0: "no_restriction", 1: "lax", 2: "strict" };
+const SAME_SITE = {
+  "-1": "unspecified",
+  0: "no_restriction",
+  1: "lax",
+  2: "strict",
+};
 /** A cookie's SameSite as Chromium takes it: None only on a secure cookie, which is the only place a browser keeps it. */
 const sameSite = (value, secure) => (value === "no_restriction" && !secure ? "unspecified" : (value ?? "unspecified"));
 const FULL_DISK_ACCESS = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles";
 
 /** The Chromium browsers whose cookies Milagre can read on a Mac: where their profiles live and their Keychain item. */
 const CHROMIUM_MAC = [
-  { id: "chrome", name: "Google Chrome", dir: "Google/Chrome", keychain: ["Chrome Safe Storage", "Chrome"] },
-  { id: "arc", name: "Arc", dir: "Arc/User Data", keychain: ["Arc Safe Storage", "Arc"] },
-  { id: "brave", name: "Brave", dir: "BraveSoftware/Brave-Browser", keychain: ["Brave Safe Storage", "Brave"] },
-  { id: "edge", name: "Microsoft Edge", dir: "Microsoft Edge", keychain: ["Microsoft Edge Safe Storage", "Microsoft Edge"] },
-  { id: "vivaldi", name: "Vivaldi", dir: "Vivaldi", keychain: ["Vivaldi Safe Storage", "Vivaldi"] },
-  { id: "chromium", name: "Chromium", dir: "Chromium", keychain: ["Chromium Safe Storage", "Chromium"] },
+  {
+    id: "chrome",
+    name: "Google Chrome",
+    dir: "Google/Chrome",
+    keychain: ["Chrome Safe Storage", "Chrome"],
+  },
+  {
+    id: "arc",
+    name: "Arc",
+    dir: "Arc/User Data",
+    keychain: ["Arc Safe Storage", "Arc"],
+  },
+  {
+    id: "brave",
+    name: "Brave",
+    dir: "BraveSoftware/Brave-Browser",
+    keychain: ["Brave Safe Storage", "Brave"],
+  },
+  {
+    id: "edge",
+    name: "Microsoft Edge",
+    dir: "Microsoft Edge",
+    keychain: ["Microsoft Edge Safe Storage", "Microsoft Edge"],
+  },
+  {
+    id: "vivaldi",
+    name: "Vivaldi",
+    dir: "Vivaldi",
+    keychain: ["Vivaldi Safe Storage", "Vivaldi"],
+  },
+  {
+    id: "chromium",
+    name: "Chromium",
+    dir: "Chromium",
+    keychain: ["Chromium Safe Storage", "Chromium"],
+  },
 ];
 
 /** The site a cookie belongs to: its registrable domain by the Public Suffix List (bbc.co.uk, octo.github.io), or the host. */
@@ -32,12 +67,34 @@ function siteOf(host) {
 /** A Chromium expiry, microseconds since 1601, in Unix seconds; 0 for a session cookie. */
 const chromiumExpiry = (value) => (Number(value) ? Number(value) / 1e6 - CHROME_EPOCH_SECONDS : 0);
 
+const isV10 = (encrypted) =>
+  Buffer.from(encrypted ?? [])
+    .subarray(0, 3)
+    .toString() === "v10";
+
 /** A Chromium cookie value: plain, or `v10` AES-128-CBC under the browser's Keychain key, with the host hash newer databases prepend. */
 function decryptChromium(encrypted, key, dbVersion) {
   if (!encrypted?.length) return null;
-  if (encrypted.subarray(0, 3).toString() !== "v10") return null;
+  if (!isV10(encrypted)) return null;
   const decipher = createDecipheriv("aes-128-cbc", key, Buffer.alloc(16, 0x20));
   const plain = Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()]);
+  return (dbVersion >= 24 ? plain.subarray(32) : plain).toString("utf8");
+}
+
+/**
+ * A Chromium cookie value on Windows: plain, or `v10` AES-256-GCM under the key `Local State` keeps wrapped with DPAPI,
+ * with the host hash newer databases prepend. `v20` cookies use App-Bound Encryption, whose key sits behind an elevated
+ * COM service Milagre can't reach, so they return null and the caller counts them as failed.
+ */
+function decryptChromiumGcm(encrypted, key, dbVersion) {
+  if (!encrypted?.length || !key) return null;
+  if (!isV10(encrypted)) return null;
+  const nonce = encrypted.subarray(3, 15);
+  const tag = encrypted.subarray(encrypted.length - 16);
+  const body = encrypted.subarray(15, encrypted.length - 16);
+  const decipher = createDecipheriv("aes-256-gcm", key, nonce);
+  decipher.setAuthTag(tag);
+  const plain = Buffer.concat([decipher.update(body), decipher.final()]);
   return (dbVersion >= 24 ? plain.subarray(32) : plain).toString("utf8");
 }
 
@@ -97,7 +154,14 @@ async function sqlite(file, query) {
   try {
     await fs.chmod(dir, 0o700);
     const copy = path.join(dir, "cookies.db");
-    await fs.copyFile(file, copy);
+    try {
+      await fs.copyFile(file, copy);
+    } catch (error) {
+      const code = /** @type {any} */ (error)?.code;
+      if (code === "EBUSY" || code === "EPERM" || code === "EACCES")
+        throw Object.assign(new Error("The browser is open and keeping its cookies locked. Quit it fully, then try again."), { code: "browser-open" });
+      throw error;
+    }
     for (const suffix of ["-wal", "-shm"]) await fs.copyFile(file + suffix, copy + suffix).catch(() => {});
     const db = new DatabaseSync(copy, { readOnly: true });
     try {
@@ -125,6 +189,78 @@ const exists = (file) =>
     () => false,
   );
 
+const loadLocalState = (root) =>
+  fs.readFile(path.join(root, "Local State"), "utf8").then(
+    (text) => JSON.parse(text),
+    () => null,
+  );
+
+/** A profile's cookie database: the newer `Network/Cookies`, else the older `Cookies`, or null when neither is there. */
+async function cookieFileIn(root, dir) {
+  const files = [path.join(root, dir, "Network", "Cookies"), path.join(root, dir, "Cookies")];
+  return (await exists(files[0])) ? files[0] : (await exists(files[1])) ? files[1] : null;
+}
+
+/**
+ * The Chromium browser profiles on this computer. On a Mac, the browsers in CHROMIUM_MAC, each with its Keychain item;
+ * on Windows, Google Chrome only, under `%LOCALAPPDATA%\Google\Chrome\User Data`, with the DPAPI-wrapped key it carries.
+ */
+async function chromiumSourcesOf(platform, support, home) {
+  const sources = [];
+  if (platform === "darwin")
+    for (const browser of CHROMIUM_MAC) {
+      const root = path.join(support, browser.dir);
+      const state = await loadLocalState(root);
+      for (const [dir, info] of Object.entries(state?.profile?.info_cache ?? {})) {
+        const file = await cookieFileIn(root, dir);
+        if (file)
+          sources.push({
+            id: `${browser.id}:${dir}`,
+            browser: browser.name,
+            profile: String(info?.name ?? dir),
+            kind: "chromium",
+            os: "darwin",
+            prompt: "keychain",
+            file,
+            keychain: browser.keychain,
+          });
+      }
+    }
+  else if (platform === "win32") {
+    const root = path.join(home, "AppData", "Local", "Google", "Chrome", "User Data");
+    const state = await loadLocalState(root);
+    const encryptedKey = state?.os_crypt?.encrypted_key ?? null;
+    for (const [dir, info] of Object.entries(state?.profile?.info_cache ?? {})) {
+      const file = await cookieFileIn(root, dir);
+      if (file)
+        sources.push({
+          id: `chrome:${dir}`,
+          browser: "Google Chrome",
+          profile: String(info?.name ?? dir),
+          kind: "chromium",
+          os: "win32",
+          file,
+          encryptedKey,
+        });
+    }
+  }
+  return sources;
+}
+
+/** The AES-256 key Chrome on Windows keeps in `Local State`, base64 and prefixed "DPAPI", unwrapped for the current user. */
+async function winUnwrapKey(run, encryptedKey) {
+  if (!encryptedKey) return null;
+  const wrapped = Buffer.from(encryptedKey, "base64");
+  if (wrapped.subarray(0, 5).toString("latin1") !== "DPAPI") return null;
+  const blob = wrapped.subarray(5).toString("base64");
+  if (!/^[A-Za-z0-9+/=]+$/.test(blob)) return null;
+  const script =
+    "Add-Type -AssemblyName System.Security; " +
+    `[Convert]::ToBase64String([System.Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String('${blob}'),$null,'CurrentUser'))`;
+  const key = Buffer.from((await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", script])).trim(), "base64");
+  return key.length === 32 ? key : null;
+}
+
 /**
  * Brings sign-ins from a browser on this computer into the Browser panel's own session, for the sites the person picks
  * and never a whole profile: those sessions then work for agents too. The cookies are read and decrypted here, in the
@@ -142,33 +278,6 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
   const support = platform === "darwin" ? path.join(home, "Library", "Application Support") : null;
   const logFile = path.join(dataDir, "browser-imported-sites.json");
 
-  async function chromiumSources() {
-    if (!support) return [];
-    const sources = [];
-    for (const browser of CHROMIUM_MAC) {
-      const root = path.join(support, browser.dir);
-      const state = await fs.readFile(path.join(root, "Local State"), "utf8").then(
-        (text) => JSON.parse(text),
-        () => null,
-      );
-      const profiles = Object.entries(state?.profile?.info_cache ?? {});
-      for (const [dir, info] of profiles) {
-        const cookies = [path.join(root, dir, "Network", "Cookies"), path.join(root, dir, "Cookies")];
-        const file = (await exists(cookies[0])) ? cookies[0] : (await exists(cookies[1])) ? cookies[1] : null;
-        if (file)
-          sources.push({
-            id: `${browser.id}:${dir}`,
-            browser: browser.name,
-            profile: String(/** @type {any} */ (info)?.name ?? dir),
-            kind: "chromium",
-            file,
-            keychain: browser.keychain,
-          });
-      }
-    }
-    return sources;
-  }
-
   async function firefoxSources() {
     const roots = {
       darwin: support && path.join(support, "Firefox", "Profiles"),
@@ -181,7 +290,14 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     const sources = [];
     for (const dir of dirs) {
       const file = path.join(root, dir, "cookies.sqlite");
-      if (await exists(file)) sources.push({ id: `firefox:${dir}`, browser: "Firefox", profile: dir.replace(/^[^.]+\./, ""), kind: "firefox", file });
+      if (await exists(file))
+        sources.push({
+          id: `firefox:${dir}`,
+          browser: "Firefox",
+          profile: dir.replace(/^[^.]+\./, ""),
+          kind: "firefox",
+          file,
+        });
     }
     return sources;
   }
@@ -200,7 +316,7 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
   }
 
   async function sources() {
-    return [...safariSource(), ...(await chromiumSources()), ...(await firefoxSources())];
+    return [...safariSource(), ...(await chromiumSourcesOf(platform, support, home)), ...(await firefoxSources())];
   }
 
   async function find(id) {
@@ -226,7 +342,9 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
   const alive = (expires) => !expires || expires * 1000 > now();
   const writeLog = async (entries) => {
     await fs.mkdir(dataDir, { recursive: true });
-    await fs.writeFile(logFile, JSON.stringify(entries.slice(0, 500)), { mode: 0o600 });
+    await fs.writeFile(logFile, JSON.stringify(entries.slice(0, 500)), {
+      mode: 0o600,
+    });
   };
   void cleanAbandonedCopies(now);
   let queue = Promise.resolve();
@@ -244,24 +362,19 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     const read = await sqlite(source.file, "SELECT * FROM cookies");
     const rows = /** @type {any[]} */ (read.rows).filter((row) => !row.top_frame_site_key && !Number(row.has_cross_site_ancestor ?? 0));
     const picked = (sites ? rows.filter((row) => sites.has(siteOf(row.host_key))) : rows).filter((row) => alive(chromiumExpiry(row.expires_utc)));
+    const decrypt = source.os === "win32" ? decryptChromiumGcm : decryptChromium;
     /** @type {Buffer | null} */
     let key = null;
-    if (
-      withValues &&
-      picked.some(
-        (row) =>
-          !row.value &&
-          Buffer.from(row.encrypted_value ?? [])
-            .subarray(0, 3)
-            .toString() === "v10",
-      )
-    )
-      key = chromiumKey(await run("security", ["find-generic-password", "-w", "-s", source.keychain[0], "-a", source.keychain[1]]));
+    if (withValues && picked.some((row) => !row.value && isV10(row.encrypted_value)))
+      key =
+        source.os === "win32"
+          ? await winUnwrapKey(run, source.encryptedKey)
+          : chromiumKey(await run("security", ["find-generic-password", "-w", "-s", source.keychain[0], "-a", source.keychain[1]]));
     const valueOf = (row) => {
       if (!withValues) return null;
       if (row.value) return row.value;
       try {
-        return key ? decryptChromium(Buffer.from(row.encrypted_value), key, read.version) : null;
+        return key ? decrypt(Buffer.from(row.encrypted_value), key, read.version) : null;
       } catch {
         return null;
       }
@@ -308,9 +421,15 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
   }
 
   return {
-    /** The browser profiles on this computer, without anything read from them. */
+    /** The browser profiles on this computer, without anything read from them. `prompt` is set when importing will ask the OS. */
     async sources() {
-      return (await sources()).map(({ id, browser, profile, kind }) => ({ id, browser, profile, kind }));
+      return (await sources()).map(({ id, browser, profile, kind, prompt }) => ({
+        id,
+        browser,
+        profile,
+        kind,
+        ...(prompt ? { prompt } : {}),
+      }));
     },
     /** The sites a profile has sign-ins for, with how many cookies each, never their values. @param {string} id */
     async sites(id) {
@@ -380,7 +499,13 @@ function createSessionImport({ session, home = os.homedir(), platform = process.
     await target.cookies.flushStore().catch(() => {});
     const result = [...counts.values()];
     const at = now();
-    const added = result.filter((entry) => entry.imported).map((entry) => ({ site: entry.site, from: `${source.browser} · ${source.profile}`, at }));
+    const added = result
+      .filter((entry) => entry.imported)
+      .map((entry) => ({
+        site: entry.site,
+        from: `${source.browser} · ${source.profile}`,
+        at,
+      }));
     const kept = (await log()).filter((entry) => !added.some((item) => item.site === entry.site));
     await writeLog([...added, ...kept]);
     return { sites: result };
@@ -423,4 +548,11 @@ function handleSessionImport({ window, shared: ipcMain }, sessionImport, openExt
   ipcMain.handle("browser-panel:imported-sites", () => sessionImport.imported());
 }
 
-module.exports = { createSessionImport, handleSessionImport, siteOf, chromiumKey, parseBinaryCookies, MAX_SITES };
+module.exports = {
+  createSessionImport,
+  handleSessionImport,
+  siteOf,
+  chromiumKey,
+  parseBinaryCookies,
+  MAX_SITES,
+};
