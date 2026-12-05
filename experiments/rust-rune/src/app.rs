@@ -107,6 +107,8 @@ pub struct State {
     pub pull_requests: Tracked<crate::pull_requests::PullRequests>,
     /// Angelo: what the window knows of it, and its page (`angelo`).
     pub angelo: Tracked<crate::angelo::Angelo>,
+    /// The startup splash, while the live window waits for its first snapshot (`ui::splash`).
+    pub boot: Tracked<crate::ui::splash::Boot>,
 }
 
 impl State {
@@ -174,6 +176,7 @@ impl State {
             link: Tracked::new(Default::default()),
             pull_requests: Tracked::new(Default::default()),
             angelo: Tracked::new(Default::default()),
+            boot: Tracked::new(Default::default()),
         }
         .with_composer()
     }

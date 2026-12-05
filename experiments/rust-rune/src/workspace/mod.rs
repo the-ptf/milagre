@@ -166,7 +166,7 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
     }
     let look: Look = s.look(cx.system_dark());
     overlay::install(cx, look);
-    if s.onboarding.active {
+    if s.onboarding.active && !s.boot.waiting {
         return crate::onboarding::view(s, look, cx);
     }
     let mut layer = Layer::new();
@@ -186,7 +186,8 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         .children(sidebar_card::view(s, look))
         .children((!s.canvas.open && !page_shown(s)).then(|| details::view(s, look)).flatten())
         .children(panel::simulator::focus_card(s, look))
-        .child(top_bar::view(s, look));
+        .child(top_bar::view(s, look))
+        .children(crate::ui::splash::overlay(*s.boot, look));
     crate::canvas::chrome::overlays(s, look, &mut layer);
     layer.extend(sidebar::overlays(s, look));
     layer.extend(chat::overlays(s, look, cx));

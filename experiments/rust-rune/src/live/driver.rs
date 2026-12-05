@@ -1,9 +1,10 @@
 //! The live driver: one service thread (`rune::task::serve`) that owns the connection's lifecycle and changes the
 //! [`LiveStore`] one command at a time, so events, re-reads and window reads never race.
 //!
-//! - [`Live::connect`] syncs once on the calling thread (adopt, patches, snapshot, apply, accept), reads the slow
-//!   parts once (recent Projects, usage, paired computers), and only then starts the service, so the first frame and a
-//!   headless `--snap` already show the daemon's data.
+//! - [`Live::start`] starts the service at once and syncs on it (adopt, patches, snapshot, apply, accept), then reads
+//!   this computer's recent Projects, then its usage and models, then the paired computers, each landing as it comes,
+//!   as main's window draws its splash and fills in. [`Live::connect`] syncs and reads this computer's parts on the
+//!   calling thread first, so a headless `--snap` and the tests already see the daemon's data.
 //! - The primary connection's released events come from a pump thread, tagged with the connection's generation; an
 //!   event from an older connection is dropped.
 //! - Re-reads (`state:read`), window reads (`chat:messages`) and the periodic refresh run as `rune::task::spawn` work
@@ -57,6 +58,8 @@ enum Command {
 /// What one refresh read.
 #[derive(Default)]
 struct Refreshed {
+    /// `project:recent` was asked, whatever it answered.
+    asked_recent: bool,
     recent: Option<Vec<crate::data::Project>>,
     usage: Option<crate::data::UsageSnapshot>,
     models: Option<crate::data::AgentModels>,
@@ -88,6 +91,16 @@ impl Live {
     /// Connects to Milagre's daemon (`profile`: a throwaway data folder; `None`: the installed Milagre's) and starts
     /// the service. Never fails: without a daemon the store holds a notice and the service keeps trying.
     pub fn connect(profile: Option<PathBuf>) -> Arc<Live> {
+        Live::begin(profile, true)
+    }
+
+    /// Starts the service without waiting: the store fills in as the sync and the reads land, and wakes the window
+    /// each time ([`super::store::Reducer::booting`] says when the first frame's data is in).
+    pub fn start(profile: Option<PathBuf>) -> Arc<Live> {
+        Live::begin(profile, false)
+    }
+
+    fn begin(profile: Option<PathBuf>, wait: bool) -> Arc<Live> {
         let (tx, rx) = channel();
         let store = LiveStore::new(Reducer::default());
         let daemon = Daemon::new(profile);
@@ -103,8 +116,11 @@ impl Live {
             windows: BTreeSet::new(),
             following: BTreeMap::new(),
         };
-        if driver.sync() {
-            driver.refreshed(refresh_local(&daemon));
+        if !wait {
+            let _ = tx.send(Command::Sync);
+        } else if driver.sync() {
+            driver.refreshed(refresh_recent(&daemon));
+            driver.refreshed(refresh_meters(&daemon));
             driver.spawn_refresh();
         }
         let live = Arc::new(Live { store, daemon, tx: Mutex::new(tx.clone()) });
@@ -433,12 +449,23 @@ impl Driver {
     fn spawn_refresh(&self) {
         let (daemon, tx) = (self.daemon.clone(), self.tx.clone());
         let _ = rune::task::spawn("milagre-live-refresh", move || {
-            let _ = tx.send(Command::Refreshed(Box::new(refresh(&daemon))));
+            for read in [refresh_recent, refresh_meters, refresh_computers] {
+                if tx.send(Command::Refreshed(Box::new(read(&daemon)))).is_err() {
+                    return;
+                }
+            }
         });
     }
 
     fn refreshed(&mut self, refreshed: Refreshed) {
         self.store.update(|reducer| {
+            let lists = refreshed.recent.is_some() || refreshed.computers.is_some() || !refreshed.remote.is_empty();
+            if refreshed.asked_recent && !reducer.recent_read {
+                reducer.recent_read = true;
+            }
+            if lists {
+                reducer.lists += 1;
+            }
             if let Some(recent) = refreshed.recent {
                 reducer.recent = recent;
             }
@@ -480,21 +507,28 @@ fn split_key(key: &str) -> Option<(String, ChatId)> {
     Some((scope.to_owned(), id.parse().ok()?))
 }
 
-/// This computer's own reads: its recent Projects, usage and models. The window's first model waits for these; the
-/// paired computers land after it.
-fn refresh_local(daemon: &Daemon) -> Refreshed {
+/// This computer's recent Projects: with the snapshot, what the window's first model waits for.
+fn refresh_recent(daemon: &Daemon) -> Refreshed {
     Refreshed {
+        asked_recent: true,
         recent: block_on(daemon.call("project:recent", json!([]))).ok().map(|body| map::recent_projects(&body, LOCAL)),
+        ..Refreshed::default()
+    }
+}
+
+/// This computer's usage and models, which land after the first model as main's meters and pickers do.
+fn refresh_meters(daemon: &Daemon) -> Refreshed {
+    Refreshed {
         usage: block_on(daemon.call("usage:cached", json!([]))).ok().map(|body| crate::data::UsageSnapshot::read(&body)),
         models: block_on(daemon.call("agent:models", json!([]))).ok().map(|body| map::agent_models(&body)),
         ..Refreshed::default()
     }
 }
 
-/// Reads [`refresh_local`] and the paired computers (with each online computer's Projects, states and runs). A read
-/// that fails leaves what is held.
-fn refresh(daemon: &Daemon) -> Refreshed {
-    let mut refreshed = refresh_local(daemon);
+/// The paired computers, with each online computer's Projects, states and runs. A read that fails leaves what is
+/// held.
+fn refresh_computers(daemon: &Daemon) -> Refreshed {
+    let mut refreshed = Refreshed::default();
     let list = match block_on(daemon.vault_unlocked()) {
         Ok(true) => block_on(daemon.call("computers:list", json!([]))).ok(),
         _ => None,

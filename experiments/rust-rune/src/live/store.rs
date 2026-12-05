@@ -211,6 +211,10 @@ pub struct Reducer {
     pub pull_requests: BTreeMap<String, crate::data::PullRequestSnapshot>,
     /// [`super::topics::Follow::Cached`] answers by key, with when they landed.
     pub cached: BTreeMap<String, (std::time::Instant, Value)>,
+    /// `project:recent` on this computer answered (or failed) once: with the snapshot, the window can leave its splash.
+    pub recent_read: bool,
+    /// Moves when the Projects or computers the sidebar lists change: a snapshot, the recent list, paired computers.
+    pub lists: u64,
 }
 
 impl Default for Reducer {
@@ -238,6 +242,8 @@ impl Default for Reducer {
             topics: super::topics::Topics::default(),
             pull_requests: BTreeMap::new(),
             cached: BTreeMap::new(),
+            recent_read: false,
+            lists: 0,
         }
     }
 }
@@ -257,6 +263,12 @@ impl Reducer {
     /// +1 for every change a view would show.
     pub fn version(&self) -> u64 {
         self.version
+    }
+
+    /// Whether the window still waits for what main's splash waits for: the snapshot and this computer's recent
+    /// Projects, so the open Project is the one main would open. A notice (no daemon, no Projects) ends the wait.
+    pub fn booting(&self) -> bool {
+        self.notice.is_none() && !(self.applied && self.recent_read)
     }
 
     /// Marks a change made outside the event stream (usage, computers, a notice).
@@ -348,6 +360,7 @@ impl Reducer {
         self.last_seq = event_seq;
         self.released.clear();
         self.version += 1;
+        self.lists += 1;
         let mut effect = Effect::default();
         for event in released {
             effect.merge(self.fold_held(event)?);

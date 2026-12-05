@@ -46,3 +46,8 @@ pub fn first_chat(s: &mut State) {
     s.onboarding.first_chat = Some("milagre-ade".into());
     s.onboarding.still = true;
 }
+
+/// The startup splash at rest, as the live window draws it while its first snapshot is on its way.
+pub fn splash(s: &mut State) {
+    *s.boot = crate::ui::splash::Boot { waiting: true, still: true };
+}

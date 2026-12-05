@@ -197,3 +197,44 @@ fn install_and_sign_in_ask_the_host_and_a_refusal_shows_on_the_step() {
     s.onboarding_act("codex");
     assert_eq!(s.onboarding.error.as_deref(), Some("The host didn't answer."));
 }
+
+#[test]
+fn the_splash_covers_the_window_until_the_first_snapshot_lands_then_fades() {
+    let mut rt = App::new(spec()).headless_runtime(WINDOW_SIZE, Env::new(true, 2.0));
+    rt.update(|s, _| s.boot.waiting = true);
+    rt.frame(0.0);
+    let (rect, _) = rt.presented("splash").expect("splash drawn");
+    assert_eq!([rect[2], rect[3]], [WINDOW_SIZE.0, WINDOW_SIZE.1]);
+    let (mark, _) = rt.presented("splash/mark").expect("mark drawn");
+    assert_eq!([mark[2], mark[3]], [crate::ui::splash::MARK, crate::ui::splash::MARK]);
+    assert!((mark[0] + mark[2] / 2.0 - WINDOW_SIZE.0 / 2.0).abs() < 0.5, "centred: {mark:?}");
+    assert!(format!("{:?}", rt.accessibility_tree()).contains("Loading workspace"));
+    rt.update(|s, tx| {
+        tx.animated();
+        s.boot_done();
+    });
+    rt.frame(0.05);
+    assert!(rt.presented("splash").is_some(), "the splash fades rather than cutting");
+    rt.frame(0.05 + crate::ui::splash::LEAVE as f64 + 0.1);
+    assert!(rt.presented("splash").is_none());
+}
+
+#[test]
+fn onboarding_waits_for_the_snapshot_and_decides_from_it() {
+    let mut state = State::on_fixture(FixtureSource::without_project());
+    state.onboarding.active = false;
+    state.boot.waiting = true;
+    let file = scratch("boot");
+    std::fs::write(&file, "1").unwrap();
+    state.onboarding.seen_file = Some(file.clone());
+    state.boot_done();
+    assert!(!state.boot.waiting);
+    assert!(state.onboarding.active, "no Project after the snapshot: onboarding");
+    assert!(!state.onboarding.intro, "the intro already played");
+    assert_eq!(state.onboarding.seen_file.as_deref(), Some(file.as_path()));
+
+    let mut with_project = State::fixture();
+    with_project.boot.waiting = true;
+    with_project.boot_done();
+    assert!(!with_project.onboarding.active);
+}

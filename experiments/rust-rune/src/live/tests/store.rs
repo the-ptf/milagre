@@ -195,3 +195,24 @@ fn a_state_for_an_unknown_scope_adds_its_project() {
     reducer.apply_event(11, "project:state", json!({ "path": "/work/other", "state": lean_state(&[(3, "Other")]) })).unwrap();
     assert!(reducer.local_projects().iter().any(|project| project.path.as_ref() == "/work/other" && project.name.as_ref() == "other"));
 }
+
+#[test]
+fn the_window_boots_once_the_snapshot_and_the_recent_projects_are_in() {
+    let mut reducer = Reducer::default();
+    assert!(reducer.booting());
+    reducer.recent_read = true;
+    assert!(reducer.booting(), "the recent list alone isn't enough");
+    reducer.apply_snapshot(&snapshot(10, lean_state(&[(1, "Parser fix")])), 10).unwrap();
+    assert!(!reducer.booting());
+    let mut waiting = Reducer::default();
+    waiting.notice = Some("Open Milagre first".into());
+    assert!(!waiting.booting(), "a notice ends the splash so the window can say it");
+}
+
+#[test]
+fn a_snapshot_moves_the_lists_the_sidebar_reads() {
+    let mut reducer = Reducer::default();
+    let before = reducer.lists;
+    reducer.apply_snapshot(&snapshot(10, lean_state(&[])), 10).unwrap();
+    assert!(reducer.lists > before);
+}

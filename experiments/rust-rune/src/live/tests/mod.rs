@@ -2,6 +2,7 @@ use serde_json::{Value, json};
 
 use crate::data::ChatMessage;
 
+mod boot;
 mod browser;
 mod choice;
 mod device;
