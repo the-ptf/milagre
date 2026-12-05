@@ -173,10 +173,37 @@ pub(crate) const SCHEMA: &str = "
   );
   CREATE INDEX IF NOT EXISTS messages_session ON messages (session_id, position);
   CREATE INDEX IF NOT EXISTS messages_position ON messages (position);
+  CREATE TABLE IF NOT EXISTS dropped_messages (
+    id NOT NULL,
+    session_id INTEGER,
+    position INTEGER NOT NULL,
+    client_message_id TEXT,
+    operation_id TEXT,
+    payload TEXT NOT NULL,
+    dropped_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS dropped_messages_at ON dropped_messages (dropped_at);
+  CREATE TABLE IF NOT EXISTS dropped_chats (
+    session_id INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    dropped_at INTEGER NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS dropped_chats_at ON dropped_chats (dropped_at);
 ";
 
 /// chat-db.cjs MAX_ID: ids above it don't count toward [`ChatDb::stored_top`].
 const MAX_ID: &str = "9007199254740991";
+
+/// What rows outside the live Chats still point at (chat-db.cjs retainedRefs).
+#[derive(Clone, Debug, Default)]
+pub struct RetainedRefs {
+    /// Details sidecars named by kept rows of Chats outside the state, and by dropped rows.
+    pub details: BTreeSet<String>,
+    /// `dropped_chats` payloads (`{ session, worktree }`), whose subagent sidecars stay.
+    pub chats: Vec<Value>,
+    /// A kept or dropped row belongs to a Chat no state or `dropped_chats` lists.
+    pub orphans: bool,
+}
 
 fn has_table(connection: &Connection, name: &str) -> Result<bool> {
     Ok(connection.query_row(
@@ -488,6 +515,49 @@ impl ChatDb {
                 Ok(Some(jsjson::to_number(Some(&top)).floor()))
             },
         )
+    }
+
+    /// retainedRefs: what rows outside `live` Chats still point at. Owner only (the dropped tables exist).
+    pub(crate) fn retained_refs(&self, live: &BTreeSet<ChatId>) -> Result<RetainedRefs> {
+        let list = chat_list(&live.iter().copied().collect::<Vec<_>>());
+        self.with(RetainedRefs::default, RetainedRefs::default, |connection| {
+            let mut details = BTreeSet::new();
+            let mut statement = connection.prepare(
+                "SELECT json_extract(payload, '$.detailFile') AS name FROM messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT value FROM json_each(?))
+          UNION SELECT json_extract(payload, '$.detailFile') FROM dropped_messages",
+            )?;
+            let mut rows = statement.query([&list])?;
+            while let Some(row) = rows.next()? {
+                if let ValueRef::Text(name) = row.get_ref(0)? {
+                    details.insert(String::from_utf8_lossy(name).into_owned());
+                }
+            }
+            let outside: bool = connection.query_row(
+                "SELECT EXISTS (SELECT 1 FROM messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT value FROM json_each(?)) LIMIT 1)",
+                [&list],
+                |row| row.get(0),
+            )?;
+            let unlisted: bool = connection.query_row(
+                "SELECT EXISTS (SELECT 1 FROM dropped_messages WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT session_id FROM dropped_chats) LIMIT 1)",
+                [],
+                |row| row.get(0),
+            )?;
+            let mut statement = connection.prepare("SELECT payload FROM dropped_chats")?;
+            let mut rows = statement.query([])?;
+            let mut chats = Vec::new();
+            while let Some(row) = rows.next()? {
+                let payload = text_of(row.get_ref(0)?)?;
+                chats.push(jsjson::parse(&payload).map_err(|message| StoreError::Json {
+                    context: "chats.db dropped_chats".into(),
+                    message,
+                })?);
+            }
+            Ok(RetainedRefs {
+                details,
+                chats,
+                orphans: outside || unlisted,
+            })
+        })
     }
 }
 
