@@ -341,9 +341,26 @@ pub fn run() {
         .on_rest(crate::memory::rest)
         .on_key_capture(dictation::shortcut::capture)
         .on_modifiers(dictation::shortcut::modifiers)
-        .on_focus(dictation::shortcut::focus)
+        .on_focus(window_focus)
         .on_quit_request_with_reason(quit_request);
     crate::platform::launch::configure(app).run();
+}
+
+/// The window coming to the front or leaving it: the dictation shortcut lets go when it leaves.
+fn window_focus(s: &mut State, focused: bool, tx: &mut Tx) {
+    dictation::shortcut::focus(s, focused, tx);
+    if focused {
+        s.window_focused();
+    }
+}
+
+impl State {
+    /// The window came back to the front: what main's `focus` listeners read again, onboarding's agents and the
+    /// Browser panel's list.
+    pub fn window_focused(&mut self) {
+        self.onboarding_focused();
+        self.browser_focused();
+    }
 }
 
 /// The question `confirmQuit` asks before a quit (`quit-flow.cjs`).

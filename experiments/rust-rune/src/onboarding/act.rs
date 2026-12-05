@@ -1,7 +1,8 @@
 //! Install, Update, Sign in and Cancel on an agent's row, as main's `AgentStep` does them: `agent:update-cli [provider]`
 //! for an agent missing or out of date, `accounts:login [provider, accountId]` for one signed out (its chosen account,
 //! else its first), `accounts:cancel` while its browser sign-in runs, then the rows read again. One acts at a time;
-//! while a sign-in runs the accounts are read every 1.5 s until it ends.
+//! while a sign-in runs the accounts are read every 1.5 s until it ends, and again whenever the window comes back to
+//! the front.
 
 use serde_json::{Value, json};
 
@@ -86,6 +87,22 @@ impl State {
         self.onboarding_reload();
     }
 
+    /// The window came to the front: the agents are read again while onboarding shows.
+    pub fn onboarding_focused(&mut self) {
+        if self.onboarding.active {
+            self.onboarding_read_accounts();
+        }
+    }
+
+    fn onboarding_read_accounts(&mut self) {
+        self.settings_request(SIGN_IN_POLL, LOCAL, "accounts:list", json!([false]), |s, answer| {
+            if let Ok(accounts) = answer {
+                s.onboarding.accounts = Some(accounts);
+            }
+            s.onboarding_reload();
+        });
+    }
+
     /// While a row signs in, the accounts are read on a timer until none does.
     pub fn onboarding_follow_sign_in(&mut self) {
         if self.onboarding.rows.iter().any(|row| row.state == AgentState::SigningIn) {
@@ -100,11 +117,6 @@ fn poll_sign_in(s: &mut State) -> bool {
     if !s.onboarding.active || !s.onboarding.rows.iter().any(|row| row.state == AgentState::SigningIn) {
         return false;
     }
-    s.settings_request(SIGN_IN_POLL, LOCAL, "accounts:list", json!([false]), |s, answer| {
-        if let Ok(accounts) = answer {
-            s.onboarding.accounts = Some(accounts);
-            s.onboarding_reload();
-        }
-    });
+    s.onboarding_read_accounts();
     true
 }

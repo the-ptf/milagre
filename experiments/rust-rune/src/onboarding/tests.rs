@@ -264,6 +264,21 @@ fn sign_in_waits_in_the_browser_with_cancel_until_the_account_answers() {
 }
 
 #[test]
+fn the_window_coming_back_to_the_front_reads_the_agents_again_while_onboarding_shows() {
+    let fixture = FixtureSource::new();
+    let mut s = State::on_fixture(fixture.clone());
+    let reads = || fixture.settings_host().calls_of("accounts:list").len();
+    s.onboarding.active = false;
+    let before = reads();
+    s.window_focused();
+    assert_eq!(reads(), before, "no onboarding, nothing to read");
+    s.onboarding.active = true;
+    s.window_focused();
+    assert_eq!(reads(), before + 1);
+    assert!(s.onboarding.accounts.is_some());
+}
+
+#[test]
 fn a_signing_in_row_offers_cancel() {
     let mut rt = runtime();
     rt.update(|s, _| super::scenes::signing_in(s));
