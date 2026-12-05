@@ -344,8 +344,6 @@ pub const SCENES: &[Scene] = &[
     ("angelo-queue-approval", crate::angelo::scenes::queue_approval),
     ("angelo-row-waiting", crate::angelo::scenes::row_waiting),
     ("angelo-quick", crate::angelo::scenes::quick),
-    ("pull-requests-review-flight", crate::angelo::scenes::review_flight),
-    ("pull-requests-review-flight-land", crate::angelo::scenes::review_flight_land),
     ("onboarding-intro", crate::onboarding::scenes::intro),
     ("onboarding-agent", crate::onboarding::scenes::agent),
     ("onboarding-project", crate::onboarding::scenes::project),

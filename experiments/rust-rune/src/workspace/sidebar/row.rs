@@ -22,6 +22,7 @@ use crate::logic::prs::blockers::{PrIcon, PrTone};
 use crate::theme::metrics::{RADIUS_CHIP, RADIUS_CONTROL, RADIUS_INLINE};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_12, TEXT_13, TEXT_14, resize, weight};
 use crate::theme::{Look, Theme};
+use crate::ui::motion::Press;
 use crate::ui::{dot, spinner};
 
 /// A Title first row (`h-[54px]`).
@@ -466,7 +467,7 @@ fn done_button(look: Look, r: &Row, style: RowStyle) -> El {
         .items_center()
         .radius(RADIUS_INLINE)
         .group_opacity(0.0, 1.0)
-        .press_color(t.ink)
+        .press_color_now(t.ink)
         .role("button")
         .label(format!("Mark {} Done", r.title))
         .hover_alone()
@@ -547,7 +548,6 @@ pub fn chat_row(s: &State, look: Look, r: &Row, depth: usize, family: Option<Fam
         .radius(RADIUS_CONTROL)
         .fill(if active || renaming { t.hover2 } else { Color::TRANSPARENT })
         .hover_group_pointer()
-        .press_scale(0.98)
         .role("button")
         .label(r.title.clone())
         .description(format!("{} · {}", r.project, chat_mark_presentation(r.mark).label))

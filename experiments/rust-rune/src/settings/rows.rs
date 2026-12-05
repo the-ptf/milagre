@@ -32,19 +32,19 @@ pub fn row_key(title: &str) -> String {
     format!("settings/row/{}", slug.trim_matches('-'))
 }
 
-/// Whether search lit the row `title` and its light hasn't faded yet.
+/// Whether search lit the row `title` and its light is still on.
 pub fn lit(s: &State, title: &str) -> bool {
     s.settings.found && s.settings.highlight.as_deref() == Some(title)
 }
 
-/// Search's light on `e`, the row `title` names (`settings-found`): `accent` at 24% with a 4px ring of it, held for
-/// 45% of [`super::FOUND_FOR`], then easing out to nothing ([`super::Glow`]).
+/// Search's light on `e`, the row `title` names (`settings-found`): `accent` at 24% with a 4px ring of it, on for
+/// [`super::FOUND_FOR`] and gone at once after.
 pub fn light(s: &State, title: &str, e: El) -> El {
     if !lit(s, title) {
         return e;
     }
-    let glow = &s.settings.glow;
-    e.box_shadow(rune::Shadow { spread: 4.0, ..rune::Shadow::default() }).live_fill(glow.binding()).live_shadow(glow.binding())
+    let glow = crate::theme::Look::new(*s.ap, s.drawn_dark.get()).t.accent.alpha(0.24);
+    e.fill(glow).box_shadow(rune::Shadow { spread: 4.0, color: glow, ..rune::Shadow::default() })
 }
 
 /// The page's title, `text-22` semibold.

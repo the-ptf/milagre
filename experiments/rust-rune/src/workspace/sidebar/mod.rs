@@ -262,9 +262,8 @@ pub fn overlays(s: &State, look: Look) -> Vec<El> {
     if !*s.sidebar_open {
         return layer;
     }
-    let running = s.sidebar.book.history.toast().is_some_and(|toast| s.sidebar.toast_until.is_some_and(|(id, _)| id == toast.id));
     let right = s.window()[0] - super::chat_right(s);
-    layer.extend(undo::toast(look, &s.sidebar.book, running, super::main_left(s), right));
+    layer.extend(undo::toast(look, &s.sidebar.book, super::main_left(s), right));
     menu::overlay(s, &kit, &mut layer);
     scope::overlay(s, &kit, &mut layer);
     link_popover::overlay(s, look, &kit, &mut layer);

@@ -17,6 +17,7 @@ use crate::theme::metrics::RADIUS_CONTROL;
 use crate::theme::typography::{MEDIUM, REGULAR, TEXT_11, TEXT_12, TEXT_13, weight};
 use crate::ui::button::{Button, IconButton, IconSide, Size, Toggle, Variant};
 use crate::ui::field::entry;
+use crate::ui::motion::Press;
 use crate::workspace::dock::{PanelKind, cards};
 use crate::workspace::{GUTTER, dock_room, shortcut};
 
@@ -435,7 +436,7 @@ fn server_list(look: Look, servers: &[&ChatPort]) -> El {
                 .items_center()
                 .radius(RADIUS_CONTROL)
                 .hover(t.hover)
-                .press(t.hover2)
+                .press_now(t.hover2)
                 .no_window_drag()
                 .on_press(move |s: &mut State| s.open_in_browser_panel(&url))
                 .child(text(format!(":{}", port.port)).font(mono).color(t.ink).w(56.0))

@@ -3,7 +3,7 @@
 //! More's extras, Type and paste, and the keyboard hint and toasts on the screen. The picture draws from the viewer's
 //! [`rune::Pixels`] or [`rune::NativeSurface`], so a new frame never runs this view.
 
-use rune::{Anim, Color, Drag, El, Key, KeyEvent, LiveRegion, Phase, Shadow, SurfaceFit, TextEdit, TextStyle, Tx, col, el, row, text};
+use rune::{Color, Drag, El, Key, KeyEvent, LiveRegion, Phase, Shadow, SurfaceFit, TextEdit, TextStyle, Tx, col, el, row, text};
 
 use super::geometry::{Geometry, STAGE_INSET, bezel_and_radius, corner_share, geometry, hidden, point};
 use super::types::{Input, TouchPhase};
@@ -99,8 +99,7 @@ fn media(v: &Viewer, g: &Geometry) -> El {
         .key("simulator/media")
         .absolute((g.width - g.raw_width) / 2.0, (g.height - g.raw_height) / 2.0)
         .size(g.raw_width, g.raw_height)
-        .rotate((g.rotation as f32).to_radians())
-        .rotate_motion(Anim::INSTANT);
+        .rotate((g.rotation as f32).to_radians());
     if v.decoding {
         picture.native_surface(&v.screen.surface, SurfaceFit::Fit)
     } else {

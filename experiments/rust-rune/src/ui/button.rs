@@ -9,7 +9,7 @@ use crate::theme::elevation::{shadow_btn, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, TEXT_12, TEXT_13, weight};
 use crate::theme::{Look, Theme};
-use crate::ui::motion::PRESS_SCALE;
+use crate::ui::motion::Press;
 
 /// A control's press handler, attached when the control is built and enabled.
 pub type Bind = Box<dyn FnOnce(El) -> El>;
@@ -69,10 +69,6 @@ impl Variant {
             Variant::Danger => "Danger",
             Variant::DangerGhost => "Danger ghost",
         }
-    }
-
-    fn filled(self) -> bool {
-        matches!(self, Variant::Primary | Variant::Danger)
     }
 }
 
@@ -189,16 +185,13 @@ impl Button {
         e = match self.variant {
             Variant::Primary => e.hover_fill(t.ink.alpha(t.ink.a * 0.9)),
             Variant::Danger => e.hover_fill(t.red_ink.alpha(t.red_ink.a * 0.9)),
-            Variant::Secondary | Variant::Ghost => e.hover(t.hover).press(t.hover2),
-            Variant::Quiet => e.hover(t.hover).press(t.hover2),
+            Variant::Secondary | Variant::Ghost => e.hover(t.hover).press_now(t.hover2),
+            Variant::Quiet => e.hover(t.hover).press_now(t.hover2),
             Variant::Link => e,
-            Variant::DangerGhost => e.hover(t.red_tint).press(t.red_tint),
+            Variant::DangerGhost => e.hover(t.red_tint).press_now(t.red_tint),
         };
         if self.variant == Variant::Secondary {
             e = with_shadows(e, shadow_btn(t));
-        }
-        if self.variant.filled() {
-            e = e.press_scale(PRESS_SCALE);
         }
         enable(e, self.disabled, self.bind)
     }
@@ -357,8 +350,7 @@ impl IconButton {
             .center()
             .radius(RADIUS_CONTROL)
             .hover(t.hover)
-            .press(t.hover2)
-            .press_scale(PRESS_SCALE)
+            .press_now(t.hover2)
             .no_window_drag()
             .hover_group_pointer()
             .role("button")

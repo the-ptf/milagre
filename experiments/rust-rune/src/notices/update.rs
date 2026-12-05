@@ -2,7 +2,7 @@
 //! or several. With no composer on screen it sits at the window's bottom left. The notice over the composer and
 //! the release notes dialog live here too.
 
-use rune::{Align, El, Side, Transition, Tx, col, el, row, text};
+use rune::{Align, El, Side, Tx, col, el, row, text};
 
 use super::provider::{self, Pill, Status, footnote, list_row, logos, progress_bar, update_pill, update_title};
 use super::{Mode, Notices};
@@ -15,7 +15,6 @@ use crate::theme::metrics::{RADIUS_CARD, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_12, TEXT_13, TEXT_15, weight};
 use crate::ui::button::{Button, IconButton, Size, Variant};
 use crate::ui::dot;
-use crate::ui::motion::{SWAP, spring};
 use crate::ui::overlay::Layer;
 use crate::ui::overlay::dialog::{DialogSpec, dialog};
 
@@ -229,7 +228,6 @@ fn card(s: &State, look: Look, update: &AppUpdate) -> El {
         .child(header)
         .child(body)
         .on_escape(|s: &mut State, _: &mut Tx| s.update_close())
-        .transition(Transition::opacity())
 }
 
 fn cli_pill(look: Look, notices: &Notices, update: &AppUpdate, glyph: IconSize) -> Vec<El> {
@@ -271,7 +269,7 @@ fn pill(s: &State, look: Look, update: &AppUpdate, slot: bool) -> El {
     let base =
         row().key("update/pill").role("button").label(title(notices, update)).focusable(true).center_y().radius(999.0).hover(t.hover);
     let base = if slot { base.h(24.0).gap(6.0).px(10.0) } else { base.gap(8.0).px(12.0).py(8.0) };
-    base.children(parts).on_press(|s: &mut State| s.update_expand()).transition(Transition::opacity())
+    base.children(parts).on_press(|s: &mut State| s.update_expand())
 }
 
 /// Where the notice sits: the key it rides above and the gap, or the window's bottom left.
@@ -318,9 +316,7 @@ fn notice(s: &State, look: Look, words: &str) -> Option<El> {
                 .on_press(|s: &mut State, _: &mut Tx| s.notice_dismiss())
                 .build(look)
                 .mr(-8.0),
-        )
-        .transition(Transition::offset(0.0, 8.0).combined(Transition::opacity()))
-        .token_motion(spring(SWAP, look.ap.motion));
+        );
     Some(with_shadows(surface, shadow_overlay(t)).anchored(anchor, Side::Top, Align::Center, 8.0))
 }
 
@@ -364,8 +360,7 @@ pub fn overlay(s: &State, look: Look, layer: &mut Layer) {
             .radius(if open { CARD_RADIUS } else { 999.0 })
             .fill(t.surface)
             .clip_rounded(if open { CARD_RADIUS } else { 999.0 })
-            .child(face)
-            .token_motion(spring(SWAP, look.ap.motion));
+            .child(face);
         let surface = if open {
             with_shadows(surface, shadow_overlay(t))
         } else if at.is_some() {

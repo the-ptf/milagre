@@ -85,7 +85,7 @@ fn search_hits_end_inside_the_nav_column() {
 }
 
 #[test]
-fn a_row_a_search_hit_jumps_to_stays_lit_for_its_fade_and_then_goes_back() {
+fn a_row_a_search_hit_jumps_to_stays_lit_and_then_goes_back_at_once() {
     let mut rt = runtime(|s| s.settings.query = focused("theme"));
     rt.poll = crate::app::spec().poll;
     let entry = rt
@@ -101,20 +101,14 @@ fn a_row_a_search_hit_jumps_to_stays_lit_for_its_fade_and_then_goes_back() {
     let key = super::rows::row_key(&entry.title);
     let fill = |rt: &Runtime<State>| rt.elements().into_iter().find(|e| e.key.as_deref() == Some(key.as_str())).map(|e| e.fill);
     let accent = rt.state.look(true).t.accent;
-    rt.frame(super::GLOW_AFTER);
-    rt.frame(0.016);
     let held = fill(&rt).expect("the row is drawn");
-    assert!((held.a - 0.24).abs() < 0.01 && (held.r - accent.r).abs() < 0.01, "accent at 24%: {held:?}");
-    rt.frame(super::FOUND_HOLD - 0.1);
-    assert!((fill(&rt).expect("drawn").a - 0.24).abs() < 0.01, "held through 45% of the fade");
-    rt.frame(0.6);
-    let easing = fill(&rt).expect("drawn").a;
-    assert!(easing > 0.02 && easing < 0.2, "easing out: {easing}");
-    rt.frame(super::FOUND_FOR - super::FOUND_HOLD - 0.6 - 0.1);
-    assert!(super::rows::lit(&rt.state, &entry.title), "still lit just before the fade ends");
-    assert!(fill(&rt).expect("drawn").a < 0.01, "faded out by the end");
+    assert!((held.a - 0.24).abs() < 0.01 && (held.r - accent.r).abs() < 0.01, "accent at 24% at once: {held:?}");
+    rt.frame(super::FOUND_FOR - 0.1);
+    assert!(super::rows::lit(&rt.state, &entry.title), "still lit just before 2.6 seconds");
+    assert!((fill(&rt).expect("drawn").a - 0.24).abs() < 0.01, "held without a fade");
     rt.frame(0.2);
-    assert!(!super::rows::lit(&rt.state, &entry.title), "the light fades after 2.6 seconds");
+    assert!(!super::rows::lit(&rt.state, &entry.title), "the light goes after 2.6 seconds");
+    assert!(fill(&rt).expect("drawn").a < 0.01, "and leaves at once");
     assert_eq!(rt.state.settings.highlight.as_deref(), Some(entry.title.as_str()), "the page still knows the row it jumped to");
 }
 

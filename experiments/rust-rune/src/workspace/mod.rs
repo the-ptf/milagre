@@ -203,7 +203,6 @@ pub fn view(s: &State, cx: &mut Cx<State>) -> El {
         crate::palette::overlay(s, look, &mut layer);
         crate::angelo::quick::overlay(s, look, &mut layer);
     }
-    layer.extend(crate::angelo::flight::overlay(s, look));
     let window = overlay::mount(base, layer, |s: &mut State| &mut s.surfaces);
     crate::settings::mount(s, look, window, cx)
 }

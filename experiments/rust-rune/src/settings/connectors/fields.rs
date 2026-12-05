@@ -1,7 +1,7 @@
 //! Pieces the Connectors list, drawer and sheets share: the connector's tile and status, a labelled field, a masked
 //! field, and the modal frame the drawer and the sheet sit in.
 
-use rune::{El, TextEdit, Transition, Tx, col, el, row, text, text_input};
+use rune::{El, TextEdit, Tx, col, el, row, text, text_input};
 
 use super::Connector;
 use super::catalog::state_line;
@@ -14,7 +14,6 @@ use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
 use crate::theme::metrics::{RADIUS_CARD, RADIUS_CHIP, RADIUS_CONTROL};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_10, TEXT_12, TEXT_13, TEXT_15, TEXT_17, weight};
 use crate::ui::field::{FieldLook, FieldSize, field};
-use crate::ui::motion::{SWAP, spring};
 use crate::ui::overlay::Layer;
 
 /// `ConnectorTile`: the brand mark, else a mail or command glyph, else the name's first letter, else a globe.
@@ -147,15 +146,7 @@ pub fn modal(look: Look, key: &str, surface: El, close: impl Fn(&mut State, &mut
     let t = look.t;
     let surface = with_shadows(surface, shadow_overlay(t)).modal_tx(true, close);
     layer.push(
-        el().key(format!("{key}-scrim"))
-            .absolute(0.0, 0.0)
-            .w_full()
-            .h_full()
-            .fill(t.scrim)
-            .backdrop_blur(BLUR_OVERLAY)
-            .a11y_hidden()
-            .transition(Transition::opacity())
-            .token_motion(spring(SWAP, look.ap.motion)),
+        el().key(format!("{key}-scrim")).absolute(0.0, 0.0).w_full().h_full().fill(t.scrim).backdrop_blur(BLUR_OVERLAY).a11y_hidden(),
     );
     let holder = if right { row().justify_end().padding(12.0) } else { row().center() };
     layer.push(holder.absolute(0.0, 0.0).w_full().h_full().child(surface));

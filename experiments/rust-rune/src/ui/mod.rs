@@ -9,6 +9,7 @@ use crate::logic::marks::tone::Tone;
 use crate::theme::metrics::{CONTROL_SM, RADIUS_CONTROL, project_avatar_radius};
 use crate::theme::typography::{SEMIBOLD, TEXT_10, weight};
 use crate::theme::{Look, Theme};
+use crate::ui::motion::Press;
 
 pub mod button;
 pub mod chip;
@@ -38,7 +39,7 @@ pub fn icon_button(look: Look, key: &str, icon: &'static Icon, label: &str, side
         .center()
         .radius(RADIUS_CONTROL)
         .hover(t.hover)
-        .press(t.hover2)
+        .press_now(t.hover2)
         .no_window_drag()
         .hover_group_pointer()
         .role("button")

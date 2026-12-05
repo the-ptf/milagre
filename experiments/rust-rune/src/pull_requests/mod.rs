@@ -326,14 +326,10 @@ impl State {
         let prompt = review_prompt(row, self.pull_requests.report);
         let mode = self.settings.store.default_permission_mode.clone();
         let args = json!([prompt, { "permissionMode": mode }]);
-        let note = format!("#{} {}", row.number, row.title);
         self.settings_request(format!("pull-requests/review/{url}"), LOCAL, "orchestrator:send", args, move |s, answer| {
             s.pull_requests.sending.remove(&url);
             match answer {
-                Ok(task) => {
-                    s.angelo_fly_review(task["id"].as_str(), &note);
-                    s.angelo_read();
-                }
+                Ok(_) => s.angelo_read(),
                 Err(error) => {
                     let words = format!("Couldn't send the review to {}: {error}", s.angelo.snapshot.name);
                     s.settings_effect(move |s, tx| s.notify(words, tx));

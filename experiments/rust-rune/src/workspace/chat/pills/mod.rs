@@ -271,7 +271,7 @@ fn bottom_pill(look: Look) -> El {
         .role("button")
         .label("Go to bottom")
         .help("Go to bottom")
-        .on_press_tx(|_: &mut State, tx: &mut Tx| tx.scroll_to_bottom("chat/scroll"))
+        .on_press_tx(|_: &mut State, tx: &mut Tx| tx.scroll_to_bottom_instant("chat/scroll"))
         .child(icons::glyph(&icons::ARROW_DOWN_01, IconSize::S14, t.ink2));
     glass(look, base, PillTone::Ink)
 }

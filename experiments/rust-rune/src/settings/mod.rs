@@ -47,8 +47,9 @@ mod testing;
 #[cfg(test)]
 mod tests;
 
+use crate::ui::motion::Press;
 use crate::workspace::CHROME_HEIGHT;
-use rune::{Color, Cx, El, Key, KeyEvent, Transition, Tx, col, el, row, text, text_input};
+use rune::{Color, Cx, El, Key, KeyEvent, Tx, col, el, row, text, text_input};
 
 use crate::app::State;
 use crate::data::{LOCAL, Polled, Project, poll_once};
@@ -59,7 +60,6 @@ use crate::theme::Look;
 use crate::theme::elevation::{BLUR_OVERLAY, shadow_overlay, with_shadows};
 use crate::theme::metrics::{CONTROL_MD, CONTROL_SM, CONTROL_XS, RADIUS_CHIP, RADIUS_CONTROL, RADIUS_WINDOW};
 use crate::theme::typography::{MEDIUM, REGULAR, SEMIBOLD, TEXT_13, weight};
-use crate::ui::motion::{SWAP, spring};
 use crate::ui::overlay::{self, Layer, Surfaces};
 use crate::ui::scroll::{scroll_area, scroll_area_watched};
 use nav::{NAV_WIDTH, Section};
@@ -94,12 +94,6 @@ pub const PAGE_WIDTH: f32 = 680.0;
 pub const SEARCH: &str = "settings/search";
 /// How long a row a search hit jumped to stays lit (`useFoundRow`'s 2600 ms).
 pub const FOUND_FOR: f64 = 2.6;
-/// The part of [`FOUND_FOR`] the light holds before it eases out (`settings-found`'s `0%, 45%` keyframe).
-pub const FOUND_HOLD: f64 = FOUND_FOR * 0.45;
-
-/// How long after a hit lands its row's light pulses: a frame, so the row is drawn and bound to the light first (a
-/// binding mounted after a pulse starts at its resting value).
-pub const GLOW_AFTER: f64 = 1.0 / 60.0;
 
 /// Main's classic scroll bar, `::-webkit-scrollbar { width: 10px }`, which takes its width from a scroller whose
 /// content overflows.
@@ -127,31 +121,6 @@ impl Gutter {
         if self.0.get() != [shift, 0.0] {
             self.0.set([shift, 0.0]);
         }
-    }
-}
-
-/// The light a search hit puts on its row: `accent` mixed 24% into transparent, pulsed when a hit lands so it holds
-/// for [`FOUND_HOLD`] and eases out over the rest of [`FOUND_FOR`] without the view running again.
-#[derive(Clone, Debug)]
-pub struct Glow(rune::Live<rune::Color>);
-
-impl Default for Glow {
-    fn default() -> Self {
-        Glow(rune::Live::new(rune::Color::TRANSPARENT))
-    }
-}
-
-impl Glow {
-    /// Lights in `accent` at once, then fades.
-    pub fn pulse(&self, accent: rune::Color) {
-        let hold = std::time::Duration::from_secs_f64(FOUND_HOLD);
-        self.0.pulse(accent.alpha(0.24), accent.alpha(0.0), hold);
-    }
-
-    /// What a lit row's fill and ring follow.
-    pub fn binding(&self) -> rune::live::Binding<rune::Color> {
-        let fade = rune::Curve::tween((FOUND_FOR - FOUND_HOLD) as f32, rune::Easing::EASE_OUT);
-        self.0.smooth_with(rune::Anim::INSTANT).rest_with(fade)
     }
 }
 
@@ -183,9 +152,8 @@ pub struct Settings {
     pub query: TextEdit,
     /// The row a search result jumped to, by title, until another page opens.
     pub highlight: Option<String>,
-    /// The jumped-to row is still lit: it fades out after [`FOUND_FOR`] (`settings-found`).
+    /// The jumped-to row is still lit, until [`FOUND_FOR`] has passed (`settings-found`).
     pub found: bool,
-    pub glow: Glow,
     pub gutter: Gutter,
     /// The select open on the page.
     pub surfaces: Surfaces,
@@ -412,8 +380,6 @@ impl State {
     pub fn settings_light(&mut self, title: &str) {
         self.settings.highlight = Some(title.to_owned());
         self.settings.found = true;
-        self.timers
-            .after("settings/glow", GLOW_AFTER, |s| s.settings.glow.pulse(crate::theme::Look::new(*s.ap, s.drawn_dark.get()).t.accent));
         self.timers.after("settings/found", FOUND_FOR, |s| s.settings.found = false);
     }
 
@@ -528,7 +494,7 @@ fn hit_row(look: Look, index: usize, active: bool, hit: &Hit, computers: &[(Stri
             .gap(6.0)
             .center_y()
             .radius(RADIUS_CONTROL)
-            .press(t.hover2)
+            .press_now(t.hover2)
             .no_window_drag()
             .child(el().w(20.0).h(20.0).center().child(hit_glyph(look, &hit.entry, computers)))
             .child(col().grow(1.0).min_w(0.0).child(title).children(
@@ -658,20 +624,9 @@ pub fn mount(s: &State, look: Look, base: El, cx: &mut Cx<State>) -> El {
         .clip_rounded(RADIUS_WINDOW)
         .child(row().w_full().h_full().min_h(0.0).child(sidebar(look, s)).child(body))
         .child(close)
-        .on_key(on_key)
-        .transition(Transition::scale(0.96).combined(Transition::opacity()))
-        .token_motion(spring(SWAP, look.ap.motion));
+        .on_key(on_key);
     let surface = with_shadows(surface, shadow_overlay(t)).modal_tx(true, |s: &mut State, _: &mut Tx| s.close_settings());
-    let scrim = el()
-        .key("settings-scrim")
-        .absolute(0.0, 0.0)
-        .w_full()
-        .h_full()
-        .fill(t.scrim)
-        .backdrop_blur(BLUR_OVERLAY)
-        .a11y_hidden()
-        .transition(Transition::opacity())
-        .token_motion(spring(SWAP, look.ap.motion));
+    let scrim = el().key("settings-scrim").absolute(0.0, 0.0).w_full().h_full().fill(t.scrim).backdrop_blur(BLUR_OVERLAY).a11y_hidden();
     let mut all = vec![scrim, el().absolute(0.0, 0.0).w_full().h_full().center().child(surface)];
     all.append(&mut layer);
     crate::palette::overlay(s, look, &mut all);
